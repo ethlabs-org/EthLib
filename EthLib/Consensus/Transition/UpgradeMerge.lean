@@ -108,7 +108,7 @@ def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target 
 /-- The threshold of a registration in Gwei (60f972c2b, fork.md :172–174).
 
 It is the sweep threshold in increments, or the Heze maximum of the validator when out of range. -/
-def upgradeThresholdMax (preset : Preset) (raw : UInt16) (validator : Validator) :
+def registrationThreshold (preset : Preset) (raw : UInt16) (validator : Validator) :
     Except AccessorError Gwei := do
   let threshold ← liftArith (mulChecked raw.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT)
   if threshold < preset.MIN_ACTIVATION_BALANCE || threshold > preset.MAX_EFFECTIVE_BALANCE_PQ then
@@ -141,7 +141,7 @@ def upgradeCredentialsStep
   let (pre, thresholds) := step
   let index := registration.validatorIndex
   let validator ← getValidator pre index
-  let threshold ← upgradeThresholdMax preset registration.sweepThreshold validator
+  let threshold ← registrationThreshold preset registration.sweepThreshold validator
   if hasEth1WithdrawalCredential validator && keepsEth1Credentials preset threshold then
     return (pre, thresholds)
   -- Only a switch from `0x01` writes the validator.

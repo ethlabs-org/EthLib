@@ -952,12 +952,12 @@ private theorem uint64_toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat 
     exact (Nat.min_eq_right (by omega)).symm
 
 /-- The threshold of a registration is at most `MAX_EFFECTIVE_BALANCE_PQ` with ordered caps. -/
-theorem upgradeThresholdMax_le
+theorem registrationThreshold_le
     (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    {raw : UInt16} {v : Validator} {t : Gwei} (ok : upgradeThresholdMax preset raw v = .ok t) :
+    {raw : UInt16} {v : Validator} {t : Gwei} (ok : registrationThreshold preset raw v = .ok t) :
     t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
-  unfold upgradeThresholdMax at ok
+  unfold registrationThreshold at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨threshold, -, ok⟩ := ok
   split at ok
@@ -975,11 +975,11 @@ theorem upgradeThresholdMax_le
     exact UInt64.not_lt.mp inRange.2
 
 /-- The threshold of a registration is at least `MIN_ACTIVATION_BALANCE` with ordered caps. -/
-theorem le_upgradeThresholdMax
+theorem le_registrationThreshold
     (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    {raw : UInt16} {v : Validator} {t : Gwei} (ok : upgradeThresholdMax preset raw v = .ok t) :
+    {raw : UInt16} {v : Validator} {t : Gwei} (ok : registrationThreshold preset raw v = .ok t) :
     preset.MIN_ACTIVATION_BALANCE ≤ t := by
-  unfold upgradeThresholdMax at ok
+  unfold registrationThreshold at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨threshold, -, ok⟩ := ok
   split at ok
@@ -996,10 +996,10 @@ theorem le_upgradeThresholdMax
     exact UInt64.not_lt.mp inRange.1
 
 /-- The threshold of a registration is a whole number of increments when the preset's caps are. -/
-theorem upgradeThresholdMax_aligned (aligned : MaxEffectiveBalancesAligned preset)
-    {raw : UInt16} {v : Validator} {t : Gwei} (ok : upgradeThresholdMax preset raw v = .ok t) :
+theorem registrationThreshold_aligned (aligned : MaxEffectiveBalancesAligned preset)
+    {raw : UInt16} {v : Validator} {t : Gwei} (ok : registrationThreshold preset raw v = .ok t) :
     t % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  unfold upgradeThresholdMax at ok
+  unfold registrationThreshold at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨threshold, thresholdOk, ok⟩ := ok
   split at ok
@@ -1046,7 +1046,7 @@ It comes from a sweep threshold, or the Heze maximum of the validator. -/
 def ThresholdsOk (preset : Preset) (registered : Array ValidatorPQRegistration)
     (thresholds : Std.TreeMap Nat Gwei) : Prop :=
   ∀ i t, thresholds[i]? = some t → (∃ r ∈ registered, r.validatorIndex.toNat = i) ∧
-    ∃ raw v, upgradeThresholdMax preset raw v = .ok t
+    ∃ raw v, registrationThreshold preset raw v = .ok t
 
 /-- What one write of the first or third loop does to a validator `v`, giving `w`.
 
@@ -1177,7 +1177,7 @@ theorem upgradeCredentialsStep_ok {s s' : BeaconState preset .hegota}
     {th th' : Std.TreeMap Nat Gwei} {r : ValidatorPQRegistration}
     (ok : upgradeCredentialsStep (s, th) r = .ok (s', th')) :
     ∃ v t, getValidator s r.validatorIndex = .ok v ∧
-      upgradeThresholdMax preset r.sweepThreshold v = .ok t ∧
+      registrationThreshold preset r.sweepThreshold v = .ok t ∧
       ((hasEth1WithdrawalCredential v = true ∧ keepsEth1Credentials preset t = true ∧
           s' = s ∧ th' = th) ∨
         (¬ (hasEth1WithdrawalCredential v = true ∧ keepsEth1Credentials preset t = true) ∧

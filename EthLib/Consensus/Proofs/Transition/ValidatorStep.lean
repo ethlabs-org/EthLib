@@ -5349,7 +5349,7 @@ private theorem mergeCap_pass {Q : Prop} {e : Epoch} {pre b b' : BeaconState pre
     (eligible : Q → ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t → ∀ (v : Validator),
       pre.validators.data[j]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
     (good : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →
-      ∃ (raw : UInt16) (u : Validator), upgradeThresholdMax preset raw u = .ok t)
+      ∃ (raw : UInt16) (u : Validator), registrationThreshold preset raw u = .ok t)
     (held : MergeCapAt Q e pre b ∧ EbDownNone thresholds pre b)
     (step : upgradeValidatorStep targets thresholds b i = .ok b') :
     MergeCapAt Q e pre b' ∧ EbDownNone thresholds pre b' := by
@@ -5402,7 +5402,7 @@ private theorem mergeCap_pass {Q : Prop} {e : Epoch} {pre b b' : BeaconState pre
         show _ ≤ withdrawalMaxEffectiveBalance preset .pq (setMaxEffectiveBalance preset old m)
         rw [withdrawalMaxEffectiveBalance_setMax caps (Nat.le_refl _) comp
           (UInt64.le_trans caps.compounding (UInt64.le_of_lt mAbove))
-          (raisedThreshold_le (upgradeThresholdMax_le ⟨caps.compounding, caps.pq⟩ tOk) bal)
+          (raisedThreshold_le (registrationThreshold_le ⟨caps.compounding, caps.pq⟩ tOk) bal)
           (raisedThreshold_aligned_of_above caps.pqStored.2 caps.compounding tOk bal mAbove)]
         exact le
     · obtain ⟨inside, rfl⟩ := setValidator_ok set

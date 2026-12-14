@@ -929,13 +929,16 @@ A validator registered in `get_validator_pq_registrations` keeps its epochs and 
 
 Any other one takes the key derived from its BLS key, and exits at the upgrade epoch.
 
-Unless slashed, it is withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later. -/
-def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
-    Except RingError (Array Validator) := do
+Unless slashed, it is withdrawable `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later.
+
+Each validator takes its sweep threshold from `sweepThresholds` (`upgradeSweepThreshold`). -/
+def computeValidators (config : Config) (sweepThresholds : Std.TreeMap Nat Gwei)
+    (pre : BeaconState preset .hegota) : Except RingError (Array Validator) := do
   let epoch := getCurrentEpoch pre
   let registered := pqRegisteredIndices pre
   pre.validators.data.toList.zipIdx.toArray.mapM fun (validator, index) => do
-    let keyed := upgradePqKeys (upgradePqData pre index) validator
+    let keyed := upgradeSweepThreshold preset sweepThresholds index
+      (upgradePqKeys (upgradePqData pre index) validator)
     if registered.contains index then return keyed
     let exitEpoch := min validator.exitEpoch epoch
     let withdrawableEpoch ← if validator.slashed then pure validator.withdrawableEpoch
@@ -990,7 +993,9 @@ def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
 
 /-- `upgrade_to_pq` (fork.md at 1747ff569), line for line.
 
-It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`).
+It runs EthLib's `processValidatorPqRegistrations`, which merges the consolidation entries.
+
+It passes the thresholds that the pass returns to `compute_validators` and `upgradeToPqMerged`.
 
 It builds the PQ state with the ring's `compute_validators`, and carries the departure queues.
 
@@ -1021,8 +1026,8 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   --
   -- It fails for `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
   let _ ← arith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
-  let pre ← accessor (mergeConsolidationRegistrations pre)
-  let validators ← computeValidators config pre
+  let (pre, sweepThresholds) ← accessor (processValidatorPqRegistrations pre)
+  let validators ← computeValidators config sweepThresholds pre
   -- The builders that did not register exit (as in EIP-8530).
   let builders := computeBuilders pre
   let payments ← computeBuilderPendingPayments pre

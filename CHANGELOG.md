@@ -19,9 +19,9 @@ It runs three loops and returns the threshold of each registered compounding val
 
 **Deferred to task 395, stage 2.** `MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) are restated against the field there; until then `ValidatorStep.lean` and the modules that import it do not build.
 
-- **New:** `upgradeCredentialsStep`, `upgradeCredentials`, `keepsEth1Credentials`, `upgradeCompoundingCredentials`, `raiseThresholdStep`, `raiseThresholds`, `processValidatorPqRegistrations` and `registrationThresholds` (`Transition/UpgradeMerge.lean`).
+- **New:** `upgradeCredentialsStep`, `upgradeCredentials`, `keepsEth1Credentials`, `upgradeCompoundingCredentials`, `raiseThresholdStep`, `raiseThresholds`, `registrationThreshold`, `processValidatorPqRegistrations` and `registrationThresholds` (`Transition/UpgradeMerge.lean`).
   `mergeConsolidationRegistrations` is the state that `processValidatorPqRegistrations` returns.
-- **New:** `ThresholdsOk`, `ThresholdWrite`, `upgradeCredentialsStep_ok`, `upgradeCredentials_invariant`, `upgradeCredentials_frame`, `raiseThresholdStep_ok`, `raiseThresholdStep_write`, `raiseThresholds_invariant`, `raiseThresholds_writes`, `processValidatorPqRegistrations_ok`, `mergeConsolidationRegistrations_eq_ok`, `mergeConsolidationRegistrations_invariant`, `appliedConsolidations_recorded`, `upgradeThresholdMax_le`, `le_upgradeThresholdMax`, `upgradeThresholdMax_aligned`, `upgradeValidatorRegistrations_setValidator` and `upgradeCompoundingCredentials_bytes` (`Proofs/Transition/UpgradePq.lean`).
+- **New:** `ThresholdsOk`, `ThresholdWrite`, `upgradeCredentialsStep_ok`, `upgradeCredentials_invariant`, `upgradeCredentials_frame`, `raiseThresholdStep_ok`, `raiseThresholdStep_write`, `raiseThresholds_invariant`, `raiseThresholds_writes`, `processValidatorPqRegistrations_ok`, `mergeConsolidationRegistrations_eq_ok`, `mergeConsolidationRegistrations_invariant`, `appliedConsolidations_recorded`, `registrationThreshold_le`, `le_registrationThreshold`, `registrationThreshold_aligned`, `upgradeValidatorRegistrations_setValidator` and `upgradeCompoundingCredentials_bytes` (`Proofs/Transition/UpgradePq.lean`).
 - **New:** `Ranked.processValidatorPqRegistrations_thresholds`: each returned threshold is at least its validator's effective balance after the pass. `processValidatorPqRegistrations_sweepThresholdsWithin` (`Proofs/Transition/SweepThresholds.lean`): on a Heze state whose effective balances are whole increments at most `MAX_EFFECTIVE_BALANCE_PQ`, each returned threshold is in range.
 - **New control:** `PqRing.MinimumTargetControl`: a self-registered `0x01` target at the minimum threshold takes no consolidation; the pass before this one applied it.
 - **Removed:** `getUpgradeMaxEffectiveBalance`, `storeUpgradeMaxEffectiveBalance`, `upgradeRegistrationStep`, `upgradeRegistrationStep_ok`, `upgradeRegistrationStep_written`, `upgradeRegistrationSteps_invariant`, `storeUpgradeMaxEffectiveBalance_ok`, `getUpgradeMaxEffectiveBalance_le`, `getUpgradeMaxEffectiveBalance_cap`, `getUpgradeMaxEffectiveBalance_aligned_of_above`, and in `MassConsolidation.Ranked` `capOf`, `getUpgradeMaxEffectiveBalance_toNat`, `_toNat_of_le`, `_toNat_of_lt`, `upgradeRegistrationStep_effectiveBalance`, `upgradeRegistrationStep_credentials`, `upgradeRegistrationStep_storedCap` and `updatedEffectiveBalance_of_upgradeRegistrationStep`.
@@ -64,9 +64,20 @@ It runs three loops and returns the threshold of each registered compounding val
 - **BREAKING CHANGE, statement change:** the merge's statements read the three loops.
 
   ```text
-  upgradeThresholdMax:
-    old: upgradeThresholdMax (pre) (registration)
-    new: upgradeThresholdMax (preset) (raw : UInt16) (validator)
+  upgradeThresholdMax (pre) (registration): removed; registrationThreshold (preset) (raw : UInt16) (validator) takes its place
+  Ranked.upgradeThresholdMax_toNat → Ranked.registrationThreshold_toNat:
+    old: (found : getValidator pre r.validatorIndex = .ok v) (ok : upgradeThresholdMax pre r = .ok base) : base.toNat = requestOf preset r v
+    new: (ok : registrationThreshold preset r.sweepThreshold v = .ok base) : base.toNat = requestOf preset r v
+  applyCappedConsolidation:
+    old: applyCappedConsolidation (step) (pair)
+    new: applyCappedConsolidation (thresholds : Std.TreeMap Nat Gwei) (step) (pair); skips a pair whose target has no threshold
+  applyCappedConsolidation_ok:
+    old: (s' = s ∧ acc' = acc) ∨ (applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p])
+    new: (s' = s ∧ acc' = acc) ∨ (thresholds.contains p.2.toNat = true ∧ applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p])
+  foldlM_applyCappedConsolidation_ok:
+    old: l.foldlM applyCappedConsolidation (s, acc) = .ok (s', acc') → ∃ applied, applied.Sublist l ∧ acc' = acc ++ applied ∧ applied.foldlM … s = .ok s'
+    new: l.foldlM (applyCappedConsolidation thresholds) (s, acc) = .ok (s', acc') → ∃ applied, applied.Sublist l ∧ acc' = acc ++ applied ∧
+           (∀ p ∈ applied, thresholds.contains p.2.toNat = true) ∧ applied.foldlM … s = .ok s'
   appliedConsolidations: runs the first loop, and skips a pair whose target recorded no threshold
   mergeConsolidationRegistrations_ok:
     old: ∃ first, (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
@@ -85,7 +96,19 @@ It runs three loops and returns the threshold of each registered compounding val
     new: … (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
              (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧ w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
   Ranked.mergeConsolidationRegistrations_ownCap: removed; the own cap reads the field (task 395, stage 2)
-  upgradeToPq_epochs_of_registered: takes (inRange : i < pre.validators.data.size)
+  ```
+
+- **Statement change (PqRing review model):** the ring's upgrade runs `processValidatorPqRegistrations` and passes its thresholds to the ring's `compute_validators` and to `upgradeToPqMerged`.
+
+  ```text
+  Ring.computeValidators:
+    old: computeValidators (config) (pre)
+    new: computeValidators (config) (sweepThresholds : Std.TreeMap Nat Gwei) (pre); each validator passes through upgradeSweepThreshold
+  computeValidators_ring_spec, upgradeLegacy_computeValidators: take the map; the record and keyFields read upgradeSweepThreshold preset sweepThresholds j (upgradePqKeys …)
+  upgradeToPqRing_cases:
+    old: ∃ merged, mergeConsolidationRegistrations pre = .ok merged ∧ Ring.computeValidators config merged = .ok … ∧ …
+    new: ∃ merged sweepThresholds, processValidatorPqRegistrations pre = .ok (merged, sweepThresholds) ∧
+           mergeConsolidationRegistrations pre = .ok merged ∧ Ring.computeValidators config sweepThresholds merged = .ok … ∧ …
   ```
 
 ### PQ validators hold a sweep threshold (pq-orbit-swarm task 395)

@@ -102,6 +102,17 @@ The readers that stage 1 specializes to the empty map read `registrationThreshol
 
 `Ranked.mergeConsolidationRegistrations_credentials` now states that byte 0 stays or turns `0x01` into `0x02`, and that bytes 3 to 31 stay: a registered `0x01` validator at the minimum threshold keeps `0x01`, so the old conclusion that every registered validator ends compounding is false. `Ranked.mergeConsolidationRegistrations_ownCap` is removed; `Ranked.processValidatorPqRegistrations_thresholds` proves each returned threshold at least its validator's effective balance, and the own cap reads the field in task 395, stage 2.
 
+The statements of the pass that change, which CHANGELOG lists with their old and new forms:
+
+| Public statement | Old → new | Why |
+| --- | --- | --- |
+| `upgradeThresholdMax` → `registrationThreshold` | `upgradeThresholdMax pre registration` → `registrationThreshold preset raw validator` | The first loop reads the validator once, before its switch |
+| `Ranked.upgradeThresholdMax_toNat` → `Ranked.registrationThreshold_toNat` | drops `found`; reads `registrationThreshold preset r.sweepThreshold v = .ok base` | As above: the validator is an argument |
+| `applyCappedConsolidation` | takes the map `thresholds` first | A pair into a target without a threshold is skipped (:186–187) |
+| `applyCappedConsolidation_ok` | the applied case gains `thresholds.contains p.2.toNat = true` | As above |
+| `foldlM_applyCappedConsolidation_ok` | folds `applyCappedConsolidation thresholds`; gains `∀ p ∈ applied, thresholds.contains p.2.toNat = true` | As above |
+| PqRing `Ring.computeValidators`, `computeValidators_ring_spec`, `upgradeLegacy_computeValidators`, `upgradeToPqRing_cases` | take the map and write it through `upgradeSweepThreshold`; `upgradeToPqRing_cases` also gives `processValidatorPqRegistrations pre = .ok (merged, sweepThresholds)` | The ring's upgrade passes the thresholds as EthLib's does |
+
 #### Deferred to task 395, stage 2
 
 `MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) read the cap from bytes 1 and 2 of the credentials, which the pass no longer writes: a merge target can end above `MAX_EFFECTIVE_BALANCE_ELECTRA` with that cap at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
@@ -112,8 +123,8 @@ No `sorry`, admission or axiom stands in for them. The full list of modules come
 
 **Status: stage 1 of 3.
 The field, its layout and the threshold map of `compute_validators` follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq) (5656a35e2, beacon-chain.md:828–842, fork.md:262–308).
-The cap still reads bytes 1 and 2 of the credentials, and the upgrade passes no thresholds yet.
-pq-orbit-swarm task 382 part b supplies the map of `process_validator_pq_registrations`, and stage 2 moves the cap to the field.**
+The cap still reads bytes 1 and 2 of the credentials until stage 2 moves it to the field.
+With pq-orbit-swarm task 382 part b, the upgrade passes the map that `process_validator_pq_registrations` returns.**
 
 The PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch`.
 A validator with a nonzero threshold has a new root, and so does every state that holds one and every block that commits to such a state; the block schema is unchanged.
@@ -136,9 +147,9 @@ It holds for every validator, compounding or not, at every PQ state reached from
 - Every other write keeps the key fields, the threshold among them.
 
 At 5656a35e2 the map holds a registration's threshold when in range, else the Heze maximum of a compounding validator, 2,048 ETH, possibly raised to `min(rounded balance, MAX_EFFECTIVE_BALANCE_PQ)`.
-At 60f972c2b it holds `max(threshold, effective balance)`, which is in range only when that effective balance is a whole number of increments and at most `MAX_EFFECTIVE_BALANCE_PQ`.
-The run from genesis gives the Heze state such effective balances, but this stage proves nothing about the map: the range of its thresholds is the premise of `computeValidators_sweepThresholdsWithin`.
-pq-orbit-swarm task 382 part b owes that proof for the map it supplies.
+At 60f972c2b it holds `max(threshold, effective balance)`, which is in range if that effective balance is a whole number of increments and at most `MAX_EFFECTIVE_BALANCE_PQ`.
+The run from genesis gives the Heze state such effective balances.
+The range of the map's thresholds is the premise of `computeValidators_sweepThresholdsWithin`, which `processValidatorPqRegistrations_sweepThresholdsWithin` of pq-orbit-swarm task 382 part b discharges.
 For example, at 60f972c2b on minimal, a registered compounding validator that is not a target, with 64 increments requested and an effective balance of 32 ETH, gets 64 ETH, and an index absent from the map gets 2,048 ETH.
 A Heze state built with an effective balance of 64 ETH + 1 Gwei would give 64 ETH + 1 Gwei, which no state reached from genesis holds.
 

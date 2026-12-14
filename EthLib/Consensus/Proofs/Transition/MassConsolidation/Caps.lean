@@ -35,10 +35,10 @@ abbrev requestOf (preset : Preset) (r : ValidatorPQRegistration) (v : Validator)
 /-! ## The cap -/
 
 /-- The threshold of the first loop is the threshold in range, else the Heze maximum of `v`. -/
-theorem upgradeThresholdMax_toNat {r : ValidatorPQRegistration} {v : Validator} {base : Gwei}
-    (ok : upgradeThresholdMax preset r.sweepThreshold v = .ok base) :
+theorem registrationThreshold_toNat {r : ValidatorPQRegistration} {v : Validator} {base : Gwei}
+    (ok : registrationThreshold preset r.sweepThreshold v = .ok base) :
     base.toNat = requestOf preset r v := by
-  unfold upgradeThresholdMax at ok
+  unfold registrationThreshold at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨threshold, thresholdOk, ok⟩ := ok
   have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk)).2

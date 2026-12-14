@@ -371,8 +371,8 @@ theorem processValidatorPqRegistrations_sweepThresholdsWithin (caps : CapOrder p
       SweepThresholdWithin preset t := by
     intro j t found
     obtain ⟨-, raw, u, tOk⟩ := good j t found
-    exact ⟨upgradeThresholdMax_aligned aligned tOk, le_upgradeThresholdMax caps.compounding tOk,
-      upgradeThresholdMax_le ⟨caps.compounding, caps.pq⟩ tOk⟩
+    exact ⟨registrationThreshold_aligned aligned tOk, le_registrationThreshold caps.compounding tOk,
+      registrationThreshold_le ⟨caps.compounding, caps.pq⟩ tOk⟩
   unfold raiseThresholds at fold
   refine (foldlM_ok_invariant_of_mem (xs := thresholds.toList)
     (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei => EffectiveWithin st.1 ∧

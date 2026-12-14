@@ -120,18 +120,20 @@ It keeps the epochs of a registered validator.
 For any other one it lowers the exit epoch to the upgrade epoch.
 
 It moves no activation or eligibility epoch. -/
-theorem computeValidators_ring_spec {config : Config} {pre : BeaconState preset .hegota}
-    {out : Array Validator} (ok : Ring.computeValidators config pre = .ok out) :
+theorem computeValidators_ring_spec {config : Config} {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {out : Array Validator}
+    (ok : Ring.computeValidators config sweepThresholds pre = .ok out) :
     out.size = pre.validators.data.size ∧
       ∀ (j : Nat) (hj : j < pre.validators.data.size) (ho : j < out.size),
         ((pqRegisteredIndices pre).contains j = true →
-          out[j] = upgradePqKeys (upgradePqData pre j) pre.validators.data[j]) ∧
+          out[j] = upgradeSweepThreshold preset sweepThresholds j
+            (upgradePqKeys (upgradePqData pre j) pre.validators.data[j])) ∧
         ((pqRegisteredIndices pre).contains j = false →
           out[j].exitEpoch = min pre.validators.data[j].exitEpoch (getCurrentEpoch pre)) ∧
         out[j].activationEpoch = pre.validators.data[j].activationEpoch ∧
         out[j].activationEligibilityEpoch = pre.validators.data[j].activationEligibilityEpoch ∧
-        out[j].keyFields =
-          (upgradePqKeys (upgradePqData pre j) pre.validators.data[j]).keyFields := by
+        out[j].keyFields = (upgradeSweepThreshold preset sweepThresholds j
+          (upgradePqKeys (upgradePqData pre j) pre.validators.data[j])).keyFields := by
   unfold Ring.computeValidators at ok
   obtain ⟨len, mapped⟩ := array_mapM_ok ok
   have size : pre.validators.data.toList.zipIdx.toArray.size = pre.validators.data.size := by simp
@@ -187,20 +189,21 @@ They are those of the merged Heze state, with the validators through `compute_va
 theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) :
-    ∃ merged, mergeConsolidationRegistrations pre = .ok merged ∧
-      Ring.computeValidators config merged = .ok r.beacon.validators.data ∧
+    ∃ merged sweepThresholds, processValidatorPqRegistrations pre = .ok (merged, sweepThresholds) ∧
+      mergeConsolidationRegistrations pre = .ok merged ∧
+      Ring.computeValidators config sweepThresholds merged = .ok r.beacon.validators.data ∧
       r.beacon.finalizedCheckpoint = merged.finalizedCheckpoint ∧ r.beacon.slot = merged.slot := by
   unfold upgradeToPqRing at ok
   simp only [bind, Except.bind, pure, Except.pure] at ok
   repeat' split at ok
   all_goals (first | (cases ok; done) | skip)
   cases ok
-  have mergedOk := ‹accessor (mergeConsolidationRegistrations pre) = Except.ok _›
-  have validatorsOk := ‹Ring.computeValidators config _ = Except.ok _›
-  have baseOk := ‹transition (upgradeToPqMerged config sweepThresholds _) = Except.ok _›
+  have passOk := mapError_ok_iff.mp ‹accessor (processValidatorPqRegistrations pre) = Except.ok _›
+  have validatorsOk := ‹Ring.computeValidators config _ _ = Except.ok _›
+  have baseOk := ‹transition (upgradeToPqMerged config _ _) = Except.ok _›
   have beacon := upgradeAttestingSets_beacon ‹upgradeAttestingSets rc _ = Except.ok _›
   obtain ⟨finalized, slot⟩ := upgradeToPqMerged_carries (mapError_ok_iff.mp baseOk)
-  refine ⟨_, mapError_ok_iff.mp mergedOk, ?_, ?_, ?_⟩
+  refine ⟨_, _, passOk, mergeConsolidationRegistrations_eq_ok.mpr ⟨_, passOk⟩, ?_, ?_, ?_⟩
   · simp only [beacon]; exact validatorsOk
   · simp only [beacon]; exact finalized
   · simp only [beacon]; exact slot
@@ -249,7 +252,7 @@ theorem upgradeToPqRing_keyOf {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) (i : ValidatorIndex) :
     keyOf r.beacon i = hezeKeyOf pre i := by
-  obtain ⟨merged, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
+  obtain ⟨merged, -, -, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
   have positions := mergeConsolidationRegistrations_positions mergedOk
   unfold keyOf hezeKeyOf
@@ -281,7 +284,7 @@ theorem upgradeToPqRing_epoch {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) :
     getCurrentEpoch r.beacon = getCurrentEpoch pre := by
-  obtain ⟨merged, mergedOk, -, -, slot⟩ := upgradeToPqRing_cases ok
+  obtain ⟨merged, -, -, mergedOk, -, -, slot⟩ := upgradeToPqRing_cases ok
   unfold getCurrentEpoch
   rw [slot, (mergeConsolidationRegistrations_spec mergedOk).2.2.1]
 
@@ -291,7 +294,7 @@ theorem upgradeToPqRing_eligibilityOf {config : Config} {rc : RingConfig}
     (ok : upgradeToPqRing config rc pre = .ok r) (i : ValidatorIndex) :
     eligibilityOf r.beacon i =
       (pre.validators.data[i.toNat]?.map (·.activationEligibilityEpoch)).getD FAR_FUTURE_EPOCH := by
-  obtain ⟨merged, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
+  obtain ⟨merged, -, -, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
   have mergedEligible := (mergeConsolidationRegistrations_spec mergedOk).2.2.2.2 i.toNat
   unfold eligibilityOf
@@ -310,7 +313,7 @@ theorem upgradeToPqRing_finalized {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) :
     r.beacon.finalizedCheckpoint = pre.finalizedCheckpoint := by
-  obtain ⟨merged, mergedOk, -, finalized, -⟩ := upgradeToPqRing_cases ok
+  obtain ⟨merged, -, -, mergedOk, -, finalized, -⟩ := upgradeToPqRing_cases ok
   rw [finalized, (mergeConsolidationRegistrations_spec mergedOk).2.1]
 
 /-- **U4.5, the tie to the Heze tail.**
@@ -374,10 +377,12 @@ It writes the keys derived from its BLS key, and its exit at the upgrade epoch a
 
 Its activation and eligibility epochs stay as they were. -/
 theorem upgradeLegacy_computeValidators {config : Config} {merged : BeaconState preset .hegota}
-    {out : Array Validator} (ok : Ring.computeValidators config merged = .ok out)
+    {sweepThresholds : Std.TreeMap Nat Gwei} {out : Array Validator}
+    (ok : Ring.computeValidators config sweepThresholds merged = .ok out)
     {i : ValidatorIndex} (legacy : upgradeLegacy merged i) :
     ∃ v w, merged.validators.data[i.toNat]? = some v ∧ out[i.toNat]? = some w ∧
-      w.keyFields = (upgradePqKeys none v).keyFields ∧
+      w.keyFields =
+        (upgradeSweepThreshold preset sweepThresholds i.toNat (upgradePqKeys none v)).keyFields ∧
       w.exitEpoch = min v.exitEpoch (getCurrentEpoch merged) ∧
       w.activationEpoch = v.activationEpoch ∧
       w.activationEligibilityEpoch = v.activationEligibilityEpoch := by
@@ -415,7 +420,7 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     (inside : i.toNat < r.beacon.validators.data.size) (notLegacy : ¬ upgradeLegacy merged i) :
     ∃ reg ∈ upgradeValidatorRegistrations merged, reg.validatorIndex.toNat = i.toNat ∧
       keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72) := by
-  obtain ⟨merged', mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
+  obtain ⟨merged', -, -, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   rw [merge] at mergedOk
   cases mergedOk
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
@@ -451,7 +456,7 @@ theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
     (ok : upgradeToPqRing config rc pre = .ok r)
     (merge : mergeConsolidationRegistrations pre = .ok merged) :
     LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) r.beacon := by
-  obtain ⟨merged', mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
+  obtain ⟨merged', -, -, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   rw [merge] at mergedOk
   cases mergedOk
   have epoch := upgradeToPqRing_epoch ok

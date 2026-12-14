@@ -152,9 +152,9 @@ private theorem upgradeCredentialsStep_exists_ok
       omega
     have := Nat.mul_le_mul_right preset.EFFECTIVE_BALANCE_INCREMENT.toNat small
     omega
-  have first : ∃ t, upgradeThresholdMax preset r.sweepThreshold
+  have first : ∃ t, registrationThreshold preset r.sweepThreshold
       b.validators.data[r.validatorIndex.toNat] = .ok t := by
-    unfold upgradeThresholdMax
+    unfold registrationThreshold
     simp only [liftArith, Uint64.mulChecked_of_lt prod, Except.mapError, bind, Except.bind]
     split
     · exact ⟨_, rfl⟩
