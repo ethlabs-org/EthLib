@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Requests
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowForest
 import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
@@ -9,6 +10,7 @@ import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.ForkBoundary
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 
 /-!
 # Proofs: a queued consolidation books its source's effective balance in the churn
@@ -226,6 +228,149 @@ theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genes
   simp only [exitCapAt, consolidationCapAt] at exitPart consolidationPart
   simp only [pinExitChurn, pinConsolidationChurn]
   rw [Nat.mul_add]
+  omega
+
+-- The run passes its first PQ state, at the fork epoch, where each assigned exit is at most it.
+--
+-- A due source in that registry exits after the fork epoch, so its exit was booked on the run.
+/-- **The charged consolidations at `fin` fit the churns of the call's window, plus their rise.**
+
+Split the run from genesis at its first PQ state, `split`.
+
+The charged sources in `split`'s registry, `post`, were booked on the run from `split` to `fin`.
+
+Their bookings fit the window's churns, and each source adds its rise from its booking to `fin`.
+
+The other charged sources were created after the upgrade, and count at their measure at `fin`.
+
+`drained` says that no charged source has the PQ fork epoch as its exit.
+
+So each booked exit is the exit at `fin`, the withdrawal delay before its withdrawable epoch.
+
+`late` puts the window after the bookings that the first PQ state can read. -/
+theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+    (carries : PinInheritedCarries (fork := .pq) config checks g)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {fin call : BeaconState preset .pq} (history : Run config checks g ⟨.pq, fin⟩)
+    (late : config.PQ_FORK_EPOCH.toNat + preset.MAX_SEED_LOOKAHEAD.toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ (getCurrentEpoch fin).toNat)
+    (drained : ∀ i, pinInflowCharged call fin i → ∀ v, fin.validators.data[i]? = some v →
+      v.exitEpoch ≠ config.PQ_FORK_EPOCH) :
+    ∃ (split : BeaconState preset .pq) (_ : Run config checks g ⟨.pq, split⟩)
+      (toFin : Run config checks ⟨.pq, split⟩ ⟨.pq, fin⟩) (booked : ValidatorIndex → ℕ),
+      let sources := ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset
+      let post := sources.filter fun v => v.toNat < split.validators.data.size
+      PinPostBooked config checks toFin post booked ∧
+      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+        ((getCurrentEpoch call).toNat - (getCurrentEpoch fin).toNat) *
+          (pinExitChurn config preset + pinConsolidationChurn config preset) ∧
+      pinConsolidationInflow 1 call fin ≤ stake booked post +
+        ∑ v ∈ post, (pinInflowMass fin v.toNat - booked v) +
+        ∑ v ∈ sources \ post, pinInflowMass fin v.toNat := by
+  classical
+  have before : g.fork < .pq := by rw [genesis.phase0]; decide
+  obtain ⟨x, p, toX, step, tail, -, early, reached⟩ :=
+    Run.split_at_flip history (fun z => .pq ≤ z.fork) (Nat.not_le_of_lt before) (Nat.le_refl _)
+  obtain ⟨pEpoch, pExits⟩ :=
+    Step.pqCrossing_exits_le genesis toX step (Nat.lt_of_not_le early) reached
+  obtain ⟨pFork, split⟩ := p
+  obtain rfl : pFork = .pq := PinBranchDrift.eq_pq_of_le reached
+  have toSplit := toX.snoc step
+  have electraF : Fork.pectra ≤ Fork.pq := by decide
+  have orderedF :=
+    history.pendingConsolidationsOrdered genesis withdrawDelay (fun _ => delays.delay)
+  -- A charged source is unslashed at `fin`, exits, and withdraws in the window.
+  have charged : ∀ i, pinInflowCharged call fin i → ∃ v,
+      fin.validators.data[i]? = some v ∧ v.slashed = false ∧
+      v.withdrawableEpoch.toNat ≤ (getCurrentEpoch call).toNat ∧
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch fin).toNat < v.withdrawableEpoch.toNat := by
+    intro i chargedI
+    unfold pinInflowCharged pinInflowQueue at chargedI
+    simp only [electraF, ↓reduceDIte, List.any_eq_true, beq_iff_eq] at chargedI
+    obtain ⟨e, member, rfl⟩ := chargedI
+    unfold pinInflowEntries at member
+    obtain ⟨inQueue, due⟩ := List.mem_filter.mp member
+    obtain ⟨v, read, -, -, assigned⟩ := (orderedF.1 electraF).2 e inQueue
+    have bound := ((orderedF.2 electraF).2.1 e inQueue v read).2.2
+    unfold pinInflowDue pinInflowCutoff at due
+    simp only [read, Option.any_some, Bool.and_eq_true, Bool.not_eq_true',
+      decide_eq_true_eq] at due
+    exact ⟨v, read, due.1, UInt64.le_iff_toNat_le.mp due.2, assigned, bound⟩
+  -- Each source in the queue's sources is charged.
+  have ofSource : ∀ v ∈ ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset,
+      pinInflowCharged call fin v.toNat := by
+    intro v member
+    obtain ⟨e, inQueue, rfl⟩ := List.mem_map.mp (List.mem_toFinset.mp member)
+    exact List.any_eq_true.mpr ⟨e, inQueue, by simp⟩
+  set sources := ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset with sourcesDef
+  set post := sources.filter fun v => v.toNat < split.validators.data.size with postDef
+  set c := (getCurrentEpoch fin).toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  set H := (getCurrentEpoch call).toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+  have forkEpoch : (getCurrentEpoch split).toNat = config.PQ_FORK_EPOCH.toNat :=
+    congrArg UInt64.toNat pEpoch
+  have opened : (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c := by
+    omega
+  have keptSplit :=
+    Run.registryKept (Run.invariant genesis.invariant toSplit) tail (.inr (Nat.le_refl _))
+  -- A source in `split`'s registry had no exit there, and its exit at `fin` is in the window.
+  have fresh : ∀ v ∈ post, ∃ old w, split.validators.data[v.toNat]? = some old ∧
+      old.exitEpoch = FAR_FUTURE_EPOCH ∧ fin.validators.data[v.toNat]? = some w ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ c < w.exitEpoch.toNat ∧ w.exitEpoch.toNat ≤ H := by
+    intro v member
+    obtain ⟨inSources, inside⟩ := Finset.mem_filter.mp member
+    have chargedV := ofSource v inSources
+    obtain ⟨w, read, unslashed, due, assigned, after⟩ := charged _ chargedV
+    have offFork := drained _ chargedV w read
+    have exact := history.withdrawable_eq_exit_delay_of_ne_fork genesis delays _ w read
+      unslashed assigned offFork
+    have window : c < w.exitEpoch.toNat ∧ w.exitEpoch.toNat ≤ H := by omega
+    refine ⟨split.validators.data[v.toNat], w, Array.getElem?_eq_getElem inside, ?_, read,
+      assigned, window⟩
+    by_contra exited
+    -- An exit set at `split` is at most the fork epoch, and the run keeps it to `fin`.
+    have low := UInt64.le_iff_toNat_le.mp
+      (pExits _ _ (Array.getElem?_eq_getElem inside) exited)
+    obtain ⟨w', read', life⟩ :=
+      keptSplit.life.validators _ _ (Array.getElem?_eq_getElem inside)
+    rw [read, Option.some.injEq] at read'
+    subst read'
+    have same := life.exitEpoch exited
+    rw [same] at window
+    omega
+  obtain ⟨booked, bookedOn, bound⟩ := Run.pinWindowBookings_le genesis caps order fits carries
+    (Nat.le_refl _) toSplit tail post c H opened fresh
+  refine ⟨split, toSplit, tail, booked, bookedOn, ?_, ?_⟩
+  · refine Nat.le_trans bound (Nat.add_le_add_left (Nat.mul_le_mul_right _ ?_) _)
+    omega
+  -- The charge sums the measure of each source once, since the sources are distinct.
+  have nodup : ((pinInflowQueue call fin).map (·.sourceIndex)).Nodup := by
+    unfold pinInflowQueue pinInflowEntries
+    simp only [electraF, ↓reduceDIte]
+    exact ((orderedF.1 electraF).1).sublist (List.filter_sublist.map _)
+  have total : pinConsolidationInflow 1 call fin =
+      ∑ v ∈ sources, pinInflowMass fin v.toNat := by
+    rw [sourcesDef, List.sum_toFinset _ nodup, List.map_map]
+    unfold pinConsolidationInflow pinInflowQueue
+    simp only [electraF, ↓reduceDIte, Nat.one_mul]
+    rfl
+  rw [total, ← Finset.sum_filter_add_sum_filter_not sources
+    (fun v => v.toNat < split.validators.data.size)]
+  have rest : sources.filter (fun v => ¬ v.toNat < split.validators.data.size) =
+      sources \ post := by
+    ext v
+    simp only [postDef, Finset.mem_filter, Finset.mem_sdiff, not_and]
+    exact ⟨fun ⟨inS, out⟩ => ⟨inS, fun _ => out⟩, fun ⟨inS, out⟩ => ⟨inS, out inS⟩⟩
+  rw [rest, ← postDef]
+  have rise : ∑ v ∈ post, pinInflowMass fin v.toNat ≤
+      stake booked post + ∑ v ∈ post, (pinInflowMass fin v.toNat - booked v) := by
+    unfold stake
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_le_sum fun v _ => by omega
   omega
 
 end EthLib.Consensus.Models.Network
