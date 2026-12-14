@@ -78,10 +78,18 @@ The six PQ forms of `Execution.confirmedWalk_end_on_honest_heads` (`FastConfirma
 
 ### On misaligned presets a registered validator can sit above its cap
 
-**This property breaks when `MAX_EFFECTIVE_BALANCE_ELECTRA` or `MIN_ACTIVATION_BALANCE` is not a whole number of increments.** Mainnet and minimal are aligned (`maxEffectiveBalancesAligned_mainnet`, `_minimal`).
+**This property breaks when `MAX_EFFECTIVE_BALANCE_ELECTRA` is not a whole number of increments.** Mainnet and minimal are aligned (`maxEffectiveBalancesAligned_mainnet`, `_minimal`).
 At d6491af02 `get_upgrade_max_effective_balance` falls back to the Heze maximum when the sweep threshold is out of range (fork.md:143–163), and the registration pass stores that maximum as a count of increments in the credentials of a compounding validator and caps the effective balance at it (:218–232).
 The cap read back is the count times the increment, so a maximum that is not a whole number of increments reads back rounded down.
 A registered compounding validator with effective balance `MAX_EFFECTIVE_BALANCE_ELECTRA` then keeps it above its read-back cap, and it has not exited.
+A separating example is a single upgrade step built by hand, not a trace from genesis.
+Its preset has increment 2, `MIN_ACTIVATION_BALANCE` 4, `MAX_EFFECTIVE_BALANCE_ELECTRA` 9 and `MAX_EFFECTIVE_BALANCE_PQ` 12.
+Its validator is registered, not exited, compounding and not a target, with balance and effective balance 9 and threshold 0.
+At d6491af02 (fork.md:151–163, 218–232) `m` is 9, count 4 is written, the effective balance stays 9, and the cap reads back as 8.
+A misaligned `MIN_ACTIVATION_BALANCE` alone does not break the property.
+`withdrawalMaxEffectiveBalance` (`Consensus/Credentials.lean`) range-checks the stored value, so a cap at the minimum rounds down below the range and reads back as `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+That maximum is at least the minimum (`Proofs/Transition/Totality/Bound.lean`), and when it is aligned a compounding validator that falls back to it reads it back exactly.
+`MaxEffectiveBalancesAligned` is a sufficient condition, not a necessary one: it also requires the minimum to be aligned, which this property does not need.
 `CapOrder` stays as it is: it requires only `MAX_EFFECTIVE_BALANCE_PQ` to be aligned, and `MaxEffectiveBalancesAligned` is the preset law that excludes the case.
 
 The pre-PQ readers (`FirstDrop` replay lemmas, `LeakFloor`, `PinDriftBound`) read `effectiveAt_le_withdrawalMax_of_lt_pq` and take no premise.
