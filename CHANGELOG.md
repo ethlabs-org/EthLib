@@ -30,6 +30,36 @@ pq-orbit-swarm task 390, stage 1: the per-key price path, for use by the depth �
 - New: `Run.keyEndRise_le_append` and `Run.keyEndFall_le_append` (same file): a run's end rises and falls are at least those of its first part.
 - New: `Run.UpdateAt.validators_eq` and `Run.UpdateAt.balanceAt_sub_eq` (same file): a core update reads the validators of the state after its slot step, so its price of a key is the split balance plus the end rises less the end falls up to that step. That part of the run is a run to `mid` followed by the update's slot step from `mid` to `after`, which the statement names.
 
+### Five effective-rise helpers are public
+
+- **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
+
+### The pin's consolidation inflow into a key fits that key's share
+
+- New: `Step.pinInflow` and `Run.pinInflow` (`Proofs/ForkChoice/FastConfirmation/PinInflowRun.lean`) read, at each slot step that ends a PQ epoch, what the pending consolidations can move into a key, at `consolidationGain` (pq-orbit-swarm task 349).
+- New: `Run.pinInflow_le_share` (same file): on a run from the finalized state, from PQ, that ends by the call's epoch, the read into a key outside the charged sources is at most that key's `pinInflowShare`.
+  It takes `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as the integrator ruled on task 349.
+  **Statement change** within this unreleased section: it no longer takes `delay : 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, which the depth condition, `within` and the run from `fin` already give.
+
+  ```text
+  old: Run.pinInflow_le_share genesis history run pq call (delay : 1 ≤ delay) delays caps apart lookahead depth within outside
+  new: Run.pinInflow_le_share genesis history run pq call delays caps apart lookahead depth within outside
+  ```
+- New: `inflowPotentialAt` (same file), a state's inflow potential, and `inflowPotential`, `passPendingConsolidations_potential`, `processEpoch_inflowPotential` and `processBlock_inflowPotential` (`PinInflowForest.lean`), its steps.
+- New: `pinInflowTerminal`, `pinInflowShare`, `pinInflowShare_sum_le` and `pinInflowCounted_of_entry` (`PinInflowForest.lean`): the shares of distinct keys sum to at most the charge.
+- New: `exitedCapKept_processBlock` (`PinInflowCaps.lean`): through a block, a validator with an exit keeps its exit epoch, effective balance and own cap, and a slashed validator stays slashed.
+- New: `sum_map_le_of_nodup_subset` (`PinInflowForest.lean`), the former private `sum_le_of_subset`, now public under this name: a list without repeats inside another sums to at most it.
+- New, supporting (`PinConsolidationInflow.lean`): `pinInflowCutoff`, `pinInflowDue`, `pinInflowMass`, `pinInflowRead`, `pinInflowEntries`, `pinConsolidationInflow`, `pinConsolidationInflow_zero` and `pinConsolidationInflow_mono`, the charge and its reads.
+- New, supporting (`PinInflowCredits.lean`): `processEpoch_exitedBalance_le` bounds the net balance rise, at an epoch end, of a key that has exited, is not yet withdrawable and is ineligible, by the consolidations into it; `processBlock_inactive_balance` says a block gives no net rise to a key inactive in its epoch.
+- New, supporting (`PinInflowForest.lean`): `PinInflowChain.hop` and `PinInflowChain.terminal`, `pinInflowQueue`, `pinInflowCharged`, `pinInflowNext`, `pinInflowCounted`, `unslashedAt`, `inflowPotential_nil`, `inflowPotential_cons`, `inflowPotential_le_of_le`, and `ExitedKept` with `ExitedKept.of_validators` and `ExitedKept.trans`.
+- New, supporting (`PinInflowCaps.lean`): `ExitedCapSame` with `ExitedCapSame.refl`, `.trans`, `.of_far` and `.of_fields`, `ExitedCapKept`, `exitedCapSame_executionCredentials` and `exitedCapKeptBlockLaws`.
+- New, supporting (`Proofs/Transition/IneligibleRewardsPq.lean`): `scaleOrbitDeltas_getD_zero` and `processRewardsAndPenalties_balance_of_ineligible_pq` (from PQ the rewards leave an ineligible balance alone).
+
+### Two pin queue facts are public
+
+- **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
+- **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
+
 ### Direct accountable safety at PQ with an a priori core drift, from two open laws
 
 - New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
