@@ -119,6 +119,80 @@ theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
+/-- The terms that `x` determines at a ceiling `A`, with the carry read at the churns at `A`. -/
+noncomputable def xTermsPqAt (x : ForkedBeaconState preset) (W : Nat) (A : Gwei) : Nat :=
+  4 * windowQueuedCoreExitStake x ((getCurrentEpoch x.state).toNat + W - 1) +
+    2 * openingRotation x +
+    4 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
+      x.state +
+    4 * openingDeficit x + slashedRefStake x.state
+
+/-- At the ceiling `pinCoreTotal` the terms are `xTermsPq`. -/
+theorem xTermsPqAt_pinCoreTotal (x : ForkedBeaconState preset) (W : Nat) :
+    xTermsPqAt (config := config) x W (pinCoreTotal config preset) =
+      xTermsPq (config := config) x W := rfl
+
+/-- **Accountable safety at PQ over a window that `x` certifies at a ceiling `A`.**
+
+It is `accountable_of_certifiedWindowPq` with the churns and the carry read at `A`.
+
+`A` bounds each tail's window, and stays a premise until pq-orbit-swarm task 459. -/
+theorem accountable_of_certifiedWindowPqAt {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total)
+    {W B : Nat} (within : windowEpochs x b.state.finalizedCheckpoint.epoch.toNat ≤ W)
+    (chargesLeft : derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left ≤ B)
+    (chargesRight : derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right ≤ B)
+    (A : Gwei) (ceilingLeft : WindowCeiling left b.state.finalizedCheckpoint.epoch.toNat A)
+    (ceilingRight : WindowCeiling right b.state.finalizedCheckpoint.epoch.toNat A)
+    (certified : 100 * (directChargesPqAt config preset W A + xTermsPqAt (config := config) x W A +
+      2 * B) ≤ 3 * SAFETY_DECAY.toNat * total.toNat) :
+    ((100 - 3 * SAFETY_DECAY.toNat) * total.toNat ≤
+        300 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  rcases accountable_share_directAt shared left right parameters genesis caps window order fits
+    bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
+    core A ceilingLeft ceilingRight with bound | collision
+  · rcases bound with direct | hashes
+    · set high := b.state.finalizedCheckpoint.epoch.toNat
+      refine .inl (.inl (certified_of_charges
+        (charges := directChargesPqAt config preset (windowEpochs x high) A +
+          directObservedPqAt (config := config) x high A left right)
+        (by omega) (le_trans ?_ certified)))
+      -- The window of the conflict ends at or before the certified window's last epoch.
+      have last : high ≤ (getCurrentEpoch x.state).toNat + W - 1 := by
+        unfold windowEpochs at within
+        omega
+      have queued := windowQueuedCoreExitStake_mono x last
+      -- The charges grow with the window's epochs.
+      have rates : directChargesPqAt config preset (windowEpochs x high) A ≤
+          directChargesPqAt config preset W A := by
+        unfold directChargesPqAt
+        have := Nat.mul_le_mul_right
+          (6 * exitCapAt config preset A + 4 * consolidationCapAt config preset A) within
+        omega
+      have tails := max_le chargesLeft chargesRight
+      unfold directObservedPqAt xTermsPqAt
+      omega
+    · exact .inl (.inr hashes)
+  · exact .inr collision
+
+
 /-! ## Mainnet rows
 
 A core of `CORE_SIZE` members at one balance, with `xTermsPq = 0` and `B = 0`.
@@ -150,6 +224,63 @@ theorem certifiedWindow_mainnet :
       (certifiesMainnet 128 49 ∧ ¬ certifiesMainnet 128 50) ∧
       ¬ certifiesMainnet 32 0 := by
   decide
+
+/-! ## Mainnet rows at a ceiling (pq-orbit-swarm task 484)
+
+The direct charges read at `ceilingMainnet`, with the observed terms at zero. -/
+
+/-- The rows' ceiling: the core, a capped orbit, and 512 ETH an epoch of entries for 1,200 epochs.
+-/
+def ceilingMainnet (m : Nat) : Gwei :=
+  UInt64.ofNat (coreMainnetAt m +
+    Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    1200 * pinExitChurn Config.mainnet Preset.mainnet)
+
+/-- Whether the charges at the ceiling over `W` epochs fit the 10% decay target of the core. -/
+def certifiedAtMainnet (m W : Nat) : Prop :=
+  100 * directChargesPqAt Config.mainnet Preset.mainnet W (ceilingMainnet m) ≤
+    3 * SAFETY_DECAY.toNat * coreMainnetAt m
+
+instance (m W : Nat) : Decidable (certifiedAtMainnet m W) := by
+  unfold certifiedAtMainnet; infer_instance
+
+/-- **The rows at the ceiling, with the observed terms at zero.**
+
+For members at 1,024, 512 and 128 ETH, 870, 663 and 206 epochs are the largest windows.
+
+The churns at the ceilings are 306/153, 194/97 and 128/55 ETH; 128 ETH is the exit floor.
+
+The 1,024 ETH ceiling is 10,051,584 ETH, so `UInt64.ofNat` does not wrap. -/
+theorem certifiedAtMainnet_rows :
+    certifiedAtMainnet 1024 870 ∧ ¬ certifiedAtMainnet 1024 871 ∧
+      certifiedAtMainnet 512 663 ∧ ¬ certifiedAtMainnet 512 664 ∧
+      certifiedAtMainnet 128 206 ∧ ¬ certifiedAtMainnet 128 207 ∧
+      (ceilingMainnet 1024).toNat = 10051584 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 306 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 153 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 194 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 97 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 128 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 55 * 10 ^ 9 := by
+  decide
+
+/-- **A core of 32 ETH members is not covered over any window, at any ceiling.**
+
+Its fixed charges are 71,681 ETH, above 30% of its 229,376 ETH.
+
+Of them 43,008 ETH are four window terms of 7,168 members: the hysteresis bands, not the churn. -/
+theorem certified_32_mainnet (W : Nat) (A : Gwei) :
+    3 * SAFETY_DECAY.toNat * coreMainnetAt 32 <
+      100 * directChargesPqAt Config.mainnet Preset.mainnet W A ∧
+      4 * (StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat) =
+        43008 * 10 ^ 9 := by
+  have fixed : 3 * SAFETY_DECAY.toNat * coreMainnetAt 32 <
+      100 * (14 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        4 * (StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat) +
+        Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat) := by decide
+  refine ⟨lt_of_lt_of_le fixed ?_, by decide⟩
+  unfold directChargesPqAt
+  omega
 
 /-! ## Against the spec's period
 
