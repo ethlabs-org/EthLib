@@ -139,7 +139,8 @@ INFLOW_OBSERVED_MASS = 18_986_462_064_552
 
 
 def consolidation_inflow(depth, churn_per_epoch):
-    """The deep inflow term `9 * (k * C + 8,192 ETH + excess)` with `k = d - 2`, in Gwei.
+    """
+    The deep inflow term `9 * (k * C + 8,192 ETH + excess)` with `k = d - 2`, in Gwei.
 
     The excess of the measure over the booked effective stake is the measured one.
     The steady rows hold no queued consolidation, so it is 0 there.
@@ -252,7 +253,8 @@ def main():
         " C = 192 ETH is the row's total over 2^16; C = 1,024 ETH is the largest PQ"
         f" consolidation churn. The observed column charges {INFLOW_COEFFICIENT} times"
         f" {PA.eth(INFLOW_OBSERVED_MASS)} ETH, the largest measure of a 41-epoch window of the"
-        " queue at slot 15,866,634. The figures are conditional on the chained-inflow and booking invariant.",
+        " queue at slot 15,866,634. The figures are conditional on the chained-inflow and"
+        " booking invariant.",
         "",
         "| Depth | C = 192 | Margin used | C = 1,024 | Margin used | Observed | Margin used |",
         "|---:|---:|---:|---:|---:|---:|---:|",
