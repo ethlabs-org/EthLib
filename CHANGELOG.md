@@ -27,6 +27,52 @@ Not yet released.
 
   A caller drops the argument.
 
+### BlockCredits drops its unneeded lookahead and wellFormed premises
+
+- **Statement change:** `processOperations_floor` (`Proofs/Transition/BlockCredits.lean`) drops `lookahead` and `wellFormed` (pq-orbit-swarm task 361, EthLib PR 145).
+  The floor reads the slashings, conversions and ledger of the operations, never the flag credit, so it holds at every fork from Electra with no attesting-set premise.
+
+  ```text
+  old: processOperations_floor (electra) (matched) (lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD)
+         (wellFormed : AttestingSetsWellFormed s) (computed) (found) (capped) (unslashed)
+  new: processOperations_floor (electra) (matched) (computed) (found) (capped) (unslashed)
+  ```
+
+- **Statement change:** `BlockCredits.block_balances` drops `lookahead` and keeps `wellFormed`.
+  Its flag-credit clause reads only that the members of the attesting sets of each epoch up to the current one are active there, which a steady step keeps without lookahead.
+
+  ```text
+  old: block_balances (lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD) (wellFormed) (matched) (computed)
+  new: block_balances (wellFormed) (matched) (computed)
+  ```
+
+- **Statement change:** `processBlock_balance_rise_le`, `processBlock_balance_le_creditBound` and `processBlock_balance_le_creditBound_of_fit` (`Proofs/Transition/BlockCreditBound.lean`) drop `lookahead`, which they took only for `block_balances`.
+  `PqRing.blockCredits_le_flagGain` (`review/pq-ring/PqRing/RetainedGain.lean`) drops it too.
+
+  ```text
+  old: processBlock_balance_rise_le (pq) (apart) (lookahead : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD) (sets) (matched) (ok)
+  new: processBlock_balance_rise_le (pq) (apart) (sets) (matched) (ok)
+  ```
+
+- **BREAKING CHANGE, definition change:** the field `BlockCredits.Credited.potential` takes `MembersActive o` before `Reads o base`.
+  A caller that applies `potential` must supply a proof of `MembersActive o`.
+  Code that constructs a `Credited` must accept the extra argument, and may ignore it.
+
+  ```text
+  old: potential : ∀ altair base count, 2 ^ 64 ≤ count → Reads o base → … → …
+  new: potential : ∀ altair base count, 2 ^ 64 ≤ count → MembersActive o → Reads o base → … → …
+  ```
+
+- New: `BlockCredits.MembersActive` and `BlockCredits.MembersActive.of_wellFormed`.
+  `isActiveAt_of_getAttestingIndices_of` (`Proofs/Transition/Totality/FlagsActive.lean`) is now public.
+- **BREAKING CHANGE, removed:** `processOperations_floor_of_lt` (`Proofs/Transition/BlockCredits.lean`) is retired, with no alias.
+  `processOperations_floor` now holds at every fork from Electra, so the `fork < .pq` premise was unused. No caller in EthLib read it.
+
+  ```text
+  old: processOperations_floor_of_lt (electra) (before : fork < .pq) (matched) (computed) (found) (capped) (unslashed)
+  new: processOperations_floor (electra) (matched) (computed) (found) (capped) (unslashed)
+  ```
+
 ### The active count needs distinct keys only among the active validators
 
 - **No statement change:** `activeCount_le_refCount`, `activeCount_le_refCount_of_lookahead`, `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` keep `keys : NoLegacyKeyCollision shared` (pq-orbit-swarm task 360).
