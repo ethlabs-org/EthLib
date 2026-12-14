@@ -67,6 +67,12 @@ The upgrade stores that cap in bytes 1 and 2, over the 8,192 increments its owne
 
 So the capped balance of validator 16 rises from 2,048 to 2,100 ETH, with no token.
 
+This holds at d6491af02, the consolidation pin of this branch, and not at 60f972c2b.
+
+There (fork.md :194-203) a non-target's threshold rises to its effective balance, not its balance.
+
+So at 60f972c2b validator 16 keeps a cap of 2,048 ETH, and this witness fails.
+
 What the states are not:
 
 - They carry no run premise, like BoundaryControl's state, and are not shown reachable.

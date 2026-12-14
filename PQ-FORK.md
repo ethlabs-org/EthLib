@@ -9192,6 +9192,9 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The upgrade stores that cap in bytes 1 and 2, over the 8,192 increments the owner set.
   Old → new: `pending_caps : withdrawalMaxEffectiveBalance .pq pending = 8192000000000 ∧ …` → `pending_caps : withdrawalMaxEffectiveBalance .pq raised = 2100000000000 ∧ withdrawalMaxEffectiveBalance .hegota pending = 2048000000000`; `pending_upgraded … withdrawalMaxEffectiveBalance .pq w = 8192000000000 …` → `… = 2100000000000 …`, where `raised` is `pending` with 2,100 increments stored; `PendingFacts` states `m.validators.data[16]? = some raised` in place of `some pending`.
   The kernel checks the merged state (`pendingFacts_hezePending`), so the raise is evaluated, not assumed.
+  This witness holds only at d6491af02, the consolidation pin of this branch.
+  At 60f972c2b (fork.md:194-203) a non-target's threshold rises to its effective balance, not its balance, so validator 16 keeps a cap of 2,048 ETH and the stored-cap half no longer fails there.
+  The merge half does not depend on this rule.
   `upgradeBalanceReplay_crossing_nonempty` reads `upgradeBalanceReplay_electra_crossing` on the merge-target state: the replay is not empty.
   What the states are not: they carry no run premise and are not shown reachable from genesis.
   Every effective balance in both Heze input states is at most the Heze cap of 2,048 ETH; some balances are above it, as Heze allows until the sweep.
