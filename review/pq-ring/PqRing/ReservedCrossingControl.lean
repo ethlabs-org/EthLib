@@ -113,12 +113,12 @@ def raisedCapCredentials : Bytes32 :=
 /-- A compounding validator at 2,048 ETH, active from epoch 0 and not exiting. -/
 def member (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, credentials, 2048000000000, false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- Validator 16 of `hezePending`: a stored cap of 8,192 ETH, to activate at epoch 20. -/
 def pending : Validator :=
   ⟨⟨Vector.replicate 48 40⟩, storedCapCredentials, 2048000000000, false, 0, 20,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The consolidation entry of `source` into `target`, written at slot 0, so finalized.
 
@@ -308,7 +308,8 @@ theorem epoch_offset {e : Epoch} (ten : e = 10) {offset : Nat} (within : offset 
 
 A registered validator is unchanged, and an unregistered one only exits earlier. -/
 theorem active_of_upgraded {delay : Epoch} {m : BeaconState Preset.minimal .hegota}
-    {out : Array Validator} (ok : computeValidators delay m = .ok out) (i : Nat)
+    {sweepThresholds : Std.TreeMap Nat Gwei} {out : Array Validator}
+    (ok : computeValidators delay m sweepThresholds = .ok out) (i : Nat)
     (hi : i < m.validators.data.size) (ho : i < out.size) {epoch : Epoch}
     (active : isActiveValidator out[i] epoch = true) :
     isActiveValidator m.validators.data[i] epoch = true := by
@@ -316,7 +317,8 @@ theorem active_of_upgraded {delay : Epoch} {m : BeaconState Preset.minimal .hego
   rw [eq, upgradePqValidator_eq computed] at active
   split at active
   · exact active
-  · simp only [isActiveValidator, upgradePqKeys, Bool.and_eq_true] at active ⊢
+  · simp only [isActiveValidator, upgradeSweepThreshold, upgradePqKeys, Bool.and_eq_true]
+      at active ⊢
     obtain ⟨activated, below⟩ := active
     refine ⟨activated, decide_eq_true ?_⟩
     have below := of_decide_eq_true below
@@ -460,7 +462,8 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
       · exact .inl active
       · exact .inr active
     refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 keptCap
-      ⟨upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m v),
+      ⟨upgradeSweepThreshold Preset.minimal {} 0
+          (upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m v)),
         Array.mem_of_getElem? (postValidators ▸ upgraded), active, fun _ => clean,
         atCap v (Array.mem_of_getElem? found) tenOrEleven⟩ few⟩
   · -- The committees: every slot of the epoch has members, and every active one is at the cap.

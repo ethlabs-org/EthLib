@@ -134,6 +134,7 @@ A Heze state built with an effective balance of 64 ETH + 1 Gwei would give 64 ET
 | `Validator.KeysAt`, before PQ | `xmssPubkey = zeroKey ∧ vrfRoot = zeroKey` → `… ∧ sweepThreshold = 0` | The layout of Phase 0 omits the field |
 | `Validator.keyFields`, `validatorKeyFields` | `(pubkey, xmssPubkey, vrfRoot)` → `(pubkey, xmssPubkey, vrfRoot, sweepThreshold)` | The frames carry the threshold |
 | PqRing `upgradePqKeys_keyFields_of_pubkey` → `upgradePqKeys_keys_of_pubkey` | equal `keyFields` → equal XMSS key and VRF root | The key fields now hold the threshold, which `upgradePqKeys` does not read from the 48-byte key |
+| PqRing `ReservedCrossingControl.active_of_upgraded` | `computeValidators delay m = .ok out` → `computeValidators delay m sweepThresholds = .ok out` | The map is an argument of `compute_validators`; its validator literals take threshold zero, as before PQ |
 
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
