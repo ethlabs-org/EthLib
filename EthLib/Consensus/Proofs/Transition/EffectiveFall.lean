@@ -595,7 +595,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 /-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ.
 
-It is the read after the slot's own transition, less the read after the upgrades (r829 (iii)).
+It is the read after the slot's own transition, less the read after the upgrades (the merge's loss).
 
 The PQ upgrade merges consolidation registrations, so an active source can end at 0.
 
@@ -2871,7 +2871,7 @@ theorem effectiveFall_le_of_scales_risers
         --
         -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
         --
-        -- That merge loss is the one of r829 (iii).
+        -- That is the merge's loss.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3749,7 +3749,7 @@ theorem effectiveFall_le_of_scales
         --
         -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
         --
-        -- That merge loss is the one of r829 (iii).
+        -- That is the merge's loss.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3881,7 +3881,7 @@ theorem effectiveFall_le
         --
         -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
         --
-        -- That merge loss is the one of r829 (iii).
+        -- That is the merge's loss.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --

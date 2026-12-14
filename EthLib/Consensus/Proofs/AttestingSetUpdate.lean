@@ -25,7 +25,7 @@ So the update keeps `AttestingSetsNodup`, `AttestingSetsInRange` and `AttestingS
 
 The mainnet and minimal parameters also fit the bound of the set's lists (`AttestingSetFits`).
 
-The proofs follow lane E's membership lemmas (`review/pq-ring`, M1–M4) and L8's orbit lemma (M5).
+The proofs follow the membership lemmas of `review/pq-ring` (M1–M4) and L8's orbit lemma (M5).
 -/
 
 @[expose] public section
@@ -605,7 +605,7 @@ During an inactivity leak nothing enters, and `core_entry_balance` gains what le
 
 Since spec 56c37e91b it gains at most up to `MAX_EFFECTIVE_BALANCE_PQ`.
 
-The bound over a window of updates, and the weak subjectivity period it gives, are R4's (r716).
+The bound over a window of updates, and the weak subjectivity period it gives, are R4's.
 -/
 
 /-- The sum of the second components of a list of pairs, on natural numbers. -/

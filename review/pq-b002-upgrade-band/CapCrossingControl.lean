@@ -4,7 +4,7 @@ import EthLib.Consensus.Transition.UpgradePq
 /-!
 # A stored cap above 2048 ETH breaks the band right after the PQ upgrade
 
-Arbitrary-state control for the band exception of the PQ upgrade (r443, r450).
+Arbitrary-state control for the band exception of the PQ upgrade.
 
 Heze ignores bytes 1 and 2 of compounding credentials, so its cap is 2048 ETH.
 

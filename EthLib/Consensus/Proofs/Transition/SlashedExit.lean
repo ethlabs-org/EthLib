@@ -605,7 +605,7 @@ theorem Run.newly_slashed_initial_exited_unwithdrawable {x y : ForkedBeaconState
     getCurrentEpoch x.state < v.withdrawableEpoch := by
   apply UInt64.not_le.mp
   intro withdrawn
-  -- The flag alone survives the PQ merge, so no registration premise is needed (r821).
+  -- The flag alone survives the PQ merge, so no registration premise is needed.
   have flag := (CapStep.run_retired_unslashed run caps delay
     i v w before after exited unslashed withdrawn).1
   simp [slashed] at flag

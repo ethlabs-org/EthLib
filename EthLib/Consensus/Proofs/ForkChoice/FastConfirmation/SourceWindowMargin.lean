@@ -3280,7 +3280,7 @@ public theorem Execution.source_surplus_or_historical_evidence_with [DecidablePr
     (pqWindows : .pq ≤ fork → config.CommitteeWindowsFit preset)
     -- From PQ each behind shuffling source of the caller's windows advances to its epoch's start.
     --
-    -- It is an input here, open at r943 and r955.
+    -- It is an input here.
     --
     -- `HeldHeadAdvanceInputs.shufflingSourcesAdvance` now supplies it.
     --

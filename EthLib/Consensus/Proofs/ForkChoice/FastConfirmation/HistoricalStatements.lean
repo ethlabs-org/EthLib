@@ -390,7 +390,7 @@ def SourceWindowReserveWith (store : Store preset fork) (head : Root)
     --
     -- the members that the store counts in the source.
     --
-    -- They are active there before PQ and voters of fork choice there from PQ (r925).
+    -- They are active there before PQ and voters of fork choice there from PQ.
     --
     -- Stakes are the source state's balances.
     100 * stake (fun v => balanceAt source v.toNat)
@@ -420,7 +420,7 @@ Take a prefix of the window that holds a whole epoch.
 
 Then the counted members of the window beyond it weigh at most the reserve.
 
-This is an open premise from PQ (r928), which ReceiverExits discharges. -/
+This is an open premise from PQ, which ReceiverExits discharges. -/
 def WindowExitBoundWith (store : Store preset fork) (source : BeaconState preset fork)
     (head : Root) (first last : Slot) (reserve : ℕ) : Prop :=
   (fork < .pq → ∀ epoch epochStart next epochEnd epochMembers,

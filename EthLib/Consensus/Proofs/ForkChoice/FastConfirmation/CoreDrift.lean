@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 /-!
 # Proofs: the core turnover of a window up to a horizon
 
-From PQ the direct-safety drift reads the core (r1015 §4c).
+From PQ the direct-safety drift reads the core.
 
 `CoreWindow` bounds what the updates of a near window remove from the source's voters.
 
