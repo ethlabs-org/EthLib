@@ -88,6 +88,19 @@ Its Heze state gives validators 0 and 5 `0x01` credentials and the others `0x02`
 - validator 4's threshold is out of range, so it stores the Electra cap of 2,048 ETH;
 - the registrations, the pending consolidation into 2 and the pending partial withdrawal of 2 stay as they were.
 
+Two more cases pin the order of the capped merge, at `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` of `work/pq-orbit-upstream-ready` (`fork.md` :162–203).
+Validator 1 has `0x02` credentials, a self-registration with sweep threshold 2,048 and 8,191 ETH; every other validator has `0x01` credentials.
+Validators 2 and 3, at 2 ETH and 1 ETH, register into 1.
+The merge admits a target balance of at most 8,193 ETH, so only the first of them in registration order applies:
+
+- `consolidations_order_two_then_one`: 2 applies and 1 ends with 8,193 ETH; 3 keeps its validator and its 1 ETH;
+- `consolidations_order_one_then_two`: 3 applies and 1 ends with 8,192 ETH; 2 keeps its validator and its 2 ETH.
+
+Each consolidation repeats 1's PQ data and threshold, which `60f972c2b` does not read, so the selection of earlier pins agrees on these states.
+Validator 1's credentials hold 8,192 ETH in bytes 1–2, the cap that earlier pins write there.
+`60f972c2b` leaves this already-compounding target's credentials unchanged, so both leave them as they are.
+Validator 1 ends with an effective balance of 8,192 ETH.
+
 `minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, `validator.md` :348–389 and :421–440).
 At that commit the collector skips an orbit single once it holds `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` orbit singles.
 Nine cases are the calls that the seven unit tests of `test/pq/unittests/test_block_attestations.py` make, and four are the calls of scenarios that EthLib wrote.
@@ -224,6 +237,7 @@ The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balan
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 The registration pass case is written by `test_registrations_consolidate_and_store_caps` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
+The two order cases are written by `test_consolidations_into_one_target_depend_on_order` in the same file, run with `--fork=heze` in a checkout of `60f972c2b`, and two runs give the same bytes.
 The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
 It runs the five unit tests of the specification unchanged and records each call they make to `compute_block_attestations`, so the expected attestations are those that the specification's own tests assert on.
 Its four scenarios, `test_block_attestations_slashing_of_three_indices`, `test_block_attestations_slashings_at_the_limit`, `test_block_attestations_slashings_over_the_limit` and `test_block_attestations_slashings_at_the_slashing_limit`, run on the state of the specification's test of slashings, and each asserts the claim listed above.
