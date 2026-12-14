@@ -5966,13 +5966,22 @@ That port is the follow-up row (r602, after the gate): runs ending before PQ the
 
 ### Registry totality for generic configurations
 
+**Superseded: the control below held at `352c4ac1e` and no longer fails.**
+At `352c4ac1e` the PQ registry stage read the consolidation churn after the Electra pass, so a zero quotient failed even on an empty registry.
+`ba4be1c0a` moved the churn read from the caller of `PqDeposits.refill` into `processSeatUpdates`, still inside the registry stage.
+Spec b002504af (port `83681aae8`) moved that read out of `process_registry_updates` into the seat pass later in `process_epoch`.
+Since spec fa80959a1 (port `a6ac38d91`) PQ runs the Electra pass unchanged, as the current mirror, spec 0272625d3, does.
+`review/pq-ring/PqRing/RegistryElectraControl.lean` proves that on the same state the stage returns that state under every configuration (`registry_ok`).
+Under the zeroed quotient the consolidation churn of that state still fails (`churn_fails`), so the stage reads no consolidation churn.
+
 `processRegistryUpdates_total_of_electra` gains `fork < .pq` after its Electra lower bound; its success and post-state conclusions stay unchanged.
 The old premises require a nonzero exit churn quotient, not a nonzero consolidation churn quotient.
 At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old premise holds when only `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is changed to zero.
-The PQ update cannot return a state because computing consolidation churn divides by zero.
-A Lean witness also proves the same state succeeds under the unmodified mainnet configuration: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
+The PQ update could not, at `352c4ac1e`, return a state, because computing consolidation churn divides by zero.
+A Lean witness also proved the same state succeeds under the unmodified mainnet configuration; `registry_ok_mainnet` in the control above now states it.
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
-At PQ, the public `processRegistryUpdates_total_of_pq` (RegistryPq) proves success under the PQ quotient, record, balance and cursor-room hypotheses: the slot, balances and effective balances stay, and consolidation-cursor room remains.
+When `d90a94569` wrote this note, `processRegistryUpdates_total_of_pq` (RegistryPq) proved success at PQ under the PQ quotient, record, balance and cursor-room hypotheses; that account is historical.
+Today (RegistryPq:60–85) it takes the premises of the Electra theorem except `summed` and `maximum`, with the Gloas exit churn quotient, with `AttestingSetsInRange` and a held attesting set of the current epoch, and no consolidation quotient or attester records; it keeps the slot, the balances, the effective balances and `earliestConsolidationEpoch`.
 It does not export the Electra exit-cost and carry inequalities.
 The callers are `Totality/EpochElectra:552,571` (PQ and pre-PQ) and `Totality/EpochExits:835` (pre-PQ); the restriction does not establish that either caller must change its statement.
 
