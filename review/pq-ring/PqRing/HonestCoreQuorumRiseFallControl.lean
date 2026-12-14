@@ -153,7 +153,9 @@ theorem proposer_price_mainnet :
 
 #print axioms proposer_price_mainnet
 
-/-- **Conditional on task 492: with `B` at 380 ETH, a 32 ETH core needs 97.1% at no carry.**
+/-- **A sensitivity assuming `BlockCreditWithin` at 380 ETH: a 32 ETH core needs 97.1%.**
+
+That is at no carry.
 
 Task 492 reprices the proposer term per epoch over attesting-set members.
 

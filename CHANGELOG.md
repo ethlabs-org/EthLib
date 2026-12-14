@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The band form of the honest core quorum with the priced terms
+
+pq-orbit-swarm task 497. No existing statement changes.
+
+- New module `Proofs/HonestCoreQuorumBandSums.lean`:
+  - `upOf`, `downOf`, `honestDownOf`, `honestKept` and `charge_le_dir`: the `e + 2` charges by direction.
+  - `quorum_next_epoch_charged` and `quorum_two_epochs_charged`: the two cases with the charge bounded by `M`.
+  - `upOf_le`, `fallFirst_le`, `downOf_le`, `stake_upOf_le`, `stake_honestDownOf_le`, `sum_riseCharge_le` and `sum_fallCharge_le`: a member's two-hop rise and fall cost one window term each, and the rest sums within the priced terms.
+  - `quorum_of_genesis_band_sums`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with `3·(Cred + B + openingSurplus)` and `Pen + Par + positionsDeficit`. A 32 ETH core needs 76.58% at carry 0, down from 99.2% under `quorum_of_genesis_sums`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`): `sources`, `table`, and `table_492`, an arithmetic sensitivity assuming `BlockCreditWithin x 379501674496`.
+
 ### The tail balance charges priced a priori
 
 pq-orbit-swarm task 494.
@@ -268,7 +279,7 @@ pq-orbit-swarm task 457.
   `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
   `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
   `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
-  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
+  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, a sensitivity assuming `BlockCreditWithin` at 380 ETH: 97.1% at carry 0.
 
 
 ### A witness for the PQ honest-key premise
