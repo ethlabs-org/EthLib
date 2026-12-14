@@ -128,6 +128,8 @@ From PQ a member of an attesting set need not be active on an arbitrary state.
 
 The control `review/pq-ring/PqRing/AttesterActivityControl` shows it (`activated_premise_fails`).
 
+It re-checks `review/pq-ring-exit-reserve-bound/AttesterActivityControl` at `e7aef964c`, retired.
+
 A caller on a reached run discharges the premise through `Run.attestingSetsWellFormed`.
 
 That needs the lookahead bound.

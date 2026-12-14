@@ -3444,7 +3444,7 @@ PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and
   - ring U4.1 `upgradeToPqRing_registrations` and U4.6 `upgradeToPqRing_distinct`;
   - the registration conjunct of `upgradeToPqMerged_carries`, `upgradeToPqRing_cases` and `upgradeToPq_carries`.
 - The ring's `regsOf` and `registrationsOf` of a PQ state are empty, so the ring facts that read them hold with no registration.
-- `OrbitV2Control` moves out of the built ring to `review/pq-ring-orbit-v2/`: it registers PQ data in a PQ state, which no longer has the list. It predates cut 3c and is not built.
+- `OrbitV2Control` moves out of the built ring to `review/pq-ring-orbit-v2/`: it registers PQ data in a PQ state, which no longer has the list. It predates cut 3c and is not built. It was retired after `5398cc140`, because it checks orbit-v2's late registration, which the ring does not have.
 
 ### More statements that change with the key model
 
@@ -4273,7 +4273,7 @@ The proof of `Execution.honestTargetVotes_of_byzantineStakeAtMost` takes the PQ 
 
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
 For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
-The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits`, an arbitrary state, not a reached run).
+The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits/OrbitRedrawControl.lean` at `c336f5f19`, an arbitrary state, not a reached run; kernel-checked at `c336f5f19` against an older library; re-check pending (pq-orbit-swarm task 355)).
 The source-read proofs and `ExitReserveBound` elaborate at r984. `ConfirmedCalls` and `ReceiverExits` elaborate at r987j.
 `ConfirmedCallStep` is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting:781`.
 The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`.
@@ -5247,7 +5247,7 @@ A source B queued after the fork gets withdrawable epoch about e + 261.
 So B is fully withdrawable while still queued, and its entry later moves a zero balance.
 Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch`, and only the exit queue restarts; since 1747ff569 neither queue restarts.
   So `PendingConsolidationsOrdered` keeps its pre-r754 statement at every fork: `bound < v.withdrawableEpoch` and `PendingWithdrawOrdered` hold with no fork guard. At the upgrade, every unslashed carried source's withdrawable epoch moves to `min(old, e + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, and a slashed source keeps its withdrawable epoch. That keeps the queue order and the cap against the carried earliest epoch, and an unslashed source stays past `bound` since that delay is positive.
-  The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)`. The arbitrary-state control is `review/pq-ring/PqRing/MergeSelfControl.lean`, re-checked against the current library for pq-orbit-swarm task 352: `apart_before` (the pair is apart and its source has an exit), `merge_self` (the merged queue is `[(0, 0)]`, so `PendingApart` fails) and `not_eligible` (the state breaks `RegisteredValidatorsEligible`). It was first written as `review/pq-ring-pending-consolidations/MergeSelfControl.lean` at 71abc2ea0, against an older library.
+  The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)`. The arbitrary-state control is `review/pq-ring/PqRing/MergeSelfControl.lean`, re-checked against the current library for pq-orbit-swarm task 352: `apart_before` (the pair is apart and its source has an exit), `merge_self` (the merged queue is `[(0, 0)]`, so `PendingApart` fails) and `not_eligible` (the state breaks `RegisteredValidatorsEligible`). It was first written as `review/pq-ring-pending-consolidations/MergeSelfControl.lean` at 71abc2ea0, against an older library; that file was last on pq-ring at `5398cc140` and is retired.
   Retired with the ring upgrade: the private `upgradeToPq_pendingConsolidations` and `upgradeToPq_copied`, which the merge and the restart falsify, and `pqSignerIndices_registered`. `Transition.PqRanking` retires `pqSignerIndices_eligible`, `Run.pqSigner_afterSlot`, `pqSignerIndices_size` and `pqSignerIndices_priority` (R1, r814): they describe `pqSignerIndices`, which the ring removed, and nothing reads them. Their ring analogues are lane E's U1–U5 on `computeUpgradeAttestingSet`. `computeValidators_candidate_iff` and `computeValidators_rankedPrefix` stay.
 - **The fork-choice voter set** (7f27e3d9f).
   `ForkChoice.Head` and `ForkChoice.AttestationScores` state the score over `forkChoiceBalances`: the unslashed active validators before PQ, and from PQ the unslashed validators of `getForkChoiceIndices`. `forkChoiceBalances_of_lt` and `forkChoiceBalances_ok_of_getAttestationScore` are new, and `unslashedActiveBalances_ok_of_getAttestationScore` keeps its statement.
@@ -5282,7 +5282,7 @@ Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and 
   `getAttestingIndices_eq_of_foldlM` takes `sets : SetsKept state first` in place of the retired attester records, from `Transition.SetsKeptBlock` (`setsKept_processBlock` and the steps before the votes).
   `upgradeNext_validators_of_pq` states the validators through the consolidation merge (L2's r672 form, ported unchanged); `ChainStep.exit_assigned_activated` keeps its statement.
 - `Transition.EligibilityAssigned` and `Transition.EligibilityAppended` follow the registry pass of 0272625d3, which is the Electra pass at PQ and so activates.
-  Q at PQ's registry stage now needs a finalized epoch below FAR, as before PQ. The arbitrary-state control is `review/pq-ring/PqRing/RegistryQControl.lean`, re-checked against the current library for pq-orbit-swarm task 352 (first written as `review/pq-ring-registry-q/RegistryQControl.lean` at 882d3fffe, against an older library): a 16 ETH validator with no eligibility epoch is activated when the finalized epoch is FAR, which breaks `ActivatedEligible` and `EligibleKept` (`entry_breaks_q`, `registry_breaks_q`), and the same stage keeps Q with the finalized epoch 8 (`registry_keeps_q_of_finalized`). On a run the old checkpoints stay below FAR, so no run-level statement changes.
+  Q at PQ's registry stage now needs a finalized epoch below FAR, as before PQ. The arbitrary-state control is `review/pq-ring/PqRing/RegistryQControl.lean`, re-checked against the current library for pq-orbit-swarm task 352 (first written as `review/pq-ring-registry-q/RegistryQControl.lean` at 882d3fffe, against an older library; that file was last on pq-ring at `5398cc140` and is retired): a 16 ETH validator with no eligibility epoch is activated when the finalized epoch is FAR, which breaks `ActivatedEligible` and `EligibleKept` (`entry_breaks_q`, `registry_breaks_q`), and the same stage keeps Q with the finalized epoch 8 (`registry_keeps_q_of_finalized`). On a run the old checkpoints stay below FAR, so no run-level statement changes.
   `eligibleKept_processRegistryUpdates` and `activatedEligible_processRegistryUpdates_pq` take `finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH`.
   `eligibleKept_updateRegistryEntryElectra` (PQ, no premise) retires; `eligibleKept_updateRegistryEntryElectra_of_finalized` covers every fork.
   `eligibleKept_seatPass` retires with the seat pass. `processEpoch_of_stages_finalized` offers the finalized premise to `.registry` in place of `.seats`.
@@ -5641,7 +5641,7 @@ These revisions are not a single passing build.
 - `processBlock_registeredEligible`: the draft adds the same bound; a successful PQ block with a self-build bid and a voluntary exit for validator 0 assigned exit epoch 70 and retained the registration.
   That witness no longer applies: the PQ block body carries no voluntary exits (`voluntaryExits : Until .pq fork …`, `Containers/Block.lean:120`).
   The cut is still forced through a slashing in the block: from PQ `removeValidatorPqRegistration` keeps the list (`Mutators.lean:163–169`), so `slashValidator` reaches `initiateValidatorExit`, which assigns a finite exit and keeps the registration.
-  Kernel control: `blockSlashing_not_registeredEligible` (`review/pq-unit3-f-controls/BlockSlashingControl.lean`, `work/caspar/pq-unit3-f-controls` at `3bbb83988`): a whole PQ block at slot 80 with one proposer slashing of registered validator 0 succeeds, gives it a finite exit and keeps the registrations.
+  Kernel control: `blockSlashing_not_registeredEligible` (`review/pq-unit3-f-controls/BlockSlashingControl.lean`, `work/caspar/pq-unit3-f-controls` at `3bbb83988`, last on pq-ring at `b3af0e2ea`; kernel-checked at `3bbb83988` against an older library; re-check pending (pq-orbit-swarm task 353)): a whole PQ block at slot 80 with one proposer slashing of registered validator 0 succeeds, gives it a finite exit and keeps the registrations.
   The theorem permits the witness's `acceptAll` signature checks and constant-true engine; this is not a claim about a BLS-valid block.
 - `processRegistryUpdates_registeredEligible`: the draft adds the same bound; the complete registry update ejected validator 0 at epoch 70 and retained the registration.
   Each transition was evaluated separately on the same minimal PQ input at `263eb5fe`: one active registered compounding validator, 16 ETH effective, exit initially `FAR`.
@@ -5901,17 +5901,20 @@ For example, at epoch 5 a validator activated at 0 with exit `FAR` and no attest
 This example explains each predicate substitution below in `Proofs.Accessors`.
 The PQ index list also excludes a replaced signer from its replacement epoch onward.
 `isActiveValidatorAtFork` no longer reads its fork: it is `isActiveValidator` (`Accessors.lean:105–106`), so "fork-aware activity" below is ordinary activity.
-From PQ, `getActiveValidatorIndicesChecked` returns `.ok` of the record-based indices, with no conversion to 64 bits (`Accessors.lean:213–214`).
+From PQ, `getActiveValidatorIndicesChecked` reads the members of the attesting set, with no conversion to 64 bits (`Accessors.lean:262`).
 
 - `mem_getActiveValidatorIndices_of_isActiveAt`: ordinary activity implies membership only with the added `fork < .pq` premise; `mem_getActiveValidatorIndices_of_attesting` takes `isAttestingAtFork` instead, and `mem_getActiveValidatorIndices_pq` states PQ membership.
   Readers to migrate include fast-confirmation indicators, sets, receiver exits, historical transport, margin drift, balance bounds, whistleblower and exit charges; also committee agreement, head totality, sibling cap and the inactivity-leak voter.
-- `getActiveValidatorIndicesChecked_eq_ok_iff`: success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
-- `getActiveValidatorIndicesChecked_error`: the statement is unchanged (the only error is overflow); its proof filters by fork-aware activity.
+- `getActiveValidatorIndicesChecked_eq_ok_iff`: before PQ, success with the pure list is equivalent to every fork-active position fitting in 64 bits, instead of every ordinarily active position.
+  From PQ, success is equivalent to the ring holding the attesting set of the epoch.
+- `getActiveValidatorIndicesChecked_error`: before PQ the only error is overflow, and the proof filters by fork-aware activity.
+  From PQ the read propagates the error of the attesting-set read (`Proofs/Accessors.lean:424–428`).
 - `getActiveValidatorIndicesChecked_eq_error`: an out-of-range active position implies overflow only before PQ.
-  From PQ the read never fails, so the overflow conclusion is false whenever an active position reaches `2^64`.
+  From PQ the read fails only when the attesting set is not held, never by overflow, so the overflow conclusion is false whenever an active position reaches `2^64`.
 - `lt_of_getActiveValidatorIndicesChecked_ok`: a successful read bounds every active position by `2^64` only before PQ.
   From PQ the read succeeds without converting any position, so success bounds none.
   Kernel controls: `big_checked`, `eq_error_fails` and `lt_ok_fails` (`review/pq-unit3-f-controls/ActiveIndexControl.lean`, at `3bbb83988`): a PQ state with `2^64 + 1` registry entries and one record reads `.ok [0]`.
+  The file was retired after `b3af0e2ea`, because the attester records it built are gone; `getActiveValidatorIndicesChecked_eq_ok_iff` (`Proofs/Accessors.lean:376`) now gives the claim: from PQ the read is `ok` exactly when the attesting set is held, whatever the registry size.
 - `mem_iff_of_getActiveValidatorIndicesChecked_ok`: membership is equivalent to an indexed validator satisfying fork-aware activity.
 - `mem_getActiveValidatorIndices_of_indexable`: the membership characterization under indexability uses fork-aware activity.
 - `mem_getActiveValidatorIndices`: the membership characterization under the registry size bound uses fork-aware activity.
@@ -7124,7 +7127,8 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   The last case states that the validator before the reserve exit was never activated; proving the exception about the validator after the block needs a frame over the later block steps, which is open.
 - The `CapStep` companions `AssignedPartials`, `UnassignedEligibleBalance` and `ScheduledFree` take `f < .pq`; every reader is before Gloas.
   The pre-key charge conjunct of `CapStep.registry` takes `f < .pq`.
-  `UnassignedEligibleBalance` is forced, by `registry_exits_unseated` and `refund_breaks_unassignedEligibleBalance` (`review/pq-validator-caps/UnseatedRefundControl.lean`).
+  `UnassignedEligibleBalance` was forced by `registry_exits_unseated` and `refund_breaks_unassignedEligibleBalance` (`review/pq-validator-caps/UnseatedRefundControl.lean` at `04a2556ff`, retired with `exitUnseatedEntrants`).
+  It is not known to be forced on the current mechanism, as for the three sibling cuts below.
   There the registry stage exits an unseated entrant with no activation, and at its withdrawable epoch the sweep withdraws its whole balance.
   The old controls of the other three cuts ran `moveToActiveValidator`, which unit 3 removed.
   `moveToAttestingSet` writes an activation only when it is `FAR`.
@@ -7149,13 +7153,13 @@ The predicate lives in `ActiveKept` or a module below it, so `ActiveKept` and `A
   For the append-only theorems that matters only for a validator appended in the same slot, in the epoch step before the upgrade.
   `UnassignedKept.upgradeNext` says more: every unassigned suffix stays unassigned, so a validator appended in an earlier step and still unassigned breaks it too.
   Their content before PQ is master's.
-  Controls (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean`) separate the local writes, not successful whole steps:
+  Controls (`review/pq-unit3-new-unassigned/NewUnassignedControl.lean` at `dac95f9fd`, retired with the removed deposit applicator and record shape) separate the local writes, not successful whole steps:
   - `blsDeposit_exits` runs the PQ deposit applicator on a state with an empty registry and queue, and validator 0 gets exit 10;
   - `upgrade_exits_fresh` runs the per-validator upgrade on one validator, which goes to exit 10.
   No reachability claim follows from them.
   The epoch-deposits pin removes the deposit break: a new unregistered validator stays unassigned until the next registry update, so `blsDeposit_exits` no longer applies there.
   So the port tries the lift for slots that do not cross, to `n.fork < .pq ∨ .pq ≤ m.fork`.
-  The upgrade still exits such a validator and `upgrade_exits_fresh` is unaffected, so the upgrade break and the cut of the crossing slot stay.
+  The upgrade still exits such a validator, so the upgrade break and the cut of the crossing slot stay; `upgradePqValidator_eq` (`Proofs/Transition/UpgradePq.lean:211`) now gives that exit in place of `upgrade_exits_fresh`.
 - All controls are constructed states.
   The reached path is the designed reserve exit of an unscheduled reserve validator.
 
@@ -7761,7 +7765,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   That band reads the cap of the effective-balance update, which freezes an active validator without a seat at its effective balance.
 - **Reason:** the `up` arm of `Hysteresis` is false at PQ.
   The update freezes a reserve validator's effective balance while its balance can grow, by a top-up or by reserve rewards.
-- **Evidence:** control `review/pq-unit3-quorum-drift/HysteresisControl.lean` at `f6d3b5549`, kernel-checked on one constructed minimal PQ state that is not a run from genesis.
+- **Evidence:** control `review/pq-unit3-quorum-drift/HysteresisControl.lean` at `f6d3b5549` (retired because the seat-based frozen cap is gone), kernel-checked on one constructed minimal PQ state that is not a run from genesis.
   - `hysteresis_up_fails`: a compounding reserve validator with a 32 ETH effective balance and a 132 ETH balance breaks the `up` arm.
   - `updateHysteresisAt_holds`: the band at the update cap holds there, because the cap is frozen.
   - `updateHysteresisAt_fails_at_exit`: with exit epoch at the current epoch the validator is inactive, its cap is the largest, and the band at the update cap fails.
@@ -7810,7 +7814,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   Superseded: see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
 - **Reason:** from PQ, `increase_frozen_effective_balance` (spec dd4341ea7) raises a reserve target of a consolidation.
 - **Evidence:**
-  - Stage control `FrozenDriftControl`, kernel-checked on a constructed minimal PQ state that is not a run from genesis.
+  - Stage control `FrozenDriftControl` (`review/pq-unit3-f1/FrozenDriftControl.lean` at `09036f696`, retired because the frozen-cap model is gone), kernel-checked on a constructed minimal PQ state that is not a run from genesis.
     One pending-consolidations pass and one update take a reserve target from 32 to 33 ETH effective while its balance goes from 31.9 to 32.9 ETH.
     The raise credits exactly the 1 ETH that the target gained.
     It refutes the old upper bounds of a stage, not the gain bound or the joining bound of a run.
@@ -7927,7 +7931,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Reason:** three PQ stages of the epoch are not ported to the reserved replay.
   - The pending deposits run the PQ arm of `applyPendingDeposit`: XMSS keys register, and other new keys stay unregistered until the seat pass exits them. The deposit frame of `Reserved/Operations` reads the pre-PQ arm only.
   - The pending consolidations raise the frozen effective balance of a seatless reserve target (`Requests:218–223`, `PqDeposits:113–123`). A successful raise adds at most the moved amount, rounded down to whole increments and capped at the largest effective balance. The pass facts of `Reserved/Epoch` read an unchanged registry.
-    The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` shows that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
+    The raise does not break the reserve cut or the covers: `review/pq-unit3-epoch/FrozenRaiseCoverControl.lean` at `39b05cbe5` (retired because the frozen-cap model is gone) showed that it adds at most the moved amount, and the payment gives the target that many tokens at the endpoint.
   - The effective-balance updates cap a seatless active key at its own effective balance.
   The reserve rewards stage writes only balances and records one reserve event, so it is a frame step; the registry, slashings and eth1 reset stages keep the lifecycle through `EpochStage.Edge.registryLifecycle_atFork`.
   `startBeforePq` is needed because the pending-consolidation order at `x` bounds an unslashed source's withdrawable epoch only before PQ.
@@ -8432,8 +8436,8 @@ The review column links the verdict for each row.
 
 | Theorem | Evidence | Landed | Review |
 |---|---|---|---|
-| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the record indices unconverted (`Accessors.lean:213–214`), so it never overflows; control `eq_error_fails` (`3bbb83988`) | `75c7db9d2` | aea8 ACCEPT |
-| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`) | `75c7db9d2` | aea8 ACCEPT |
+| `getActiveValidatorIndicesChecked_eq_error` | broken: from PQ the checked read returns the attesting-set members unconverted (`Accessors.lean:262`), so it never overflows; control `eq_error_fails` (`3bbb83988`; retired after `b3af0e2ea`, now `getActiveValidatorIndicesChecked_eq_ok_iff`) | `75c7db9d2` | aea8 ACCEPT |
+| `lt_of_getActiveValidatorIndicesChecked_ok` | broken: as the row above; success bounds no position; control `lt_ok_fails` (`3bbb83988`; retired after `b3af0e2ea`, now `getActiveValidatorIndicesChecked_eq_ok_iff`) | `75c7db9d2` | aea8 ACCEPT |
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | aea8 ACCEPT |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | aea8 ACCEPT |
@@ -8758,7 +8762,7 @@ Competing failures (kernel-checked, `Proofs/Gossip/AttesterSlashingFailures`):
 
 ## The orbit v2 control reads the 144-bit wire
 
-`OrbitV2Control` uses 36-byte preregistered keys and 72-byte validator registration data.
+`OrbitV2Control` (retired after `5398cc140`, with orbit-v2's late registration) uses 36-byte preregistered keys and 72-byte validator registration data.
 It still shows the two different late registrations at eligibility epoch 13 with finality at epoch 10.
 The change adapts the historical control to the current carrier and changes only the widths.
 
