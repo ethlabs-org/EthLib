@@ -930,7 +930,7 @@ theorem foldlM_processAttestation_collected {budget scoreBound scale : Nat}
       getBlockRoot state g.1.target.epoch = .ok g.1.target.root ∧
         ∃ m ∈ g.2, m.attesterIndex = index)
     (fun g => g.1.target.epoch == getCurrentEpoch state)
-    (forall₂_imp_of_mem collected.2.2 fun g _ member group funds first shaped holds
+    (forall₂_imp_of_mem collected.2.2.1 fun g _ member group funds first shaped holds
         participation paid room => by
       -- The steps write only balances, flags and payments, which the collector does not read.
       have kept : AttesterReadsKept config (computeEpochAtSlot preset g.1.slot) state first := by
