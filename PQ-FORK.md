@@ -7,6 +7,31 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The active count needs distinct keys only among the active validators (pq-orbit-swarm task 360)
+
+**Status: OPEN for review.**
+`activeCount_le_refCount` and its `_of_lookahead`, `_mainnet` and `_minimal` forms take `keys : NoLegacyKeyCollision shared`.
+A cross-family review (pq-orbit-swarm task 358) accepts that premise as sufficient, not necessary.
+The count reads only the keys of the validators active at `x`.
+A key shared by two validators that are not active leaves it unchanged.
+
+The counting lemma is now exposed with that narrower premise.
+`ActiveKeysDistinct state` (new, `CountPath.lean`) says that two indices active at the current epoch with one key are one index.
+`activeCount_le_activeKeys_card` (new) bounds the active count of any state by its active keys.
+It needs active indices that do not repeat, lie in the registry and have distinct keys.
+`activeCount_le_refCount_of_activeKeysDistinct` (new) is the same bound on a run from genesis, with `ActiveKeysDistinct x.state` in place of `keys`.
+`ActiveKeysDistinct.of_pubkeysDistinct` (new) derives the narrower premise from distinct registry keys.
+The four `activeCount_le_refCount` forms keep their statements, and now follow from these through `Run.pubkeysDistinct_of_keys`.
+
+No run-level proof of `ActiveKeysDistinct` from weaker premises is added.
+The library gives a collision of legacy keys only as a disjunct of `Run.pubkeysDistinct_or_legacyKeyCollision`, and does not say which indices hold the colliding keys.
+The review model's `KChain.legacy_not_active` (`review/pq-ring/PqRing/Keys.lean:272`) rests on the model's own `LegacyExited` premise, which the library does not state.
+
+Control: `review/pq-ring/PqRing/CountPathKeysControl.lean`, built by `lake build PqRing`.
+It builds a Phase 0 minimal state with three validators.
+Validator 0 is active with key `A`, and validators 1 and 2 are not activated and both hold key `B`.
+`registry_collides` shows that the registry's keys are not distinct, and `activeCount_le` applies `activeCount_le_activeKeys_card` to the state.
+
 ## The PQ registration removals have no PQ arm (pq-orbit-swarm task 357)
 
 **Status: OPEN for review.**

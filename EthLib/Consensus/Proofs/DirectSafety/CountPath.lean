@@ -44,6 +44,29 @@ def scheduledActivationCount (x : ForkedBeaconState preset) : Nat :=
   x.state.validators.data.toList.countP fun v =>
     decide (getCurrentEpoch x.state < v.activationEpoch) && v.activationEpoch != FAR_FUTURE_EPOCH
 
+/-- No two validators active at the current epoch of the state hold the same key.
+
+Two active indices with one key are one index.
+
+A key shared by validators that are not active does not break it. -/
+def ActiveKeysDistinct {fork : Fork} (state : BeaconState preset fork) : Prop :=
+  ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+    ∀ j ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+      keyAt state i.toNat = keyAt state j.toNat → i = j
+
+/-- Distinct keys in the whole registry are distinct keys of the active validators.
+
+Each active index must be a position of the registry. -/
+theorem ActiveKeysDistinct.of_pubkeysDistinct {fork : Fork} {state : BeaconState preset fork}
+    (unique : PubkeysDistinct state)
+    (inside : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+      i.toNat < state.validators.data.size) : ActiveKeysDistinct state := by
+  intro i iActive j jActive same
+  have iFound := Array.getElem?_eq_getElem (inside i iActive)
+  have jFound := Array.getElem?_eq_getElem (inside j jActive)
+  exact UInt64.toNat_inj.mp
+    (unique.index_eq iFound jFound (by simpa [keyAt, iFound, jFound] using same))
+
 namespace Internal
 
 open Uint64
@@ -53,6 +76,55 @@ theorem countPath_monotone (config : Config) (start : Nat) :
     Monotone (activeCountPath config start) :=
   monotone_nat_of_le_succ fun _ => Nat.le_add_right _ _
 
+/-- The active validators of a state are at most its active keys, if no two of them share a key.
+
+The active indices must not repeat, and each must be a position of the registry.
+
+Only the keys of the active validators count, so keys shared by other validators do not matter. -/
+theorem activeCount_le_activeKeys_card {fork : Fork} {state : BeaconState preset fork}
+    (nodup : (getActiveValidatorIndices state (getCurrentEpoch state)).Nodup)
+    (inside : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+      i.toNat < state.validators.data.size)
+    (keys : ActiveKeysDistinct state) :
+    activeCount state ≤ (activeKeys state).card := by
+  classical
+  rw [activeCount, ← List.toFinset_card_of_nodup nodup]
+  -- The key map sends the active indices into the active keys, and no two of them to one key.
+  refine Finset.card_le_card_of_injOn (fun i => keyAt state i.toNat) (fun i member => ?_)
+    (fun i iActive j jActive same => ?_)
+  · have active := List.mem_toFinset.mp (Finset.mem_coe.mp member)
+    simp only [Finset.mem_coe, activeKeys, keysAt, List.mem_toFinset, List.mem_filterMap]
+    exact ⟨i, active, by simp [keyAt, Array.getElem?_eq_getElem (inside i active)]⟩
+  · exact keys i (List.mem_toFinset.mp (Finset.mem_coe.mp iActive)) j
+      (List.mem_toFinset.mp (Finset.mem_coe.mp jActive)) same
+
+/-- On a run from genesis, each index active at `x` is a position of its registry. -/
+private theorem activeIndices_inside {g x : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g) :
+    ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
+      i.toNat < x.state.validators.data.size := fun i member => by
+  have indexable := (run_justified_separated shared genesis).1.registryIndexable
+  -- From genesis, before PQ, each member of an attesting set is a position of the registry.
+  have inRange := shared.attestingSetsInRange
+    (.of_lt (by rw [genesis.phase0]; decide) _)
+  obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp member
+  exact (Array.getElem?_eq_some_iff.mp found).1
+
+/-- The active validators at `x` are at most its active keys, if no two of them share a key.
+
+From PQ the active validators are the attesting set, so it must not repeat a member. -/
+theorem activeCount_le_refCount_of_activeKeysDistinct {g x : ForkedBeaconState preset}
+    (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
+    (sets : AttestingSetsNodup x.state) (keys : ActiveKeysDistinct x.state) :
+    activeCount x.state ≤ referenceCount x := by
+  have indexable := (run_justified_separated shared genesis).1.registryIndexable
+  have nodup : (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).Nodup :=
+    (getActiveValidatorIndices_sorted_of_indexable indexable sets _).imp
+      fun {a b} less (same : a = b) => by
+      subst same; exact UInt64.lt_irrefl _ less
+  exact activeCount_le_activeKeys_card nodup (activeIndices_inside shared genesis) keys
+
 /-- The active validators at `x` are at most its active keys, since registry keys are distinct.
 
 From PQ the active validators are the attesting set, so it must not repeat a member. -/
@@ -60,25 +132,11 @@ theorem activeCount_le_refCount {g x : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     -- Before PQ it holds by `AttestingSetsWellFormed.of_lt`.
     (sets : AttestingSetsNodup x.state) (keys : NoLegacyKeyCollision shared) :
-    activeCount x.state ≤ referenceCount x := by
-  have holds := (run_justified_separated shared genesis).1
-  have indexable := holds.registryIndexable
-  -- From genesis, before PQ, each member of an attesting set is a position of the registry.
-  have inRange := shared.attestingSetsInRange
-    (.of_lt (by rw [genesis.phase0]; decide) _)
-  have inside : ∀ i ∈ getActiveValidatorIndices x.state (getCurrentEpoch x.state),
-      i.toNat < x.state.validators.data.size := fun i member => by
-    obtain ⟨v, found, _⟩ := (mem_getActiveValidatorIndices_of_indexable indexable inRange).mp member
-    exact (Array.getElem?_eq_some_iff.mp found).1
-  have nodup : (getActiveValidatorIndices x.state (getCurrentEpoch x.state)).Nodup :=
-    (getActiveValidatorIndices_sorted_of_indexable indexable sets _).imp
-      fun {a b} less (same : a = b) => by
-      subst same; exact UInt64.lt_irrefl _ less
-  rw [activeCount, referenceCount, activeKeys, Finset.card_eq_sum_ones,
-    keys_sum x.state _ (shared.pubkeysDistinct_of_keys genesis keys) inside fun _ => 1,
-    ← List.toFinset_card_of_nodup nodup, Finset.card_eq_sum_ones]
-  exact (Finset.sum_congr rfl fun i member => by
-    simp [Array.getElem?_eq_getElem (inside i (List.mem_toFinset.mp member))]).ge
+    activeCount x.state ≤ referenceCount x :=
+  -- Without a collision of derived keys, every validator of the run holds its own key.
+  activeCount_le_refCount_of_activeKeysDistinct shared genesis sets
+    (.of_pubkeysDistinct (shared.pubkeysDistinct_of_keys genesis keys)
+      (activeIndices_inside shared genesis))
 
 /-- The active validators at `x` are at most its active keys, on a run from genesis.
 
