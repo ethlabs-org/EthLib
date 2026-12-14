@@ -10,9 +10,7 @@ import Mathlib.Data.Finset.Dedup
 
 Row "Byzantine orbit stake is a hypothesis; accountable safety" of `statements.md`.
 
-It was claimed in #13 r568, and its forms were ruled in r611.
-
-r627 accepts it as a conditional quorum lemma.
+It is accepted as a conditional quorum lemma.
 
 At PQ it counts the core only (r1008, r1019, r1019a).
 
