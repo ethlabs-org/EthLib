@@ -14,6 +14,7 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Deposits
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.History
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.RegistrationOrder
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Survivors
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold

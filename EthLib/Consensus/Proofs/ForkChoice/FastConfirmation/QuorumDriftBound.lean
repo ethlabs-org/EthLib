@@ -559,8 +559,8 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
@@ -833,7 +833,8 @@ theorem quorumDrift_le_quorumReserve_of_pq
     have kept := keptB v.toNat inside
     have capped : w.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset fork w).toNat :=
       UInt64.le_iff_toNat_le.mp
-        (own history genesis caps pq w (Array.mem_of_getElem? found) (.inr isActive.2))
+        (effectiveWithinOwnCap capsAligned history genesis caps pq w (Array.mem_of_getElem? found)
+            (.inr isActive.2))
     simp only [effectiveAt, found, Option.map_some, Option.getD_some] at kept ⊢
     change balanceAt pulled v.toNat = _ at kept
     omega

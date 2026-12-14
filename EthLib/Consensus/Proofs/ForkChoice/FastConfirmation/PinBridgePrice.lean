@@ -75,8 +75,8 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
     (pq : .pq ≤ fork) (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g)
     (history : Run config checks g ⟨fork, split⟩)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (i : Nat) (v : Validator) (found : split.validators.data[i]? = some v)
     (live : v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
@@ -120,7 +120,8 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
     rcases bound with low | ⟨p, member, low⟩
     · exact low
     · have cap : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v :=
-        own history genesis caps pq v (Array.mem_of_getElem? found) live
+        effectiveWithinOwnCap capsAligned history genesis caps pq v (Array.mem_of_getElem? found)
+            live
       have capNat := UInt64.le_iff_toNat_le.mp cap
       have mono := cap_le_on_balance_path run caps pq found p member
       dsimp only at mono
@@ -130,7 +131,8 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
   rw [value] at lower
   have remainder := Nat.mod_lt amount increment
   dsimp [rounded, amount] at lower remainder
-  clear bound aligned value reference small effective funded run found activated own history caps pq
+  clear bound aligned value reference small effective funded run found activated capsAligned
+    history caps pq
   clear rounded amount
   omega
 
@@ -140,8 +142,8 @@ theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconSta
     (pq : .pq ≤ fork) (caps : CapOrder preset) (holds : Invariant split)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (history : Run config checks g ⟨fork, split⟩)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (i : Nat) (v : Validator) (found : split.validators.data[i]? = some v)
     (live : v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
@@ -163,7 +165,7 @@ theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconSta
   · exact lower
   · exact (not_reserve_on run pq i reserve).elim
   · have cap : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v :=
-      own history genesis caps pq v (Array.mem_of_getElem? found) live
+      effectiveWithinOwnCap capsAligned history genesis caps pq v (Array.mem_of_getElem? found) live
     have capNat := UInt64.le_iff_toNat_le.mp cap
     have mono := cap_le_on_balance_path run caps pq found p member
     have effective : effectiveAt ⟨fork, split⟩ i = v.effectiveBalance.toNat := by
@@ -178,8 +180,8 @@ theorem effective_loss_le_due_of_payment_floor {fork : Fork}
     (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
     (pq : .pq ≤ fork) (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, fin⟩)
-    -- OPEN: validators that have not exited are within their own cap (pq-orbit-swarm task 370).
-    (own : EffectiveWithinOwnCap preset config checks)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (i : ValidatorIndex) (v : Validator) (found : split.validators.data[i.toNat]? = some v)
     (live : v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
@@ -199,7 +201,8 @@ theorem effective_loss_le_due_of_payment_floor {fork : Fork}
         (effectiveAt ⟨fork, fin⟩ i.toNat - actualBalanceAt ⟨fork, fin⟩ i.toNat) +
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) := by
   have paid := (toSplit.append run).pinPartialPaid_le_due_of_pq pq cutoff short endpoint i
-  have loss := effective_loss_le_of_payment_floor run pq caps genesis (history.append toSplit) own
+  have loss := effective_loss_le_of_payment_floor run pq caps genesis (history.append toSplit)
+      capsAligned
     i.toNat v found live activated
     (effectiveAt ⟨fork, fin⟩ i.toNat) (actualBalanceAt ⟨fork, fin⟩ i.toNat)
     ((toSplit.append run).pinPartialPaid i) increment upper funded
