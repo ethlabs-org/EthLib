@@ -3312,7 +3312,26 @@ With Electra's whistleblower reward it is at −153,185 ETH at 34.8M ETH before 
 In the lumpiest window at slot 15,862,059 the charge (15,382 ETH) takes the modelled margin to −7,167 ETH, which is the same "does not confirm"; that row, at zero whistleblower reward, assumed the rejected improvement 17.
 The charges carry over unchanged to the 2,048 ETH basis, since mainnet's queue already runs under Electra's cap.
 The safety theorem is unaffected: a larger allowance only means that fewer states confirm.
-The allowance and margin at the slot itself are not yet measured; task 349 owes that measurement, priced under the current core churn rule.
+**The state-read terms at slot 15,862,059, measured.**
+The slot state, root `0x0da88899de1bf1a4618c3ead1fe451dd10c2550b47596e8bdf1f5b14b1a942f8`, was checked against its hash_tree_root under the Fulu mainnet pyspec (consensus-specs `603d04afa`).
+With it as `fin` (epoch 495,689), the terms of `pinCallAllowance` that read the state are:
+
+| Depth | Call epoch | Inflow sources | `pinConsolidationInflow (c d)` | `pinCohortCoeff d · pinCohort` | `pinBridgeBound` | `pinSeparatorTerm` |
+|---|---:|---:|---:|---:|---:|---:|
+| 2 | 495,689 | 0 | 0 (c = 0) | 5 · 672 = 3,360 ETH | 0 | 0 |
+| 3 | 495,690 | 13 | 6 · 416 = 2,496 ETH | 6 · 1,344 = 8,064 ETH | 0 | 0 |
+| 4 | 495,691 | 26 | 6 · 832 = 4,992 ETH | 8 · 2,016 = 16,128 ETH | 0 | 0 |
+
+- The depth-4 inflow charge, 4,992 ETH, independently matches the design lead's 4,993 ETH in the median window.
+- No partial withdrawal is due in the window, so the bridge bound and the separator are 0, as at task 322's slot.
+- **The rest of the allowance and the vote margin are not in the state.** A Fulu state has no PQ core, orbit or attesting set, so `quorumReserve`, `pinWeightedEnds (pinCallParts …)` and the margin are modelled, as in task 322.
+- **By task 322's method** the measured depth-4 terms, 4,992 + 16,128 + 0 + 0 = 21,120 ETH, are charged against a modelled reference margin.
+  The reference is the free seat at depth 4 and 80% on the 34.8M ETH row at zero whistleblower reward, which the modelled rows price with the cohort, inflow, bridge and separator at 0: +13,743.358 ETH, and +8,215.254 ETH after the joint extras `5·F + 6·R` (the row table above).
+  So the free seat there goes to 13,743.358 − 21,120 = −7,376.642 ETH, and to 8,215.254 − 21,120 = −12,904.746 ETH after the extras.
+  That row assumes the rejected improvement 17, so this is the same "free seat does not confirm" as ruled on task 349.
+- **The threshold rows absorb the whole 21,120 ETH.** Their smallest margin is +4.45M ETH, so none changes sign.
+- **This is the first measured cohort term.** The modelled rows set it to 0. The cohort term is not new in this task's charge: `pinCohortCoeff d · pinCohort` was already in the allowance, and the inflow charge is the 4,992 ETH.
+- These figures price the current core churn rule.
 
 **Still open.** `PinEndsTransport` is assumed, not proved.
 
