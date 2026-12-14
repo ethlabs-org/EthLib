@@ -411,9 +411,11 @@ theorem mem_exitWindow {fork : Fork} {source : BeaconState preset fork} {epochs 
 
 /-- A validator of the window was activated by the source's epoch, given active attesting sets.
 
-From PQ a voter is a member of an attesting set (`review/pq-ring-exit-reserve-bound`).
+From PQ a voter is a member of an attesting set.
 
-Such a member is active only by `AttestingSetsActive`, which holds for every state before PQ. -/
+Such a member is active only by `AttestingSetsActive`, which holds for every state before PQ.
+
+The control `review/pq-ring/PqRing/AttesterActivityControl` breaks it from PQ. -/
 theorem mem_exitWindow_activated {fork : Fork} {source : BeaconState preset fork} {epochs : ℕ}
     (indexable : source.RegistryIndexable) (inRange : AttestingSetsInRange source)
     (active : AttestingSetsActive source) {v : ValidatorIndex}
