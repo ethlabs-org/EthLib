@@ -37,6 +37,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinUpgradeWind
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDueBridge
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinEndTransport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepCoefficients
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
