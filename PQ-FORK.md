@@ -5247,7 +5247,7 @@ A source B queued after the fork gets withdrawable epoch about e + 261.
 So B is fully withdrawable while still queued, and its entry later moves a zero balance.
 Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and `earliest_consolidation_epoch`, and only the exit queue restarts; since 1747ff569 neither queue restarts.
   So `PendingConsolidationsOrdered` keeps its pre-r754 statement at every fork: `bound < v.withdrawableEpoch` and `PendingWithdrawOrdered` hold with no fork guard. At the upgrade, every unslashed carried source's withdrawable epoch moves to `min(old, e + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, and a slashed source keeps its withdrawable epoch. That keeps the queue order and the cap against the carried earliest epoch, and an unslashed source stays past `bound` since that delay is positive.
-  The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)` (`review/pq-ring-pending-consolidations/MergeSelfControl.lean`, arbitrary-state control).
+  The merge moves a consolidation into a merged source to that source's target (`mergeConsolidationRegistrations_retarget`, new in UpgradeMergeFacts: sources stay, a new target is in the registry and holds a registration). A run keeps the pair apart because a registered validator has no exit (`RegisteredValidatorsEligible`) and a pending source has one; an arbitrary state can merge `(0, 1)` into `(0, 0)`. The arbitrary-state control is `review/pq-ring/PqRing/MergeSelfControl.lean`, re-checked against the current library for pq-orbit-swarm task 352: `apart_before` (the pair is apart and its source has an exit), `merge_self` (the merged queue is `[(0, 0)]`, so `PendingApart` fails) and `not_eligible` (the state breaks `RegisteredValidatorsEligible`). It was first written as `review/pq-ring-pending-consolidations/MergeSelfControl.lean` at 71abc2ea0, against an older library.
   Retired with the ring upgrade: the private `upgradeToPq_pendingConsolidations` and `upgradeToPq_copied`, which the merge and the restart falsify, and `pqSignerIndices_registered`. `Transition.PqRanking` retires `pqSignerIndices_eligible`, `Run.pqSigner_afterSlot`, `pqSignerIndices_size` and `pqSignerIndices_priority` (R1, r814): they describe `pqSignerIndices`, which the ring removed, and nothing reads them. Their ring analogues are lane E's U1–U5 on `computeUpgradeAttestingSet`. `computeValidators_candidate_iff` and `computeValidators_rankedPrefix` stay.
 - **The fork-choice voter set** (7f27e3d9f).
   `ForkChoice.Head` and `ForkChoice.AttestationScores` state the score over `forkChoiceBalances`: the unslashed active validators before PQ, and from PQ the unslashed validators of `getForkChoiceIndices`. `forkChoiceBalances_of_lt` and `forkChoiceBalances_ok_of_getAttestationScore` are new, and `unslashedActiveBalances_ok_of_getAttestationScore` keeps its statement.
@@ -5282,7 +5282,7 @@ Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and 
   `getAttestingIndices_eq_of_foldlM` takes `sets : SetsKept state first` in place of the retired attester records, from `Transition.SetsKeptBlock` (`setsKept_processBlock` and the steps before the votes).
   `upgradeNext_validators_of_pq` states the validators through the consolidation merge (L2's r672 form, ported unchanged); `ChainStep.exit_assigned_activated` keeps its statement.
 - `Transition.EligibilityAssigned` and `Transition.EligibilityAppended` follow the registry pass of 0272625d3, which is the Electra pass at PQ and so activates.
-  Q at PQ's registry stage now needs a finalized epoch below FAR, as before PQ. The arbitrary-state control is `review/pq-ring-registry-q/RegistryQControl.lean`: a 16 ETH validator with no eligibility epoch is activated when the finalized epoch is FAR (`entry_breaks_q`, `registry_breaks_q`), and the same stage keeps Q with the finalized epoch 8 (`registry_keeps_q_of_finalized`). On a run the old checkpoints stay below FAR, so no run-level statement changes.
+  Q at PQ's registry stage now needs a finalized epoch below FAR, as before PQ. The arbitrary-state control is `review/pq-ring/PqRing/RegistryQControl.lean`, re-checked against the current library for pq-orbit-swarm task 352 (first written as `review/pq-ring-registry-q/RegistryQControl.lean` at 882d3fffe, against an older library): a 16 ETH validator with no eligibility epoch is activated when the finalized epoch is FAR, which breaks `ActivatedEligible` and `EligibleKept` (`entry_breaks_q`, `registry_breaks_q`), and the same stage keeps Q with the finalized epoch 8 (`registry_keeps_q_of_finalized`). On a run the old checkpoints stay below FAR, so no run-level statement changes.
   `eligibleKept_processRegistryUpdates` and `activatedEligible_processRegistryUpdates_pq` take `finalized : s.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH`.
   `eligibleKept_updateRegistryEntryElectra` (PQ, no premise) retires; `eligibleKept_updateRegistryEntryElectra_of_finalized` covers every fork.
   `eligibleKept_seatPass` retires with the seat pass. `processEpoch_of_stages_finalized` offers the finalized premise to `.registry` in place of `.seats`.
@@ -5317,7 +5317,7 @@ Since 8044f5612, `upgrade_to_pq` carries `consolidation_balance_to_consume` and 
   - **Why every window member is charged:** the attesting set update pays core entry from `coreEntryBalance` and writes no validator. The only exits PQ writes outside the queues are at most the current epoch: the upgrade's merge and lowered exits, and a new validator that may not enter. So every exit in the window comes from a queue call.
   - **The restart, once:** the exit trace splits at the run's Heze→PQ upgrade (`Run.PqUpgrade`). The calls after the cut start from the restarted queue, whose carry is the exit churn of the PQ state, a state of the run. So from PQ the right-hand side adds `capMaxAt preset fork + epochs * exitCapAt T`: one more window of exit churn and one overshoot. Before PQ it is unchanged. **Since 1747ff569** the upgrade carries the exit queue, and the calls after the cut start from the churn the earlier calls leave; the statement and its PQ term stay ([key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits)), but the tight forms `Run.exitReserveWithin_le_tight` and `Run.exitReserveWithin_le_of_runBounded_tight` state the bound without it, and the PQ term survives only in the corollaries `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` ([The near exit reserve bound drops its PQ term](#the-near-exit-reserve-bound-drops-its-pq-term)).
   - `risesHandover` is dropped, a strengthening; no reader is outside the file. `booked` is dropped too (r936), since no ring epoch books a consolidation and the proof never read it.
-  - **r936 (aea8 rejected 50d0f279c):** `active_of_attestingAtFork` is dropped. It was false from PQ, where attesting means membership of an attesting set (`review/pq-ring-exit-reserve-bound`), and it cited a lemma the ring no longer has. `mem_exitWindow` drops `indexable` and its activation conjunct: it reads the lookup, `exit ≠ FAR` and `c < exit ≤ c + epochs` from the window filter at every fork. The new `mem_exitWindow_activated` gives `activation ≤ c` only from `AttestingSetsInRange` and `AttestingSetsActive`. The bound never read activity, and the restart term is unchanged. Unbuilt on pq-ring 313853719: blocked upstream by RegistryKept (L8, 5db21bf62), IntervalBounds (L6) and the Apriori cone that `PinDriftBound.Keys` imports.
+  - **r936 (aea8 rejected 50d0f279c):** `active_of_attestingAtFork` is dropped. It was false from PQ, where attesting means membership of an attesting set (`review/pq-ring-exit-reserve-bound` at e7aef964c, against an older library; re-checked against the current library by `attesting_not_active` in `review/pq-ring/PqRing/AttesterActivityControl.lean`, pq-orbit-swarm task 352), and it cited a lemma the ring no longer has. `mem_exitWindow` drops `indexable` and its activation conjunct: it reads the lookup, `exit ≠ FAR` and `c < exit ≤ c + epochs` from the window filter at every fork. The new `mem_exitWindow_activated` gives `activation ≤ c` only from `AttestingSetsInRange` and `AttestingSetsActive`; the same control breaks `AttestingSetsActive` (`not_attestingSetsActive`) and the activation conclusion for a member of the window (`window_not_activated`), and shows why `Run.activated_of_source` takes its premise `activated` (`activated_premise_fails`). The bound never read activity, and the restart term is unchanged. Unbuilt on pq-ring 313853719: blocked upstream by RegistryKept (L8, 5db21bf62), IntervalBounds (L6) and the Apriori cone that `PinDriftBound.Keys` imports.
 - `DirectSafety.CountPath`: `activeCount_le_refCount` takes `sets : AttestingSetsNodup x.state` in place of the retired `Invariant.records` (accepted provisionally at r897; **cross-family review pending**, r890). From PQ `activeCount` is the length of the attesting set, so the bound needs the set to repeat no member. New: `activeCount_le_refCount_of_lookahead` discharges `sets` on a run from genesis through `Run.attestingSetsWellFormed`. It needs `MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD`, which holds on mainnet and minimal; `activeCount_le_refCount_mainnet` and `activeCount_le_refCount_minimal` discharge it, so a caller on a shipped preset carries nothing. Both readers, `Ceiling.windowAssignments_le_budget` and `Penalties.pre_cohort_cap`, are before PQ and pass `(AttestingSetsWellFormed.of_lt _ _).nodup` (R2).
 - **Open PQ bound, owned by L7:** `ExitReserveBound`'s public bounds `Run.exitReserveWithin_le` and `Run.exitReserveWithin_le_of_runBounded` read `Run.departureCallTraces_seats`, whose handover clause is retired (r777). Until L7 restates them on the ring, charging the exit restart once at the `Run.PqUpgrade` cut, they are not established from PQ. **Unbuilt on pq-ring 4d876cf00** (r936): restored because its closure by 50d0f279c is not verified (r947).
 - `DirectSafety.IntervalBounds`: `funding_step_of_run` keeps `delays : .pq ≤ a.fork → config.UpgradeDelayFits` from the posted form and drops its `roots` and `signers` premises. The proof reads only the delay inequality, for the pending consolidations of a slot (`pendingConsolidation_invariant`). R2's `funding_slot` (ffa021c8f, r902) no longer reads the signers or the activity of a slot.
@@ -5462,7 +5462,7 @@ This summary repeats, in short, what the entries below record; each item links t
 
 | Premise | Mainnet value or reason | Discharge, or open | Review |
 |---|---|---|---|
-| `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | forced by the spec: the upgrade gives attester records only to its signers, so an unregistered active validator splits the two reads of that epoch ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)) | open by design; lifting it would change the model | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE, docs fixed in `de6d6aab6` |
+| `boundary` at `PQ_FORK_EPOCH - 1` (FFG) | false on every run past the first PQ epoch boundary with a validator active at `PQ_FORK_EPOCH - 1`: the Heze read of that epoch holds its active validators, and the upgrade writes an empty attesting set for it, so the PQ read is empty ([entry](#the-ffg-chain-theorems-read-the-justifying-sets); control `boundary_sets_differ`, `review/pq-ring/PqRing/BoundaryControl.lean`) | open; the run-indexed theorems hold up to the first PQ epoch boundary; pq-orbit-swarm task 354 replaces the premise with a proved fact | 9762: control ACCEPT, docs ACCEPT-WITH-CHANGE, docs fixed in `de6d6aab6` (attester-record model); current control: cross-family review pending |
 | `separated : ForkEpochsSeparated` | excludes one slot that upgrades to both Electra and PQ; no planned network does ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | none needed on mainnet; minimal never starts Electra | aea8 ACCEPT on F2's receiver bound |
 | `HonestXmssBlockSignature` (Model B; `xmssSigns` in `LivenessBlock`) | the honest proposer's leanXMSS block signature verifies, as `get_block_signature` computes it ([entry](#the-honest-proposers-xmss-block-signature-verifies-an-assumption)) | `honestXmssBlockSignature_of_getBlockXmssSignature` under Model A, for the signature that `getBlockXmssSignature` returns, given the registered key and the block's epoch | Model B: a5f9 ACCEPT-WITH-CHANGE, docs fixed in `921cd6d48`; Model A: a5f9 ACCEPT at `4d7bed142`, re-checked at `c701bc5b8` |
 | `xmssVotes` (PQ GathersVotes arm) | the attester analogue of Model B: the leanXMSS signature of each honest gap voter on its vote root verifies under `getValidatorXmssPubkey` | open; pending row (Q-mono's PQ GathersVotes arm) | pending |
@@ -7210,11 +7210,16 @@ From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat,
 At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator without a signature check (`2f7a0fe35`).
 `DepositsWitnessed.keys` retains the signed-deposit alternative for keys inherited from before PQ.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
-The invalid-BLS successful-insertion kernel control that this change requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a` (it predates cut 3c, reads the removed `createsValidator` and `isXmssDeposit`, and is not built).
-It calls `applyPendingDepositPq` once on a constructed PQ state with an empty registry; it is not a run from genesis.
-A deposit with an XMSS-prefixed key, compounding credentials and a signature that every check rejects still inserts a validator with that key (`xmssDeposit_inserted`).
-The insertion also holds for every `SignatureChecks`, `bls` included (`xmssDeposit_inserted_any`).
-The same deposit with its first key byte changed to 1, so without the XMSS prefix, is not inserted (`blsDeposit_rejected`).
+The invalid-BLS successful-insertion kernel control that this change requires was `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a`, kernel-checked there against an older library (the file's last commit is `b3af0e2ea`; it reads the removed `applyPendingDepositPq`, `createsValidator` and `isXmssDeposit`, and is not built).
+`review/pq-ring/PqRing/XmssDepositControl.lean` re-checks it against the current library, which `lake build PqRing` builds (pq-orbit-swarm task 351).
+It calls `applyPendingDeposit` once on a constructed PQ state with an empty registry; it is not a run from genesis.
+A deposit with an XMSS-prefixed key, compounding credentials and a signature that every check rejects still inserts a validator with that key and no exit (`xmssDeposit_inserted`).
+The insertion also holds for every `SignatureChecks`, `bls` included, since that path reads no signature (`nonBls_checks_unread`, `xmssDeposit_inserted_any`).
+Under checks that reject every signature, the keys clause before PQ, a deposit among the inputs whose signature the check accepts, then fails for every set of inputs (`oldKeys_fails`).
+The current `DepositsWitnessed` holds there through the non-BLS credential disjunct (`depositsWitnessed_after`).
+The same deposit with BLS credentials leaves the state unchanged (`blsDeposit_ignored`).
+The old control's contrast, the deposit without the XMSS prefix not inserted (`blsDeposit_rejected`), no longer holds on the current rules.
+That legacy deposit, with the same non-BLS credentials, is now also inserted for every `SignatureChecks`, and its validator exits at once (`legacyDeposit_exits`).
 Both changes need operation-level controls before they land.
 `PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ `exitUnseatedEntrants` (`EpochUpdates.lean:173–182`) moves an existing validator from exit `FAR` to a finite exit while its activation is still `FAR`.
 An unregistered pending validator can likewise get a finite exit at the upgrade.
@@ -7407,10 +7412,11 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
   `effectiveBalanceCapOf` and `withdrawalMaxEffectiveBalance` do not change.
 - **Reason:** spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request) (upstream #5975), heze/beacon-chain.md:622–624: a validator with any execution credentials can register.
   The invariant still holds along a run: registration needs execution credentials, a switch to compounding keeps them, and a BLS change applies only to `0x00` credentials.
-- **Evidence:** arbitrary-state control `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean`, kernel-checked on a constructed minimal Heze state that is not a run from genesis.
+- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegisteredExecutionControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
+  It re-checks against the current library `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean` at `4e8b24424`, kernel-checked there against an older library.
   Its one validator is active, unexited and has `0x01` credentials.
   `compoundingForm_fails`: its registration request succeeds, and after it the compounding form fails.
-  `registered_eligible`: after any success the execution form holds.
+  `registered_eligible`: after that success the current `RegisteredValidatorsEligible` holds, with execution credentials and distinct owners.
 
 ## In Heze, registration keys are distinct only over entries that hold a key
 
@@ -7419,10 +7425,11 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 - **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
   `processParentPqRegistrations_distinct` keeps its statement over the new definition.
 - **Reason:** spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request), heze/beacon-chain.md:646–661: consolidation PQ data skips the key check, since many validators may consolidate into one (:617–622).
-- **Evidence:** arbitrary-state control `review/pq-b002-registration-keys/RegistrationKeysControl.lean`, kernel-checked on a constructed minimal Heze state that is not a run from genesis.
+- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
+  It re-checks against the current library `review/pq-b002-registration-keys/RegistrationKeysControl.lean` at `5398cc140`, kernel-checked there against an older library.
   `target` has compounding credentials and a key registration; two validators with `0x01` credentials and `target`'s address each register consolidation data naming it.
-  `keys_repeat`: both requests succeed and their entries repeat a key, so the old form fails.
-  `distinct_before` and `distinct_after`: the new form holds before and after.
+  `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 36 bytes), so the old form, every key distinct, fails.
+  `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds before and after.
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
 - From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.
 
@@ -8064,9 +8071,10 @@ This section records the earlier seat-based frozen cap and its controls, not the
   The three path-based theorems that take it, `SlackStepHypotheses.of_justifyingSet`, `slackJustifiedCheckpoints_justifyingSet_of_chainSteps` and `slackFinalized_justifyingSet_of_chainSteps`, stay public and say in their docstrings that the run-indexed `_on` forms supersede them.
 - **Crossing excluded: one chain across the upgrade breaks `agree`**.
   The step at the end of the last Heze epoch reads every validator active then.
-  The first PQ step reads the same epoch as its previous epoch, through the attester records, which `computeAttesterRecords` makes only for the selected registered validators.
-  So the two reads differ when a validator active at that epoch is not selected.
-  This was reasoned from the definitions and is not kernel-checked.
+  The first PQ step reads the same epoch as its previous epoch, through the core of the attesting set that the upgrade writes for it.
+  The upgrade writes that set empty (`writeUpgradePreviousSet`; [fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493)).
+  So the two reads differ when any validator is active at that epoch.
+  `boundary_sets_differ` in `review/pq-ring/PqRing/BoundaryControl.lean` checks the two reads on a constructed successful upgrade (see `boundary` below).
   So the single-chain corollary excludes the crossing.
 - **Single-chain corollary: `JustifyingSetsAgreeOn.of_noCrossing`.** `JustifyingSetsAgreeOn block tail` is `agree` restricted to the justifying steps of one run `tail`, through `JustifyingAtOn`.
   It holds from `Invariant first.state` on a run that does not cross the upgrade: `sides : last.fork < .pq ∨ .pq ≤ first.fork`.
@@ -8080,26 +8088,33 @@ This section records the earlier seat-based frozen cap and its controls, not the
   `JustifyingSetsAgreeOnAt.of_genesis` discharges every other epoch through `JustifyingSetsAgreeOnAt.of_ne_upgrade`.
   If `e + 1 < PQ_FORK_EPOCH`, both justifying states are before PQ; from `PQ_FORK_EPOCH` on both are PQ states, by the schedule.
   So `e = PQ_FORK_EPOCH - 1` is the one epoch where the crossing still costs coverage: there one justifying step can be Heze and the other PQ.
-- **`boundary` is forced by the specification: at `e = PQ_FORK_EPOCH - 1` the PQ FFG theorems, and so PQ fast confirmation, assume FFG agreement.**
+- **`boundary` at `e = PQ_FORK_EPOCH - 1`: the PQ FFG theorems, and so PQ fast confirmation, assume FFG agreement there, and the specification breaks it on every run past the first PQ epoch boundary with a validator active at `e`.**
   `JustifyingAtOn` counts every epoch-ending step, so a run past the end of `e + 1` has two justifying steps for the checkpoint of `e`.
   The Heze step at the end of `e` reads every validator active at `e`.
-  The PQ step at the end of `e + 1` reads `e` through the attester records.
-  The upgrade gives records only to its signers: registered validators active at the upgrade, at most `MAX_ACTIVE_VALIDATORS` of them (`computeAttesterRecords`, UpgradePq:82; [fork.md:36-38](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L36-L38)).
-  Records that later steps add start after `e`.
-  When the two epoch-ending steps on the same run read the same checkpoint of `e`, an active-at-`e` validator omitted from the upgrade signers prevents agreement.
-  The specification keeps an unregistered validator that is active, not exiting, with execution credentials in the reserve ([fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44)), and `PqUpgradeReady` asks for only one registered validator per drawn epoch.
-  So a run from genesis where one validator never registers crosses the upgrade and breaks `boundary`; that run is argued from the definitions.
-  - **Control (constructed state, not a run from genesis):** `boundary_sets_differ` in `review/pq-unit3-ffg-boundary/BoundaryControl.lean`, on `work/caspar/pq-unit3-ffg-boundary-control` at `f17197249`, checked with `lake env lean`, standard axioms only.
-    A Heze state at the first slot of epoch 10, with `PQ_FORK_EPOCH = 10`, has a registered validator at the draw cap and an unregistered active one.
-    The upgrade succeeds there (`upgradeToPq_heze_ok`), and after it the PQ read at epoch 9 omits the unregistered validator, while the Heze read has it.
-    The control demonstrates the two accessor reads on a constructed successful upgrade; it does not construct those steps or a run from genesis.
-    No run from genesis and no pair of states at slots 79 and 87 is kernel-checked.
-  An earlier constructed example, argued from the definitions and not kernel-checked, describes the same split.
-  - **Removal:** it is not a temporary cut; lifting it would change the model at the boundary, so that a checkpoint before the upgrade reads only the Heze step.
+  The PQ step at the end of `e + 1` reads `e` through the core of the attesting set of `e`.
+  The upgrade sets that set empty: `initialize_attesting_sets` "set[s] an empty attesting set for the epoch before the upgrade" ([fork.md:480-493](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/fork.md#L480-L493); `writeUpgradePreviousSet`, UpgradePq:264-278).
+  The upgrade epoch's write and the next go to the other two positions of the ring of three.
+  The next write at the position of `e` is `process_attesting_set_update` at the end of `e + 1`, after `process_justification_and_finalization` has read `e` ([beacon-chain.md:1850-1868](https://github.com/ethlabs-org/consensus-specs/blob/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq/beacon-chain.md#L1850-L1868)).
+  So the PQ read of `e` is empty, and on a run past the end of `e + 1` with a validator active at `e` the two reads differ and `boundary` fails.
+  A run that ends before that PQ step has at most the Heze step for the checkpoint of `e`, and `boundary` holds on it.
+  These run-level steps are argued from the definitions; the control below checks the two reads on a constructed upgrade.
+  The earlier wording of this entry gave a different mechanism: the upgrade gave attester records only to its signers, and an unregistered validator in the reserve split the reads ([fork.md:36-38](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L36-L38), [fork.md:42-44](https://github.com/ethlabs-org/consensus-specs/blob/488ade24c61060dcd7c4a395c6e7e74abdfedd82/specs/_features/pq/fork.md#L42-L44) at 488ade24c).
+  The specification and the library no longer have attester records or a reserve.
+  - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/BoundaryControl.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 354).
+    `upgradeToPq_previousSet_empty`: on a ring of three sets, every successful upgrade after epoch 0 leaves the attesting set of the epoch before it empty.
+    A Heze state at the first slot of epoch 10, with `PQ_FORK_EPOCH = 10`, has eight registered validators, active and not exiting, each at 8192 ETH.
+    The upgrade succeeds there (`upgradeToPq_heze_ok`).
+    The Heze read at epoch 9 holds all eight (`heze_reads_all`), and after any successful upgrade the PQ read at epoch 9 is empty (`pq_reads_empty`).
+    So the two reads differ (`boundary_sets_differ`), and such an upgrade exists (`boundary_sets_differ_exists`).
+    The balance of 8192 ETH, the cap of the PQ draws and above the Heze cap, lets the proof show that the draws end without evaluating a hash; the empty set does not depend on it.
+    The control checks the two reads on a constructed successful upgrade; it does not construct the steps at slots 79 and 87 or a run from genesis.
+  - **Earlier control:** `boundary_sets_differ` in `review/pq-unit3-ffg-boundary/BoundaryControl.lean`, on `work/caspar/pq-unit3-ffg-boundary-control` at `f17197249`, checked the attester-record split with `lake env lean` against an older library, standard axioms only.
+    An earlier constructed example, argued from the definitions and not kernel-checked, describes the same attester-record split.
+  - **Status:** the premise is open; pq-orbit-swarm task 354 replaces it with a proved fact about the PQ side at that epoch, and the statements are unchanged until then.
   The path-based theorems keep their statements, for readers with an `agree` of their own.
 - **Headline FFG theorems at PQ**.
-  Three theorems now hold on a run from the Phase 0 genesis through the upgrade, with `separated` and `boundary` as the only fork premises.
-  `boundary` is forced by the specification at `PQ_FORK_EPOCH - 1`, as the previous bullet shows.
+  Three theorems now hold on a run from the Phase 0 genesis up to the first PQ epoch boundary, with `separated` and `boundary` as the only fork premises.
+  Past that boundary `boundary` fails on any run with a validator active at `PQ_FORK_EPOCH - 1`, as the previous bullet shows.
   They are `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on`, and `slackFinalized_justifyingSet_on_of_subset` (`FfgFinalityMonotonicity.lean`), which puts the finalized checkpoint in larger vote and weight sets.
   The path-based `slackFinalized_activeSetAt_of_chainSteps_of_subset` keeps `beforePq`.
 - **Callers:** `slackFinalized_justifyingSet_on_of_subset` is the only reader of the cores.
