@@ -85,18 +85,23 @@ private theorem merge_pendingQueues {s merged : BeaconState preset .hegota}
     (b.pendingPartialWithdrawals (by decide)).data =
         (s.pendingPartialWithdrawals (by decide)).data ∧
       (b.pendingConsolidations (by decide)).data = (s.pendingConsolidations (by decide)).data
-  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  -- A switch of credentials writes one validator.
+  have zero := upgradeCredentials_invariant (targets := []) Q
+    (fun _ _ _ _ _ _ held _ set _ => by
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      exact held) ⟨rfl, rfl⟩ credsOk
   -- A transfer writes two balances and one validator.
   have one : Q first := (applyUpgradeConsolidations_invariant Q
     (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
       obtain ⟨_, rfl⟩ := setBalance_ok zero
       obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact held) ⟨rfl, rfl⟩ firstFold).1
-  -- A step of the threshold pass writes one validator.
-  refine foldlM_ok_invariant Q ?_ one secondFold
-  intro b r b' held step
-  obtain ⟨_, _, _, _, _, set, _, _⟩ := upgradeRegistrationStep_ok step
+      exact held) zero.1 firstFold).1
+  -- A step of the third loop writes one validator.
+  refine (registrationPass_invariant zero.2.2 Q ?_ one secondFold).1
+  intro b i v w b' _ held _ set _
   obtain ⟨_, rfl⟩ := setValidator_ok set
   exact held
 

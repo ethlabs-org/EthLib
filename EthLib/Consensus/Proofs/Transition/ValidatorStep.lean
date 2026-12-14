@@ -5311,60 +5311,109 @@ private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconS
   exact ⟨slashed, comp, .inr ⟨fun q => far q v found, rfl, rfl⟩, creds,
     .inl (UInt64.le_iff_toNat_le.mpr (by simp))⟩
 
-/-- One write of the threshold pass, for a registration of a validator for itself.
+/-- Every position of a Heze state has an effective balance at most the one of `pre`. -/
+private def EbDownAt (pre b : BeaconState preset .hegota) : Prop :=
+  ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
+    ∃ w, b.validators.data[i]? = some w ∧ w.effectiveBalance ≤ v.effectiveBalance
 
-When `Q` holds, the validator had execution credentials and no exit.
+/-- A write of one position that does not raise its effective balance keeps `EbDownAt`. -/
+private theorem EbDownAt.set {pre b b' : BeaconState preset .hegota} {i : ValidatorIndex}
+    {old w : Validator} (held : EbDownAt pre b) (found : b.validators.data[i.toNat]? = some old)
+    (le : w.effectiveBalance ≤ old.effectiveBalance) (set : b.setValidator i w = .ok b') :
+    EbDownAt pre b' := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  intro j v read
+  obtain ⟨u, there, below⟩ := held j v read
+  by_cases same : i.toNat = j
+  · subst same
+    obtain rfl := Option.some.inj (there.symm.trans found)
+    exact ⟨w, by simp [BeaconState.putValidator], UInt64.le_trans le below⟩
+  · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using there, below⟩
 
-So the write gives it compounding credentials that store the maximum.
+/-- Every position without a threshold has an effective balance at most the one of `pre`. -/
+private def EbDownNone (thresholds : Std.TreeMap Nat Gwei) (pre b : BeaconState preset .hegota) :
+    Prop :=
+  ∀ (i : Nat) (v : Validator), thresholds[i]? = none → pre.validators.data[i]? = some v →
+    ∃ w, b.validators.data[i]? = some w ∧ w.effectiveBalance ≤ v.effectiveBalance
 
-That maximum is aligned above the Electra cap. -/
-private theorem mergeCap_write {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
-    {targets : List ValidatorIndex} {r : ValidatorPQRegistration} (caps : Q → CapOrder preset)
-    (eligible : Q → ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v →
-      v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true)
-    (held : MergeCapAt Q e pre b) (step : upgradeRegistrationStep targets b r = .ok b') :
-    MergeCapAt Q e pre b' := by
-  obtain ⟨old, m, w, oldOk, mOk, set, ⟨wEq, -⟩, -, le, creds, stored⟩ :=
-    upgradeRegistrationStep_written step
-  have read := getValidator_eq_ok_iff.mp oldOk
-  refine held.set read (fun v found kept => ?_) set
-  obtain ⟨slashed, comp, exits, credsKept, -⟩ := kept
-  -- From execution credentials before the merge, the old validator has them too.
-  have execution (q : Q) : hasExecutionWithdrawalCredential old = true := by
-    rcases credsKept with same | oldComp
-    · have before := (eligible q v found).2
-      unfold hasExecutionWithdrawalCredential hasEth1WithdrawalCredential
-        hasCompoundingWithdrawalCredential at before ⊢
-      rw [same]
-      exact before
-    · simp [hasExecutionWithdrawalCredential, oldComp]
-  have wComp (q : Q) : hasCompoundingWithdrawalCredential w = true := by
-    obtain ⟨u, uComp, uCreds⟩ := stored (execution q)
-    rw [compounding_eq_of_credentials uCreds, compounding_setMax]
-    exact uComp
-  refine ⟨by rw [wEq]; exact slashed, ?_, by rw [wEq]; exact exits, ?_,
-    .inr fun q => ⟨wComp q, fun above => ?_⟩⟩
-  · by_cases same : hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential old
-    · rcases comp with eq | ⟨far, oldComp⟩
-      · exact .inl (same.trans eq)
-      · exact .inr ⟨far, same.trans oldComp⟩
-    · rcases creds with eq | compounding
-      · exact absurd (compounding_eq_of_credentials eq) same
-      · exact .inr ⟨fun q => (eligible q v found).1, compounding⟩
-  · rcases creds with eq | compounding
-    · rcases credsKept with eq' | oldComp
-      · exact .inl (eq.trans eq')
-      · exact .inr ((compounding_eq_of_credentials eq).trans oldComp)
-    · exact .inr compounding
-  · -- Above the Electra cap the maximum is aligned, so the credentials store it exactly.
-    have mAbove : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < m := UInt64.lt_of_lt_of_le above le
-    obtain ⟨u, uComp, uCreds⟩ := stored (execution q)
-    have caps := caps q
-    rw [withdrawalMax_of_credentials uCreds, withdrawalMaxEffectiveBalance_setMax caps
-      (Nat.le_refl _) uComp (UInt64.le_trans caps.compounding (UInt64.le_of_lt mAbove))
-      (getUpgradeMaxEffectiveBalance_le ⟨caps.compounding, caps.pq⟩ mOk)
-      (getUpgradeMaxEffectiveBalance_aligned_of_above caps.pqStored.2 caps.compounding mOk mAbove)]
-    exact le
+/-- One write of the third loop keeps `MergeCap`.
+
+A compounding validator without a threshold only stores a zero cap.
+
+One with a threshold, which has no exit when `Q` holds, stores its cap and is capped there, so above
+the Electra cap its effective balance is at most the stored cap. -/
+private theorem mergeCap_pass {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
+    {targets : List ValidatorIndex} {thresholds : Std.TreeMap Nat Gwei} {i : Nat}
+    (caps : Q → CapOrder preset)
+    (eligible : Q → ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t → ∀ (v : Validator),
+      pre.validators.data[j]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH)
+    (good : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →
+      ∃ (raw : UInt16) (u : Validator), upgradeThresholdMax preset raw u = .ok t)
+    (held : MergeCapAt Q e pre b ∧ EbDownNone thresholds pre b)
+    (step : upgradeValidatorStep targets thresholds b i = .ok b') :
+    MergeCapAt Q e pre b' ∧ EbDownNone thresholds pre b' := by
+  obtain ⟨old, oldOk, ⟨-, same⟩ | ⟨oldComp, none, set⟩ | ⟨t, bal, comp, some, -, -, set⟩⟩ :=
+    upgradeValidatorStep_ok step
+  · rw [same]; exact held
+  · -- Clearing: the credentials keep their first byte, and the effective balance stays.
+    have read := getValidator_eq_ok_iff.mp oldOk
+    obtain ⟨wEq, byte⟩ := setMaxEffectiveBalance_write (preset := preset) old 0
+    have wComp := (compounding_setMaxEffectiveBalance (preset := preset) old 0).trans oldComp
+    refine ⟨held.1.set read (fun v found kept => ?_) set, fun j v jNone found => ?_⟩
+    · obtain ⟨slashed, compK, exits, -, ebK⟩ := kept
+      obtain ⟨u, there, below⟩ := held.2 _ v none found
+      obtain rfl := Option.some.inj (there.symm.trans read)
+      refine ⟨by rw [wEq]; exact slashed, ?_, by rw [wEq]; exact exits, .inr wComp,
+        .inl (by rw [wEq]; exact below)⟩
+      rcases compK with eq | ⟨far, comp⟩
+      · exact .inl ((wComp.trans oldComp.symm).trans eq)
+      · exact .inr ⟨far, wComp⟩
+    · obtain ⟨inside, rfl⟩ := setValidator_ok set
+      obtain ⟨u, there, below⟩ := held.2 j v jNone found
+      by_cases here : i.toUInt64.toNat = j
+      · subst here
+        obtain rfl := Option.some.inj (there.symm.trans read)
+        exact ⟨setMaxEffectiveBalance preset u 0, by simp [BeaconState.putValidator], below⟩
+      · refine ⟨u, ?_, below⟩
+        simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+        rw [Array.getElem?_set_ne inside here]
+        exact there
+  · -- A write with a threshold: the cap is stored, and the effective balance capped there.
+    have read := getValidator_eq_ok_iff.mp oldOk
+    obtain ⟨raw, u, tOk⟩ := good _ t some
+    set m := raisedThreshold preset t bal
+    have wComp : hasCompoundingWithdrawalCredential
+        { setMaxEffectiveBalance preset old m with
+          effectiveBalance := min (if i.toUInt64 ∈ targets then
+            bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT else old.effectiveBalance) m } = true :=
+      (compounding_setMaxEffectiveBalance (preset := preset) _ m).trans comp
+    have le : min (if i.toUInt64 ∈ targets then bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT
+        else old.effectiveBalance) m ≤ m := Std.min_le_right
+    refine ⟨held.1.set read (fun v found kept => ?_) set, fun j v jNone found => ?_⟩
+    · obtain ⟨slashed, -, exits, -, -⟩ := kept
+      have far : Q → v.exitEpoch = FAR_FUTURE_EPOCH := fun q => eligible q _ t some v found
+      refine ⟨?_, .inr ⟨far, wComp⟩, exits, .inr wComp, .inr fun q => ⟨wComp, fun above => ?_⟩⟩
+      · show old.slashed = v.slashed
+        exact slashed
+      · -- Above the Electra cap the raised cap is aligned, so the credentials store it exactly.
+        have caps := caps q
+        have mAbove : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < m := UInt64.lt_of_lt_of_le above le
+        show _ ≤ withdrawalMaxEffectiveBalance preset .pq (setMaxEffectiveBalance preset old m)
+        rw [withdrawalMaxEffectiveBalance_setMax caps (Nat.le_refl _) comp
+          (UInt64.le_trans caps.compounding (UInt64.le_of_lt mAbove))
+          (raisedThreshold_le (upgradeThresholdMax_le ⟨caps.compounding, caps.pq⟩ tOk) bal)
+          (raisedThreshold_aligned_of_above caps.pqStored.2 caps.compounding tOk bal mAbove)]
+        exact le
+    · obtain ⟨inside, rfl⟩ := setValidator_ok set
+      obtain ⟨u, there, below⟩ := held.2 j v jNone found
+      have here : i.toUInt64.toNat ≠ j := by
+        intro same
+        rw [same, jNone] at some
+        cases some
+      refine ⟨u, ?_, below⟩
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+      rw [Array.getElem?_set_ne inside here]
+      exact there
 
 /-- The merge keeps `MergeCap` at each position, at the current epoch.
 
@@ -5373,14 +5422,64 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     (registered : Q → CapOrder preset ∧ RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
-  obtain ⟨first, sub, firstFold, secondFold⟩ :=
+  obtain ⟨creds, thresholds, first, credsOk, sub, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
-  have one : MergeCapAt Q (getCurrentEpoch pre) pre first := by
+  obtain ⟨-, credsSlot, good⟩ := upgradeCredentials_invariant (targets := []) (fun _ => True)
+    (fun _ _ _ _ _ _ _ _ _ _ => trivial) trivial credsOk
+  -- A registration that the upgrade keeps names an eligible validator.
+  have regEligible : Q → ∀ r ∈ upgradeValidatorRegistrations pre, ∀ v,
+      pre.validators.data[r.validatorIndex.toNat]? = some v →
+      v.exitEpoch = FAR_FUTURE_EPOCH ∧ hasExecutionWithdrawalCredential v = true := by
+    intro q r member v found
+    rw [upgradeValidatorRegistrations_eq_filter] at member
+    obtain ⟨u, read, exit, execution⟩ := (registered q).2 r (Array.mem_filter.mp member).1
+    rw [found] at read
+    obtain rfl := Option.some.inj read
+    exact ⟨exit, execution⟩
+  -- The first loop switches only eligible `0x01` validators, and keeps each effective balance.
+  have zero : MergeCapAt Q (getCurrentEpoch pre) pre creds ∧ EbDownAt pre creds := by
+    unfold upgradeCredentials at credsOk
+    rw [← Array.foldlM_toList] at credsOk
+    refine foldlM_ok_invariant_of_mem (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+        MergeCapAt Q (getCurrentEpoch pre) pre st.1 ∧ EbDownAt pre st.1) ?_
+      ⟨⟨rfl, fun _ v found => ⟨v, found, rfl, .inl rfl, .inl ⟨rfl, rfl⟩, .inl rfl,
+        .inl (UInt64.le_refl _)⟩⟩, fun _ v found => ⟨v, found, UInt64.le_refl _⟩⟩ credsOk
+    intro st r st' member held written
+    obtain ⟨b, th⟩ := st
+    obtain ⟨b', th'⟩ := st'
+    dsimp only at held ⊢
+    obtain ⟨v, t, vOk, -, ⟨-, -, rfl, -⟩ | ⟨-, switched, kept, -⟩⟩ := upgradeCredentialsStep_ok written
+    · exact held
+    cases eth1 : hasEth1WithdrawalCredential v
+    · rw [kept eth1]; exact held
+    have set := switched eth1
+    have read := getValidator_eq_ok_iff.mp vOk
+    obtain ⟨uEq, -⟩ := upgradeCompoundingCredentials_spec v
+    have uComp : hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true := by
+      simp [upgradeCompoundingCredentials, eth1, hasCompoundingWithdrawalCredential,
+        isCompoundingWithdrawalCredential]
+    have vPlain : hasCompoundingWithdrawalCredential v = false := by
+      simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
+      simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
+        beq_eq_false_iff_ne]
+      decide
+    have rIn : r ∈ upgradeValidatorRegistrations pre := Array.mem_toList_iff.mp member
+    refine ⟨held.1.set read (fun u found kept => ?_) set,
+      EbDownAt.set held.2 read (by rw [uEq]; exact UInt64.le_refl _) set⟩
+    obtain ⟨slashed, -, exits, -, ebK⟩ := kept
+    have far : Q → u.exitEpoch = FAR_FUTURE_EPOCH := fun q => (regEligible q r rIn u found).1
+    refine ⟨by rw [uEq]; exact slashed, .inr ⟨far, uComp⟩, by rw [uEq]; exact exits, .inr uComp,
+      ?_⟩
+    rcases ebK with below | raised
+    · exact .inl (by rw [uEq]; exact below)
+    · exact .inr fun q => absurd (raised q).1 (by rw [vPlain]; decide)
+  have epoch : getCurrentEpoch creds = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, credsSlot]
+  have one : MergeCapAt Q (getCurrentEpoch pre) pre first ∧ EbDownAt pre first := by
     refine (applyUpgradeConsolidations_invariant
-      (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b) ?_
-      ⟨rfl, fun _ v found => ⟨v, found, rfl, .inl rfl, .inl ⟨rfl, rfl⟩, .inl rfl,
-        .inl (UInt64.le_refl _)⟩⟩ firstFold).1
+      (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b ∧ EbDownAt pre b) ?_ zero firstFold).1
     intro b source target d b1 b2 sv b' member _ held _ inc zero sourceRead set
+    rw [epoch] at set
     -- The source names itself by a registration, so it has no exit before the merge.
     obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
     have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
@@ -5390,20 +5489,27 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
       rw [named, found] at read
       obtain rfl := Option.some.inj read
       exact exit
-    exact mergeCap_source held far inc zero sourceRead set
-  refine foldlM_ok_invariant_of_mem (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b)
-    (fun _ r _ member held step =>
-      mergeCap_write (fun q => (registered q).1) (fun q v found => ?_) held step) one
-    secondFold
-  -- A registration that the pass reads is a registration of `pre`.
-  have inPre : r ∈ upgradeValidatorRegistrations pre := by
-    rw [← upgradeValidatorRegistrations_moves firstFold]
-    exact Array.mem_toList_iff.mp member
-  rw [upgradeValidatorRegistrations_eq_filter] at inPre
-  obtain ⟨u, read, exit, execution⟩ := (registered q).2 r (Array.mem_filter.mp inPre).1
-  rw [found] at read
-  obtain rfl := Option.some.inj read
-  exact ⟨exit, execution⟩
+    refine ⟨mergeCap_source held.1 far inc zero sourceRead set, ?_⟩
+    -- The balance writes keep the registry, and the source's effective balance falls to zero.
+    obtain ⟨insideT, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    obtain ⟨insideS, rfl⟩ := setBalance_ok zero
+    have read := getValidator_eq_ok_iff.mp sourceRead
+    exact EbDownAt.set (b := (b.putBalance target.toNat insideT
+        (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0)
+      (fun j v found => held.2 j v found) read
+      (UInt64.le_iff_toNat_le.mpr (by simp)) set
+  -- A position with a threshold holds a registration that the upgrade keeps.
+  have eligible : Q → ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t → ∀ (v : Validator),
+      pre.validators.data[j]? = some v → v.exitEpoch = FAR_FUTURE_EPOCH := by
+    intro q j t some v found
+    obtain ⟨⟨r, rIn, named⟩, -⟩ := good j t some
+    exact (regEligible q r rIn v (by rw [named]; exact found)).1
+  unfold registrationPass at secondFold
+  exact (foldlM_ok_invariant
+    (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b ∧ EbDownNone thresholds pre b)
+    (fun _ _ _ held step => mergeCap_pass (fun q => (registered q).1) eligible
+      (fun j t some => (good j t some).2) held step)
+    ⟨one.1, fun j v _ found => one.2 j v found⟩ secondFold).1
 
 private theorem le_max_right' (a b : Gwei) : b ≤ max a b := by
   rw [UInt64.max_def]
@@ -5594,7 +5700,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     live := ?live }
   case live =>
     -- A registered validator is within its own cap after the pass; any other exits by the upgrade.
-    intro aligned _ _ _ w member alive
+    intro aligned capsPre _ _ w member alive
     obtain ⟨i, inside, rfl⟩ := Array.getElem_of_mem member
     have inMerged : i < merged.validators.data.size := size ▸ inside
     obtain ⟨u, stepped, keys⟩ := spec i inMerged inside
@@ -5633,9 +5739,13 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
         rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at rMember
         exact rMember.1
       obtain ⟨v, found, -, execution⟩ := registered.removeUnfinalizedRegistrations r stored
+      -- Before the upgrade the validator is within its Heze cap.
+      have capped : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .hegota v := by
+        have := capsPre v (Array.mem_of_getElem? found)
+        rwa [capBoundAt_of_lt_pq (by decide)] at this
       obtain ⟨x, xFound, within⟩ :=
         MassConsolidation.Ranked.mergeConsolidationRegistrations_ownCap
-          ⟨caps.compounding, caps.pq⟩ aligned mergedOk (index ▸ found) execution
+          ⟨caps.compounding, caps.pq⟩ aligned mergedOk (index ▸ found) execution capped
           ⟨r, by rw [← upgradeValidatorRegistrations_merge mergedOk]
                  exact (upgradeValidatorRegistrations_merge mergedOk) ▸ rMember, index⟩
       obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans xFound)

@@ -185,90 +185,37 @@ private theorem MergeKeep.source (e : Epoch) (v : Validator) :
   ⟨rfl, rfl, rfl, rfl, .inl rfl, .inr ⟨rfl, rfl⟩,
     .inr (.inr ⟨0, 0, fun _ => by simp, by rw [UInt64.min_def]; simp⟩)⟩
 
-/-- The maximum that `get_upgrade_max_effective_balance` returns is a merge cap. -/
-theorem getUpgradeMaxEffectiveBalance_cap {b : BeaconState preset .hegota}
-    {r : ValidatorPQRegistration} {m : Gwei} (ok : getUpgradeMaxEffectiveBalance b r = .ok m) :
-    MergeCap preset m := by
-  intro aligned
-  unfold getUpgradeMaxEffectiveBalance at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨first, firstOk, balance, -, raised, -, ok⟩ := ok
-  -- The first maximum is the threshold or the Heze maximum, both whole increments.
-  have firstAligned : first % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-    unfold upgradeThresholdMax at firstOk
-    simp only [bind_ok_iff] at firstOk
-    obtain ⟨threshold, thresholdOk, firstOk⟩ := firstOk
-    by_cases out : (decide (threshold < preset.MIN_ACTIVATION_BALANCE) ||
-        decide (threshold > preset.MAX_EFFECTIVE_BALANCE_PQ)) = true
-    · simp only [out, ↓reduceIte, bind_ok_iff, pure, Except.pure] at firstOk
-      obtain ⟨v, -, eq⟩ := firstOk
-      simp only [Except.ok.injEq] at eq
-      subst eq
-      unfold getMaxEffectiveBalance
-      split
-      · exact aligned.2.2.1
-      · exact aligned.2.1
-    · simp only [out, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-        Except.ok.injEq] at firstOk
-      subst firstOk
-      have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk))
-      apply UInt64.toNat_inj.mp
-      rw [UInt64.toNat_mod, product.2]
-      simp
-  by_cases lt : raised < balance
-  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
-    · simp [lt, zero, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map] at ok
-    simp [lt, zero, pure, Except.pure] at ok
-    subst ok
-    exact mergedEffective_aligned aligned.2.2.2
-  · simp [lt, pure, Except.pure] at ok
-    subst ok
-    exact firstAligned
+/-- Above `MAX_EFFECTIVE_BALANCE_ELECTRA`, the cap of a registered validator is aligned.
 
-/-- Above `MAX_EFFECTIVE_BALANCE_ELECTRA`, `get_upgrade_max_effective_balance` is aligned.
-
-It is a whole number of increments there.
-
-Only the sweep threshold and the raise reach above it, and the PQ maximum must be aligned. -/
-theorem getUpgradeMaxEffectiveBalance_aligned_of_above
+Only a threshold in range or the raise reach above it, and the PQ maximum must be aligned. -/
+theorem raisedThreshold_aligned_of_above
     (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    {b : BeaconState preset .hegota} {r : ValidatorPQRegistration} {m : Gwei}
-    (ok : getUpgradeMaxEffectiveBalance b r = .ok m)
-    (above : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < m) :
-    m % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  unfold getUpgradeMaxEffectiveBalance at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨first, firstOk, balance, -, raised, -, ok⟩ := ok
-  by_cases lt : raised < balance
-  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
-    · simp [lt, zero, throw, throwThe, MonadExceptOf.throw, Functor.map, Except.map] at ok
-    simp [lt, zero, pure, Except.pure] at ok
-    subst ok
-    exact mergedEffective_aligned pq
-  · simp [lt, pure, Except.pure] at ok
-    subst ok
-    unfold upgradeThresholdMax at firstOk
-    simp only [bind_ok_iff] at firstOk
-    obtain ⟨threshold, thresholdOk, firstOk⟩ := firstOk
-    by_cases out : (decide (threshold < preset.MIN_ACTIVATION_BALANCE) ||
-        decide (threshold > preset.MAX_EFFECTIVE_BALANCE_PQ)) = true
-    · -- The Heze maximum is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-      simp only [out, ↓reduceIte, bind_ok_iff, pure, Except.pure] at firstOk
-      obtain ⟨v, -, eq⟩ := firstOk
-      simp only [Except.ok.injEq] at eq
-      subst eq
-      unfold getMaxEffectiveBalance at above
-      split at above
-      · exact absurd above (UInt64.lt_irrefl _)
-      · exact absurd (UInt64.lt_of_lt_of_le above electraCap) (UInt64.lt_irrefl _)
-    · simp only [out, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-        Except.ok.injEq] at firstOk
-      subst firstOk
-      have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk))
-      apply UInt64.toNat_inj.mp
-      rw [UInt64.toNat_mod, product.2]
-      simp
+    {raw : UInt16} {v : Validator} {t : Gwei} (tOk : upgradeThresholdMax preset raw v = .ok t)
+    (bal : Gwei) (above : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < raisedThreshold preset t bal) :
+    raisedThreshold preset t bal % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  unfold raisedThreshold at above ⊢
+  split
+  · exact mergedEffective_aligned pq
+  rename_i notRaised
+  simp only [notRaised, ↓reduceIte] at above
+  unfold upgradeThresholdMax at tOk
+  simp only [bind_ok_iff] at tOk
+  obtain ⟨threshold, thresholdOk, tOk⟩ := tOk
+  split at tOk
+  · -- The Heze maximum is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+    simp only [pure, Except.pure, Except.ok.injEq] at tOk
+    subst tOk
+    unfold getMaxEffectiveBalance at above
+    split at above
+    · exact absurd above (UInt64.lt_irrefl _)
+    · exact absurd (UInt64.lt_of_lt_of_le above electraCap) (UInt64.lt_irrefl _)
+  · simp only [pure, Except.pure, Except.ok.injEq] at tOk
+    subst tOk
+    have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk))
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_mod, product.2]
+    simp
 
 /-- A merge of one source: the target takes its balance, then the source exits with nothing. -/
 private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState preset .hegota}
@@ -281,16 +228,18 @@ private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState
   ((MergePositions.increaseBalance inc).trans (.setBalance zero)).trans
     (.setValidator (getValidator_eq_ok_iff.mp found) (.source e sv) set)
 
-/-- A write of a registration sets the credentials and caps the effective balance. -/
-private theorem MergePositions.registration {e : Epoch} {targets : List ValidatorIndex}
-    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
-    (step : upgradeRegistrationStep targets b r = .ok b') : MergePositions e b b' := by
-  obtain ⟨v, m, w, vOk, mOk, set, ⟨wEq, byte⟩, eb⟩ := upgradeRegistrationStep_ok step
-  have cap := getUpgradeMaxEffectiveBalance_cap mOk
+/-- A write of the threshold passes sets the credentials and caps the effective balance. -/
+private theorem MergePositions.write {e : Epoch} {targets : List ValidatorIndex}
+    {registered : Array ValidatorPQRegistration}
+    {b b' : BeaconState preset .hegota} {i : ValidatorIndex} {v w : Validator}
+    (vOk : getValidator b i = .ok v) (set : b.setValidator i w = .ok b')
+    (written : ThresholdWrite targets registered b i v w) : MergePositions e b b' := by
+  obtain ⟨⟨wEq, byte, -⟩, eb, -⟩ := written
   refine .setValidator (getValidator_eq_ok_iff.mp vOk) ?_ set
   refine ⟨by rw [wEq], by rw [wEq], by rw [wEq], by rw [wEq], byte,
     .inl ⟨by rw [wEq], by rw [wEq]⟩, ?_⟩
-  rcases eb with ⟨-, capped⟩ | ⟨-, bal, -, target⟩
+  rcases eb with same | ⟨m, -, cap, (⟨-, capped⟩ | ⟨-, bal, -, target⟩)⟩
+  · exact .inl same
   · exact .inr (.inl ⟨m, cap, capped⟩)
   · exact .inr (.inr ⟨bal, m, cap, target⟩)
 
@@ -298,15 +247,10 @@ private theorem MergePositions.registration {e : Epoch} {targets : List Validato
 theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergePositions (getCurrentEpoch pre) pre merged := by
-  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
-  have one : MergePositions (getCurrentEpoch pre) pre first :=
-    (applyUpgradeConsolidations_invariant (MergePositions (getCurrentEpoch pre) pre)
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set =>
-        held.trans (.source_step inc zero found set)) (.refl _ pre) firstFold).1
-  have two : MergePositions (getCurrentEpoch pre) first merged :=
-    foldlM_ok_invariant (fun b => MergePositions (getCurrentEpoch pre) first b)
-      (fun _ _ _ held step => held.trans (.registration step)) (.refl _ first) secondFold
-  exact one.trans two
+  exact (mergeConsolidationRegistrations_invariant (MergePositions (getCurrentEpoch pre) pre)
+    (fun _ _ _ _ _ _ held vOk set written => held.trans (.write vOk set written))
+    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set =>
+      held.trans (.source_step inc zero found set)) (.refl _ pre) ok).1
 
 /-- Two states that differ at most in the validators and the balances. -/
 private def MergeShape (s t : BeaconState preset .hegota) : Prop :=
@@ -343,18 +287,12 @@ private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
 /-- The merge writes the validators and the balances only. -/
 private theorem MergeShape.merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeShape pre merged := by
-  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
-  have one : MergeShape pre first :=
-    (applyUpgradeConsolidations_invariant (MergeShape pre)
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.trans (.source_step inc zero set))
-      (.refl pre) firstFold).1
-  have two : MergeShape first merged := by
-    refine foldlM_ok_invariant (fun b => MergeShape first b) ?_ (.refl first) secondFold
-    intro b r b' held step
-    obtain ⟨_, _, _, _, _, set, _, _⟩ := upgradeRegistrationStep_ok step
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact held.trans (.putValidator _ _ _ _)
-  exact one.trans two
+  refine (mergeConsolidationRegistrations_invariant (MergeShape pre) ?_
+    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.trans (.source_step inc zero set))
+    (.refl pre) ok).1
+  intro b i v w b' _ held _ set _
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  exact held.trans (.putValidator _ _ _ _)
 
 /-- The merge writes the validators, the balances, the registrations and two queues only.
 
@@ -563,18 +501,6 @@ private theorem ExitsAt.write {e : Epoch} {pre b : BeaconState preset .hegota} {
   · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
       Array.getElem?_set_ne inside same] using yFound, rel⟩
 
-/-- The writes of the registrations keep each exit and withdrawable epoch. -/
-private theorem ExitsAt.registrations {e : Epoch} {targets : List ValidatorIndex}
-    {regs : List ValidatorPQRegistration} {pre first second : BeaconState preset .hegota}
-    (held : ExitsAt e pre first)
-    (fold : regs.foldlM (upgradeRegistrationStep targets) first = .ok second) :
-    ExitsAt e pre second := by
-  refine foldlM_ok_invariant (fun b => ExitsAt e pre b) ?_ held fold
-  intro b r b' held step
-  obtain ⟨v, -, w, vOk, -, set, ⟨wEq, -⟩, -⟩ := upgradeRegistrationStep_ok step
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  exact held.write (getValidator_eq_ok_iff.mp vOk) (by rw [wEq]) (by rw [wEq])
-
 /-- With registered validators unexited, the merge changes an exit only from the far future.
 
 It then sets the exit and the withdrawable epoch to the current epoch.
@@ -585,15 +511,17 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
     (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
-  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have refl : ExitsAt (getCurrentEpoch pre) pre pre :=
     fun _ v found => ⟨v, found, .inl ⟨rfl, rfl⟩⟩
-  have one : ExitsAt (getCurrentEpoch pre) pre first := by
-    refine (applyUpgradeConsolidations_invariant (ExitsAt (getCurrentEpoch pre) pre) ?_ refl
-      firstFold).1
-    intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
+  refine (mergeConsolidationRegistrations_invariant (ExitsAt (getCurrentEpoch pre) pre) ?_ ?_
+    refl ok).1
+  · rintro b i v w b' _ held vOk set ⟨⟨wEq, -⟩, -, -⟩
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    exact held.write (getValidator_eq_ok_iff.mp vOk) (by rw [wEq]) (by rw [wEq])
+  · intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
     -- The source holds a registration, so it had no exit.
-    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
+    obtain ⟨r, rIn, -, named, -⟩ :=
+      getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
     obtain ⟨u, uFound, far, -⟩ := registered r rIn
     dsimp only at named
     rw [named] at uFound
@@ -609,7 +537,6 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
       simp [BeaconState.putValidator, ExitsFromFar, far]
     · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
         same] using wFound, rel⟩
-  exact one.registrations secondFold
 
 /-- The merge keeps the exit epoch of a validator that registered no consolidation.
 
@@ -620,43 +547,40 @@ theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconStat
       r.validatorIndex.toNat = i → isConsolidationEntry r = false) :
     ∀ v, pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch := by
-  obtain ⟨first, sub, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   let Kept (b : BeaconState preset .hegota) : Prop := ∀ v, pre.validators.data[i]? = some v →
     ∃ w, b.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch
-  have one : Kept first := by
-    refine (applyUpgradeConsolidations_invariant Kept ?_ (fun v found => ⟨v, found, rfl⟩)
-      firstFold).1
-    intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
-    -- The source registered a consolidation, so it is not `i`.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
-    have same : source.toNat ≠ i := by
-      intro same
-      have key := keyOnly r rIn (by rw [named]; exact same)
-      simp [key] at entry
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-    obtain ⟨_, rfl⟩ := setBalance_ok zero
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    intro v read
-    obtain ⟨w, wFound, rel⟩ := held v read
-    exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
-      same] using wFound, rel⟩
   have two : Kept merged := by
-    refine foldlM_ok_invariant (fun b => Kept b) ?_ one secondFold
-    intro b r b' held step
-    obtain ⟨x, -, w, xOk, -, set, ⟨wEq, -⟩, -⟩ := upgradeRegistrationStep_ok step
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    have xFound := getValidator_eq_ok_iff.mp xOk
-    intro v read
-    obtain ⟨y, yFound, rel⟩ := held v read
-    by_cases same : r.validatorIndex.toNat = i
-    · subst same
-      obtain rfl := Option.some.inj (yFound.symm.trans xFound)
-      refine ⟨w, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-        Array.getElem?_set_self inside], ?_⟩
-      rw [wEq]
-      exact rel
-    · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-        Array.getElem?_set_ne inside same] using yFound, rel⟩
+    refine (mergeConsolidationRegistrations_invariant Kept ?_ ?_
+      (fun v found => ⟨v, found, rfl⟩) ok).1
+    · rintro b j x w b' _ held xOk set ⟨⟨wEq, -⟩, -, -⟩
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      have xFound := getValidator_eq_ok_iff.mp xOk
+      intro v read
+      obtain ⟨y, yFound, rel⟩ := held v read
+      by_cases same : j.toNat = i
+      · subst same
+        obtain rfl := Option.some.inj (yFound.symm.trans xFound)
+        refine ⟨w, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+          Array.getElem?_set_self inside], ?_⟩
+        rw [wEq]
+        exact rel
+      · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+          Array.getElem?_set_ne inside same] using yFound, rel⟩
+    · intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
+      -- The source registered a consolidation, so it is not `i`.
+      obtain ⟨r, rIn, entry, named, -⟩ :=
+        getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
+      have same : source.toNat ≠ i := by
+        intro same
+        have key := keyOnly r rIn (by rw [named]; exact same)
+        simp [key] at entry
+      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+      obtain ⟨_, rfl⟩ := setBalance_ok zero
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      intro v read
+      obtain ⟨w, wFound, rel⟩ := held v read
+      exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+        same] using wFound, rel⟩
   intro v read
   exact two v read
 
@@ -686,6 +610,12 @@ private def ebAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
 private def balAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
   ((s.balances.data[i]?).map (·.toNat)).getD 0
 
+/-- A write of one validator keeps every balance. -/
+private theorem balAt_putValidator {s : BeaconState preset .hegota} {k : Nat}
+    (inside : k < s.validators.data.size) (w : Validator) (i : Nat) :
+    balAt (s.putValidator k inside w) i = balAt s i :=
+  rfl
+
 /-- A write of one validator keeps the effective balance at every other position. -/
 private theorem ebAt_putValidator {s : BeaconState preset .hegota} {k : Nat}
     (inside : k < s.validators.data.size) (w : Validator) (i : Nat) :
@@ -712,39 +642,22 @@ private theorem ebAt_mergeConsolidationRegistrations
     (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) :
     ebAt merged i = ebAt pre i ∨ ebAt merged i = 0 ∨ ebAt merged i ≤ balAt merged i ∨
       ebAt merged i ≤ ebAt pre i := by
-  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
-  -- The moves keep each effective balance, or clear that of a source.
-  have one : ebAt first i = ebAt pre i ∨ ebAt first i = 0 := by
-    refine (applyUpgradeConsolidations_invariant
-      (fun b => ebAt b i = ebAt pre i ∨ ebAt b i = 0) ?_ (.inl rfl) firstFold).1
-    intro b source target d b1 b2 sv b' _ _ held _ inc zero _ set
+  refine (mergeConsolidationRegistrations_invariant (fun b => ebAt b i = ebAt pre i ∨
+      ebAt b i = 0 ∨ ebAt b i ≤ balAt b i ∨ ebAt b i ≤ ebAt pre i) ?_ ?_ (.inl rfl) ok).1
+  · -- Each write caps an effective balance, or sets a target's at most its balance.
+    rintro b j v w b' _ held vOk set ⟨-, eb, -⟩
     obtain ⟨inside, rfl⟩ := setValidator_ok set
-    obtain ⟨_, rfl⟩ := setBalance_ok zero
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-    rw [ebAt_putValidator]
-    split
-    · exact .inr rfl
-    · simpa [ebAt, BeaconState.putBalance] using held
-  -- Each write caps an effective balance, or sets a target's at most its balance.
-  have two : merged.balances = first.balances ∧
-      (ebAt merged i = ebAt first i ∨ ebAt merged i ≤ balAt merged i ∨
-        ebAt merged i ≤ ebAt first i) := by
-    refine foldlM_ok_invariant (fun b => b.balances = first.balances ∧
-        (ebAt b i = ebAt first i ∨ ebAt b i ≤ balAt b i ∨ ebAt b i ≤ ebAt first i)) ?_
-      ⟨rfl, .inl rfl⟩ secondFold
-    intro b r b' ⟨balances, held⟩ step
-    obtain ⟨v, m, w, vOk, -, set, -, eb⟩ := upgradeRegistrationStep_ok step
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    refine ⟨balances, ?_⟩
-    have same : balAt (b.putValidator r.validatorIndex.toNat inside w) i = balAt b i := rfl
-    rw [ebAt_putValidator, same]
+    rw [ebAt_putValidator, balAt_putValidator]
     split
     · rename_i hit
       subst hit
       have vRead := getValidator_eq_ok_iff.mp vOk
-      have current : ebAt b r.validatorIndex.toNat = v.effectiveBalance.toNat := by
+      have current : ebAt b j.toNat = v.effectiveBalance.toNat := by
         simp [ebAt, vRead]
-      rcases eb with ⟨-, capped⟩ | ⟨-, bal, balOk, target⟩
+      rcases eb with kept | ⟨m, -, -, (⟨-, capped⟩ | ⟨-, bal, balOk, target⟩)⟩
+      · rw [current] at held
+        rw [kept]
+        exact held
       · have le : w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
           rw [capped]
           exact UInt64.le_iff_toNat_le.mp Std.min_le_left
@@ -758,16 +671,34 @@ private theorem ebAt_mergeConsolidationRegistrations
           (a := bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) (b := m))
         rw [UInt64.toNat_sub_of_le _ _ small] at below
         have le : w.effectiveBalance.toNat ≤ bal.toNat := by rw [target]; omega
-        exact .inr (.inl (by simpa [balAt, read] using le))
+        exact .inr (.inr (.inl (by simpa [balAt, read] using le)))
     · exact held
-  rcases two with ⟨-, same | bounded | lowered⟩
-  · rcases one with kept | cleared
-    · exact .inl (same.trans kept)
-    · exact .inr (.inl (same.trans cleared))
-  · exact .inr (.inr (.inl bounded))
-  · rcases one with kept | cleared
-    · exact .inr (.inr (.inr (kept ▸ lowered)))
-    · exact .inr (.inl (by omega))
+  · -- A move clears a source, and only raises the target's balance.
+    intro b source target d b1 b2 sv b' _ _ held _ inc zero _ set
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    obtain ⟨zInside, rfl⟩ := setBalance_ok zero
+    obtain ⟨tInside, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    rw [ebAt_putValidator]
+    split
+    · exact .inr (.inl rfl)
+    rename_i other
+    have ebSame : ebAt ((b.putBalance target.toNat tInside
+        (b.balances.data[target.toNat] + d)).putBalance source.toNat zInside 0) i = ebAt b i := rfl
+    have balRaised : balAt b i ≤ balAt ((b.putBalance target.toNat tInside
+        (b.balances.data[target.toNat] + d)).putBalance source.toNat zInside 0) i := by
+      by_cases hit : target.toNat = i
+      · subst hit
+        have sum : (b.balances.data[target.toNat] + d).toNat =
+            b.balances.data[target.toNat].toNat + d.toNat := by
+          rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt fits
+        simp [balAt, BeaconState.putBalance, Array.getElem?_set_ne _ other,
+          Array.getElem?_set_self tInside,
+          Array.getElem?_eq_getElem tInside, sum]
+      · simp [balAt, BeaconState.putBalance, Array.getElem?_set_ne _ other,
+          Array.getElem?_set_ne _ hit]
+    rw [ebSame]
+    rw [balAt_putValidator]
+    omega
 
 /-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance.
 

@@ -99,8 +99,6 @@ private theorem mem_consolidationTargetStep_keep {registered : Array ValidatorPQ
   split
   · exact member
   split
-  · exact member
-  split
   · exact mem_setConsolidationTarget_keep member other
   · exact member
 
@@ -144,8 +142,6 @@ private theorem foldl_nodup {registered : Array ValidatorPQRegistration} :
     split
     · exact distinct
     split
-    · exact distinct
-    split
     · exact setConsolidationTarget_nodup distinct _ _
     · exact distinct
 
@@ -162,7 +158,7 @@ private theorem mem_upgradeValidatorRegistrations {s : BeaconState preset .hegot
 
 A pair is selected exactly when an entry of its source names its target, another validator.
 
-The target must hold a self-registration with the same data and threshold.
+The target must hold a self-registration, with no match on data or threshold (6f8de97e2).
 
 No validator's derived key may equal that self-registration's key. -/
 theorem mem_getConsolidationTargets_iff {s : BeaconState preset .hegota}
@@ -173,43 +169,30 @@ theorem mem_getConsolidationTargets_iff {s : BeaconState preset .hegota}
         r.validatorIndex = source ∧ r.targetIndex = target ∧
         ∃ t ∈ (s.validatorPqRegistrations (by decide)).data,
           t.validatorIndex = target ∧ t.targetIndex = target ∧
-          (∀ v ∈ s.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) ∧
-          t.pqData = r.pqData ∧ t.sweepThreshold = r.sweepThreshold := by
+          (∀ v ∈ s.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) := by
   constructor
   · intro member
-    obtain ⟨r, rIn, entry, rSource, rTarget, t, tIn, tTarget, data, threshold⟩ :=
+    obtain ⟨r, rIn, entry, rSource, rTarget, t, tIn, tTarget⟩ :=
       getConsolidationTargets_mem rfl _ member
     obtain ⟨tIn, self, fresh⟩ := mem_upgradeValidatorRegistrations.mp tIn
     simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
     refine ⟨fun same => entry (by rw [rSource, rTarget]; exact same.symm), r, rIn, rSource, rTarget,
-      t, tIn, tTarget, self.trans tTarget, fresh, data, threshold⟩
-  · rintro ⟨apart, r, rIn, rfl, rfl, t, tIn, tOwner, tSelf, fresh, data, threshold⟩
+      t, tIn, tTarget, self.trans tTarget, fresh⟩
+  · rintro ⟨apart, r, rIn, rfl, rfl, t, tIn, tOwner, tSelf, fresh⟩
     have kept : t ∈ upgradeValidatorRegistrations s :=
       mem_upgradeValidatorRegistrations.mpr ⟨tIn, tSelf.trans tOwner.symm, fresh⟩
     have entry : isConsolidationEntry r = true := by
       simp only [isConsolidationEntry, bne_iff_ne, ne_eq]
       exact fun same => apart same.symm
-    -- With distinct owners, the last self-registration of the target is `t`.
-    have found : (upgradeValidatorRegistrations s).findRev?
-        (·.validatorIndex == r.targetIndex) = some t := by
-      rw [Array.findRev?_eq_find?_reverse]
-      cases hit : (upgradeValidatorRegistrations s).reverse.find?
-          (·.validatorIndex == r.targetIndex) with
-      | none =>
-        rw [Array.find?_eq_none] at hit
-        exact absurd (by simpa using tOwner) (hit t (Array.mem_reverse.mpr kept))
-      | some u =>
-        have uIn := (mem_upgradeValidatorRegistrations.mp
-          (Array.mem_reverse.mp (Array.mem_of_find?_eq_some hit))).1
-        have uOwner : u.validatorIndex = r.targetIndex := by simpa using Array.find?_some hit
-        rw [eq_of_owner owners (Array.mem_toList_iff.mpr uIn) (Array.mem_toList_iff.mpr tIn)
-          (uOwner.trans tOwner.symm)]
+    -- The target holds a self-registration that the upgrade keeps.
+    have registered : (upgradeValidatorRegistrations s).any
+        (·.validatorIndex == r.targetIndex) = true :=
+      Array.any_eq_true'.mpr ⟨t, kept, by simp [tOwner]⟩
     have adds : ∀ targetOf, (r.validatorIndex, r.targetIndex) ∈
         consolidationTargetStep (upgradeValidatorRegistrations s) targetOf r := by
       intro targetOf
       unfold consolidationTargetStep
-      simp only [entry, Bool.not_true, Bool.false_eq_true, ↓reduceIte, found, data, threshold,
-        beq_self_eq_true, Bool.and_self]
+      simp only [entry, Bool.not_true, Bool.false_eq_true, ↓reduceIte, registered]
       exact mem_setConsolidationTarget_self _ _ _
     unfold getConsolidationTargets
     rw [← Array.foldl_toList]
@@ -278,7 +261,7 @@ theorem getConsolidationTargets_valid {s : BeaconState preset .hegota} {xs : Lis
     (inside : ∀ r ∈ (s.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
     ∀ e ∈ getConsolidationTargets s, e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 := by
   intro e member
-  obtain ⟨r, rIn, entry, rSource, rTarget, t, tIn, tOwner, -⟩ :=
+  obtain ⟨r, rIn, entry, rSource, rTarget, t, tIn, tOwner⟩ :=
     getConsolidationTargets_mem rfl e member
   have tStored := (mem_upgradeValidatorRegistrations.mp tIn).1
   simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
@@ -305,7 +288,7 @@ theorem ownersDistinct_removeUnfinalizedRegistrations {pre : BeaconState preset 
 
 A pair is selected exactly when its source's entry and its target's self-registration both survive.
 
-Each is last written at or before the finalized slot, and they match as in the theorem above. -/
+Each is last written at or before the finalized slot, as in the theorem above. -/
 theorem mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff
     {pre : BeaconState preset .hegota}
     (owners : OwnersDistinct pre (by decide)) {source target : ValidatorIndex} :
@@ -316,8 +299,7 @@ theorem mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff
         ∃ t ∈ (pre.validatorPqRegistrations (by decide)).data,
           t.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ∧
           t.validatorIndex = target ∧ t.targetIndex = target ∧
-          (∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) ∧
-          t.pqData = r.pqData ∧ t.sweepThreshold = r.sweepThreshold := by
+          (∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) := by
   rw [mem_getConsolidationTargets_iff (ownersDistinct_removeUnfinalizedRegistrations owners)]
   constructor
   · rintro ⟨apart, r, rIn, rSource, rTarget, t, tIn, tail⟩

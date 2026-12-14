@@ -652,88 +652,76 @@ private theorem mergeFrame_increaseBalance {s t : BeaconState preset .hegota} {i
 
 /-! ### The steps of the merge -/
 
-/-- The pairs that the first loop of `process_validator_pq_registrations` applies, in order.
+/-- The pairs that the second loop of `process_validator_pq_registrations` applies, in order.
 
-They are the pairs of `getConsolidationTargets` that pass the cap check (ad64fb622, fork.md :190).
+They are the pairs of `getConsolidationTargets` whose target is compounding after the first loop,
+and that pass the cap check (92a86d882, fork.md :199–207).
 
-The list is empty when the loop fails. -/
+The list is empty when either loop fails. -/
 def appliedConsolidations (pre : BeaconState preset .hegota) :
     List (ValidatorIndex × ValidatorIndex) :=
-  match (getConsolidationTargets pre).foldlM applyCappedConsolidation (pre, []) with
-  | .ok (_, applied) => applied
+  match upgradeCredentials pre with
+  | .ok (creds, thresholds) =>
+    match (getConsolidationTargets creds).foldlM (applyCappedConsolidation thresholds)
+        (creds, []) with
+    | .ok (_, applied) => applied
+    | .error _ => []
   | .error _ => []
 
-/-- One pass of the first loop skips its pair, or applies it and appends it. -/
-theorem applyCappedConsolidation_ok {s s' : BeaconState preset .hegota}
+/-- One pass of the second loop skips its pair, or applies it and appends it.
+
+It applies the pair only when its target recorded a threshold. -/
+theorem applyCappedConsolidation_ok {thresholds : Std.TreeMap Nat Gwei}
+    {s s' : BeaconState preset .hegota}
     {acc acc' : List (ValidatorIndex × ValidatorIndex)} {p : ValidatorIndex × ValidatorIndex}
-    (ok : applyCappedConsolidation (s, acc) p = .ok (s', acc')) :
+    (ok : applyCappedConsolidation thresholds (s, acc) p = .ok (s', acc')) :
     (s' = s ∧ acc' = acc) ∨
-      (applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p]) := by
+      (thresholds.contains p.2.toNat = true ∧ applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧
+        acc' = acc ++ [p]) := by
   unfold applyCappedConsolidation at ok
-  simp only [bind_ok_iff] at ok
+  dsimp only at ok
+  by_cases contains : thresholds.contains p.2.toNat = true
+  case neg =>
+    have no : thresholds.contains p.2.toNat = false := Bool.eq_false_iff.mpr contains
+    simp only [no, Bool.not_false, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    exact .inl ⟨ok.1.symm, ok.2.symm⟩
+  simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
   obtain ⟨_, -, _, -, _, -, _, -, ok⟩ := ok
   split at ok
   · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     exact .inl ⟨ok.1.symm, ok.2.symm⟩
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨_, applied, rfl, rfl⟩ := ok
-    exact .inr ⟨applied, rfl⟩
+    exact .inr ⟨contains, applied, rfl⟩
 
-/-- The first loop applies a sublist of its pairs, in order, and appends exactly those. -/
-theorem foldlM_applyCappedConsolidation_ok :
+/-- The second loop applies a sublist of its pairs, in order, and appends exactly those.
+
+Each applied target recorded a threshold. -/
+theorem foldlM_applyCappedConsolidation_ok {thresholds : Std.TreeMap Nat Gwei} :
     ∀ {l : List (ValidatorIndex × ValidatorIndex)} {s s' : BeaconState preset .hegota}
       {acc acc' : List (ValidatorIndex × ValidatorIndex)},
-      l.foldlM applyCappedConsolidation (s, acc) = .ok (s', acc') →
+      l.foldlM (applyCappedConsolidation thresholds) (s, acc) = .ok (s', acc') →
       ∃ applied, applied.Sublist l ∧ acc' = acc ++ applied ∧
+        (∀ p ∈ applied, thresholds.contains p.2.toNat = true) ∧
         applied.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) s = .ok s'
   | [], s, s', acc, acc', ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨rfl, rfl⟩ := ok
-    exact ⟨[], .slnil, by simp, rfl⟩
+    exact ⟨[], .slnil, by simp, by simp, rfl⟩
   | p :: l, s, s', acc, acc', ok => by
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨⟨m, macc⟩, step, rest⟩ := ok
-    obtain ⟨applied, sub, rfl, fold⟩ := foldlM_applyCappedConsolidation_ok rest
-    rcases applyCappedConsolidation_ok step with ⟨rfl, rfl⟩ | ⟨moved, rfl⟩
-    · exact ⟨applied, sub.cons p, rfl, fold⟩
-    · refine ⟨p :: applied, sub.cons_cons p, by simp, ?_⟩
-      rw [List.foldlM_cons, moved]
-      exact fold
-
-/-- The applied pairs are a sublist of the pairs of `getConsolidationTargets`. -/
-theorem appliedConsolidations_sublist (pre : BeaconState preset .hegota) :
-    (appliedConsolidations pre).Sublist (getConsolidationTargets pre) := by
-  unfold appliedConsolidations
-  split
-  · rename_i fold
-    obtain ⟨applied, sub, rfl, -⟩ := foldlM_applyCappedConsolidation_ok fold
-    simpa using sub
-  · exact List.nil_sublist _
-
-/-- A successful `process_validator_pq_registrations` applies `appliedConsolidations pre`.
-
-They are a sublist of the pairs of `getConsolidationTargets pre`.
-
-It moves each applied source's balance, then writes each self-registration in turn.
-
-Only the applied targets count as targets. -/
-theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    ∃ first,
-      (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
-      (appliedConsolidations pre).foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre =
-        .ok first ∧
-      (upgradeValidatorRegistrations first).toList.foldlM
-        (upgradeRegistrationStep ((appliedConsolidations pre).map (·.2))) first = .ok merged := by
-  unfold mergeConsolidationRegistrations at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨⟨first, applied⟩, firstFold, secondFold⟩ := ok
-  have named : appliedConsolidations pre = applied := by
-    simp only [appliedConsolidations, firstFold]
-  obtain ⟨applied', sub, rfl, moved⟩ := foldlM_applyCappedConsolidation_ok firstFold
-  rw [named]
-  exact ⟨first, by simpa using sub, by simpa using moved, by
-    rw [Array.foldlM_toList]; simpa using secondFold⟩
+    obtain ⟨applied, sub, rfl, recorded, fold⟩ := foldlM_applyCappedConsolidation_ok rest
+    rcases applyCappedConsolidation_ok step with ⟨rfl, rfl⟩ | ⟨contains, moved, rfl⟩
+    · exact ⟨applied, sub.cons p, rfl, recorded, fold⟩
+    · refine ⟨p :: applied, sub.cons_cons p, by simp, ?_, ?_⟩
+      · intro q member
+        rcases List.mem_cons.mp member with rfl | later
+        · exact contains
+        · exact recorded q later
+      · rw [List.foldlM_cons, moved]
+        exact fold
 
 /-- A successful move of one source: the target takes the source's balance.
 
@@ -800,14 +788,30 @@ theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .he
 
 It keeps every field but the credentials and the effective balance.
 
-The first byte of the credentials stays, or turns `0x01` into `0x02`. -/
+The first byte of the credentials stays, or turns `0x01` into `0x02`, and bytes 3 to 31 stay. -/
 def RegistrationWrite (v w : Validator) : Prop :=
   w = { v with
     withdrawalCredentials := w.withdrawalCredentials
     effectiveBalance := w.effectiveBalance } ∧
   (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
     (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
-      w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
+      w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0])) ∧
+  ∀ j (h : j < 32), 3 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]
+
+/-- The switch to compounding credentials keeps every byte after the first. -/
+theorem upgradeCompoundingCredentials_bytes (v : Validator) (j : Nat) (h : j < 32) (one : 1 ≤ j) :
+    (upgradeCompoundingCredentials v).withdrawalCredentials[j] = v.withdrawalCredentials[j] := by
+  unfold upgradeCompoundingCredentials
+  split
+  · exact Vector.getElem_set_ne (by decide) h (by omega)
+  · rfl
+
+/-- Storing a maximum keeps every byte but bytes 1 and 2. -/
+theorem setMaxEffectiveBalance_bytes (v : Validator) (m : Gwei) (j : Nat) (h : j < 32)
+    (three : 3 ≤ j) :
+    (setMaxEffectiveBalance preset v m).withdrawalCredentials[j] = v.withdrawalCredentials[j] := by
+  simp only [setMaxEffectiveBalance]
+  rw [Vector.getElem_set_ne _ _ (by omega), Vector.getElem_set_ne _ _ (by omega)]
 
 /-- The switch to compounding credentials writes only their first byte, `0x01` to `0x02`. -/
 theorem upgradeCompoundingCredentials_spec (v : Validator) :
@@ -825,164 +829,550 @@ theorem upgradeCompoundingCredentials_spec (v : Validator) :
     simpa [hasEth1WithdrawalCredential] using eth1
   · exact ⟨rfl, .inl rfl⟩
 
-/-- Storing the maximum writes bytes 1 and 2 of the credentials only. -/
+/-- Storing a maximum writes bytes 1 and 2 of the credentials only. -/
 theorem storeUpgradeMaxEffectiveBalance_ok {v w : Validator} {m : Gwei}
     (ok : storeUpgradeMaxEffectiveBalance preset v m = .ok w) :
-    w = { v with withdrawalCredentials := w.withdrawalCredentials } ∧
-      w.withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
+    w = setMaxEffectiveBalance preset v m ∧
+      (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 16 := by
   unfold storeUpgradeMaxEffectiveBalance at ok
+  by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
+  · simp [zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
+  by_cases big : 2 ^ 16 ≤ (m / preset.EFFECTIVE_BALANCE_INCREMENT).toNat
+  · rw [UInt64.toNat_div] at big
+    simp [zero, big, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
+  have small := Nat.lt_of_not_le big
+  rw [UInt64.toNat_div] at big
+  simp [zero, big, pure, Except.pure] at ok
+  exact ⟨ok.symm, small⟩
+
+/-- Storing a maximum keeps every field but the credentials, and their first byte. -/
+theorem setMaxEffectiveBalance_write (v : Validator) (m : Gwei) :
+    setMaxEffectiveBalance preset v m =
+        { v with withdrawalCredentials := (setMaxEffectiveBalance preset v m).withdrawalCredentials } ∧
+      (setMaxEffectiveBalance preset v m).withdrawalCredentials[0] = v.withdrawalCredentials[0] := by
+  refine ⟨rfl, ?_⟩
+  simp only [setMaxEffectiveBalance]
+  rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+
+/-- Storing a maximum keeps the compounding test. -/
+theorem compounding_setMaxEffectiveBalance (v : Validator) (m : Gwei) :
+    hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset v m) =
+      hasCompoundingWithdrawalCredential v := by
+  simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
+    (setMaxEffectiveBalance_write v m).2]
+
+/-- The cap of the loop over the validators for a registered compounding validator (fork.md
+:212–215).
+
+It is the threshold, or the balance in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ` when the
+threshold is more than one increment below the balance. -/
+def raisedThreshold (preset : Preset) (threshold balance : Gwei) : Gwei :=
+  if threshold.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < balance.toNat then
+    min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
+  else threshold
+
+/-- A successful pass of the third loop at position `i` (92a86d882, fork.md :209–224).
+
+It reads the validator, then leaves the state as it was, or clears the stored cap of a compounding
+validator without a threshold, or writes a compounding one with a threshold. -/
+theorem upgradeValidatorStep_ok {targets : List ValidatorIndex}
+    {thresholds : Std.TreeMap Nat Gwei} {b b' : BeaconState preset .hegota} {i : Nat}
+    (ok : upgradeValidatorStep targets thresholds b i = .ok b') :
+    ∃ v, getValidator b i.toUInt64 = .ok v ∧
+      ((hasCompoundingWithdrawalCredential v = false ∧ b' = b) ∨
+        (hasCompoundingWithdrawalCredential v = true ∧ thresholds[i.toUInt64.toNat]? = none ∧
+          b.setValidator i.toUInt64 (setMaxEffectiveBalance preset v 0) = .ok b') ∨
+        ∃ t bal, hasCompoundingWithdrawalCredential v = true ∧
+          thresholds[i.toUInt64.toNat]? = some t ∧ getBalance b i.toUInt64 = .ok bal ∧
+          (raisedThreshold preset t bal / preset.EFFECTIVE_BALANCE_INCREMENT).toNat < 2 ^ 16 ∧
+          b.setValidator i.toUInt64
+            { setMaxEffectiveBalance preset v (raisedThreshold preset t bal) with
+              effectiveBalance := min
+                (if i.toUInt64 ∈ targets then bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT
+                else v.effectiveBalance) (raisedThreshold preset t bal) } = .ok b') := by
+  unfold upgradeValidatorStep at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨v, vOk, ok⟩ := ok
+  refine ⟨v, vOk, ?_⟩
   split at ok
-  · repeat' first
-      | (split at ok)
-      | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok; done)
+  · rename_i notCompounding
     simp only [pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    refine ⟨rfl, ?_⟩
-    simp only [setMaxEffectiveBalance]
-    rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
+    exact .inl ⟨by simpa using notCompounding, ok.symm⟩
+  rename_i compounding
+  have comp : hasCompoundingWithdrawalCredential v = true := by simpa using compounding
+  split at ok
+  · rename_i none
+    simp only [bind_ok_iff] at ok
+    obtain ⟨c, cOk, set⟩ := ok
+    obtain ⟨rfl, -⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
+    exact .inr (.inl ⟨comp, none, set⟩)
+  · rename_i t some
+    simp only [bind_ok_iff] at ok
+    obtain ⟨bal, balOk, ok⟩ := ok
+    by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    · simp [zero, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok
+    simp only [zero, ↓reduceIte, bind_ok_iff] at ok
+    obtain ⟨raised, raisedOk, c, cOk, set⟩ := ok
+    have sum : raised.toNat = t.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+      simp only [liftArith, Except.mapError, Uint64.addChecked] at raisedOk
+      split at raisedOk
+      · cases raisedOk
+      · rename_i fits
+        simp only [Except.ok.injEq] at raisedOk
+        subst raisedOk
+        split at fits
+        · rename_i lt
+          simp only [Except.ok.injEq] at fits
+          subst fits
+          rw [UInt64.toNat_add, Nat.mod_eq_of_lt lt]
+        · cases fits
+    have raisedEq : (if raised < bal then
+        min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
+        else t) = raisedThreshold preset t bal := by
+      unfold raisedThreshold
+      by_cases lt : raised < bal
+      · have above : t.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < bal.toNat := by
+          rw [← sum]; exact UInt64.lt_iff_toNat_lt.mp lt
+        simp only [lt, above, ↓reduceIte]
+      · have below : ¬ t.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat < bal.toNat := by
+          rw [← sum]; exact fun h => lt (UInt64.lt_iff_toNat_lt.mpr h)
+        simp only [lt, below, ↓reduceIte]
+    rw [raisedEq] at cOk set
+    obtain ⟨rfl, fits⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
+    refine .inr (.inr ⟨t, bal, comp, some, balOk, fits, ?_⟩)
+    have eb : (setMaxEffectiveBalance preset v (raisedThreshold preset t bal)).effectiveBalance =
+        v.effectiveBalance := rfl
+    simpa [List.contains_iff_mem, eb] using set
+
+private theorem uint64_min_le_right' (a b : UInt64) : min a b ≤ b := by
+  rw [UInt64.min_def]
+  split
+  · assumption
+  · exact UInt64.le_refl _
+
+private theorem uint64_toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
+  rw [UInt64.min_def]
+  split
+  · rename_i h; exact (Nat.min_eq_left (UInt64.le_iff_toNat_le.mp h)).symm
+  · rename_i h
+    have := mt UInt64.le_iff_toNat_le.mpr h
+    exact (Nat.min_eq_right (by omega)).symm
+
+/-- The threshold of a registration is at most `MAX_EFFECTIVE_BALANCE_PQ` with ordered caps. -/
+theorem upgradeThresholdMax_le
+    (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    {raw : UInt16} {v : Validator} {t : Gwei} (ok : upgradeThresholdMax preset raw v = .ok t) :
+    t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  unfold upgradeThresholdMax at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨threshold, -, ok⟩ := ok
+  split at ok
   · simp only [pure, Except.pure, Except.ok.injEq] at ok
     subst ok
-    exact ⟨rfl, rfl⟩
+    unfold getMaxEffectiveBalance
+    split
+    · exact ordered.2
+    · exact UInt64.le_iff_toNat_le.mpr (Nat.le_trans (UInt64.le_iff_toNat_le.mp ordered.1)
+        (UInt64.le_iff_toNat_le.mp ordered.2))
+  · rename_i inRange
+    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at inRange
+    exact UInt64.not_lt.mp inRange.2
 
-/-- Storing the maximum gives compounding credentials the stored maximum, and keeps others. -/
-private theorem storeUpgradeMaxEffectiveBalance_eq {u c : Validator} {m : Gwei}
-    (ok : storeUpgradeMaxEffectiveBalance preset u m = .ok c) :
-    c = if hasCompoundingWithdrawalCredential u then setMaxEffectiveBalance preset u m else u := by
-  unfold storeUpgradeMaxEffectiveBalance at ok
+/-- The threshold of a registration is at least `MIN_ACTIVATION_BALANCE` with ordered caps. -/
+theorem le_upgradeThresholdMax
+    (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    {raw : UInt16} {v : Validator} {t : Gwei} (ok : upgradeThresholdMax preset raw v = .ok t) :
+    preset.MIN_ACTIVATION_BALANCE ≤ t := by
+  unfold upgradeThresholdMax at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨threshold, -, ok⟩ := ok
   split at ok
-  · rename_i compounding
-    repeat' first
-      | (split at ok)
-      | (simp [throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at ok; done)
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    unfold getMaxEffectiveBalance
+    split
+    · exact ordered
+    · exact UInt64.le_refl _
+  · rename_i inRange
     simp only [pure, Except.pure, Except.ok.injEq] at ok
     subst ok
-    simp [compounding]
-  · rename_i compounding
-    simp only [pure, Except.pure, Except.ok.injEq] at ok
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at inRange
+    exact UInt64.not_lt.mp inRange.1
+
+/-- The threshold of a registration is a whole number of increments when the preset's caps are. -/
+theorem upgradeThresholdMax_aligned (aligned : MaxEffectiveBalancesAligned preset)
+    {raw : UInt16} {v : Validator} {t : Gwei} (ok : upgradeThresholdMax preset raw v = .ok t) :
+    t % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  unfold upgradeThresholdMax at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨threshold, thresholdOk, ok⟩ := ok
+  split at ok
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
     subst ok
-    simp [compounding]
+    unfold getMaxEffectiveBalance
+    split
+    · exact aligned.2.2.1
+    · exact aligned.2.1
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk))
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_mod, product.2]
+    simp
 
-/-- The credentials that the second loop writes: the same, or compounding.
+/-- The raised cap is at most `MAX_EFFECTIVE_BALANCE_PQ` when the threshold is. -/
+theorem raisedThreshold_le {t : Gwei} (le : t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) (bal : Gwei) :
+    raisedThreshold preset t bal ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  unfold raisedThreshold
+  split
+  · exact uint64_min_le_right' _ _
+  · exact le
 
-From execution credentials, they are compounding credentials that store the maximum. -/
-private theorem storeUpgrade_credentials {v c : Validator} {m : Gwei}
-    (ok : storeUpgradeMaxEffectiveBalance preset (upgradeCompoundingCredentials v) m = .ok c) :
-    (c.withdrawalCredentials = v.withdrawalCredentials ∨
-        hasCompoundingWithdrawalCredential c = true) ∧
-      (hasExecutionWithdrawalCredential v = true →
-        ∃ u, hasCompoundingWithdrawalCredential u = true ∧
-          c.withdrawalCredentials = (setMaxEffectiveBalance preset u m).withdrawalCredentials) := by
-  rw [storeUpgradeMaxEffectiveBalance_eq ok]
-  have keeps (u : Validator) :
-      hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset u m) =
-        hasCompoundingWithdrawalCredential u := by
-    simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
-      isCompoundingWithdrawalCredential]
-    rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
-  have switched (eth1 : hasEth1WithdrawalCredential v = true) :
-      hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true := by
-    simp [upgradeCompoundingCredentials, eth1, hasCompoundingWithdrawalCredential,
-      isCompoundingWithdrawalCredential]
-  by_cases compounding : hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) = true
-  · simp only [compounding, ↓reduceIte]
-    exact ⟨.inr ((keeps _).trans compounding), fun _ => ⟨_, compounding, rfl⟩⟩
-  · have plain : hasEth1WithdrawalCredential v = false := by
-      cases h : hasEth1WithdrawalCredential v
-      · rfl
-      · exact absurd (switched h) compounding
-    have same : upgradeCompoundingCredentials v = v := by
-      simp [upgradeCompoundingCredentials, plain]
-    have notComp : hasCompoundingWithdrawalCredential v = false := by
-      rw [same] at compounding
-      simpa using compounding
-    simp only [same, notComp, Bool.false_eq_true, ↓reduceIte]
-    refine ⟨.inl trivial, fun execution => ?_⟩
-    simp [hasExecutionWithdrawalCredential, plain, notComp] at execution
+/-- The raised cap is at least the threshold, when the threshold is at most `MAX_EFFECTIVE_BALANCE_PQ`
+and the increment is positive. -/
+theorem le_raisedThreshold {t : Gwei} (le : t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (positive : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) (bal : Gwei) :
+    t ≤ raisedThreshold preset t bal := by
+  unfold raisedThreshold
+  split
+  · rename_i above
+    have pos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+      have : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≠ 0 := fun h =>
+        positive (UInt64.toNat_inj.mp (by simpa using h))
+      omega
+    have small := Nat.mod_lt bal.toNat pos
+    have leNat := UInt64.le_iff_toNat_le.mp le
+    apply UInt64.le_iff_toNat_le.mpr
+    rw [uint64_toNat_min, Base.Uint64.toNat_sub_mod]
+    omega
+  · exact UInt64.le_refl _
 
-/-- A successful write of one self-registration.
+/-- The raised cap is a whole number of increments when the threshold and the PQ cap are. -/
+theorem raisedThreshold_aligned {t : Gwei} (aligned : t % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0) (bal : Gwei) :
+    raisedThreshold preset t bal % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  unfold raisedThreshold
+  split
+  · rw [UInt64.min_def]
+    split
+    · have le : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+        exact Nat.mod_le _ _
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_mod, UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_mod]
+      simp [Nat.sub_mod_eq_zero_of_mod_eq]
+    · exact pq
+  · exact aligned
 
-The validator's effective balance, or a target's balance in whole increments, is capped.
+/-- A write of a validator that keeps its key keeps the registrations that the upgrade keeps. -/
+theorem upgradeValidatorRegistrations_setValidator {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {v w : Validator} (found : getValidator s i = .ok v)
+    (set : s.setValidator i w = .ok t) (key : w.pubkey = v.pubkey) :
+    upgradeValidatorRegistrations t = upgradeValidatorRegistrations s := by
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  have read := getValidator_eq_ok_iff.mp found
+  have legacy : ((s.putValidator i.toNat inside w).validators.data.map fun v =>
+      computeLegacyXmssPubkey v.pubkey.bytes) =
+      s.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes := by
+    apply Array.ext_getElem?
+    intro j
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_map, Array.getElem?_set]
+    split
+    · rename_i same
+      subst same
+      simp [read, key]
+    · rfl
+  rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
+  rfl
 
-The cap is the maximum that `get_upgrade_max_effective_balance` returns.
+/-- The thresholds that the first loop records, by position.
 
-The credentials stay or become compounding, and from execution credentials they store the maximum.
--/
-theorem upgradeRegistrationStep_written {targets : List ValidatorIndex}
-    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
-    (ok : upgradeRegistrationStep targets b r = .ok b') :
-    ∃ v m w, getValidator b r.validatorIndex = .ok v ∧ getUpgradeMaxEffectiveBalance b r = .ok m ∧
-      b.setValidator r.validatorIndex w = .ok b' ∧ RegistrationWrite v w ∧
-      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
-        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
-          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) ∧
-      w.effectiveBalance ≤ m ∧
-      (w.withdrawalCredentials = v.withdrawalCredentials ∨
-        hasCompoundingWithdrawalCredential w = true) ∧
-      (hasExecutionWithdrawalCredential v = true →
-        ∃ u, hasCompoundingWithdrawalCredential u = true ∧
-          w.withdrawalCredentials = (setMaxEffectiveBalance preset u m).withdrawalCredentials) := by
-  unfold upgradeRegistrationStep at ok
-  by_cases inTargets : targets.contains r.validatorIndex = true
-  all_goals simp only [inTargets, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
-  · by_cases zero : preset.EFFECTIVE_BALANCE_INCREMENT = 0
-    all_goals simp only [zero, ↓reduceIte, bind_ok_iff] at ok
-    · simp [throw, throwThe, MonadExceptOf.throw] at ok
-    obtain ⟨v, vOk, m, mOk, c, cOk, bal, balOk, e, eOk, set⟩ := ok
-    simp only [pure, Except.pure, Except.ok.injEq] at eOk
-    subst eOk
-    obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
-    obtain ⟨cEq, cByte⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
-    obtain ⟨creds, stored⟩ := storeUpgrade_credentials cOk
-    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inr ⟨by simpa using inTargets, bal, balOk, rfl⟩,
-      Std.min_le_right, creds, stored⟩
-    · rw [cEq, uEq]
-    · rw [cByte]; exact uByte
-  · obtain ⟨v, vOk, m, mOk, c, cOk, e, eOk, set⟩ := ok
-    simp only [pure, Except.pure, Except.ok.injEq] at eOk
-    subst eOk
-    obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
-    obtain ⟨cEq, cByte⟩ := storeUpgradeMaxEffectiveBalance_ok cOk
-    obtain ⟨creds, stored⟩ := storeUpgrade_credentials cOk
-    have cEb : c.effectiveBalance = v.effectiveBalance := by rw [cEq, uEq]
-    refine ⟨v, m, _, vOk, mOk, set, ⟨?_, ?_⟩, .inl ⟨by simpa using inTargets, by simp [cEb]⟩,
-      Std.min_le_right, creds, stored⟩
-    · rw [cEq, uEq]
-    · rw [cByte]; exact uByte
+Each belongs to a self-registration of `registered` at its position, and comes from a sweep
+threshold, or the Heze maximum of the validator. -/
+def ThresholdsOk (preset : Preset) (registered : Array ValidatorPQRegistration)
+    (thresholds : Std.TreeMap Nat Gwei) : Prop :=
+  ∀ i t, thresholds[i]? = some t → (∃ r ∈ registered, r.validatorIndex.toNat = i) ∧
+    ∃ raw v, upgradeThresholdMax preset raw v = .ok t
 
-/-- A successful write of one self-registration.
+/-- What one write of the first or third loop does to a validator `v`, giving `w`.
 
-The validator's effective balance, or a target's balance in whole increments, is capped.
+It keeps the effective balance, or caps it, or caps a target's balance in whole increments.
 
-The cap is the maximum that `get_upgrade_max_effective_balance` returns. -/
-theorem upgradeRegistrationStep_ok {targets : List ValidatorIndex}
-    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
-    (ok : upgradeRegistrationStep targets b r = .ok b') :
-    ∃ v m w, getValidator b r.validatorIndex = .ok v ∧ getUpgradeMaxEffectiveBalance b r = .ok m ∧
-      b.setValidator r.validatorIndex w = .ok b' ∧ RegistrationWrite v w ∧
-      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
-        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
-          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) :=
-  let ⟨v, m, w, vOk, mOk, set, write, eb, _⟩ := upgradeRegistrationStep_written ok
-  ⟨v, m, w, vOk, mOk, set, write, eb⟩
+Each cap `m` is at most `MAX_EFFECTIVE_BALANCE_PQ` with ordered caps, and aligned with aligned
+caps.
 
-/-- An invariant of the second loop: each write of a registration keeps it. -/
-theorem upgradeRegistrationSteps_invariant {targets : List ValidatorIndex}
-    {regs : List ValidatorPQRegistration} {first second : BeaconState preset .hegota}
-    (P : BeaconState preset .hegota → Prop)
-    (step : ∀ b r v m w b', r ∈ regs → b.slot = first.slot → P b →
-      getValidator b r.validatorIndex = .ok v → getUpgradeMaxEffectiveBalance b r = .ok m →
-      b.setValidator r.validatorIndex w = .ok b' → RegistrationWrite v w →
-      ((r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
-        (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
-          w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) → P b')
-    (start : P first) (fold : regs.foldlM (upgradeRegistrationStep targets) first = .ok second) :
+The index holds a self-registration of `registered`, or the write clears the stored cap of a
+compounding validator. -/
+def ThresholdWrite (targets : List ValidatorIndex) (registered : Array ValidatorPQRegistration)
+    (b : BeaconState preset .hegota) (i : ValidatorIndex) (v w : Validator) : Prop :=
+  RegistrationWrite v w ∧
+    (w.effectiveBalance = v.effectiveBalance ∨
+      ∃ m, (preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
+          preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ →
+          m ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) ∧
+        (MaxEffectiveBalancesAligned preset → m % preset.EFFECTIVE_BALANCE_INCREMENT = 0) ∧
+        ((i ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
+          (i ∈ targets ∧ ∃ bal, getBalance b i = .ok bal ∧
+            w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m))) ∧
+    ((∃ r ∈ registered, r.validatorIndex = i) ∨
+      (hasCompoundingWithdrawalCredential v = true ∧ w = setMaxEffectiveBalance preset v 0))
+
+/-- One write of the third loop is a `ThresholdWrite`. -/
+theorem upgradeValidatorStep_write {targets : List ValidatorIndex}
+    {registered : Array ValidatorPQRegistration} {thresholds : Std.TreeMap Nat Gwei}
+    (good : ThresholdsOk preset registered thresholds) {b b' : BeaconState preset .hegota} {i : Nat}
+    (ok : upgradeValidatorStep targets thresholds b i = .ok b') :
+    b' = b ∨ ∃ v w, getValidator b i.toUInt64 = .ok v ∧
+      b.setValidator i.toUInt64 w = .ok b' ∧ ThresholdWrite targets registered b i.toUInt64 v w := by
+  obtain ⟨v, vOk, ⟨-, same⟩ | ⟨comp, -, set⟩ | ⟨t, bal, comp, some, balOk, -, set⟩⟩ :=
+    upgradeValidatorStep_ok ok
+  · exact .inl same
+  · obtain ⟨wEq, byte⟩ := setMaxEffectiveBalance_write (preset := preset) v 0
+    exact .inr ⟨v, _, vOk, set, ⟨⟨by rw [wEq], .inl byte, setMaxEffectiveBalance_bytes v 0⟩,
+      .inl rfl, .inr ⟨comp, rfl⟩⟩⟩
+  · obtain ⟨⟨r, rIn, named⟩, raw, u, tOk⟩ := good _ t some
+    obtain ⟨sEq, sByte⟩ := setMaxEffectiveBalance_write (preset := preset) v
+      (raisedThreshold preset t bal)
+    refine .inr ⟨v, _, vOk, set, ⟨⟨by rw [sEq], .inl sByte, setMaxEffectiveBalance_bytes v _⟩, .inr ⟨raisedThreshold preset t bal,
+      fun ordered => raisedThreshold_le (upgradeThresholdMax_le ordered tOk) bal,
+      fun aligned => raisedThreshold_aligned (upgradeThresholdMax_aligned aligned tOk)
+        aligned.2.2.2 bal, ?_⟩, .inl ⟨r, rIn, UInt64.toNat_inj.mp named⟩⟩⟩
+    by_cases target : i.toUInt64 ∈ targets
+    · exact .inr ⟨target, bal, balOk, by simp [target]⟩
+    · exact .inl ⟨target, by simp [target]⟩
+
+/-- An invariant of the third loop: each write of a validator keeps it. -/
+theorem registrationPass_invariant {targets : List ValidatorIndex}
+    {registered : Array ValidatorPQRegistration} {thresholds : Std.TreeMap Nat Gwei}
+    (good : ThresholdsOk preset registered thresholds)
+    {first second : BeaconState preset .hegota} (P : BeaconState preset .hegota → Prop)
+    (step : ∀ b i v w b', b.slot = first.slot → P b →
+      getValidator b i = .ok v → b.setValidator i w = .ok b' →
+      ThresholdWrite targets registered b i v w → P b')
+    (start : P first) (fold : registrationPass targets thresholds first = .ok second) :
     P second ∧ second.slot = first.slot := by
-  refine foldlM_ok_invariant_of_mem (fun b => P b ∧ b.slot = first.slot) ?_ ⟨start, rfl⟩ fold
-  intro b r b' member ⟨held, slot⟩ written
-  obtain ⟨v, m, w, vOk, mOk, set, write, eb⟩ := upgradeRegistrationStep_ok written
-  refine ⟨step b r v m w b' member slot held vOk mOk set write eb, ?_⟩
+  unfold registrationPass at fold
+  refine foldlM_ok_invariant (fun b => P b ∧ b.slot = first.slot) ?_ ⟨start, rfl⟩ fold
+  intro b i b' ⟨held, slot⟩ written
+  obtain same | ⟨v, w, vOk, set, write⟩ := upgradeValidatorStep_write good written
+  · rw [same]; exact ⟨held, slot⟩
+  refine ⟨step b _ v w b' slot held vOk set write, ?_⟩
   obtain ⟨_, rfl⟩ := setValidator_ok set
   exact slot
+
+/-- The third loop only writes validators: a property that every such write keeps holds after it. -/
+theorem registrationPass_writes {targets : List ValidatorIndex} {thresholds : Std.TreeMap Nat Gwei}
+    {first second : BeaconState preset .hegota} (P : BeaconState preset .hegota → Prop)
+    (step : ∀ b i w b', P b → b.setValidator i w = .ok b' → P b')
+    (start : P first) (fold : registrationPass targets thresholds first = .ok second) : P second := by
+  unfold registrationPass at fold
+  refine foldlM_ok_invariant P ?_ start fold
+  intro b i b' held written
+  obtain ⟨v, -, ⟨-, same⟩ | ⟨-, -, set⟩ | ⟨_, _, -, -, -, -, set⟩⟩ :=
+    upgradeValidatorStep_ok written
+  · rw [same]; exact held
+  · exact step _ _ _ _ held set
+  · exact step _ _ _ _ held set
+
+/-- A successful pass of the first loop for one registration (92a86d882, fork.md :184–197).
+
+It reads the validator and its threshold, then keeps a `0x01` validator at `MIN_ACTIVATION_BALANCE`,
+or switches `0x01` to `0x02` and records the threshold of a compounding validator. -/
+theorem upgradeCredentialsStep_ok {s s' : BeaconState preset .hegota}
+    {th th' : Std.TreeMap Nat Gwei} {r : ValidatorPQRegistration}
+    (ok : upgradeCredentialsStep (s, th) r = .ok (s', th')) :
+    ∃ v t, getValidator s r.validatorIndex = .ok v ∧
+      upgradeThresholdMax preset r.sweepThreshold v = .ok t ∧
+      ((hasEth1WithdrawalCredential v = true ∧ keepsEth1Credentials preset t = true ∧
+          s' = s ∧ th' = th) ∨
+        (¬ (hasEth1WithdrawalCredential v = true ∧ keepsEth1Credentials preset t = true) ∧
+          (hasEth1WithdrawalCredential v = true →
+            s.setValidator r.validatorIndex (upgradeCompoundingCredentials v) = .ok s') ∧
+          (hasEth1WithdrawalCredential v = false → s' = s) ∧
+          th' = if hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials v) then
+            th.insert r.validatorIndex.toNat t else th)) := by
+  unfold upgradeCredentialsStep at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨v, vOk, t, tOk, ok⟩ := ok
+  refine ⟨v, t, vOk, tOk, ?_⟩
+  by_cases kept : hasEth1WithdrawalCredential v = true ∧ keepsEth1Credentials preset t = true
+  · simp only [kept.1, kept.2, Bool.and_self, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    exact .inl ⟨kept.1, kept.2, ok.1.symm, ok.2.symm⟩
+  have notKept : (hasEth1WithdrawalCredential v && keepsEth1Credentials preset t) = false := by
+    cases h1 : hasEth1WithdrawalCredential v <;> cases h2 : keepsEth1Credentials preset t <;>
+      simp_all
+  simp only [notKept, Bool.false_eq_true, ↓reduceIte] at ok
+  refine .inr ⟨kept, ?_⟩
+  cases eth1 : hasEth1WithdrawalCredential v
+  · simp only [eth1, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, bind, Except.bind] at ok
+    refine ⟨fun h => absurd h (by decide), fun _ => ?_, ?_⟩ <;> split at ok <;>
+      simp_all [Except.ok.injEq, Prod.mk.injEq]
+  · simp only [eth1, ↓reduceIte, bind_ok_iff] at ok
+    obtain ⟨mid, set, ok⟩ := ok
+    refine ⟨fun _ => ?_, fun h => absurd h (by decide), ?_⟩ <;> split at ok <;>
+      simp_all [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq]
+
+/-- An invariant of the first loop: each switch of credentials keeps it.
+
+The loop records only thresholds of the self-registrations that the upgrade keeps. -/
+theorem upgradeCredentials_invariant {targets : List ValidatorIndex}
+    {pre creds : BeaconState preset .hegota} {thresholds : Std.TreeMap Nat Gwei}
+    (P : BeaconState preset .hegota → Prop)
+    (step : ∀ b i v w b', b.slot = pre.slot → P b →
+      getValidator b i = .ok v → b.setValidator i w = .ok b' →
+      ThresholdWrite targets (upgradeValidatorRegistrations pre) b i v w → P b')
+    (start : P pre) (ok : upgradeCredentials pre = .ok (creds, thresholds)) :
+    P creds ∧ creds.slot = pre.slot ∧ ThresholdsOk preset (upgradeValidatorRegistrations pre) thresholds := by
+  unfold upgradeCredentials at ok
+  rw [← Array.foldlM_toList] at ok
+  refine foldlM_ok_invariant_of_mem (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+      P st.1 ∧ st.1.slot = pre.slot ∧ ThresholdsOk preset (upgradeValidatorRegistrations pre) st.2)
+    (fun st r st' member held written => by
+      obtain ⟨b, th⟩ := st
+      obtain ⟨b', th'⟩ := st'
+      obtain ⟨held, slot, good⟩ := held
+      dsimp only at held slot good ⊢
+      obtain ⟨v, t, vOk, tOk, ⟨-, -, rfl, rfl⟩ | ⟨-, switched, kept, rfl⟩⟩ :=
+        upgradeCredentialsStep_ok written
+      · exact ⟨held, slot, good⟩
+      have rIn : r ∈ upgradeValidatorRegistrations pre := Array.mem_toList_iff.mp member
+      have frame : P b' ∧ b'.slot = pre.slot := by
+        cases eth1 : hasEth1WithdrawalCredential v
+        · rw [kept eth1]; exact ⟨held, slot⟩
+        · have set := switched eth1
+          obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
+          refine ⟨step b _ v _ b' slot held vOk set
+            ⟨⟨by rw [uEq], uByte, fun j h three => upgradeCompoundingCredentials_bytes v j h
+              (by omega)⟩, .inl (by rw [uEq]), .inl ⟨r, rIn, rfl⟩⟩, ?_⟩
+          obtain ⟨_, rfl⟩ := setValidator_ok set
+          exact slot
+      refine ⟨frame.1, frame.2, fun j u found => ?_⟩
+      split at found
+      · rw [Std.TreeMap.getElem?_insert] at found
+        split at found
+        · rename_i same
+          simp only [Option.some.injEq] at found
+          subst found
+          have same : r.validatorIndex.toNat = j := by simpa using same
+          exact ⟨⟨r, rIn, same⟩, _, _, tOk⟩
+        · exact good j u found
+      · exact good j u found)
+    ?_ ok
+  refine ⟨start, rfl, fun j u found => ?_⟩
+  rw [Std.TreeMap.getElem?_emptyc] at found
+  cases found
+
+/-- The first loop writes only credentials: it keeps the registrations, the keys, the balances,
+the size of the registry and the slot, so the pairs of `get_consolidation_targets`. -/
+theorem upgradeCredentials_frame {pre creds : BeaconState preset .hegota}
+    {thresholds : Std.TreeMap Nat Gwei} (ok : upgradeCredentials pre = .ok (creds, thresholds)) :
+    creds.validatorPqRegistrations = pre.validatorPqRegistrations ∧
+      upgradeValidatorRegistrations creds = upgradeValidatorRegistrations pre ∧
+      getConsolidationTargets creds = getConsolidationTargets pre ∧
+      creds.validators.data.size = pre.validators.data.size ∧ creds.balances = pre.balances ∧
+      creds.slot = pre.slot := by
+  obtain ⟨⟨regs, keys, size, bal⟩, slot, -⟩ := upgradeCredentials_invariant (targets := [])
+    (fun b => b.validatorPqRegistrations = pre.validatorPqRegistrations ∧
+      upgradeValidatorRegistrations b = upgradeValidatorRegistrations pre ∧
+      b.validators.data.size = pre.validators.data.size ∧ b.balances = pre.balances)
+    (fun b i v w b' _ ⟨regs, keys, size, bal⟩ vOk set ⟨⟨wEq, _⟩, _⟩ => by
+      have keys' := upgradeValidatorRegistrations_setValidator vOk set (by rw [wEq])
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      exact ⟨regs, keys'.trans keys, by simp [BeaconState.putValidator, size], bal⟩)
+    ⟨rfl, rfl, rfl, rfl⟩ ok
+  refine ⟨regs, keys, ?_, size, bal, slot⟩
+  unfold getConsolidationTargets
+  rw [keys, regs]
+
+/-- The applied pairs are a sublist of the pairs of `getConsolidationTargets`. -/
+theorem appliedConsolidations_sublist (pre : BeaconState preset .hegota) :
+    (appliedConsolidations pre).Sublist (getConsolidationTargets pre) := by
+  unfold appliedConsolidations
+  split
+  · rename_i creds thresholds credsOk
+    rw [← (upgradeCredentials_frame credsOk).2.2.1]
+    split
+    · rename_i fold
+      obtain ⟨applied, sub, rfl, -, -⟩ := foldlM_applyCappedConsolidation_ok fold
+      simpa using sub
+    · exact List.nil_sublist _
+  · exact List.nil_sublist _
+
+/-- A successful `process_validator_pq_registrations` runs its three loops.
+
+The first switches credentials and records the thresholds, which `ThresholdsOk` describes.
+
+The second moves each applied source's balance, and the third writes the validators.
+
+Only the applied targets count as targets. -/
+theorem mergeConsolidationRegistrations_ok {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    ∃ creds thresholds first,
+      upgradeCredentials pre = .ok (creds, thresholds) ∧
+      (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
+      (appliedConsolidations pre).foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) creds =
+        .ok first ∧
+      registrationPass ((appliedConsolidations pre).map (·.2)) thresholds first = .ok merged := by
+  unfold mergeConsolidationRegistrations at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨⟨creds, thresholds⟩, credsOk, ⟨first, applied⟩, firstFold, secondFold⟩ := ok
+  have named : appliedConsolidations pre = applied := by
+    simp only [appliedConsolidations, credsOk, firstFold]
+  obtain ⟨applied', -, rfl, -, moved⟩ := foldlM_applyCappedConsolidation_ok firstFold
+  refine ⟨creds, thresholds, first, credsOk, appliedConsolidations_sublist pre, ?_, ?_⟩
+  · rw [named]; simpa using moved
+  · rw [named]; simpa using secondFold
+
+/-- An invariant of the three loops: each write of a validator and each move of a source keep it.
+
+The writes of the first and third loops are `ThresholdWrite`s with the applied targets. -/
+theorem mergeConsolidationRegistrations_invariant {pre merged : BeaconState preset .hegota}
+    (P : BeaconState preset .hegota → Prop)
+    (write : ∀ b i v w b', b.slot = pre.slot → P b →
+      getValidator b i = .ok v → b.setValidator i w = .ok b' →
+      ThresholdWrite ((appliedConsolidations pre).map (·.2)) (upgradeValidatorRegistrations pre)
+        b i v w → P b')
+    (move : ∀ b source target d b1 b2 sv b', (source, target) ∈ appliedConsolidations pre →
+      b.slot = pre.slot → P b → getBalance b source = .ok d → increaseBalance b target d = .ok b1 →
+      b1.setBalance source 0 = .ok b2 → getValidator b2 source = .ok sv →
+      b2.setValidator source
+        { sv with
+          effectiveBalance := 0
+          exitEpoch := getCurrentEpoch pre
+          withdrawableEpoch := getCurrentEpoch pre } = .ok b' → P b')
+    (start : P pre) (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    P merged ∧ merged.slot = pre.slot := by
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  obtain ⟨held, credsSlot, good⟩ := upgradeCredentials_invariant P write start credsOk
+  have epoch : getCurrentEpoch creds = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, credsSlot]
+  obtain ⟨held, firstSlot⟩ := applyUpgradeConsolidations_invariant P
+    (fun b source target d b1 b2 sv b' member slot held dOk inc zero svOk set =>
+      move b source target d b1 b2 sv b' member (slot.trans credsSlot) held dOk inc zero svOk
+        (by rw [← epoch]; exact set)) held firstFold
+  obtain ⟨held, mergedSlot⟩ := registrationPass_invariant good P
+    (fun b i v w b' slot held vOk set written =>
+      write b i v w b' (slot.trans (firstSlot.trans credsSlot)) held vOk set written) held
+    secondFold
+  exact ⟨held, mergedSlot.trans (firstSlot.trans credsSlot)⟩
+
+/-- Each applied target recorded a threshold in the first loop. -/
+theorem appliedConsolidations_recorded {pre creds : BeaconState preset .hegota}
+    {thresholds : Std.TreeMap Nat Gwei} (credsOk : upgradeCredentials pre = .ok (creds, thresholds)) :
+    ∀ p ∈ appliedConsolidations pre, thresholds.contains p.2.toNat = true := by
+  unfold appliedConsolidations
+  simp only [credsOk]
+  split
+  · rename_i fold
+    obtain ⟨applied, -, rfl, recorded, -⟩ := foldlM_applyCappedConsolidation_ok fold
+    simpa using recorded
+  · simp
 
 /-- `target_of[source] = target` keeps each other pair and adds the new one. -/
 theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × ValidatorIndex)}
@@ -999,24 +1389,22 @@ theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × Validator
     · exact .inl old
     · exact .inr (List.mem_singleton.mp new)
 
-/-- Each pair that `get_consolidation_targets` returns comes from a registration into another one.
+/-- Each pair of `get_consolidation_targets` comes from a stored consolidation entry of its source.
 
-That target's own registration, kept by `get_validator_pq_registrations`, matches it. -/
+Its target holds a self-registration that the upgrade keeps (6f8de97e2, fork.md :91–105). -/
 theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
     {targetOf : List (ValidatorIndex × ValidatorIndex)}
     (ok : getConsolidationTargets pre = targetOf) :
     ∀ p ∈ targetOf, ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
-      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 ∧ t.pqData = r.pqData ∧
-        t.sweepThreshold = r.sweepThreshold := by
+      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 := by
   subst ok
   unfold getConsolidationTargets
   rw [← Array.foldl_toList]
   let Q := fun p : ValidatorIndex × ValidatorIndex =>
     ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
-      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 ∧ t.pqData = r.pqData ∧
-        t.sweepThreshold = r.sweepThreshold
+      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2
   suffices each : ∀ (l : List ValidatorPQRegistration) acc,
       (∀ r ∈ l, r ∈ (pre.validatorPqRegistrations (by decide)).data) →
       (∀ p ∈ acc, Q p) →
@@ -1037,18 +1425,11 @@ theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
     have entry : isConsolidationEntry r = true := by
       revert entry; cases isConsolidationEntry r <;> simp
     split at member
-    · exact held p member
-    rename_i t found
-    split at member
-    · rename_i matching
+    · rename_i registered
       rcases mem_setConsolidationTarget member with old | rfl
       · exact held p old
-      · simp only [Bool.and_eq_true, beq_iff_eq] at matching
-        rw [Array.findRev?_eq_find?_reverse] at found
-        have tIn := Array.mem_reverse.mp (Array.mem_of_find?_eq_some found)
-        have tNamed := Array.find?_some found
-        refine ⟨r, within r List.mem_cons_self, entry, rfl, rfl, t, tIn,
-          by simpa using tNamed, matching.1, matching.2⟩
+      · obtain ⟨t, tIn, tNamed⟩ := Array.any_eq_true'.mp registered
+        exact ⟨r, within r List.mem_cons_self, entry, rfl, rfl, t, tIn, by simpa using tNamed⟩
     · exact held p member
 
 /-- The merge of consolidation entries keeps the slot, the block header and the latest bid.
@@ -1056,18 +1437,22 @@ theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
 It also keeps the builders and their payments and withdrawals. -/
 theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeFrame merged pre := by
-  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  have zero := upgradeCredentials_invariant (targets := [])
+    (fun b => MergeFrame b pre)
+    (fun _ _ _ _ _ _ frame _ set _ => mergeFrame_trans (mergeFrame_setValidator set) frame)
+    ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ credsOk
   have one : MergeFrame first pre := by
     refine (applyUpgradeConsolidations_invariant (fun b => MergeFrame b pre) ?_
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ firstFold).1
+      zero.1 firstFold).1
     intro b _ _ _ _ _ _ _ _ _ frame _ inc zero _ set
     exact mergeFrame_trans (mergeFrame_setValidator set)
       (mergeFrame_trans (mergeFrame_setBalance zero)
         (mergeFrame_trans (mergeFrame_increaseBalance inc) frame))
   have two : MergeFrame merged first :=
-    (upgradeRegistrationSteps_invariant (fun b => MergeFrame b first)
-      (fun _ _ _ _ _ _ _ _ frame _ _ set _ _ =>
-        mergeFrame_trans (mergeFrame_setValidator set) frame)
+    (registrationPass_invariant zero.2.2 (fun b => MergeFrame b first)
+      (fun _ _ _ _ _ _ frame _ set _ => mergeFrame_trans (mergeFrame_setValidator set) frame)
       ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ secondFold).1
   exact mergeFrame_trans two one
 
@@ -1175,19 +1560,19 @@ theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState
       getConsolidationChurnLimit config t = getConsolidationChurnLimit config s :=
   ⟨rfl, rfl⟩
 
-/-- With no registration, `process_validator_pq_registrations` changes nothing.
+/-- With no registration, `process_validator_pq_registrations` switches no credentials and applies
+no consolidation.
 
-From spec 50179bbb9 it also writes the credentials and effective balance of each registrant.
-
-So a registration without a consolidation can change the state. -/
+It still runs the third loop, which from 6f8de97e2 clears the stored cap of each compounding
+validator, so it can change the state. -/
 theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
     (none : (pre.validatorPqRegistrations (by decide)).data = #[]) :
-    mergeConsolidationRegistrations pre = .ok pre := by
+    mergeConsolidationRegistrations pre = registrationPass [] ∅ pre := by
   have targets : getConsolidationTargets pre = [] := by
     simp [getConsolidationTargets, none]
   have kept : upgradeValidatorRegistrations pre = #[] := by
     simp [upgradeValidatorRegistrations, none]
-  unfold mergeConsolidationRegistrations
+  unfold mergeConsolidationRegistrations upgradeCredentials
   simp [targets, kept, pure, Except.pure, bind, Except.bind]
 
 /-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits. -/

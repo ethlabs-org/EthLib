@@ -62,40 +62,44 @@ private theorem not_mem_getConsolidationTargets {pre : BeaconState preset .hegot
     exact fun same => unregistered r stored same.symm
   exact ⟨away _ source, away _ target⟩
 
-/-- The merge keeps the record of a validator without a registration. -/
+/-- The merge keeps the effective balance and the slashed flag of a validator without a registration.
+
+From 6f8de97e2 it can clear the stored cap in its credentials. -/
 private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
     {x : ValidatorIndex}
     (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
-    merged.validators.data[x.toNat]? = pre.validators.data[x.toNat]? := by
-  obtain ⟨first, sub, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
-  have outside := fun e member =>
-    not_mem_getConsolidationTargets unregistered e (sub.subset member)
-  -- Each transfer writes its source's record, which is not `x`.
-  have moved := (applyUpgradeConsolidations_invariant (pre := removeUnfinalizedRegistrations pre)
-    (fun b => b.validators.data[x.toNat]? = pre.validators.data[x.toNat]?)
-    (fun _ source target _ _ _ _ _ member _ held _ inc zero _ set => by
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      obtain ⟨_, rfl⟩ := setBalance_ok zero
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-      have apart : source.toNat ≠ x.toNat := fun same =>
-        (outside (source, target) member).1 (UInt64.toNat_inj.mp same).symm
-      simpa [BeaconState.putValidator, BeaconState.putBalance, apart] using held) rfl transfers).1
-  -- Each write of the threshold pass is the record of a self-registration, which is not `x`.
-  have registered := upgradeValidatorRegistrations_moves transfers
-  exact (upgradeRegistrationSteps_invariant
-    (fun b => b.validators.data[x.toNat]? = pre.validators.data[x.toNat]?)
-    (fun _ r _ _ _ _ member _ held _ _ set _ _ => by
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      rw [Array.mem_toList_iff, registered, upgradeValidatorRegistrations_eq_filter,
-        Array.mem_filter] at member
-      have stored : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
-        have := member.1
-        simp only [Array.mem_filter] at this
-        exact this.1
-      have apart : r.validatorIndex.toNat ≠ x.toNat := fun same =>
-        unregistered r stored (UInt64.toNat_inj.mp same)
-      simpa [BeaconState.putValidator, apart] using held) moved steps).1
+    (merged.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) =
+      (pre.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) := by
+  have outside := fun e member => not_mem_getConsolidationTargets unregistered e
+    ((appliedConsolidations_sublist _).subset member)
+  refine (mergeConsolidationRegistrations_invariant (pre := removeUnfinalizedRegistrations pre)
+    (fun b => (b.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) =
+      (pre.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)))
+    (fun _ i v w _ _ held vOk set written => ?_) ?_ rfl ok).1
+  · -- A write at `x` only clears a stored cap, since `x` holds no self-registration.
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    by_cases here : i.toNat = x.toNat
+    · have vRead := getValidator_eq_ok_iff.mp vOk
+      rw [here] at vRead
+      obtain ⟨-, -, ⟨r, member, named⟩ | ⟨-, rfl⟩⟩ := written
+      · rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at member
+        have stored : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
+          have := member.1
+          simp only [Array.mem_filter] at this
+          exact this.1
+        exact absurd (named.trans (UInt64.toNat_inj.mp here)) (unregistered r stored)
+      · rw [← held, vRead]
+        simp [BeaconState.putValidator, here, setMaxEffectiveBalance]
+    · simpa [BeaconState.putValidator, here] using held
+  · -- Each transfer writes its source's record, which is not `x`.
+    intro _ source target _ _ _ _ _ member _ held _ inc zero _ set
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    obtain ⟨_, rfl⟩ := setBalance_ok zero
+    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    have apart : source.toNat ≠ x.toNat := fun same =>
+      (outside (source, target) member).1 (UInt64.toNat_inj.mp same).symm
+    simpa [BeaconState.putValidator, BeaconState.putBalance, apart] using held
 
 /-- After the filters, a validator without a registration is neither registered nor moved. -/
 private theorem registeredAt_movedAt_of_unregistered {pre : BeaconState preset .hegota}
@@ -151,16 +155,23 @@ theorem upgradeToPq_source_of_unregistered {config : Config} {pre : BeaconState 
   -- `compute_validators` keeps the effective balance and the slashed flag of the merged record.
   have computed := upgradeToPq_validators ok merge
   have sizes := (computeValidators_spec computed).1
-  have inMerged : x.toNat < merged.validators.data.size :=
-    (Array.getElem?_eq_some_iff.mp (record.trans found)).1
+  rw [found] at record
+  obtain ⟨u, uFound, uSame⟩ : ∃ u, merged.validators.data[x.toNat]? = some u ∧
+      (u.effectiveBalance, u.slashed) = (v.effectiveBalance, v.slashed) := by
+    cases hu : merged.validators.data[x.toNat]? with
+    | none => simp [hu] at record
+    | some u => exact ⟨u, rfl, by simpa [hu] using record⟩
+  simp only [Prod.mk.injEq] at uSame
+  have inMerged : x.toNat < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp uFound).1
   obtain ⟨-, effective, slashed⟩ :=
     computeValidators_kept computed x.toNat inMerged (sizes ▸ inMerged)
-  have mergedRead : merged.validators.data[x.toNat] = v := by
-    simpa [Array.getElem?_eq_getElem inMerged] using record.trans found
+  have mergedRead : merged.validators.data[x.toNat] = u := by
+    simpa [Array.getElem?_eq_getElem inMerged] using uFound
   have postRead : post.validators.data[x.toNat] = w := by
     simpa [Array.getElem?_eq_getElem (sizes ▸ inMerged : x.toNat < post.validators.data.size)]
       using at_post
-  rw [mergedRead, postRead] at effective slashed
+  rw [mergedRead, postRead, uSame.1] at effective
+  rw [mergedRead, postRead, uSame.2] at slashed
   refine ⟨w, at_post, effective, slashed, withdrawable, ?_⟩
   -- The balance: the transfers touch no pair with `x`, and the upgrade carries the merged balances.
   have balances := upgradeToPq_balances ok merge

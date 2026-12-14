@@ -720,19 +720,20 @@ private theorem mergedEffective_le (balance m : Gwei) :
 
 A target's effective balance comes from its balance; any other only falls to its cap. -/
 private theorem MergeShares.registration_step {pre b b' : BeaconState preset .hegota}
-    {epoch : Nat} {targets : List ValidatorIndex} {r : ValidatorPQRegistration} {v w : Validator}
-    {m : Gwei} (held : MergeShares pre b epoch) (read : getValidator b r.validatorIndex = .ok v)
-    (set : b.setValidator r.validatorIndex w = .ok b') (write : RegistrationWrite v w)
-    (eb : (r.validatorIndex ∉ targets ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
-      (r.validatorIndex ∈ targets ∧ ∃ bal, getBalance b r.validatorIndex = .ok bal ∧
-        w.effectiveBalance = min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) m)) :
+    {epoch : Nat} {targets : List ValidatorIndex} {registered : Array ValidatorPQRegistration}
+    {i : ValidatorIndex} {v w : Validator}
+    (held : MergeShares pre b epoch) (read : getValidator b i = .ok v)
+    (set : b.setValidator i w = .ok b')
+    (written : ThresholdWrite targets registered b i v w) :
     MergeShares pre b' epoch := by
+  obtain ⟨write, eb, -⟩ := written
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   have same := write.1
   have effective : w.effectiveBalance.toNat ≤
-      ((b.balances.data[r.validatorIndex.toNat]?).map (·.toNat)).getD 0 ∨
+      ((b.balances.data[i.toNat]?).map (·.toNat)).getD 0 ∨
       w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
-    rcases eb with ⟨-, eq⟩ | ⟨-, bal, balOk, eq⟩
+    rcases eb with kept | ⟨m, -, -, (⟨-, eq⟩ | ⟨-, bal, balOk, eq⟩)⟩
+    · exact .inr (by rw [kept])
     · exact .inr (by rw [eq]; exact UInt64.le_iff_toNat_le.mp Std.min_le_left)
     · refine .inl ?_
       rw [getBalance_eq_ok_iff.mp balOk, eq]
@@ -749,22 +750,18 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
       isConsolidationEntry r = true →
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) : shares merged epoch ≤ shares pre epoch := by
-  obtain ⟨first, sub, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
   have start : MergeShares pre pre epoch := ⟨fun _ => rfl, Nat.le_refl _⟩
-  have one : MergeShares pre first epoch := by
-    refine (applyUpgradeConsolidations_invariant (fun b => MergeShares pre b epoch) ?_ start
-      firstFold).1
-    intro b source target d b1 b2 sv b' member _ held balance inc zero found set
-    -- The source's consolidation entry names it, so it is unslashed.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
-    have source := unslashed r rIn entry
-    dsimp only at named
-    rw [named] at source
-    exact held.source_step source balance inc zero found set
-  exact (upgradeRegistrationSteps_invariant (fun b => MergeShares pre b epoch)
-    (fun _ _ _ _ _ _ _ _ held read _ set write eb => held.registration_step read set write eb)
-    one secondFold).1.2
+  refine (mergeConsolidationRegistrations_invariant (fun b => MergeShares pre b epoch)
+    (fun _ _ _ _ _ _ held read set written => held.registration_step read set written) ?_ start
+    ok).1.2
+  intro b source target d b1 b2 sv b' member _ held balance inc zero found set
+  -- The source's consolidation entry names it, so it is unslashed.
+  obtain ⟨r, rIn, entry, named, -⟩ :=
+    getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
+  have source := unslashed r rIn entry
+  dsimp only at named
+  rw [named] at source
+  exact held.source_step source balance inc zero found set
 
 /-- The upgrade to PQ does not raise the supply potential at any epoch.
 
