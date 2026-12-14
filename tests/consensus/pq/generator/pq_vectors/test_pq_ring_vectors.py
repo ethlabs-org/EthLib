@@ -10,6 +10,9 @@
 # The withdrawal cases pin `process_withdrawals` for an exited builder with a long queue.
 # Each holds the PQ state before and after one call.
 #
+# `test_slashed_member_credits_landed_balance` pins that a slashed core member is credited at
+# the effective balance a consolidation landed on it, at pq-orbit abe21137e.
+#
 # Each test asserts the claim of the spec test it follows.
 # So a run that writes a case has also checked it.
 
@@ -239,6 +242,54 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     assert later not in core
     assert waiting in core
     assert len(core) == CAP - 1
+
+
+@with_phases([PQ])
+@spec_configured_state_test(CONFIG)
+def test_slashed_member_credits_landed_balance(spec, state):
+    """
+    A slashed member of the next core leaves with the balance a consolidation landed on it.
+
+    The consolidation was queued before the slashing, and `process_pending_consolidations` skips
+    only a slashed source. The effective balances are refreshed before the core update.
+    So `departed_balance` is the target's effective balance after the landing,
+    not the one it held before the boundary.
+    A candidate of `MAX_EFFECTIVE_BALANCE_PQ` waits, so the budget keeps exactly what left.
+    """
+    next_epoch(spec, state)
+    outside = _outside_core(spec, state)
+    target, source, waiting = 0, outside[0], outside[1]
+    # Compounding credentials let the target's effective balance rise past 32 ETH.
+    _set_max_balance(spec, state, target)
+    _set_effective_balance(state, target, 32)
+    _set_max_balance(spec, state, waiting)
+    # The source has exited and is withdrawable, so its consolidation lands at the next boundary.
+    current = spec.get_current_epoch(state)
+    state.validators[source].exit_epoch = current
+    state.validators[source].withdrawable_epoch = current
+    state.pending_consolidations.append(
+        spec.PendingConsolidation(source_index=source, target_index=target)
+    )
+    spec.slash_validator(state, target)
+    epoch = _target_epoch(spec, state)
+    # Before the boundary the target is slashed and still a member of the next core.
+    assert target in get_core(spec, state, epoch - 1)
+    assert spec.get_core_entry_churn_limit(state) == 0
+    before = state.validators[target].effective_balance
+    bank = state.core_entry_balance
+    assert before == 32 * ETH
+
+    _update(spec, state, "slashed_member_credits_landed_balance")
+    landed = state.validators[target].effective_balance
+    core = get_core(spec, state, epoch)
+    assert len(state.pending_consolidations) == 0
+    assert landed > before
+    assert target not in core
+    assert waiting not in core
+    assert len(core) == CAP - 1
+    # The update credits the landed balance; a read before the boundary would give `bank + before`.
+    assert state.core_entry_balance == bank + landed
+    assert state.core_entry_balance != bank + before
 
 
 WITHDRAWALS = OUT / "minimal/pq/operations/withdrawals"

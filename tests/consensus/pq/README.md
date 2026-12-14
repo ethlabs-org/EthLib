@@ -72,6 +72,7 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 - `leak_banks_at_most_max_effective_balance_leak`: during a leak two core validators of `MAX_EFFECTIVE_BALANCE_PQ` exit, and `core_entry_balance` becomes `MAX_EFFECTIVE_BALANCE_PQ`, not twice it.
 - `leak_banks_at_most_max_effective_balance_after_leak`: once finality resumes, that budget fills one of the two seats, and `core_entry_balance` returns to 0.
 - `leak_banks_at_most_max_effective_balance_later`: a later exit of a core validator of `MAX_EFFECTIVE_BALANCE_PQ` funds the other seat.
+- `slashed_member_credits_landed_balance`: a 32 ETH core validator of the next core is slashed while a consolidation into it is queued. The boundary lands the consolidation and refreshes its effective balance to 63 ETH before the update drops it. The largest candidate holds `MAX_EFFECTIVE_BALANCE_PQ` and waits, so `core_entry_balance` keeps the 63 ETH that left, not the 32 ETH it held before the boundary.
 
 `minimal/pq/operations/withdrawals/` pins `process_withdrawals` for an exited builder whose queue is longer than one payload.
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
@@ -198,6 +199,7 @@ The tests in `generator/pq_vectors/` run on the executable PQ specification and 
 Each test also asserts the claim of its cases, so a run that writes them has checked them.
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
+`test_slashed_member_credits_landed_balance` has no spec test to follow. It asserts that `departed_balance` is the target's effective balance after the landing. With a `departed_balance` capped at the 32 ETH the target held before the boundary, it fails.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 The merge case is written by `test_merge_retargets_pending_operations` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
 The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
@@ -210,14 +212,16 @@ Every expected result is what the executable specification returned or raised.
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases, the twelve `builder_preregistration_request` cases and the three Heze `builder_pq_registration_request` cases.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases, the twelve `builder_preregistration_request` cases, the three Heze `builder_pq_registration_request` cases and `slashed_member_credits_landed_balance`.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
-For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
+For the seven attesting set cases of that pin, `_outside_core` sets the core of every held set to the first `CAP` validators.
 The spec test's `outside_core` does the same at that pin.
 At that pin two reference cases have new names: `fork_carries_exit_and_consolidation_queues` replaces `fork_restarts_exit_queue_carries_consolidation_queue`, and `new_builder_with_all_zero_key` replaces `new_builder_with_all_zero_key_is_registered`.
 For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
+
+`slashed_member_credits_landed_balance` uses `abe21137e300f38074265edb84af44565c0785f8`: run the generator command above in a checkout of that commit, with `-k slashed_member`.
 
 The cases of `general/pq/xmss/sign` and `minimal/pq/signing` use `196f71028467b7ca50673f33ed70dee65070a78a`.
 `generator/pq_vectors/test_pq_signing_vectors.py` writes them: run the generator command above in a checkout of that commit, with that file as the test path.
