@@ -17,7 +17,7 @@ pq-orbit-swarm task 390, stage 1: the per-key price path that the depth ≤ 4 br
 - New: `Step.endAmount` and `Run.endAmount` read an amount at each slot step that ends an epoch, with `Run.endAmount_append`, `_add`, `_neg`, `_const_mul`, `_sum`, `_mono_of_le`, `_prefix`, `_ite_lt_of_le` and `_ite_lt_of_ge`.
 - New: `Run.endAmount_keys_le` repeats `oneEnd_le` at every end of a run.
 - New: `keyEndMove`, a key's rise less its fall at one end, and `Run.keyEndRise_eq_endAmount`, `Run.keyEndFall_eq_endAmount` and `Run.effectiveAt_sub_eq_endAmount`: from PQ, a key's net move along a run is the sum of its moves at the run's ends.
-- New: `Run.UpdateAt.balanceAt_sub_eq_endAmount`, `Run.UpdateAt.balanceAt_le_add_falls` and `Run.UpdateAt.balanceAt_le_add_rises`: from PQ, a core update's price of a key is the split's, moved by the key's ends before the update's epoch.
+- New: `Run.UpdateAt.balanceAt_sub_eq_endAmount`, `Run.UpdateAt.balanceAt_le_add_falls` and `Run.UpdateAt.balanceAt_le_add_rises`: from PQ, a core update's price of a key is the split's, moved by the key's ends up to and including the update's own end, the slot step from `mid` to `after`, which the conclusions name.
 - New: `PinBranchDrift.stepEndPartWeighted` and `PinBranchDrift.runEndPartWeighted` weigh one end part by the end's offset from the run's first epoch.
   `runEndPartWeighted_one` equates the weight `1` with `runEndPart`, `runEndPartWeighted_eq_endAmount` reads it as end amounts, and `runEndPartWeighted_le_sum_mul` bounds it by the weights over the run's offsets times a bound on each end.
 

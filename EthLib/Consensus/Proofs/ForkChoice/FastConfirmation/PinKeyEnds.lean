@@ -364,23 +364,26 @@ theorem _root_.EthLib.Consensus.Run.endAmount_prefix
   rw [Run.endAmount_append, pre.endAmount_ite_lt_of_le g _ le_rfl,
     post.endAmount_ite_lt_of_ge g _ le_rfl, add_zero]
 
-/-- **From PQ, an update's price of a key is the split's, moved by the run's ends before it.**
+/-- **From PQ, an update's price of a key is the split's, moved by the run's ends up to its own.**
 
 The update reads the effective balances after its slot step, in the epoch `after` starts.
 
-So its price less the split's is the sum of the key's moves at the run's ends before that epoch. -/
+So its price less the split's is the sum of the key's moves at the run's ends before that epoch.
+
+The update's own end, the slot step from `mid` to `after`, is the last of them. -/
 theorem Run.UpdateAt.balanceAt_sub_eq_endAmount (pq : .pq ≤ fork)
     {split : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, split⟩ last} {mid update : BeaconState preset fork}
     (input : Run.UpdateAt run mid update) :
-    ∃ after : BeaconState preset fork, ∀ i,
+    ∃ after : BeaconState preset fork,
+      advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩ ∧ ∀ i,
       (balanceAt update i : ℤ) - balanceAt split i =
         run.endAmount fun z w =>
           if (getCurrentEpoch z.state).toNat < (getCurrentEpoch after).toNat then
             keyEndMove i z w
           else 0 := by
-  obtain ⟨after, toAfter, post, joined, moved⟩ := input.balanceAt_sub_eq pq
-  refine ⟨after, fun i => ?_⟩
+  obtain ⟨after, toAfter, post, joined, ⟨computed, -, -⟩, moved⟩ := input.balanceAt_sub_eq pq
+  refine ⟨after, computed, fun i => ?_⟩
   have path := toAfter.effectiveAt_sub_eq_endAmount pq i
   have whole := toAfter.endAmount_prefix (fun z w => keyEndMove i z w) post
   rw [← joined] at whole
@@ -388,21 +391,24 @@ theorem Run.UpdateAt.balanceAt_sub_eq_endAmount (pq : .pq ≤ fork)
       (toAfter.keyEndRise i : ℤ) - toAfter.keyEndFall i := toAfter.effectiveAt_sub_eq_keyEnd pq i
   rw [moved i, ← same, path, whole]
 
-/-- From PQ, the split's price is at most an update's plus the key's falls at the ends before it.
+/-- From PQ, the split's price is at most an update's plus the key's falls up to its own end.
+
+Those are the ends before the epoch that its slot step starts.
 
 The deep bridge's sets read it (`PinDeepGeneric.keyBridge_le`). -/
 theorem Run.UpdateAt.balanceAt_le_add_falls (pq : .pq ≤ fork)
     {split : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, split⟩ last} {mid update : BeaconState preset fork}
     (input : Run.UpdateAt run mid update) :
-    ∃ after : BeaconState preset fork, ∀ i,
+    ∃ after : BeaconState preset fork,
+      advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩ ∧ ∀ i,
       (balanceAt split i : ℤ) ≤ balanceAt update i +
         run.endAmount fun z w =>
           if (getCurrentEpoch z.state).toNat < (getCurrentEpoch after).toNat then
             ((effectiveAt z i - effectiveAt w i : ℕ) : ℤ)
           else 0 := by
-  obtain ⟨after, moved⟩ := input.balanceAt_sub_eq_endAmount pq
-  refine ⟨after, fun i => ?_⟩
+  obtain ⟨after, computed, moved⟩ := input.balanceAt_sub_eq_endAmount pq
+  refine ⟨after, computed, fun i => ?_⟩
   have eq := moved i
   have le := run.endAmount_mono_of_le
     (fun z w => -(if (getCurrentEpoch z.state).toNat < (getCurrentEpoch after).toNat then
@@ -414,21 +420,24 @@ theorem Run.UpdateAt.balanceAt_le_add_falls (pq : .pq ≤ fork)
     if (getCurrentEpoch z.state).toNat < (getCurrentEpoch after).toNat then keyEndMove i z w else 0
   omega
 
-/-- From PQ, an update's price is at most the split's plus the key's rises at the ends before it.
+/-- From PQ, an update's price is at most the split's plus the key's rises up to its own end.
+
+Those are the ends before the epoch that its slot step starts.
 
 The deep bridge's credits read it (`PinDeepGeneric.keyBridge_le`). -/
 theorem Run.UpdateAt.balanceAt_le_add_rises (pq : .pq ≤ fork)
     {split : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, split⟩ last} {mid update : BeaconState preset fork}
     (input : Run.UpdateAt run mid update) :
-    ∃ after : BeaconState preset fork, ∀ i,
+    ∃ after : BeaconState preset fork,
+      advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩ ∧ ∀ i,
       (balanceAt update i : ℤ) ≤ balanceAt split i +
         run.endAmount fun z w =>
           if (getCurrentEpoch z.state).toNat < (getCurrentEpoch after).toNat then
             ((effectiveAt w i - effectiveAt z i : ℕ) : ℤ)
           else 0 := by
-  obtain ⟨after, moved⟩ := input.balanceAt_sub_eq_endAmount pq
-  refine ⟨after, fun i => ?_⟩
+  obtain ⟨after, computed, moved⟩ := input.balanceAt_sub_eq_endAmount pq
+  refine ⟨after, computed, fun i => ?_⟩
   have eq := moved i
   have le := run.endAmount_mono_of_le
     (fun z w => if (getCurrentEpoch z.state).toNat < (getCurrentEpoch after).toNat then
