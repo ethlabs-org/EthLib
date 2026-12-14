@@ -52,6 +52,11 @@ Not yet released.
 - **Not a cost:** the deep pin's producer proves drift and bridge jointly (route (J)). A separated deep certificate would leave `(2d − 5) · R` unpaid: `75 · R` = 885,152.726 ETH at depth 40 on the Threshold row, 115.72% of the margin. That figure is a formal end-weight gap of a separated certificate, not a necessary cost of the allowance, and a separated deep fallback needs a new ruling.
   PQ-FORK records the change ("The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry").
 
+### The deep allowance charges consolidations that land before the call's epoch end
+
+- **Statement change:** `pinDeepAllowance` adds `pinConsolidationInflow (3 + 6) state fin` (pq-orbit-swarm task 350). The term charges the unslashed sources in `fin`'s queue that are withdrawable by the call's epoch, each at `min(max(effective, balance), cap)` at `fin`. It is defined once in `PinConsolidationInflow.lean`, shared with task 349. The call's parts read the call's own queue, so they miss a consolidation processed at an earlier branch end. The coefficient `3 + 6` is the proved bound `PinDeepGeneric.riseShared_le`. It covers targets the PQ merge retargets before they activate (`review/pq-ring/PqRing/PendingTargetControl.lean`). The term is 0 on the steady rows. On queue-heavy windows d40 can exceed the Threshold row's margin, while `pinDeepLimit` stays 40.
+  PQ-FORK records the change ("The deep allowance charges consolidations that land before the call's epoch end").
+
 ### The registration preservation theorems drop their repeated fork bound
 
 - **Statement change, premise removed:** twelve theorems no longer take `before : fork < .pq` (pq-orbit-swarm task 353).

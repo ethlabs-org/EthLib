@@ -122,6 +122,33 @@ def interim_allowance(groups, churn, core_joining, depth):
     return max(reserve, interim_ends(depth) * reserve)
 
 
+# The consolidation inflow's deep coefficient, A's 3 plus B's 6 (`PinDeepGeneric.riseShared_le`).
+INFLOW_COEFFICIENT = 3 + 6
+# One consolidation that consumed churn of earlier epochs lands whole: MAX_EFFECTIVE_BALANCE_PQ.
+INFLOW_SPILL = 8192
+
+
+# The measure is min(max(effective, balance), cap) at `fin`. The effective-balance update caps
+# the effective balance and not the balance, so no band bounds the excess below the cap. It is
+# measured instead: at mainnet slot 15,862,059 (epoch 495,689) the queue's 23,957
+# unslashed sources hold 803,146 ETH effective and 170.5 ETH above it in total, at most 1.224 ETH
+# each (pq-orbit-swarm task 349). The total bounds any window's excess, in Gwei.
+INFLOW_EXCESS = 170_500_000_000
+# The largest measure of any 41-epoch window of the queue at slot 15,866,634 (task 350), in Gwei.
+INFLOW_OBSERVED_MASS = 18_986_462_064_552
+
+
+def consolidation_inflow(depth, churn_per_epoch):
+    """The deep inflow term `9 * (k * C + 8,192 ETH + excess)` with `k = d - 2`, in Gwei.
+
+    The excess of the measure over the booked effective stake is the measured one.
+    The steady rows hold no queued consolidation, so it is 0 there.
+    It is conditional on the chained-inflow and booking invariant (task 350).
+    """
+    booked = ((depth - 2) * churn_per_epoch + INFLOW_SPILL) * GWEI
+    return INFLOW_COEFFICIENT * (booked + INFLOW_EXCESS)
+
+
 def total(depth, allowance, surcharge, row=0):
     """The pin reserve at a depth on a row, the Threshold row by default, in Gwei."""
     _, groups, churn, core_joining, _, turnover = PA.ROWS[row]
@@ -213,6 +240,43 @@ def main():
         script = booking_repricing(falling, churn, core_joining, depth)
         assert script == lean
         out.append(f"| {depth} | {PA.eth(lean)} | {PA.eth(script)} |")
+    # The queue-heavy windows: the inflow at three churn readings, conditional.
+    reach = 192, 1024
+    out += [
+        "",
+        "With a consolidation queue, not a steady row: the Threshold row with the inflow term"
+        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {INFLOW_SPILL:,} + excess)`."
+        " Each source counts at min(max(effective, balance), cap) at the finalized state. No band"
+        " bounds the excess over the effective balance, so it is measured:"
+        f" {PA.eth(INFLOW_EXCESS)} ETH over the whole mainnet queue at slot 15,862,059."
+        " C = 192 ETH is the row's total over 2^16; C = 1,024 ETH is the largest PQ"
+        f" consolidation churn. The observed column charges {INFLOW_COEFFICIENT} times"
+        f" {PA.eth(INFLOW_OBSERVED_MASS)} ETH, the largest measure of a 41-epoch window of the"
+        " queue at slot 15,866,634. The figures are conditional on the chained-inflow and booking invariant.",
+        "",
+        "| Depth | C = 192 | Margin used | C = 1,024 | Margin used | Observed | Margin used |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    observed = INFLOW_COEFFICIENT * INFLOW_OBSERVED_MASS
+    for depth in (5, 8, 16, 24, 32, 36, 39, 40):
+        base = total(depth, parts_allowance, True)
+        cells = [consolidation_inflow(depth, c) for c in reach] + [observed]
+        out.append(
+            f"| {depth} |"
+            + "".join(
+                f" {PA.eth(cell)} | {float((base + cell) / margin) * 100:.2f}% |" for cell in cells
+            )
+        )
+    fits = [
+        max(d for d in range(5, 257) if total(d, parts_allowance, True) + term(d) < margin)
+        for term in [lambda d, c=c: consolidation_inflow(d, c) for c in reach]
+        + [lambda d: observed]
+    ]
+    out += [
+        "",
+        f"The deepest depth below the margin: {fits[0]} (C = 192), {fits[1]} (C = 1,024),"
+        f" {fits[2]} (observed).",
+    ]
     print("\n".join(out))
 
 

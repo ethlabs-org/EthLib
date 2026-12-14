@@ -42,3 +42,18 @@ The booking repricing matches `pinDeepAllowance`'s `5 * (pinDepth - 1) * F`:
 | 5 | 245,760.000000000 | 245,760.000000000 |
 | 6 | 307,200.000000000 | 307,200.000000000 |
 | 40 | 2,396,160.000000000 | 2,396,160.000000000 |
+
+With a consolidation queue, not a steady row: the Threshold row with the inflow term `9 * ((d - 2) * C + 8,192 + excess)`. Each source counts at min(max(effective, balance), cap) at the finalized state. No band bounds the excess over the effective balance, so it is measured: 170.500000000 ETH over the whole mainnet queue at slot 15,862,059. C = 192 ETH is the row's total over 2^16; C = 1,024 ETH is the largest PQ consolidation churn. The observed column charges 9 times 18,986.462064552 ETH, the largest measure of a 41-epoch window of the queue at slot 15,866,634. The figures are conditional on the chained-inflow and booking invariant.
+
+| Depth | C = 192 | Margin used | C = 1,024 | Margin used | Observed | Margin used |
+|---:|---:|---:|---:|---:|---:|---:|
+| 5 | 80,446.500000000 | 9.47% | 102,910.500000000 | 9.91% | 170,878.158580968 | 11.26% |
+| 8 | 85,630.500000000 | 18.80% | 130,558.500000000 | 19.69% | 170,878.158580968 | 20.49% |
+| 16 | 99,454.500000000 | 39.33% | 204,286.500000000 | 41.41% | 170,878.158580968 | 40.75% |
+| 24 | 113,278.500000000 | 59.87% | 278,014.500000000 | 63.14% | 170,878.158580968 | 61.01% |
+| 32 | 127,102.500000000 | 80.40% | 351,742.500000000 | 84.86% | 170,878.158580968 | 81.27% |
+| 36 | 134,014.500000000 | 90.67% | 388,606.500000000 | 95.73% | 170,878.158580968 | 91.40% |
+| 39 | 139,198.500000000 | 98.37% | 416,254.500000000 | 103.87% | 170,878.158580968 | 99.00% |
+| 40 | 140,926.500000000 | 100.93% | 425,470.500000000 | 106.59% | 170,878.158580968 | 101.53% |
+
+The deepest depth below the margin: 39 (C = 192), 37 (C = 1,024), 39 (observed).
