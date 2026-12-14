@@ -357,9 +357,7 @@ theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
         withdrawalMaxEffectiveBalance_processBlock caps blockRun.processedOk i u atM
       exact ⟨w, atW, UInt64.le_trans le rise⟩
 
-/-- **OPEN, the premise of pq-orbit-swarm task 370 part 2.**
-
-At a PQ state reached from genesis, a validator that has not exited is within its own cap.
+/-- At a PQ state reached from genesis, a validator that has not exited is within its own cap.
 
 A validator has not exited when it has no exit epoch, or its exit epoch is after the current epoch.
 
@@ -367,11 +365,26 @@ The exited validators are left out.
 
 At spec d6491af02 an unregistered 0x02 validator keeps an effective balance above its stored cap.
 
-Each reader that needs the bound takes this premise; part 2 proves it as a `CapStep` field. -/
+`effectiveWithinOwnCap` proves it on presets whose caps are whole numbers of increments. -/
 def EffectiveWithinOwnCap (preset : Preset) (config : Config) (checks : SignatureChecks) : Prop :=
   ∀ {g x : ForkedBeaconState preset}, Run config checks g x → Genesis config checks g →
     CapOrder preset → .pq ≤ x.fork → ∀ v ∈ x.state.validators.data,
       (v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) →
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v
+
+/-- Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370).
+
+The preset's caps must be whole numbers of increments.
+
+Otherwise the upgrade to PQ can store a registered validator's maximum rounded down. -/
+theorem effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) :
+    EffectiveWithinOwnCap preset config checks := by
+  intro g x run genesis caps pq
+  refine (CapStep.run_of_genesis run genesis caps).1.live aligned
+    (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt v)) ?_ pq
+  intro early
+  rw [genesis.phase0] at early
+  exact absurd early (by decide)
 
 end EthLib.Consensus

@@ -571,4 +571,108 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
   subst yFound
   exact yKeep.2.2 (compounding (uKeep.2.1 execution))
 
+/-! ## The own cap of a registered validator -/
+
+/-- Compounding credentials are execution credentials. -/
+private theorem execution_of_compounding {v : Validator}
+    (compounding : hasCompoundingWithdrawalCredential v = true) :
+    hasExecutionWithdrawalCredential v = true := by
+  simp [hasExecutionWithdrawalCredential, compounding]
+
+/-- The threshold pass reads the balance of the validator it writes. -/
+private theorem getBalance_of_getUpgradeMaxEffectiveBalance {b : BeaconState preset .hegota}
+    {r : ValidatorPQRegistration} {m : Gwei} (ok : getUpgradeMaxEffectiveBalance b r = .ok m) :
+    ∃ balance, getBalance b r.validatorIndex = .ok balance := by
+  unfold getUpgradeMaxEffectiveBalance at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨_, _, balance, read, _⟩ := ok
+  exact ⟨balance, read⟩
+
+/-- A write of the threshold pass at a validator with execution credentials leaves it compounding.
+
+Its effective balance is then at most its own cap at PQ. -/
+private theorem upgradeRegistrationStep_ownCap (ordered : MergeCapsOrdered preset)
+    (aligned : MaxEffectiveBalancesAligned preset) {targets : List ValidatorIndex}
+    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration} {v : Validator}
+    (found : getValidator b r.validatorIndex = .ok v)
+    (execution : hasExecutionWithdrawalCredential v = true)
+    (step : upgradeRegistrationStep targets b r = .ok b') :
+    ∃ w, b'.validators.data[r.validatorIndex.toNat]? = some w ∧
+      hasCompoundingWithdrawalCredential w = true ∧
+      w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq w := by
+  obtain ⟨v', m, w, vOk, mOk, set, -, -, low, -⟩ := upgradeRegistrationStep_written step
+  obtain rfl := Except.ok.inj (vOk.symm.trans found)
+  obtain ⟨balance, read⟩ := getBalance_of_getUpgradeMaxEffectiveBalance mOk
+  obtain ⟨w', written, compounding, stored⟩ :=
+    upgradeRegistrationStep_storedCap ordered aligned found read step execution
+  have at' : b'.validators.data[r.validatorIndex.toNat]? = some w := by
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set]
+  obtain rfl := Option.some.inj (at'.symm.trans written)
+  refine ⟨w, at', compounding, ?_⟩
+  have cap := getUpgradeMaxEffectiveBalance_toNat found read mOk
+  apply UInt64.le_iff_toNat_le.mpr
+  rw [stored, ← cap]
+  exact UInt64.le_iff_toNat_le.mp low
+
+/-- What every later write of the threshold pass keeps at position `i`.
+
+It holds a compounding validator within its own cap at PQ. -/
+private def OwnCapAt (i : Nat) (b : BeaconState preset .hegota) : Prop :=
+  ∃ w, b.validators.data[i]? = some w ∧ hasCompoundingWithdrawalCredential w = true ∧
+    w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq w
+
+private theorem OwnCapAt.step (ordered : MergeCapsOrdered preset)
+    (aligned : MaxEffectiveBalancesAligned preset) {targets : List ValidatorIndex} {i : Nat}
+    {b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
+    (held : OwnCapAt i b) (step : upgradeRegistrationStep targets b r = .ok b') :
+    OwnCapAt i b' := by
+  obtain ⟨w, found, compounding, within⟩ := held
+  by_cases same : r.validatorIndex.toNat = i
+  · subst i
+    exact upgradeRegistrationStep_ownCap ordered aligned (getValidator_eq_ok_iff.mpr found)
+      (execution_of_compounding compounding) step
+  · obtain ⟨_, _, x, _, _, set, _⟩ := upgradeRegistrationStep_written step
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    refine ⟨w, ?_, compounding, within⟩
+    simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
+      Array.getElem?_set, same] using found
+
+/-- After `process_validator_pq_registrations`, a registered validator is within its own cap.
+
+It must have execution credentials before the pass.
+
+The pass stores its maximum effective balance in compounding credentials, and caps it there.
+
+The caps of the preset are ordered and whole numbers of increments.
+
+Without the second, a stored maximum can read back rounded down. -/
+theorem mergeConsolidationRegistrations_ownCap (ordered : MergeCapsOrdered preset)
+    (aligned : MaxEffectiveBalancesAligned preset) {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat} {v : Validator}
+    (found : pre.validators.data[i]? = some v)
+    (execution : hasExecutionWithdrawalCredential v = true)
+    (registered : ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) :
+    ∃ w, merged.validators.data[i]? = some w ∧
+      w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq w := by
+  obtain ⟨r, member, index⟩ := registered
+  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  have one := PositionsKept.transfers firstFold
+  rw [upgradeValidatorRegistrations_moves firstFold] at secondFold
+  obtain ⟨before, after, split⟩ := List.append_of_mem (Array.mem_toList_iff.mpr member)
+  rw [split, List.foldlM_append, bind_ok_iff] at secondFold
+  obtain ⟨b0, beforeFold, rest⟩ := secondFold
+  rw [List.foldlM_cons, bind_ok_iff] at rest
+  obtain ⟨b1, written, afterFold⟩ := rest
+  have toB0 : PositionsKept pre b0 := one.trans (foldlM_ok_invariant (PositionsKept first)
+    (fun _ _ _ held step => held.trans (.step step)) (.refl first) beforeFold)
+  obtain ⟨u, uFound, uKeep⟩ := toB0 i v found
+  rw [← index] at uFound
+  have atB1 : OwnCapAt r.validatorIndex.toNat b1 :=
+    upgradeRegistrationStep_ownCap ordered aligned (getValidator_eq_ok_iff.mpr uFound)
+      (uKeep.2.1 execution) written
+  obtain ⟨w, wFound, -, within⟩ := foldlM_ok_invariant (OwnCapAt r.validatorIndex.toNat)
+    (fun _ _ _ held step => held.step ordered aligned step) atB1 afterFold
+  exact ⟨w, index ▸ wFound, within⟩
+
 end EthLib.Consensus.MassConsolidation.Ranked
