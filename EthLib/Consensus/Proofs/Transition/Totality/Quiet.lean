@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: slots without blocks empty the records of signers
@@ -201,7 +201,7 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
   -- The merge does not write the flags.
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
   subst midPost
-  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
   replace midOk := upgradeToPqMerged_redraw midOk
   obtain ⟨_, _, midOk, -, rfl⟩ := midOk
   unfold upgradeToPqMergedLookahead at midOk

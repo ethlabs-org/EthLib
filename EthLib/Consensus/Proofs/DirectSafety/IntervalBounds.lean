@@ -2141,17 +2141,14 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
   have frame := upgradeFrame_upgradeNext ok
   -- Only the upgrade to PQ lowers an assigned epoch, and it is due at the PQ fork epoch.
   --
-  -- At PQ each Heze registration names a validator with credentials and no exit.
-  have lifeTo (registered : intervalLoss_Registered s t.val) :
+  -- From pq-orbit dcf80de99 the lowering reads no registration.
+  have lifeTo (_registered : intervalLoss_Registered s t.val) :
       RegistryLifecycleTo config.PQ_FORK_EPOCH s.state t.val.state := by
     by_cases late : .pq ≤ t.val.fork
-    · have registered := registered late
-      obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
+    · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
       have epoch := upgradeDue_pq_epoch due
       rw [reached]
       exact epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
-        (registered (show Fork.hegota ≤ Fork.hegota from Nat.le_refl _)
-          (show Fork.hegota < Fork.pq by decide)).eligible
     · exact (registryLifecycle_upgradeNext ok (Nat.lt_of_not_le late)).lifecycleTo _
   refine ⟨Nat.le_of_eq (upgradeNext_validators_size_eq ok).symm,
     registryLifecycle_upgradeNext ok, ?_, frame.balancesMatch, frame.exitsOrdered,
@@ -2538,8 +2535,7 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       exact ⟨fun early => first (mid early), fun early => during (mid early),
         fun early => (final (mid early)).trans (RegistryLifecycle.chainStep step.chainStep early),
         ordered, matched, lo, hi.trans (UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le),
-        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep
-          ((shared.append pre).registeredEligible genesis))⟩
+        firstTo, duringTo, finalTo.trans (RegistryLifecycleTo.chainStep step.chainStep)⟩
     · have between := (intervalLoss_step_sites step
         (run_justified_separated (shared.append pre) genesis).1 addedOk).1 event added
       obtain ⟨firstTo, duringTo, finalTo⟩ :=
@@ -2548,7 +2544,7 @@ theorem replay_event_provenance_any_fork {g x y : ForkedBeaconState preset}
       have mid (early : last.fork < .pq) := Nat.lt_of_le_of_lt step.chainStep.fork_le early
       exact ⟨fun early => (pre.registryLifecycle (mid early)).trans (first early), during, final,
         ordered, matched, (runEpoch pre).trans lo, hi,
-        (pre.registryLifecycleTo_of_genesis shared genesis).trans firstTo, duringTo, finalTo⟩
+        pre.registryLifecycleTo.trans firstTo, duringTo, finalTo⟩
 
 /-- Before Heze, a replay event inherits registry, exit-order, balance and epoch bounds. -/
 theorem replay_event_provenance_of_lt_hegota {g x y : ForkedBeaconState preset}

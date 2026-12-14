@@ -1,7 +1,7 @@
 module
 
 public import EthLib.Consensus.Transition.ParentPayload
-public import EthLib.Consensus.Transition.UpgradeMerge
+public import EthLib.Consensus.Transition.UpgradePq
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
 import EthLib.Consensus.Proofs.Mutators
@@ -162,13 +162,12 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
   simp only [List.map_cons, List.map_nil, List.mem_singleton] at named
   exact fun equal => key_not_mem fresh (named ▸ equal ▸ mem)
 
-/-- From Heze, the keys of the validator registrations that hold a key, in list order.
+/-- From Heze, the keys of the validator registrations, in list order.
 
-A consolidation entry holds no key, so it is left out. -/
+From pq-orbit dcf80de99 every registration holds a key. -/
 def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) :
     List (Vector UInt8 36) :=
-  ((state.validatorPqRegistrations heze).data.toList.filter fun r =>
-    !isPqConsolidation r.pqData).map (pqKey ·.pqData)
+  (state.validatorPqRegistrations heze).data.toList.map (pqKey ·.pqData)
 
 /-- No entry of another owner has the key of an item. -/
 private theorem others_fresh {α β γ : Type} [BEq β] [LawfulBEq β] [BEq γ] [LawfulBEq γ]
@@ -235,9 +234,7 @@ private theorem nodup_filter_push_others {α β γ : Type} [BEq γ] [LawfulBEq �
 
 /-- A validator PQ registration request keeps the keys of the registrations distinct.
 
-So, from registrations with distinct keys, no two validators come to hold the same PQ key.
-
-A consolidation entry holds no key, and many entries may name the same validator. -/
+So, from registrations with distinct keys, no two validators come to hold the same PQ key. -/
 theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {request : ValidatorPQRegistrationRequest}
     (computed : processValidatorPqRegistrationRequest state heze request = .ok after)
@@ -246,28 +243,25 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
     (indices : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup) :
     (validatorPqKeys after heze).Nodup := by
   unfold validatorPqKeys at distinct ⊢
+  -- Every entry holds a key; the helpers below read the keys through a filter that keeps all.
+  have lift : ∀ l : List ValidatorPQRegistration,
+      l.map (pqKey ·.pqData) = (l.filter fun _ => true).map (pqKey ·.pqData) := fun l => by
+    rw [List.filter_true]
+  rw [lift] at distinct ⊢
   unfold processValidatorPqRegistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
   repeat' split at computed
   all_goals cases computed
   all_goals try dsimp only
   all_goals try with_reducible exact distinct
-  -- A consolidation entry is not kept, so it needs no fresh key.
-  · rename_i consolidation _ _ _ _ _ _ hit
-    exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
-      (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
-      fun kept => absurd kept (by simp [consolidation])
-  · rename_i consolidation _ _ _ _ _ miss
-    exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
-      fun kept => absurd kept (by simp [consolidation])
   -- A key entry has a key that no entry of another validator holds.
-  · rename_i index _ _ _ _ _ fresh _ _ hit
+  · rename_i _ index _ _ _ _ fresh _ _ hit
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
       (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
     exact nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
       (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1)
       fun _ y member differ _ => others y member differ
-  · rename_i index _ _ _ _ _ fresh _ miss
+  · rename_i _ index _ _ _ _ fresh _ miss
     have others := others_fresh (keys := fun r : ValidatorPQRegistration => pqKey r.pqData)
       (owner := (·.validatorIndex)) (item := ⟨index, request.pqData, state.slot⟩) fresh
     exact nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss
@@ -493,9 +487,7 @@ theorem removeBuilderPqRegistration_nodup {heze : .hegota ≤ fork ∧ fork < .p
       keys).Nodup :=
   swapRemoveRegistration_nodup distinct
 
-/-- Removing the registration of a validator keeps the registered keys distinct.
-
-The keys are those of the entries that are not consolidation entries. -/
+/-- Removing the registration of a validator keeps the registered keys distinct. -/
 theorem removeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {index : ValidatorIndex}
     (distinct : (validatorPqKeys state heze).Nodup) :
@@ -506,8 +498,8 @@ theorem removeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ fo
     (state.validatorPqRegistrations heze).data (·.validatorIndex == index)
   · rwa [same]
   -- The registered keys after it, then possibly that of the removed entry, reorder the old ones.
-  have whole := ((perm.filter _).map _).nodup_iff.mpr distinct
-  rw [List.filter_append, List.map_append] at whole
+  have whole := (perm.map _).nodup_iff.mpr distinct
+  rw [List.map_append] at whole
   exact (List.nodup_append.mp whole).1
 
 /-- The registrations from Heze hold distinct keys and distinct owners.

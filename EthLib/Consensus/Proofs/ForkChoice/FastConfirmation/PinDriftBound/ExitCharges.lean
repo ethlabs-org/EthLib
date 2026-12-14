@@ -1507,7 +1507,7 @@ private theorem processUpgrades_credentials {forked after : ForkedBeaconState pr
   · -- The upgrade to PQ keeps the credentials at every index of the Heze registry.
     have size := upgradeNext_validators_size_eq stepOk
     obtain ⟨state, merged, rfl, mergeOk, upgradedOk⟩ := upgradeNext_validators_of_pq stepOk pq
-    have positions := mergeConsolidationRegistrations_positions mergeOk
+    have positions := removeUnfinalizedRegistrations_positions mergeOk
     have hi : i < state.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
     have old : state.validators.data[i] = w :=
       Option.some.inj ((Array.getElem?_eq_getElem hi).symm.trans read)

@@ -481,8 +481,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeContinuity
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
-public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
-public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
+public import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 public import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized

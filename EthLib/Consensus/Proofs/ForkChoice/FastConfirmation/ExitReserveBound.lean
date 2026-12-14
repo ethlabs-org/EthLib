@@ -11,7 +11,7 @@ import Mathlib.Algebra.Order.BigOperators.Group.List
 import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # A numeric bound on the near exit reserve
@@ -468,7 +468,7 @@ private theorem exit_kept {g x y : ForkedBeaconState preset}
   by_cases pq : Fork.pq ≤ y.fork
   · have reached := UInt64.le_iff_toNat_le.mp ((pre.append tail).pqForkEpoch_le genesis pq)
     obtain ⟨later, read, life⟩ :=
-      (tail.registryLifecycleTo_of_genesis pre genesis).validators i old before
+      tail.registryLifecycleTo.validators i old before
     obtain rfl := Option.some.inj (read.symm.trans after)
     rcases life.exitEpoch assigned with same | ⟨-, lowered⟩
     · exact same
@@ -979,11 +979,11 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
               upgradeNext_validators_of_pq next reached
             have stateFar := preFar (show Fork.hegota < .pq by decide)
             -- The merge keeps each exit or sets the upgrade epoch.
-            obtain ⟨sizeMerged, -, keeps⟩ := mergeConsolidationRegistrations_positions mergeOk
+            obtain ⟨sizeMerged, -, keeps⟩ := removeUnfinalizedRegistrations_positions mergeOk
             -- The filter of the upgrade keeps the registry and the slot.
             have sizeKept : (removeUnfinalizedRegistrations state).validators.data.size =
                 state.validators.data.size := rfl
-            have mergedEpoch := mergeConsolidationRegistrations_epoch mergeOk
+            have mergedEpoch := removeUnfinalizedRegistrations_epoch mergeOk
             obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
               simp only [getCurrentEpoch, slot']
@@ -998,7 +998,7 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
                 m.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat := by
               rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
               · exact .inl (same.trans old)
-              · exact .inr (by rw [atEpoch]; exact Nat.le_refl _)
+              · exact .inr (by rw [atEpoch])
             obtain rfl : merged.validators.data[i] = m :=
               Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mFound)
             obtain ⟨w', role, keys⟩ := each i insideMerged inside

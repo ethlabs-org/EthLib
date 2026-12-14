@@ -567,7 +567,7 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     AttestingSetsWellFormed post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
@@ -724,7 +724,7 @@ theorem upgradeToPq_previousSet {pre : BeaconState preset .hegota}
     attestingSet = .empty (getCurrentEpoch post - 1) := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   rw [SetsKept.getAttestingSet_eq (SetsKept.of_eq (state := mid)
     (after := { mid with ptcWindow := fun _ => window }))] at read

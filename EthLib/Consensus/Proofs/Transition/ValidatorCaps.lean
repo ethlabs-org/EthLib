@@ -69,9 +69,9 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
-  have keeps := mergeCap_merge (Q := False) (fun impossible => impossible.elim) mergedOk
+  have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   -- The upgrade writes the set of the epoch after its own, so the upgrade epoch is not FAR.
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
     have fits := upgradeToPq_epoch_lt ok

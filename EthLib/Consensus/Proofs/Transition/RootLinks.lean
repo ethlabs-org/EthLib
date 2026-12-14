@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Containers.Block
 public import EthLib.Consensus.Proofs.Transition.FfgRoots
 public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.Slot
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: the roots that a beacon state records follow the blocks applied to it
@@ -94,7 +94,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     -- upgrade_to_pq copies the header, and its merge does not write it.
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost
-    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergedOk
+    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
     replace midOk := upgradeToPqMerged_redraw midOk
     obtain ⟨_, _, midOk, -, rfl⟩ := midOk
     unfold upgradeToPqMergedLookahead at midOk

@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Genesis
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.EpochPending
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Time
 import Batteries.Data.UInt
@@ -1491,10 +1491,10 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     Kept config pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
-  obtain ⟨mergedSize, -, positions⟩ := mergeConsolidationRegistrations_positions merge
-  have mergedEpoch := mergeConsolidationRegistrations_epoch merge
+  obtain ⟨mergedSize, -, positions⟩ := removeUnfinalizedRegistrations_positions merge
+  have mergedEpoch := removeUnfinalizedRegistrations_epoch merge
   have mergedFinalized : merged.finalizedCheckpoint = pre.finalizedCheckpoint := by
-    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
     rfl
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, frame.slot]

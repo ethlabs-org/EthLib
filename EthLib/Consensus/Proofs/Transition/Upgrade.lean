@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
 public import EthLib.Consensus.Transition.ForkBoundary
 public import EthLib.Consensus.Transition.Upgrade
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 
 /-!
@@ -1432,7 +1432,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     rw [balances] at read
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
-    rcases mergeConsolidationRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
+    rcases removeUnfinalizedRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · -- The merge left the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
@@ -1463,7 +1463,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
     rw [effective]
-    rcases mergeConsolidationRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
+    rcases removeUnfinalizedRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
     · rw [vSame] at seen
       rw [bSame] at read

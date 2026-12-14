@@ -80,9 +80,9 @@ private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
       merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   refine ⟨merged, upgraded, ?_, ?_⟩
-  · obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
+  · obtain ⟨_, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
     rw [shape]
-  · exact Array.toList_inj.mp (by simpa using mergeConsolidationRegistrations_pubkeys merge)
+  · exact Array.toList_inj.mp (by simpa using removeUnfinalizedRegistrations_pubkeys merge)
 
 /-- Whether the upgrade keeps a deposit reads only the keys of the registry. -/
 private theorem keptAtPqUpgrade_eq_of_keys {one other : BeaconState preset .hegota}

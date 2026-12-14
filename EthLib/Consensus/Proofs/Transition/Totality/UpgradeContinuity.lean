@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ChainRun
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.SlashedFlags
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 
 /-!
@@ -92,7 +92,7 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
   have computed := upgradeToPq_validators ok merge
   obtain ⟨indices, nodup, many, each⟩ := (draws merged merge).1 0 (Nat.zero_le _)
   -- The merge and the filter keep the slot.
-  obtain ⟨vs, bs, regs, cons, ws, shape⟩ := mergeConsolidationRegistrations_shape merge
+  obtain ⟨vs, bs, regs, cons, ws, shape⟩ := removeUnfinalizedRegistrations_shape merge
   have epochEq : getCurrentEpoch merged = getCurrentEpoch pre := by
     rw [shape]
     rfl
@@ -104,12 +104,12 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
     exact UInt64.add_zero _
   simp only [computeRegisteredValidator, zero, isActiveValidator, Bool.and_eq_true,
     decide_eq_true_eq] at active
-  -- The registration of `i` was a registration before the merge, so `i` had no exit there.
+  -- The registration of `i` was a registration before the filter, so `i` had no exit there.
   obtain ⟨r, listed, named⟩ := mem_pqRegisteredIndices isRegistered
   obtain ⟨u, uFound, far, -⟩ :=
-    kept r (mergeConsolidationRegistrations_registrations merge r listed)
+    kept r (by rw [← merge] at listed; exact listed)
   rw [named] at uFound
-  obtain ⟨w, wFound, exits⟩ := mergeConsolidationRegistrations_exits merge kept i u uFound
+  obtain ⟨w, wFound, exits⟩ := removeUnfinalizedRegistrations_exits merge i u uFound
   rw [Option.some.inj (wFound.symm.trans found)] at exits
   -- An exit at the upgrade epoch would end the activity in it.
   have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := by

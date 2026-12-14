@@ -2791,8 +2791,8 @@ theorem voter_late (h : Setting config checks g split fin pulled anc counted V)
     have previous := getPreviousEpoch_toNat counted
     have idle : ∀ e : Epoch, uF'.exitEpoch ≤ e → isActiveValidator uC e = false :=
       fun e reached => by
-        have inactive := Internal.inactive_from_exit (fromFin.append tailC)
-          (fun _ => toFin.registeredEligible h.genesis) foundF' assigned reached
+        have inactive := Internal.inactive_from_exit (fromFin.append tailC) foundF' assigned
+          reached
         cases act : isActiveValidator uC e
         · rfl
         · exact absurd (inactive.symm.trans (isActiveAt_eq_true_iff.mpr ⟨uC, foundC, act⟩))
@@ -3482,13 +3482,9 @@ theorem slashR_le (config : Config)
 
 /-- A key that exited by the epoch of a run's start is inactive at the end of the run.
 
-The run keeps an assigned exit epoch, and the epoch of its end is not before that of its start.
-
-Only a run that reaches PQ reads the registrations of its start. -/
+The run keeps an assigned exit epoch, and the epoch of its end is not before that of its start. -/
 theorem inactive_of_exited (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     {i : ℕ} {v : Validator} (found : x.state.validators.data[i]? = some v)
     (exited : v.exitEpoch.toNat ≤ (getCurrentEpoch x.state).toNat) :
     isActiveAt y.state (getCurrentEpoch y.state) i = false := by
@@ -3500,7 +3496,7 @@ theorem inactive_of_exited (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     simp only [UInt64.size] at bound
     exact getCurrentEpoch_ne_farFuture twoSlots x.state (UInt64.toNat_inj.mp (by omega))
   have forward := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
-  exact Internal.inactive_from_exit tail registered found assigned
+  exact Internal.inactive_from_exit tail found assigned
     (UInt64.le_iff_toNat_le.mpr (Nat.le_trans exited forward))
 
 /-- No block of a run from the finalized state has as proposer a key that exited by that state.
@@ -3516,9 +3512,7 @@ theorem exited_not_proposer (h : Setting config checks g split fin pulled anc co
   intro proposer same
   obtain ⟨toFin⟩ := h.toFin
   obtain ⟨w0, foundFin, kept⟩ := Internal.exit_kept_of_le_fin h foundPulled exited
-  have inactive := Internal.inactive_of_exited h.twoSlots run
-      (fun _ => toFin.registeredEligible h.genesis)
-      foundFin (by rw [kept]; exact exited)
+  have inactive := Internal.inactive_of_exited h.twoSlots run foundFin (by rw [kept]; exact exited)
   have look := Run.lookaheadActive h.facts.covers h.genesis (toFin.append run)
   have active := look.proposer_active proposer
   rw [same, inactive] at active

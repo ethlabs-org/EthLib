@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseBlock
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseChain
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseInvariants
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: runs of steps that pay the bid of a block
@@ -114,7 +114,7 @@ theorem PaymentFacts.upgradeToPq (positive : preset.PaymentQuorumPositive)
       -- The queue is the old queue, then a withdrawal of each nonzero payment it adds.
       obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
       obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed mergeOk
-      obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergeOk
+      obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergeOk
       unfold computeBuilderPendingWithdrawals at withdrawals
       obtain ⟨_, -, rest⟩ := bind_ok_iff.mp withdrawals
       obtain ⟨added, addedOk, done⟩ := bind_ok_iff.mp rest

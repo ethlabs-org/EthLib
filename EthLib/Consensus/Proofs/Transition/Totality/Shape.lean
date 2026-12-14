@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.EpochParticipation
 import EthLib.Consensus.Proofs.Transition.EpochRewards
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.Invariants
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.StateTransition
@@ -520,9 +520,9 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
           (c.targetIndex = d.targetIndex ∨ c.targetIndex.toNat < pre.validators.data.size) := by
   have size := upgradeToPq_validators_size computed
   obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged computed
-  obtain ⟨g, retargeted, moved⟩ := mergeConsolidationRegistrations_retarget mergeOk
+  obtain ⟨g, retargeted, moved⟩ := removeUnfinalizedRegistrations_retarget mergeOk
   obtain ⟨vs, bs, registrations, consolidations, withdrawals, shape⟩ :=
-    mergeConsolidationRegistrations_shape mergeOk
+    removeUnfinalizedRegistrations_shape mergeOk
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
