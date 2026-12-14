@@ -57,7 +57,7 @@ def credentials (kind : UInt8) : Bytes32 :=
 /-- An active validator with the given key and credentials, and no exit. -/
 def validatorWith (key : UInt8) (kind : UInt8) (balance : Gwei) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, credentials kind, balance, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The validator that the others consolidate into, with compounding credentials. -/
 def target : Validator := validatorWith 9 2 64000000000

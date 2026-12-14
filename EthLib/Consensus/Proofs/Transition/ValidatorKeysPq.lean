@@ -154,8 +154,9 @@ Otherwise two BLS keys of the registry derive one XMSS key.
 The registrations of validators for themselves in the merged state hold distinct keys.
 
 A registered key is the derived key of no validator, so a registered and a derived key differ. -/
-theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post)
+theorem upgradeToPqMerged_pubkeysDistinct {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post)
     (distinct : PubkeysDistinct pre)
     (keys : (validatorPqKeys pre (by decide)).Nodup) :
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
@@ -170,7 +171,8 @@ theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
         | none => computeLegacyXmssPubkey pre.validators.data[i].pubkey.bytes) := by
     intro i hi ho
     obtain ⟨w, role, eq⟩ := each i hi ho
-    rw [eq, upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
+    rw [eq, upgradeSweepThreshold_pubkey,
+      upgradePqKeys_pubkey, upgradePqKeys_xmssPubkey, upgradePqValidator_pubkey role]
   unfold PubkeysDistinct validatorKeys
   rw [List.Nodup, List.pairwise_iff_getElem]
   intro p q hp hq lt equal
@@ -397,8 +399,9 @@ Its key is the request form of that validator's XMSS key.
 
 If the keys after the upgrade are distinct, `position` is the first validator with that key. -/
 theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
+    {sweepThresholds : Std.TreeMap Nat Gwei}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqMerged config pre = .ok post) (distinct : PubkeysDistinct post)
+    (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) (distinct : PubkeysDistinct post)
     {position : Nat} {deposit : PendingDeposit}
     (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :

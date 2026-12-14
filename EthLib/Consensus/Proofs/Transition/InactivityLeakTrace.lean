@@ -33,13 +33,16 @@ private theorem balance_of_processEffectiveBalanceUpdates
     ∃ balance, state.balances.data[index]? = some balance :=
   processEffectiveBalanceUpdates_owned computed (Array.getElem?_eq_getElem inside)
 
-/-- The largest effective balance of a validator depends only on its credentials. -/
+/-- The largest effective balance of a validator depends only on its credentials.
+
+From PQ it reads the sweep threshold too. -/
 theorem withdrawalMaxEffectiveBalance_of_credentials {old new : Validator}
-    (same : new.withdrawalCredentials = old.withdrawalCredentials) :
+    (same : new.withdrawalCredentials = old.withdrawalCredentials)
+    (threshold : new.sweepThreshold = old.sweepThreshold) :
     withdrawalMaxEffectiveBalance preset fork new =
       withdrawalMaxEffectiveBalance preset fork old := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [same]
+  rw [same, threshold]
 
 /-- One leak epoch of a validator, from Altair: its balance does not rise.
 
@@ -87,9 +90,10 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
         (fork < .pq → cap = withdrawalMaxEffectiveBalance preset fork validator) ∧
         updatedEffectiveBalance preset cap settled validator.effectiveBalance = .ok effective) ∧
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
-      -- It keeps its key and its withdrawal credentials.
+      -- It keeps its key, its withdrawal credentials and its sweep threshold.
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
+      now.sweepThreshold = validator.sweepThreshold ∧
       -- Suppose also that it is eligible.
       (eligibleAtPosition state validator index = true →
         -- Suppose also that its flags of the previous epoch lack the timely target.
@@ -114,7 +118,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
     rwa [← processEpoch_of_altair altair]
   obtain ⟨justified, scored, rewarded, settledState, updated, kept, justifiedOk,
     sameBalances, sameValidators, scoredOk, rewardedOk, raised, atKept, keptEffective,
-    keptCredentials, updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
+    keptCredentials, keptThreshold, updatedOk, afterBalances, afterValidators, scoreKept⟩ :=
     balanceNotRaised_processEpochAltair altairRun found unnamed untargeted
   -- Finality does not advance, so the state after justification leaks.
   obtain ⟨justified', justifiedOk', advanced⟩ :=
@@ -176,7 +180,7 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
     processEffectiveBalanceUpdates_effectiveBalance_eq_cap updatedOk atKept owned
   -- The validator at the update has the effective balance and credentials of the start.
   have capSame := withdrawalMaxEffectiveBalance_of_credentials (preset := preset) (fork := fork)
-    keptCredentials
+    keptCredentials keptThreshold
   rw [keptEffective, capSame] at capCases
   rw [capSame] at capEarly
   rw [keptEffective] at effectiveOk
@@ -192,7 +196,8 @@ theorem leakEpoch_processEpoch (altair : .altair ≤ fork)
   rw [afterValidators, atUpdated, Option.some.injEq] at atCurrent
   subst atCurrent
   refine ⟨balance, settled, effective, { kept with effectiveBalance := effective }, ?_, ?_,
-    UInt64.le_trans lower earlierLower, ?_, ?_, rfl, currentKey, keptCredentials, ?_⟩
+    UInt64.le_trans lower earlierLower, ?_, ?_, rfl, currentKey, keptCredentials, keptThreshold,
+    ?_⟩
   · rw [← sameBalances]
     exact atBalance
   · rw [afterBalances, processEffectiveBalanceUpdates_balances updatedOk]
@@ -273,6 +278,7 @@ theorem leakEpoch_advanceSlot (altair : .altair ≤ fork)
       after.validators.data[index]? = some now ∧ now.effectiveBalance = effective ∧
       now.pubkey = validator.pubkey ∧
       now.withdrawalCredentials = validator.withdrawalCredentials ∧
+      now.sweepThreshold = validator.sweepThreshold ∧
       (eligibleAtPosition state validator index = true →
         (∀ flags, (state.previousEpochParticipation altair).data[index]? = some flags →
           hasFlag flags TIMELY_TARGET_FLAG_INDEX = false) →

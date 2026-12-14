@@ -1,10 +1,12 @@
 """Write the known answer of the registration pass at the PQ upgrade."""
 
-# The case pins `process_validator_pq_registrations` at spec 50179bbb9 (fork.md :206–233).
-# A registration into another validator consolidates when the target's own registration matches.
-# The match is on the PQ data and the sweep threshold.
-# The threshold pass then gives each registered validator compounding credentials.
-# They store its maximum effective balance, from the balances after the consolidations.
+# The case pins `process_validator_pq_registrations` at spec 60f972c2b (fork.md :162–203).
+# The first loop switches a registered `0x01` validator to `0x02` above the minimum threshold.
+# It records the threshold of each validator that is then compounding.
+# The second loop consolidates into a target that recorded a threshold, within the PQ cap.
+# A target needs only its own registration; the PQ data and threshold of the entry are not read.
+# The third loop gives each applied target its rounded balance as its effective balance.
+# It raises each recorded threshold to its validator's effective balance, and returns them.
 # The registrations and the pending queues stay.
 
 import os
@@ -36,11 +38,10 @@ def _registration(state, index):
 @with_phases(phases=[HEZE], other_phases=[PQ])
 @spec_test
 @with_state
-def test_registrations_consolidate_and_store_caps(spec, phases, state):
-    """The registration pass of a Heze state with one matching consolidation and one that differs.
+def test_registrations_consolidate_and_raise_thresholds(spec, phases, state):
+    """The registration pass of a Heze state with two consolidations into one target.
 
-    Validator 2 consolidates into 1 with 1's PQ data and threshold.
-    Validator 3 names 1 with another threshold.
+    Validators 2 and 3 register into 1, with 1's PQ data and thresholds 64 and 0.
     Validators 0 and 5 have `0x01` credentials, and 4 an out-of-range threshold.
     """
     post_spec = phases[PQ]
@@ -79,32 +80,25 @@ def test_registrations_consolidate_and_store_caps(spec, phases, state):
     epoch = spec.get_current_epoch(state)
     pre = state.copy()
 
-    post_spec.process_validator_pq_registrations(state)
-
-    def stored(index):
-        return int.from_bytes(bytes(state.validators[index].withdrawal_credentials[1:3]), "little")
+    thresholds = post_spec.process_validator_pq_registrations(state)
 
     assert sum(state.balances) == total
-    # 2 matches 1's registration, so it consolidates; 3 names another threshold, so it stays.
-    assert state.balances[2] == 0
-    assert state.validators[2].effective_balance == 0
-    assert state.validators[2].exit_epoch == state.validators[2].withdrawable_epoch == epoch
-    assert state.balances[3] == 33 * GWEI
-    assert state.validators[3] == pre.validators[3]
-    # The target's balance is more than one increment above its threshold, so the cap rises to it.
-    assert state.balances[1] == 72 * GWEI + GWEI // 2
-    assert state.validators[1].effective_balance == 72 * GWEI
-    assert stored(1) == 72
-    # `0x01` becomes `0x02`; the cap rises to the balance, and the effective balance stays.
+    # 2 and 3 consolidate into 1, which holds a self-registration and a threshold.
+    for source in (2, 3):
+        assert state.balances[source] == 0
+        assert state.validators[source].effective_balance == 0
+        assert state.validators[source].exit_epoch == epoch
+        assert state.validators[source].withdrawable_epoch == epoch
+    # The target takes its rounded balance as its effective balance, and its threshold rises to it.
+    assert state.balances[1] == 105 * GWEI + GWEI // 2
+    assert state.validators[1].effective_balance == 105 * GWEI
+    # Below the minimum, 0's threshold falls back to its Heze maximum, 32 ETH, so 0 stays `0x01`.
+    # 5 asks for the minimum, so it stays `0x01` too; neither records a threshold.
     for index in (0, 5):
-        prefix = state.validators[index].withdrawal_credentials[0:1]
-        assert prefix == spec.COMPOUNDING_WITHDRAWAL_PREFIX
-    assert stored(0) == 34
-    assert state.validators[0].effective_balance == 32 * GWEI
-    assert stored(5) == 32
-    # Out of range, the threshold falls back to the Electra cap.
-    assert stored(4) == spec.MAX_EFFECTIVE_BALANCE_ELECTRA // GWEI
-    assert state.validators[4].effective_balance == 32 * GWEI
+        assert state.validators[index] == pre.validators[index]
+    # Out of range, 4's threshold falls back to its Heze maximum, the Electra cap.
+    assert state.validators[4] == pre.validators[4]
+    assert thresholds == {1: 105 * GWEI, 4: spec.MAX_EFFECTIVE_BALANCE_ELECTRA}
     # The registrations and both pending queues stay.
     assert state.validator_pq_registrations == pre.validator_pq_registrations
     assert state.pending_consolidations == pre.pending_consolidations
@@ -113,7 +107,7 @@ def test_registrations_consolidate_and_store_caps(spec, phases, state):
     case = (
         OUT
         / "minimal/pq/fork/process_validator_pq_registrations"
-        / "registrations_consolidate_and_store_caps"
+        / "registrations_consolidate_and_raise_thresholds"
     )
     _write(case, "pre.ssz", pre.encode_bytes())
     _write(case, "post.ssz", state.encode_bytes())

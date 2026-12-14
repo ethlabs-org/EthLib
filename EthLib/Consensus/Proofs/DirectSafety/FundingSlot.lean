@@ -150,8 +150,9 @@ private theorem funding_counted_eq (v : Validator) (e : Epoch) :
   · simp [isActiveValidator, exited]
 
 /-- A successful upgrade of a merged Heze state carries the pending consolidations. -/
-private theorem upgradeToPqMerged_consolidations {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+private theorem upgradeToPqMerged_consolidations {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
       (pre.pendingConsolidations (by decide)).data := by
   replace ok := upgradeToPqMerged_redraw ok
@@ -250,21 +251,24 @@ private theorem MergeBound.source_step {e : Epoch} {pre b b1 b2 b3 : BeaconState
 
 A target's effective balance comes from its balance; any other only falls to its cap. -/
 private theorem MergeBound.registration {e : Epoch} {targets : List ValidatorIndex}
-    {pre b b' : BeaconState preset .hegota} {r : ValidatorPQRegistration}
-    (held : MergeBound e pre b) (step : upgradeRegistrationStep targets b r = .ok b') :
+    {registered : Array ValidatorPQRegistration}
+    {pre b b' : BeaconState preset .hegota} {j : ValidatorIndex} {tv w : Validator}
+    (held : MergeBound e pre b) (tvOk : getValidator b j = .ok tv)
+    (set : b.setValidator j w = .ok b') (written : ThresholdWrite targets registered b j tv w) :
     MergeBound e pre b' := by
-  obtain ⟨tv, m, w, tvOk, mOk, set, ⟨wEq, byte⟩, eb⟩ := upgradeRegistrationStep_ok step
-  have cap := getUpgradeMaxEffectiveBalance_cap mOk
+  obtain ⟨⟨wEq, byte, -⟩, eb, -⟩ := written
   have read := getValidator_eq_ok_iff.mp tvOk
   have keep : MergeKeep (preset := preset) e tv w := by
     refine ⟨by rw [wEq], by rw [wEq], by rw [wEq], by rw [wEq], byte,
       .inl ⟨by rw [wEq], by rw [wEq]⟩, ?_⟩
-    rcases eb with ⟨-, capped⟩ | ⟨-, bal, -, target⟩
+    rcases eb with same | ⟨m, -, cap, (⟨-, capped⟩ | ⟨-, bal, -, target⟩)⟩
+    · exact .inl same
     · exact .inr (.inl ⟨m, cap, capped⟩)
     · exact .inr (.inr ⟨bal, m, cap, target⟩)
   have le : w.effectiveBalance.toNat ≤ tv.effectiveBalance.toNat ∨
-      w.effectiveBalance.toNat ≤ actualBalanceAt ⟨.hegota, b⟩ r.validatorIndex.toNat := by
-    rcases eb with ⟨-, capped⟩ | ⟨-, bal, balOk, target⟩
+      w.effectiveBalance.toNat ≤ actualBalanceAt ⟨.hegota, b⟩ j.toNat := by
+    rcases eb with same | ⟨m, -, -, (⟨-, capped⟩ | ⟨-, bal, balOk, target⟩)⟩
+    · exact .inl (by rw [same])
     · exact .inl (by rw [capped]; exact UInt64.le_iff_toNat_le.mp Std.min_le_left)
     · have balRead := getBalance_eq_ok_iff.mp balOk
       refine .inr ?_
@@ -273,10 +277,10 @@ private theorem MergeBound.registration {e : Epoch} {targets : List ValidatorInd
   obtain ⟨_, rfl⟩ := setValidator_ok set
   refine ⟨by simpa [BeaconState.putValidator] using held.1, fun i v atPre => ?_⟩
   obtain ⟨u, uFound, keepU, eff⟩ := held.2 i v atPre
-  have balances : actualBalanceAt ⟨.hegota, b.putValidator r.validatorIndex.toNat ‹_› w⟩ i =
+  have balances : actualBalanceAt ⟨.hegota, b.putValidator j.toNat ‹_› w⟩ i =
       actualBalanceAt ⟨.hegota, b⟩ i := by
     simp [actualBalanceAt, BeaconState.putValidator]
-  by_cases here : r.validatorIndex.toNat = i
+  by_cases here : j.toNat = i
   · subst here
     rw [read, Option.some.injEq] at uFound
     subst uFound
@@ -296,14 +300,10 @@ private theorem MergeBound.registration {e : Epoch} {targets : List ValidatorInd
 private theorem mergeBound_of {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeBound (getCurrentEpoch pre) pre merged := by
-  obtain ⟨first, -, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have one : MergeBound (getCurrentEpoch pre) pre first :=
-    (applyUpgradeConsolidations_invariant (MergeBound (getCurrentEpoch pre) pre)
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set => held.source_step inc zero found set)
-      (.refl _ pre) firstFold).1
-  exact foldlM_ok_invariant (fun b => MergeBound (getCurrentEpoch pre) pre b)
-    (fun _ _ _ held step => held.registration step) one secondFold
+  exact (mergeConsolidationRegistrations_invariant (MergeBound (getCurrentEpoch pre) pre)
+    (fun _ _ _ _ _ _ held vOk set written => held.registration vOk set written)
+    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set => held.source_step inc zero found set)
+    (.refl _ pre) ok).1
 
 /-- A count at most its old value, or at most its new balance, rises by at most the balance rise.
 -/
@@ -428,7 +428,7 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
   obtain ⟨-, effective, -⟩ := computeValidators_kept computed i inside outside
   obtain ⟨w, role, keys⟩ := (computeValidators_spec computed).2 i inside outside
   have exitLe : t.validators.data[i].exitEpoch ≤ merged.validators.data[i].exitEpoch := by
-    rw [keys, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
+    rw [keys, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch, upgradePqValidator_eq role]
     -- A registered validator keeps its exit, and any other keeps it or brings it forward.
     split
     · exact UInt64.le_refl _

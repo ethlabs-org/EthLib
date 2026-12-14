@@ -377,9 +377,10 @@ theorem created_ceiling (h : Setting config checks g split fin pulled anc counte
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := fun p member => by
     obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint post
       (Run.nil : Run config checks ⟨fork, counted⟩ ⟨fork, counted⟩) backZ member
-    exact (Internal.capAt_le_capMax h.caps (Nat.le_trans electraZ (fork_le_of_chainSteps
-      r1.chainSteps)) v.toNat).trans (Internal.capMaxAt_le_electra h.caps
-        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq))
+    have early := Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq
+    exact (Internal.capAt_le_capMax_of_lt_pq h.caps (Nat.le_trans electraZ
+      (fork_le_of_chainSteps r1.chainSteps)) early v.toNat).trans
+        (Internal.capMaxAt_le_electra h.caps early)
   have splitZ := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   have near := h.near
   have finalized := UInt64.le_iff_toNat_le.mp h.finalized
@@ -3973,7 +3974,7 @@ private theorem inc_le_ebUp (h : Setting config checks g split fin pulled anc co
     unfold PinTerms.capAt
     simp only [Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
     exact Nat.le_trans incMeb (UInt64.le_iff_toNat_le.mp
-      (Internal.minimum_cap h.caps _))
+      (Internal.minimum_cap_of_lt_pq h.caps h.beforePq _))
   have floor : ∀ T : ℕ, preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ T →
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ T - T % preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     fun T le => by

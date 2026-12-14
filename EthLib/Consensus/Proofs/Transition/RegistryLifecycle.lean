@@ -1702,8 +1702,9 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
   rw [mergeConsolidationRegistrations_epoch merge] at role
   -- Placing the keys keeps every epoch.
   have keys : ValidatorLifecycleTo (getCurrentEpoch pre) w post.validators.data[i] :=
-    ⟨fun _ => .inl (by rw [eq, upgradePqKeys_activationEpoch]),
-      fun _ => .inl (by rw [eq, upgradePqKeys_exitEpoch])⟩
+    ⟨fun _ => .inl (by rw [eq, upgradeSweepThreshold_activationEpoch,
+      upgradePqKeys_activationEpoch]),
+      fun _ => .inl (by rw [eq, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch])⟩
   exact (merged.trans (upgradePqValidator_lifecycleTo role)).trans keys
 
 /-- A chain step keeps the registered validators of Heze unexited, once it starts with them so. -/

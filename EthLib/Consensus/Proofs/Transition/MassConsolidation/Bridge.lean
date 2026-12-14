@@ -128,32 +128,30 @@ theorem foldlM_orderIndependent {xs : List ValidatorIndex} (unique : xs.Nodup)
 
 /-! ## The whole registration pass -/
 
-/-- The threshold pass writes only validators, so it keeps every balance. -/
-private theorem balanceOf_upgradeRegistrationSteps {targets : List ValidatorIndex} :
-    ∀ {regs : List ValidatorPQRegistration} {first second : BeaconState preset .hegota},
-      regs.foldlM (upgradeRegistrationStep targets) first = .ok second →
-      balanceOf second = balanceOf first
-  | [], first, second, ok => by
-    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    rfl
-  | r :: regs, first, second, ok => by
-    rw [List.foldlM_cons, bind_ok_iff] at ok
-    obtain ⟨mid, step, rest⟩ := ok
-    obtain ⟨_, _, _, _, _, set, -⟩ := upgradeRegistrationStep_ok step
-    rw [balanceOf_upgradeRegistrationSteps rest, balanceOf_setValidator set]
+/-- The third loop writes only validators, so it keeps every balance. -/
+private theorem balanceOf_upgradeRegistrationSteps {targets : List ValidatorIndex}
+    {thresholds out : Std.TreeMap Nat Gwei} {first second : BeaconState preset .hegota}
+    (ok : raiseThresholds targets thresholds first = .ok (second, out)) :
+    balanceOf second = balanceOf first :=
+  raiseThresholds_writes (fun b => balanceOf b = balanceOf first)
+    (fun _ _ _ _ held set => (balanceOf_setValidator set).trans held) rfl ok
 
 /-- After `process_validator_pq_registrations`, the balances are those of its applied transfers.
 
-The pass succeeds only if its transfers succeed, and its threshold pass keeps every balance.
+The pass succeeds only if its transfers succeed, and its other loops keep every balance.
 
 From ad64fb622 a transfer that would leave its target above the cap is skipped. -/
 theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     balanceOf merged = (appliedConsolidations pre).foldl move (balanceOf pre) := by
-  obtain ⟨_, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨creds, thresholds, first, credsOk, sub, transfers, steps⟩ :=
+    mergeConsolidationRegistrations_ok ok
+  have same : balanceOf creds = balanceOf pre := by
+    unfold balanceOf
+    rw [(upgradeCredentials_frame credsOk).2.2.2.2.1]
+  obtain ⟨out, steps⟩ := steps
   rw [balanceOf_upgradeRegistrationSteps steps,
-    balanceOf_foldlM_applyUpgradeConsolidation transfers]
+    balanceOf_foldlM_applyUpgradeConsolidation transfers, same]
 
 /-! ## The transfers of the applied pairs
 

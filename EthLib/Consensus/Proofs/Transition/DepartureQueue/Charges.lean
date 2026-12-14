@@ -109,7 +109,7 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, -, lower, -⟩ := Internal.upgradePqValidator_epochs stepped
-  rw [upgradePqKeys_exitEpoch] at lower
+  rw [upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch] at lower
   refine ⟨_, Array.getElem?_eq_getElem inPost, fun far => ?_⟩
   have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
@@ -632,7 +632,7 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, upgraded, -⟩ := Internal.upgradePqValidator_epochs stepped
-  rw [upgradePqKeys_exitEpoch] at upgraded
+  rw [upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch] at upgraded
   obtain rfl : post.validators.data[i] = w :=
     Option.some.inj ((Array.getElem?_eq_getElem inPost).symm.trans read)
   have exit : post.validators.data[i].exitEpoch = v.exitEpoch ∨

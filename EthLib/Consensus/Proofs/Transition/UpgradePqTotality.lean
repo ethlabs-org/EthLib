@@ -32,8 +32,8 @@ theorem upgradePqValidator_exists_ok_iff {epoch delay : Epoch} {registered : Boo
 
 The registry upgrade succeeds exactly when each of them can add the delay. -/
 theorem computeValidators_exists_ok_iff {delay : Epoch}
-    {pre : BeaconState preset .hegota} :
-    (∃ out, computeValidators delay pre = .ok out) ↔
+    {pre : BeaconState preset .hegota} {sweepThresholds : Std.TreeMap Nat Gwei} :
+    (∃ out, computeValidators delay pre sweepThresholds = .ok out) ↔
       ∀ (i : Nat) (hi : i < pre.validators.data.size),
         let keys := pqRegisteredIndices pre
         let v := pre.validators.data[i]
@@ -52,15 +52,16 @@ theorem computeValidators_exists_ok_iff {delay : Epoch}
     rintro ⟨v, i⟩ mem
     obtain ⟨hi, rfl⟩ := Array.getElem?_eq_some_iff.mp (Array.mk_mem_zipIdx_iff_getElem?.mp mem)
     obtain ⟨w, role⟩ := upgradePqValidator_exists_ok_iff.mpr (fits i hi)
-    exact ⟨upgradePqKeys (upgradePqData pre i) w,
+    exact ⟨upgradeSweepThreshold preset sweepThresholds i
+      (upgradePqKeys (upgradePqData pre i) w),
       by simp only [upgradePqDataMap_contains, role, Functor.map, Except.map,
-        upgradePqDataMap_getElem?]⟩
+        upgradePqDataMap_getElem?, Function.comp_apply]⟩
 
 /-- The registry upgrade succeeds when the current epoch plus the delay fits in 64 bits. -/
 theorem computeValidators_exists_ok_of_lt {delay : Epoch}
-    {pre : BeaconState preset .hegota}
+    {pre : BeaconState preset .hegota} {sweepThresholds : Std.TreeMap Nat Gwei}
     (fit : (getCurrentEpoch pre).toNat + delay.toNat < 2 ^ 64) :
-    ∃ out, computeValidators delay pre = .ok out :=
+    ∃ out, computeValidators delay pre sweepThresholds = .ok out :=
   computeValidators_exists_ok_iff.mpr fun _ _ _ _ => fit
 
 end EthLib.Consensus

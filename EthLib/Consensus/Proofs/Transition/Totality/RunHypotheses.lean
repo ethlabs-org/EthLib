@@ -152,7 +152,8 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   -- So the end of the draws on the upgraded registry is the premise.
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ delay out, computeValidators delay pre
+        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ∀ post : BeaconState preset .pq, post.validators.data = out →
             post.randaoMixes.elements = pre.randaoMixes.elements →
@@ -310,7 +311,8 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
   -- Given them, the draws on the upgraded registry end.
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ delay out, computeValidators delay pre
+        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
           --

@@ -256,7 +256,8 @@ private theorem partialExitCost_le {fork : Fork} (cap : Nat) (body : BeaconBlock
 
 The cost counts the largest cap in increments, plus one. -/
 private theorem exitCostFrom_le {fork : Fork} {state : BeaconState preset fork}
-    (capped : EffectiveBalancesCapped state) (count : Nat) :
+    (capped : EffectiveBalancesCapped state)
+    (thresholds : SweepThresholdsBounded state) (count : Nat) :
     exitCostFrom preset state count ≤ (state.validators.data.size - count) *
       (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) := by
   unfold exitCostFrom
@@ -268,7 +269,8 @@ private theorem exitCostFrom_le {fork : Fork} {state : BeaconState preset fork}
       have registered := Array.mem_toList_iff.mp (List.mem_of_mem_drop inside)
       exact Nat.add_le_add_right (Nat.div_le_div_right
         ((UInt64.le_iff_toNat_le.mp (capped validator registered)).trans
-          (capBoundAt_le_largestEffectiveBalance preset fork validator))) 1
+          (capBoundAt_le_largestEffectiveBalance preset fork validator
+            fun pq => thresholds pq validator registered))) 1
   simpa only [List.length_drop, Array.length_toList] using bound
 
 /-- A bound that a block or a prefix of it reaches, plus a cost, is at most the next exit ceiling.
@@ -365,6 +367,7 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
       blockRewardCap preset config state ≤ budget)
     -- The effective balances after the block are within their caps.
     (shaped : Shaped state) (cappedAfter : EffectiveBalancesCapped after)
+    (boundedAfter : SweepThresholdsBounded after)
     -- The current epoch plus one plus the longest lookahead is at most the exit ceiling.
     (first : (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       (start.afterChain step blocks elapsed).ceilingAt preset budget elapsed)
@@ -461,7 +464,7 @@ private theorem RunBounded.of_processBlock {fork : Fork} {engine : ExecutionEngi
     (fun validator member set => (holds.exits validator member set).trans (Nat.le_succ _))
     (fun electra => ⟨holds.queue electra, (holds.consolidations electra).trans (Nat.le_succ _)⟩)
     (cap := budget) capLe
-  have fromLe := exitCostFrom_le cappedAfter state.validators.data.size
+  have fromLe := exitCostFrom_le cappedAfter boundedAfter state.validators.data.size
   have partialLe := partialExitCost_le budget block.body
   have joinsCost : (after.validators.data.size - state.validators.data.size) *
         (preset.largestEffectiveBalance / preset.EFFECTIVE_BALANCE_INCREMENT.toNat + 1) ≤
@@ -658,6 +661,7 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
     (charge : ChainCharge config start step budget startEpoch blocks state whistled raised)
     -- After the block, flags are set only at active validators, and effective balances capped.
     (flagsAfter : FlagsActive after) (cappedAfter : EffectiveBalancesCapped after)
+    (boundedAfter : SweepThresholdsBounded after)
     (computed : processBlock config checks engine state block = .ok after) :
     ChainCharge config (start.spend (blockSpend block.body))
       (step.spend (blockSpend block.body)) budget
@@ -687,6 +691,7 @@ private theorem ChainCharge.of_processBlock {fork : Fork} {engine : ExecutionEng
   have rise := processBlock_weights_le computed
   -- After it, the flags weigh at most the rewards of active validators and the shares leaving.
   have weightAfter := flagRewardWeight_le_departing (config := config) flagsAfter cappedAfter
+    boundedAfter
     (max_le ((le_max_left _ _).trans budgeted) budgetedAfter)
   -- The orbit's part is within the orbit's charge after the block, which the step covers.
   have orbitAfter : orbitFlagWeight preset (blockPerIncrement preset config after) after ≤
@@ -907,8 +912,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have le : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch advanced).toNat - startEpoch)
     (Nat.le_of_succ_le raised) (by omega)
-  have shaped := stateTransitionAcross_shaped conditions.run.caps
-    computed holds.shaped holds.registrations
+  have shaped := stateTransitionAcross_shaped conditions.run.caps computed holds.shaped
   have budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum advanced) ≤
       budget :=
     max_le ((le_max_left _ _).trans baseRun.effectiveStart)
@@ -926,7 +930,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have departingAfter := departingAt_of_activeKept kept
     (epoch := (getCurrentEpoch advanced).toNat) fixedLe
   -- The block raises the slashed balances by at most the largest cap of each named validator.
-  have slashedLe := processBlock_slashedBalanceSum_le_count advancedHolds.shaped.capped blockOk
+  have slashedLe := processBlock_slashedBalanceSum_le_count advancedHolds.shaped.capped
+    advancedHolds.shaped.bounded blockOk
   have mono := processBlock_slashedBalanceSum_mono blockOk
   have names := Nat.mul_le_mul_right preset.largestEffectiveBalance bounded.slashings
   have whistle := covers.whistle_le fork (slashedBalanceSum after - slashedBalanceSum advanced)
@@ -946,7 +951,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have chargeOf := fun budgetedAfter =>
     ChainCharge.of_processBlock covers budgeted budgetedAfter
     advancedHolds.shaped conditions.run.caps advancedHolds.exiting withdrawable
-    (fun pq => (orbitCharge pq).2) charge flagsAfter shaped.capped blockOk
+    (fun pq => (orbitCharge pq).2) charge flagsAfter shaped.capped shaped.bounded blockOk
   -- The supply with what the block can pay fits in the budget, with the rewards of one more epoch.
   obtain ⟨depositsLe, loadLe⟩ := spentLe
   have reserved : blockSpend signed.message.body ≤ step.allowance + step.reserve :=
@@ -1001,7 +1006,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
           preset.departureReward fork * departingAt advanced (getCurrentEpoch advanced).toNat))
       omega)
     (by have := charge.slashed; omega) (by omega) advancedHolds.shaped shaped.capped
-    (baseRun.first_le_ceilingAt fits started) bounded blockOk
+    shaped.bounded (baseRun.first_le_ceilingAt fits started) bounded blockOk
   -- Spending before the blocks is spending after them, so the raised conditions apply.
   rw [← RunStart.spend_afterChain] at raisedRun
   have budgetedAfter := afterBounded.effective_le raisedRun le
@@ -1119,7 +1124,7 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have runBounded := advancedHolds.bounded
   -- The steps before the slashing keep the registry size and the effective balances.
   obtain ⟨sizeTurn, effectiveTurn, slashedTurn⟩ :=
-    slashingTurn_slashed_le advancedHolds.shaped.capped turned
+    slashingTurn_slashed_le advancedHolds.shaped.capped advancedHolds.shaped.bounded turned
   have supplyTurn := slashingTurn_supply_le turned
   -- The validator keeps its effective balance, within the largest cap and the budget.
   have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -1130,7 +1135,8 @@ private theorem slashingTurn_balanceRoom {start : RunStart} {step : BlockStep}
   have capLe : validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance :=
     effectiveSame.trans_le ((UInt64.le_iff_toNat_le.mp (advancedHolds.shaped.capped _
       (Array.getElem_mem insideAdvanced))).trans
-        (capBoundAt_le_largestEffectiveBalance preset fork _))
+        (capBoundAt_le_largestEffectiveBalance preset fork _
+          fun pq => advancedHolds.shaped.bounded pq _ (Array.getElem_mem insideAdvanced)))
   have sumTurn : effectiveBalanceSum turn = effectiveBalanceSum advanced :=
     effectiveBalanceSum_eq_of_effectiveKept sizeTurn effectiveTurn
   have effectiveLe := runBounded.effective_le baseRun le
@@ -1301,7 +1307,8 @@ private theorem slashingTurn_exitRoom {start : RunStart} {step : BlockStep}
   have runBounded := advancedHolds.bounded
   have increment : 0 < preset.EFFECTIVE_BALANCE_INCREMENT :=
     UInt64.pos_iff_ne_zero.mpr baseRun.positive.increment
-  obtain ⟨sizeTurn, effectiveTurn, -⟩ := slashingTurn_slashed_le advancedHolds.shaped.capped turned
+  obtain ⟨sizeTurn, effectiveTurn, -⟩ :=
+    slashingTurn_slashed_le advancedHolds.shaped.capped advancedHolds.shaped.bounded turned
   have sumTurn : effectiveBalanceSum turn = effectiveBalanceSum advanced :=
     effectiveBalanceSum_eq_of_effectiveKept sizeTurn effectiveTurn
   have effectiveLe := runBounded.effective_le baseRun le

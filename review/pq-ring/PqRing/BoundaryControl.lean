@@ -85,7 +85,7 @@ So the merge of consolidation entries keeps every validator. -/
 def member (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, ⟨#[2, 0, 32] ++ Array.replicate 29 2, by decide⟩, 8192000000000,
     false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
 /-- The self-registration of validator `i`, written at slot 0, so finalized.
 
@@ -218,8 +218,27 @@ theorem mergedFacts_heze :
       | .ok m => decide (MergedFacts m) | .error _ => false) = true := by
   have targets : getConsolidationTargets (removeUnfinalizedRegistrations heze) = [] := by
     decide +kernel
+  -- The first loop runs over the kept registrations, and keeps the pairs of the second, none.
+  have pass : processValidatorPqRegistrations (removeUnfinalizedRegistrations heze) =
+      (((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
+        upgradeCredentialsStep (removeUnfinalizedRegistrations heze, ∅)) >>= fun step =>
+        raiseThresholds [] step.2 step.1 := by
+    unfold processValidatorPqRegistrations
+    have loop : upgradeCredentials (removeUnfinalizedRegistrations heze) =
+        ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
+          upgradeCredentialsStep (removeUnfinalizedRegistrations heze, ∅) := by
+      unfold upgradeCredentials
+      rw [kept_heze]
+    rw [← loop]
+    cases credsOk : upgradeCredentials (removeUnfinalizedRegistrations heze) with
+    | error e => rfl
+    | ok step =>
+      obtain ⟨creds, thresholds⟩ := step
+      have frame := (upgradeCredentials_frame credsOk).2.2.1
+      rw [targets] at frame
+      simp only [bind, Except.bind, frame, List.foldlM_nil, pure, Except.pure, List.map_nil]
   unfold mergeConsolidationRegistrations
-  simp only [targets, List.foldlM_nil, pure_bind, kept_heze]
+  rw [pass]
   decide +kernel
 
 /-- After the merge on `heze`, all eight validators are registered. -/
@@ -317,7 +336,8 @@ theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
     have inHeze : member 1 ∈ heze.validators.data := by decide +kernel
     obtain ⟨-, atCap, -⟩ := heze_validators _ inHeze
     refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 capped
-      ⟨upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m (member 1)),
+      ⟨upgradeSweepThreshold Preset.minimal _ 0
+          (upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m (member 1))),
         Array.mem_of_getElem? (postValidators ▸ upgraded), ?_, fun _ => rfl, atCap⟩ few⟩
     exact active_offset inHeze within
   · -- The committees: every slot of the epoch has members, all at the cap.
@@ -384,10 +404,7 @@ theorem heze_reads_all : justificationVoters heze 9 = [0, 1, 2, 3, 4, 5, 6, 7] :
 /-- The upgrade from `heze` keeps the slot, so its epoch is 10. -/
 theorem epoch_post {post : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq config heze = .ok post) : getCurrentEpoch post = 10 := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
-  rw [liftAccessor, mapError_ok_iff] at mergedOk
+  obtain ⟨merged, mid0, mergedOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   have epoch := mergeConsolidationRegistrations_epoch mergedOk
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk

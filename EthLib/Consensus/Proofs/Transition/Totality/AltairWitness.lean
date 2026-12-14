@@ -37,6 +37,7 @@ def witnessValidator : Validator where
   withdrawableEpoch := FAR_FUTURE_EPOCH
   xmssPubkey := Validator.zeroKey
   vrfRoot := Validator.zeroKey
+  sweepThreshold := 0
 
 /-- The sync committee of the witness: its one key, at every seat.
 
@@ -184,7 +185,8 @@ theorem runHolds_altairWitnessState :
       ring := .of_lt (by decide) _ _ }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
-      by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide⟩
+      by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide,
+      fun _ late => absurd late (by decide)⟩
     · unfold BalancesMatch
       rw [witness_balances, witness_validators]
       rfl
@@ -198,7 +200,8 @@ theorem runHolds_altairWitnessState :
       rw [witness_validators, Array.mem_singleton] at member
       subst member
       decide
-  · refine ⟨?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, ?_, fun electra => (notElectra electra).elim⟩
+  · refine ⟨?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, ?_, fun electra => (notElectra electra).elim,
+    fun pq => absurd pq (by decide)⟩
     · unfold BalancesMatch
       rw [witness_balances, witness_validators]
       rfl

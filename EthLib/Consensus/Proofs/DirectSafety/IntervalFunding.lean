@@ -2574,28 +2574,22 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
 /-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
 private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
-  obtain ⟨first, sub, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
   have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
-  have one : MergeDrop pre first := by
-    refine (applyUpgradeConsolidations_invariant (MergeDrop pre) ?_ start firstFold).1
-    intro b source target d b1 b2 sv b' member _ held balance inc zero _ set
+  refine (mergeConsolidationRegistrations_invariant (MergeDrop pre) ?_ ?_ start ok).1
+  · -- The writes of validators keep every balance.
+    intro b _ _ _ _ _ held _ set _
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    simpa only [MergeDrop, actualBalanceAt, BeaconState.putValidator] using held
+  · intro b source target d b1 b2 sv b' member _ held balance inc zero _ set
     -- The source's consolidation entry names it.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
+    obtain ⟨r, rIn, entry, named, -⟩ :=
+      getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
     have sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
       rw [mergeSources, dite_eq_left (show Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq from
         ⟨Nat.le_refl _, by decide⟩)]
       simp only [List.mem_toFinset, List.mem_map]
       exact ⟨r, List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr rIn, entry⟩, by rw [named]⟩
     exact held.source_step sourced balance inc zero set
-  -- The registration pass writes validators only, no balance.
-  have kept := foldlM_ok_invariant (fun b : BeaconState preset .hegota =>
-      b.balances = first.balances)
-    (fun _ _ _ held step => by
-      obtain ⟨_, _, _, -, -, set, -⟩ := upgradeRegistrationStep_ok step
-      obtain ⟨_, rfl⟩ := setValidator_ok set
-      exact held) rfl secondFold
-  simpa only [MergeDrop, actualBalanceAt, kept] using one
 
 /-- The filter of the upgrade to PQ keeps a sublist of the registrations, so no new source. -/
 private theorem mergeSources_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}

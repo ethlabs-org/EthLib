@@ -514,9 +514,10 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
 The first is the upgrade up to the proposer lookahead.
 
 The second writes the window that `redrawUpgradePtcWindow` draws on its result. -/
-theorem upgradeToPqMerged_redraw {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
-    ∃ mid window, upgradeToPqMergedLookahead config pre = .ok mid ∧
+theorem upgradeToPqMerged_redraw {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
+    ∃ mid window, upgradeToPqMergedLookahead config sweepThresholds pre = .ok mid ∧
       redrawUpgradePtcWindow mid = .ok window ∧
       post = { mid with ptcWindow := fun _ => window } := by
   unfold upgradeToPqMerged at ok
@@ -526,8 +527,10 @@ theorem upgradeToPqMerged_redraw {pre : BeaconState preset .hegota}
   exact ⟨mid, window, midOk, mapError_ok_iff.mp windowOk, ok.symm⟩
 
 /-- The merged upgrade up to the proposer lookahead gives well formed attesting sets. -/
-theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
+theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq}
+    (ok : upgradeToPqMergedLookahead config sweepThresholds pre = .ok post) :
     AttestingSetsWellFormed post := by
   unfold upgradeToPqMergedLookahead at ok
   obtain ⟨validators, -, ok⟩ := bind_ok_iff.mp ok
@@ -550,8 +553,9 @@ theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState pr
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
 /-- The upgrade of a merged Heze state gives well formed attesting sets. -/
-theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+theorem upgradeToPqMerged_attestingSetsWellFormed {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     AttestingSetsWellFormed post := by
   -- The redraw writes only the window, which no set read sees.
   replace ok := upgradeToPqMerged_redraw ok
@@ -688,8 +692,10 @@ theorem upgradeAttestingSets_previousSet {p q : BeaconState preset .pq}
 /-- After the upgrade up to the proposer lookahead, a read of the epoch before is the empty set.
 
 The lookahead writes no set. -/
-theorem upgradeToPqMergedLookahead_previousSet {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post)
+theorem upgradeToPqMergedLookahead_previousSet {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq}
+    (ok : upgradeToPqMergedLookahead config sweepThresholds pre = .ok post)
     {attestingSet : AttestingSet preset}
     (read : getAttestingSet post (by decide) (getCurrentEpoch post - 1) = .ok attestingSet) :
     attestingSet = .empty (getCurrentEpoch post - 1) := by

@@ -1040,9 +1040,10 @@ private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
 
 /-- From Electra, the cap of a validator is at most the largest bid of its fork.
 
-From PQ a stored cap is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+From PQ its sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
-    (validator : Validator) :
+    (validator : Validator)
+    (stored : .pq ≤ fork → validator.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ bidCapAt preset fork := by
   have old := getMaxEffectiveBalance_le_bidCap (preset := preset) validator
   unfold withdrawalMaxEffectiveBalance bidCapAt
@@ -1050,13 +1051,7 @@ theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
   · by_cases compounding : hasCompoundingWithdrawalCredential validator <;>
       simp only [pq, electra, compounding, decide_true, Bool.true_and, Bool.false_eq_true,
         ↓reduceIte]
-    · split
-      · rename_i within
-        have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-        simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-        exact Nat.le_trans within.2 (Nat.le_max_left _ _)
-      · unfold bidCap
-        omega
+    · exact Nat.le_trans (UInt64.le_iff_toNat_le.mp (stored pq)) (Nat.le_max_left _ _)
     · exact Nat.le_trans old (Nat.le_max_right _ _)
   · simp only [pq, decide_false, Bool.false_and, Bool.false_eq_true, electra, ↓reduceIte]
     exact old
@@ -1071,10 +1066,13 @@ theorem bidCapAt_le_largest (fork : Base.Fork) :
 
 From Electra it is at most the largest bid of its fork.
 
-From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`. -/
-theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
+From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`.
+
+From PQ its sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator)
+    (stored : .pq ≤ fork → v.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (capBoundAt preset fork v).toNat ≤ bidCapAt preset fork := by
-  have within := withdrawalMaxEffectiveBalance_le_bidCapAt (preset := preset) electra v
+  have within := withdrawalMaxEffectiveBalance_le_bidCapAt (preset := preset) electra v stored
   unfold capBoundAt
   split
   · rename_i pq

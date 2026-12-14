@@ -406,6 +406,7 @@ public import EthLib.Consensus.Proofs.Transition.SlashedPersistence
 public import EthLib.Consensus.Proofs.Transition.SlashingsHistory
 public import EthLib.Consensus.Proofs.Transition.Slot
 public import EthLib.Consensus.Proofs.Transition.StateTransition
+public import EthLib.Consensus.Proofs.Transition.SweepThresholds
 public import EthLib.Consensus.Proofs.Transition.SyncAggregate
 public import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
@@ -491,6 +492,8 @@ public import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
+public import EthLib.Consensus.Proofs.Transition.UpgradeThresholdCaps
+public import EthLib.Consensus.Proofs.Transition.UpgradeThresholds
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq

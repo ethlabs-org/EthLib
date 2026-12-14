@@ -637,24 +637,18 @@ private def Bounded (state : BeaconState preset fork) : Prop :=
   ∀ j, effectiveAt ⟨fork, state⟩ j ≤ preset.largestEffectiveBalance
 
 private theorem Bounded.of_capped {state : BeaconState preset fork}
-    (capped : EffectiveBalancesCapped state) : Bounded state := by
+    (capped : EffectiveBalancesCapped state) (thresholds : SweepThresholdsBounded state) :
+    Bounded state := by
   intro j
   unfold effectiveAt
   cases read : state.validators.data[j]? with
   | none => simp
   | some validator =>
     simp only [Option.map_some, Option.getD_some]
-    have within := capped validator (Array.mem_of_getElem? read)
-    apply (UInt64.le_iff_toNat_le.mp within).trans
-    have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
-    unfold capBoundAt
-    split
-    · change (if _ then _ else _ : UInt64).toNat ≤ _
-      split
-      · unfold Preset.largestEffectiveBalance
-        omega
-      · exact cap
-    · exact cap
+    have member := Array.mem_of_getElem? read
+    exact (UInt64.le_iff_toNat_le.mp (capped validator member)).trans
+      (capBoundAt_le_largestEffectiveBalance preset fork validator
+        fun pq => thresholds pq validator member)
 
 /-- A step that keeps the earlier effective balances and adds no validator keeps the bound. -/
 private theorem Bounded.of_kept {a b : BeaconState preset fork} (bounded : Bounded a)
@@ -752,15 +746,17 @@ end Counted
 
 /-- A block raises the slashed balances by at most the largest cap per validator its slashings name.
 
-The effective balances before it must be within their caps. -/
+The effective balances before it must be within their caps.
+
+From PQ the sweep thresholds before it must be within the PQ maximum. -/
 theorem processBlock_slashedBalanceSum_le_count {engine : ExecutionEngine preset fork}
     {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    (capped : EffectiveBalancesCapped state)
+    (capped : EffectiveBalancesCapped state) (thresholds : SweepThresholdsBounded state)
     (computed : processBlock config checks engine state block = .ok after) :
     slashedBalanceSum after ≤
       slashedBalanceSum state + blockSlashingCount block.body * preset.largestEffectiveBalance := by
   obtain ⟨_, _, _, head, sized, proposersOk, slashingsOk, later⟩ := processBlock_slashings computed
-  have bounded := (Bounded.of_capped capped).of_kept head.2.1 (Nat.le_of_eq sized)
+  have bounded := (Bounded.of_capped capped thresholds).of_kept head.2.1 (Nat.le_of_eq sized)
   have attested := (counted_slashings proposersOk slashingsOk bounded).2
   have kept : slashedBalanceSum after = slashedBalanceSum _ := congrArg
     (fun slashings => (slashings.elements.toList.map (·.toNat)).sum) later.1
@@ -776,6 +772,8 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
     {state turn : BeaconState preset fork} {block : BeaconBlock preset fork} {j : Nat}
     -- The effective balances before the block are within their caps.
     (capped : EffectiveBalancesCapped state)
+    -- From PQ the sweep thresholds before the block are within the PQ maximum.
+    (thresholds : SweepThresholdsBounded state)
     (turned : SlashingTurn config checks engine state block j turn) :
     -- The registry keeps its size.
     --
@@ -809,7 +807,7 @@ theorem slashingTurn_slashed_le {engine : ExecutionEngine preset fork}
   -- They keep the size of the registry.
   have turnSize := (lowers_slashings (count := input.validators.data.size) proposersOk
     attestersOk rfl).1
-  have bounded := (Bounded.of_capped capped).of_kept head.2.1 (Nat.le_of_eq sized)
+  have bounded := (Bounded.of_capped capped thresholds).of_kept head.2.1 (Nat.le_of_eq sized)
   have counted := (counted_slashings proposersOk attestersOk bounded).2
   have started : slashedBalanceSum input = slashedBalanceSum state := congrArg
     (fun slashings => (slashings.elements.toList.map (·.toNat)).sum) head.1

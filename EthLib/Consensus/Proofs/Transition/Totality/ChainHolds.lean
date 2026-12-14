@@ -745,7 +745,8 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   have shaped := holds.shaped
   exact ⟨holds.started, invariant, ⟨shaped.balancesMatch, shaped.participationMatches,
-    shaped.inactivityScoresMatch, shaped.capped, shaped.inside⟩, holds.wellFormed, resolved,
+    shaped.inactivityScoresMatch, shaped.capped, shaped.inside, shaped.bounded⟩, holds.wellFormed,
+    resolved,
     early, voted, blocksLe, bounded,
     ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
     holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring⟩
@@ -865,7 +866,7 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
     (fun {pre post} ⟨held, unslashed, supplied, bound, eligible⟩ stepOk => ?_)
     ⟨shaped, registered, budgeted, Nat.le_refl _, eligible⟩ computed).2.2.2.1
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
-  refine ⟨upgradeNext_shaped caps (fun _ => eligible) stepOk held,
+  refine ⟨upgradeNext_shaped caps stepOk held,
     upgradeNext_registeredUnslashed stepOk, supplyLe.trans supplied, Nat.le_trans ?_ bound,
     fun heze before => (upgradeNext_registeredEligible stepOk heze before).eligible⟩
   have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
@@ -1006,10 +1007,12 @@ private theorem min_toNat (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat
 A registered validator may only be activated at the upgrade epoch.
 
 Any other validator may only exit at it. -/
-private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
+private theorem departs_upgradePq {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {g : Fork}
     {post : BeaconState preset g}
-    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
-      .ok post.validators.data) {y p : Nat}
+    (assigned :
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre sweepThresholds =
+        .ok post.validators.data) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs post y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   obtain ⟨size, each⟩ := computeValidators_spec assigned
@@ -1030,7 +1033,8 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
     active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), eqw]
   split
   · exact Iff.rfl
-  · simp only [upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch, min_toNat]
+  · simp only [upgradeSweepThreshold_activationEpoch, upgradeSweepThreshold_exitEpoch,
+      upgradePqKeys_activationEpoch, upgradePqKeys_exitEpoch, min_toNat]
     omega
 
 /-- The merge before the upgrade to PQ keeps each departure before the current epoch.
@@ -1069,10 +1073,12 @@ private theorem departs_merge {pre merged : BeaconState preset .hegota}
       omega
 
 /-- The upgrade to PQ keeps the count of departures since an epoch. -/
-private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
+private theorem departedSince_upgradePq {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {g : Fork}
     {post : BeaconState preset g}
-    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre =
-      .ok post.validators.data) (slot : post.slot = pre.slot)
+    (assigned :
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre sweepThresholds =
+        .ok post.validators.data) (slot : post.slot = pre.slot)
     (first : Nat) : departedSince post first = departedSince pre first := by
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, slot]
@@ -1383,7 +1389,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     rw [stateEpoch]
     exact (Nat.div_le_div_right (Nat.le_succ _)).trans within)
   have invariant := (advanceSlot_invariant holds.invariant computed).1
-  have shaped := advanceSlot_shaped computed holds.shaped
+  have shaped := advanceSlot_shaped conditions.run.caps computed holds.shaped
   have wellFormed := holds.wellFormed.of_advanceSlot computed
   have flagged := holds.flagged.of_advanceSlot computed
   have resolved := holds.resolved.of_advanceSlot run.apart holds.wellFormed computed
@@ -1725,8 +1731,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega
   refine ⟨?_, (processUpgrades_invariant holds.invariant computed).1,
-    processUpgrades_shaped run.caps (fun heze before => (holds.registrations heze before).eligible)
-      computed holds.shaped,
+    processUpgrades_shaped run.caps computed holds.shaped,
     holds.wellFormed.of_processUpgrades computed, holds.resolved.of_processUpgrades computed,
     holds.early.of_processUpgrades computed, holds.voted.of_processUpgrades computed,
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
@@ -2321,8 +2326,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         bounded.of_upgradeNext (fun _ => advancedRun.effective_le_budget (by omega))
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
           (ratio first) nextOk,
-        upgradeNext_shaped advancedRun.caps
-          (fun _ heze before => (registrations heze before).eligible) nextOk shaped,
+        upgradeNext_shaped advancedRun.caps nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
         fun late before => upgradeNext_registeredEligible nextOk late before,
         fun _ => upgradeNext_mergeRatio nextOk⟩)

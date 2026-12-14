@@ -349,11 +349,14 @@ theorem processEpoch_depositBalanceToConsume_le {config : Config} {checks : Sign
   rw [first] at bound
   exact bound
 
-/-- A step that keeps the balances matching the registry and the effective balances whole. -/
+/-- A step that keeps the balances matching the registry and the effective balances whole.
+
+It keeps the sweep thresholds whole as well, which the effective balances read from PQ. -/
 private def BalancesAligned (state after : BeaconState preset fork) : Prop :=
   (BalancesMatch state → BalancesMatch after) ∧
-    (MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      EffectiveBalancesAligned after)
+    (MaxEffectiveBalancesAligned preset →
+      EffectiveBalancesAligned state ∧ SweepThresholdsAligned state →
+      EffectiveBalancesAligned after ∧ SweepThresholdsAligned after)
 
 /-- A state relates to itself. -/
 private theorem BalancesAligned.refl (state : BeaconState preset fork) :
@@ -369,7 +372,8 @@ private theorem BalancesAligned.trans {first second third : BeaconState preset f
 /-- A frame keeps the balances matching and the effective balances whole. -/
 private theorem BalancesAligned.of_frame (frame : Frame state after) :
     BalancesAligned state after :=
-  ⟨frame.balancesMatch, frame.aligned⟩
+  ⟨frame.balancesMatch, fun maxAligned held =>
+    ⟨frame.aligned maxAligned held.1 held.2, frame.thresholdsAligned maxAligned held.2⟩⟩
 
 /-- Every epoch stage other than the rotation of the participation flags keeps two facts.
 
@@ -424,7 +428,8 @@ theorem effectiveBalanceSum_le_of_stages {config : Config} {checks : SignatureCh
     (fun one two => one.trans two) fun _ member _ _ ok =>
       .of_action (ne_of_mem_of_not_mem member (by decide)) ok
   exact processEffectiveBalanceUpdates_effectiveBalanceSum_le
-    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (prior.1 holds.balancesMatch)
+    (prior.2 maxAligned ⟨holds.aligned maxAligned, holds.thresholdsAligned maxAligned⟩).1
     (action_cases.mp updatedOk)
 
 /-- No stage after the effective-balance update changes the registry or balances. -/
@@ -456,7 +461,8 @@ theorem EffectiveWithinBalances.of_processEpoch {config : Config} {checks : Sign
       .of_action (ne_of_mem_of_not_mem member (by decide)) ok
   have kept := EpochTrace.records (by decide) tail
   have within := EffectiveWithinBalances.of_processEffectiveBalanceUpdates
-    (prior.1 holds.balancesMatch) (prior.2 maxAligned (holds.aligned maxAligned))
+    (prior.1 holds.balancesMatch)
+    (prior.2 maxAligned ⟨holds.aligned maxAligned, holds.thresholdsAligned maxAligned⟩).1
     (action_cases.mp updatedOk)
   intro index
   rw [kept.1, kept.2.1]

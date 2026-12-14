@@ -14,15 +14,19 @@ The reserve cut bounds a key's capped balance, `min (balance) (cap)`, by the tok
 
 Across the upgrade only a crossing credit adds tokens, and each needs a balance rise of its key.
 
-From PQ the cap of a compounding key reads bytes 1 and 2 of its credentials, up to 8,192 ETH.
+From PQ the cap of a compounding key is its `sweepThreshold` field, up to 8,192 ETH.
 
-At Heze the cap is 2,048 ETH.
+At Heze the cap of a compounding key is 2,048 ETH, whatever that field holds.
 
 So a capped balance above 2,048 ETH can rise across the upgrade by more than its balance.
 
 That rise is the key's own balance, which Heze would otherwise have swept, and nothing is minted.
 
 The behaviour is intended, and the reserve cut's ledger does not account for it.
+
+The upgrade runs `process_validator_pq_registrations` at 60f972c2b (fork.md :162–203).
+
+It passes the thresholds of that pass to `compute_validators`, which stores them in the field.
 
 Two constructed Heze states sit at slot 80, the first slot of epoch 10, on the minimal preset.
 
@@ -37,7 +41,9 @@ With BoundaryControl's `config`, `PQ_FORK_EPOCH = 10`, so the upgrade to PQ is d
   Source `8 + k` has a consolidation entry into target `k`, with the target's data and threshold.
 - Source 8 has a balance of 6,092 ETH, and the other sources 6,144 ETH.
 
-The merge moves each source's balance into its target and settles the target at 8,192 ETH.
+The registration pass moves each source's balance into its target.
+
+It settles each target at 8,192 ETH and raises the target's threshold to that effective balance.
 
 After the upgrade the targets are the only active validators, all at the PQ draw cap of 8,192 ETH.
 
@@ -49,29 +55,23 @@ It held 2,048 ETH before, and the merge credit gives it at most its balance rise
 
 That is 8,140 ETH, 52 ETH short.
 
-The credentials of `heze` store no cap; the cap of 8,192 ETH comes from the merge.
+This half reads the effective balance that the pass sets, not the threshold.
 
 `hezePending` adds validator 16, registered with a key and still to activate at epoch 20.
 
-Its credentials store 8,192 increments in bytes 1 and 2.
-
 Its balance is 2,100 ETH and its effective balance 2,048 ETH.
 
-The upgrade follows `get_upgrade_max_effective_balance` (draft d6491af02, fork.md :143-163).
+Its registration asks for a sweep threshold of 8,192 increments, in range, so 8,192 ETH.
 
-The sweep threshold of validator 16 is 0, out of range, so its cap falls back to 2,048 ETH.
-
-Its balance is more than one increment above that, so the cap rises to the balance: 2,100 ETH.
-
-The upgrade stores that cap in bytes 1 and 2, over the 8,192 increments its owner set.
+The pass keeps the larger of that and the effective balance, and the upgrade stores 8,192 ETH.
 
 So the capped balance of validator 16 rises from 2,048 to 2,100 ETH, with no token.
 
-This holds at d6491af02, the consolidation pin of this branch, and not at 60f972c2b.
+At draft d6491af02 this half read a cap that the upgrade stored in bytes 1 and 2 of the credentials.
 
-There (fork.md :194-203) a non-target's threshold rises to its effective balance, not its balance.
+There a threshold of 0 fell back to 2,048 ETH and rose to the balance, 2,100 ETH.
 
-So at 60f972c2b validator 16 keeps a cap of 2,048 ETH, and this witness fails.
+At 60f972c2b a threshold rises to the effective balance, so that witness no longer fails.
 
 What the states are not:
 
@@ -84,7 +84,7 @@ The theorems:
 
 - `upgrade_ok`: the upgrade from a state with the decided facts succeeds; both states have them.
 - `reservedReplay_upgrades_merge_fails`: on `heze` the premises hold but `within`, and it fails.
-- `reservedReplay_upgrades_storedCap_fails`: the same on `hezePending`, through validator 16.
+- `reservedReplay_upgrades_threshold_fails`: the same on `hezePending`, through validator 16.
 - `upgradeBalanceReplay_crossing_nonempty`: on `heze` the replay of the upgrades is not empty.
   So `upgradeBalanceReplay_electra_nil` needs `within` too.
 -/
@@ -100,31 +100,27 @@ open BoundaryControl (config hezeBid committee registration)
 def credentials : Bytes32 :=
   Vector.ofFn fun i => if i.val = 0 then 2 else if i.val < 12 then 0 else 7
 
-/-- The same credentials, with 8,192 increments stored in bytes 1 and 2. -/
-def storedCapCredentials : Bytes32 :=
-  Vector.ofFn fun i => if i.val = 0 then 2 else if i.val = 2 then 0x20 else if i.val < 12 then 0
-    else 7
-
-/-- The same credentials, with 2,100 increments stored in bytes 1 and 2, low byte first. -/
-def raisedCapCredentials : Bytes32 :=
-  Vector.ofFn fun i => if i.val = 0 then 2 else if i.val = 1 then 0x34 else if i.val = 2 then 0x08
-    else if i.val < 12 then 0 else 7
-
 /-- A compounding validator at 2,048 ETH, active from epoch 0 and not exiting. -/
 def member (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, credentials, 2048000000000, false, 0, 0,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
 
-/-- Validator 16 of `hezePending`: a stored cap of 8,192 ETH, to activate at epoch 20. -/
+/-- Validator 16 of `hezePending`: at 2,048 ETH, to activate at epoch 20. -/
 def pending : Validator :=
-  ⟨⟨Vector.replicate 48 40⟩, storedCapCredentials, 2048000000000, false, 0, 20,
-    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
+  ⟨⟨Vector.replicate 48 40⟩, credentials, 2048000000000, false, 0, 20,
+    FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
+
+/-- The registration of validator 16: its key, and a sweep threshold of 8,192 increments. -/
+def pendingRegistration : ValidatorPQRegistration :=
+  { registration 16 with sweepThreshold := 8192 }
 
 /-- The consolidation entry of `source` into `target`, written at slot 0, so finalized.
 
 It repeats the PQ data and the sweep threshold of the target's own registration.
 
-The upgrade applies a consolidation only when they match (`consolidationTargetStep`). -/
+The upgrade applies it when the target has a registration for itself (`consolidationTargetStep`).
+
+It reads neither the repeated data nor the threshold of the entry. -/
 def consolidation (source target : Nat) : ValidatorPQRegistration :=
   ⟨source.toUInt64, target.toUInt64, (registration target).pqData,
     (registration target).sweepThreshold, 0⟩
@@ -260,16 +256,13 @@ def selves : Array ValidatorPQRegistration :=
   #[registration 0, registration 1, registration 2, registration 3, registration 4,
     registration 5, registration 6, registration 7]
 
-/-- Validator 16 after the merge: the upgrade stores the raised cap of 2,100 ETH. -/
-def raised : Validator := { pending with withdrawalCredentials := raisedCapCredentials }
-
 /-- The Heze state of the merge-target control. -/
 def heze : BeaconState Preset.minimal .hegota := hezeWith validators balances registrations
 
-/-- `heze` with validator 16, which stores a cap of 8,192 ETH and is still to activate. -/
+/-- `heze` with validator 16, which asks for a threshold of 8,192 ETH and is still to activate. -/
 def hezePending : BeaconState Preset.minimal .hegota :=
   hezeWith (validators.push pending) (balances.push 2100000000000)
-    (registrations.push (registration 16))
+    (registrations.push pendingRegistration)
 
 /-! ## The upgrade succeeds -/
 
@@ -308,7 +301,8 @@ theorem epoch_offset {e : Epoch} (ten : e = 10) {offset : Nat} (within : offset 
 
 A registered validator is unchanged, and an unregistered one only exits earlier. -/
 theorem active_of_upgraded {delay : Epoch} {m : BeaconState Preset.minimal .hegota}
-    {out : Array Validator} (ok : computeValidators delay m = .ok out) (i : Nat)
+    {sweepThresholds : Std.TreeMap Nat Gwei} {out : Array Validator}
+    (ok : computeValidators delay m sweepThresholds = .ok out) (i : Nat)
     (hi : i < m.validators.data.size) (ho : i < out.size) {epoch : Epoch}
     (active : isActiveValidator out[i] epoch = true) :
     isActiveValidator m.validators.data[i] epoch = true := by
@@ -316,7 +310,8 @@ theorem active_of_upgraded {delay : Epoch} {m : BeaconState Preset.minimal .hego
   rw [eq, upgradePqValidator_eq computed] at active
   split at active
   · exact active
-  · simp only [isActiveValidator, upgradePqKeys, Bool.and_eq_true] at active ⊢
+  · simp only [isActiveValidator, upgradeSweepThreshold, upgradePqKeys, Bool.and_eq_true]
+      at active ⊢
     obtain ⟨activated, below⟩ := active
     refine ⟨activated, decide_eq_true ?_⟩
     have below := of_decide_eq_true below
@@ -364,36 +359,48 @@ theorem kept_of_bytes {pre : BeaconState Preset.minimal .hegota}
       exact absurd (same ▸ own r (Array.mem_toList_iff.mp member) entry) (derived v inside)
   · rfl
 
-/-- The merge, with `selves` for the registrations that the upgrade reads. -/
-def mergeWith (selves : Array ValidatorPQRegistration) (pre : BeaconState Preset.minimal .hegota) :
-    Except AccessorError (BeaconState Preset.minimal .hegota) := do
-  let targets := (pre.validatorPqRegistrations (by decide)).data.foldl
+/-- The registration pass, with `selves` for the registrations that the upgrade reads.
+
+It returns the state and the sweep thresholds, as `processValidatorPqRegistrations` does. -/
+def passWith (selves : Array ValidatorPQRegistration) (pre : BeaconState Preset.minimal .hegota) :
+    Except AccessorError (BeaconState Preset.minimal .hegota × Std.TreeMap Nat Gwei) := do
+  let (creds, thresholds) ← selves.foldlM upgradeCredentialsStep (pre, ∅)
+  let targets := (creds.validatorPqRegistrations (by decide)).data.foldl
     (consolidationTargetStep selves) []
-  let (pre, applied) ← targets.foldlM applyCappedConsolidation (pre, [])
-  selves.foldlM (upgradeRegistrationStep (applied.map (·.2))) pre
+  let (moved, applied) ← targets.foldlM (applyCappedConsolidation thresholds) (creds, [])
+  raiseThresholds (applied.map (·.2)) thresholds moved
 
-/-- When the upgrade reads `selves` at `pre`, the merge is `mergeWith selves`.
+/-- When the upgrade reads `selves` at `pre`, the registration pass is `passWith selves`.
 
-The moves of the first loop keep the registrations that the upgrade reads.
+The switch of credentials keeps the registrations that the upgrade reads.
 
-The kernel evaluates `mergeWith`; it cannot evaluate the search tree of the registrations read. -/
+The kernel evaluates `passWith`; it cannot evaluate the search tree of the registrations read. -/
+theorem pass_eq {selves : Array ValidatorPQRegistration} {pre : BeaconState Preset.minimal .hegota}
+    (kept : upgradeValidatorRegistrations pre = selves) :
+    processValidatorPqRegistrations pre = passWith selves pre := by
+  have loop : upgradeCredentials pre = selves.foldlM upgradeCredentialsStep (pre, ∅) := by
+    unfold upgradeCredentials
+    rw [kept]
+  unfold processValidatorPqRegistrations passWith
+  rw [← loop]
+  cases credsOk : upgradeCredentials pre with
+  | error e => rfl
+  | ok step =>
+    obtain ⟨creds, thresholds⟩ := step
+    have frame := (upgradeCredentials_frame credsOk).2.1
+    have targets : getConsolidationTargets creds =
+        (creds.validatorPqRegistrations (by decide)).data.foldl
+          (consolidationTargetStep selves) [] := by
+      unfold getConsolidationTargets
+      rw [frame, kept]
+    simp only [bind, Except.bind, targets]
+
+/-- When the upgrade reads `selves` at `pre`, the merged state is that of `passWith selves`. -/
 theorem merge_eq {selves : Array ValidatorPQRegistration} {pre : BeaconState Preset.minimal .hegota}
     (kept : upgradeValidatorRegistrations pre = selves) :
-    mergeConsolidationRegistrations pre = mergeWith selves pre := by
-  unfold mergeConsolidationRegistrations getConsolidationTargets mergeWith
-  rw [kept]
-  -- Both sides bind the same first loop; the second loops agree on each of its results.
-  have congr : ∀ {α β : Type} {x : Except AccessorError α} {f g : α → Except AccessorError β},
-      (∀ v, x = .ok v → f v = g v) → x >>= f = x >>= g := by
-    intro α β x f g same
-    cases x with
-    | error => rfl
-    | ok v => exact same v rfl
-  refine congr fun step fold => ?_
-  obtain ⟨first, applied⟩ := step
-  obtain ⟨moves, -, -, moved⟩ := foldlM_applyCappedConsolidation_ok fold
-  show Array.foldlM _ first (upgradeValidatorRegistrations first) = Array.foldlM _ first selves
-  rw [upgradeValidatorRegistrations_moves moved, kept]
+    mergeConsolidationRegistrations pre = (·.1) <$> passWith selves pre := by
+  unfold mergeConsolidationRegistrations
+  rw [pass_eq kept]
 
 /-- The upgrade from a state at epoch 10 with the decided facts succeeds.
 
@@ -460,7 +467,9 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
       · exact .inl active
       · exact .inr active
     refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 keptCap
-      ⟨upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m v),
+      ⟨upgradeSweepThreshold Preset.minimal
+          (registrationThresholds (removeUnfinalizedRegistrations pre)) 0
+          (upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m v)),
         Array.mem_of_getElem? (postValidators ▸ upgraded), active, fun _ => clean,
         atCap v (Array.mem_of_getElem? found) tenOrEleven⟩ few⟩
   · -- The committees: every slot of the epoch has members, and every active one is at the cap.
@@ -526,14 +535,11 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
 theorem epoch_upgraded {pre : BeaconState Preset.minimal .hegota}
     {post : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok post) :
     getCurrentEpoch post = getCurrentEpoch pre := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
-  rw [liftAccessor, mapError_ok_iff] at mergedOk
+  obtain ⟨merged, mid, mergedOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   have epoch := mergeConsolidationRegistrations_epoch mergedOk
-  obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
-  obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
-  have same : getCurrentEpoch { mid with ptcWindow := fun _ => window } =
+  obtain ⟨lookahead, window, lookaheadOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
+  obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps lookaheadOk
+  have same : getCurrentEpoch { lookahead with ptcWindow := fun _ => window } =
       getCurrentEpoch merged := by
     simp only [getCurrentEpoch, slot]
   rw [same, epoch]
@@ -974,21 +980,25 @@ theorem upgradeBalanceReplay_crossing_nonempty (checks : SignatureChecks) :
 /-- The Heze state of the stored-cap control, with its fork. -/
 def hezePendingF : ForkedBeaconState Preset.minimal := ⟨.hegota, hezePending⟩
 
-/-- What the control reads of the state after the merge.
+/-- What the control reads of the registration pass on `hezePending`.
 
-Validator 16 is `raised`: `pending` with a stored cap of 2,100 ETH.
+Validator 16 stays `pending` and keeps its balance of 2,100 ETH.
 
-It keeps its balance of 2,100 ETH. -/
-def PendingFacts (m : BeaconState Preset.minimal .hegota) : Prop :=
-  m.validators.data[16]? = some raised ∧ m.balances.data[16]? = some 2100000000000
+Its sweep threshold is 8,192 ETH, the larger of its registered 8,192 ETH and its effective balance.
+-/
+def PendingFacts (m : BeaconState Preset.minimal .hegota) (sweepThresholds : Std.TreeMap Nat Gwei) :
+    Prop :=
+  m.validators.data[16]? = some pending ∧ m.balances.data[16]? = some 2100000000000 ∧
+    sweepThresholds.getD 16 Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA = 8192000000000
 
-instance (m : BeaconState Preset.minimal .hegota) : Decidable (PendingFacts m) := by
+instance (m : BeaconState Preset.minimal .hegota) (sweepThresholds : Std.TreeMap Nat Gwei) :
+    Decidable (PendingFacts m sweepThresholds) := by
   unfold PendingFacts
   infer_instance
 
 /-- The upgrade reads the key registrations of the targets and of validator 16. -/
 theorem kept_hezePending : upgradeValidatorRegistrations
-    (removeUnfinalizedRegistrations hezePending) = selves.push (registration 16) :=
+    (removeUnfinalizedRegistrations hezePending) = selves.push pendingRegistration :=
   kept_of_bytes (derived_of_keys (by decide +kernel)) (by decide +kernel) (by decide +kernel)
 
 /-- The upgrade reads a registration of each target of `hezePending`, and of validator 16. -/
@@ -1004,11 +1014,12 @@ theorem mergedFacts_hezePending :
   rw [merge_eq kept_hezePending]
   decide +kernel
 
-/-- The state after the merge on `hezePending` has `PendingFacts`. -/
+/-- The registration pass on `hezePending` succeeds, and its result has `PendingFacts`. -/
 theorem pendingFacts_hezePending :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations hezePending) with
-      | .ok m => decide (PendingFacts m) | .error _ => false) = true := by
-  rw [merge_eq kept_hezePending]
+    (match processValidatorPqRegistrations (removeUnfinalizedRegistrations hezePending) with
+      | .ok (m, sweepThresholds) => decide (PendingFacts m sweepThresholds)
+      | .error _ => false) = true := by
+  rw [pass_eq kept_hezePending]
   decide +kernel
 
 theorem upgradeDue_hezePending : upgradeDue config hezePendingF = true := by decide +kernel
@@ -1026,42 +1037,63 @@ theorem upgradeToPq_hezePending_ok : ∃ post, upgradeToPq config hezePending = 
 /-- The keys of `hezePending` each have a potential of at most 2,048 ETH. -/
 theorem potential_hezePending : ∀ i < 17, potential hezePendingF i ≤ units := by decide +kernel
 
-/-- At Heze the cap of `pending` is 2,048 ETH; from PQ the stored bytes of `raised` give 2,100 ETH.
+/-- At Heze the cap of `pending` is 2,048 ETH, whatever its threshold field holds.
 
-The upgrade overwrites the 8,192 increments that `pending` stores. -/
+From PQ the cap of a compounding validator is its threshold field. -/
 theorem pending_caps :
-    withdrawalMaxEffectiveBalance Preset.minimal .pq raised = 2100000000000 ∧
-      withdrawalMaxEffectiveBalance Preset.minimal .hegota pending = 2048000000000 := by
-  decide +kernel
+    withdrawalMaxEffectiveBalance Preset.minimal .hegota pending = 2048000000000 ∧
+      withdrawalMaxEffectiveBalance Preset.minimal .hegota
+        { pending with sweepThreshold := 8192000000000 } = 2048000000000 ∧
+      ∀ v : Validator, hasCompoundingWithdrawalCredential v = true →
+        withdrawalMaxEffectiveBalance Preset.minimal .pq v = v.sweepThreshold := by
+  refine ⟨by decide +kernel, by decide +kernel, fun v compounding => ?_⟩
+  simp only [withdrawalMaxEffectiveBalance, compounding, Bool.and_true]
+  rfl
 
-/-- After the upgrade validator 16 is `raised` with its PQ key, and keeps its balance.
+/-- After the upgrade validator 16 holds its threshold of 8,192 ETH, and keeps its balance.
 
-So its PQ cap is 2,100 ETH. -/
+So its PQ cap is 8,192 ETH. -/
 theorem pending_upgraded {post : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq config hezePending = .ok post) :
     ∃ w, post.validators.data[16]? = some w ∧ w.activationEpoch = 20 ∧
       w.exitEpoch = FAR_FUTURE_EPOCH ∧
-      withdrawalMaxEffectiveBalance Preset.minimal .pq w = 2100000000000 ∧
+      withdrawalMaxEffectiveBalance Preset.minimal .pq w = 8192000000000 ∧
       actualBalanceAt (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) 16 = 2100000000000 ∧
       actualBalanceAt hezePendingF 16 = 2100000000000 := by
   obtain ⟨m, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
+  -- The merged state and the thresholds come from one registration pass.
+  obtain ⟨sweepThresholds, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
   have facts := pendingFacts_hezePending
-  rw [mergeOk] at facts
-  obtain ⟨found, balance⟩ := of_decide_eq_true facts
+  rw [pass] at facts
+  obtain ⟨found, balance, threshold⟩ := of_decide_eq_true facts
+  have named : registrationThresholds (removeUnfinalizedRegistrations hezePending) =
+      sweepThresholds := by
+    unfold registrationThresholds
+    rw [pass]
   have registered := registered_of_merge mergeOk (registered_hezePending 16 (by decide) (.inr rfl))
   have upgraded := computeValidators_registered (upgradeToPq_validators ok mergeOk) found
     registered
-  refine ⟨_, upgraded, rfl, rfl, pending_caps.1, ?_, by decide +kernel⟩
-  simp only [actualBalanceAt, upgradeToPq_balances ok mergeOk, balance, Option.map_some,
-    Option.getD_some]
-  rfl
+  rw [named] at upgraded
+  refine ⟨_, upgraded, rfl, rfl, ?_, ?_, by decide +kernel⟩
+  · -- The upgrade keeps the compounding credentials and writes the threshold of the pass.
+    have compounding : hasCompoundingWithdrawalCredential (upgradeSweepThreshold Preset.minimal
+        sweepThresholds 16 (upgradePqKeys (upgradePqData m 16)
+          (computeRegisteredValidator m pending))) = true :=
+      (by decide +kernel : hasCompoundingWithdrawalCredential pending = true)
+    rw [pending_caps.2.2 _ compounding]
+    exact threshold
+  · simp only [actualBalanceAt, upgradeToPq_balances ok mergeOk, balance, Option.map_some,
+      Option.getD_some]
+    rfl
 
 /-- On `hezePending` every premise of `reservedReplay_upgrades` but `within` holds, and it fails.
 
 The premise that fails is `within : PqUncrossed u.fork v.fork`: the upgrades cross into PQ.
 
-After the upgrade the capped balance of validator 16 is 2,100 ETH, and it holds 2,048 ETH. -/
-theorem reservedReplay_upgrades_storedCap_fails (checks : SignatureChecks) :
+After the upgrade the capped balance of validator 16 is 2,100 ETH, and it holds 2,048 ETH.
+
+Its cap is its threshold of 8,192 ETH, where at Heze it was 2,048 ETH. -/
+theorem reservedReplay_upgrades_threshold_fails (checks : SignatureChecks) :
     ∃ (v : ForkedBeaconState Preset.minimal) (crossings : List (BalanceEvent Preset.minimal)),
       processUpgrades config checks hezePendingF = .ok v ∧ .pectra ≤ hezePendingF.fork ∧
       ¬ PqUncrossed hezePendingF.fork v.fork ∧
@@ -1089,9 +1121,9 @@ theorem reservedReplay_upgrades_storedCap_fails (checks : SignatureChecks) :
   refine ⟨_, _, upgrades, by decide, (by decide : ¬ PqUncrossed Fork.hegota Fork.pq), replayed,
     frame, retired, cover, future, ?_⟩
   rintro ⟨queue', calls', owned', replay, frameV, -⟩
-  -- Threshold 0 is out of range, so the cap falls back to 2,048 ETH, and the balance raises it.
+  -- The registered threshold of 8,192 ETH is in range, and the upgrade stores it in the field.
   --
-  -- So the upgrade stores a cap of 2,100 ETH (`pending_upgraded`).
+  -- So the PQ cap of validator 16 is 8,192 ETH (`pending_upgraded`), above its balance.
   obtain ⟨w, found, activation, exit, cap, after, before⟩ := pending_upgraded ok
   -- The crossing gives validator 16 no token, since its balance does not rise.
   obtain ⟨heldLe, -, -⟩ := held_le_of_replay replay rfl 16
@@ -1114,6 +1146,6 @@ theorem reservedReplay_upgrades_storedCap_fails (checks : SignatureChecks) :
   unfold units at heldLe
   omega
 
-#print axioms reservedReplay_upgrades_storedCap_fails
+#print axioms reservedReplay_upgrades_threshold_fails
 
 end EthLib.Consensus.ReservedCrossingControl
