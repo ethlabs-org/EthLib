@@ -1510,7 +1510,7 @@ private theorem assigned_of_slashable {v : Validator} {epoch : Epoch}
 
 structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
-  -- From PQ a compounding validator's bound is at least `MAX_EFFECTIVE_BALANCE_ELECTRA` (r547).
+  -- From PQ a compounding validator's bound is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
   capped : (∀ v ∈ s.validators.data, v.effectiveBalance ≤ capBoundAt preset f v) →
     ∀ v ∈ t.validators.data, v.effectiveBalance ≤ capBoundAt preset h v
   monotone : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
@@ -1684,7 +1684,7 @@ private structure CapStepR (config : Config) {f h : Fork} (s : BeaconState prese
     (t : BeaconState preset h) : Prop extends CapStep config s t where
   targetsAt : h < .glamsterdam → ∀ c, TargetsAt c s → TargetsAt c t
   targets := fun early held => (targetsAt early False held.at).old
-  -- Without an upgrade no validator's own cap falls (r896).
+  -- Without an upgrade no validator's own cap falls.
   capRises : h ≤ f → ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
     ∃ w, t.validators.data[i]? = some w ∧
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset h w
@@ -5419,7 +5419,7 @@ private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
   exact (mergeCap_capBound caps keep credentials effective).2
     (capped _ (Array.getElem_mem inPre))
 
-/-- A successful upgrade to PQ is not at `FAR_FUTURE_EPOCH` (r807).
+/-- A successful upgrade to PQ is not at `FAR_FUTURE_EPOCH`.
 
 It writes the set of the epoch after its own. -/
 private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
@@ -6752,7 +6752,7 @@ theorem CapStep.upgrade {s : ForkedBeaconState preset}
 
 /-- The upgrade to the next fork keeps each effective balance at most its bound, at any epoch.
 
-From PQ the bound is `capBoundAt` (r547): a stored cap can be below the effective balance. -/
+From PQ the bound is `capBoundAt`: a stored cap can be below the effective balance. -/
 theorem CapStep.upgrade_capped {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset) (ok : upgradeNext config checks s = .ok t)
@@ -6777,7 +6777,7 @@ Proved only before Gloas: an unassigned validator keeps its eligible balance.
 
 That needs a run from genesis, aligned caps and a finite epoch.
 
-A run that reaches PQ needs one premise (r673, r807).
+A run that reaches PQ needs one premise.
 
 A registration from Heze must name a validator that can still merge. -/
 theorem CapStep.run {s t : ForkedBeaconState preset}
@@ -6833,7 +6833,7 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
     (ok : processBlock config checks engine s block = .ok t) : CapStep config s t :=
   (CapStepR.block caps ok).1.toCapStep
 
-/-- A block lowers no validator's own cap (r896).
+/-- A block lowers no validator's own cap.
 
 From PQ a switch to compounding credentials raises the stored maximum to the PQ maximum.
 
@@ -7016,7 +7016,7 @@ Along any run, its two epochs also stay at most the current epoch.
 
 The PQ merge keeps the flag and sets a merged source's two epochs to the upgrade epoch.
 
-So this needs no registration premise (r821).
+So this needs no registration premise.
 
 From PQ the withdrawal delay must be positive. -/
 theorem CapStep.run_retired_unslashed {s t : ForkedBeaconState preset}

@@ -121,7 +121,7 @@ A candidate is any validator active at the epoch and not slashed, in index order
 
 ## Premises, named
 
-- `finalized < FAR_FUTURE_EPOCH` for Q, as in r483.
+- `finalized < FAR_FUTURE_EPOCH` for Q, as ruled (PQ-FORK.md records the ruling).
 
   On a run it is `checkpoints_ne_far` of the run invariant, as `Run.activatedEligible` uses it.
 

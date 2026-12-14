@@ -123,7 +123,7 @@ The branch stays while five fast-confirmation proof modules still state their PQ
 
 They are Basic, Indicators, MarginDrift, SourceWindowMargin and HistoricalTransport.
 
-It goes when lane D ports them to the fork-choice voter set. -/
+It goes when another lane ports them to the fork-choice voter set. -/
 def attestsIn (balanceSource : BeaconState preset fork) (index : ValidatorIndex) (epoch : Epoch) :
     Except ForkChoiceError Bool :=
   if .pq ≤ fork then (isAttestingValidator balanceSource index epoch).mapError .accessor

@@ -19,7 +19,7 @@ So the loop removes from the starting core at most what it admits (`AdmitSteps.d
 
 It therefore removes at most the budget.
 
-This is the core half of the near-window bound of r832 (2).
+This is the core half of part (2) of the ruled near-window bound.
 
 A core voter that a later set omits was displaced within the budget, or left the candidates.
 -/
@@ -163,7 +163,7 @@ private theorem mem_kept {previous candidates : List ValidatorIndex} {v : Valida
 
 /-- One `update_core` removes from its core at most what left the candidates, plus its budget.
 
-The budget is the opening `core_entry_balance`, the core entry churn and what left (r832).
+The budget is the opening `core_entry_balance`, the core entry churn and what left.
 
 The balance that the update keeps for the next one counts against the budget too.
 
@@ -266,7 +266,7 @@ def leftCandidates (state : BeaconState preset fork) (epoch : Epoch) (index : Va
 
 /-- What leaves the core in one `update_core` left the candidates, or its budget pays for it.
 
-The balance that the update keeps comes off that budget (r832). -/
+The balance that the update keeps comes off that budget. -/
 theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
@@ -420,7 +420,7 @@ theorem stake_leftCandidates_le {state : BeaconState preset fork} {epoch : Epoch
   rw [← Finset.sum_union_inter]
   exact Nat.le_add_right _ _
 
-/-- The effective-balance drift of a set between two states (r832).
+/-- The effective-balance drift of a set between two states.
 
 Each validator counts what it weighed in the first state above its weight in the second. -/
 def balanceDrift (first : BeaconState preset fork) (second : BeaconState preset fork')

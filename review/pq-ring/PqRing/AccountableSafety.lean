@@ -129,7 +129,7 @@ Phase0 beacon-chain.md :1974–2002 finalizes older checkpoints through the just
 
 So the certificate's supermajority of its own core is not the spec's test.
 
-GPT 8a4e's separation, over cores: a previous target of 60, previous total 120, current total 90.
+A cross-family reviewer's separation over cores: previous target 60, previous total 120, current 90.
 
 It passes the spec and fails the certificate.
 
