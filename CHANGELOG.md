@@ -26,6 +26,17 @@ pq-orbit-swarm task 431 adds `Proofs/ForkChoice/FastConfirmation/CoreSpend.lean`
 - New: the pricing control `endPriceGain_exceeds`, and the mainnet figures `fullCore_mainnet` and `seatPrice_mainnet`.
 - New: the four displacement counts `displacementThird_386_mainnet`, `displacementThird_512_mainnet`, `displacementTwoThirds_386_mainnet` and `displacementTwoThirds_512_mainnet`, each with its `_tight` lemma, tight for the inequality.
 
+### The head and fast confirmation read the votes of four cores
+
+pq-orbit-swarm task 427: from PQ, the head and each fast-confirmation function give the same result on two stores that differ only in latest messages and equivocator membership outside the cores they read, with payload-committee votes fixed.
+
+- New (`Proofs/ForkChoice/HeadVoteReads.lean`): `Store.JustifiedVotesAgree` and `Store.BoostEquivocatorsAgree`, with `Store.getHead_withVotes`, `Store.getWeight_withVotes`, `Store.weighNode_withVotes`, `Store.heaviestChild_withVotes`, `Store.getHeadFrom_withVotes` and `Store.shouldApplyProposerBoost_withVotes`.
+- New: `Store.getSlotCommittee_ofHead_withVotes`, `Store.getPulledUpHeadState_ofHead_withVotes` and `Store.getCurrentTarget_ofHead_withVotes`: the inputs that follow the head.
+- New: the frame simp lemmas `Store.filterNodeTree_withVotes`, `getFilteredNodeTree_withVotes`, `isViableLeaf_withVotes`, `getNodeChildren_withVotes`, `nodeRank_withVotes`, `tiebreaker_withVotes`, `isPreviousSlotPayloadDecision_withVotes`, `ptcTimely_withVotes`, `getProposerScore_withVotes`, `getCheckpointBlock_withVotes`, `getVotingSource_withVotes`, `unrealizedJustification_withVotes`, `getCurrentSlot_withVotes`, `getCurrentStoreEpoch_withVotes`, `proposerBoostRoot_withVotes`, `blocks_withVotes`, `finalizedCheckpoint_withVotes` and `unrealizedJustifiedCheckpoint_withVotes`.
+- New (`Proofs/ForkChoice/FastConfirmation/VoteReads.lean`): `Store.CoreVotesAgree`, `Store.VotesAgreeOn.mono` and `Store.EquivocatorsAgreeOn.mono`, with `Store.onFastConfirmation_withVotes` over the four cores of the justified state, the two balance sources and the pulled-up head state.
+- New: `Store.computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`, and the frame simp lemmas `getBlockEpoch_withVotes`, `computeCommitteeWeightAndMembers_withVotes`, `getAncestorRoots_withVotes` and `updateFastConfirmationVariables_withVotes`.
+- New control (`review/pq-ring/PqRing/HeadWeakSlashedControl.lean`): `boost_needed`, agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
+
 ### A ranked core update is ordered
 
 pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
