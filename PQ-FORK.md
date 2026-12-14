@@ -3954,7 +3954,8 @@ The exact known-key and new-key balance laws before PQ retain their conclusions 
 
 Upstream consensus-specs #5771, read at `1747ff569` (integrator rulings recorded only in a non-public record; re-check pending, pq-orbit-swarm task 358), adds the backfill of execution payload envelopes.
 The spec pin of this file does not move.
-Cross-family (GPT) review pending.
+A cross-family (GPT) review at `c64d57ac7` found the matcher, `verifyBackfilledExecutionPayloadEnvelope` and the backfill signature check CLEAN (pq-orbit-swarm task 130).
+It did not cover the two paragraphs below on error priority and on the keys of the PQ branch; their cross-family review is still pending.
 
 `executionPayloadEnvelopeMatchesBlock` is the shared check of an envelope against its block and bid.
 The live check and the backfill both use it.
@@ -4378,8 +4379,8 @@ The near exit bound of `ReceiverExits` charges the source stake that a window ep
 - **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 2,048. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 2,048 nothing drops; on mainnet the candidates outside the core of 6,144 far exceed 2,048.
 
 The source-read proofs, `ExitReserveBound`, `ConfirmedCalls` and `ReceiverExits` elaborate in the library build.
-`ConfirmedCallStep` is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting:781`.
-The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`.
+`ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/ForkChoice/FastConfirmation.lean:10`).
+The `EthLib.Consensus.Proofs` import root was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`; it is now imported and built (`EthLib/Proofs.lean:8`).
 `Run.omitted_le_nonExitOmitted` (CoreWindow) proves `omitted ≤ nonExitOmitted` for a state that a run from the source reaches at an epoch of `c .. c + 3`, so `omitted ≤ exitReserveWithin + nonExitOmitted` holds too.
 `nonExitOmitted` counts every omission, exits included: an exiting core voter leaves the candidates, and the departed stake pays for it.
 It is `turnoverNext + orbitStakeAt c + orbitStakeAt (c + 1) + 2 · (opening + churn + 2 · departed + fall)`, and 0 before PQ.
