@@ -89,8 +89,8 @@ Every other reader keeps its statement and reads the applied pairs through `appl
 
 ## The transfer lemmas read the applied pairs (pq-orbit-swarm task 372)
 
-The consolidation line now tracks `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq/fork.md), which stores the sweep threshold in a validator field.
-Its merge loop (:184–192) skips a pair whose target is not compounding after the credential switch, or whose source and target balances exceed `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
+These statements hold at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq/fork.md), where the consolidation line is moving; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
+There the merge loop (:184–192) skips a pair whose target is not compounding after the credential switch, or whose source and target balances exceed `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
 A skipped pair moves nothing, so the three transfer lemmas now describe the registration pass itself, over `appliedConsolidations`, in place of the uncapped fold over every selected pair.
 This part reads no selection rule: it holds for whichever pairs the loop applies.
 The selection, the applied-iff condition and the order corollary follow on task 382's second part.

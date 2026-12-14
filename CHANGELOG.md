@@ -9,7 +9,8 @@ Not yet released.
 
 ### The transfer lemmas read the applied pairs (pq-orbit-swarm task 372, first part)
 
-The consolidation line follows `work/pq-orbit-upstream-ready` at 60f972c2b, whose merge loop skips a pair it cannot apply.
+These statements hold at 60f972c2b of `work/pq-orbit-upstream-ready`, where the consolidation line is moving; the pin line at the top of PQ-FORK still names d6491af02 until pq-orbit-swarm task 382 moves it.
+At 60f972c2b the merge loop skips a pair it cannot apply.
 
 - **BREAKING CHANGE, statement change:** `MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` take a successful registration pass and read `appliedConsolidations`.
 
