@@ -56,25 +56,32 @@ A follow-on in property 2 and a BLS-named zero-filled follow-on in property 3 ar
 The theorems of properties 2, 3 and 5 hold for any deposit that `applyPendingDeposit` reads, so their statements cover those deposits without change.
 
 **Property 2 without its premise (pq-orbit-swarm task 375): proved under `RegisteredKeysSeparated`, and up to a SHAKE256 collision.**
-`applyPendingDeposit_legacy_refund` keeps its statement and its premise that no validator holds the bound key; it is the lemma for the first case below.
-`Run.carriedLegacyDeposit_cases_of_contains` and `Run.carriedLegacyDeposit_refund_of_genesis` (`Proofs/Transition/BoundKeyProvenance.lean`) drop that premise on a run from genesis.
-The run contains its step to the first PQ state `p`, and `pre` is any Heze state with `upgradeToPq config pre = .ok p`; the run's step to PQ upgrades such a state (`Step.upgradeToPq_of_lt_pq`), so that hypothesis is satisfiable.
-They take a BLS-named deposit `d` pending at `p`, with credentials other than 0x00 (`CarriedLegacyDeposit`), and the state `u` on which the pass of a slot from the run's last state applies it (`PassPendingDepositsFacts`).
-The refund form reads one balance for each validator at `p` from genesis (`reachable_balancesMatch`); the cases form needs no genesis.
-Their engines, `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`, take the upgrade `upgradeToPq config pre = .ok p` and a run from `p` (`PendingDepositsInput`).
-At `u` one of three cases holds:
+The premise that task 366 left open, that no validator holds the bound key when the deposit applies, is now discharged on runs, under `RegisteredKeysSeparated` and up to a SHAKE256 collision.
+`applyPendingDeposit_legacy_refund` keeps its statement and that premise; it is the lemma for the first case below.
+Both headline theorems (`Proofs/Transition/BoundKeyProvenance.lean`) take a BLS-named deposit `d` pending at the first PQ state `p`, with credentials other than 0x00 (`CarriedLegacyDeposit`), and the state `u` on which the pass of a slot from the run's last state applies it (`PassPendingDepositsFacts`).
+They take a run that contains its step to `p`, and any Heze state `pre` with `upgradeToPq config pre = .ok p`; the run's step to PQ upgrades such a state (`Step.upgradeToPq_of_lt_pq`), so that hypothesis is satisfiable.
+
+`Run.carriedLegacyDeposit_cases_of_contains`, on any such run, classifies the lookup of the bound key of `d` at `u`:
 - no validator holds the bound key of `d`;
-- the first holder keeps the credentials of `d`: bytes 1 to 31, and the prefix, which may only move from 0x01 to 0x02 (`CredentialsFrom`), so an earlier matching deposit created that refund record;
+- the first holder has credentials that follow from those of `d`: bytes 1 to 31 kept, and the prefix kept or moved from 0x01 to 0x02 (`CredentialsFrom`);
 - SHAKE256 collides, on the hash input of the bound key and another input.
 
-The refund form restates property 2 with that premise gone.
-In the first case `d` creates its refund record, with the conclusion of `applyPendingDeposit_legacy_refund`; in the second it adds its amount to that holder.
+Outside the collision arm, the provenance proof (`BoundKeyProvenance`, below) shows that such a holder was created by a BLS-named deposit pending at `p` with the same BLS key and credentials as `d`; equal credentials alone do not establish that origin.
+
+`Run.carriedLegacyDeposit_refund_of_genesis`, on a run from genesis, concludes what a successful application of `d` does.
+It creates its refund record, with the conclusion of `applyPendingDeposit_legacy_refund`; or it adds its amount to that first holder; or SHAKE256 collides.
+It reads one balance for each validator at `p` from genesis (`reachable_balancesMatch`).
 It is still a refund record, not a payout: an actual withdrawal needs eligible execution credentials.
+
+Their engines, `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`, take the upgrade `upgradeToPq config pre = .ok p` and a run from `p` (`PendingDepositsInput`).
 
 The run invariant is `BoundKeyProvenance`, at the first PQ state (`upgradeToPq_boundKeyProvenance`) and along any run from it (`Run.boundKeyProvenance`).
 While `d` waits, each holder of its bound key comes from the upgrade, or was created by a BLS-named deposit pending at `p` with the same record key, whose credentials it keeps up to the switch to compounding.
 While no validator holds that key, each deposit ahead of `d` in the queue names a BLS key or reaches a validator.
 So a deposit request that names the bound key in XMSS form joins the queue after `d` and cannot take the key first; the guard `processDepositRequest_of_legacy` keeps BLS-named requests out of the queue.
+The holder clause is tracked only for the bound key of `d`, and only while `d` is queued.
+A post-PQ XMSS-named deposit request needs no matching preregistration to join the queue, so it can create a holder of the bound key of a pair of BLS key and credentials that was never deposited.
+The queue-order argument protects `d` while it is queued, not such arbitrary pairs.
 The frames are in `Proofs/Transition/BoundKeySteps.lean`.
 From PQ a block and each epoch stage other than the pending deposits keep every validator's position and key, and only append to the queue (`RecordsKept`).
 They keep each validator's credentials up to the switch to compounding, or rewrite BLS ones (`CredentialsReach`).
@@ -85,9 +92,9 @@ A holder from the upgrade holds a derived key or a registered key (`upgradePqKey
 A derived key is SHAKE256 of 49 bytes and the bound key SHAKE256 of 81, so that arm is a proved collision (`BoundKeyHolder.credentialsFrom`).
 The registered arm is the one premise, `RegisteredKeysSeparated pre d`: no registration of `removeUnfinalizedRegistrations pre` that registers a key, rather than a consolidation target, registers the bound key of `d`.
 Why it matters: a registration's `pqKey` is chosen by its registrant, while the bound key is SHAKE256 of public inputs, the BLS key, the credentials and the domain byte.
-Without the Heze predeploy proof of possession, a registrant could register the bound key of someone else's legacy deposit, and that deposit would then top up the registrant's validator.
-So the premise holds exactly as far as the spec's proof-of-possession check holds ([heze/beacon-chain.md:613–618 at `9b46ad6ce`](https://github.com/ethlabs-org/consensus-specs/blob/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8/specs/heze/beacon-chain.md#L613-L618)).
-The Lean does not model that check.
+A registrant that could register the bound key of someone else's legacy deposit would have that deposit top up the registrant's validator.
+The Heze predeploy checks a proof of possession of a registered key, so a registrant cannot register it by copying the public bytes alone ([heze/beacon-chain.md:613–618 at `9b46ad6ce`](https://github.com/ethlabs-org/consensus-specs/blob/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8/specs/heze/beacon-chain.md#L613-L618)).
+`RegisteredKeysSeparated` remains an explicit assumption: it is not a consequence proved from that check, which the Lean does not model.
 
 ## PinDriftBound drops `within` on `fresh_unslashed` and `range` on `cap_le_cap_of_run` (pq-orbit-swarm task 362)
 

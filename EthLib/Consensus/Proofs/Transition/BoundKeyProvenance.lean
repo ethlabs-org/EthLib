@@ -564,9 +564,13 @@ A registration that names a consolidation target registers no key, and the upgra
 
 A registration's key is chosen by its registrant, while the bound key is SHAKE256 of public inputs.
 
-Heze's predeploy checks a proof of possession of a registered key; the Lean does not model it.
+Heze's predeploy checks a proof of possession of a registered key (heze/beacon-chain.md:613–618).
 
-So this premise holds exactly as far as that check holds. -/
+That check stops a registrant from registering a key by copying its public bytes alone.
+
+This premise remains an explicit assumption, not a consequence proved from that check.
+
+The Lean does not model the check. -/
 def RegisteredKeysSeparated (pre : BeaconState preset .hegota) (d : PendingDeposit) : Prop :=
   ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data,
     isPqConsolidation r.pqData = false →
