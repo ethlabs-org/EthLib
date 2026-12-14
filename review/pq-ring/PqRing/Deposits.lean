@@ -7,7 +7,7 @@ import EthLib.Consensus.Proofs.Mutators
 /-!
 # A deposit's validator, and when it makes an attesting candidate (lane R3, Deposits row)
 
-At PQ (consensus-specs 1747ff569) a deposit reaches its validator by `compute_deposit_pubkey`.
+At PQ (9b46ad6ce) a deposit reaches its validator by `compute_validator_deposit_pubkey`.
 
 A deposit to a new key with non-BLS withdrawal credentials adds a validator with its keys.
 
@@ -199,7 +199,7 @@ The appended validator is the deposit's, with the keys it names (`depositValidat
 
 A legacy deposit exits it at once (1747ff569 `apply_pending_deposit`). -/
 theorem applyPendingDeposit_newKey {checks : SignatureChecks} {b b' : BeaconState preset .pq}
-    {d : PendingDeposit} (new : depositTargetPosition b d.pubkey = none)
+    {d : PendingDeposit} (new : depositTargetPosition b d.pubkey d.withdrawalCredentials = none)
     (h : applyPendingDeposit config checks b d = .ok b') :
     b' = b ∨
       ∃ i : ValidatorIndex, i.toNat = b.validators.data.size ∧
@@ -248,7 +248,7 @@ theorem applyPendingDeposit_newKey {checks : SignatureChecks} {b b' : BeaconStat
 /-- D2. A deposit that reaches a validator changes no validator and no registration. -/
 theorem applyPendingDeposit_knownKey {checks : SignatureChecks} {b b' : BeaconState preset .pq}
     {d : PendingDeposit} {position : Nat}
-    (known : depositTargetPosition b d.pubkey = some position)
+    (known : depositTargetPosition b d.pubkey d.withdrawalCredentials = some position)
     (h : applyPendingDeposit config checks b d = .ok b') :
     b'.validators = b.validators ∧ registrationsOf b' = registrationsOf b := by
   obtain ⟨_, -, raised⟩ := applyPendingDeposit_known_increase known h
@@ -309,7 +309,7 @@ Either no validator was added, or the added one has activation epoch `FAR_FUTURE
 This is a statement about that one state, not about later states of a run. -/
 theorem applyPendingDeposit_newKey_not_candidate {checks : SignatureChecks} {s : RingState preset}
     {b' : BeaconState preset .pq} {d : PendingDeposit}
-    (new : depositTargetPosition s.beacon d.pubkey = none)
+    (new : depositTargetPosition s.beacon d.pubkey d.withdrawalCredentials = none)
     (h : applyPendingDeposit config checks s.beacon d = .ok b') {i : ValidatorIndex}
     (fresh : i.toNat = s.beacon.validators.data.size) (e : Epoch) :
     i ∉ getAttestingCandidates { s with beacon := b' } e := by
@@ -624,19 +624,20 @@ theorem processRegistryUpdates_activation_eligible {s t : RingState preset}
 
 It is dropped when its withdrawal credentials or its VRF root differ from the binding's.
 
-The key it names is `compute_deposit_pubkey` of its key field.
+The key it names is `compute_validator_deposit_pubkey` of its key field and credentials (9b46ad6ce).
 
 The state is unchanged, so nothing is queued and the binding stays.
 
 Its ETH stays in the deposit contract.
 
-This is the check of `process_deposit_request` (1747ff569 beacon-chain.md:2706–2726).
+This is the check of `process_deposit_request` (9b46ad6ce beacon-chain.md:2620–2645).
 
 Without a binding nothing is checked, so the first depositor to a key holds it (EIP-8530). -/
 theorem processDepositRequest_drops_unbound {b b' : BeaconState preset .pq}
     {request : DepositRequest} {entry : ValidatorPreregistration}
     (bound : (b.validatorPreregistrations (by decide)).data.find?
-      (·.pubkey == computeDepositPubkey request.pubkey.bytes) = some entry)
+      (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes
+        request.withdrawalCredentials) = some entry)
     (mismatch : preregistrationMatches entry request = false)
     (h : processDepositRequest b (by decide) request = .ok b') : b' = b := by
   unfold processDepositRequest at h

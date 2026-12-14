@@ -550,13 +550,13 @@ def depositIsLegacy (deposit : PendingDeposit) : Bool :=
 
 /-- The validator that `add_validator_to_registry` appends for a deposit at 1747ff569.
 
-It is the deposit's validator, with the key of `compute_deposit_pubkey`.
+It is the deposit's validator, with the key of `compute_validator_deposit_pubkey` (9b46ad6ce).
 
 Its VRF root is that of `compute_deposit_vrf_root`.
 
 The 48-byte key field takes the request form of the XMSS key. -/
 def depositValidatorPq (preset : Preset) (deposit : PendingDeposit) : Validator :=
-  let key := computeDepositPubkey deposit.pubkey.bytes
+  let key := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
   { getValidatorFromDeposit preset .pq (requestPubkey key) deposit.withdrawalCredentials
       deposit.amount with
     xmssPubkey := key, vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
@@ -572,12 +572,13 @@ def addValidatorPq (config : Config) (state : BeaconState preset .pq) (deposit :
     Except TransitionError (BeaconState preset .pq) := do
   let index ← liftAccessor (getIndexForNewValidator state)
   let state ← addValidatorToRegistry state
-    (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) deposit.withdrawalCredentials
+    (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+        deposit.withdrawalCredentials)) deposit.withdrawalCredentials
     deposit.amount
   let validator ← liftAccessor (getValidator state index)
   -- `add_validator_to_registry(state, pubkey, compute_deposit_vrf_root(deposit), ...)`
   let keyed := { validator with
-    xmssPubkey := computeDepositPubkey deposit.pubkey.bytes
+    xmssPubkey := computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
     vrfRoot := computeDepositVrfRoot deposit.pubkey.bytes deposit.signature }
   if !depositIsLegacy deposit then
     return ← liftAccessor (state.setValidator index keyed)
@@ -611,7 +612,8 @@ theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
       index.toNat = s.validators.data.size ∧
       u.validators.data = s.validators.data.push
         (getValidatorFromDeposit preset .pq
-          (requestPubkey (computeDepositPubkey deposit.pubkey.bytes))
+          (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+              deposit.withdrawalCredentials))
           deposit.withdrawalCredentials deposit.amount) ∧
       u.slot = s.slot ∧ regsOf u = regsOf s ∧
       ((depositIsLegacy deposit = false ∧
@@ -636,7 +638,8 @@ theorem addValidatorPq_cases {config : Config} {s t : BeaconState preset .pq}
   have found := getValidator_eq_ok_iff.mp (liftAccessor_ok.mp readOk)
   -- The validator read back is the one appended.
   have read : v = getValidatorFromDeposit preset .pq
-      (requestPubkey (computeDepositPubkey deposit.pubkey.bytes))
+      (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+          deposit.withdrawalCredentials))
       deposit.withdrawalCredentials deposit.amount := by
     rw [pushed, indexAt, Array.getElem?_push_size] at found
     exact (Option.some.inj found).symm
@@ -669,7 +672,8 @@ theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
       getCurrentEpoch t = getCurrentEpoch s ∧ regsOf t = regsOf s ∧
       (∀ j < s.validators.data.size, t.validators.data[j]? = s.validators.data[j]?) ∧
       ∃ w, t.validators.data[index.toNat]? = some w ∧
-        w.xmssPubkey = computeDepositPubkey deposit.pubkey.bytes ∧
+        w.xmssPubkey = computeValidatorDepositPubkey deposit.pubkey.bytes
+            deposit.withdrawalCredentials ∧
         w.vrfRoot = computeDepositVrfRoot deposit.pubkey.bytes deposit.signature ∧
         w.activationEpoch = FAR_FUTURE_EPOCH ∧
         (depositIsLegacy deposit = true → w.exitEpoch = getCurrentEpoch s) ∧
@@ -698,7 +702,8 @@ theorem addValidatorPq_summary {config : Config} {s t : BeaconState preset .pq}
     simp only [ite_eq_right_iff]
     omega
   have far : (getValidatorFromDeposit preset .pq
-      (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) deposit.withdrawalCredentials
+      (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes
+          deposit.withdrawalCredentials)) deposit.withdrawalCredentials
       deposit.amount).exitEpoch = FAR_FUTURE_EPOCH := rfl
   rcases branch with ⟨fresh, rfl⟩ | ⟨legacy, w, rfl⟩
   · obtain ⟨size, clock, regs, old, new⟩ := put (depositValidatorPq preset deposit)
@@ -800,7 +805,7 @@ theorem addValidatorPq_notLegacy (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     rw [fresh] at legacy
     cases legacy
   refine ⟨index, w, indexAt, found, ?_, ?_, far fresh, ?_⟩
-  · rw [key, computeDepositPubkey, notLegacy]
+  · rw [key, computeValidatorDepositPubkey, notLegacy]
     rfl
   · rw [root, computeDepositVrfRoot, notLegacy]
     rfl

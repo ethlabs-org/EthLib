@@ -52,7 +52,7 @@ private theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState pre
   obtain ⟨read, applied, moved, statuses, facts⟩ := passPendingDeposits_applied passed
   have within := passPendingDeposits_processed_le passed UInt64.zero_le
   have availNat := avail.2
-  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey
+  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i),
     (applied.filterMap tgt).toFinset, ?_, ?_, ?_, ?_⟩
   · refine (List.toFinset_card_le _).trans ((List.length_filterMap_le _ _).trans
@@ -134,7 +134,8 @@ private theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState pre
               · rfl
               · rw [h] at applies
                 exact absurd rfl applies
-            · rw [show tgt d = depositTargetPosition s d.pubkey from rfl, absent] at hd
+            · rw [show tgt d = depositTargetPosition s d.pubkey d.withdrawalCredentials from rfl,
+                absent] at hd
               cases hd)
       have used := facts.used
       simp only [UInt64.toNat_zero, Nat.zero_add] at used
