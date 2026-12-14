@@ -9147,28 +9147,55 @@ A window that crosses the upgrade stays true, because its drift charges the keys
 
 ### The a priori bound at PQ rests on two open laws
 
-`accountableDriftBoundPq_of_laws` ([DriftBoundPq](EthLib/Consensus/Proofs/DirectSafety/DriftBoundPq.lean), pq-orbit-swarm task 374, step 1) proves `AccountableDriftBoundPq balance` from `CoreMembershipLaw` and `CoreBalanceLaw balance`.
+`accountableDriftBoundPq_of_laws` ([DriftBoundPq](EthLib/Consensus/Proofs/AccountableSafetyPq/DriftBoundPq.lean), pq-orbit-swarm task 374, step 1) proves `AccountableDriftBoundPq balance` from `CoreMembershipLaw` and `CoreBalanceLaw balance`.
 Both laws are premises of this theorem only, as the fast confirmation headline carries `PinDeepBalanceDriftWithin`; no theorem derives them yet.
+The module sits in its own directory because the membership law reads predicates of `ForkChoice/FastConfirmation`, which imports `DirectSafety`.
 
 ```text
 stake (refKeys x) ≤ 3 * stake (accountableKeys) + 2 * coreDrift balance shared fin(b)
-                    + 6 * boundaryStake x
+                    + 2 * openingRotation x
                     + 6 * max (derivedRefills fin(b) left) (derivedRefills fin(b) right)
   ∨ HashEvidence  ∨ LegacyKeyCollision
 coreDrift balance shared high = coreMembershipBudget shared high + balance x high
 coreMembershipBudget shared high = coreChurnBudget (high + 1 - epoch x)
                                    + 5 * inheritedExitStake shared + 3 * slashedCoreStake x
+openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
+                    + stake (nextRefKeys x \ refKeys x)
 ```
 
-- The premises are those of the pre-Gloas form, less the withdrawal-delay, `SLOTS_PER_EPOCH` and `MaxEffectiveBalancesAligned` premises, which no proof here needs. `a.fork < .glamsterdam` and `b.fork < .glamsterdam` become `PqInSharedPrefix x`, and the form adds `RingWindow preset`. With `PqInSharedPrefix x` (`.pq ≤ x.fork`, `Settled.lean`) the ring premise needs no gate.
-- `CapOrder preset` is carried for the laws: `Run.coreLedger_of_genesis` takes it. `CapOrder.mainnet` and `CapOrder.minimal` give it, and `RingWindow.mainnet` and `RingWindow.minimal` give the ring window.
-- `stateDrift_le_coreMembershipDrift_add` splits each prefix's drift. Membership prices each key at its own event: a leaver at its last effective balance as a recent voter, a joiner at its first. Balance charges the falls to those prices and the rises from them.
-- The refills of seats slashed inside a tail are observed, not bounded a priori: `derivedRefills` is the largest `refillsAt` of a tail, the caps of the validators slashed there but not at `x`. A seat freed by slashing refills outside the core entry churn, and a tail slashing is evidence, not churn. Seats already slashed at `x` are a priori through `slashedCoreStake x`.
-- Both refill terms count three times. `get_attesting_candidates` drops slashed validators (`beacon-chain.md` L1418 at f48ccf95a), and their effective balance enters `departed_balance` (L1783), which funds the entry budget (L1790). So a slashed member's balance pays for entrants and for their displacements, and the slashed member itself is not charged. A separate reader found this on step 1, and the integrator ruled weight 3. Runs without slashed core members keep their figures.
-- The opening rotation at `x` is observed: `CoreMembershipLaw` carries 3 · `boundaryStake x`, and the bound 6 · `boundaryStake x`. On an empty tail the joiner sum is `boundaryStake x` and the boundary term two more copies, which at 47,616 ETH per copy (142,848 ETH) exceeds the 106,496 ETH one-time budget. Slashings before `x` can also fund entrants that displace unslashed members of the previous core (`beacon-chain.md` L1415–1419, L1778–1783 and L1790–1810 at f48ccf95a), and those slashed funders need not be in either core. For example, 16 slashed members at 8,192 ETH free 131,072 ETH, enough for 4,096 entrants at 32 ETH; with 16 empty seats, 4,080 members at 32 ETH (130,560 ETH) are displaced in one update. That is a local update pattern, not a trace from genesis. The cross-family review of step 1 found both, and the integrator ruled the observed term. Leaf 2 may replace it with a tighter prefix charge that it proves, for example one priced from slashings before the tail, but not with a bound from exit churn alone.
-- `inheritedExitStake shared` is the reference stake at `x` whose exit was booked before the PQ fork and has not landed at `x`. `preUpgradeExits` reads those positions at the shared run's last state before PQ. Exits booked at PQ are in the churn terms. The term is zero on every run, because no validator whose exit was booked before PQ ever enters the core: the upgrade core takes only candidates with no exit set (`fork.md` L498 at f48ccf95a, `computeUpgradeCore`), later entrants must also have none (`beacon-chain.md` L1794, `computeCoreIndicesFrom`), and nothing clears an exit. Leaf 2 proves it zero; a later change may then drop it.
-- **Open, leaf 2: `CoreMembershipLaw`**, from the core ledger and the exit law past depth 40. It owes the boundary fold (loss plus boundary stake within the window's removals, after the opening rotation that the observed term carries) and a per-landing-epoch exit bound past depth 40. That bound also takes the exit churn state that the upgrade carries over (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577): a one-time allowance of at most one pre-PQ epoch's exit churn. It exceeds the PQ exit churn only when the total stake before PQ exceeds 67.1M ETH, and today's total is about 34.8M ETH.
-- **Open, leaf 3: `CoreBalanceLaw`**, at any depth, after pq-orbit-swarm task 350. Its budget `balance` is a parameter until then.
+- **Premises.** They are those of the pre-Gloas form, less the withdrawal-delay, `SLOTS_PER_EPOCH` and `MaxEffectiveBalancesAligned` premises, which no proof here needs.
+  - `a.fork < .glamsterdam` and `b.fork < .glamsterdam` become `PqInSharedPrefix x`.
+  - The form adds `RingWindow preset`; `PqInSharedPrefix x` (`Settled.lean`) gives the PQ gate.
+  - For the membership law it adds `ExitChurnOrder config` (`ExitReserveBound.lean`), `RingStakeFits config preset` and `PinUpgradeCarries config checks g` (`PinCarriesDrain.lean`), as the fast confirmation headline does.
+  - `RingStakeFits` states once that a full core and orbit at the PQ cap fit `2 * 10^17` Gwei. `RingStakeFits.mainnet` and `RingStakeFits.minimal` prove it.
+  - `CapOrder preset` is carried for `Run.coreLedger_of_genesis`. `CapOrder.mainnet` and `.minimal`, `RingWindow.mainnet` and `.minimal`, and `ExitChurnOrder.mainnet` and `.minimal` give the others.
+  - The membership law also takes `¬ LegacyKeyCollision shared.legacyKeys`, which the bound supplies from its own last alternative.
+- **The split.** `stateDrift_le_coreMembershipDrift_add` splits each prefix's drift.
+  - Membership prices each key at its least effective balance over the tail states where a held core (previous, current or next) has it (`minWeight`). That price is at most the balance at the update that admits or removes the key, and at most the balance at its exit booking.
+  - Balance charges the falls to that price and the rises from it. So leaf 3 also owes a dip followed by a recovery. If it cannot prove that, the fallback is an explicit one-update lag term (top-ups, consolidation landings and rewards in the epoch after an update), priced on mainnet before it is taken.
+- **The opening rotation is observed** (`openingRotation x`, charged twice in the bound). The two core updates before `x` are outside the tail's ledger.
+  - The update at the end of epoch(x) − 2 left the boundary keys at `x`: on an empty tail they count three times.
+  - The update at the end of epoch(x) − 1 wrote `x`'s next core: from epoch(x) + 1 the keys it dropped count twice and those it admitted once.
+  - Slashings before `x` can fund either rotation, because they drop slashed validators from the candidates and add their balance to the entry budget (`beacon-chain.md` L1415–1419, L1778–1783 and L1790–1810 at f48ccf95a). Those slashed funders need not be in any core.
+  - For example, 16 slashed members at 8,192 ETH free 131,072 ETH, enough for 4,096 entrants at 32 ETH. With 16 empty seats, 4,080 members at 32 ETH (130,560 ETH) are displaced in one update. That is a local update pattern, not a trace from genesis.
+  - The cross-family review of step 1 found the first update, and leaf 2's plan the second. The integrator ruled both observed. Leaf 2 may replace them with a tighter prefix charge that it proves, but not with a bound from exit churn alone.
+- **Refills are observed in the tails.** `derivedRefills` is the largest `refillsAt` of a tail: the caps of the validators slashed there but not at `x`. Seats already slashed at `x` are a priori through `slashedCoreStake x`.
+- **Both refill terms count three times.** `get_attesting_candidates` drops slashed validators (`beacon-chain.md` L1418 at f48ccf95a), and their effective balance enters `departed_balance` (L1783), which funds the entry budget (L1790). So a slashed member's balance pays for entrants and for their displacements, and the slashed member itself is not charged. A separate reader found this on step 1, and the integrator ruled weight 3. Runs without slashed core members keep their figures.
+- **`inheritedExitStake shared`** is the reference stake at `x` whose exit was booked before the PQ fork and has not landed at `x`. `preUpgradeExits` reads those positions at the shared run's last state before PQ.
+  - Exits booked at PQ are in the churn terms.
+  - The term is zero on every run without a key collision, because no validator whose exit was booked before PQ ever enters the core. The upgrade core takes only candidates with no exit set (`fork.md` L498 at f48ccf95a, `computeUpgradeCore`), later entrants must have none either (`beacon-chain.md` L1794, `computeCoreIndicesFrom`), and nothing clears an exit.
+  - A current member can still book an exit and stay in the core while it is active (`beacon-chain.md` L1792–1795).
+  - Leaf 2 proves the term zero; a later change may then drop it.
+- **A departure's balance can rise after its exit is booked,** and the rise pays three times.
+  - A consolidation still lands on a target that booked its exit or was slashed after the request was queued. `process_consolidation_request` rejects a target that is already exiting, but `process_pending_consolidations` does not check. This is Electra behaviour, and the stake stays slashable until it is withdrawable.
+  - Rewards add at most one increment for each departure.
+  - `coreChurnBudget` therefore adds 3k + 3·⌈(e + k) / 32 ETH⌉ per epoch. Under freed-seats-only funding the extra would pay only for the refill of the freed seat, so it would be about k + ⌈(e + k) / 32 ETH⌉ (1,120 ETH per epoch at the cap, against 3,360).
+- **Open, leaf 2 (pq-orbit-swarm task 380): `CoreMembershipLaw`**, from the core ledger and the exit law past depth 40. It owes:
+  - the boundary fold of the tail's own updates;
+  - a per-landing-epoch exit bound past depth 40, which reads the carried exit churn state (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577) through `PinUpgradeCarries`;
+  - `inheritedExitStake shared = 0`;
+  - the weight-3 bound on slashed departures.
+- **Open, leaf 3 (pq-orbit-swarm task 381): `CoreBalanceLaw`**, at any depth, after pq-orbit-swarm task 350. Its budget `balance` is a parameter until then.
 
 `coreChurnBudget` counts a departure five times: it leaves, and its effective balance pays for an entrant and for a displacement.
 At pq-orbit f48ccf95a, `compute_core_indices_and_update_churn` (`beacon-chain.md` L1771–1810) funds the entry budget with the carry, the core entry churn and the effective balance of the members that left. It admits entrants in rank order, and each one takes a free seat or displaces the lowest-ranked member.
@@ -9176,17 +9203,17 @@ So in a core with lower-balance members at its bottom, one departure frees a sea
 For example, a 2,048 ETH member leaves a core whose lowest members hold 32 ETH, with core entry churn 257 ETH and no carry: the budget is 2,305 ETH. It admits 72 candidates of 32 ETH that rank above those members by the hash tie-break (2,304 ETH). One takes the free seat and 71 displace members, so 2,048 + 2,272 = 4,320 ETH leaves the core in one update. The departed balance alone pays for 64 of the entrants, and so for 63 displacements (2,016 ETH) beyond the exit churn.
 A core of 8,192 ETH members only cannot take this path.
 
-**A property that breaks under the current spec:** the weak subjectivity formula does not charge a path that removes core stake. The formula (`compute_weak_subjectivity_period`, `weak-subjectivity.md` at f48ccf95a) charges exit, consolidation and core entry churn at weight 1, so it does not charge displacements paid by departed balance. The proposed spec fix is freed-seats-only funding (trial commit 61686ae9b, which also counts consolidation churn at 4/3), pending fradamt. If it is adopted, a follow-up restores the weight-3 budget with a joint ledger law, and weight 1 for the refill terms.
+**A property that breaks under the current spec:** the weak subjectivity formula does not charge a path that removes core stake. The formula (`compute_weak_subjectivity_period`, `weak-subjectivity.md` at f48ccf95a) charges exit, consolidation and core entry churn at weight 1, so it does not charge displacements paid by departed balance. The proposed spec fix is freed-seats-only funding (trial commit 61686ae9b, which also counts consolidation churn at 4/3), pending fradamt. If it is adopted, a follow-up restores the weight-3 departure budget with a joint ledger law, weight 1 for the refill terms, and the smaller rise charge above.
 
-Figures (arithmetic, not checked by a theorem except `coreChurnBudget_mainnet`). They hold only when `inheritedExitStake shared`, `slashedCoreStake x`, `boundaryStake x` and `balance` are zero, and the tail refills are zero, which also requires that no validator counted by `refillsAt` is newly slashed in either tail, including validators outside the core.
+Figures (arithmetic, not checked by a theorem except `coreChurnBudget_mainnet`). They hold only when `inheritedExitStake shared`, `slashedCoreStake x`, `openingRotation x` and `balance` are zero. They also need the tail refills to be zero, which requires that no validator counted by `refillsAt` is newly slashed in either tail, including validators outside the core.
 
 | Shape | coreDrift, mainnet cap churns | At 256 epochs, full core of 50,331,648 ETH | 10% decay | Empty |
 | --- | --- | --- | --- | --- |
-| Proved shape, weight 5 (`coreChurnBudget_mainnet`) | 106,496 + 16,896 per epoch ETH | 13,822,634 ETH accountable | about 441 epochs | about 1,483 epochs |
-| Conditional on freed-seats-only funding, not adopted: weight 3 | 73,728 + 10,752 per epoch ETH | 14,893,056 ETH accountable | about 695 epochs | about 2,334 epochs |
+| Proved shape (`coreChurnBudget_mainnet`) | 106,496 + 20,256 per epoch ETH | 13,249,194 ETH accountable | about 367 epochs | about 1,237 epochs |
+| Conditional on freed-seats-only funding, not adopted | 73,728 + 11,872 per epoch ETH | 14,701,909 ETH accountable | about 630 epochs | about 2,114 epochs |
 
-- An exit queue booked before PQ adds nothing to the core's bound, because no validator whose exit was booked before PQ ever enters the core. A current member can book an exit and stay in the core while it is active (`beacon-chain.md` L1792–1795). As an illustration of what is excluded: today's mainnet exit queue is 2,124,620 ETH, the effective balance of the 55,132 validators with status `active_exiting`. It was read from the public beacon API at `ethereum-beacon-api.publicnode.com` (`/eth/v1/beacon/states/head/validators?status=active_exiting`), at head slot 15,868,806 on 2026-12-14 about 12:01 UTC. It counts consolidation sources and excludes pending partial withdrawals.
-- At the churn limits of 34.8M ETH of active stake, the weight-5 shape reaches the 10% decay after about 583 epochs (2.6 days), against the formula's period of about 1,148 epochs (5.1 days). The 583 epochs use the rates at that stake, while the theorem uses the rates at the PQ cap. The 1,148 epochs include the 256-epoch withdrawal delay, so the formula's churn term is about 894 epochs.
+- An exit queue booked before PQ adds nothing to the core's bound, as above. As an illustration of what is excluded: today's mainnet exit queue is 2,124,620 ETH, the effective balance of the 55,132 validators with status `active_exiting`. It was read from the public beacon API at `ethereum-beacon-api.publicnode.com` (`/eth/v1/beacon/states/head/validators?status=active_exiting`), at head slot 15,868,806 on 2026-12-14 about 12:01 UTC. It counts consolidation sources and excludes pending partial withdrawals.
+- At the churn limits of 34.8M ETH of active stake, the proved shape reaches the 10% decay after about 486 epochs, and the freed-seats shape after about 835. The formula's churn term there is about 894 epochs; its period of about 1,148 epochs adds the 256-epoch withdrawal delay. The theorem itself uses the rates at the PQ cap, not these stake-specific rates.
 - The ring's turnover above EIP-8061 is deliberate: a seat refill for each departure, and core entry churn counted 3 × 512 ETH against activation churn of 256 ETH.
 - In an inactivity leak the leak term grows quadratically: a whole core that leaks loses core·n(n+1)/2^25 over n epochs, 7.4% of the core at one week (1,575 epochs).
 

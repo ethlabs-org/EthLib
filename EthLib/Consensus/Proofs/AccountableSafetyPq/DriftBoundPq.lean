@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 
 /-!
 # Direct accountable safety at PQ with an a priori core drift
@@ -14,111 +15,145 @@ It reduces the bound to a core membership law and a core balance law on each pre
 
 namespace EthLib.Consensus.DirectSafety
 
-open Base Cryptography.Bls
+open Base Cryptography.Bls Models.Network
 
 variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## The prices of a key along a tail -/
 
-/-- A key's effective balance at the last state of the tail where it is a recent FFG voter.
+/-- The unslashed keys of the next epoch's FFG voters.
 
-A key that is no recent voter on the tail keeps its effective balance at the start. -/
-noncomputable def lastWeight {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → BLSPubkey → Nat
-  | _, .nil => effectiveWeight x.state
-  | y, .snoc pre _ => fun k => by
-    classical
-    exact if k ∈ recentRefKeys y.state then effectiveWeight y.state k else lastWeight pre k
+From PQ they are the next core that the ring holds. -/
+noncomputable def nextRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    Finset BLSPubkey := by
+  classical
+  exact (keysAt s (justificationVoters s (getCurrentEpoch s + 1))).filter (¬ SlashedAt s ·)
 
-/-- A key's effective balance at the first state of the tail where it is a recent FFG voter. -/
-noncomputable def firstWeight {x : ForkedBeaconState preset} :
+/-- The unslashed keys of the cores a state holds: its previous, current and next. -/
+noncomputable def heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    Finset BLSPubkey :=
+  recentRefKeys s ∪ nextRefKeys s
+
+/-- A key's least effective balance over the states of the tail where a held core has it.
+
+It is `none` when no state of the tail holds the key. -/
+noncomputable def minWeight {x : ForkedBeaconState preset} :
     {y : ForkedBeaconState preset} → Run config checks x y → BLSPubkey → Option Nat
   | _, .nil => fun k => by
     classical
-    exact if k ∈ recentRefKeys x.state then some (effectiveWeight x.state k) else none
+    exact if k ∈ heldRefKeys x.state then some (effectiveWeight x.state k) else none
   | y, .snoc pre _ => fun k => by
     classical
-    exact match firstWeight pre k with
-      | some w => some w
-      | none => if k ∈ recentRefKeys y.state then some (effectiveWeight y.state k) else none
+    exact if k ∈ heldRefKeys y.state then
+      some (((minWeight pre k).map (min · (effectiveWeight y.state k))).getD
+        (effectiveWeight y.state k))
+    else minWeight pre k
 
-/-- A recent FFG voter at the end of a tail has its last price there. -/
-theorem lastWeight_of_mem {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    {k : BLSPubkey} (member : k ∈ recentRefKeys y.state) :
-    lastWeight tail k = effectiveWeight y.state k := by
+/-- A key that the end of a tail holds has a least price, at most its price there. -/
+theorem minWeight_le_end {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    {k : BLSPubkey} (held : k ∈ heldRefKeys y.state) :
+    (minWeight tail k).getD 0 ≤ effectiveWeight y.state k := by
   cases tail with
-  | nil => rfl
-  | snoc pre step => simp [lastWeight, member]
+  | nil => simp [minWeight, held]
+  | snoc pre step =>
+    simp only [minWeight, held, ite_true, Option.getD_some]
+    cases minWeight pre k <;> simp
 
-/-- A recent FFG voter at the start of a tail has its first price there. -/
-theorem firstWeight_of_mem_start {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    {k : BLSPubkey} (member : k ∈ recentRefKeys x.state) :
-    firstWeight tail k = some (effectiveWeight x.state k) := by
+/-- A key that the start of a tail holds has a least price, at most its price there. -/
+theorem minWeight_le_start {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    {k : BLSPubkey} (held : k ∈ heldRefKeys x.state) :
+    ∃ w, minWeight tail k = some w ∧ w ≤ effectiveWeight x.state k := by
   induction tail with
-  | nil => simp [firstWeight, member]
-  | snoc pre step ih => simp [firstWeight, ih]
+  | nil => exact ⟨_, by simp [minWeight, held], le_rfl⟩
+  | snoc pre step ih =>
+    obtain ⟨w, eq, le⟩ := ih
+    simp only [minWeight, eq]
+    split
+    · exact ⟨_, rfl, (min_le_left _ _).trans le⟩
+    · exact ⟨w, rfl, le⟩
+
+/-- The recent FFG voters of a state are among the keys its cores hold. -/
+theorem recentRefKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    recentRefKeys s ⊆ heldRefKeys s :=
+  Finset.subset_union_left
 
 /-! ## The drift split into membership and balances -/
 
-/-- The membership part of the drift of a tail, with each key at the price of its own event.
+/-- The membership part of the drift of a tail, with each key at its least held price.
 
-A key of the reference set that is no recent voter at the end counts twice, at its last price.
+A key of the reference set that is no recent voter at the end counts twice.
 
-A recent voter at the end outside the reference set counts once, at its first price.
+A recent voter at the end outside the reference set counts once.
 
-The boundary stake counts twice. -/
+A key of the boundary stake counts twice. -/
 noncomputable def coreMembershipDrift {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) : Nat := by
   classical
   exact 2 * (∑ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
-        (· ∉ recentRefKeys y.state), lastWeight tail k) +
-    (∑ k ∈ (recentRefKeys y.state).filter (· ∉ refKeys x.state), (firstWeight tail k).getD 0) +
-    2 * boundaryStake y
+        (· ∉ recentRefKeys y.state), (minWeight tail k).getD 0) +
+    (∑ k ∈ (recentRefKeys y.state).filter (· ∉ refKeys x.state), (minWeight tail k).getD 0) +
+    2 * (∑ k ∈ recentRefKeys y.state \ refKeys y.state, (minWeight tail k).getD 0)
 
-/-- The balance part of the drift of a tail.
+/-- The balance part of a tail's drift: the falls to the least held price and the rises from it.
 
-Each unslashed reference key counts twice its fall from the start to its last price.
+Each unslashed reference key counts twice its fall from the start.
 
-Each recent voter at the end counts once its rise from its first price. -/
+Each boundary key counts twice, and each recent voter at the end once, its rise to the end. -/
 noncomputable def coreBalanceDrift {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) : Nat := by
   classical
   exact 2 * (∑ k ∈ (refKeys x.state).filter (¬ SlashedAt y.state ·),
-        (effectiveWeight x.state k - lastWeight tail k)) +
-    ∑ k ∈ recentRefKeys y.state, (effectiveWeight y.state k - (firstWeight tail k).getD 0)
+        (effectiveWeight x.state k - (minWeight tail k).getD 0)) +
+    2 * (∑ k ∈ recentRefKeys y.state \ refKeys y.state,
+        (effectiveWeight y.state k - (minWeight tail k).getD 0)) +
+    ∑ k ∈ recentRefKeys y.state, (effectiveWeight y.state k - (minWeight tail k).getD 0)
 
 /-- The drift of a tail's end is at most its membership part plus its balance part. -/
 theorem stateDrift_le_coreMembershipDrift_add {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) :
     stateDrift x y ≤ coreMembershipDrift tail + coreBalanceDrift tail := by
   classical
-  -- A reference key that stays a recent voter falls to its last price, which is its price at `y`.
+  -- A reference key that stays a recent voter falls to at most its least price.
   --
-  -- One that leaves loses its whole weight: its fall to its last price, then that price.
+  -- One that leaves loses its whole weight: its fall to its least price, then that price.
   have loss : referenceLoss x y ≤
       (∑ k ∈ (refKeys x.state).filter (¬ SlashedAt y.state ·),
-        (effectiveWeight x.state k - lastWeight tail k)) +
+        (effectiveWeight x.state k - (minWeight tail k).getD 0)) +
       ∑ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
-        (· ∉ recentRefKeys y.state), lastWeight tail k := by
+        (· ∉ recentRefKeys y.state), (minWeight tail k).getD 0 := by
     unfold referenceLoss
     rw [Finset.sum_filter (· ∉ recentRefKeys y.state), ← Finset.sum_add_distrib]
     refine Finset.sum_le_sum fun k _ => ?_
     by_cases recent : k ∈ recentRefKeys y.state
-    · simp [Models.supported, recent, lastWeight_of_mem tail recent]
+    · have least := minWeight_le_end tail (recentRefKeys_subset_heldRefKeys _ recent)
+      simp only [Models.supported, recent, ite_true, not_true_eq_false, ite_false]
+      omega
     · simp only [Models.supported, recent, ite_false, not_false_eq_true, ite_true]
       omega
-  -- A recent voter at `y` from the reference set rises from its price at `x`, its first price.
+  -- A boundary key's weight is its least price and its rise from it.
+  have boundary : boundaryStake y ≤
+      (∑ k ∈ recentRefKeys y.state \ refKeys y.state, (minWeight tail k).getD 0) +
+      ∑ k ∈ recentRefKeys y.state \ refKeys y.state,
+        (effectiveWeight y.state k - (minWeight tail k).getD 0) := by
+    unfold boundaryStake Models.stake
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_le_sum fun k _ => by omega
+  -- A recent voter at `y` from the reference set rises from at least its least price.
   --
-  -- Another one gains its whole weight: its first price, then its rise from it.
+  -- Another one gains its whole weight: its least price, then its rise from it.
   have gain : referenceGain x y ≤
-      (∑ k ∈ recentRefKeys y.state, (effectiveWeight y.state k - (firstWeight tail k).getD 0)) +
-      ∑ k ∈ (recentRefKeys y.state).filter (· ∉ refKeys x.state), (firstWeight tail k).getD 0 := by
+      (∑ k ∈ recentRefKeys y.state,
+        (effectiveWeight y.state k - (minWeight tail k).getD 0)) +
+      ∑ k ∈ (recentRefKeys y.state).filter (· ∉ refKeys x.state), (minWeight tail k).getD 0 := by
     unfold referenceGain
     rw [Finset.sum_filter (· ∉ refKeys x.state), ← Finset.sum_add_distrib]
     refine Finset.sum_le_sum fun k _ => ?_
     by_cases reference : k ∈ refKeys x.state
-    · have first := firstWeight_of_mem_start tail (refKeys_subset_recentRefKeys _ reference)
-      simp [Models.supported, reference, first]
+    · obtain ⟨w, eq, le⟩ := minWeight_le_start tail
+        (recentRefKeys_subset_heldRefKeys _ (refKeys_subset_recentRefKeys _ reference))
+      simp only [Models.supported, reference, ite_true, not_true_eq_false, ite_false, eq,
+        Option.getD_some]
+      omega
     · simp only [Models.supported, reference, ite_false, not_false_eq_true, ite_true]
       omega
   unfold stateDrift coreMembershipDrift coreBalanceDrift
@@ -164,20 +199,33 @@ def coreChurnBudget (config : Config) (preset : Preset) (epochs : Nat) : Nat :=
   -- A departure counts five times.
   --
   -- It leaves, and its balance pays for an entrant that joins and one that displaces.
-  3 * (bank + epochs * coreEntryChurnCapPq config preset) + 5 * departures
+  --
+  -- A departure's balance can rise after its exit is booked, and the rise pays three times.
+  --
+  -- A consolidation still lands on a target that booked its exit: at most the consolidation churn.
+  --
+  -- Rewards add at most one increment for each departure of `MIN_ACTIVATION_BALANCE` or more.
+  let lateCredit := consolidationChurnCapPq config preset +
+    (exitChurnCapPq config preset + consolidationChurnCapPq config preset +
+        preset.MIN_ACTIVATION_BALANCE.toNat - 1) / preset.MIN_ACTIVATION_BALANCE.toNat *
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  3 * (bank + epochs * coreEntryChurnCapPq config preset) + 5 * departures +
+    3 * (epochs * lateCredit)
 
-/-- On mainnet the core churn charge is 106,496 ETH plus 16,896 ETH per epoch. -/
+/-- On mainnet the core churn charge is 106,496 ETH plus 20,256 ETH per epoch. -/
 theorem coreChurnBudget_mainnet (epochs : Nat) :
     coreChurnBudget Config.mainnet Preset.mainnet epochs =
-      (106496 + 16896 * epochs) * 1000000000 := by
+      (106496 + 20256 * epochs) * 1000000000 := by
   have exit : exitChurnCapPq Config.mainnet Preset.mainnet = 2048000000000 := by decide
   have consolidation : consolidationChurnCapPq Config.mainnet Preset.mainnet = 1024000000000 := by
     decide
   have entry : coreEntryChurnCapPq Config.mainnet Preset.mainnet = 512000000000 := by decide
   have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat = 8192000000000 := by decide
+  have activation : Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat = 32000000000 := by decide
+  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 1000000000 := by decide
   unfold coreChurnBudget
   dsimp only
-  rw [exit, consolidation, entry, cap]
+  rw [exit, consolidation, entry, cap, activation, increment]
   omega
 
 /-- The epochs of a window from `x` up to epoch `high + 1`. -/
@@ -270,21 +318,47 @@ theorem derivedRefills_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
   · exact le_max_left _ _
   · exact le_rfl
 
+/-! ## The opening rotation and the stake fit -/
+
+/-- The rotation that `x` inherits from the two core updates before it, priced at `x`.
+
+The update before the last left the previous core's keys outside the current one: three times.
+
+The last update dropped current keys from the next core, twice, and admitted next keys, once. -/
+noncomputable def openingRotation (x : ForkedBeaconState preset) : Nat :=
+  3 * boundaryStake x +
+    2 * Models.stake (effectiveWeight x.state) (refKeys x.state \ nextRefKeys x.state) +
+    Models.stake (effectiveWeight x.state) (nextRefKeys x.state \ refKeys x.state)
+
+/-- A full core and a full orbit at the PQ cap fit `2 * 10^17` Gwei. -/
+def RingStakeFits (config : Config) (preset : Preset) : Prop :=
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤
+    2 * 10 ^ 17
+
+/-- The mainnet stake fits. -/
+theorem RingStakeFits.mainnet : RingStakeFits Config.mainnet Preset.mainnet := by
+  unfold RingStakeFits; decide
+
+/-- The minimal stake fits. -/
+theorem RingStakeFits.minimal : RingStakeFits Config.minimal Preset.minimal := by
+  unfold RingStakeFits; decide
+
 /-! ## The two laws and the bound -/
 
 /-- An open law on every prefix of a tail from PQ: the membership drift fits its budget.
 
-The budget is the a priori membership budget, plus three times the refills observed at its end.
-
-It adds three times the boundary stake at `x`, observed: the opening rotation that `x` inherits.
-
-The run to `x` starts at genesis, the caps are ordered and the ring window holds. -/
+Its budget adds the observed opening rotation at `x` and three times the observed refills. -/
 def CoreMembershipLaw : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
+  -- The run to `x` starts at genesis, the caps are ordered and the ring window holds.
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  -- The departure queues obey their churn order, the stake fits, and the upgrade's carries fit.
+  ExitChurnOrder config → RingStakeFits config preset → PinUpgradeCarries config checks g →
+  -- The prefix's legacy keys do not collide.
+  ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
-      coreMembershipBudget shared high + 3 * boundaryStake x + 3 * refillsAt x u
+      coreMembershipBudget shared high + openingRotation x + 3 * refillsAt x u
 
 /-- An open law on every prefix of a tail from PQ: the balance drift fits `balance x high`.
 
@@ -305,9 +379,9 @@ noncomputable def coreDrift (balance : ForkedBeaconState preset → Nat → Nat)
 
 The unslashed core stake at `x` is at most three times the accountable stake, plus three terms.
 
-They are twice the core drift, six times the boundary stake at `x` and six times the refills.
+They are twice the core drift, twice the opening rotation at `x` and six times the refills.
 
-The last two are observed: the opening rotation at `x`, and the refills the two tails observe. -/
+The last two are observed: the rotation that `x` inherits, and the refills the tails observe. -/
 def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
   -- Two runs extend a common run from a genesis state `g` to `x`.
@@ -316,6 +390,8 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
   Parameters preset → Genesis (config := config) (checks := checks) g →
   -- The preset orders its caps, and from PQ its ring window holds.
   CapOrder preset → RingWindow preset →
+  -- The departure queues obey their churn order, the stake fits, and the upgrade's carries fit.
+  ExitChurnOrder config → RingStakeFits config preset → PinUpgradeCarries config checks g →
   -- The upgrade to PQ is in the shared prefix.
   PqInSharedPrefix x →
   -- `x` is at most one epoch past the finalized epoch of `b`.
@@ -331,7 +407,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
         3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
           2 * coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat +
           -- The opening rotation at `x` is observed: slashings before `x` can fund it.
-          6 * boundaryStake x +
+          2 * openingRotation x +
           -- The refills of seats slashed in a tail are observed, not bounded a priori.
           --
           -- Each refill pays for an entrant and for its displacements, so it counts three times.
@@ -342,25 +418,27 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
     -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision shared.legacyKeys
 
-/-- A tail's observed drift is at most the core drift plus three times its opening and refills. -/
+/-- A tail's observed drift is at most the core drift, the opening and three times its refills. -/
 theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat → Nat}
     (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks))
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance)
     {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (ring : RingWindow preset) (upgraded : PqInSharedPrefix x)
-    (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (carries : PinUpgradeCarries config checks g) (keys : ¬ LegacyKeyCollision shared.legacyKeys)
+    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
-      coreDrift balance shared high + 3 * boundaryStake x + 3 * derivedRefills high tail := by
+      coreDrift balance shared high + openingRotation x + 3 * derivedRefills high tail := by
   refine derivedDrift_le_of_prefixes high start
-    (fun pre => coreDrift balance shared high + 3 * boundaryStake x + 3 * derivedRefills high pre)
+    (fun pre => coreDrift balance shared high + openingRotation x + 3 * derivedRefills high pre)
     (fun pre step _ => Nat.add_le_add_left
       (Nat.mul_le_mul_left 3 (derivedRefills_le_snoc high pre step)) _)
     (fun pre _ within => ?_) tail
   -- Each prefix splits into its membership and balance parts, and each fits its law.
   have split := stateDrift_le_coreMembershipDrift_add pre
-  have member := membership shared pre high genesis caps ring upgraded within
+  have member :=
+    membership shared pre high genesis caps ring order fits carries keys upgraded within
   have balanced := balances shared pre high genesis caps ring upgraded within
   have refills := refillsAt_le_derivedRefills high pre within
   unfold coreDrift
@@ -371,23 +449,26 @@ theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → 
     (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks))
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance) :
     AccountableDriftBoundPq (config := config) (checks := checks) balance := by
-  intro g x a b shared left right parameters genesis caps window upgraded start enoughA enoughB
-    ordered conflict
+  intro g x a b shared left right parameters genesis caps window order fits carries upgraded start
+    enoughA enoughB ordered conflict
+  -- A collision of the prefix's legacy keys is the bound's last alternative.
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
   rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
-    enoughB ordered conflict with evidence | keys
+    enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
-    · -- Each tail's observed drift fits the core drift plus three times that tail's refills.
+    · -- Each tail's observed drift fits the core drift, the opening and three times its refills.
       have onLeft := derivedDrift_le_coreDrift membership balances shared left _ genesis caps
-        window upgraded start
+        window order fits carries keys upgraded start
       have onRight := derivedDrift_le_coreDrift membership balances shared right _ genesis caps
-        window upgraded start
+        window order fits carries keys upgraded start
       have larger : max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
           (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ≤
-          coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat + 3 * boundaryStake x +
+          coreDrift balance shared b.state.finalizedCheckpoint.epoch.toNat + openingRotation x +
             3 * max (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
               (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) :=
         max_le (onLeft.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (le_max_left _ _)) _))
           (onRight.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (le_max_right _ _)) _))
       exact .inl (.inl (by omega))
     · exact .inl (.inr hashes)
-  · exact .inr keys
+  · exact .inr collision
