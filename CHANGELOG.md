@@ -50,6 +50,47 @@ pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `Bridge
 - New, supporting (`PinInflowCaps.lean`): `ExitedCapSame` with `ExitedCapSame.refl`, `.trans`, `.of_far` and `.of_fields`, `ExitedCapKept`, `exitedCapSame_executionCredentials` and `exitedCapKeptBlockLaws`.
 - New, supporting (`Proofs/Transition/IneligibleRewardsPq.lean`): `scaleOrbitDeltas_getD_zero` and `processRewardsAndPenalties_balance_of_ineligible_pq` (from PQ the rewards leave an ineligible balance alone).
 
+### The pin producer's end bookkeeping (pq-orbit-swarm task 349, part a)
+
+- New: `pinUplift_le_pinCohort` (`Proofs/ForkChoice/FastConfirmation/PinEndTransport.lean`): the cohort's uplift is at most its caps, when the registry fits 64-bit indices.
+- New: `runEndPart_le_mul` and `runEndParts_le_call` (same file): a run's sum of one end part, or of its kept rises and falls, is at most the run's count of epochs times a bound on each end, such as the call's parts under `PinEndsTransport`.
+- New: `Run.pinInflow_append` (same file): a run's inflow reads add over its two parts, so a branch run's reads join those from `fin` to the split.
+- New: `pinInflowReadAt`, `Step.pinInflowBefore`, `Run.pinInflowBefore`, `Step.pinInflow_slot`, `Run.pinInflowBefore_append` and `Run.pinInflowBefore_le` (same file): a step's inflow read as a function of its input state, and a run's reads at steps whose input's epoch is before a given epoch.
+- New: `Run.pinInflowBefore_le_share` and `Run.pinInflowBefore_le_share_of_split` (same file): on any run from `fin`, or from the split after a run from `fin`, the reads before the call's epoch into a key outside the charged sources are at most that key's `pinInflowShare`. Unlike `Run.pinInflow_le_share`, the run may end after the call's epoch.
+- New: `pinDepositCredit`, `pinDueStake` and `dueFreeRise` (same file): an end's kept rise with the due stake taken out of its transfers, keeping the due sources among the band recipients.
+- New: `dueFreeRise_le_keptRise`, `dueFreeRise_le_of_keptRise_le` and `dueFreeRise_bounds` (same file): `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`.
+- New: `effectiveRise_le_pq_risers_split` (`Proofs/Transition/EffectiveRise.lean`): `effectiveRise_le_pq_risers_inside` with the slot that ends the epoch given, and a second bound: less what that slot's input reads from the consolidations into each key, the rises fit without the due stake. `effectiveRise_le_pq_risers_inside` keeps its statement and now finds that slot and reads the first bound.
+- New: `PinBranchDrift.pinEndRise_sub_inflow_le` (`Proofs/ForkChoice/FastConfirmation/PinBranchDrift.lean`): from PQ, at an epoch end, the pin's risers' rises less their consolidation reads at the end's input are at most the end's reward rise plus its deposit credit.
+- New: `slot_last_of_crossing` and `pinEndRise_sub_inflow_le_dueFreeRise` (`PinEndTransport.lean`): a slot step that crosses an epoch starts at its last slot, so `pinInflowReadAt` reads the pass there, and the risers' rises less those reads are at most `dueFreeRise`.
+- New: `PinJointRun.pinInflowRead` and `PinJointRun.pinRestRise` (`PinJointInflow.lean`): an end's inflow read, `pinInflowReadAt` before the call's epoch for a key outside the charged sources and `0` otherwise, and the rest of its rise, `dueFreeRise` before the call's epoch and the kept rise after it.
+- New: `PinJointRun.jointDrift_le_inflowEnds` (same file): `PinJointRun.jointDrift_le_ends` at that read and rest, with the inflow term at most the allowance's inflow charge. It reads `inflow_rise` at each end and `inflowTerm_le` for the term.
+- New, supporting (same file): `pinInflowRead_guard`, `endAmount_pinInflowRead_le`, `endAmount_pinInflowRead_charged`, `endAmount_pinInflowRead_le_share`, `pinConsolidationInflow_six`, `pinInflowCharged_exited` (a charged source has exited before `fin`'s epoch along a run from `fin`) and `pinUpcomingAt_of_charged` (so it is no riser there).
+
+### The PQ headlines take the transport in place of `BridgeFits`, and the allowance charges the inflow
+
+- **Statement change:** `pinCallAllowance` (`Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinConsolidationInflow (pinInflowCoeff d) state finalizedState`, with the new `pinInflowCoeff d`, `6` at depths 3 and 4 and `0` at depth 2 (pq-orbit-swarm task 349). Confirmation needs that much more reserve: at most 15,382 ETH in the measured windows at mainnet slot 15,862,059. Safety is unaffected; fewer states confirm.
+  The threshold rows' smallest margin goes from +4.45M ETH to at least +4,434,618 ETH, so none changes sign. The free seat at depth 4 and 80% already did not confirm at mainnet scale before the charge (−153,185 ETH at 34.8M ETH with Electra's whistleblower reward). The illustrative zero-whistleblower row at 34.8M ETH goes from +8,215 to +3,222 ETH in the median window and to −7,167 ETH in the lumpiest.
+
+  ```text
+  old: max (quorumReserve …) (pinWeightedEnds …) + pinBridgeBound + pinCohortCoeff d · pinCohort + pinSeparatorTerm
+  new: the same + pinConsolidationInflow (pinInflowCoeff d) state finalizedState
+  ```
+- **Statement change:** `PinEndsTransport` (`PinEndTransport.lean`) reads `dueFreeRise` in place of the kept rise at the ends before the call's epoch; the old form implies the new one (`dueFreeRise_le_of_keptRise_le`).
+- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `_pq_of_windowsRead`, and their `_mainnet` and `_minimal` forms, take `transport : PinEndsTransport` in place of `bridge : BridgeFits`.
+- New: `PinJointRun.pinBalanceDriftWithin_of_transport` (`PinJointInflow.lean`): from PQ within depth 4, the transport and headline premises give `PinBalanceDriftWithin`.
+- New: `PinJointRun.jointEnds_le_weightedEnds` and `PinJointRun.jointWeights_le` (same file): the joint weighted ends fit `pinWeightedEnds` of the call's parts.
+- `PinJointRun.inflowTerm_le` and `PinJointRun.jointDrift_le_inflowEnds` bound the inflow term by `pinConsolidationInflow (pinInflowCoeff d)`, `0` at depth 2.
+
+### The generic PQ headlines take a withdrawal delay of at least 3
+
+- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` (`Proofs/ForkChoice/FastConfirmationSafety.lean`) take `3 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` in place of `1 ≤`, the depth condition `pinDepth − 1 ≤ delay` at depth 4 that the consolidation inflow's charge reads (pq-orbit-swarm task 349, integrator's ruling). With a delay of 1 or 2, a charged source can still earn at `fin`'s epoch. Mainnet and minimal set it to 2^8.
+
+  ```text
+  old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+  new: (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+  ```
+- **Statement change:** the `_pq_mainnet` and `_pq_minimal` headlines and their `_of_windowsRead` forms no longer take `withdrawDelay`; `decide` discharges it.
+
 ### Two pin queue facts are public
 
 - **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.

@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
 public import EthLib.Consensus.Churn
 public import EthLib.Consensus.Participation
@@ -1894,6 +1895,14 @@ The branches need not land the same entries, since one branch can slash a source
 theorem pinDueReachOf_landed_once :
     pinDueReachOf 0 0 0 0 (2048 * 10 ^ 9) = 2048 * 10 ^ 9 := by decide
 
+/-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
+
+The integrator ruled these values on pq-orbit-swarm task 349.
+
+At depth 2 no end of a branch is before the call's epoch, so nothing is charged. -/
+def pinInflowCoeff (depth : ℕ) : ℕ :=
+  if depth ≤ 2 then 0 else 6
+
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
 Its branch part weighs each epoch end that the branches cross, `pinWeightedEnds`.
@@ -1903,6 +1912,8 @@ Each end is read at a full epoch, with the partials of the finalized state, as t
 It adds the bridge's exposure and its validators' falls, read at the finalized state.
 
 It adds the cohort's caps at its joint coefficient.
+
+It adds the consolidations that the finalized state's queue can move into a key by the call.
 
 The partial-due keys add nothing: the bridge charges them at most their falls (`PinDueBridge.lean`).
 
@@ -1914,7 +1925,8 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
         (pinDepth state finalizedState)) +
     pinBridgeBound state finalizedState +
     pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
-    pinSeparatorTerm state finalizedState
+    pinSeparatorTerm state finalizedState +
+    pinConsolidationInflow (pinInflowCoeff (pinDepth state finalizedState)) state finalizedState
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
 
