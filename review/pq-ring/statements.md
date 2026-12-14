@@ -69,8 +69,8 @@ The ring removes these (sketch :27–40, :322). Their rows on pin-b002504 are no
 | Lane | Thread or side | Holds |
 | --- | --- | --- |
 | R2 | fradamt box, pq-ring-finality | snapshot rule, the orbit-v2 counterexample, `PqRing.Registration`, the PQ arm of `RegistrationsKept`, proposers are candidates |
-| R3 | T-01a25b72-60d8 | slot well-formedness and `staleAttestingSet` |
-| R4 | T-01a25b72-67f0 | admission bound, WS, departure bound with chains |
+| R3 | fradamt | slot well-formedness and `staleAttestingSet` |
+| R4 | fradamt | admission bound, WS, departure bound with chains |
 | lane E | Caspar | membership well-formedness `PqRing.Membership` M1–M4 and `PqRing.CoreEntry` K1–K3, N1–N2, restated on R1's model 614fbb01a (ff6b25d3e) at e68725776; N1 control `PqRing.CoreEntryControl` |
 | group 1 | Caspar | rows R4 does not hold, starting with the crossing port, after EpochExits |
 | L6 | Caspar | orbit issuance, `PqRing.OrbitIssuance` |
