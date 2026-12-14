@@ -7,6 +7,87 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade records sweep thresholds in its registration pass (pq-orbit-swarm task 382, second part)
+
+`process_validator_pq_registrations` follows consensus-specs `work/pq-orbit-upstream-ready` at 60f972c2b (fork.md :162–203), on top of the `sweep_threshold` field of task 395.
+It runs three loops and returns the threshold of each registered compounding validator, which the upgrade passes to `compute_validators` (fork.md :504–506).
+- The first loop switches a registered `0x01` validator to `0x02`, unless its threshold is `MIN_ACTIVATION_BALANCE`, and records the threshold of each validator that is then compounding.
+- The second loop skips a consolidation whose target recorded no threshold, so a `0x01` target at the minimum threshold takes none.
+  `get_consolidation_targets` needs only the target's self-registration.
+- The third loop gives each applied target its balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance, and raises each threshold to its validator's effective balance.
+  It writes no credentials: the cap stored in bytes 1 and 2 is gone.
+
+**Deferred to task 395, stage 2.** `MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) are restated against the field there; until then `ValidatorStep.lean` and the modules that import it do not build.
+
+- **New:** `upgradeCredentialsStep`, `upgradeCredentials`, `keepsEth1Credentials`, `upgradeCompoundingCredentials`, `raiseThresholdStep`, `raiseThresholds`, `processValidatorPqRegistrations` and `registrationThresholds` (`Transition/UpgradeMerge.lean`).
+  `mergeConsolidationRegistrations` is the state that `processValidatorPqRegistrations` returns.
+- **New:** `ThresholdsOk`, `ThresholdWrite`, `upgradeCredentialsStep_ok`, `upgradeCredentials_invariant`, `upgradeCredentials_frame`, `raiseThresholdStep_ok`, `raiseThresholdStep_write`, `raiseThresholds_invariant`, `raiseThresholds_writes`, `processValidatorPqRegistrations_ok`, `mergeConsolidationRegistrations_eq_ok`, `mergeConsolidationRegistrations_invariant`, `appliedConsolidations_recorded`, `upgradeThresholdMax_le`, `le_upgradeThresholdMax`, `upgradeThresholdMax_aligned`, `upgradeValidatorRegistrations_setValidator` and `upgradeCompoundingCredentials_bytes` (`Proofs/Transition/UpgradePq.lean`).
+- **New:** `Ranked.processValidatorPqRegistrations_thresholds`: each returned threshold is at least its validator's effective balance after the pass. `processValidatorPqRegistrations_sweepThresholdsWithin` (`Proofs/Transition/SweepThresholds.lean`): on a Heze state whose effective balances are whole increments at most `MAX_EFFECTIVE_BALANCE_PQ`, each returned threshold is in range.
+- **New control:** `PqRing.MinimumTargetControl`: a self-registered `0x01` target at the minimum threshold takes no consolidation; the pass before this one applied it.
+- **Removed:** `getUpgradeMaxEffectiveBalance`, `storeUpgradeMaxEffectiveBalance`, `upgradeRegistrationStep`, `upgradeRegistrationStep_ok`, `upgradeRegistrationStep_written`, `upgradeRegistrationSteps_invariant`, `storeUpgradeMaxEffectiveBalance_ok`, `getUpgradeMaxEffectiveBalance_le`, `getUpgradeMaxEffectiveBalance_cap`, `getUpgradeMaxEffectiveBalance_aligned_of_above`, and in `MassConsolidation.Ranked` `capOf`, `getUpgradeMaxEffectiveBalance_toNat`, `_toNat_of_le`, `_toNat_of_lt`, `upgradeRegistrationStep_effectiveBalance`, `upgradeRegistrationStep_credentials`, `upgradeRegistrationStep_storedCap` and `updatedEffectiveBalance_of_upgradeRegistrationStep`.
+  The pass no longer raises a cap to the balance, nor stores one in the credentials.
+- **BREAKING CHANGE, statement change:** the upgrade passes the thresholds of the pass.
+
+  ```text
+  upgradeToPqMergedLookahead, upgradeToPqMerged:
+    old: (config) (pre)
+    new: (config) (sweepThresholds : Std.TreeMap Nat Gwei) (pre)
+  upgradeToPq_merged:
+    old: … upgradeToPqMerged config merged = .ok mid …
+    new: … upgradeToPqMerged config (registrationThresholds (removeUnfinalizedRegistrations pre)) merged = .ok mid …
+  upgradeToPq_validators, upgradeNext_validators_of_pq:
+    old: computeValidators … merged {} = .ok …
+    new: computeValidators … merged (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok …
+  every theorem about upgradeToPqMerged or upgradeToPqMergedLookahead: holds for every map of thresholds
+  PqUpgradeTotal, PqUpgradeObligations, PqUpgradeDrawsEnd, UpgradeReady, RunHypotheses' Heze readiness,
+  upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead, mergedDraws, mergedPtcDrawable:
+    old: computeValidators delay m {} …, upgradeToPqMergedLookahead config m …
+    new: computeValidators delay m (registrationThresholds (removeUnfinalizedRegistrations pre)) …,
+         upgradeToPqMergedLookahead config (registrationThresholds (removeUnfinalizedRegistrations pre)) m …
+  ```
+
+- **BREAKING CHANGE, statement change:** the stage-1 lemmas of the thresholds read the Heze state that the upgrade reads.
+
+  ```text
+  upgradeToPq_sweepThresholdsWithin, upgradeNext_sweepThresholdsWithin_of_pq:
+    old: (caps) (aligned) (ok) : SweepThresholdsWithin post
+    new: (caps) (aligned) (holds : Invariant pre) (capped : EffectiveBalancesCapped pre) (ok) : SweepThresholdsWithin post
+  Step.forkedSweepThresholdsWithin:
+    old: (step) (held) : ForkedSweepThresholdsWithin after
+    new: (step) (holds : Invariant before.state) (capped : EffectiveBalancesCapped before.state) (held) : …
+  Run.forkedSweepThresholdsWithin:
+    old: (run : Run config checks first last) (held : ForkedSweepThresholdsWithin first)
+    new: (run : Run config checks g last) (genesis : Genesis config checks g)
+  Run.sweepThresholdsWithin: unchanged
+  ```
+
+- **BREAKING CHANGE, statement change:** the merge's statements read the three loops.
+
+  ```text
+  upgradeThresholdMax:
+    old: upgradeThresholdMax (pre) (registration)
+    new: upgradeThresholdMax (preset) (raw : UInt16) (validator)
+  appliedConsolidations: runs the first loop, and skips a pair whose target recorded no threshold
+  mergeConsolidationRegistrations_ok:
+    old: ∃ first, (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
+           (appliedConsolidations pre).foldlM … pre = .ok first ∧
+           (upgradeValidatorRegistrations first).foldlM (upgradeRegistrationStep …) first = .ok merged
+    new: ∃ creds thresholds first, upgradeCredentials pre = .ok (creds, thresholds) ∧
+           (appliedConsolidations pre).Sublist (getConsolidationTargets pre) ∧
+           (appliedConsolidations pre).foldlM … creds = .ok first ∧
+           ∃ out, raiseThresholds ((appliedConsolidations pre).map (·.2)) thresholds first = .ok (merged, out)
+  getConsolidationTargets_mem, mem_getConsolidationTargets_iff, mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff:
+    old: … ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 ∧ t.pqData = r.pqData ∧ t.sweepThreshold = r.sweepThreshold
+    new: … ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2
+  mergeConsolidationRegistrations_exists_ok: drops (ordered : MergeCapsOrdered preset)
+  Ranked.mergeConsolidationRegistrations_credentials:
+    old: … (hasExecutionWithdrawalCredential v = true → (∃ r ∈ upgradeValidatorRegistrations pre, …) → hasCompoundingWithdrawalCredential w = true)
+    new: … (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
+             (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧ w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
+  Ranked.mergeConsolidationRegistrations_ownCap: removed; the own cap reads the field (task 395, stage 2)
+  upgradeToPq_epochs_of_registered: takes (inRange : i < pre.validators.data.size)
+  ```
+
 ### PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
 
 **BREAKING CHANGE:** the PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch` (consensus-specs `work/pq-orbit-upstream-ready` 5656a35e2, pin 60f972c2b).

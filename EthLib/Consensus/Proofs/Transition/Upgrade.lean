@@ -1086,26 +1086,6 @@ private theorem cap_le_of_unraised {fork other : Fork} (electra : Fork.pectra �
       Bool.false_eq_true, ↓reduceIte, pectraPq]
     exact UInt64.le_refl _
 
-/-- A compounding validator whose stored cap is cleared reads at most `MAX_EFFECTIVE_BALANCE_ELECTRA`
-from PQ, which is its cap at Heze. -/
-private theorem cap_setMaxEffectiveBalance_zero {v x : Validator}
-    (compounding : hasCompoundingWithdrawalCredential v = true)
-    (stored : hasCompoundingWithdrawalCredential x = true) :
-    withdrawalMaxEffectiveBalance preset .pq (setMaxEffectiveBalance preset x 0) ≤
-      withdrawalMaxEffectiveBalance preset .hegota v := by
-  have cleared : hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset x 0) = true := by
-    rw [compounding_setMaxEffectiveBalance]; exact stored
-  have pqPq : Fork.pq ≤ Fork.pq := Nat.le_refl _
-  have notPq : ¬Fork.pq ≤ Fork.hegota := by decide
-  have electra : Fork.pectra ≤ Fork.hegota := by decide
-  simp only [withdrawalMaxEffectiveBalance, cleared, pqPq, decide_true, Bool.and_self,
-    ↓reduceIte, notPq, decide_false, Bool.false_and, Bool.false_eq_true, electra,
-    getMaxEffectiveBalance, compounding]
-  simp only [setMaxEffectiveBalance, UInt64.zero_div, Vector.getElem_set_self]
-  split
-  · simp [bytesToUint16]
-  · exact UInt64.le_refl _
-
 /-- The bands carry over the PQ upgrade, which keeps what they read of each validator.
 
 At each position the effective balance and the withdrawal credentials stay the same.
@@ -1396,24 +1376,14 @@ private def DownAt (s : BeaconState preset .hegota) (i : Nat) : Prop :=
 
 /-- A position that is no target and holds no registration is as it was.
 
-Or it is a source with no balance and no effective balance.
-
-Or its stored cap is cleared: its effective balance and balance stay, and its cap at PQ is at most
-its cap at Heze. -/
+Or it is a source with no balance and no effective balance. -/
 private def MovedAt (pre s : BeaconState preset .hegota) (targets : List ValidatorIndex)
     (i : Nat) : Prop :=
   (∀ t ∈ targets, t.toNat ≠ i) →
     (∀ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat ≠ i) →
     (s.validators.data[i]? = pre.validators.data[i]? ∧
         s.balances.data[i]? = pre.balances.data[i]?) ∨
-      (∃ w, s.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧
-        s.balances.data[i]? = some 0) ∨
-      ∃ v w, pre.validators.data[i]? = some v ∧ s.validators.data[i]? = some w ∧
-        w.effectiveBalance = v.effectiveBalance ∧
-        hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v ∧
-        withdrawalMaxEffectiveBalance preset .pq w ≤
-          withdrawalMaxEffectiveBalance preset .hegota v ∧
-        s.balances.data[i]? = pre.balances.data[i]?
+      ∃ w, s.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧ s.balances.data[i]? = some 0
 
 /-- One move of the merge keeps `MovedAt` and the downward band at every position.
 
@@ -1432,23 +1402,17 @@ private theorem moved_move {pre b b1 b2 b' : BeaconState preset .hegota}
   refine ⟨fun i notTarget unregistered => ?_, fun i w bal found read => ?_⟩
   · by_cases isSource : source.toNat = i
     · subst isSource
-      exact .inr (.inl ⟨{ sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e },
+      exact .inr ⟨{ sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e },
         by simp [BeaconState.putValidator, BeaconState.putBalance], rfl,
-        by simp [BeaconState.putValidator, BeaconState.putBalance]⟩)
+        by simp [BeaconState.putValidator, BeaconState.putBalance]⟩
     have here : target.toNat ≠ i := notTarget target isTarget
-    rcases held.1 i notTarget unregistered with ⟨v, bal⟩ | ⟨w, v, eff, bal⟩ |
-      ⟨u, w, uRead, v, eff, comp, cap, bal⟩
+    rcases held.1 i notTarget unregistered with ⟨v, bal⟩ | ⟨w, v, eff, bal⟩
     · refine .inl ⟨?_, ?_⟩
       · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
           using v
       · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
           here] using bal
-    · refine .inr (.inl ⟨w, ?_, eff, ?_⟩)
-      · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
-          using v
-      · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
-          here] using bal
-    · refine .inr (.inr ⟨u, w, uRead, ?_, eff, comp, cap, ?_⟩)
+    · refine .inr ⟨w, ?_, eff, ?_⟩
       · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
           using v
       · simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource,
@@ -1480,16 +1444,13 @@ private theorem MovedAt.of_same {pre s t : BeaconState preset .hegota}
     (validator : t.validators.data[i]? = s.validators.data[i]?)
     (balance : t.balances.data[i]? = s.balances.data[i]?) : MovedAt pre t targets i := by
   intro notTarget unregistered
-  rcases held notTarget unregistered with ⟨v, b⟩ | ⟨w, v, eff, b⟩ | ⟨u, w, u0, v, eff, comp, cap, b⟩
+  rcases held notTarget unregistered with ⟨v, b⟩ | ⟨w, v, eff, b⟩
   · exact .inl ⟨validator.trans v, balance.trans b⟩
-  · exact .inr (.inl ⟨w, validator.trans v, eff, balance.trans b⟩)
-  · exact .inr (.inr ⟨u, w, u0, validator.trans v, eff, comp, cap, balance.trans b⟩)
+  · exact .inr ⟨w, validator.trans v, eff, balance.trans b⟩
 
 /-- After the merge, each position keeps its effective balance within the downward band.
 
 Each position holds a registration of its validator, or is as it was, or is a source with nothing.
-
-Or the third loop cleared the stored cap of its compounding validator (fork.md :207–209).
 -/
 private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
     (down : ∀ i, DownAt pre i) (ok : mergeConsolidationRegistrations pre = .ok merged) :
@@ -1497,14 +1458,8 @@ private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
       (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) ∨
       (merged.validators.data[i]? = pre.validators.data[i]? ∧
           merged.balances.data[i]? = pre.balances.data[i]?) ∨
-        (∃ w, merged.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧
-          merged.balances.data[i]? = some 0) ∨
-        ∃ v w, pre.validators.data[i]? = some v ∧ merged.validators.data[i]? = some w ∧
-          w.effectiveBalance = v.effectiveBalance ∧
-          hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v ∧
-          withdrawalMaxEffectiveBalance preset .pq w ≤
-            withdrawalMaxEffectiveBalance preset .hegota v ∧
-          merged.balances.data[i]? = pre.balances.data[i]? := by
+        ∃ w, merged.validators.data[i]? = some w ∧ w.effectiveBalance = 0 ∧
+          merged.balances.data[i]? = some 0 := by
   have all := (mergeConsolidationRegistrations_invariant
     (fun b => (∀ i, MovedAt pre b ((appliedConsolidations pre).map (·.2)) i) ∧ ∀ i, DownAt b i)
     ?_ (fun _ source target _ _ _ _ _ member _ held _ inc zero _ set =>
@@ -1520,13 +1475,9 @@ private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
       obtain ⟨-, -, -, -, -, u, uIn, uIndex⟩ :=
         getConsolidationTargets_mem rfl p ((appliedConsolidations_sublist pre).subset pIn)
       exact registered ⟨u, uIn, by rw [uIndex]; exact same⟩
-    rcases all.1 i notTarget (fun r rIn same => registered ⟨r, rIn, same⟩) with
-      kept | source | cleared
-    · exact .inr (.inl kept)
-    · exact .inr (.inr (.inl source))
-    · exact .inr (.inr (.inr cleared))
-  -- The writes keep the balances and the downward band, and clear only unregistered caps.
-  rintro b j v w b' _ held vOk set ⟨⟨wEq, -⟩, eb, keyed⟩
+    exact .inr (all.1 i notTarget (fun r rIn same => registered ⟨r, rIn, same⟩))
+  -- The writes keep the balances and the downward band, at registered positions only.
+  rintro b j v w b' _ held vOk set ⟨⟨wEq, -⟩, eb, r, rIn, named⟩
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   have vRead := getValidator_eq_ok_iff.mp vOk
   have written : (b.putValidator j.toNat inside w).validators.data[j.toNat]? = some w := by
@@ -1534,24 +1485,8 @@ private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
       Array.getElem?_set_self inside]
   refine ⟨fun i => ?_, fun i u bal found read => ?_⟩
   · by_cases here : j.toNat = i
-    · subst here
-      intro notTarget unregistered
-      rcases keyed with ⟨r, rIn, named⟩ | ⟨comp, rfl⟩
-      · exact absurd (by rw [named]) (unregistered r rIn)
-      have balance : (b.putValidator j.toNat inside (setMaxEffectiveBalance preset v 0)).balances =
-          b.balances := rfl
-      rw [balance]
-      rcases held.1 j.toNat notTarget unregistered with ⟨vSame, bSame⟩ | ⟨x, xRead, eff, bZero⟩ |
-        ⟨u, x, uRead, xRead, eff, comp', cap, bSame⟩
-      · exact .inr (.inr ⟨v, _, vSame ▸ vRead, written, rfl,
-          compounding_setMaxEffectiveBalance v 0, cap_setMaxEffectiveBalance_zero comp comp,
-          bSame⟩)
-      · obtain rfl := Option.some.inj (xRead.symm.trans vRead)
-        exact .inr (.inl ⟨_, written, eff, bZero⟩)
-      · obtain rfl := Option.some.inj (xRead.symm.trans vRead)
-        exact .inr (.inr ⟨u, _, uRead, written, eff,
-          (compounding_setMaxEffectiveBalance x 0).trans comp',
-          cap_setMaxEffectiveBalance_zero (comp'.symm.trans comp) comp, bSame⟩)
+    · intro _ unregistered
+      exact absurd (by rw [named]; exact here) (unregistered r rIn)
     · exact (held.1 i).of_same
         (by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
           Array.getElem?_set_ne inside here]) rfl
@@ -1720,8 +1655,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
     have same := cap_of_credentials (preset := preset) (fork := .pq) credentials
-    rcases cases position with registered | ⟨vSame, bSame⟩ | ⟨_, -, -, bZero⟩ |
-      ⟨u, w, uRead, wRead, eff, -, cap, bSame⟩
+    rcases cases position with registered | ⟨vSame, bSame⟩ | ⟨_, -, -, bZero⟩
     · -- The threshold pass wrote the position: its upward band holds, or it is a gap.
       by_cases band : balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand
       · exact .inl band
@@ -1744,15 +1678,6 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
       rw [bZero, Option.some.injEq] at read
       subst read
       exact .inl (by simp)
-    · -- The third loop cleared the stored cap: the Heze bands give the band at PQ.
-      rw [seen, Option.some.injEq] at wRead
-      subst wRead
-      rw [bSame] at read
-      rw [same.1, effective] at below
-      rw [effective, eff]
-      rw [eff] at below
-      exact .inl (holds.1.up position u balance uRead read
-        (fun pq => absurd pq (by dsimp only; decide)) (UInt64.lt_of_lt_of_le below cap))
   · obtain ⟨inMerged, effective, -⟩ := old found
     rw [balances] at read
     rw [effective]

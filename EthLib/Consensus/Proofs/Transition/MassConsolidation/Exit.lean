@@ -207,7 +207,8 @@ private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconS
     simp only [getCurrentEpoch, slot0]
   obtain ⟨regs1, size1, keys1, moved1, kept1⟩ :=
     foldlM_applyUpgradeConsolidation_validators epoch0 transfers
-  obtain ⟨regs2, size2, kept2⟩ := (registrationPass_invariant good (KeptFrom first)
+  obtain ⟨out, steps⟩ := steps
+  obtain ⟨regs2, size2, kept2⟩ := (raiseThresholds_invariant good (KeptFrom first)
     (fun _ _ _ _ _ _ held read set written => held.write read set written)
     ⟨rfl, rfl, fun _ => rfl⟩ steps).1
   refine ⟨regs2.trans (regs1.trans regs0), size2.trans (size1.trans size0), fun j => ?_,
@@ -414,8 +415,9 @@ theorem upgradeToPq_epochs_of_stale {config : Config} {pre : BeaconState preset 
 
 /-- Self: with distinct owners, a validator with a surviving self-registration keeps its epochs.
 
-`inRange` assumes that the index is in the registry: from 6f8de97e2 the upgrade reads no validator
-of a registration outside it. -/
+`inRange` assumes that the index is in the registry.
+
+From 6f8de97e2 the upgrade reads no validator of a registration outside the registry. -/
 theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide)) {i : Nat}

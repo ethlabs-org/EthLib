@@ -5340,8 +5340,9 @@ private def EbDownNone (thresholds : Std.TreeMap Nat Gwei) (pre b : BeaconState 
 
 A compounding validator without a threshold only stores a zero cap.
 
-One with a threshold, which has no exit when `Q` holds, stores its cap and is capped there, so above
-the Electra cap its effective balance is at most the stored cap. -/
+One with a threshold, which has no exit when `Q` holds, stores its cap and is capped there.
+
+So above the Electra cap its effective balance is at most the stored cap. -/
 private theorem mergeCap_pass {Q : Prop} {e : Epoch} {pre b b' : BeaconState preset .hegota}
     {targets : List ValidatorIndex} {thresholds : Std.TreeMap Nat Gwei} {i : Nat}
     (caps : Q → CapOrder preset)
@@ -5448,7 +5449,8 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     obtain ⟨b, th⟩ := st
     obtain ⟨b', th'⟩ := st'
     dsimp only at held ⊢
-    obtain ⟨v, t, vOk, -, ⟨-, -, rfl, -⟩ | ⟨-, switched, kept, -⟩⟩ := upgradeCredentialsStep_ok written
+    obtain ⟨v, t, vOk, -, ⟨-, -, rfl, -⟩ | ⟨-, switched, kept, -⟩⟩ := upgradeCredentialsStep_ok
+      written
     · exact held
     cases eth1 : hasEth1WithdrawalCredential v
     · rw [kept eth1]; exact held

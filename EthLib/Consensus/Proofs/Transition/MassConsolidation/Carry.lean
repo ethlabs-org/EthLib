@@ -62,9 +62,8 @@ private theorem not_mem_getConsolidationTargets {pre : BeaconState preset .hegot
     exact fun same => unregistered r stored same.symm
   exact ⟨away _ source, away _ target⟩
 
-/-- The merge keeps the effective balance and the slashed flag of a validator without a registration.
-
-From 6f8de97e2 it can clear the stored cap in its credentials. -/
+/-- The merge keeps the effective balance and the slashed flag of an unregistered validator.
+-/
 private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
     {x : ValidatorIndex}
@@ -82,15 +81,13 @@ private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconSt
     by_cases here : i.toNat = x.toNat
     · have vRead := getValidator_eq_ok_iff.mp vOk
       rw [here] at vRead
-      obtain ⟨-, -, ⟨r, member, named⟩ | ⟨-, rfl⟩⟩ := written
-      · rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at member
-        have stored : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
-          have := member.1
-          simp only [Array.mem_filter] at this
-          exact this.1
-        exact absurd (named.trans (UInt64.toNat_inj.mp here)) (unregistered r stored)
-      · rw [← held, vRead]
-        simp [BeaconState.putValidator, here, setMaxEffectiveBalance]
+      obtain ⟨-, -, r, member, named⟩ := written
+      rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at member
+      have stored : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
+        have := member.1
+        simp only [Array.mem_filter] at this
+        exact this.1
+      exact absurd (named.trans (UInt64.toNat_inj.mp here)) (unregistered r stored)
     · simpa [BeaconState.putValidator, here] using held
   · -- Each transfer writes its source's record, which is not `x`.
     intro _ source target _ _ _ _ _ member _ held _ inc zero _ set

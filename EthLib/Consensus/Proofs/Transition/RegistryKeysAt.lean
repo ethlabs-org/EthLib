@@ -533,8 +533,9 @@ theorem processBlock_registryKeysAt (pq : .pq ≤ fork) {engine : ExecutionEngin
 /-! ## The upgrade to PQ -/
 
 /-- The upgrade of a merged Heze state to PQ gives each record the request form of its key. -/
-theorem upgradeToPqMerged_registryKeysAt {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+theorem upgradeToPqMerged_registryKeysAt {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     RegistryKeysAt post := by
   refine ⟨fun validator member => ?_, fun gloas builder member => ?_⟩
   · obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member

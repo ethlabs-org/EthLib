@@ -87,6 +87,7 @@ private theorem merge_pendingQueues {s merged : BeaconState preset .hegota}
       (b.pendingConsolidations (by decide)).data = (s.pendingConsolidations (by decide)).data
   obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
+  obtain ⟨out, secondFold⟩ := secondFold
   -- A switch of credentials writes one validator.
   have zero := upgradeCredentials_invariant (targets := []) Q
     (fun _ _ _ _ _ _ held _ set _ => by
@@ -100,15 +101,16 @@ private theorem merge_pendingQueues {s merged : BeaconState preset .hegota}
       obtain ⟨_, rfl⟩ := setValidator_ok set
       exact held) zero.1 firstFold).1
   -- A step of the third loop writes one validator.
-  refine (registrationPass_invariant zero.2.2 Q ?_ one secondFold).1
+  refine (raiseThresholds_invariant zero.2.2 Q ?_ one secondFold).1
   intro b i v w b' _ held _ set _
   obtain ⟨_, rfl⟩ := setValidator_ok set
   exact held
 
 /-- The merged upgrade copies the partial-withdrawal and consolidation queues. -/
 private theorem upgradeToPqMerged_pendingQueues {config : Config}
+    {sweepThresholds : Std.TreeMap Nat Gwei}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqMerged config pre = .ok post) :
+    (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     (post.pendingPartialWithdrawals (by decide)).data =
         (pre.pendingPartialWithdrawals (by decide)).data ∧
       (post.pendingConsolidations (by decide)).data =

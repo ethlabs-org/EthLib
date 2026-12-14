@@ -1040,7 +1040,7 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   -- PQ-FORK records that mirror gap.
   --
   -- It is in the entry "The upgrade redraws the PTC of the upgrade epoch and the next".
-  let base ← transition (upgradeToPqMerged config pre)
+  let base ← transition (upgradeToPqMerged config sweepThresholds pre)
   let post : BeaconState preset .pq := { base with
     validators := .ofData validators fun before => absurd before (by decide)
     -- The departure queues carry over from the merged Heze state (fork.md at 1747ff569).

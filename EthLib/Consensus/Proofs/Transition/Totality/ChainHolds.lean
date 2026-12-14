@@ -1006,10 +1006,12 @@ private theorem min_toNat (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat
 A registered validator may only be activated at the upgrade epoch.
 
 Any other validator may only exit at it. -/
-private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
+private theorem departs_upgradePq {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {g : Fork}
     {post : BeaconState preset g}
-    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre {} =
-      .ok post.validators.data) {y p : Nat}
+    (assigned :
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre sweepThresholds =
+        .ok post.validators.data) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs post y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   obtain ⟨size, each⟩ := computeValidators_spec assigned
@@ -1070,10 +1072,12 @@ private theorem departs_merge {pre merged : BeaconState preset .hegota}
       omega
 
 /-- The upgrade to PQ keeps the count of departures since an epoch. -/
-private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
+private theorem departedSince_upgradePq {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {g : Fork}
     {post : BeaconState preset g}
-    (assigned : computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre {} =
-      .ok post.validators.data) (slot : post.slot = pre.slot)
+    (assigned :
+      computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre sweepThresholds =
+        .ok post.validators.data) (slot : post.slot = pre.slot)
     (first : Nat) : departedSince post first = departedSince pre first := by
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, slot]

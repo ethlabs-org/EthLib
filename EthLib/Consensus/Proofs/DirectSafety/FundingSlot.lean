@@ -150,8 +150,9 @@ private theorem funding_counted_eq (v : Validator) (e : Epoch) :
   · simp [isActiveValidator, exited]
 
 /-- A successful upgrade of a merged Heze state carries the pending consolidations. -/
-private theorem upgradeToPqMerged_consolidations {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+private theorem upgradeToPqMerged_consolidations {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
       (pre.pendingConsolidations (by decide)).data := by
   replace ok := upgradeToPqMerged_redraw ok

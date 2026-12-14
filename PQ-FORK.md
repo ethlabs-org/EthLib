@@ -7,24 +7,20 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-**Consolidation pin:** the upgrade merge, the registrations and the caps follow `pq-orbit-consolidations` at [d6491af02](https://github.com/ethlabs-org/consensus-specs/tree/d6491af02921f2c89d1a1b095c484b43927f93a3/specs/_features/pq), which is not a descendant of the `pq-orbit` pin above; [three changes](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370) are ahead of it.
+**Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02. The Heze check that refuses a zero sweep threshold in a registration request (pq-orbit-swarm task 388) is not ported yet.
 
-## This branch is ahead of its consolidation pin (pq-orbit-swarm task 370)
+## The consolidation pin moves to 60f972c2b (pq-orbit-swarm task 382)
 
-**Status: ruled by the integrator on pq-orbit-swarm task 370; it ends when the pin moves to 11f73efdd (pq-orbit-swarm tasks 371–373), which has both changes and the consolidation design.**
+**Status: the pin moves with pq-orbit-swarm task 382, second part.**
 
-The merge of pq-ring keeps two `pq-orbit` changes that d6491af02 lacks, and pq-orbit-swarm task 382 ports a third change from the consolidation design.
+60f972c2b holds the three changes that this branch had ported ahead of d6491af02, so none is ahead of the pin now:
 
 1. The upgrade redraws the PTC of the upgrade epoch and the next ([196f71028](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028)).
-2. The deposit-key binding of 9b46ad6ce ([pq-orbit-swarm task 366](#from-pq-a-legacy-validator-deposit-reaches-a-key-bound-to-its-withdrawal-credentials-pq-orbit-swarm-task-366)), with three behaviours d6491af02 does not have:
-   - from PQ, a pending BLS-named deposit reaches the key bound to its withdrawal credentials, in pending-deposit processing and in the pending-deposit lookup of preregistration requests;
-   - the upgrade drops a pending deposit that names an XMSS key no validator holds;
-   - from PQ, a deposit request that names a BLS key is ignored, so it is never accepted and the bound-key lookup credits it nothing; a request that names an XMSS key is looked up by that key.
+2. The deposit-key binding of 9b46ad6ce ([pq-orbit-swarm task 366](#from-pq-a-legacy-validator-deposit-reaches-a-key-bound-to-its-withdrawal-credentials-pq-orbit-swarm-task-366)).
+3. The upgrade skips a consolidation above the PQ cap ([pq-orbit-swarm task 382](#the-upgrade-skips-a-consolidation-above-the-pq-cap-pq-orbit-swarm-task-382)).
 
-The binding does not interact with the consolidation pass.
-That pass reads no deposit by key, and `computePendingDeposits` takes each validator's key from the Heze registrations, which a consolidation leaves unchanged.
-A deposit pending for a consolidated source is renamed to that source's key and reaches the source, as d6491af02 says.
-3. The upgrade skips a consolidation above the PQ cap ([pq-orbit-swarm task 382](#the-upgrade-skips-a-consolidation-above-the-pq-cap-pq-orbit-swarm-task-382)), the first loop of `process_validator_pq_registrations` at 11f73efdd and ad64fb622.
+The subsections below describe this branch against the registration pass of d6491af02.
+The pass of 60f972c2b keeps a non-target's effective balance and gives a target its rounded balance, so the floor family's split may hold again; a later task revisits it.
 
 ### Where this branch differs from pq-ring
 
@@ -45,7 +41,7 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 | `hysteresisUnraised_of_run_slot` | differs: concludes `HysteresisUnraisedExcept last.state (SlotCapGap config checks middle last)` | reads `Hysteresis.upgrade` above |
 | `OwnersDistinct`, `Run.validatorPqOwnersDistinct` | same as pq-ring | PR 158 did not change them |
 
-### Known answers wait for 11f73efdd
+### Known answers wait for pyspec at 60f972c2b
 
 `scripts/KnownAnswers.lean` (`pqPending`) sets 22 of the 27 fork cases of `minimal/pq/fork/fork/` aside, each with its reason; `pq-reftests` runs the other 45 cases, all agreeing.
 - 19 cases from d6491af02 differ from the result only in `ptc_window`: put the expected `ptc_window` in the result and it matches byte for byte.
@@ -55,8 +51,8 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 
 ## The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382)
 
-**Status: ported ahead of the pin.
-The first loop of `process_validator_pq_registrations` follows ad64fb622 (fork.md:188–194), which has the loop of 11f73efdd unchanged; the registration pass after it stays at d6491af02.**
+**Status: the whole of `process_validator_pq_registrations` follows the pin, 60f972c2b (fork.md :162–203), from the second part of the task.
+That part lands only together with task 395, stage 2: see [the deferred declarations](#deferred-to-task-395-stage-2).**
 
 At d6491af02 the upgrade applies every pair of `get_consolidation_targets`.
 From 11f73efdd it skips a pair when the source's balance plus the target's current balance is more than `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`, so 8,193 ETH on mainnet is accepted and 8,193.000000001 ETH is not.
@@ -88,6 +84,29 @@ Every other reader keeps its statement and reads the applied pairs through `appl
 `MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` keep their statements, which are about the uncapped fold over every pair of `getConsolidationTargets`.
 The upgrade no longer runs that fold: `balanceOf_mergeConsolidationRegistrations` folds `appliedConsolidations`.
 pq-orbit-swarm task 372 restates the transfer lemmas, and the other MassConsolidation readers, on the applied pairs.
+
+### The second part: thresholds by position, raised to the effective balance
+
+At 60f972c2b the pass runs three loops (fork.md :168–203) and returns the threshold of each registered compounding validator; the upgrade passes them to `compute_validators` (:504–506), which stores them in the `sweep_threshold` field of task 395.
+
+- The first loop resolves each self-registration's threshold, the sweep threshold in range or else the Heze maximum, and switches `0x01` to `0x02` unless that threshold is `MIN_ACTIVATION_BALANCE` (:172–180). A validator that is then compounding records its threshold by position (:181–182).
+- The second loop skips a pair whose target recorded no threshold (:186–187), so a `0x01` target at the minimum threshold takes no consolidation. `PqRing.MinimumTargetControl` checks one such case: the pass before applied the pair, and this one does not.
+- The third loop gives each applied target `min(balance - balance % EFFECTIVE_BALANCE_INCREMENT, MAX_EFFECTIVE_BALANCE_PQ)` as its effective balance, and raises each threshold to its validator's effective balance (:194–203). It writes no credentials.
+- `get_consolidation_targets` needs only the target's self-registration (:73–86).
+
+The library mirrors the loops as `upgradeCredentials`, `applyCappedConsolidation` and `raiseThresholds`, and `processValidatorPqRegistrations` returns the state and a `Std.TreeMap Nat Gwei` of thresholds by position; `registrationThresholds` names that map, and `upgradeToPq` passes it to `upgradeToPqMerged`.
+
+`processValidatorPqRegistrations_sweepThresholdsWithin` proves each returned threshold in range on a Heze state whose effective balances are whole increments at most `MAX_EFFECTIVE_BALANCE_PQ`. Along a run, `Run.sweepThresholdsWithin` reads that from the invariant and from the cap law `Run.effectiveBalance_le_capBoundAt`, on the Heze state before the upgrade only.
+This is the premise of `computeValidators_sweepThresholdsWithin` that stage 1 of task 395 leaves to this part, so `Run.sweepThresholdsWithin` keeps its statement and takes no new premise.
+The readers that stage 1 specializes to the empty map read `registrationThresholds (removeUnfinalizedRegistrations pre)` instead; CHANGELOG lists each one.
+
+`Ranked.mergeConsolidationRegistrations_credentials` now states that byte 0 stays or turns `0x01` into `0x02`, and that bytes 3 to 31 stay: a registered `0x01` validator at the minimum threshold keeps `0x01`, so the old conclusion that every registered validator ends compounding is false. `Ranked.mergeConsolidationRegistrations_ownCap` is removed; `Ranked.processValidatorPqRegistrations_thresholds` proves each returned threshold at least its validator's effective balance, and the own cap reads the field in task 395, stage 2.
+
+#### Deferred to task 395, stage 2
+
+`MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) read the cap from bytes 1 and 2 of the credentials, which the pass no longer writes: a merge target can end above `MAX_EFFECTIVE_BALANCE_ELECTRA` with that cap at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+Their proofs fail until stage 2 reads the cap from the field. `ValidatorStep.lean` and every module that imports it fail with them, `SweepThresholds.lean` among them, because `Run.sweepThresholdsWithin` reads the cap law `Run.effectiveBalance_le_capBoundAt`, which rests on `CapStep.run` and so on `CapStepR.upgradeToPq`.
+No `sorry`, admission or axiom stands in for them. The full list of modules comes from a build and is in the pull request.
 
 ## PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
 
@@ -1006,7 +1025,7 @@ Statement changes, old → new (CHANGELOG lists them in full):
 - The pass keeps the registrations, the pending consolidations and the pending partial withdrawals. Nothing is retargeted.
 - `withdrawalMaxEffectiveBalance` (`Credentials.lean`, beacon-chain.md :1239–1251) accepts stored caps from `MIN_ACTIVATION_BALANCE`, so a stored value can lower the cap below the Electra maximum.
 - Credential types follow the pin. Heze accepts a registration from a source with `0x01` or `0x02` credentials (C1, heze/beacon-chain.md:725–792). The threshold pass makes `0x01` into `0x02` and stores a cap only in `0x02` credentials; a `0x00` validator keeps its credentials, which no run reaches since Heze rejects its registration. That upstream's EIP-8483 request path accepts only `0x02` is a design note, not a port change.
-- The threshold policy follows the pin; the PR #230 proposals and `pq-orbit-consolidations-recommended` are not ported. **On this branch (pq-orbit-swarm task 370): the PTC draws do not follow the pin; here the upgrade redraws the PTC of the upgrade epoch and the next, as pq-ring does ([ahead of the pin](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370)).**
+- The threshold policy follows the pin; the PR #230 proposals and `pq-orbit-consolidations-recommended` are not ported. **On this branch (pq-orbit-swarm task 370): the PTC draws do not follow the pin; here the upgrade redraws the PTC of the upgrade epoch and the next, as pq-ring does ([now in the pin](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382)).**
 
 ### Statements that change
 

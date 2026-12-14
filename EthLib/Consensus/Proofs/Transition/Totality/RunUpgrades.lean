@@ -148,6 +148,7 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
       (pre.pendingPartialWithdrawals (by decide)).data.size := by
   obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
+  obtain ⟨out, secondFold⟩ := secondFold
   -- The consolidations write balances and validators, and the other loops write validators.
   have zero := upgradeCredentials_invariant (targets := [])
     (fun b => b.pendingPartialWithdrawals = pre.pendingPartialWithdrawals)
@@ -163,7 +164,7 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
         obtain ⟨_, rfl⟩ := setValidator_ok set
         exact held) zero.1 firstFold).1
   have two : merged.pendingPartialWithdrawals = first.pendingPartialWithdrawals :=
-    (registrationPass_invariant zero.2.2 (fun b => b.pendingPartialWithdrawals =
+    (raiseThresholds_invariant zero.2.2 (fun b => b.pendingPartialWithdrawals =
         first.pendingPartialWithdrawals)
       (fun _ _ _ _ _ _ held _ set _ => by
         obtain ⟨_, rfl⟩ := setValidator_ok set

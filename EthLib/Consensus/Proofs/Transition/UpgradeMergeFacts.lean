@@ -185,38 +185,6 @@ private theorem MergeKeep.source (e : Epoch) (v : Validator) :
   ⟨rfl, rfl, rfl, rfl, .inl rfl, .inr ⟨rfl, rfl⟩,
     .inr (.inr ⟨0, 0, fun _ => by simp, by rw [UInt64.min_def]; simp⟩)⟩
 
-/-- Above `MAX_EFFECTIVE_BALANCE_ELECTRA`, the cap of a registered validator is aligned.
-
-Only a threshold in range or the raise reach above it, and the PQ maximum must be aligned. -/
-theorem raisedThreshold_aligned_of_above
-    (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
-    (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    {raw : UInt16} {v : Validator} {t : Gwei} (tOk : upgradeThresholdMax preset raw v = .ok t)
-    (bal : Gwei) (above : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < raisedThreshold preset t bal) :
-    raisedThreshold preset t bal % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  unfold raisedThreshold at above ⊢
-  split
-  · exact mergedEffective_aligned pq
-  rename_i notRaised
-  simp only [notRaised, ↓reduceIte] at above
-  unfold upgradeThresholdMax at tOk
-  simp only [bind_ok_iff] at tOk
-  obtain ⟨threshold, thresholdOk, tOk⟩ := tOk
-  split at tOk
-  · -- The Heze maximum is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-    simp only [pure, Except.pure, Except.ok.injEq] at tOk
-    subst tOk
-    unfold getMaxEffectiveBalance at above
-    split at above
-    · exact absurd above (UInt64.lt_irrefl _)
-    · exact absurd (UInt64.lt_of_lt_of_le above electraCap) (UInt64.lt_irrefl _)
-  · simp only [pure, Except.pure, Except.ok.injEq] at tOk
-    subst tOk
-    have product := (Uint64.mulChecked_ok_iff.mp (mapError_ok_iff.mp thresholdOk))
-    apply UInt64.toNat_inj.mp
-    rw [UInt64.toNat_mod, product.2]
-    simp
-
 /-- A merge of one source: the target takes its balance, then the source exits with nothing. -/
 private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState preset .hegota}
     {target source : ValidatorIndex} {d : Gwei} {sv : Validator}

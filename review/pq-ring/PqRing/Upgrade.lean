@@ -87,8 +87,9 @@ theorem mergeConsolidationRegistrations_spec {pre merged : BeaconState preset .h
 /-! ## The ring's upgrade -/
 
 /-- EthLib's merged upgrade copies the finalized checkpoint and the slot. -/
-theorem upgradeToPqMerged_carries {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+theorem upgradeToPqMerged_carries {config : Config} {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint ∧ post.slot = pre.slot := by
   -- The redraw writes only the window.
   replace ok := upgradeToPqMerged_redraw ok
@@ -196,7 +197,7 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
   cases ok
   have mergedOk := ‹accessor (mergeConsolidationRegistrations pre) = Except.ok _›
   have validatorsOk := ‹Ring.computeValidators config _ = Except.ok _›
-  have baseOk := ‹transition (upgradeToPqMerged config _) = Except.ok _›
+  have baseOk := ‹transition (upgradeToPqMerged config sweepThresholds _) = Except.ok _›
   have beacon := upgradeAttestingSets_beacon ‹upgradeAttestingSets rc _ = Except.ok _›
   obtain ⟨finalized, slot⟩ := upgradeToPqMerged_carries (mapError_ok_iff.mp baseOk)
   refine ⟨_, mapError_ok_iff.mp mergedOk, ?_, ?_, ?_⟩
