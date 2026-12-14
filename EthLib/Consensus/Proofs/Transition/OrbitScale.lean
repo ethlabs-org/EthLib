@@ -20,9 +20,7 @@ Here `C = orbitCandidateCount`, `K` is the size of the orbit, and the division r
 
 It uses checked `uint64` arithmetic (PQ `process_rewards_and_penalties` at spec e181c0d1e).
 
-Forms: #13/7557060474, ruled at r574 (#13/7557136901).
-
-Ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
+Ported from the ring model (accepted by a5f9 at aa6657bd7).
 
 - `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself.
   Assume that read, an orbit without duplicates, and every orbit index inside both arrays.
@@ -34,7 +32,7 @@ Ported from the ring model (accepted by a5f9 at aa6657bd7) at r648.
   Then `C` is at most the registry size.
 - `penalty_lt_mainnet`: a flag penalty is below `2^33` on mainnet, with no stake-ratio hypothesis.
   It still takes the cap, the floor and the weight.
-- `PrevSetStakeWithin` is the named scenario assumption of r574 gap B (ratio 5, r589).
+- `PrevSetStakeWithin` is a named scenario assumption, with ratio 5.
   Under it the bridge `participating_le_of_within` and `increments_le` give `P ≤ 5 · N + 4`.
   Under it `reward_lt_mainnet` puts a flag reward below `2^36`.
 
@@ -117,7 +115,7 @@ private theorem foldlM_rewrite {ε : Type}
       | (simp only [Array.size_mapIdx, Array.size_setIfInBounds] at inside₁
          simp [same, Ne.symm same, inside₁])
 
-/-- From the premises of #13/7557060474 form 1, the orbit scaling of a flag succeeds.
+/-- From the premises below, the orbit scaling of a flag succeeds.
 
 The orbit has no duplicates (L8, M5).
 
@@ -173,7 +171,7 @@ theorem scaleOrbitDeltas_ok (state : BeaconState preset fork) (pq : .pq ≤ fork
   simp [liftArith, mulChecked, divChecked, converted, fitR, fitP, positive, inR,
     inP, AttestingSet.scaled, Array.setIfInBounds_def, pure, Except.pure, Except.mapError]
 
-/-! ## The issuance of the orbit (r659) -/
+/-! ## The issuance of the orbit -/
 
 /-- An orbit entry after the scaling, in whole numbers: `d * C / K`, when `d * C` fits. -/
 theorem AttestingSet.toNat_scaled {set : AttestingSet preset} {delta : Gwei}
@@ -323,7 +321,7 @@ private theorem foldlM_rewrite_inv {ε : Type}
       | (simp only [Array.size_mapIdx, Array.size_setIfInBounds] at inside₁
          simp [same, Ne.symm same, inside₁])
 
-/-- Conversely, a successful orbit scaling returns the scaled arrays (#13/7571512148).
+/-- Conversely, a successful orbit scaling returns the scaled arrays.
 
 Its checked products give `d * C < 2^64` for each orbit delta, so no fit premise is needed. -/
 theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -409,7 +407,7 @@ theorem scaleOrbitDeltas_eq_of_ok (state : BeaconState preset fork) (pq : .pq �
     obtain ⟨fit_p, eq_p⟩ := entry p v₂ insideP _ lifted_p heq₂
     exact ⟨insideR, insideP, fit_r, fit_p, eq_r, eq_p⟩
 
-/-! ## The fit (#13 r574) -/
+/-! ## The fit -/
 
 
 /-- Assume the read of the previous epoch's set and an orbit without repeats.
@@ -433,7 +431,7 @@ theorem scaleOrbitDeltas_ok_iff (state : BeaconState preset fork) (pq : .pq ≤ 
   exact scaleOrbitDeltas_ok state pq set rewards penalties read nodup
     (fun i member => ⟨(facts i member).1, (facts i member).2.1⟩)
     fun i member => ⟨(facts i member).2.2.1, (facts i member).2.2.2⟩
-/-- `C < 2^26` and `d < 2^38` give `d * C < 2^64`, the fit of form 1 (r574). -/
+/-- `C < 2^26` and `d < 2^38` give `d * C < 2^64`, the fit that `scaleOrbitDeltas_ok` asks. -/
 theorem fit_of_lt {d c : Nat} (small : d < 2 ^ 38) (count : c < 2 ^ 26) : d * c < 2 ^ 64 :=
   calc d * c < 2 ^ 38 * 2 ^ 26 := Nat.mul_lt_mul_of_lt_of_lt small count
     _ = 2 ^ 64 := by decide
@@ -453,7 +451,7 @@ theorem length_le_of_nodup {l : List ValidatorIndex} {n : Nat} (nodup : l.Nodup)
     exact List.mem_range.mpr (inside i inL)
   simpa using (injective.subperm sub).length_le
 
-/-! ## The largest orbit delta (#13 r574) -/
+/-! ## The largest orbit delta -/
 
 /-- On mainnet, a flag penalty `⌊b · w / 64⌋` is below `2^33`.
 
@@ -509,7 +507,7 @@ def AttestingSet.stake (state : BeaconState preset fork) (set : AttestingSet pre
   ((set.core.data.toList ++ set.orbit.data.toList).map
     fun i => (effectiveBalanceOf state i).toNat).sum
 
-/-- **Named ring scenario assumption (r574, ratio 5 at r589).**
+/-- **Named ring scenario assumption, with ratio 5.**
 
 The previous epoch's set holds at most five times the stake of the current epoch's.
 
@@ -539,7 +537,7 @@ theorem sum_le_of_subset {l m : List ValidatorIndex} (f : ValidatorIndex → Nat
   rw [← (perm.map f).sum_eq]
   exact (sublist.map f).sum_le_sum fun _ _ => Nat.zero_le _
 
-/-- **The bridge (r589 change 1).**
+/-- **The bridge.**
 
 Assume `PrevSetStakeWithin` and successful reads of the two sets.
 

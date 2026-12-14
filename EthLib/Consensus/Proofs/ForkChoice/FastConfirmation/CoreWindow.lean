@@ -159,9 +159,11 @@ theorem Run.activated_of_source {config : Config} {checks : SignatureChecks}
 
 It is 0 before PQ, and 0 when the source does not hold that set.
 
-Group 1's fall side reads it at `c` and `c + 1` for the redrawn voters (r832, r836).
+`nonExitOmitted` reads it at `c` and `c + 1` for the redrawn voters.
 
-Lane E's stale-source rise side reads it at `c` (#14/7574656044). -/
+`staleCharge` (`MarginDrift.lean`) reads it at the same two epochs.
+
+PQ-FORK.md describes the first in "Orbit redraw can charge the source's entire orbit stake". -/
 def orbitStakeAt (source : BeaconState preset fork) (epoch : Epoch) : ℕ :=
   if pq : .pq ≤ fork then
     match getAttestingSet source pq epoch with

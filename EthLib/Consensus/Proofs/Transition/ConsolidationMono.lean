@@ -673,7 +673,7 @@ theorem earliestLe_processBlock (pq : .pq ≤ fork)
 
 A run reads the per-epoch bound as a hypothesis, in the form `EpochCharged`.
 
-Lane C of workbench#2 owns that bound; the run bound composes it with the block bound. -/
+This file does not prove that bound; the run bound composes it with the block bound. -/
 
 /-- The per-epoch interface: from Electra, an epoch charges the end of the queue at most `charge`.
 
@@ -827,7 +827,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
 
 The merge writes only the registry and the queues of registrations, consolidations and partials.
 
-Since spec r808 the restart writes only the exit queue. -/
+Since spec 1747ff569 the upgrade restarts neither departure queue: it carries both. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
