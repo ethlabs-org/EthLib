@@ -94,6 +94,7 @@ No orbit member is assumed honest.
 - **The span.** The intended application is one epoch or two consecutive epochs.
   Commit 9c6061a83 (on branch work/pari/pq-ring-accountable) records that ruling.
   It wrote the wording after a cross-family recheck.
+  Commit 6211075a5 copied that file onto pq-ring byte-identical.
 
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
