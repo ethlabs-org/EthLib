@@ -681,9 +681,7 @@ end RunContracts
 
 Before PQ only: from PQ the clash reads active attesting sets, which need the seed lookahead fit.
 
-The PQ form `cachedAbsence_of_lookahead` also needs tails that do not cross into PQ.
-
-It also needs no colliding legacy keys in the shared prefix, so that a key names one validator.
+The PQ form `cachedAbsence_of_lookahead` also needs uncrossed tails and no colliding legacy keys.
 
 The only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
