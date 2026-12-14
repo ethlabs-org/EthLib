@@ -1029,17 +1029,14 @@ private theorem UnassignedEligibleBalance.sync {f : Fork}
     sync_excluded_balance_not_lowered ok found (excluded i v found pending) read
   exact ⟨c, located, UInt64.le_trans low raised⟩
 
-/-- Before PQ, ordered preset caps and retained compounding credentials make a cap monotone. -/
+/-- Ordered preset caps and retained compounding credentials make a cap monotone. -/
 private theorem withdrawalMaxEffectiveBalance_mono {f h : Fork} {v w : Validator}
     (caps : CapOrder preset)
-    (forks : f ≤ h) (early : h < .pq)
+    (forks : f ≤ h)
     (credentials : hasCompoundingWithdrawalCredential v = true →
       hasCompoundingWithdrawalCredential w = true) :
     withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset h w := by
-  have notPq : ¬Fork.pq ≤ h := Nat.not_le_of_lt early
-  have notPq' : ¬Fork.pq ≤ f := fun pq => notPq (Nat.le_trans pq forks)
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-  simp only [notPq, notPq', decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   split <;> rename_i before
   · have later : Fork.pectra ≤ h := Nat.le_trans before forks
     rw [ite_eq_left later]
@@ -1061,14 +1058,6 @@ private theorem compounding_eq_of_credentials {v w : Validator}
     hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v := by
   simp only [hasCompoundingWithdrawalCredential, same]
 
-/-- Storing a maximum keeps byte 0 of the credentials, so it keeps the compounding test. -/
-private theorem compounding_setMax (v : Validator) (amount : Gwei) :
-    hasCompoundingWithdrawalCredential (setMaxEffectiveBalance preset v amount) =
-      hasCompoundingWithdrawalCredential v := by
-  simp only [setMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
-    isCompoundingWithdrawalCredential]
-  rw [Vector.getElem_set_ne _ _ (by decide), Vector.getElem_set_ne _ _ (by decide)]
-
 /-- A bound does not fall at a later fork, across the PQ upgrade too, while credentials stay.
 
 Before PQ the bound is the cap, which is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
@@ -1085,7 +1074,7 @@ private theorem capBoundAt_fork_mono {f h : Fork} {v w : Validator} (caps : CapO
         rw [capBoundAt_of_pq pq compounding]
         unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
           hasCompoundingWithdrawalCredential
-        simp only [pq, late, electra, electra', decide_true, Bool.true_and, same]
+        simp only [electra, electra', same]
         exact UInt64.le_refl _
       · have early := Nat.lt_of_not_le pq
         rw [capBoundAt_of_lt_pq early]
@@ -1093,7 +1082,7 @@ private theorem capBoundAt_fork_mono {f h : Fork} {v w : Validator} (caps : CapO
         have activation := UInt64.le_iff_toNat_le.mp caps.activation
         have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
         have top : (capMaxAt preset f).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-          simp only [capMaxAt, pq, ↓reduceIte]
+          simp only [capMaxAt]
           split <;> omega
         exact UInt64.le_trans (UInt64.le_iff_toNat_le.mpr (Nat.le_trans cap top)) Std.right_le_max
     -- Without compounding credentials the cap is `MIN_ACTIVATION_BALANCE` from Electra on.
@@ -1102,14 +1091,14 @@ private theorem capBoundAt_fork_mono {f h : Fork} {v w : Validator} (caps : CapO
       have activation := UInt64.le_iff_toNat_le.mp caps.activation
       rw [UInt64.le_iff_toNat_le]
       unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-      simp only [kept, other, late, electra', decide_true, Bool.and_false, Bool.false_eq_true,
+      simp only [kept, other, electra', Bool.false_eq_true,
         ↓reduceIte]
       split
       · exact Nat.le_refl _
       · exact activation
   · have early := Nat.lt_of_not_le late
     rw [capBoundAt_of_lt_pq early, capBoundAt_of_lt_pq (Nat.lt_of_le_of_lt forks early)]
-    exact withdrawalMaxEffectiveBalance_mono caps forks early (by
+    exact withdrawalMaxEffectiveBalance_mono caps forks (by
       unfold hasCompoundingWithdrawalCredential
       rw [same]
       exact id)
@@ -3051,13 +3040,9 @@ private theorem preKeyCharge_excess {f : Fork} {s t : BeaconState preset f}
         UInt64.le_of_lt (UInt64.not_le.mp above)⟩
   · exact ⟨amount, located, UInt64.le_refl _⟩
 
-/-- From Electra, switching a validator's credential prefix to compounding never lowers its cap.
-
-From PQ that holds for a source without compounding credentials.
-
-Its cap is the activation balance before the switch. -/
+/-- From Electra, switching a validator's credential prefix to compounding never lowers its cap. -/
 private theorem cap_le_switched {f : Fork} (caps : CapOrder preset) (electra : .pectra ≤ f)
-    {v : Validator} (path : ¬(.pq ≤ f ∧ hasCompoundingWithdrawalCredential v = true)) :
+    {v : Validator} :
     withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f
       { v with withdrawalCredentials :=
           v.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] } := by
@@ -3067,35 +3052,16 @@ private theorem cap_le_switched {f : Fork} (caps : CapOrder preset) (electra : .
           v.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] } = true := by
     simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential]
   rw [UInt64.le_iff_toNat_le]
-  by_cases pq : Fork.pq ≤ f
-  · have plain : hasCompoundingWithdrawalCredential v = false := by
-      cases h : hasCompoundingWithdrawalCredential v
-      · rfl
-      · exact absurd ⟨pq, h⟩ path
-    unfold withdrawalMaxEffectiveBalance
-    rw [switched, plain]
-    simp only [decide_eq_true pq, Bool.and_true, Bool.and_false, Bool.false_eq_true,
-      ↓reduceIte, electra, getMaxEffectiveBalance, plain]
-    split
-    · rename_i within
-      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-      simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-      exact order.trans within.1
-    · exact order
-  · have notPq : decide (Fork.pq ≤ f) = false := decide_eq_false pq
-    unfold withdrawalMaxEffectiveBalance
-    simp only [notPq, Bool.false_and, Bool.false_eq_true, ↓reduceIte, electra,
-      getMaxEffectiveBalance, switched]
-    split
-    · exact Nat.le_refl _
-    · exact order
+  unfold withdrawalMaxEffectiveBalance
+  simp only [electra, ↓reduceIte, getMaxEffectiveBalance, switched]
+  split
+  · exact Nat.le_refl _
+  · exact order
 
 private theorem CapStep.compounding {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} {i : ValidatorIndex}
     (caps : CapOrder preset)
     (ok : switchToCompoundingValidator s electra i = .ok t)
-    (first : ∀ v, s.validators.data[i.toNat]? = some v →
-      hasCompoundingWithdrawalCredential v = false)
     (unassigned : ∀ v, s.validators.data[i.toNat]? = some v →
       v.exitEpoch = FAR_FUTURE_EPOCH) :
     CapStepR config s t ∧
@@ -3110,15 +3076,12 @@ private theorem CapStep.compounding {f : Fork} {s t : BeaconState preset f}
         v.activationEpoch ≤ getCurrentEpoch s) → ScheduledFree t) := by
   obtain ⟨run, after⟩ := switchToCompoundingValidator_steps ok
   have found := run.validatorOk
-  have electraPath : ¬(.pq ≤ f ∧ hasCompoundingWithdrawalCredential run.validator = true) := by
-    rw [first _ (getValidator_eq_ok_iff.mp found)]
-    simp
   have set := run.switchedOk
   have queued : queueExcessActiveBalance run.switched electra i = .ok t := by
     rw [after]
     exact run.queuedOk
   -- Name the record that the switch reads and the state with the new credentials.
-  generalize run.validator = v at found set electraPath
+  generalize run.validator = v at found set
   generalize run.switched = middle at set queued
   -- The switch writes the compounding prefix into byte 0.
   have switched : hasCompoundingWithdrawalCredential
@@ -3133,10 +3096,10 @@ private theorem CapStep.compounding {f : Fork} {s t : BeaconState preset f}
       (unqueued := fun assigned => False.elim (assigned (unassigned v
         (getValidator_eq_ok_iff.mp found))))
       (keeps := fun _ => switched)) cap
-    · exact cap_le_switched caps electra electraPath
+    · exact cap_le_switched caps electra
     · intro bound
       exact UInt64.le_trans bound
-        (capBoundAt_mono (cap_le_switched caps electra electraPath) fun _ => switched)
+        (capBoundAt_mono (cap_le_switched caps electra) fun _ => switched)
   refine ⟨step, ?_, ?_, ?_, ?_⟩
   · intro held assigned
     have notFar := assigned v (getValidator_eq_ok_iff.mp found)
@@ -3194,7 +3157,7 @@ private theorem CapStepR.setExecutionCredentials {f : Fork} {s t : BeaconState p
       { v with withdrawalCredentials := executionCredentials address } =
       withdrawalMaxEffectiveBalance preset f v := by
     simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, before, after,
-      Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      Bool.false_eq_true, ↓reduceIte]
   refine ⟨?_, ?_, (fun _ held => held.setValidatorAt found set (fun _ => rfl)), ?_,
     fun held => held.setValidatorAt_kept found set rfl rfl rfl⟩
   rotate_left
@@ -3363,13 +3326,8 @@ private theorem CapStepR.consolidationRequest {f : Fork} {s t : BeaconState pres
     simp only [isValidSwitchToCompoundingRequest, Bool.and_eq_true, beq_iff_eq] at valid
     have read {v} (found : s.validators.data[index.toNat]? = some v) : v = validator :=
       Option.some.inj (found.symm.trans switch.found)
-    have first : hasCompoundingWithdrawalCredential validator = false := by
-      have eth1 := valid.1.1.2
-      simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
-      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
-        ETH1_ADDRESS_WITHDRAWAL_PREFIX, COMPOUNDING_WITHDRAWAL_PREFIX]
     obtain ⟨step, retained, partials, charge, scheduled⟩ := CapStep.compounding caps switched
-      (fun _ found => read found ▸ first) (fun _ found => read found ▸ valid.2)
+      (fun _ found => read found ▸ valid.2)
     have assigned : ∀ v, s.validators.data[index.toNat]? = some v →
         v.activationEpoch ≠ FAR_FUTURE_EPOCH := fun v found =>
       assigned_of_active (epoch := getCurrentEpoch s)
@@ -5101,19 +5059,12 @@ private theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered : Bo
 
 /-! ### The registration filter at the PQ upgrade -/
 
-/-- Credentials that store the PQ cap.
+/-- Credentials that store a raised cap: none.
 
-No upgrade writes them since pq-orbit dcf80de99; `capped_upgradeToPq` still allows them. -/
-private def StoredPq (w : Validator) : Prop :=
-  ∃ u, hasCompoundingWithdrawalCredential u = true ∧ w.withdrawalCredentials =
-    (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ).withdrawalCredentials
+No upgrade writes them since pq-orbit dcf80de99, and no credentials store a cap since c49bb00df.
 
-/-- Storing the PQ cap in compounding credentials gives stored credentials. -/
-private theorem storedPq_setMax (u : Validator)
-    (compounding : hasCompoundingWithdrawalCredential u = true) :
-    StoredPq (preset := preset)
-      (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ) :=
-  ⟨u, compounding, rfl⟩
+`MergeCap` keeps the disjunct until the filter family goes. -/
+private def StoredPq (_w : Validator) : Prop := False
 
 /-- What the registration filter keeps of a validator, at the upgrade epoch `e`: all of it.
 
@@ -5133,12 +5084,12 @@ private def MergeCap (Q : Prop) (e : Epoch) (v w : Validator) : Prop :=
     hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential v ∧
     ((w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
       ((Q → v.exitEpoch = FAR_FUTURE_EPOCH) ∧ w.exitEpoch = e ∧ w.withdrawableEpoch = e)) ∧
-    (w.withdrawalCredentials = v.withdrawalCredentials ∨ StoredPq (preset := preset) w) ∧
+    (w.withdrawalCredentials = v.withdrawalCredentials ∨ StoredPq w) ∧
     (w.effectiveBalance = v.effectiveBalance ∨ w.effectiveBalance = 0 ∨
       (hasCompoundingWithdrawalCredential w = true ∧
-        w.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ ∧
+        w.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
         (preset.MAX_EFFECTIVE_BALANCE_ELECTRA < w.effectiveBalance →
-          StoredPq (preset := preset) w)))
+          StoredPq w)))
 
 /-- Every position of a Heze state keeps `MergeCap` from the one before. -/
 private def MergeCapAt (Q : Prop) (e : Epoch) (pre b : BeaconState preset .hegota) : Prop :=
@@ -5167,36 +5118,12 @@ private theorem le_max_right' (a b : Gwei) : b ≤ max a b := by
   · rename_i h
     exact UInt64.le_of_lt (UInt64.not_le.mp h)
 
-private theorem le_max_left' (a b : Gwei) : a ≤ max a b := by
-  rw [UInt64.max_def]
-  split
-  · assumption
-  · exact UInt64.le_refl _
-
-/-- At Heze the bound is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-private theorem capBoundAt_heze_le (caps : CapOrder preset) (v : Validator) :
-    capBoundAt preset .hegota v ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-  rw [capBoundAt_of_lt_pq (by decide)]
-  simp only [withdrawalMaxEffectiveBalance, show ¬ Fork.pq ≤ Fork.hegota by decide,
-    show Fork.pectra ≤ Fork.hegota by decide, decide_false, Bool.false_and,
-    Bool.false_eq_true, ↓reduceIte, getMaxEffectiveBalance]
-  split
-  · exact UInt64.le_refl _
-  · exact caps.compounding
-
-/-- From PQ a compounding bound is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-From PQ, with stored credentials, it is at least `MAX_EFFECTIVE_BALANCE_PQ`. -/
-private theorem capBoundAt_pq_ge (caps : CapOrder preset) {w : Validator}
+/-- From PQ a compounding bound is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+private theorem capBoundAt_pq_ge {w : Validator}
     (compounding : hasCompoundingWithdrawalCredential w = true) :
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ capBoundAt preset .pq w ∧
-      (StoredPq (preset := preset) w →
-        preset.MAX_EFFECTIVE_BALANCE_PQ ≤ capBoundAt preset .pq w) := by
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ capBoundAt preset .pq w := by
   rw [capBoundAt_of_pq (Nat.le_refl _) compounding]
-  refine ⟨le_max_right' _ _, fun ⟨u, uComp, creds⟩ => ?_⟩
-  refine UInt64.le_trans (UInt64.le_of_eq ?_) (le_max_left' _ _)
-  rw [withdrawalMax_of_credentials creds,
-    withdrawalMaxEffectiveBalance_setMax_pq caps (Nat.le_refl _) uComp]
+  exact le_max_right' _ _
 
 /-- Take a position the filter keeps by `MergeCap`.
 
@@ -5213,30 +5140,21 @@ private theorem mergeCap_capBound {Q : Prop} {e : Epoch} {v m w : Validator}
   obtain ⟨-, comp, -, credsKept, balance⟩ := keep
   have sameComp : hasCompoundingWithdrawalCredential w = hasCompoundingWithdrawalCredential m :=
     compounding_eq_of_credentials creds
-  have stored (h : StoredPq (preset := preset) m) : StoredPq (preset := preset) w :=
-    let ⟨u, uComp, uCreds⟩ := h
-    ⟨u, uComp, creds.trans uCreds⟩
-  have storedComp (h : StoredPq (preset := preset) m) :
-      hasCompoundingWithdrawalCredential w = true := by
-    obtain ⟨u, uComp, uCreds⟩ := stored h
-    rw [compounding_eq_of_credentials uCreds, compounding_setMax]
-    exact uComp
   have mono : capBoundAt preset .hegota v ≤ capBoundAt preset .pq w := by
     rcases credsKept with same | isStored
     · exact capBoundAt_fork_mono caps (by decide) (creds.trans same)
-    · exact UInt64.le_trans (capBoundAt_heze_le caps v)
-        (capBoundAt_pq_ge caps (storedComp isStored)).1
+    · exact isStored.elim
   refine ⟨mono, fun bounded => ?_⟩
   rw [effective]
-  rcases balance with same | zero | ⟨compounding, belowPq, above⟩
+  rcases balance with same | zero | ⟨compounding, -, above⟩
   · rw [same]
     exact UInt64.le_trans bounded mono
   · rw [zero]
     exact UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   · have wComp : hasCompoundingWithdrawalCredential w = true := sameComp.trans compounding
     by_cases high : preset.MAX_EFFECTIVE_BALANCE_ELECTRA < m.effectiveBalance
-    · exact UInt64.le_trans belowPq ((capBoundAt_pq_ge caps wComp).2 (stored (above high)))
-    · exact UInt64.le_trans (UInt64.not_lt.mp high) (capBoundAt_pq_ge caps wComp).1
+    · exact (above high).elim
+    · exact UInt64.le_trans (UInt64.not_lt.mp high) (capBoundAt_pq_ge wComp)
 
 /-- The upgrade to PQ keeps each effective balance at most its bound, at any epoch.
 
@@ -5622,9 +5540,8 @@ private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     intro i
     simp only [preKeyCharge, validators, balances, withdrawalMaxEffectiveBalance,
       show Fork.pectra ≤ .pectra from by decide,
-      show Fork.pectra ≤ .fusaka from by decide, show ¬Fork.pq ≤ .pectra from by decide,
-      show ¬Fork.pq ≤ .fusaka from by decide, decide_false, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte]
+      show Fork.pectra ≤ .fusaka from by decide,
+      ↓reduceIte]
   · obtain ⟨_, _, rfl⟩ := ok
     exact (Nat.lt_irrefl _ early).elim
   · obtain ⟨_, _, rfl⟩ := ok
@@ -5754,17 +5671,8 @@ theorem minimum_cap
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   rw [UInt64.le_iff_toNat_le]
   split
-  -- From PQ a stored cap in range is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-  · dsimp only
-    split
-    · rename_i within
-      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-      simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-      omega
-    · omega
-  · split
-    · split <;> omega
-    · exact Nat.le_refl _
+  · split <;> omega
+  · exact Nat.le_refl _
 
 private theorem genesis_assigned_queues {g : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) :

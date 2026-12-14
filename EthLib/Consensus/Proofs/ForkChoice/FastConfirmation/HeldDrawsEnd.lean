@@ -12,7 +12,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.CandidateDraws
 
 -- From PQ, a proposer search and a payload timeliness search stop only at a counter of `2^64`.
 --
--- A draw accepts a candidate when `MAX_EFFECTIVE_BALANCE_PQ · r ≤ b · 65535`.
+-- A draw accepts a candidate when `MAX_EFFECTIVE_BALANCE_ELECTRA · r ≤ b · 65535`.
 --
 -- Here `b` is the candidate's effective balance and `r` is a 16-bit word of a hash.
 --

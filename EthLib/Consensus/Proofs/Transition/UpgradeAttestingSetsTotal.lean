@@ -17,7 +17,7 @@ Each set is computed when six conditions hold:
   That needs room for the epoch after the upgrade plus the history of mixes;
 * `MIN_SEED_LOOKAHEAD` is less than `EPOCHS_PER_HISTORICAL_VECTOR`;
 * the registry has at most `2^40` validators, the bound of the shuffle;
-* every effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ`;
+* every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`;
 * a full core and a full orbit fit `ATTESTING_SET_LIMIT` (`AttestingSetFits`);
 * the ring of attesting sets has a positive length.
 
@@ -157,7 +157,7 @@ theorem getCoreEntrants_exists_ok {state : BeaconState preset .pq}
     (inside : ∀ index ∈ candidates, index.toNat < state.validators.data.size)
     (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
     (cap : ∀ i ∈ candidates, i ∉ core → ∀ v, getValidator state i = .ok v →
-      v.exitEpoch = FAR_FUTURE_EPOCH → v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
+      v.exitEpoch = FAR_FUTURE_EPOCH → v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
     ∃ entrants, getCoreEntrants state epoch core candidates = .ok entrants := by
   unfold getCoreEntrants
   obtain ⟨found, foundOk⟩ := filterMapM_ok_of_forall (l := candidates)
@@ -183,7 +183,7 @@ theorem getCoreEntrants_exists_ok {state : BeaconState preset .pq}
 Its effective balance must be within the PQ cap. -/
 theorem getCoreRank_exists_ok {fork : Fork} {state : BeaconState preset fork} {epoch : Epoch}
     {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {index : ValidatorIndex} (inside : index.toNat < state.validators.data.size) :
     ∃ rank, getCoreRank state epoch index = .ok rank := by
   have fits := cap state.validators.data[index.toNat] (Array.getElem_mem inside)
@@ -196,7 +196,7 @@ theorem getCoreRank_exists_ok {fork : Fork} {state : BeaconState preset fork} {e
 Their effective balances must be within the PQ cap. -/
 theorem sortByCoreRank_exists_ok {fork : Fork} {state : BeaconState preset fork} {epoch : Epoch}
     {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {indices : List ValidatorIndex}
     (inside : ∀ index ∈ indices, index.toNat < state.validators.data.size) :
     ∃ sorted, sortByCoreRank state epoch indices = .ok sorted := by
@@ -223,7 +223,7 @@ theorem nonExiting_exists_ok {fork : Fork} {state : BeaconState preset fork}
 Each effective balance must be within the PQ cap. -/
 theorem computeUpgradeCore_exists_ok {post : BeaconState preset .pq}
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) :
     ∃ upgradeCore, computeUpgradeCore config post = .ok upgradeCore := by
@@ -242,13 +242,13 @@ theorem computeUpgradeCore_exists_ok {post : BeaconState preset .pq}
 
 /-- Let the seed exist, the registry fit the shuffle, and a full core and orbit fit their lists.
 
-Let every effective balance be at most `MAX_EFFECTIVE_BALANCE_PQ` too.
+Let every effective balance be at most `MAX_EFFECTIVE_BALANCE_ELECTRA` too.
 
 Then the upgrade's attesting set of an epoch is computed. -/
 theorem computeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config) :
     ∃ attestingSet, computeUpgradeAttestingSet config post epoch = .ok attestingSet := by
@@ -278,7 +278,7 @@ Then the upgrade writes that set. -/
 theorem writeUpgradeAttestingSet_exists_ok {post : BeaconState preset .pq} {epoch : Epoch}
     (epochRoom : epoch.toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (rankRoom : (getCurrentEpoch post).toNat + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
-    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
@@ -313,7 +313,7 @@ theorem upgradeAttestingSets_exists_ok {post : BeaconState preset .pq}
       2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (few : post.validators.data.size ≤ 2 ^ 40) (fits : AttestingSetFits preset config)
-    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ post.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (ring : preset.ATTESTING_SET_EPOCHS ≠ 0) :
     ∃ written, upgradeAttestingSets config post = .ok written := by
   have nextFits : (getCurrentEpoch post).toNat + (1 : UInt64).toNat < 2 ^ 64 := by

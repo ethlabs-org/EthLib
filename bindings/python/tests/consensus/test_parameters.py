@@ -62,7 +62,6 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "PTC_SIZE_PQ": {"mainnet": "32", "minimal": "8"}[name],
         "ATTESTING_SET_EPOCHS": "3",
         "ATTESTING_SET_LIMIT": "16384",
-        "MAX_EFFECTIVE_BALANCE_PQ": "8192000000000",
         # From presets/{name}/pq.yaml of the PQ spec at a76ac920d.
         "MAX_ATTESTATIONS_PQ": "16",
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],

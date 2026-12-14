@@ -1299,24 +1299,14 @@ private theorem le_farFuture (epoch : Epoch) : epoch ≤ FAR_FUTURE_EPOCH := by
 
 /-- From Electra, a compounding validator's own cap is at least the activation balance.
 
-From PQ a stored maximum in range is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-Any other maximum reads `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+It is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps. -/
 private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder preset)
     (electra : .pectra ≤ f) {w : Validator}
     (compounding : hasCompoundingWithdrawalCredential w = true) :
     preset.MIN_ACTIVATION_BALANCE ≤ withdrawalMaxEffectiveBalance preset f w := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-  simp only [compounding, Bool.and_true, electra, ↓reduceIte]
-  split
-  · split
-    · rename_i range
-      have fits : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64 := UInt64.toNat_lt _
-      refine UInt64.le_iff_toNat_le.mpr ?_
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt range.2 fits)]
-      exact (UInt64.le_iff_toNat_le.mp caps.compounding).trans range.1
-    · exact caps.compounding
-  · exact caps.compounding
+  simp only [compounding, electra, ↓reduceIte]
+  exact caps.compounding
 
 /-- From Gloas, take a validator within its largest effective balance that cannot withdraw in full.
 
@@ -2995,11 +2985,10 @@ theorem effectiveFall_le_of_scales_risers
       -- So the bound reads the smaller of the balance and the effective balance.
       let low := min (actual i - syncP i) (effective i) - (partials i + penalty i)
       if effective i ≤ low + preset.downwardBand then 0 else effective i - (low - low % inc)
-    -- From PQ an effective balance reaches `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- From Electra an effective balance reaches `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let maskCap := if .pectra ≤ P.fork then
         preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
-          ((if .pq ≤ P.fork then preset.MAX_EFFECTIVE_BALANCE_PQ
-            else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
       else 0
     -- A validator's own largest effective balance, read at `R`.
     let capR (i : ℕ) := ((R.state.validators.data[i]?).map fun w =>
@@ -3118,8 +3107,7 @@ theorem effectiveFall_le_of_scales_risers
       have zero : ∀ v, runQueuePaid boundary v = 0 :=
         runQueuePaid_of_lt_electra boundary boundaryEpoch (by rw [← PT]; exact electra)
       simp [zero]
-    let top := if .pq ≤ P.fork then preset.MAX_EFFECTIVE_BALANCE_PQ
-      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
+    let top := preset.MAX_EFFECTIVE_BALANCE_ELECTRA
     have each : ∀ v ∈ owed, min (runQueuePaid boundary v)
         (effective v.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) ≤
         top.toNat - preset.MIN_ACTIVATION_BALANCE.toNat := by
@@ -3133,7 +3121,7 @@ theorem effectiveFall_le_of_scales_risers
         -- The largest cap of the fork is `top`.
         have topLe : capMaxAt preset P.fork ≤ top := by
           simp only [capMaxAt, top, electra, ↓reduceIte]
-          split <;> exact UInt64.le_refl _
+          exact UInt64.le_refl _
         have := UInt64.le_iff_toNat_le.mp (UInt64.le_trans capped topLe)
         simpa [effective, balanceAt, state, read] using this
     calc _ ≤ ∑ v ∈ owed, (top.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) :=
@@ -3871,11 +3859,10 @@ theorem effectiveFall_le_of_scales
       -- So the bound reads the smaller of the balance and the effective balance.
       let low := min (actual i - syncP i) (effective i) - (partials i + penalty i)
       if effective i ≤ low + preset.downwardBand then 0 else effective i - (low - low % inc)
-    -- From PQ an effective balance reaches `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- From Electra an effective balance reaches `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let maskCap := if .pectra ≤ P.fork then
         preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
-          ((if .pq ≤ P.fork then preset.MAX_EFFECTIVE_BALANCE_PQ
-            else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
       else 0
     -- A validator's own largest effective balance, read at `R`.
     let capR (i : ℕ) := ((R.state.validators.data[i]?).map fun w =>
@@ -3999,11 +3986,10 @@ theorem effectiveFall_le
       -- So the bound reads the smaller of the balance and the effective balance.
       let low := min (actual i - syncP i) (effective i) - (partials i + penalty i)
       if effective i ≤ low + preset.downwardBand then 0 else effective i - (low - low % inc)
-    -- From PQ an effective balance reaches `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- From Electra an effective balance reaches `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let maskCap := if .pectra ≤ P.fork then
         preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
-          ((if .pq ≤ P.fork then preset.MAX_EFFECTIVE_BALANCE_PQ
-            else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
       else 0
     -- A validator's own largest effective balance, read at `R`.
     let capR (i : ℕ) := ((R.state.validators.data[i]?).map fun w =>

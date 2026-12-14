@@ -62,7 +62,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
     (fresh : x.state.latestBlockHeader.slot = x.state.slot)
     (holds : ChainHolds config start step budget startEpoch blocks x.state)
     (ejection : 0 < config.EJECTION_BALANCE.toNat)
-    (bound : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget ≤
+    (bound : orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat budget ≤
       step.orbit) :
     ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
       (∀ fork, fork ≤ y.fork → step.Covers preset limits start budget epochs fork) →
@@ -121,7 +121,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
           omega
       -- Each effective balance is within the PQ cap, before and after the block.
       have capped : ∀ {s : BeaconState preset fork}, Shaped s →
-          ∀ i, effectiveAt ⟨fork, s⟩ i ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+          ∀ i, effectiveAt ⟨fork, s⟩ i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
         intro s shaped i
         by_cases inside : i < s.validators.data.size
         · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some,
@@ -129,7 +129,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
           exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
             ((UInt64.le_iff_toNat_le.mp
               (capBoundAt_le_capMaxAt conditions.run.caps fork _)).trans
-              (capMaxAt_le_pq conditions.run.caps fork))
+              (capMaxAt_le_electra conditions.run.caps))
         · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
       have afterFloor : TotalActiveFloor config blockRun.result := floored.2
       -- A block keeps the epoch, both attesting sets and the reward curve.
@@ -148,7 +148,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         rw [atSlot, Nat.sub_self]
         rfl
       have charge : PqBlockCharge config checks
-          (orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_PQ.toNat budget)
+          (orbitFloorBound preset config preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat budget)
           ⟨fork, before⟩ signed blockRun.result :=
         PqBlockCharge.of_floor ejection
           (fun _ advanced advancedOk => by
@@ -164,7 +164,7 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
 It is 1,393,230,062,551,040 Gwei, with no room to spare. -/
 theorem BlockStep.orbit_pqMainnet :
     BlockStep.pqMainnet.orbit = orbitFloorBound Preset.mainnet Config.mainnet
-      Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat (2 ^ 57) := by
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (2 ^ 57) := by
   rw [orbitFloorBound_mainnet]
   rfl
 

@@ -98,7 +98,7 @@ The call's state and a counting state of the next epoch follow one state of the 
 theorem Run.coreTotal_le_coreJoining_add_rises (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (caps : CapOrder preset) (pq : .pq ≤ fork)
     -- A full set at the PQ cap fits 64 bits, as on mainnet and minimal.
-    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
+    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {middle pulled state : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, middle⟩)
@@ -141,7 +141,7 @@ theorem Run.coreTotal_le_coreJoining_add_rises (window : RingWindow preset)
   have inside : ∀ v ∈ held.core.data.toList, v.toNat < pulled.validators.data.size :=
     fun v listed => sets.inRange pq _ held heldOk v
       ((List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ listed))
-  have capped : ∀ index, balanceAt pulled index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+  have capped : ∀ index, balanceAt pulled index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
     intro index
     unfold balanceAt
     cases found : pulled.validators.data[index]? with
@@ -149,17 +149,17 @@ theorem Run.coreTotal_le_coreJoining_add_rises (window : RingWindow preset)
     | some validator =>
       have bound := UInt64.le_iff_toNat_le.mp
         (toPulled.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
-      simpa [capMaxAt, pq] using bound
+      simpa [capMaxAt_of_pq pq] using bound
   have small :
       stake (fun v => balanceAt pulled v.toNat) held.core.data.toList.toFinset < 2 ^ 64 := by
     have count : held.core.data.toList.toFinset.card ≤ preset.ATTESTING_SET_LIMIT.toNat :=
       (List.toFinset_card_le _).trans (by simpa using held.core.bound)
     have sum : stake (fun v => balanceAt pulled v.toNat) held.core.data.toList.toFinset ≤
-        held.core.data.toList.toFinset.card * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+        held.core.data.toList.toFinset.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
       unfold stake
       exact (Finset.sum_le_sum fun v _ => capped v.toNat).trans_eq
         (Finset.sum_const_nat fun _ _ => rfl)
-    have := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_PQ.toNat count
+    have := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat count
     omega
   let value := max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
     (stake (fun v => balanceAt pulled v.toNat) held.core.data.toList.toFinset)

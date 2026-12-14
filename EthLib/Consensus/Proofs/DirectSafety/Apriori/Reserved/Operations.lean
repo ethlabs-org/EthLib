@@ -3687,7 +3687,7 @@ theorem switchToCompoundingValidator_lookup {fork : Fork}
       · -- Otherwise the old cap is the activation balance.
         simp only [Bool.not_eq_true] at comp
         show min _ _ ≤ min _ (withdrawalMaxEffectiveBalance preset fork run.validator).toNat
-        simp only [withdrawalMaxEffectiveBalance, comp, Bool.and_false, Bool.false_eq_true,
+        simp only [withdrawalMaxEffectiveBalance, comp, Bool.false_eq_true,
           ↓reduceIte, electra, getMaxEffectiveBalance, below, was]
         omega
   · rw [Array.getElem?_set_ne _ same] at foundV

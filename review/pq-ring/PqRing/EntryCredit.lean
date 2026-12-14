@@ -24,7 +24,7 @@ def Trace (c : Config) (s out : BeaconState preset fork) (pq : .pq ≤ fork) (ep
     (∀ p ∈ f.departed, effectiveBalanceAt s p.1 = .ok p.2) ∧
     (((inInactivityLeak s = .ok true ∧ core ≠ []) ∧ final = core.mergeSort ∧ f.entered = [] ∧ f.fresh = 0 ∧
       (out.coreEntryBalance pq).toNat = min ((s.coreEntryBalance pq).toNat + coreBalanceSum f.departed)
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ∨
     ((inInactivityLeak s = .ok false ∨ core = []) ∧ ∃ budget entrants reached remaining,
       getCoreEntryChurnLimitBeforeDrift c s = .ok f.fresh ∧
       budget.toNat = (s.coreEntryBalance pq).toNat + f.fresh.toNat + coreBalanceSum f.departed ∧
@@ -58,7 +58,7 @@ theorem update_credit {f : Flows} (trace : Trace c s out pq epoch candidates fin
   · obtain ⟨-, -, empty, zero, eq⟩ := leak
     simpa [empty, zero, eq, coreBalanceSum] using
       Nat.min_le_left ((s.coreEntryBalance pq).toNat + coreBalanceSum f.departed)
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   obtain ⟨_, _, _, rem, -, hb, -, -, -, steps, stop⟩ := normal.2
   have spent : rem.toNat + coreBalanceSum f.entered = _ := steps.budget_eq
   have zero : (0 : Gwei).toNat = 0 := rfl
@@ -66,9 +66,11 @@ theorem update_credit {f : Flows} (trace : Trace c s out pq epoch candidates fin
 
 /-- A healthy update leaves less credit than the maximum if every candidate is bounded by it. -/
 theorem healthy_closing_lt (ok : Consensus.updateCore c s pq epoch candidates = .ok (out, final))
-    (healthy : inInactivityLeak s = .ok false) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat)
-    (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
-    (out.coreEntryBalance pq).toNat < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    (healthy : inInactivityLeak s = .ok false) (positive : 0 <
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
+    (out.coreEntryBalance pq).toNat < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   obtain ⟨_, _, _, -, -, -, -, leak | normal⟩ := updateCore_budget ok
   · have impossible := leak.1.1
     rw [healthy] at impossible
@@ -119,16 +121,17 @@ inductive Opening (c : Config) (preset : Preset) (fork : Base.Fork) : Gwei → P
   | upgrade : Opening c preset fork 0
   | afterUpdate {s out : BeaconState preset fork} {pq : .pq ≤ fork} {epoch candidates final}
       (ok : Consensus.updateCore c s pq epoch candidates = .ok (out, final))
-      (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
+      (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
       Opening c preset fork (out.coreEntryBalance pq)
 
 /-- All protocol windows obey the non-strict MAX bound, even if they start in a leak. -/
 theorem window_le_max {first opening closing : UInt64} {n entered fresh departed : Nat}
     (start : Opening c preset fork opening)
     (w : Window (preset := preset) c pq first opening n closing entered fresh departed) :
-    entered + closing.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + fresh + departed := by
+    entered + closing.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + fresh + departed := by
   have bound := window_credit w
-  suffices opening.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat by omega
+  suffices opening.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat by omega
   cases start with
   | upgrade => exact Nat.zero_le _
   | afterUpdate ok cap =>
@@ -144,8 +147,8 @@ theorem window_le_max {first opening closing : UInt64} {n entered fresh departed
 /-- The strict MAX corollary retains closing credit. -/
 theorem window_lt_max {first opening closing : UInt64} {n entered fresh departed : Nat}
     (w : Window (preset := preset) c pq first opening n closing entered fresh departed)
-    (small : opening < preset.MAX_EFFECTIVE_BALANCE_PQ) :
-    entered + closing.toNat < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + fresh + departed := by
+    (small : opening < preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
+    entered + closing.toNat < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + fresh + departed := by
   have := window_credit w
   have := UInt64.lt_iff_toNat_lt.mp small
   omega

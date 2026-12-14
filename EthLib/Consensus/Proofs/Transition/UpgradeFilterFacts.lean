@@ -27,11 +27,11 @@ variable {preset : Preset}
 
 /-- A balance in whole increments, up to the PQ cap; unused since pq-orbit dcf80de99. -/
 abbrev mergedEffective (preset : Preset) (b : Gwei) : Gwei :=
-  min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
+  min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_ELECTRA
 
 /-- With the PQ cap a whole number of increments, so is `mergedEffective`. -/
 theorem mergedEffective_aligned {b : Gwei}
-    (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    (pq : preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     mergedEffective preset b % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
   unfold mergedEffective
   rw [UInt64.min_def]
@@ -295,7 +295,7 @@ theorem upgradeToPq_effectiveBalance {config : Config}
 theorem mergedEffective_toNat (b : Gwei) :
     (mergedEffective preset b).toNat =
       min (b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   have rounded : (b - b % preset.EFFECTIVE_BALANCE_INCREMENT).toNat =
       b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by

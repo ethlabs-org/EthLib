@@ -51,7 +51,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 Each draw reads the state that the stages before it reach.
 
-From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`.
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 So from PQ the draws of proposers and payload committees take their end as the premise. -/
 structure EpochDraws (config : Config) (checks : SignatureChecks)
@@ -85,7 +85,7 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
           validator.effectiveBalance.toNat = drawCap preset fork
   /-- From PQ, the draws of the proposers one epoch past the seed lookahead end.
 
-  The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, which no validator need reach.
+  The cap of the draw is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which no validator need reach.
 
   So the end of the draws is the premise, as for a draw without a validator at the cap. -/
   proposersPq : .pq ≤ fork → ∀ synced,
@@ -147,7 +147,7 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   --
   -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
-  -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_PQ`, above any Heze balance.
+  -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_ELECTRA`, above any Heze balance.
   --
   -- So the end of the draws on the upgraded registry is the premise.
   | ⟨.hegota, pre⟩ =>
@@ -529,7 +529,7 @@ theorem Preset.penalties_lt_of_le_epochLimitBeforeAltair {preset : Preset} {epoc
 
 /-- On mainnet, the limit before Altair is at least `2 * 10^6` epochs, about 24 years.
 
-It reads the largest cap of every fork, the 8192 ETH of PQ. -/
+It reads 8192 ETH, at least the cap of every fork; PQ keeps Electra's 2048 ETH. -/
 theorem Preset.epochLimitBeforeAltair_mainnet :
     2000000 ≤ Preset.mainnet.epochLimitBeforeAltair := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=

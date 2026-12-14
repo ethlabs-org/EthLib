@@ -52,6 +52,132 @@ New, no breaking change (pq-orbit-swarm task 420): from PQ a validator deposit o
 - `runKept_of_pq` and `advanceSlotAcross_justification` are public.
 - After review: `CoreTargetQuorum` states that the read of the target indices succeeds, with the stake bound on its result (`∃ indices, read = .ok indices ∧ 2 * core ≤ 3 * target`), where it held vacuously on a failed read. The honest core quorum is a premise of its own, `quorum`, asked only at the last slots of `e + 1` and `e + 2`, no longer a field of `ContinuationConditionsPq` at every state; that weakens a premise.
 
+### PQ keeps Electra's maximum effective balance
+
+pq-orbit c49bb00df removes the raised maximum effective balance; pq-orbit-swarm task 392 ports it.
+Validators keep Electra's caps at PQ: compounding credentials no longer store a cap in bytes 1 and 2.
+The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again, and the core rank and the entry budget banked during a leak use it too.
+
+- **Breaking:** `Preset.MAX_EFFECTIVE_BALANCE_PQ` is removed, with its entry in the Beacon API configuration.
+  `bytesToUint16` and `setMaxEffectiveBalance` are removed.
+- **Behaviour change:** `withdrawalMaxEffectiveBalance` has no PQ branch; from Electra it is `getMaxEffectiveBalance` at every fork.
+  `drawAccepts` compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
+  `coreRank` computes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the old rule `updateCore` banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
+  During a leak with a non-empty surviving core, `computeCoreIndicesFrom` (pq-orbit-swarm task 396) returns without crediting the carry.
+- **Removed:** `capRaised`, `HysteresisUnraised` with `Hysteresis.unraised`, `HysteresisUnraised.hysteresis` and `HysteresisUnraised.updateHysteresisAt`, `hysteresisUnraised_of_run_slot`, `drawMax` and `drawMax_of_lt_pq`, `capMaxAt_le_pq`, `withdrawalMaxEffectiveBalance_setMax_pq`, `storedPq_mainnet`, `storedPq_minimal`, `Preset.horizon_mainnet_pq`, `Preset.horizon_minimal_pq`, `rewardsFit_mainnet_pq`, `rewardsFit_minimal_pq` and `rewardsCeiling_mainnet_pq`; `rewardsFitRoot_mainnet_maxPq` is renamed `rewardsFitRoot_mainnet_electra` and reads the 2,048 ETH cap.
+  No cap rises at the PQ upgrade, so these separated nothing; the statements below hold outright in their place.
+- **Statement change (stronger):** the bands of hysteresis hold at every position across the PQ upgrade.
+
+  ```text
+  old: Hysteresis.upgrade holds electraFloor electraCap (pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ) (bands : IncrementWithinUpwardBand) capped computed : HysteresisUnraised after.state
+  new: Hysteresis.upgrade holds electraFloor electraCap capped computed : Hysteresis after.state
+  old: hysteresis_of_run_slot genesis bands caps activation run ok first (unraised : middle.fork < .pq → .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v) : Hysteresis last.state
+  new: hysteresis_of_run_slot genesis bands caps activation run ok first : Hysteresis last.state
+  old: updateHysteresisAt_of_run_slot … (early : middle.fork < .pq) : (∀ i, (.pq ≤ last.fork → ∀ v, … → ¬ capRaised preset v) → UpdateHysteresisAt last.state i) ∧ …
+  new: updateHysteresisAt_of_run_slot … : (∀ i, UpdateHysteresisAt last.state i) ∧ …
+  ```
+- **Statement change (narrower premise):** `CapOrder` keeps `activation` and `compounding`; `pq` and `pqStored` are removed.
+  `MaxEffectiveBalancesAligned` drops its fourth conjunct, the alignment of `MAX_EFFECTIVE_BALANCE_PQ`.
+- **Statement change:** the largest cap of a fork is Electra's from Electra.
+
+  ```text
+  old: capMaxAt preset fork = if .pq ≤ fork then MAX_EFFECTIVE_BALANCE_PQ else if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+  new: capMaxAt preset fork = if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+  old: capMaxAt_le_electra caps (early : fork < .pq) : (capMaxAt preset fork).toNat ≤ MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  new: capMaxAt_le_electra caps : (capMaxAt preset fork).toNat ≤ MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  old: bidCapAt preset fork = if .pq ≤ fork then max MAX_EFFECTIVE_BALANCE_PQ (bidCap preset) else bidCap preset
+  new: bidCapAt preset fork = bidCap preset
+  ```
+  The same `early : fork < .pq` premise leaves `rewardsFit_mainnet`, `rewardsFit_minimal`, `rewardsCeiling_mainnet`, `rewardsCeiling_minimal`, `Preset.horizon_mainnet` and `Preset.horizon_minimal`, which hold at every fork, and `Internal.capMaxAt_le_electra` of the pin.
+  `capMaxAt_of_pq` is new: from PQ `capMaxAt` is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+- **Statement change:** the draw lemmas read the threshold `MAX_EFFECTIVE_BALANCE_ELECTRA` in place of `drawMax preset fork` (`drawAccepts_eq_of_pectra`, the probability and random-oracle bounds), and drop the premise that the two forks are on the same side of PQ (`proposerDraw_of_pectra`, `proposerDraw_eq_of_electra_iff`, `computeBalanceWeightedSelection_eq_of_eq`).
+  `electra_le_capMaxAt` drops `caps`, and `CapStep.compounding` drops `first`.
+- **Statement change:** every statement on `MAX_EFFECTIVE_BALANCE_PQ` reads `MAX_EFFECTIVE_BALANCE_ELECTRA`: the core entry bound, the stake ceilings, the overflow `fits` premises, the pin and drift terms and the totals of the attesting-set updates.
+- **Statement change:** the mainnet figures are recomputed at 2,048 ETH, each by `decide`; PQ-FORK gives old and new.
+
+  ```text
+  coreChurnBudget_mainnet                 old: (106496 + 16896 * epochs) ETH   new: (26624 + 4224 * epochs) ETH
+  pinCoreChurn_mainnet                    old: 2048 ETH                        new: 512 ETH
+  pinExitChurn_mainnet                    old: 2048 ETH                        new: 512 ETH
+  pinConsolidationChurn_mainnet           old: 1024 ETH                        new: 256 ETH
+  pinExitEnvelope_mainnet_four            old: 28672 ETH                       new: 7168 ETH
+  pinCoreCharge_mainnet_four              old: 364544 ETH                      new: 91136 ETH
+  pinCoreCharge_mainnet_control           old: 823296 ETH                      new: 549888 ETH
+  CoreEntryWithin (the carry)             old: < 3 * 8192 ETH                  new: < 3 * 2048 ETH
+  exitReserveBoundWithin_mainnet_pq       old: 20992 ETH                       new: 8704 ETH
+  baseRewardCeiling_mainnet               old: 16579846144 Gwei                new: 4144961536 Gwei
+  orbitDeltaFit_mainnet (cap)             old: 2^13 * 10^9                     new: 2^11 * 10^9
+  orbitFloorBound_mainnet                 old: 1393230062551040 Gwei           new: 348307515637760 Gwei
+  epochOrbitFits_of_floor_pqMainnet       old: 10884609863680 Gwei             new: 2721152465920 Gwei
+  blockChargeCapped_mainnet               old: 512 epochs                      new: 128 epochs
+  epochConsolidationChargeCapped_mainnet  old: 1576960 epochs                  new: 394240 epochs
+  ```
+- **Statement change (reversed at depth 0):** `pinCoreCharge_mainnet_stress` now states that the charge of the 6,144 × 32 ETH stress core is below its margin at depth 0 and above it at depth 4.
+
+  ```text
+  old: 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 0 0 ∧ 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 4 0
+  new: 5 * pinCoreCharge … 0 0 < 2 * (6144 * 32 * 10^9) ∧ 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 4 0
+  ```
+- **Carry bound:** task 396's `CoreEntryWithin` and its readers read `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, the bound `B = MAX_EFFECTIVE_BALANCE_ELECTRA` of `computeCoreIndicesFrom_bounds`.
+- **Pin rows:** the review scripts take the cap as `PIN_CAP`, and the rows on the 2,048 ETH ring are committed next to the 8,192 ETH ones; PQ-FORK gives them. Every Threshold row stays positive.
+- **Kernel vectors (test change caused by c49bb00df):** `tests/kernel/KernelVectors/CapBound.lean` read the PQ cap from the stored count. `capBound_pq_reading_holds` (a key storing 8,192 ETH, at 8,192 ETH, meets the PQ cap) becomes `capBound_pq_reading_fails`: it exceeds the PQ cap of 2,048 ETH. `capBound_pq_electra_holds` is new: the same key at 2,048 ETH meets it. `capBound_eq_cap_pq_cases` now states the value: 2,048 ETH for every stored count, where a stored 8,192 ETH read 8,192 ETH before.
+- **Known answers:** every kept PQ case outside `epoch_processing/attesting_set_update` is regenerated at pq-orbit 3ae1fd487, each by a test that passes there; the 14 `attesting_set_update` cases come from pq-orbit 8474b4377, which carries both c49bb00df and the drift-weighted core churn, and match task 396's bytes. `effective_balance_updates/stored_cap_below_effective_balance` is removed with its test. The README lists the tests.
+
+### The readers drop the empty merge terms
+
+Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.
+Each change removes a premise, a disjunct or a summand that is always absent or 0, so callers supply fewer assumptions or read a shorter conclusion.
+
+- **Statement change:** the upgrade term leaves the fall and rise estimates.
+
+  ```text
+  old: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat + …
+  new: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + …
+  old: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…) + ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+  new: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…)
+  old: rise_edge … : … effectiveAt z' i - (Step.slot ok).mergeGain i ≤ …
+  new: rise_edge … : … effectiveAt z' i ≤ …
+  ```
+  The same holds for `effectiveFall_le_of_scales`, `effectiveFall_le_of_scales_risers`, `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` (both conjuncts) and `effectiveRise_le_pq_credits`.
+  `Step`/`Run.mergeLoss` and `Step`/`Run.mergeGain` stay, as the accounting inside the proofs, with their lemmas.
+- **Removed:** `PinUpgradeWindow.mergeGain_eq_zero_of_window`, which only dropped the term for the pin.
+- **Statement change:** the `ReserveOn` case leaves the lower-side run results.
+
+  ```text
+  old: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i ∨ tail.ReserveOn i
+  new: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i
+  old: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ tail.ReserveOn i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
+  new: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
+  old: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  old: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨ tail.ReserveOn i ∧ …
+  new: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
+  old: effective_loss_from_floor … : … ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ …
+  new: effective_loss_from_floor … : … ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  ```
+- **Removed:** `Run.ReserveOn`, `UpgradesMerge`, `UpgradesReach`, `processUpgrades_reach`, `Run.not_reserveOn`, `Run.not_reserveOn_of_lt` and `Run.outsideAll_of_not`.
+- **Statement change:** `PinBridgePrice.effective_loss_le_of_payment_floor` and `effective_kept_of_constant_balance` drop `pq : .pq ≤ fork`, which only refuted `ReserveOn`.
+- **Statement change:** `balanceDrift_upgrades_active` drops `unmerged`.
+
+  ```text
+  old: balanceDrift_upgrades_active ok i v found activated (unmerged : ∀ heze, UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true → MergeKeepsAt heze i)
+  new: balanceDrift_upgrades_active ok i v found activated
+  ```
+- **Removed:** `MergeKeepsAt`, `mergeKeepsAt_always`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `upgradeToPq_effectiveBalance_rounded` and `upgradeToPq_effectiveBalance_cases`; `upgradeToPq_effectiveBalance` states the kept effective balance.
+- **Statement change:** the cap-step lemmas drop the registration premise, which no branch read since task 391.
+
+  ```text
+  old: CapStep.run run caps (registered : .pq ≤ t.fork → ∀ heze before, RegisteredValidatorsEligible s.state ⟨heze, before⟩)
+  new: CapStep.run run caps
+  old: CapStep.upgrade caps (registered : t.val.fork = .pq → ∀ heze before, RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩) ok due
+  new: CapStep.upgrade caps ok due
+  old: CapStep.processUpgrades caps (registered : .pq ≤ t.fork → ∀ heze before, …) ok
+  new: CapStep.processUpgrades caps ok
+  ```
+  So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
+  `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
+
 ### From PQ, falls in active stake are attributed per epoch
 
 pq-orbit-swarm task 419 adds `Proofs/StakeFall/Floor.lean` and `Proofs/StakeFall/Attribution.lean`.
@@ -270,61 +396,6 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
 - **Statement change:** `computeCoreIndicesFrom_removed_left` and `computeCoreIndicesFrom_ledger` keep their statements; their size and repeat premises are no longer read.
 - `review/pq-ring`: `EntryCredit.Trace` reads `getCoreEntryChurnLimitBeforeDrift`; `EntryCredit.mainnet_period` and `mainnet_period_full_orbit` go from 1,150 and 705 to 1,291 and 775 epochs; `OrbitRedrawControl.small` sets `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` to 1 ETH, so its entry budget is 2 ETH, still below the 32 ETH entrant.
 - Known answers: the seven EthLib `attesting_set_update` cases and the family `pq-attesting-set-update` are removed; the 14 reference cases of pq-orbit 8474b4377 replace the six before, and `pq-reftests` runs them.
-
-### The readers drop the empty merge terms
-
-Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.
-Each change removes a premise, a disjunct or a summand that is always absent or 0, so callers supply fewer assumptions or read a shorter conclusion.
-
-- **Statement change:** the upgrade term leaves the fall and rise estimates.
-
-  ```text
-  old: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat + …
-  new: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + …
-  old: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…) + ∑ i ∈ positions with upcoming i, tailS.mergeGain i
-  new: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…)
-  old: rise_edge … : … effectiveAt z' i - (Step.slot ok).mergeGain i ≤ …
-  new: rise_edge … : … effectiveAt z' i ≤ …
-  ```
-  The same holds for `effectiveFall_le_of_scales`, `effectiveFall_le_of_scales_risers`, `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` (both conjuncts) and `effectiveRise_le_pq_credits`.
-  `Step`/`Run.mergeLoss` and `Step`/`Run.mergeGain` stay, as the accounting inside the proofs, with their lemmas.
-- **Removed:** `PinUpgradeWindow.mergeGain_eq_zero_of_window`, which only dropped the term for the pin.
-- **Statement change:** the `ReserveOn` case leaves the lower-side run results.
-
-  ```text
-  old: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i ∨ tail.ReserveOn i
-  new: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i
-  old: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ tail.ReserveOn i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
-  new: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
-  old: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
-  new: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
-  old: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨ tail.ReserveOn i ∧ …
-  new: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
-  old: effective_loss_from_floor … : … ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ …
-  new: effective_loss_from_floor … : … ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
-  ```
-- **Removed:** `Run.ReserveOn`, `UpgradesMerge`, `UpgradesReach`, `processUpgrades_reach`, `Run.not_reserveOn`, `Run.not_reserveOn_of_lt` and `Run.outsideAll_of_not`.
-- **Statement change:** `PinBridgePrice.effective_loss_le_of_payment_floor` and `effective_kept_of_constant_balance` drop `pq : .pq ≤ fork`, which only refuted `ReserveOn`.
-- **Statement change:** `balanceDrift_upgrades_active` drops `unmerged`.
-
-  ```text
-  old: balanceDrift_upgrades_active ok i v found activated (unmerged : ∀ heze, UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true → MergeKeepsAt heze i)
-  new: balanceDrift_upgrades_active ok i v found activated
-  ```
-- **Removed:** `MergeKeepsAt`, `mergeKeepsAt_always`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `upgradeToPq_effectiveBalance_rounded` and `upgradeToPq_effectiveBalance_cases`; `upgradeToPq_effectiveBalance` states the kept effective balance.
-- **Statement change:** the cap-step lemmas drop the registration premise, which no branch read since task 391.
-
-  ```text
-  old: CapStep.run run caps (registered : .pq ≤ t.fork → ∀ heze before, RegisteredValidatorsEligible s.state ⟨heze, before⟩)
-  new: CapStep.run run caps
-  old: CapStep.upgrade caps (registered : t.val.fork = .pq → ∀ heze before, RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩) ok due
-  new: CapStep.upgrade caps ok due
-  old: CapStep.processUpgrades caps (registered : .pq ≤ t.fork → ∀ heze before, …) ok
-  new: CapStep.processUpgrades caps ok
-  ```
-  So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
-  `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
-  `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
 
 ### The upgrade to PQ no longer merges consolidation registrations
 

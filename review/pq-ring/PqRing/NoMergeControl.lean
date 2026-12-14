@@ -16,7 +16,7 @@ Both theorems fail on the library before the port.
 
 - `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 24 zero bytes, then 0's key.
   Validator 0 is compounding, with the same address, and registered: the old merge took it.
-  After any successful upgrade, validator 1 keeps its balance of 8192 ETH and has no exit.
+  After any successful upgrade, validator 1 keeps its balance of 2048 ETH and has no exit.
   `prefix_kept_exists`: such an upgrade exists.
 - `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a registration is appended.
   Its data is 24 zero bytes, then a key that no validator holds.
@@ -32,7 +32,7 @@ open Base Uint64 Serialization.Ssz
 /-- After a successful upgrade from BoundaryControl's `heze`, validator 1 keeps balance and exit. -/
 theorem prefix_kept {post : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post) :
-    post.balances.data[1]? = some 8192000000000 ∧
+    post.balances.data[1]? = some 2048000000000 ∧
       (post.validators.data[1]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   have balances := upgradeToPq_balances ok merge
@@ -55,7 +55,7 @@ theorem prefix_kept {post : BeaconState Preset.minimal .pq}
 /-- Such an upgrade exists, so `prefix_kept` is not vacuous. -/
 theorem prefix_kept_exists :
     ∃ post, upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post ∧
-      post.balances.data[1]? = some 8192000000000 ∧
+      post.balances.data[1]? = some 2048000000000 ∧
       (post.validators.data[1]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH := by
   obtain ⟨post, ok⟩ := BoundaryControl.upgradeToPq_heze_ok
   exact ⟨post, ok, prefix_kept ok⟩

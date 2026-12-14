@@ -880,7 +880,7 @@ theorem consolidationRequest_potential {epoch : Nat} {s t : BeaconState preset f
       have bound := shape.capped validator member
       rw [capBoundAt_of_not_compounding (not_compounding_of_eth1 eth1)] at bound
       simp only [withdrawalMaxEffectiveBalance, electra, ↓reduceIte, getMaxEffectiveBalance,
-        not_compounding_of_eth1 eth1, Bool.and_false, Bool.false_eq_true] at bound
+        not_compounding_of_eth1 eth1, Bool.false_eq_true] at bound
       exact UInt64.le_iff_toNat_le.mp bound
     exact switchToCompounding_potential accepted.found unslashed far small switched epoch
   · exact queueConsolidation_potential accepted.sourceStays accepted.sourceAt queued epoch

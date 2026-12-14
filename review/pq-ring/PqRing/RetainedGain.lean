@@ -169,15 +169,16 @@ theorem mainnet_retained_crossing :
     updatedEffectiveBalance Preset.mainnet 8192000000000 2049250000001 2048000000000 =
         .ok 2049000000000 := by decide
 
-/-- Mainnet headroom of a 2048 ETH member under the two fork caps, in Gwei.
+/-- Mainnet headroom of a 2048 ETH member under the Electra cap and the PQ cap, in Gwei.
 
-Ring spec `30c8fc45e`, `get_max_effective_balance`, permits the larger PQ cap.
-The whole-core calculation assumes every seat has that credential and opening balance.
+Ring spec `30c8fc45e` let a stored cap of 8192 ETH give a whole core 37,748,736 ETH of headroom.
+
+Since spec c49bb00df PQ keeps Electra's cap, so a core of 2048 ETH members has none.
 -/
 theorem mainnet_core_headroom :
     (Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 2048 * 10^9) = 0 ∧
     Config.mainnet.CORE_SIZE.toNat * ((capMaxAt Preset.mainnet .pq).toNat - 2048 * 10^9) =
-      37748736 * 10^9 := by decide
+      0 := by decide
 
 /-- The least reserve valid for every subset of eligible voters at fixed endpoints.
 

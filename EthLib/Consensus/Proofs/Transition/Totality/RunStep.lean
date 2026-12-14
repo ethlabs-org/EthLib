@@ -228,7 +228,8 @@ theorem RunBounded.flagNumerator_mainnet {state : BeaconState Preset.mainnet for
     (le : elapsed ≤ epochs)
     (floor : ∀ t, getBaseRewardTotal Config.mainnet state = .ok t → 13 * 10 ^ 9 ≤ t.toNat) :
     PqFlagNumeratorFits Config.mainnet state (capMaxAt Preset.mainnet fork).toNat :=
-  .of_mainnet_floor (capMaxAt_le_pq CapOrder.mainnet fork) (holds.effective_le conditions le) floor
+  .of_mainnet_floor ((capMaxAt_le_electra CapOrder.mainnet).trans (by decide))
+    (holds.effective_le conditions le) floor
 
 /-- Up to the last epoch, each balance is at most the budget. -/
 private theorem RunBounded.funded (holds : RunBounded config start budget elapsed state)
@@ -341,9 +342,9 @@ theorem Shaped.le_drawCap_of_electra (shaped : Shaped state) (electra : .pectra 
   rw [capBoundAt_of_lt_pq early] at this
   have ordered := UInt64.le_iff_toNat_le.mp compounding
   have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt early
-  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, notPq, decide_false,
-    Bool.false_and, Bool.false_eq_true, electra, ↓reduceIte] at this
-  simp only [drawCap, electra, ↓reduceIte, drawMax_of_lt_pq preset early]
+  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
+    electra, ↓reduceIte] at this
+  simp only [drawCap, electra, ↓reduceIte]
   split at this <;> omega
 
 /-- The increment is positive. -/
@@ -358,7 +359,7 @@ end Facts
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
 - The mainnet flag numerator uses the registry budget to bound previous participants.
-  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`).
+  The cached 13 ETH floor bounds the rate at an 8192 ETH cap (`cf229747e`), above PQ's 2048 ETH.
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give.
@@ -390,7 +391,7 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
-      3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + exitChurnCeiling config moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling config moved < 2 ^ 64
 
 /-- The PQ inputs of the epoch, from:
 
@@ -877,13 +878,11 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       rw [kept]
       have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
         pre.validators.data[i] (Array.getElem_mem hi)
-      -- The cap of the draw only rises at the upgrade.
+      -- PQ keeps the cap of the draw.
       have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
         have hegota : Fork.pectra ≤ Fork.hegota := by decide
         have pq : Fork.pectra ≤ Fork.pq := by decide
-        simp only [drawCap, hegota, pq, ↓reduceIte, drawMax,
-          (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
-        exact UInt64.le_iff_toNat_le.mp conditions.caps.pq
+        simp only [drawCap, hegota, pq, ↓reduceIte, Nat.le_refl]
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
@@ -921,16 +920,6 @@ theorem PqUpgradeTotal.obligations {pre : BeaconState preset .hegota}
     (total : PqUpgradeTotal config pre) : PqUpgradeObligations config pre :=
   total.2.2.2.2.2.1
 
-/-- The largest effective balance from PQ, in increments, is below `2^16` on mainnet. -/
-theorem storedPq_mainnet :
-    Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ / Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT <
-      2 ^ 16 := by decide
-
-/-- The largest effective balance from PQ, in increments, is below `2^16` on minimal. -/
-theorem storedPq_minimal :
-    Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ / Preset.minimal.EFFECTIVE_BALANCE_INCREMENT <
-      2 ^ 16 := by decide
-
 /-- On a run, the upgrade to PQ succeeds from a Heze state that meets its obligations.
 
 The run gives the rest:
@@ -967,10 +956,11 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
     have := conditions.slots
     simp [zero] at this
-  -- The Heze cap is at most the PQ cap, so the first seeded core rank cannot underflow.
-  have cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ :=
+  -- The Heze cap is the PQ cap, so the first seeded core rank cannot underflow.
+  have cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA :=
     fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
-      (capBoundAt_le_capMaxAt conditions.caps .hegota v) conditions.caps.pq)
+      (capBoundAt_le_capMaxAt conditions.caps .hegota v)
+      (UInt64.le_iff_toNat_le.mpr (capMaxAt_le_electra conditions.caps)))
   exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
     (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
     (by rw [conditions.ring.2]; decide) obligations finalized
@@ -1049,11 +1039,11 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
       decide
     tripled := by decide
     product := by decide
-    fit := fun _ early => (rewardsFit_mainnet early).of_scoreBound
-      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (capMaxAt_le_electra CapOrder.mainnet early))
+    fit := fun _ _ => rewardsFit_mainnet.of_scoreBound
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (capMaxAt_le_electra CapOrder.mainnet))
         (by dsimp only [RunStart.mainnet]; decide))
-    horizon := fun _ early => Preset.horizon_mainnet early
-    half := fun _ early => rewardsCeiling_mainnet early
+    horizon := fun _ _ => Preset.horizon_mainnet
+    half := fun _ _ => rewardsCeiling_mainnet
     fitBefore := ⟨fitBefore.product, fitBefore.rewards,
       Preset.penalties_lt_of_le_epochLimitBeforeAltair le_rfl
         (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) fitBefore.penalties)⟩

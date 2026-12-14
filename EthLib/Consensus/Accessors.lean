@@ -598,15 +598,12 @@ def drawAccepts (preset : Preset) (fork : Base.Fork) (random : Bytes32) (i : Nat
   --
   -- The draw accepts when `M * r ≤ b * (2^16 - 1)`.
   --
-  -- `M` is `MAX_EFFECTIVE_BALANCE_ELECTRA`, and from PQ `MAX_EFFECTIVE_BALANCE_PQ`.
-  --
-  -- The PQ balance-weighted selection raises it, at spec b002504af (commit 8a8cf639f).
+  -- `M` is `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps since spec c49bb00df.
   if .pectra ≤ fork then
     have small : i % 16 * 2 + 1 < 32 := by have := Nat.mod_lt i (show 16 > 0 by decide); omega
     let value := random[i % 16 * 2].toUInt64 + 256 * random[i % 16 * 2 + 1].toUInt64
-    let largest :=
-      if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ else preset.MAX_EFFECTIVE_BALANCE_ELECTRA
-    return (← mulChecked largest value) ≤ (← mulChecked effectiveBalance (2 ^ 16 - 1))
+    return (← mulChecked preset.MAX_EFFECTIVE_BALANCE_ELECTRA value) ≤
+      (← mulChecked effectiveBalance (2 ^ 16 - 1))
   -- Before Electra, `r` is byte `i mod 32` of the hash.
   --
   -- The draw accepts when `MAX_EFFECTIVE_BALANCE * r ≤ b * (2^8 - 1)`.
