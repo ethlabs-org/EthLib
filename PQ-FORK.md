@@ -4352,7 +4352,16 @@ The proof of `Execution.honestTargetVotes_of_byzantineStakeAtMost` takes the PQ 
 
 **Orbit redraw can charge the source's entire orbit stake, up to 16,777,216 ETH on mainnet. Its fraction of attesting stake and its effect on confirmation depend on the source and the observed margin** (r830, r832, r836).
 For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100k–310k validators, and 8.2% in the combined bad case.
-The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit (`redraw_drops`, `review/pq-ring-receiver-exits/OrbitRedrawControl.lean` at `c336f5f19`, an arbitrary state, not a reached run; kernel-checked at `c336f5f19` against an older library; re-check pending (pq-orbit-swarm task 355)).
+The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit.
+
+- **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/OrbitRedrawControl.lean` and `OrbitRedrawDraws.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 355).
+  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 6,144, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
+  The core stays empty, because validator 1, the only candidate with no exit, needs 32 ETH and the entry budget is 0.5 ETH (`entrant_unfunded`).
+  Each set of the ring is tagged with its epoch and is the set the orbit draw gives for it (`drawn_10`, `drawn_11`, `drawn_12`). The PQ attesting-set update succeeds and writes the set of epoch 13, with an empty core (`redrawn_ok`, `redrawn_ring`, `redrawn_core`).
+  Validator 1 is the set of epoch 11 and is in neither set of epochs 12 and 13 (`redraw_drops`). So epoch 13 omits 32 ETH of source stake, while the near exit reserve over two epochs is 0 (`omitted_exceeds_reserve`).
+  `dropped_voter_unreserved` holds at every fork, configuration and core size: a source voter that a later read omits, and that has no exit, adds its whole stake to the omitted stake and nothing to the near exit reserve. The control is its instance (`redraw_instance`).
+- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 2,048. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 2,048 nothing drops; on mainnet the candidates outside the core of 6,144 far exceed 2,048.
+
 The source-read proofs and `ExitReserveBound` elaborate at r984. `ConfirmedCalls` and `ReceiverExits` elaborate at r987j.
 `ConfirmedCallStep` is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting:781`.
 The `EthLib.Consensus.Proofs` import root is **unbuilt on pq-ring ed90bb356** behind `PinDriftBound.Setting`, `ExitCarry` and `HonestProposalHead`.
