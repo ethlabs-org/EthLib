@@ -3225,7 +3225,7 @@ jointDrift_le_keptEnds (PQ, depth ≤ 4, clean cores, the branches' core updates
 pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from the headline's inputs
 ```
 
-- **The four membership facts are proved for reached runs.** Task 331's coefficients assumed them; now a counted quorum voter outside the voters is in B's counted current or previous core (`quorumVoters_subset_pq`), a key credited at an update is in its read core and in no later written core (`shapeA`, `shapeB`), and a key with an uplift exits before A's next core.
+- **Three of the four membership facts are proved for reached runs.** Task 331's coefficients assumed all four; now a counted quorum voter outside the voters is in B's counted current or previous core (`quorumVoters_subset_pq`), a key credited at an update is in its read core and in no later written core (`shapeA`, `shapeB`), and a key with an uplift exits before A's next core.
   That a voter is in the call's current core comes from the call's voters, as in `PinBranchDriftWithin`.
 - **The weights depend on the end's offset from the split.** With one update on A and up to two on B, `branchCoef` takes the coefficient tables of `PinJoint` at each end; `uplift_depth4`, `uplift_depth3` and `uplift_no_update` bound the cohort at `pinCohortCoeff d`.
 - **An inflow can be split off the rise.** The general form takes a part `restPart` of each end's reserve and an inflow `a` into each key before the call's epoch; each key's two branches charge the inflow at most `6 · max` of its two runs' amounts (`inflowWeights_le`, per key at most `6` over the two branches' first two ends).
