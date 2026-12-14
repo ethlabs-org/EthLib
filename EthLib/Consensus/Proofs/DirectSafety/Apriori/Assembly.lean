@@ -1258,12 +1258,14 @@ section
 
 open Cryptography.Bls
 
-/-- From Electra to before PQ the upgrades of a slot record no crossing.
+/-- From Electra the upgrades of a slot record no crossing unless they cross into PQ.
 
-From PQ the Hegota upgrade records the merge crossing. -/
+The Hegota upgrade into PQ records the merge crossing.
+
+From PQ no upgrade is due. -/
 theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
-    (ok : processUpgrades config checks u = .ok v) (beforePq : v.fork < .pq)
+    (ok : processUpgrades config checks u = .ok v) (within : PqUncrossed u.fork v.fork)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
     crossings = [] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
@@ -1275,18 +1277,22 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
     simp only [due, ↓reduceIte, nextOk] at ok
     have upgraded : processUpgrades config checks next.val = .ok v := ok
     have nextElectra := Nat.le_trans electra (Nat.le_of_lt next.property)
-    have empty := ih next nextElectra upgraded priorOk
+    have empty := ih next nextElectra upgraded
+      (PqUncrossed.suffix within (Nat.le_of_lt next.property)) priorOk
     have notDencun : s.fork ≠ .dencun := by
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    -- The Hegota upgrade leads to PQ, which the upgrades do not reach.
+    -- The Hegota upgrade leads to PQ, which the upgrades do not cross into.
     have notHegota : s.fork ≠ .hegota := by
       intro hegota
-      have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
-      rw [hegota] at later
-      revert later beforePq
-      cases v.fork <;> decide
+      rcases within with beforePq | late
+      · have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
+        rw [hegota] at later
+        revert later beforePq
+        cases v.fork <;> decide
+      · rw [hegota] at late
+        exact absurd late (by decide)
     simp only [notDencun, notHegota, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
     exact last ▸ empty
   | case2 =>
@@ -1310,17 +1316,19 @@ private theorem upgrades_framePath_electra {u v : ForkedBeaconState preset}
     cases ok
     exact .nil
 
-/-- From Electra the upgrades of a slot keep the reserve cut and the queue.
+/-- From Electra, upgrades that do not cross into PQ keep the reserve cut and the queue.
 
 They also keep the retired activations and both covers.
 
-They keep the registry, the balances, the pending consolidations and the slot.
+Before PQ they keep the registry, the balances, the pending consolidations and the slot.
 
-The cap of every validator is the Electra cap on both sides. -/
+There the cap of every validator is the Electra cap on both sides.
+
+From PQ no upgrade is due, so the state stays. -/
 private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high : Nat}
     {queue : List TaggedEntry} {owned : Ownership}
     (electra : .pectra ≤ u.fork)
-    (ok : processUpgrades config checks u = .ok v) (beforePq : v.fork < .pq)
+    (ok : processUpgrades config checks u = .ok v) (within : PqUncrossed u.fork v.fork)
     (reserve : ReserveCut x high u (getCurrentEpoch u.state) (queue.map (·.entry)) owned)
     (erasure : QueueErasure queue (pendingQueue u))
     (retired : RetiredActivated u.state owned.retired)
@@ -1329,6 +1337,11 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
       ReserveCut x high v (getCurrentEpoch v.state) (queue.map (·.entry)) owned ∧
       QueueErasure queue (pendingQueue v) ∧ RetiredActivated v.state owned.retired ∧
       EndpointCoverAll x v owned ∧ FutureEffectiveCover x v owned := by
+  -- From PQ no upgrade is due, so the state stays.
+  by_cases late : .pq ≤ u.fork
+  · obtain rfl := processUpgrades_eq_of_pq late ok
+    exact ⟨rfl, reserve, erasure, retired, cover, future⟩
+  have beforePq : v.fork < .pq := Or.resolve_right within late
   have target : .pectra ≤ v.fork := Nat.le_trans electra (processUpgrades_fork_le ok)
   obtain ⟨registry, balances, pending⟩ := processUpgrades_retained_data electra ok target beforePq
   have slot := processUpgrades_slot ok
@@ -1353,15 +1366,17 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
   · simpa only [EndpointCoverAll, actualBalanceAt, registry, balances, cap, epoch] using cover
   · simpa only [FutureEffectiveCover, effectiveAt, registry, epoch] using future
 
-/-- From Electra, the upgrades of a slot record nothing and are one frame. -/
+/-- From Electra, upgrades that do not cross into PQ record nothing and are one frame.
+
+Upgrades that end before PQ keep the registry, and from PQ no upgrade is due. -/
 theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {crossings : List (BalanceEvent preset)}
     {queue : List TaggedEntry} {owned : Ownership}
     {eventPosition paymentPosition callPosition : Nat}
     (ok : processUpgrades config checks u = .ok v)
     (electra : .pectra ≤ u.fork)
-    -- The upgrade to PQ rewrites the registry, so the upgrades end before PQ.
-    (beforePq : v.fork < .pq)
+    -- The crossing into PQ moves the balances, exits and caps that the reserve cut reads.
+    (within : PqUncrossed u.fork v.fork)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings)
     (frame : ReservedFrame (config := config) (checks := checks) x high rounding
       u u (getCurrentEpoch u.state) (getCurrentEpoch u.state) queue owned owned)
@@ -1377,10 +1392,10 @@ theorem reservedReplay_upgrades {x u v : ForkedBeaconState preset} {high : Nat}
         v v (getCurrentEpoch v.state) (getCurrentEpoch v.state) queue' owned' owned' ∧
       RetiredActivated v.state owned'.retired ∧
       EndpointCoverAll x v owned' ∧ FutureEffectiveCover x v owned' := by
-  obtain rfl := upgradeBalanceReplay_electra_nil electra ok beforePq replayed
+  obtain rfl := upgradeBalanceReplay_electra_nil electra ok within replayed
   obtain ⟨_, _, _, assignment, _, erasure, _, reserve, _⟩ := frame
   obtain ⟨epoch, reserveV, erasureV, retiredV, coverV, futureV⟩ :=
-    upgrades_reserved_facts electra ok beforePq reserve erasure retired cover future
+    upgrades_reserved_facts electra ok within reserve erasure retired cover future
   have identity : OwnedFrame owned owned :=
     ⟨reserve.1, reserve.1, rfl, fun _ => Or.inl rfl, Finset.Subset.refl _, rfl,
       fun _ => Nat.le_refl _⟩
