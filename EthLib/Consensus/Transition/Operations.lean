@@ -803,6 +803,27 @@ def hasValidSignatureCounts (body : BeaconBlockBody preset fork) : Bool :=
   getAttestationSignatureCount body ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat &&
     getAttesterSlashingSignatureCount body ≤ preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
 
+/-- PQ `get_orbit_attestation_signature_count`, `beacon-chain.md:1565–1574` at pq-orbit f48ccf95a.
+
+It counts the signatures of orbit validators that the attestations of a block carry.
+
+For each attestation, the attesters that are in the orbit of the attesting set of its target epoch.
+
+It fails where the spec raises: an attesting set not held for that epoch, or an unread committee.
+
+The count is a natural number.
+
+The spec's `Uint64` cannot overflow, since each term is at most the attestation's bits. -/
+def getOrbitAttestationSignatureCount (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (body : BeaconBlockBody preset fork) : Except AccessorError Nat :=
+  body.attestations.data.foldlM (init := 0) fun count attestation => do
+    -- The orbit of the attesting set of the target epoch, then the attesters, as the spec reads.
+    let set ← getAttestingSet state pq attestation.data.target.epoch
+    let orbit := set.orbit.data
+    let attesters ← getAttestingIndices state attestation
+    -- The attesters are a set, so the filter counts their intersection with the orbit.
+    return count + (attesters.filter (orbit.contains ·)).length
+
 /-- From Gloas: the state after the operations of a block.
 
 The requests of the execution layer run with the parent payload, as [EIP-7732] specifies.
@@ -836,7 +857,15 @@ def processOperationsGloas (config : Config) (checks : SignatureChecks)
       (processBlsToExecutionChange config checks) state
     (body.payloadAttestations ⟨gloas, before⟩).data.foldlM
       (processPayloadAttestation config checks · gloas ·) state
-  else pure state
+  else do
+    -- From PQ the attestations, once processed, carry at most a cap of orbit signatures.
+    --
+    -- The spec counts them on the state after the attestations (beacon-chain.md:2441–2443).
+    let count ←
+      liftAccessor (getOrbitAttestationSignatureCount state (Nat.le_of_not_gt before) body)
+    ensure (count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+      (.tooManyOperations count preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    pure state
 
 /-- The state after the operations of a block. -/
 def processOperations (config : Config) (checks : SignatureChecks)

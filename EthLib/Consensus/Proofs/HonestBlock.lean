@@ -350,7 +350,10 @@ private theorem processOperations_honest
       block.body.attestations.data.size ≤ (parameters preset fork).MAX_ATTESTATIONS.toNat)
     (signedPq : .pq ≤ fork →
       getAttestationSignatureCount block.body ≤
-        preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
+        preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    (orbitPq : ∀ pq : .pq ≤ fork, ∃ count,
+      getOrbitAttestationSignatureCount attested pq block.body = .ok count ∧
+        count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
     processOperations config .bls input block.body parentSlot = .ok deposited := by
   by_cases gloas : .glamsterdam ≤ fork
   · -- From Gloas the lists other than the attestations are empty, and so is each fold over them.
@@ -378,7 +381,8 @@ private theorem processOperations_honest
         attestedOk := attestedOk
         exitedOk := by rw [honestBlock.voluntaryExits]; rfl
         changedOk := by rw [honestBlock.changes]; rfl
-        payloadAttestedOk := by rw [honestBlock.payloadAttestations]; rfl }
+        payloadAttestedOk := by rw [honestBlock.payloadAttestations]; rfl
+        orbitSignaturesBounded := orbitPq }
     simp only [processOperations, gloas, ↓reduceDIte]
     exact processOperationsGloas_eq_result run
   have beforeGloas : fork < .glamsterdam := Nat.lt_of_not_le gloas
@@ -506,7 +510,11 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
         marks attested ∧
         -- From PQ the steps keep the budget, raised by what they spend.
         (.pq ≤ fork → ∃ spent, WithinBudget (budget + spent) scoreBound attested ∧
-          ParticipationMatches attested)) :
+          ParticipationMatches attested) ∧
+        -- From PQ the attestations carry at most the cap of orbit signatures, after the steps.
+        (∀ pq : .pq ≤ fork, ∃ count,
+          getOrbitAttestationSignatureCount attested pq block.body = .ok count ∧
+            count ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)) :
     ∃ after attested, marks attested ∧ processBlock config .bls engine state block = .ok after ∧
       ∀ current position, TargetFlagAt (recentParticipation attested altair current) position →
         TargetFlagAt (recentParticipation after altair current) position := by
@@ -530,7 +538,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     rw [kept.previousParticipation, kept.currentParticipation, validatorsI]
     exact participation altair
   -- The attestation steps pass on the state before the operations.
-  obtain ⟨attested, attestedOk, marked, budgeted⟩ := attests input kept proposerI
+  obtain ⟨attested, attestedOk, marked, budgeted, orbited⟩ := attests input kept proposerI
   -- The attestation steps keep the budget, raised by what they spend.
   --
   -- Before PQ they spend one reward share for each attestation.
@@ -567,7 +575,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     by_cases gloas : .glamsterdam ≤ fork
     · -- From Gloas the block carries no deposit, so the operations end with the attestations.
       refine ⟨attested, processOperations_honest honestBlock counted attestedOk
-        (fun before => ?_) (fun _ => rfl) countedGloas signedPq, BlockFrame.refl attested,
+        (fun before => ?_) (fun _ => rfl) countedGloas signedPq orbited, BlockFrame.refl attested,
         ParticipationKeptBelow.refl attested, rfl, ?_⟩
       · have count := counted before
         rw [expectedDepositCount_of_fusaka (Nat.le_trans (by decide) gloas),
@@ -619,6 +627,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     have operated := processOperations_honest (parentSlot := state.latestBlockHeader.slot)
       honestBlock counted attestedOk (fun _ => depositedOk)
       (fun later => absurd later gloas) (fun later => absurd later gloas)
+      (fun later => absurd (Nat.le_trans (by decide) later) gloas)
       (fun later => absurd (Nat.le_trans (by decide) later) gloas)
     obtain ⟨frameD, belowD⟩ := foldlM_processDeposit_kept depositedOk
     refine ⟨deposited, operated, frameD, belowD,
@@ -983,7 +992,7 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
           exact sum vote member committee)
         ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩ builtI
       refine ⟨attested, attestedOk, fun vote member rooted committee committeeOk index inside
-        honestIndex => ?_, fun pq => ?_⟩
+        honestIndex => ?_, fun pq => ?_, fun pq => ?_⟩
       have flag := flagged vote member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         committee (by rw [committeesI vote member]; exact committeeOk) index inside honestIndex
@@ -994,6 +1003,11 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
       simp only [none, List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at attestedOk
       subst attestedOk
       exact ⟨0, by simpa using holdsI, participationI⟩
+      -- From PQ there is no attestation, so no orbit signature.
+      have none := (emptyPq pq).2
+      rw [Array.toList_eq_nil_iff] at none
+      exact ⟨0, by simp [getOrbitAttestationSignatureCount, none, pure, Except.pure],
+        Nat.zero_le _⟩
   -- The deposit steps accept the deposits, and keep the flags that the attestations set.
   exact ⟨after, processed, fun vote member rooted committee committeeOk index inside honestIndex =>
     carried _ _ (marked vote member rooted committee committeeOk index inside honestIndex)⟩
@@ -1252,7 +1266,7 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
           exact bounded gloas data member committees committeesOk)
         ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩ builtI
       refine ⟨attested, attestedOk, fun data member rooted committeeIndex committee below
-        committeeOk index inside honestIndex => ?_, fun pq => ?_⟩
+        committeeOk index inside honestIndex => ?_, fun pq => ?_, fun pq => ?_⟩
       have flag := flagged data member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         committeeIndex committee (by rw [countI (noPq data member)]; exact below)
@@ -1264,6 +1278,11 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       simp only [none, List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at attestedOk
       subst attestedOk
       exact ⟨0, by simpa using holdsI, participationI⟩
+      -- From PQ there is no attestation, so no orbit signature.
+      have none := (emptyPq pq).2
+      rw [Array.toList_eq_nil_iff] at none
+      exact ⟨0, by simp [getOrbitAttestationSignatureCount, none, pure, Except.pure],
+        Nat.zero_le _⟩
   exact ⟨after, processed, fun data member rooted committeeIndex committee below committeeOk index
     inside honestIndex => carried _ _
       (marked data member rooted committeeIndex committee below committeeOk index inside
@@ -1359,7 +1378,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
           (g.1.target.epoch == getCurrentEpoch state)) m.attesterIndex.toNat := by
   obtain ⟨proposer, found, pubkey, unslashed⟩ := owned
   have lengths : block.body.attestations.data.toList.length = groups.length :=
-    collected.2.2.length_eq.symm
+    collected.2.2.1.length_eq.symm
   -- The block carries no attester slashing, so it counts only the bits of the groups.
   have signedPq : getAttestationSignatureCount block.body ≤
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
@@ -1432,8 +1451,14 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
             keys := by unfold XmssKeysKept validatorKeyFields; rw [kept.validators] }
       have collectedI : CollectedGroups config .bls input singles [] groups
           block.body.attestations.data :=
-        ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2
-          fun g _ member group => group.transport (readsI g member)⟩
+        ⟨collected.1, collected.2.1, forall₂_imp_of_mem collected.2.2.1
+          fun g _ member group => group.transport (readsI g member), by
+          -- The orbit reads of the input state are those of the state, since its sets are kept.
+          have orbitI : isOrbitSingle input = isOrbitSingle state := by
+            funext m
+            simp only [isOrbitSingle, collectOrbit, setsEq]
+          rw [orbitI]
+          exact collected.2.2.2⟩
       have pqRoomI : BaseRewardRoom input := by
         unfold BaseRewardRoom stakeEffectiveSum
         rw [currentI, validatorsI]
@@ -1479,8 +1504,19 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
           exact indexed g member)
         ⟨block.proposerIndex, proposerI, by rw [validatorsI]; exact proposerInside⟩
       obtain ⟨spent, -, holdsA, participationA⟩ := budgetA
+      -- The attestation steps keep what the orbit count reads, so it is that of the input state.
+      obtain ⟨count, counted, capped⟩ := CollectedGroups.orbitSignatureCount_le (body := block.body)
+        collectedI holdsI.within positions signatureBudget
+        (fun g member => by
+          rcases recent g member with same | same <;> rw [same]
+          · rw [← previousI]; exact previousHeldI (by decide)
+          · rw [← currentI]; exact heldI (by decide))
+        slotEpoch (fun g member => (indexed g member).1)
+      obtain ⟨balances, previous, current, payments, shaped⟩ :=
+        foldlM_processAttestation_shape (by decide) attestedOk
       refine ⟨attested, attestedOk, fun g member rooted m mIn => ?_,
-        fun _ => ⟨spent, holdsA, participationA⟩⟩
+        fun _ => ⟨spent, holdsA, participationA⟩,
+        fun _ => ⟨count, by rw [shaped]; exact counted, capped⟩⟩
       have flag := flagged g member
         (by simp only [getBlockRoot, getBlockRootAtSlot_congr slotI kept.blockRoots]; exact rooted)
         m mIn
