@@ -23,11 +23,12 @@ That is the singles still timely for the source flag.
 
 * `GuideOrdered`: the classes of the singles never decrease along the list.
 * `mem_timelySingles_of_guideOrdered`: under that order every timely single is in the timely prefix.
-* `computeBlockAttestations_covers_timely`: the block covers a prefix of the timely singles.
-  The prefix holds as many eligible pairs as the signature budget allows, up to all of them.
+* `computeBlockAttestations_covers_timely`: the block covers a sublist of the timely singles.
+  Its eligible pairs number at least the budget.
+  Or they number the timely core pairs and up to the orbit cap of timely orbit pairs.
   The budget is the signature cap less the signatures of the block's attester slashings.
 * `computeBlockAttestations_covers_timely_or_collision`: the same cover, or a data root collision.
-* `processBlock_honestBlock_gathersTimely`: the covered timely prefix is flagged, or a collision.
+* `processBlock_honestBlock_gathersTimely`: the covered timely sublist is flagged, or a collision.
 -/
 
 @[expose] public section
@@ -134,64 +135,6 @@ theorem timelySingles_eq_filter_of_guideOrdered (positive : 0 < preset.SLOTS_PER
       exact high (Nat.le_trans (ordered.1 single member)
         ((timelyAt_iff_guideClass_le positive state single).mp timely))
 
-/-- The eligible pairs of a longer prefix are at most one more. -/
-private theorem demandPairs_take_succ_le (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (l : List SingleAttestationPq) (k : ℕ) :
-    (demandPairs config checks state (l.take (k + 1))).length ≤
-      (demandPairs config checks state (l.take k)).length + 1 := by
-  unfold demandPairs
-  rw [← List.card_toFinset, ← List.card_toFinset]
-  rcases Nat.lt_or_ge k l.length with inside | outside
-  · rw [List.take_add_one, List.getElem?_eq_getElem inside, Option.toList_some,
-      List.filterMap_append, List.toFinset_append]
-    exact (Finset.card_union_le _ _).trans (Nat.add_le_add_left
-      ((List.toFinset_card_le _).trans (by
-        simp only [List.filterMap_cons, List.filterMap_nil]; split <;> simp)) _)
-  · rw [List.take_of_length_le (by omega), List.take_of_length_le outside]
-    exact Nat.le_succ _
-
-/-- The eligible pairs of a prefix are no more than those of a longer prefix. -/
-private theorem demandPairs_take_mono (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (l : List SingleAttestationPq) {j k : ℕ} (le : j ≤ k) :
-    (demandPairs config checks state (l.take j)).length ≤
-      (demandPairs config checks state (l.take k)).length := by
-  unfold demandPairs
-  rw [← List.card_toFinset, ← List.card_toFinset]
-  apply Finset.card_le_card
-  intro x hx
-  rw [List.mem_toFinset] at hx ⊢
-  obtain ⟨tail, eq⟩ : ∃ tail, l.take k = l.take j ++ tail :=
-    ⟨(l.take k).drop j, by
-      have front : (l.take k).take j = l.take j := by
-        rw [List.take_take, Nat.min_eq_left le]
-      rw [← front, List.take_append_drop]⟩
-  rw [eq, List.filterMap_append]
-  exact List.mem_append_left _ hx
-
-/-- Some prefix of a list holds exactly `n` eligible pairs, for each `n` up to all of them. -/
-private theorem exists_take_demandPairs (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset .pq) (l : List SingleAttestationPq) {n : ℕ}
-    (le : n ≤ (demandPairs config checks state l).length) :
-    ∃ k, (demandPairs config checks state (l.take k)).length = n := by
-  induction n with
-  | zero => exact ⟨0, by simp [demandPairs]⟩
-  | succ n more =>
-    -- Grow the prefix one single at a time until the count first passes `n`.
-    have reach : ∃ j, n < (demandPairs config checks state (l.take j)).length :=
-      ⟨l.length, by rw [List.take_of_length_le (Nat.le_refl _)]; omega⟩
-    classical
-    obtain ⟨j, spec, minimal⟩ : ∃ j, n < (demandPairs config checks state (l.take j)).length ∧
-        ∀ i < j, ¬ n < (demandPairs config checks state (l.take i)).length :=
-      ⟨Nat.find reach, Nat.find_spec reach, fun _ lt => Nat.find_min reach lt⟩
-    have pos : 0 < j := by
-      rcases Nat.eq_zero_or_pos j with rfl | pos
-      · simp [demandPairs] at spec
-      · exact pos
-    have below := minimal (j - 1) (Nat.sub_lt pos Nat.one_pos)
-    have step := demandPairs_take_succ_le config checks state l (j - 1)
-    rw [Nat.sub_add_cancel pos] at step
-    exact ⟨j, by omega⟩
-
 /-- The data roots of the eligible pairs of a list are at most its distinct eligible slots.
 
 Eligible singles of one slot have one data, so one root. -/
@@ -263,9 +206,11 @@ The budget is the signature cap less the signatures of the block's attester slas
 
 The input is any list; under `GuideOrdered` its timely prefix holds every timely single.
 
-A prefix of the timely singles holds as many eligible pairs as the budget allows, up to all of them.
+A sublist of the timely singles holds at least the budget of eligible pairs, or all core pairs.
 
-The block covers each eligible single of that prefix.
+Those are the timely core pairs, and up to `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` orbit pairs.
+
+The block covers each eligible single of that sublist.
 
 The timely slots are at most `integer_squareroot(SLOTS_PER_EPOCH)`, which must fit the cap.
 
@@ -286,42 +231,30 @@ theorem computeBlockAttestations_covers_timely {config : Config} {checks : Signa
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
     ∃ groups pre, CollectedGroups config checks state singles attesterSlashings groups out ∧
-      pre <+: timelySingles state singles ∧
+      pre.Sublist (timelySingles state singles) ∧
       min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
             slashingSignatureCount attesterSlashings)
-          (demandPairs config checks state (timelySingles state singles)).length ≤
+          ((coreDemand config checks state (timelySingles state singles)).length +
+            min preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+              (orbitDemand config checks state (timelySingles state singles)).length) ≤
         (demandPairs config checks state pre).length ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex := by
-  have fits := slashingSignatureCount_le_of_computeBlockAttestations computed
   set timely := timelySingles state singles with timelyEq
-  obtain ⟨k, count⟩ := exists_take_demandPairs config checks state timely
-    (Nat.min_le_right (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
-        slashingSignatureCount attesterSlashings)
-      (demandPairs config checks state timely).length)
-  -- The input splits after the chosen prefix of its timely singles.
-  have split :
-      singles = timely.take k ++ (timely.drop k ++ singles.dropWhile (timelyAt state)) := by
-    rw [← List.append_assoc, List.take_append_drop, timelyEq, timelySingles,
-      List.takeWhile_append_dropWhile]
-  have inTimely : ∀ v ∈ timely.take k, v ∈ timely := fun v h => List.mem_of_mem_take h
+  -- The input splits after its timely singles.
+  have split : singles = timely ++ singles.dropWhile (timelyAt state) := by
+    rw [timelyEq, timelySingles, List.takeWhile_append_dropWhile]
   have inSingles : ∀ v ∈ timely, v ∈ singles := fun v h => List.takeWhile_subset _ h
   rw [split] at computed sameData
-  obtain ⟨groups, collected, covered⟩ := computeBlockAttestations_covers computed within nodup
-    inRange room
-    (by
-      have least := Nat.min_le_left (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
-        slashingSignatureCount attesterSlashings) (demandPairs config checks state timely).length
-      rw [count]
-      omega)
+  obtain ⟨groups, pre, collected, sub, count, covered⟩ := computeBlockAttestations_covers_demand
+    computed within nodup inRange room
     ((roots_le_slots config checks state _ fun a ha b hb =>
-      oneData a (inSingles a (inTimely a ha)) b (inSingles b (inTimely b hb))).trans
-      ((slots_le_sqrt state _
-        (fun v h => List.mem_takeWhile_imp (inTimely v h))
-        (fun v h => past v (inSingles v (inTimely v h)))).trans timelyFit))
+      oneData a (inSingles a ha) b (inSingles b hb)).trans
+      ((slots_le_sqrt state _ (fun v h => List.mem_takeWhile_imp h)
+        (fun v h => past v (inSingles v h))).trans timelyFit))
     sameData
   rw [← split] at collected
-  exact ⟨groups, timely.take k, collected, List.take_prefix k timely, count.symm.le, covered⟩
+  exact ⟨groups, pre, collected, sub, count, covered⟩
 
 /-- The eligible singles of a list with one data root have one data, or two singles collide.
 
@@ -356,10 +289,12 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
     (past : ∀ v ∈ singles, v.data.slot < state.slot)
     (oneData : ∀ a ∈ singles, ∀ b ∈ singles, a.data.slot = b.data.slot → a.data = b.data) :
     (∃ groups pre, CollectedGroups config checks state singles attesterSlashings groups out ∧
-      pre <+: timelySingles state singles ∧
+      pre.Sublist (timelySingles state singles) ∧
       min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
             slashingSignatureCount attesterSlashings)
-          (demandPairs config checks state (timelySingles state singles)).length ≤
+          ((coreDemand config checks state (timelySingles state singles)).length +
+            min preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+              (orbitDemand config checks state (timelySingles state singles)).length) ≤
         (demandPairs config checks state pre).length ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex) ∨
@@ -370,9 +305,11 @@ theorem computeBlockAttestations_covers_timely_or_collision {config : Config}
       sameData
       timelyFit past oneData) id
 
-/-- From PQ, `processBlock` flags the covered timely prefix of class-ordered singles, or collides.
+/-- From PQ, `processBlock` flags the covered timely singles of class-ordered singles, or collides.
 
-The prefix holds at least min(signature cap, eligible timely (data root, attester) pairs) pairs.
+They are a sublist, and hold at least min(signature cap, core + min(orbit cap, orbit)) pairs.
+
+Here core and orbit count the eligible timely (data root, attester) pairs of each kind.
 
 Each eligible single of it with a matching target root has its flag; the count is of pairs.
 
@@ -446,9 +383,11 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     (indexed : ∀ v ∈ singles, v.data.index < 2 ∧
       (isAttestationSameSlot state v.data = .ok true → v.data.index = 0)) :
     (∃ after, processBlock config .bls engine state block = .ok after ∧
-      ∃ pre, pre <+: singles.filter (timelyAt state) ∧
+      ∃ pre, pre.Sublist (singles.filter (timelyAt state)) ∧
         min preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
-            (demandPairs config .bls state (singles.filter (timelyAt state))).length ≤
+            ((coreDemand config .bls state (singles.filter (timelyAt state))).length +
+              min preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+                (orbitDemand config .bls state (singles.filter (timelyAt state))).length) ≤
           (demandPairs config .bls state pre).length ∧
         ∀ v ∈ pre, ∀ r, collectCheck config .bls state v = .ok (some r) →
           getBlockRoot state v.data.target.epoch = .ok v.data.target.root →
@@ -466,7 +405,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
   -- Each group holds the data of a single of the input.
   have groupData : ∀ g ∈ groups, ∃ m ∈ singles, m.data = g.1 := by
     intro g gIn
-    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2 gIn
+    obtain ⟨a, -, group⟩ := exists_mem_of_forall₂ collected.2.2.1 gIn
     obtain ⟨-, nonempty, -, members, -⟩ := group
     obtain ⟨m, mIn⟩ := List.exists_mem_of_ne_nil _ nonempty
     obtain ⟨mInput, mData, -⟩ := members m mIn
