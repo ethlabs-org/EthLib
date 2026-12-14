@@ -178,6 +178,44 @@ Each of these entries is a staker's balance. In plain words:
      - `upgradeToPq_source_threshold` is a field equation, and `threshold_control` is an arithmetic control on already-exiting records. They run no upgrade, queue or sweep, and `passPendingConsolidations_moves_zero` assumes a zero balance.
      - **Proposed fix (a):** `compute_validators` would keep a pending source's booked withdrawable epoch and still lower its exit. Its rationale, the redirection above, is contradicted. The decision stays with the owners.
 4. **A pending consolidation whose target the upgrade exits still moves.** The pass reads nothing of the target but its balance, so the target's exit does not block the credit (`passPendingConsolidations_moves`). The moved stake is credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance.
+## From PQ the deposit of an excess balance carries 96 zero bytes (pq-orbit-swarm task 435)
+
+From PQ, `queue_excess_active_balance` writes `Bytes96()`, 96 zero bytes, as the signature of the pending deposit (beacon-chain.md:1611–1627 at c9ff9d9a8).
+The text came in at 61d4f90e9 with the deposit key in request form, and is the same at the pin ab9d310cc.
+EthLib took the key but kept the Electra signature, so its state root after such a switch differed from the spec's. This is a fix to match the spec.
+
+| Fork | Signature of the excess deposit, old | New |
+|---|---|---|
+| Electra to Heze | `G2_POINT_AT_INFINITY` (0xc0, then 95 zero bytes) | Unchanged |
+| PQ | `G2_POINT_AT_INFINITY` | 96 zero bytes |
+
+`excessDepositSignature fork` gives both, and `queueExcessActiveBalance` and its run structure `QueueExcessActiveBalanceRun` read it.
+
+### Known answer
+
+`consolidation_request/switch_to_compounding_with_excess` is the spec's own test at PQ: a 0x01 validator with 1 ETH above `MIN_ACTIVATION_BALANCE` switches to compounding.
+The post-state holds one pending deposit of 1 ETH at slot 0 with 96 zero bytes.
+Its root is `5459f5df…`; with the point at infinity in place of the zero bytes it would be `69531016…`.
+Before the fix, `lake exe known-answers` reports this case, and only it, as disagreeing in `pq-reftests` (74 cases, 1 disagree, on the base 468953003).
+
+### The other writers
+
+Every other place where PQ writes or checks a signature that an earlier fork filled with a BLS placeholder:
+
+- `process_deposit_request` copies the request's signature into the pending deposit, and `compute_pending_deposits` at the upgrade copies each deposit's signature.
+  Neither writes a placeholder, and EthLib copies both.
+- Electra's `queue_pre_activation` at the Electra upgrade writes `G2_POINT_AT_INFINITY`; it runs only before PQ, and EthLib's `queuePreActivation` keeps it.
+- The builder side writes no signature into the state.
+  `process_builder_deposit_request` ignores the request's signature, and `add_builder_to_registry` writes a `Builder`, which has no signature field.
+  The payment writers carry none either: `process_execution_payload_bid` writes a `BuilderPendingPayment`, and the parent payload's settlement and the upgrade's `compute_builder_pending_withdrawals` and `compute_builder_pending_payments` write `BuilderPendingWithdrawal` and `BuilderPendingPayment` values without one.
+- A self-build bid must carry `XMSSSignature()` from PQ, in place of Gloas's `G2_POINT_AT_INFINITY`; `SignedExecutionPayloadBid.signatureEmpty` and `getSelfBuiltExecutionPayloadBid` already split on PQ.
+- The honest block template and the payload attestation messages that fork choice builds from a block use zero bytes at every fork, as the spec does.
+- PQ has no sync aggregate, so the point at infinity of an empty one does not arise.
+
+### What reads the signature
+
+`compute_deposit_vrf_root` reads `deposit.signature[:36]` only for a deposit that creates a validator. An excess deposit names a validator that exists, so the change reaches only the state root.
+No landed theorem concludes anything about the signature of this deposit; `QueueExcessActiveBalanceRun.pendingOk` states it, and `depositsKept_queueExcessActiveBalance` restates its deposit in the proof.
 
 ## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
 
