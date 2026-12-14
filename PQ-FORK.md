@@ -173,6 +173,34 @@ The registration pass cases `consolidations_order_two_then_one` and `consolidati
 A target at 8,191 ETH ends with 8,193 ETH in one order and 8,192 ETH in the other, and the skipped source keeps its balance.
 The uncapped fold that the old statements read gives 8,194 ETH in both orders, so a reading of them as the upgrade fails on these cases.
 
+## Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372)
+
+**Scope:** these facts hold for the registration pass that pq-orbit-swarm task 382's second part ports: its credential switch, its target rule and its merge loop with the compounding skip, as at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq/fork.md) (fork.md :162–192).
+They read neither the third loop nor a stored cap, so they do not depend on how the cap is stored.
+Agreement of that pass with the pin is task 382's to show; these facts claim nothing beyond it.
+
+`cappedSelect b recorded limit` is the merge loop on natural balances `b`.
+It reads the pairs in order, and applies a pair (S, T) when `recorded T` holds and `b(S) + b(T) + inflow ≤ limit`, where `inflow` sums `b(S')` over the pairs (S', T) applied before it.
+The limit is a parameter; the upgrade's is `mergeLimit`, `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`, 8,193 ETH on both presets (`mergeLimit_presets`).
+
+| New public statement | What it says |
+| --- | --- |
+| `getConsolidationTargets_eq_filter` | With `OwnersDistinct`, the eligible pairs are the consolidation entries whose target keeps a self-registration, mapped to (source, target), in the order of the registration list |
+| `upgradeCredentials_contains_iff` | With `OwnersDistinct`, the credential switch records a position exactly when it holds a kept self-registration and its validator is compounding after the switch |
+| `foldlM_applyCappedConsolidation_eq_cappedSelect` | With distinct sources and no target among them, a successful merge loop applies the pairs of `cappedSelect`, and its balances are their fold of `move` |
+| `appliedConsolidations_eq_cappedSelect` | With `OwnersDistinct`, a successful pass applies `cappedSelect (balanceOf pre) recorded mergeLimit [] (getConsolidationTargets pre)` |
+| `mem_cappedSelect_iff`, `mem_appliedConsolidations_iff` | Applied iff: an eligible pair (S, T) applies exactly when T keeps a self-registration and is compounding after the switch, and `b(S) + b(T) + Σ b(S')` over the earlier applied pairs into T is at most the limit. A source is never a target and the sources are distinct, so the source balance is unchanged; the target balance is its starting balance plus prior applied inflow |
+| `cappedSelect_filter`, `cappedSelect_perm_of_filter` | A target's applied pairs depend only on its own sources, in their order; two lists that keep each target's sources in sequence apply the same pairs, up to order |
+| `foldlM_applyCappedConsolidation_interleave` | The same for two successful merge loops from one state, when the first list has distinct sources and no target among its sources (the second list inherits both): the same applied pairs, up to order, and the same balances. Without those conditions the order matters: with A, B and C at 1 ETH, A→B then B→C gives (0, 0, 3), and the reverse gives (0, 1, 2) |
+| `cappedSelect_order_witness` | A target at 8,191 ETH with sources at 2 and 1 ETH: in one order the 2 ETH source applies (8,193 ETH), in the other the 1 ETH source (8,192 ETH). So the applied pairs depend on the order, and no statement over an arbitrary permutation holds |
+
+### Fail-without checks
+
+- An applied-iff without the inflow, `b(S) + b(T) ≤ limit`, admits both sources of the witness, since 8,193 and 8,192 ETH are both within the limit; `cappedSelect_order_witness` shows that only one applies.
+- An order corollary over arbitrary permutations fails on the same witness.
+- The two `pq-merge` known answers of the first part, from pyspec at 60f972c2b, pin the witness on the specification.
+- The compounding condition is pass 1's rule, which task 382's second part ports; its fixtures there check it against the specification.
+
 ### The second part: thresholds by position, raised to the effective balance
 
 At 60f972c2b the pass runs three loops (fork.md :168–203) and returns the threshold of each registered compounding validator; the upgrade passes them to `compute_validators` (:504–506), which stores them in the `sweep_threshold` field of task 395.
