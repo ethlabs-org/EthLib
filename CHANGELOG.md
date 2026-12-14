@@ -16,12 +16,18 @@ Not yet released.
 - New: `Step.pinInflow` and `Run.pinInflow` (`Proofs/ForkChoice/FastConfirmation/PinInflowRun.lean`) read, at each slot step that ends a PQ epoch, what the pending consolidations can move into a key, at `consolidationGain` (pq-orbit-swarm task 349).
 - New: `Run.pinInflow_le_share` (same file): on a run from the finalized state, from PQ, that ends by the call's epoch, the read into a key outside the charged sources is at most that key's `pinInflowShare`.
   It takes `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as the integrator ruled on task 349.
+  **Statement change** within this unreleased section: it no longer takes `delay : 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, which the depth condition, `within` and the run from `fin` already give.
+
+  ```text
+  old: Run.pinInflow_le_share genesis history run pq call (delay : 1 ≤ delay) delays caps apart lookahead depth within outside
+  new: Run.pinInflow_le_share genesis history run pq call delays caps apart lookahead depth within outside
+  ```
 - New: `inflowPotentialAt` (same file), a state's inflow potential, and `inflowPotential`, `passPendingConsolidations_potential`, `processEpoch_inflowPotential` and `processBlock_inflowPotential` (`PinInflowForest.lean`), its steps.
 - New: `pinInflowTerminal`, `pinInflowShare`, `pinInflowShare_sum_le` and `pinInflowCounted_of_entry` (`PinInflowForest.lean`): the shares of distinct keys sum to at most the charge.
 - New: `exitedCapKept_processBlock` (`PinInflowCaps.lean`): through a block, a validator with an exit keeps its exit epoch, effective balance and own cap, and a slashed validator stays slashed.
 - New: `sum_map_le_of_nodup_subset` (`PinInflowForest.lean`), the former private `sum_le_of_subset`, now public under this name: a list without repeats inside another sums to at most it.
 - New, supporting (`PinConsolidationInflow.lean`): `pinInflowCutoff`, `pinInflowDue`, `pinInflowMass`, `pinInflowRead`, `pinInflowEntries`, `pinConsolidationInflow`, `pinConsolidationInflow_zero` and `pinConsolidationInflow_mono`, the charge and its reads.
-- New, supporting (`PinInflowCredits.lean`): `processEpoch_exitedBalance_le` (an epoch credits an exited, ineligible key only consolidations) and `processBlock_inactive_balance` (a block credits no key inactive in its epoch).
+- New, supporting (`PinInflowCredits.lean`): `processEpoch_exitedBalance_le` bounds the net balance rise, at an epoch end, of a key that has exited, is not yet withdrawable and is ineligible, by the consolidations into it; `processBlock_inactive_balance` says a block gives no net rise to a key inactive in its epoch.
 - New, supporting (`PinInflowForest.lean`): `PinInflowChain.hop` and `PinInflowChain.terminal`, `pinInflowQueue`, `pinInflowCharged`, `pinInflowNext`, `pinInflowCounted`, `unslashedAt`, `inflowPotential_nil`, `inflowPotential_cons`, `inflowPotential_le_of_le`, and `ExitedKept` with `ExitedKept.of_validators` and `ExitedKept.trans`.
 - New, supporting (`PinInflowCaps.lean`): `ExitedCapSame` with `ExitedCapSame.refl`, `.trans`, `.of_far` and `.of_fields`, `ExitedCapKept`, `exitedCapSame_executionCredentials` and `exitedCapKeptBlockLaws`.
 - New, supporting (`Proofs/Transition/IneligibleRewardsPq.lean`): `scaleOrbitDeltas_getD_zero` and `processRewardsAndPenalties_balance_of_ineligible_pq` (from PQ the rewards leave an ineligible balance alone).

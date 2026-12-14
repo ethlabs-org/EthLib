@@ -14,11 +14,7 @@ Its target's rise is then in the branches' drift and bridge, and the call's part
 
 `pinConsolidationInflow c` charges those sources at `pinInflowMass` at `fin`, `c` times.
 
-Each depth chooses `c`: the shallow pin `6`, `5` and `0` at depths 4, 3 and 2.
-
-These are pq-orbit-swarm task 349's joint maxima.
-
-The deep pin chooses its own (pq-orbit-swarm task 350).
+Each producer chooses `c` for its depth; this file states the charge for any `c`.
 
 `pinInflowEntries` chooses the charged entries, and `pinInflowCutoff` is their one boundary.
 -/
