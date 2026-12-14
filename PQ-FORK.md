@@ -56,7 +56,7 @@ A follow-on in property 2 and a BLS-named zero-filled follow-on in property 3 ar
 The theorems of properties 2, 3 and 5 hold for any deposit that `applyPendingDeposit` reads, so their statements cover those deposits without change.
 
 **Property 2 without its premise (pq-orbit-swarm task 375): proved under `RegisteredKeysSeparated`, and up to a SHAKE256 collision.**
-The premise that task 366 left open, that no validator holds the bound key when the deposit applies, is now discharged on runs, under `RegisteredKeysSeparated` and up to a SHAKE256 collision.
+The run theorems remove task 366's no-holder assumption by handling both an absent key and an existing holder, under `RegisteredKeysSeparated` and up to a SHAKE256 collision.
 `applyPendingDeposit_legacy_refund` keeps its statement and that premise; it is the lemma for the first case below.
 Both headline theorems (`Proofs/Transition/BoundKeyProvenance.lean`) take a BLS-named deposit `d` pending at the first PQ state `p`, with credentials other than 0x00 (`CarriedLegacyDeposit`), and the state `u` on which the pass of a slot from the run's last state applies it (`PassPendingDepositsFacts`).
 They take a run that contains its step to `p`, and any Heze state `pre` with `upgradeToPq config pre = .ok p`; the run's step to PQ upgrades such a state (`Step.upgradeToPq_of_lt_pq`), so that hypothesis is satisfiable.
