@@ -11,6 +11,15 @@ Not yet released.
 
 - **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
 
+### Three FirstDrop replay lemmas hold at every fork
+
+- **Private statement change, no caller outside `FirstDrop.lean`:** three private theorems of `Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean` no longer take `early : fork < .pq` (pq-orbit-swarm task 359).
+  At every fork the pending consolidations keep each effective balance, and the bound of a validator is its own cap.
+  Their readers in `FirstDrop.lean` keep their statements, so a caller of EthLib has nothing to change.
+  - `effectiveKept_epoch_replay_middle (ok) (replayed) (early)` becomes `effectiveKept_epoch_replay_middle (ok) (replayed)`.
+  - `slot_replay_middle_effective (cachedOk) (epochOk) (replayed) (early)` becomes `slot_replay_middle_effective (cachedOk) (epochOk) (replayed)`.
+  - `capped_epoch_replay_middle (ok) (replayed) (early) (capped)` becomes `capped_epoch_replay_middle (ok) (replayed) (capped)`.
+
 ### BlockCredits drops its unneeded lookahead and wellFormed premises
 
 - **Statement change:** `processOperations_floor` (`Proofs/Transition/BlockCredits.lean`) drops `lookahead` and `wellFormed` (pq-orbit-swarm task 361, EthLib PR 145).
