@@ -38,6 +38,16 @@ Not yet released.
 - New: `runEndPart_le_mul` and `runEndParts_le_call` (same file): a run's sum of one end part, or of its kept rises and falls, is at most the run's count of epochs times a bound on each end, such as the call's parts under `PinEndsTransport`.
 - New: `Run.pinInflow_append` (same file): a run's inflow reads add over its two parts, so a branch run's reads join those from `fin` to the split.
 
+### The generic PQ headlines take a withdrawal delay of at least 3
+
+- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` (`Proofs/ForkChoice/FastConfirmationSafety.lean`) take `3 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` in place of `1 ≤`, the depth condition `pinDepth − 1 ≤ delay` at depth 4 that the consolidation inflow's charge reads (pq-orbit-swarm task 349, integrator's ruling). With a delay of 1 or 2, a charged source can still earn at `fin`'s epoch. Mainnet and minimal set it to 2^8.
+
+  ```text
+  old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+  new: (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+  ```
+- **Statement change:** the `_pq_mainnet` and `_pq_minimal` headlines and their `_of_windowsRead` forms no longer take `withdrawDelay`; `decide` discharges it.
+
 ### Two pin queue facts are public
 
 - **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.

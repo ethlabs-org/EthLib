@@ -267,7 +267,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (maxAligned : MaxEffectiveBalancesAligned preset)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : preset.IncrementWithinUpwardBand) (delay : preset.InclusionDelayPositive)
-    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- At depth 4 each consolidation source due by the call is inactive from fin's epoch on.
+    (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     -- The preset has the ring window, as mainnet and minimal do.
     (ringWindow : RingWindow preset)
@@ -372,7 +373,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
       upgraded forkWindow bounded
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
-      band withdrawDelay caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long)
+      band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long)
       (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
@@ -403,7 +404,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (pinExitEnvelopeLaw_of_run genesis caps ringWindow.seedRoom exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinBranchDrift.pinBalanceDriftWithin_of_bridgeFits_run pq genesis anchored initial upgraded
-        room bounded long exitWindow band withdrawDelay caps activation ringWindow delays bridge)
+        room bounded long exitWindow band (by omega) caps activation ringWindow delays bridge)
       (pinRunLedgerLaw_of_genesis caps ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
         simp only [UInt64.toNat_one] at this
@@ -434,7 +435,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       scoreFits parameters genesis enough terminal absent (fun _ => pinned)
       (fun _ gloas => absurd pq (Nat.not_le_of_lt (Nat.lt_trans gloas (by decide))))
       anchorHeader anchorZero delay byzantine (fun _ => drift) (fun _ => drift) (fun _ => pqFits)
-      band withdrawDelay caps activation forkWindow included
+      band (by omega) caps activation forkWindow included
       -- From PQ the stale-head premise is not read.
       (fun early => absurd pq (Nat.not_le_of_lt early)) reference
       caller confirmationEpoch anchorEpochBefore upToDate atSlots obligations calls bound with
@@ -514,7 +515,8 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (maxAligned : MaxEffectiveBalancesAligned preset)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : preset.IncrementWithinUpwardBand) (delay : preset.InclusionDelayPositive)
-    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- At depth 4 each consolidation source due by the call is inactive from fin's epoch on.
+    (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     -- The preset has the ring window, as mainnet and minimal do.
     (ringWindow : RingWindow preset)
@@ -684,7 +686,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     (increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : Preset.mainnet.IncrementWithinUpwardBand)
     (delay : Preset.mainnet.InclusionDelayPositive)
-    (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.mainnet.nextFork fork, horizon.toNat < next.2.toNat)
@@ -772,7 +773,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     Config.upgradeDelayFits_mainnet pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
-    band delay withdrawDelay caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
+    band delay (by decide) caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
     Config.headWeightsFit_mainnet forkWindow room bounded roots absent unslashed
     checkpointStakeFits_mainnet
     scoreFits enough terminal bridge deepBalance ExitChurnOrder.mainnet carries byzantine
@@ -829,7 +830,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     (increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : Preset.mainnet.IncrementWithinUpwardBand)
     (delay : Preset.mainnet.InclusionDelayPositive)
-    (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.mainnet) (activation : ActivationWithinMaxEffective Preset.mainnet)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.mainnet.nextFork fork, horizon.toNat < next.2.toNat)
@@ -909,7 +909,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
   Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
-    increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
+    increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal bridge deepBalance carries byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.mainnet fit slots pre
       genesis anchored initial anchorSlot bounded room absent)
@@ -981,7 +981,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     (increment : Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : Preset.minimal.IncrementWithinUpwardBand)
     (delay : Preset.minimal.InclusionDelayPositive)
-    (withdrawDelay : 1 ≤ Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.minimal.nextFork fork, horizon.toNat < next.2.toNat)
@@ -1069,7 +1068,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     Config.upgradeDelayFits_minimal pre genesis anchorGenesis
     anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits admitted
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
-    band delay withdrawDelay caps activation RingWindow.minimal windowVoterStakeFits_minimal
+    band delay (by decide) caps activation RingWindow.minimal windowVoterStakeFits_minimal
     Config.headWeightsFit_minimal forkWindow room bounded roots absent unslashed
     checkpointStakeFits_minimal
     scoreFits enough terminal bridge deepBalance ExitChurnOrder.minimal carries byzantine
@@ -1126,7 +1125,6 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     (increment : Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat % 100 = 0)
     (band : Preset.minimal.IncrementWithinUpwardBand)
     (delay : Preset.minimal.InclusionDelayPositive)
-    (withdrawDelay : 1 ≤ Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder Preset.minimal) (activation : ActivationWithinMaxEffective Preset.minimal)
     -- The horizon precedes the next scheduled fork.
     (forkWindow : ∀ next ∈ Config.minimal.nextFork fork, horizon.toNat < next.2.toNat)
@@ -1206,7 +1204,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
   Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead pq upgraded pre genesis
     anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
-    increment band delay withdrawDelay caps activation forkWindow room bounded roots absent
+    increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal bridge deepBalance carries byzantine included
     (heldAdvance.receiverCommitteeWindowsRead forkWindow pq RingWindow.minimal fit slots pre
       genesis anchored initial anchorSlot bounded room absent)

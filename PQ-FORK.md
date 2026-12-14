@@ -1305,6 +1305,7 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`drift : QuorumDriftWithin (e := e) horizon limit`~~ | the stake of each call's voters drifts by at most the call's reserve | no longer a premise: [proved](#quorumdriftwithin-has-a-producer-from-pq) by `Execution.quorumDriftWithin_of_pq` | L11 |
 | `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` | the anchor's epoch is after the PQ fork epoch | new, [why strict](#quorumdriftwithin-has-a-producer-from-pq) | L11 |
 | `delays : config.UpgradeDelayFits` | the withdrawability delays fit the upgrade to PQ | new; `Config.upgradeDelayFits_mainnet` and `…_minimal` discharge it | L11 |
+| `withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat` | a charged consolidation source is inactive through the window at depth 4 | generic headlines only, [strengthened from `1 ≤`](#from-pq-within-depth-4-the-generic-headlines-take-a-withdrawal-delay-of-at-least-3); `decide` discharges it on mainnet and minimal | P-balance 4a (task 349) |
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
@@ -3203,6 +3204,51 @@ pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
 - **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.
   The bridge's own coefficients exceed the extras at some ends (`7·F + 8·R` against `5·F + 6·R` at d4, `2·F + 3·R` against `F + 3·R` at d3). That is a formal gap in the end weights, not a checked lower bound on `pinCallAllowance`.
   A separated certificate, if it were ever used, would add `2·F + 2·R` at d4 and `F` at d3: 2,352.621708344 ETH on the light-orbit free seat at d4 (R = 1,176.310854172 ETH, F = 0). That is the cost of that certificate, not a necessary price.
+
+### From PQ within depth 4 the generic headlines take a withdrawal delay of at least 3
+
+**Status: pq-orbit-swarm task 349, part d, option (a) of the integrator's ruling on task 349; cross-family review pending.
+The producer that reads the condition, the consolidation inflow's charge in the bridge, lands with pq-orbit-swarm task 390.**
+
+**The inflow bound needs a charged source to be inactive through the window.**
+`Run.pinInflow_le_share` charges each source that `pinConsolidationInflow` counts at its measure read at `fin`, plus what other charged sources move into it.
+A charged source is unslashed and withdrawable by the call's epoch, `epoch(fin) + d − 2` at depth `d`, and an unslashed queued source has withdrawable = exit + delay (`Run.withdrawable_eq_exit_delay`).
+So it exits by `epoch(fin) + d − 2 − delay`, and it is ineligible at every epoch step of the window exactly when `d − 1 ≤ delay`.
+The producer takes that condition inline, as `pinDepth − 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`; it does not reuse `Setting.shallow` (`pinDepth ≤ delay`), which is one stronger.
+
+**With delay 1 or 2 at depth 4, a charged source can be active at `fin`'s epoch.**
+It then earns attestation rewards and can propose, so its effective balance can rise by an increment of its own past its measure at `fin`, and it moves more than its measure plus its inflow.
+This was traced by hand through the definitions, not checked as a kernel control.
+No shipped preset is affected: mainnet and minimal set the delay to 2^8.
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq and _pq_of_windowsRead
+old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+new: (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+     -- the depth condition at depth 4; the readers that take 1 ≤ delay get it by omega
+
+Execution.confirmedWalk_end_on_honest_heads_pq_mainnet and _minimal, and their _of_windowsRead forms
+old: (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)   -- or .minimal
+new: no such premise; decide discharges 3 ≤ 2^8
+```
+
+- **The generic headlines get weaker; the preset headlines get stronger.** The generic forms ask more of the configuration; the mainnet and minimal forms drop a premise that `decide` proves.
+- **The pre-PQ headline is unchanged.** `Execution.confirmedWalk_end_on_honest_heads` keeps `1 ≤ delay`, and the PQ headlines pass it `1 ≤ delay` from their `3 ≤ delay`.
+- **The ordering facts need no new premise.** `Run.pendingConsolidationsOrdered` reads `0 < delay` and `UpgradeDelayFits`, and an entry queued after `fin` is never due in the window, by `exitWindow`.
+- **The deep pin needs the same condition at its depth.** pq-orbit-swarm task 350 shares the inflow term, so at `pinDeepLimit` 40 it needs `39 ≤ delay`, which holds on mainnet and minimal.
+
+**Measured inflow term, conditional on the producer's lemmas.**
+The spec design lead measured the depth 4 term from the mainnet beacon state at slot 15,862,059 (epoch 495,689), reading balances and the pending-consolidation queue directly (integrator's comment on task 349).
+The queue held 23,957 unslashed sources with 803,146 ETH of effective balance, withdrawable at epochs 495,690 to 497,602; none sat at a cap.
+The term, 6 times two epochs of the due measure, is 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest.
+The 34.8M ETH row at zero whistleblower reward keeps +3,222, +3,030 and −7,167 ETH.
+The design lead's headline summary agrees: threshold rows confirm at mainnet scale, the free seat at depth 4 and 80% does not today, and every row confirms at 90%.
+The accepted measure, `min(max(effective, balance), cap)` at `fin`, bounds the excess above a cap from PQ on; it equals the uncapped one below the cap, so the figures stand.
+
+**Still open.**
+- **`PinEndsTransport` is assumed, not proved.** The end bookkeeping (`runEndPart_le_mul`, `runEndParts_le_call`, PinEndTransport.lean) reads it as a premise until the producer lands.
+- **The bridge is an open premise.** The headlines still take `bridge : BridgeFits`; pq-orbit-swarm task 390 composes the bridge per key and per end and discharges it.
+- **Port follow-ups to pq-ring-consolidations.** There, a queued exited source needs effective balance at most its own cap: `EffectiveWithinOwnCap` covers only validators that have not exited, and `capBoundAt` equals the cap only on pq-ring.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
