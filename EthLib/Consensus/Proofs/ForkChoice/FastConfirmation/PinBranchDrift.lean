@@ -880,11 +880,6 @@ theorem balanceAt_le_pinPrice (split pulled fin : BeaconState preset fork) (v : 
   · exact Nat.le_max_right _ _
   · exact le_rfl
 
-/-- The cohort's joint coefficient is at least five at every depth. -/
-theorem five_le_pinCohortCoeff (depth : ℕ) : 5 ≤ pinCohortCoeff depth := by
-  unfold pinCohortCoeff
-  split_ifs <;> omega
-
 /-- The drift is at most the branches' weighted rises and falls and the uplift charge.
 
 `drift_eq_sum_keys` splits it per key, and `key_le` bounds each key. -/

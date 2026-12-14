@@ -2444,6 +2444,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 
 **Status: pq-orbit-swarm task 331, the joint allocation; integrator rulings on task 331 (r1600 and the cohort and due-class rulings), the shared definition agreed on task 324; cross-family review pending.
 The per-key coefficients are proved; the definition that charges them, `pinCallAllowance`, and the branch side of `BridgeFits` are task 324's change, which reads them.
+Task 349 moves the extras and the cohort's coefficient above 5 off the branch side of `BridgeFits`; see [the entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only).
 `price ≤ effective` for uncharged keys stays OPEN by name.**
 
 The bridge reprices a key at the input of a core update, after that epoch end's effective-balance update.
@@ -2861,7 +2862,7 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 - **The per-key sums go back to the ends' reserves.** `branch_ends` walks each branch from the split and sums each key's rises into the ends' kept rises and its falls into their falls. `runEndPart_le_pinEndReserve` bounds the weighted parts, 2 and 4 on A and 3 and 2 on B, by `Run.pinEndReserve`. No end's bound is a total that fails to split per key, so the stop condition is not hit.
 - **The window ends at `epoch(pulled) + 1`.** Within depth 4 that is at most `epoch(fin) + 3`, so `SeedLookaheadAtLeastThree` keeps it inside each boundary state's fixed epoch.
 - **Depth 5 is not proved here.** The rise window alone needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, so depth 5 would fit the presets' lookahead of 4, but this producer reads `PinBranchDriftWithin`'s depth bound of 4 and proves nothing past it.
-- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `five_le_pinCohortCoeff` puts `5 · Σ uplift` within `pinCohortCoeff · pinUplift`, part of `pinUpliftCharge`.
+- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `5 · Σ uplift ≤ 5 · pinUplift = pinUpliftCharge` (task 349).
 - **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). pq-orbit-swarm task 333 drops the due summand from the branch side and from `pinCallAllowance` (d ≤ 4).
 - No figure moves in this final producer step: it changes no allowance or `BridgeFits` statement. Earlier steps of the same branch do move figures, such as the `creditMax` change's threshold-row delta [above](#a-pin-risers-rise-at-a-branch-end-stays-within-the-ends-kept-rise).
 
@@ -2905,6 +2906,9 @@ pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
   The slack of `BridgeFits` itself on a steady row at the maximum count goes from 0 to the bridge's budget: at d4 the extras `5 · F + 6 · R` (light-orbit free seat 7,057.865 ETH, the 34.8M ETH row 56,496.557 ETH, the 34.8M ETH row at zero whistleblower reward 5,528.104 ETH; F is 0 on each), plus `3 · pinUplift` with a cohort; at d3 `F + 3 · R` and `1 · pinUplift`; at d2 nothing.
   Inputs: the shared split of `review/pq-ring-fcr-p-allowance/pin_allowance.py` through `review/pq-ring-fcr-p-joint/joint.py`'s rows, unchanged.
 - **Still open.** `BridgeFits` stays an assumption. Producing the bridge from the per-end laws (the per-key price-path composition) and the transport from the branches' end states to the call's parts are the next steps of task 349.
+- **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.
+  The bridge's own coefficients exceed the extras at some ends (`7·F + 8·R` against `5·F + 6·R` at d4, `2·F + 3·R` against `F + 3·R` at d3). That is a formal gap in the end weights, not a checked lower bound on `pinCallAllowance`.
+  A separated certificate, if it were ever used, would add `2·F + 2·R` at d4 and `F` at d3: 2,352.621708344 ETH on the light-orbit free seat at d4 (R = 1,176.310854172 ETH, F = 0). That is the cost of that certificate, not a necessary price.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
