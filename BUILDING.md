@@ -259,7 +259,7 @@ uv run --no-project --python 3.12 python scripts/check_memory.py <file>...
 
 ## Kernel controls
 
-`lake build KernelControls` builds the controls under `review/kernel-controls`, which run PQ transition steps or their checks by `decide +kernel`.
+`lake build KernelControls` builds the controls under `review/kernel-controls`, which run PQ transition steps or their checks by `decide +kernel`. `QuorumWitnessRun` checks its steps by compiled evaluation (`#guard`) instead.
 They are not in the `PqRing` glob, no default target imports them, and CI does not build them: one needs more memory than a 16 GB runner has.
 
 | Control | What it checks | Wall time | Peak memory |
@@ -267,11 +267,13 @@ They are not in the `PqRing` glob, no default target imports them, and CI does n
 | `EpochCrossingControl.crosses` | one slot across an epoch boundary of an eight-validator minimal PQ state | 2 min 33 s | 22.8 GiB in one process |
 | `BalanceWeightsWitnessControl.check_true` | the same crossing with its balance replay, for the balance charge weights (pq-orbit-swarm task 466) | 2 min 16 s | 26.4 GiB in one process |
 | `SelfBuildBidControl` | the empty signature of a PQ self-built bid, and a non-empty one | 3 s | 1.7 GiB in one process |
+| `QuorumWitnessChecks` | the honest core quorum witness's premises and conclusions on written states, with no transition step (pq-orbit-swarm task 465) | 1 min 25 s | 7.0 GiB in one process |
 
 The figures are from the landing gate's run of `lake build KernelControls` on a server at 47ac871ab, under `/usr/bin/time -v`, with the library already built.
 An earlier run of the same proof at 2e85072f1 took 1 min 56 s and peaked at 22.9 GiB.
 The balance weights row is from the landing gate's run of `lake build KernelControls.BalanceWeightsWitnessControl` at ef0ebfc86, alone: 2 min 15.53 s wall time and a peak of 27,670,904 kB.
 `SelfBuildBidControl` was measured on a 32 GiB machine at 51ce25928, with `lake env lean` on the file, the library already built.
+The `QuorumWitnessChecks` row is from a worker's run of `lake env lean` on the file at 53443a272, under `/usr/bin/time -v`, with the library already built: a peak of 7,390,180 kB.
 A gate that checks these controls runs `lake build KernelControls` alone, after the other targets, with at least 30 GiB of memory.
 
 pq-orbit-swarm task 469 routes the vector comparisons of the PQ slot and block through lists.
