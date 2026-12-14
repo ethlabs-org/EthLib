@@ -36,6 +36,13 @@ Not yet released.
 - **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
 - **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
 
+### One key's path along a run from PQ
+
+- New: `Step.keyEndRise`, `Step.keyEndFall`, `Run.keyEndRise` and `Run.keyEndFall` (`Proofs/ForkChoice/FastConfirmation/PinKeyPath.lean`): a key's rises and falls at the epoch ends that a step or a run crosses (pq-orbit-swarm task 349, read by pq-orbit-swarm task 390).
+- New: `Run.effectiveAt_sub_eq_keyEnd` (same file): from PQ, a key's net move along a run is its end rises less its end falls; `Run.effectiveAt_sub_le_keyEndRise` and `Run.effectiveAt_sub_le_keyEndFall` bound its rise and its fall.
+- New: `Run.keyEndRise_append` and `Run.keyEndFall_append` (same file): the sums split at a run's middle state.
+- New: `Run.UpdateAt.validators_eq` and `Run.UpdateAt.balanceAt_sub_eq` (same file): a core update reads the validators of the state after its slot step, so its price of a key is the split balance plus the end rises less the end falls up to that step.
+
 ### Direct accountable safety at PQ with an a priori core drift, from two open laws
 
 - New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
