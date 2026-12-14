@@ -250,10 +250,10 @@ def test_slashed_member_credits_landed_balance(spec, state):
     """
     A slashed member of the next core leaves with the balance a consolidation landed on it.
 
-    The consolidation was queued before the slashing, and `process_pending_consolidations` skips
-    only a slashed source. The effective balances are refreshed before the core update.
-    So `departed_balance` is the target's effective balance after the landing,
-    not the one it held before the boundary.
+    The consolidation was queued before the slashing.
+    `process_pending_consolidations` skips only a slashed source, so it lands.
+    The effective balances are refreshed before the core update.
+    So `departed_balance` is the target's balance after the landing, not before the boundary.
     A candidate of `MAX_EFFECTIVE_BALANCE_PQ` waits, so the budget keeps exactly what left.
     """
     next_epoch(spec, state)
