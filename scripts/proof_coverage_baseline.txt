@@ -73,6 +73,8 @@ touched hegota EthLib.Consensus.AttestationSignature.ofBls
 touched pq EthLib.Consensus.AttestationSignature.xmss
 touched fusaka EthLib.Consensus.AttesterSlashing.upgradeToGloas
 touched glamsterdam EthLib.Consensus.AttesterSlashing.upgradeToGloas
+touched hegota EthLib.Consensus.AttestingSet.empty
+touched pq EthLib.Consensus.AttestingSet.empty
 touched phase0 EthLib.Consensus.AttestingSet.members
 touched altair EthLib.Consensus.AttestingSet.members
 touched bellatrix EthLib.Consensus.AttestingSet.members
