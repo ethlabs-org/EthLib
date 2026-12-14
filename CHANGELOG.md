@@ -26,6 +26,22 @@ These review controls change statements:
        registered_merged : merge = .ok m → validators kept → ∀ i < 8, (pqRegisteredIndices m).contains i
   ```
 
+### Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370 part 2)
+
+- **New:** `effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) : EffectiveWithinOwnCap preset config checks` (`Proofs/Transition/ValidatorCaps.lean`) proves the premise that EthLib PR 162 left open.
+  `MassConsolidation.Ranked.mergeConsolidationRegistrations_ownCap` (`Proofs/Transition/MassConsolidation/Caps.lean`): after the registration pass, a registered validator with execution credentials is within its own cap at PQ.
+  `LiveCapped` (`Proofs/Transition/ValidatorStep.lean`): from PQ, every validator of a state that has not exited is within its own cap.
+- **Statement change:** the run law `Internal.CapStep` gains the field `live : MaxEffectiveBalancesAligned preset → (capped before) → LiveCapped s → LiveCapped t`.
+- **BREAKING CHANGE, statement change:** the readers that took `own` take the preset law in its place.
+
+  ```text
+  old: … (own : EffectiveWithinOwnCap preset config checks) …
+  new: … (capsAligned : MaxEffectiveBalancesAligned preset) …
+  ```
+
+  They are `quorumDrift_le_quorumReserve_of_pq`, `Execution.quorumDriftWithin_of_pq`, `pinEndFall_le_falls`, `branch_ends`, `pinBranchDriftWithin_of_run`, `pinBalanceDriftWithin_of_bridgeFits_run`, `pinExitEnvelopeLaw_of_run`, `pinRunExitLaw_of_run`, `effective_loss_le_of_payment_floor`, `effective_kept_of_constant_balance`, `effective_loss_le_due_of_payment_floor` and `DirectSafety.Apriori.Internal.effectiveAt_le_withdrawalMax`, at the same position.
+  The six PQ forms of `Execution.confirmedWalk_end_on_honest_heads` drop `own` and pass their existing `maxAligned`.
+
 ### pq-ring merged onto the registration consolidations, with an open own-cap premise (pq-orbit-swarm task 370)
 
 This branch follows the consolidation design of pq-orbit-consolidations d6491af02 and merges pq-ring up to f819f5627.
