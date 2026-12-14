@@ -74,6 +74,58 @@ The sibling reads the observed form without the fall partials, as `accountable_s
 Two follow-ups would close it: a headline that bounds the partial-free charges with no `noReferencePartials` premise, and a reader of the sibling through `coreBalanceLawCap`.
 What this task proves is that the fall partials no longer need that premise in the direct share: they are priced inside the departure term.
 
+## Boundary rises are priced separately (pq-orbit-swarm task 512)
+
+The sibling `Run.balanceChargesMin_le_boundary` keeps the exact rise split: once on all recent keys, plus twice on `recentRefKeys u ∖ refKeys u`.
+Each extra boundary copy uses task 505's per-key minimum of headroom and credits.
+Task 494's headline and labelled rows remain unchanged.
+Its coefficient 3 comes from bounding the boundary sum by the whole recent sum in `Run.balanceChargesCap_le_priced_of_orbit`.
+The new sibling omits that relaxation, so non-boundary keys also pay partial withdrawals on their rises once rather than three times.
+
+The boundary sum remains an observed term, not a new premise asserting a churn bound.
+The existing membership law bounds least held prices and includes the opening rotation.
+Those least prices do not bound the subsequent rises, and no positive lower price or entry-to-rise connection has been proved here to turn that sum into a boundary count.
+Even a same-epoch tail retains the opening boundary in `coreMembershipDrift_le_of_sameEpoch`.
+This entry owns that remaining obligation; it does not claim a small boundary from the protocol.
+
+For context, `gloasWeightedChurn` weights exits by 2/3 and activations by 1/3, adds consolidation churn, and from PQ adds core-entry churn divided by 3.
+Our drift counts falls twice, recent rises once and boundary rises twice more.
+The weak-subjectivity formula is context only, not a premise of the new theorem.
+
+### The boundary allowance assumes zero partials and other observed charges
+
+The 64,285 ETH allowance below sets weighted partials and every other D term to zero.
+With partials priced at the exit churn, the [partials row](#partials-still-leave-a-gap-at-w--860) exceeds the room at W = 860 even with zero boundary charge.
+
+`Run.recentCreditRises_le_depositChurn` bounds the deposit credits of any recent subset by the initial carry plus activation churn times crossed epochs.
+It applies to keys absent from the initial registry too; no zero-headroom label is needed for those keys when they use the credit form.
+Reward credits, slashing and consolidation pools, window terms, opening surplus and conversion excess remain separate.
+The capped arithmetic row conservatively permits both penalties and rewards for all 14,336 recent keys, and charges the 256 ETH-per-epoch deposit pool once.
+
+At W = 860 with no leak, twice this price is **552,637.066551 ETH + 4B + 2D**.
+Here B is the boundary minimum sum before its two extra copies, and D is the remaining observed price at its headline weights.
+`boundaryRowMainnet_fits_iff` proves that the row fits the conservative 809,778 ETH room exactly when **4B + 2D ≤ 257,140.933449 ETH**.
+With D = 0, the exact boundary allowance is **64,285.233362250 ETH**; one Gwei more fails (`boundaryRowMainnet_boundary_limit`).
+This is a two-sided sensitivity in an observed charge, not a protocol-derived boundary bound or an unconditional W = 860 claim.
+
+The row assumes the 34,000,000 ETH floor and uplift 10 at every split state, zero initial scores and no newly slashed key.
+It bounds the reference and recent counts by 7,168 and 14,336, and sets present-key initial headroom to zero.
+D retains deposit carry, block rewards, slashing and consolidation credits, conversion excess, weighted partials, opening deficits and surpluses, and any nonzero present headroom.
+Setting D to zero is a label, not a claim that these terms vanish on every run.
+The row is checked arithmetic next to the sibling theorem; there is no full reference-state instantiation theorem connecting every row label to a run.
+
+### Partials still leave a gap at W = 860
+
+The comparison with task 495's joint row uses two partial prices on falls and one on recent rises, with the extra boundary minimum still observed.
+It never assumes that rises carry no partials: a partial withdrawal followed by a refill can cause a real rise.
+The zero-rise-partials assumption behind the earlier 759-epoch row is not discharged here.
+
+`boundaryPartialsRowMainnet` preserves that comparison's zero absent-headroom label rather than also charging absent-key deposits.
+With boundary charge zero it fits **exactly through W = 704**, fails at 705, and at 860 costs **1,930,320.883166840 ETH**, above the 809,778 ETH room.
+The proof includes monotonicity in W and B and a quantified equivalence covering every W, so 704 is the largest window for this labelled sensitivity.
+It is not an unconditional replacement period: positive boundary and other observed charges reduce it.
+The earlier 759, 660 and 274 figures retain their stated assumptions and are not established by this work.
+
 ## The rise side priced per key gains no tolerance on the capped ring (pq-orbit-swarm task 505)
 
 **Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 499's headline, which is unchanged; not witnessed. Its rows give no tolerance gain over task 499 on the capped ring: 253 / 358 / 506 / 860 epochs, 11.6%.**

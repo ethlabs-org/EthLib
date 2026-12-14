@@ -30,6 +30,16 @@ pq-orbit-swarm task 479, step 3b. No existing statement changes.
   - Rows: `referenceFloorMainnet`, `formBPointsWithin`, `creditlessPointsWithin` and `formBRows_mainnet`.
 - New control `QuorumCreditControl.formB_tight` (`review/pq-ring`), a stake-model control.
 
+### Boundary rises retain their own price
+
+pq-orbit-swarm task 512 adds a sibling headline without changing existing statements.
+`Run.balanceChargesMin_le_boundary` prices recent rises once and retains two extra copies only on boundary keys, at their per-key minimum.
+`Run.recentCreditRises_le_depositChurn` prices the deposit pool once for any recent subset, including keys absent at the start.
+The boundary sum remains observed: the membership law bounds least held prices, not rises above them.
+`boundaryRowMainnet_fits_iff` decides the W = 860 no-leak allowance in the boundary and other observed charges.
+`boundaryPartialsRowMainnet_window` proves that the zero-boundary partials sensitivity fits exactly through W = 704, with failure at 705 and a monotonicity theorem.
+Neither sensitivity is an unconditional bound on a run.
+
 ### The rise side priced per key
 
 pq-orbit-swarm task 505. No existing statement changes.
