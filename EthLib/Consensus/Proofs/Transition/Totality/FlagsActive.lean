@@ -795,7 +795,7 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The merge writes neither list, nor do the upgrade's set writes or the queue restart.
+  -- The merge writes neither list, nor do the upgrade's set writes.
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded

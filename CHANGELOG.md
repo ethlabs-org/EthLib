@@ -34,7 +34,8 @@ Not yet released.
   new: processBlock_balance_rise_le (pq) (apart) (sets) (matched) (ok)
   ```
 
-- **Definition change:** the field `BlockCredits.Credited.potential` takes `MembersActive o` before `Reads o base`.
+- **BREAKING CHANGE, definition change:** the field `BlockCredits.Credited.potential` takes `MembersActive o` before `Reads o base`.
+  Code outside EthLib that constructs `Credited`, or applies its `potential` field, must supply `MembersActive o`.
 
   ```text
   old: potential : ∀ altair base count, 2 ^ 64 ≤ count → Reads o base → … → …
@@ -2738,7 +2739,7 @@ Not yet released.
 - In Lean, `Execution.confirmedWalk_end_on_honest_heads_pq` and its `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) drop `pinned : JustifiedPinned …` and take `ledger : PinCoreLedgerLaw …` and `balance : PinBalanceDriftWithin …`.
   Their conclusion gains the alternative `PinCoreSlashed (e := e) g limit` before `LegacyKeyCollision pre.legacyKeys`.
   A caller reads the old conclusion's alternatives with `.inl`, and the collision with `.inr (.inr _)`.
-- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit swarm #150, PQ-FORK `Transition.BranchLedger`).
+- In Lean, `Run.withdrawableKept_of_same_epoch` (`Consensus/Proofs/Transition/BranchLedger.lean`) drops its PQ premises `lookahead : .pq ≤ x.fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD` and `wellFormed : AttestingSetsWellFormed x.state` (integrator recheck of the BranchLedger review; pq-orbit-swarm task 150, PQ-FORK `Transition.BranchLedger`).
   A block keeps every validator later without reading the attesting sets, and a slot inside one epoch changes no validator, so the withdrawn-kept projection of the credit tally needs neither premise. The tally `Run.tally` and `Run.balanceCorrections_of_same_epoch` keep both premises.
   `livesStep_processBlock`, formerly private to `RegistryKept.lean`, is public in `BranchLedger.lean` and carries the block's registry lifecycle and slashed keys next to its later registries.
 - In Lean, `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ, and is unchanged before.
