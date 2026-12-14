@@ -5160,11 +5160,14 @@ Retired or changed by the port of the base reward total and the handover:
   At a 1024 ETH budget and scale 32768 the PQ ceiling exceeds the old one; at a budget of 2^55 Gwei the ceilings agree through scale 36,028,797.
   Totality still needs well-formed sets and the full scaling fit to show the checked multiplication succeeds.
   `OrbitScaleFitAt state pq epoch scale` asks the same fit of the set of any epoch (lane E), so R2's HonestAttestationList reads it at the previous and current epochs. `OrbitScaleFit` is its previous-epoch instance, by definition, so its readers do not change.
-- `Transition.EpochReads` scales the flag terms of the per-validator rewards envelope from PQ (narrowed earlier; cross-family review CLEAN at `c64d57ac7` for the theorem, pq-orbit-swarm task 126, which found the labels of its examples wrong; that finding is open).
+- `Transition.EpochReads` scales the flag terms of the per-validator rewards envelope from PQ (narrowed earlier; cross-family review CLEAN at `c64d57ac7` for the theorem, pq-orbit-swarm task 126, which found the labels of its examples wrong; they are relabelled below as it says).
   **The old `processRewardsAndPenalties_balance_le_of_inactivityUpdates` is false at PQ:** `scaleOrbitDeltas` multiplies an orbit member's flag deltas by `C / K`, so a member of a `K = 1` orbit with `C = 4` gains four times the unscaled flag envelope.
   The flag terms read `base * s`, with `s = max 1 scale` from PQ and `1` before; the inactivity term is not scaled.
   From PQ the theorem asks that each member of the previous attesting set be active in the previous epoch (`prevActive`), and that a previous orbit naming the validator name it once, with `C ≤ max 1 scale · K` (`fit`).
-  Two constructed inputs separate the bound without these: an empty orbit with `C = K = 0` fits `scale = 0`, and the orbit `[j, j]` with `K = 2`, `C = 4`, `scale = 2` scales a delta of 1 to 4.
+  Two constructed inputs illustrate the premises, labelled as task 126's review found.
+  An empty orbit with `C = K = 0` fits `scale = 0`, and shows why the flag terms read `max 1 scale`; it does not separate `prevActive` or `fit`, since an empty orbit names no `j`, so `fit` is vacuous.
+  The orbit `[j, j]` with `K = 2`, `C = 4`, `scale = 2` scales a delta of 1 to 4, and separates the uniqueness part of `fit`.
+  Neither input tests omitting `prevActive`.
   `_of_lt_pq` keeps the old statement before PQ. `_of_orbitScaleFit` reads both premises from `AttestingSetsWellFormed` and `OrbitScaleFit`, for the readers `EffectiveRise` :1371 and `EffectiveFall` :3255 (L8).
 - `Totality.Supply` follows the ring.
   `rewardReads_congr` takes the attesting sets and the upgrade epoch in place of the attester records, and the seat pass's supply lemmas retire with it.
