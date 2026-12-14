@@ -6192,17 +6192,30 @@ Nothing in the tree calls these declarations; `Models.Network.Execution.Static` 
 
 ### Fork-aware draw contracts
 
-The sync witnesses and the proposer and PTC witnesses distinguish empty candidates from arithmetic room: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
+The sync witnesses distinguish empty candidates from arithmetic room; `review/pq-ring/PqRing/DrawSyncControl.lean` shows it on the current tree.
+There, on a constructed mainnet state, not one reached from genesis, at PQ the candidates are the empty attesting set and the draw throws `noCandidates`, while at Heze the same registry draws (`sync_pq_empty`).
+The PTC witnesses do the same: `review/pq-ring/PqRing/DrawPtcControl.lean` shows that at PQ the committee members of slot 160 are empty, so the PTC draw fails, while at Heze the same registry draws (`ptc_pq_empty`).
+The proposer witnesses showed the old `ProposersDrawEnd.of_atCap` and `ProposersDrawEnd.of_eq` false at PQ; **superseded**.
+Since `dd2b0acf1` (spec e181c0d1e) the PQ proposer candidates are every active unslashed validator, not the attesting set.
+`review/pq-ring/PqRing/DrawProposerControl.lean` shows the proposer draws ending on a PQ state where the sync draw fails (`proposers_pq_draw`).
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
+**Superseded:** that validator was inactive at PQ through the handover arm of `isActiveValidatorAtFork`, which `f1c690a5d` dropped, since spec 488ade24c keeps the base `is_active_validator`.
+Since `5df7d26e2` the PQ draws that read `getActiveValidatorIndices` see the attesting records, and since `a6ac38d91` (spec fa80959a1) the members of the stored attesting set.
+In the sync control the validator is active, and the stored attesting set of epoch 5 is empty.
 The Opus proof owners and independent Astra reviewer agree on these changes; agreement does not imply a downstream build.
 
 - `mem_getEligibleValidatorIndices_of_active`, `SyncDrawEnds.of_atCap` and `ProposersDrawEnd.of_atCap`: the activity witness changes from `isActiveValidator v epoch` to `isActiveValidatorAtFork fork v epoch`.
   The new theorem covers PQ; the before-PQ activity equivalence recovers the old premise for earlier forks.
+  Superseded: since `f1c690a5d` `isActiveValidatorAtFork` is plain activity at every fork.
+  `mem_getEligibleValidatorIndices_of_attesting` (`4320281cb`) and `SyncDrawEnds.of_atCap` (`566f2beda`) take a witness with `isAttestingAtFork` instead; `ProposersDrawEnd.of_atCap` keeps plain activity, since the PQ proposer candidates are the active unslashed validators.
+  `old_atCap_false` in the sync control shows that plain activity does not make the sync draw end at PQ.
 - `getActiveValidatorIndices_eq_of_eq`, `SyncDrawEnds.of_eq`, `ProposersDrawEnd.of_eq`, `ProposersDrawable.of_eq`, `slotCommitteeMembers_eq_of_eq`, `PtcDrawsEnd.of_eq` and `PtcDrawable.of_eq`: the comparison now requires `.pq ≤ fork' ↔ .pq ≤ fork` in addition to the prior hypotheses.
   Equal registries need not select equal indices or preserve draw success across the PQ boundary; the witnesses include successful Heze controls.
+  The sync and PTC controls refute the transfer from Heze to PQ without the PQ premises (`old_of_eq_false`); for the proposer draw no current witness refutes it.
 - `PtcDrawsEnd`: the selection count is `ptcSize preset fork` instead of `preset.PTC_SIZE`, as in the actual committee draw.
 - `PtcDrawsEnd.of_atCap`: the sufficient room bound uses `(ptcSize preset fork).toNat * registrySize < 2^64` instead of `preset.PTC_SIZE.toNat * registrySize < 2^64`.
   The old bound suffices on mainnet and minimal, not for arbitrary preset sizes; this does not refute termination when the new bound fails.
+  `room_presets` and `old_room_not_new` in the PTC control check the two halves.
 
 Affected readers include `EpochDraws.proposers`, `EpochDrawsEnd.ptc`, their draw-totality consumers in `Totality/RunHypotheses`, and the two transports at `Totality/Upgrades:73,249`.
 The caller stack is for dependency testing, not evidence that these modules build.
