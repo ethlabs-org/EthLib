@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The direct share charges the fall partials inside its departure term
+
+pq-orbit-swarm task 510. No existing statement changes.
+
+- New: `DepartureQueueTrace.window_le_opened` (`Proofs/Transition/DepartureQueue/Trace.lean`): a trace's calls that start from an epoch fit the churn from the queue's opening, with no overshoot.
+- New: `Run.bookingsPartials_le_jointFrom` (`Proofs/AccountableSafetyPq/WindowExitsTied.lean`): a tail's bookings and the partials it pays fit the due entries at `x`, one maximal balance, the churns from the first landing epoch and the carry.
+- New module `Proofs/AccountableSafetyPq/DirectShareJoint.lean`:
+  - `fallPenaltiesAt`, `balanceChargesAtNoPartials`, `balanceChargesAt_eq_noPartials` (the weight equality), `derivedBalanceChargesNoPartials` and its lemmas `balanceChargesAtNoPartials_le_derived`, `derivedBalanceChargesNoPartials_le_snoc` and `derivedBalanceChargesNoPartials_le`;
+  - `openingEpochs_le_windowEpochs` (the seed lookahead absorbs the opening epoch) and `dueQueuedPartials`;
+  - `leavingBookedPartials_le`, `coreMembershipDrift_le_of_later_joint`, `coreMembershipDrift_le_of_sameEpoch_joint`, `CoreMembershipLawPqJoint` and `coreMembershipLawPqJoint`;
+  - `derivedDrift_le_coreDriftJoint`, `accountableDriftBoundPqJoint`, `directObservedPqJoint` and `accountable_share_direct_joint`.
+
 ### Form B: the quorum credit with the falls priced a priori
 
 pq-orbit-swarm task 479, step 3b. No existing statement changes.

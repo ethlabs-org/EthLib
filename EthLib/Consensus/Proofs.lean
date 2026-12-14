@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.DirectShareJoint
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitBalanceScenario
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq

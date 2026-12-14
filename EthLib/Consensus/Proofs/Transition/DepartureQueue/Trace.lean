@@ -205,6 +205,38 @@ private theorem DepartureQueueTrace.window_le_from {earliest epoch : Epoch} {ava
       exact (tail.window_le_of_reset start high cap rates reset (by omega)).trans
         (Nat.le_add_left _ _)
 
+/-- **A trace's calls landing by `high` fit the churn from the queue's opening, with no overshoot.**
+
+Each call starts at or after `start`, and the queue opens at the later of `start` and its epoch.
+
+The stored balance counts only when the queue opens at its own epoch, at or after `start`. -/
+theorem DepartureQueueTrace.window_le_opened {earliest epoch : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls epoch left) (start high cap : Nat)
+    (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap)
+    (firsts : ∀ call ∈ calls, start ≤ call.first.toNat) :
+    ((calls.filter fun call => call.epoch.toNat ≤ high).map fun call => call.amount.toNat).sum ≤
+      (if start ≤ earliest.toNat ∧ earliest.toNat ≤ high then available.toNat else 0) +
+        (high + 1 - max start earliest.toNat) * cap := by
+  cases trace with
+  | nil => simp
+  | cons call tail =>
+    by_cases before : start ≤ call.earliest.toNat
+    · -- The queue opens at its own epoch: the private envelope's first case.
+      have bound := (DepartureQueueTrace.cons call tail).window_le_from start high cap rates firsts
+      by_cases inside : call.earliest.toNat ≤ high
+      · simpa only [before, inside, and_self, ↓reduceIte] using bound
+      · simp only [inside, ↓reduceIte, Nat.zero_add] at bound
+        simpa only [inside, and_false, ↓reduceIte, Nat.zero_add] using bound
+    · -- The first call resets the queue to its own first epoch, so no stored balance counts.
+      have first := firsts call (by simp)
+      have reset : call.earliest < max call.earliest call.first := by
+        rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_max]
+        omega
+      rw [Nat.max_eq_left (by omega : call.earliest.toNat ≤ start)]
+      exact (tail.window_le_of_reset start high cap rates reset (by omega)).trans
+        (Nat.le_add_left _ _)
+
 /-- Consecutive queue traces compose without adding capacity at their shared state. -/
 theorem DepartureQueueTrace.append {a b c : Epoch} {x y z : Gwei}
     {first second : List DepartureQueueCall}
