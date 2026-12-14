@@ -56,7 +56,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
   `computeBlockAttestations_covers_demand` proves the new bound, through `collect_loop_demand`.
   While it reads the timely singles, the collector holds each eligible single it has read, unless the single is an orbit single and the orbit count is at its cap.
   Below the cap it holds every timely pair. At the cap it holds every core pair and the cap of orbit pairs, all of them timely.
-- `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` keep their premises. The collector also reads the attesting set of each single's slot epoch, and `collectOrbit_ok_of_collectCheck` gives that read from the checks, whose committee count reads the same set.
+- `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` require no additional read premise; their loop state gains the orbit counter. The collector also reads the attesting set of each single's slot epoch, and `collectOrbit_ok_of_collectCheck` gives that read from the checks, whose committee count reads the same set.
 
 ### Evidence
 
