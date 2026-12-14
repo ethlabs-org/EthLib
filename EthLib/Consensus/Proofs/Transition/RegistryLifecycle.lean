@@ -1722,11 +1722,11 @@ theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
       ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state ⟨h,
         before⟩)
       (fun {_ post} _ step h early => upgradeNext_registeredEligible step h early)
-      (fun h early => advanceSlot_registeredEligible early slot (registered h middle)) upgrades
+      (fun h _ => advanceSlot_registeredEligible slot (registered h middle)) upgrades
       late before
   | block _ _ _ ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact processBlock_registeredEligible before blockRun.processedOk (registered late middle)
+    exact processBlock_registeredEligible blockRun.processedOk (registered late middle)
 
 /-- Take a step of a chain and an assigned epoch.
 
@@ -1758,7 +1758,7 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
         · exact before.trans
             ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
       ⟨(RegistryLifecycle.refl advanced).lifecycleTo _, fun heze early =>
-        advanceSlot_registeredEligible early slotOk (registered heze early)⟩ upgrades
+        advanceSlot_registeredEligible slotOk (registered heze early)⟩ upgrades
     exact (registryLifecycle_advanceSlot_atFork slotOk).lifecycleTo _ |>.trans rest.1
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok

@@ -5652,22 +5652,32 @@ These revisions are not a single passing build.
   A registered validator with compounding credentials that exits at PQ can remain in the registration list with a finite exit epoch, contradicting the required `exitEpoch = FAR`.
   The direct callers `Run.registeredValidator` and `Run.registeredValidator_afterSlot` read a Heze run and still meet the new bound.
   The approved bound is in the return type of the draft, before `∀ heze`; it is not a checked combined proof or a concrete run witness.
+  No current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type (pq-orbit-swarm task 353).
 - `slashValidator_registeredEligible`: the draft adds `fork < .pq` to the unchanged preservation conclusion; slashing registered validator 0 assigned exit epoch 70 without removing its registration.
+  No current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type.
+  The theorem no longer takes a separate `fork < .pq` premise (pq-orbit-swarm task 353).
 - `processBlock_registeredEligible`: the draft adds the same bound; a successful PQ block with a self-build bid and a voluntary exit for validator 0 assigned exit epoch 70 and retained the registration.
   That witness no longer applies: the PQ block body carries no voluntary exits (`voluntaryExits : Until .pq fork …`, `Containers/Block.lean:120`).
-  The cut is still forced through a slashing in the block: from PQ `removeValidatorPqRegistration` keeps the list (`Mutators.lean:163–169`), so `slashValidator` reaches `initiateValidatorExit`, which assigns a finite exit and keeps the registration.
-  Kernel control: `blockSlashing_not_registeredEligible` (`review/pq-unit3-f-controls/BlockSlashingControl.lean`, `work/caspar/pq-unit3-f-controls` at `3bbb83988`, last on pq-ring at `b3af0e2ea`; kernel-checked at `3bbb83988` against an older library; re-check pending (pq-orbit-swarm task 353)): a whole PQ block at slot 80 with one proposer slashing of registered validator 0 succeeds, gives it a finite exit and keeps the registrations.
+  Before cut 3c the cut was forced through a slashing in the block: from PQ `removeValidatorPqRegistration` kept the list (`Mutators.lean:163–169` at `3bbb83988`), so `slashValidator` reached `initiateValidatorExit`, which assigned a finite exit and kept the registration.
+  Kernel control: `blockSlashing_not_registeredEligible` (`review/pq-unit3-f-controls/BlockSlashingControl.lean`, `work/caspar/pq-unit3-f-controls` at `3bbb83988`, last on pq-ring at `b3af0e2ea`; kernel-checked at `3bbb83988` against an older library; no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type): a whole PQ block at slot 80 with one proposer slashing of registered validator 0 succeeds, gives it a finite exit and keeps the registrations.
   The theorem permits the witness's `acceptAll` signature checks and constant-true engine; this is not a claim about a BLS-valid block.
+  `processBlock_registeredEligible` no longer takes a separate `fork < .pq` premise (pq-orbit-swarm task 353).
 - `processRegistryUpdates_registeredEligible`: the draft adds the same bound; the complete registry update ejected validator 0 at epoch 70 and retained the registration.
   Each transition was evaluated separately on the same minimal PQ input at `263eb5fe`: one active registered compounding validator, 16 ETH effective, exit initially `FAR`.
   In each case Lean checked eligibility before the call, ineligibility afterwards and an unchanged registration list, then returned `Except.ok 70`.
   These independently reviewed executable counterexamples are neither kernel proofs of negations nor genesis-run witnesses.
   The three helpers have only in-file readers in `RegisteredValidators`; their revised proofs still need a combined build.
+  No current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type.
+  The theorem no longer takes a separate `fork < .pq` premise (pq-orbit-swarm task 353).
 - `initiateValidatorExit_registeredEligible`: the old implication from eligible registrations before a successful exit to eligible registrations afterwards now requires `fork < .pq`.
   An exiting registered validator can keep its registration with a finite exit epoch at PQ.
   The slashing, voluntary-exit, withdrawal-request and registry-update proofs in `RegisteredValidators` use this implication.
+  No current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type.
+  The theorem no longer takes a separate `fork < .pq` premise (pq-orbit-swarm task 353).
 - `queueConsolidation_registeredEligible`: the same preservation conclusion for successful consolidation now requires `fork < .pq`.
   PQ can retain the source registration while assigning the source a finite exit epoch; `eligible_consolidationRequest` must distinguish the forks.
+  No current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type.
+  The theorem no longer takes a separate `fork < .pq` premise (pq-orbit-swarm task 353).
 
 ### The upgrade merges consolidation entries first and restarts the departure queues (restart superseded at 1747ff569)
 
@@ -8523,11 +8533,11 @@ The review column links the verdict for each row.
 | `parentRequestsRoot_of_before` | broken: a pre-Heze parent with a PQ child and one voluntary exit; the PQ branch returns `tooManyOperations 1 0` (historical prefix check at `41ec304f`) | `646cf9943` | a5f9 ACCEPT-WITH-CHANGE |
 | `parentRequestsRoot_of_not_before` | broken: for a Heze parent before PQ, one preregistration makes the root return `tooManyOperations 1 0`; no kernel control yet | `646cf9943` | a5f9 ACCEPT-WITH-CHANGE |
 | `applyParentExecutionPayload_ok` | broken: a successful application with one fresh preregistration grows the array from 0 to 1; no kernel control yet | `0ac4f881e` | a5f9 ACCEPT-WITH-CHANGE |
-| `initiateValidatorExit_registeredEligible` | broken: the `slashValidator` witness at `263eb5fe` runs through it | `8f8d23e78` | reviewed, family not stated |
-| `queueConsolidation_registeredEligible` | broken: the source keeps its registration with a finite exit; no kernel control yet | `b72c4bbb6` | a5f9 ACCEPT |
-| `slashValidator_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
-| `processBlock_registeredEligible` | broken: a block slashing; control `blockSlashing_not_registeredEligible` (`3bbb83988`) | `b72c4bbb6` | reviewed, family not stated |
-| `processRegistryUpdates_registeredEligible` | broken: executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
+| `initiateValidatorExit_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by the `slashValidator` witness at `263eb5fe` | `8f8d23e78` | reviewed, family not stated |
+| `queueConsolidation_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier the source kept its registration with a finite exit | `b72c4bbb6` | a5f9 ACCEPT |
+| `slashValidator_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by an executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
+| `processBlock_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by a block slashing, control `blockSlashing_not_registeredEligible` (`3bbb83988`) | `b72c4bbb6` | reviewed, family not stated |
+| `processRegistryUpdates_registeredEligible` | no current witness: since cut 3c (`01160da69`) the PQ state has no registration list, so the fork bound is part of the predicate's type; earlier broken by an executable witness at `263eb5fe` | `b72c4bbb6` | reviewed, family not stated |
 | `registryLifecycle_upgradeNext` | broken: the upgrade lowers an assigned exit 14 to 10; record-level control `upgrade_lowers_assigned_exit` (`8fd8e28e0`; retired after `c9e272483`, obsolete signature), not a whole `upgradeNext` run | `b72c4bbb6` | a5f9 ACCEPT-WITH-CHANGE |
 | `writesRegistry_processDepositRequest` | broken: the slot-7 request, checked by Lean reduction | `20ca840a8` | OpenAI ACCEPT, `3dc3d9cbd` |
 | `processEffectiveBalanceUpdates_effectiveBalance_eq` | broken: owner kernel check, 35 versus 32 ETH | `db6010b0e` | OpenAI ACCEPT |

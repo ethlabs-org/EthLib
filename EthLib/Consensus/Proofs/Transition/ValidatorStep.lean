@@ -5828,7 +5828,7 @@ private theorem RegAt.advanceSlot {x : ForkedBeaconState preset}
     {advanced : BeaconState preset x.fork}
     (held : RegAt x) (ok : advanceSlot config checks x.state = .ok advanced) :
     RegAt ⟨x.fork, advanced⟩ := fun heze before =>
-  advanceSlot_registeredEligible before ok (held heze before)
+  advanceSlot_registeredEligible ok (held heze before)
 
 private theorem RegAt.upgradeNext {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
@@ -5841,7 +5841,7 @@ private theorem RegAt.step {x y : ForkedBeaconState preset} (step : Step config 
   cases step with
   | block _ _ _ ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
-    exact fun heze before => processBlock_registeredEligible before blockRun.processedOk
+    exact fun heze before => processBlock_registeredEligible blockRun.processedOk
       (held heze before)
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok

@@ -287,11 +287,11 @@ private theorem Step.assignedKept {a b : ForkedBeaconState preset}
         · exact prior.1.trans (AssignedKept.of_life
             (registryLifecycle_upgradeNext step (Nat.lt_of_not_le pq)).finiteExit))
       ⟨AssignedKept.of_life (finiteExit_advanceSlot slot),
-        fun h early => advanceSlot_registeredEligible early slot (eligible h early)⟩ upgrades
+        fun h early => advanceSlot_registeredEligible slot (eligible h early)⟩ upgrades
   | block engine signed due ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact ⟨AssignedKept.of_activated (activatedLifecycle_processBlock blockRun.processedOk),
-      fun h early => processBlock_registeredEligible early blockRun.processedOk (eligible h early)⟩
+      fun h early => processBlock_registeredEligible blockRun.processedOk (eligible h early)⟩
 
 /-- Each position keeps its slashed flag, where a position past the registry reads unslashed. -/
 private def FlagsKept {f : Fork} (s t : BeaconState preset f) : Prop :=

@@ -568,7 +568,6 @@ theorem processParentPqRegistrations_eligible {heze : .hegota ≤ fork ∧ fork 
 /-- A Heze exit removes the registration before writing the validator's exit epoch. -/
 theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork ∧ fork < .pq}
     {index : ValidatorIndex}
-    (_before : fork < .pq)
     {config : Config} (computed : initiateValidatorExit config state index = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
