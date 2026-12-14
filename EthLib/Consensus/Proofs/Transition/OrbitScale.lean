@@ -20,7 +20,7 @@ Here `C = orbitCandidateCount`, `K` is the size of the orbit, and the division r
 
 It uses checked `uint64` arithmetic (PQ `process_rewards_and_penalties` at spec e181c0d1e).
 
-Ported from the ring model (accepted by a5f9 at aa6657bd7).
+Ported from the ring model at aa6657bd7.
 
 - `scaleOrbitDeltas_ok`: the pass reads the previous epoch's set itself.
   Assume that read, an orbit without duplicates, and every orbit index inside both arrays.
@@ -121,7 +121,7 @@ The orbit has no duplicates (L8, M5).
 
 Each orbit index is inside both arrays.
 
-Lane E's `orbit ⊆ registered` discharges that when the arrays have the size of the registry.
+`orbit ⊆ registered` discharges that when the arrays have the size of the registry.
 
 Each orbit delta times `C` fits 64 bits.
 
@@ -515,7 +515,7 @@ It is a scenario assumption, not a law.
 
 Honest departures from a thin set can break any fixed ratio.
 
-For example (a5f9), a set of 160 ETH followed by one of 32 ETH defeats 2×.
+For example, a set of 160 ETH followed by one of 32 ETH defeats 2×.
 
 About 1.0001 is an estimate for a large set, not a bound.
 
@@ -547,7 +547,7 @@ Then it is at most five times the current set's balance, summed without duplicat
 
 The current set has no duplicates.
 
-Lane E's M1/M2 give that for the core and core/orbit disjointness.
+The membership laws M1 and M2 give that for the core and core/orbit disjointness.
 
 L8's M5 gives it for the orbit, which is a premise here until L8 proves it.
 
@@ -573,9 +573,7 @@ L8's M5 gives the orbit half for the sets that the update and the upgrade write.
 
 M5 is `processAttestingSetUpdate_orbit_nodup` and `computeUpgradeAttestingSet_orbit_nodup`.
 
-aea8 accepted them at dbf563e1d.
-
-Lane E's M1/M2 give the core and the disjointness. -/
+The membership laws M1 and M2 give the core and the disjointness. -/
 theorem nodup_core_append_orbit {set : AttestingSet preset} (core : set.core.data.toList.Nodup)
     (orbit : set.orbit.data.toList.Nodup)
     (apart : ∀ i ∈ set.core.data.toList, i ∉ set.orbit.data.toList) :
