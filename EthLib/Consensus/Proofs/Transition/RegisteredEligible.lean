@@ -16,7 +16,7 @@ From genesis through Heze, every registered validator has execution credentials 
 
 From genesis through Heze, it also holds only one registration.
 
-PQ keeps a registration when its validator exits, so the property stops at PQ.
+The PQ state holds no registration list, so the property is stated only for states before PQ.
 -/
 
 @[expose] public section
@@ -404,7 +404,7 @@ theorem upgradeNext_registeredEligible {checks : SignatureChecks} {x : ForkedBea
 
 /-- A Heze registration names a validator with execution credentials and no assigned exit.
 
-From PQ an exit keeps the registration, so the run must end before PQ. -/
+The PQ state holds no registration list, so the property is stated only before PQ. -/
 theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : SignatureChecks}
     (run : Run config checks g x) (genesis : Genesis config checks g) :
     ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
