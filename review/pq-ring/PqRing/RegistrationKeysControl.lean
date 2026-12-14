@@ -26,7 +26,9 @@ Its PQ data and sweep threshold are those of the target's self-registration, as 
 
 The rule is `processValidatorPqRegistrationRequest`, at pq-orbit-consolidations d6491af02.
 
-A consolidation entry skips the key check there, and needs a matching self-registration of its target.
+A consolidation entry skips the key check there.
+
+It needs a matching self-registration of its target.
 
 So each consolidation entry repeats the target's key.
 

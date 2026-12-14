@@ -80,6 +80,7 @@ open Base Uint64 Serialization.Ssz
 /-- A validator at the cap of the PQ draws, 8192 ETH, active from epoch 0 and not exiting.
 
 Its compounding credentials store 8192 increments in bytes 1-2, the cap the upgrade writes.
+
 So the merge of consolidation entries keeps every validator. -/
 def member (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, ⟨#[2, 0, 32] ++ Array.replicate 29 2, by decide⟩, 8192000000000,
@@ -88,7 +89,9 @@ def member (key : UInt8) : Validator :=
 
 /-- The self-registration of validator `i`, written at slot 0, so finalized.
 
-Its sweep threshold 0 is out of range, so the upgrade keeps the Heze maximum, raised to the balance. -/
+Its sweep threshold 0 is out of range.
+
+So the upgrade keeps the Heze maximum, raised to the balance. -/
 def registration (i : Nat) : ValidatorPQRegistration :=
   ⟨i.toUInt64, i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0, 0⟩
 
@@ -200,6 +203,7 @@ instance (m : BeaconState Preset.minimal .hegota) : Decidable (MergedFacts m) :=
 /-- The upgrade reads every registration of `heze`: none is a consolidation entry or a derived key.
 
 The kernel reads the scan form `upgradeValidatorRegistrations_eq_filter`.
+
 The search tree of the definition is too large for it to evaluate. -/
 theorem kept_heze : upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze) =
     ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data := by
