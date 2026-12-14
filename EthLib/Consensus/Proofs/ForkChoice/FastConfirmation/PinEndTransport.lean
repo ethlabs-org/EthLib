@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowRun
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Committees
 
@@ -185,6 +186,18 @@ theorem runEndParts_le_call (anc : BeaconState preset fork) (windowEnd : Epoch)
       (bound z w computed member crossing).1,
     runEndPart_le_mul anc windowEnd _ _ run fun z w computed member crossing =>
       (bound z w computed member crossing).2⟩
+
+/-- A run's inflow reads add over its two parts.
+
+So the reads of a branch run from the split add to those of the run from `fin` to the split. -/
+theorem _root_.EthLib.Consensus.Run.pinInflow_append {x y z : ForkedBeaconState preset}
+    (pre : Run config checks x y) (post : Run config checks y z) (T : ℕ) :
+    (pre.append post).pinInflow T = pre.pinInflow T + post.pinInflow T := by
+  induction post with
+  | nil => rfl
+  | snoc _ step ih =>
+    change (_ : Run config checks _ _).pinInflow T + step.pinInflow T = _
+    rw [ih, Run.pinInflow, Nat.add_assoc]
 
 /-! ## The transport from the ends to the call -/
 
