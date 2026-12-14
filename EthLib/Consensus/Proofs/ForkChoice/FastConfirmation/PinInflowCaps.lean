@@ -68,21 +68,21 @@ def ExitedCapKept (s t : BeaconState preset fork) : Prop :=
 
 namespace ExitedCapKept
 
-theorem refl (s : BeaconState preset fork) : ExitedCapKept s s :=
+private theorem refl (s : BeaconState preset fork) : ExitedCapKept s s :=
   fun _ v found => ⟨v, found, .refl v⟩
 
-theorem trans {s m t : BeaconState preset fork} (one : ExitedCapKept s m)
+private theorem trans {s m t : BeaconState preset fork} (one : ExitedCapKept s m)
     (two : ExitedCapKept m t) : ExitedCapKept s t := by
   intro i v found
   obtain ⟨w, wFound, step⟩ := one i v found
   obtain ⟨u, uFound, step'⟩ := two i w wFound
   exact ⟨u, uFound, step.trans step'⟩
 
-theorem of_data (same : after.validators.data = state.validators.data) :
+private theorem of_data (same : after.validators.data = state.validators.data) :
     ExitedCapKept state after :=
   fun _ v found => ⟨v, by rw [same]; exact found, .refl v⟩
 
-theorem append {validator : Validator}
+private theorem append {validator : Validator}
     (added : after.validators.data = state.validators.data.push validator) :
     ExitedCapKept state after := by
   intro i old found
@@ -90,7 +90,7 @@ theorem append {validator : Validator}
   refine ⟨old, ?_, .refl _⟩
   simpa [added, Array.getElem?_push, Nat.ne_of_lt inside] using found
 
-theorem putValidator {index : Nat} {validator : Validator}
+private theorem putValidator {index : Nat} {validator : Validator}
     (inside : index < state.validators.data.size)
     (step : ExitedCapSame preset fork state.validators.data[index] validator) :
     ExitedCapKept state (state.putValidator index inside validator) := by
@@ -105,7 +105,7 @@ theorem putValidator {index : Nat} {validator : Validator}
     exact ⟨validator, by simp, equal ▸ step⟩
   · exact ⟨old, found, .refl _⟩
 
-theorem setValidator {index : ValidatorIndex} {old validator : Validator}
+private theorem setValidator {index : ValidatorIndex} {old validator : Validator}
     (found : getValidator state index = .ok old)
     (set : state.setValidator index validator = .ok after)
     (step : ExitedCapSame preset fork old validator) : ExitedCapKept state after := by
@@ -115,7 +115,7 @@ theorem setValidator {index : ValidatorIndex} {old validator : Validator}
   rw [Array.getElem?_eq_getElem inside] at read
   exact Option.some.inj read ▸ step
 
-theorem setValidatorAt {position : Nat} {old validator : Validator}
+private theorem setValidatorAt {position : Nat} {old validator : Validator}
     (found : getValidatorAt state position = .ok old)
     (set : state.setValidatorAt position validator = .ok after)
     (step : ExitedCapSame preset fork old validator) : ExitedCapKept state after := by
@@ -124,12 +124,12 @@ theorem setValidatorAt {position : Nat} {old validator : Validator}
     simpa [getValidatorAt, inside] using found
   exact putValidator inside (oldEq ▸ step)
 
-theorem increaseBalance {index : ValidatorIndex} {delta : Gwei}
+private theorem increaseBalance {index : ValidatorIndex} {delta : Gwei}
     (computed : Consensus.increaseBalance state index delta = .ok after) :
     ExitedCapKept state after :=
   of_data (by rw [increaseBalance_validators computed])
 
-theorem decreaseBalance {index : ValidatorIndex} {delta : Gwei}
+private theorem decreaseBalance {index : ValidatorIndex} {delta : Gwei}
     (computed : Consensus.decreaseBalance state index delta = .ok after) :
     ExitedCapKept state after :=
   of_data (by rw [decreaseBalance_validators computed])
@@ -138,7 +138,7 @@ end ExitedCapKept
 
 /-! ## Mutators -/
 
-theorem exitedCapKept_initiateValidatorExit {index : ValidatorIndex}
+private theorem exitedCapKept_initiateValidatorExit {index : ValidatorIndex}
     (computed : initiateValidatorExit config state index = .ok after) :
     ExitedCapKept state after := by
   obtain ⟨validator, found, ⟨_, rfl⟩ | ⟨far, queued, _, _, queue, _, set⟩⟩ :=
@@ -148,7 +148,7 @@ theorem exitedCapKept_initiateValidatorExit {index : ValidatorIndex}
     exact (ExitedCapKept.of_data (by rw [same])).trans <|
       .setValidator ((getValidator_of_validators_eq same index).trans found) set (.of_far far id)
 
-theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
+private theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
     {whistleblowerIndex : Option ValidatorIndex}
     (computed : slashValidator config state slashedIndex whistleblowerIndex = .ok after) :
     ExitedCapKept state after := by
@@ -164,19 +164,19 @@ theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
 
 /-! ## The steps of a block -/
 
-theorem exitedCapKept_processProposerSlashing {slashing : ProposerSlashing fork}
+private theorem exitedCapKept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks state slashing = .ok after) :
     ExitedCapKept state after :=
   exitedCapKept_slashValidator (slashValidator_of_processProposerSlashing computed)
 
-theorem exitedCapKept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+private theorem exitedCapKept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks state slashing = .ok after) :
     ExitedCapKept state after :=
   foldlM_slashIfSlashable_rel ExitedCapKept .refl (fun one two => one.trans two)
     (fun _ _ ok => exitedCapKept_slashValidator ok)
     (foldlM_slashIfSlashable_of_processAttesterSlashing computed)
 
-theorem exitedCapKept_processAttestation {attestation : Attestation preset fork}
+private theorem exitedCapKept_processAttestation {attestation : Attestation preset fork}
     {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     ExitedCapKept state after := by
@@ -199,7 +199,7 @@ theorem exitedCapKept_processAttestation {attestation : Attestation preset fork}
   · obtain ⟨_, rest⟩ := kept
     exact .of_data (by rw [← rest])
 
-theorem exitedCapKept_applyPendingDeposit {deposit : PendingDeposit}
+private theorem exitedCapKept_applyPendingDeposit {deposit : PendingDeposit}
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     ExitedCapKept state after :=
   applyPendingDeposit_of ExitedCapKept .refl (fun one two => one.trans two)
@@ -211,7 +211,7 @@ theorem exitedCapKept_applyPendingDeposit {deposit : PendingDeposit}
         Array.getElem?_push_size, Option.some.injEq] at found
       exact .setValidator read written (.of_far (by rw [← found]; rfl) id)) computed
 
-theorem exitedCapKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
+private theorem exitedCapKept_processDeposit {before : fork < .hegota} {deposit : Deposit}
     (computed : processDeposit config checks before state deposit = .ok after) :
     ExitedCapKept state after := by
   obtain ⟨_, _, next, _, applied⟩ := processDeposit_ok computed
@@ -258,7 +258,7 @@ private theorem exitedCapKept_computeConsolidationEpochAndUpdateChurn {electra :
   obtain ⟨_, ⟨⟩⟩ := computeConsolidationEpochAndUpdateChurn_steps computed
   exact .of_data rfl
 
-theorem exitedCapKept_processWithdrawalRequest {electra : .pectra ≤ fork}
+private theorem exitedCapKept_processWithdrawalRequest {electra : .pectra ≤ fork}
     {request : WithdrawalRequest}
     (computed : processWithdrawalRequest config state electra request = .ok after) :
     ExitedCapKept state after := by
@@ -278,7 +278,7 @@ theorem exitedCapKept_processWithdrawalRequest {electra : .pectra ≤ fork}
     · cases withdrawn
       exact .refl _
 
-theorem exitedCapKept_processConsolidationRequest {electra : .pectra ≤ fork}
+private theorem exitedCapKept_processConsolidationRequest {electra : .pectra ≤ fork}
     {request : ConsolidationRequest}
     (computed : processConsolidationRequest config state electra request = .ok after) :
     ExitedCapKept state after := by
@@ -303,7 +303,7 @@ theorem exitedCapKept_processConsolidationRequest {electra : .pectra ≤ fork}
       (by exact getValidator_eq_ok_iff.mpr accepted.sourceAt) run.writtenOk
       (.of_far accepted.sourceStays id)).trans (.of_data rfl)
 
-theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
+private theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fork}
     {body : BeaconBlockBody preset fork}
     (computed : processParentExecutionPayload config checks state gloas body = .ok after) :
     ExitedCapKept state after :=
@@ -316,7 +316,7 @@ theorem exitedCapKept_processParentExecutionPayload {gloas : .glamsterdam ≤ fo
       · exact .refl _
       · exact exitedCapKept_initiateValidatorExit exited) computed
 
-theorem exitedCapKept_processExecutionRequests {body : BeaconBlockBody preset fork}
+private theorem exitedCapKept_processExecutionRequests {body : BeaconBlockBody preset fork}
     {electra : .pectra ≤ fork ∧ fork < .glamsterdam}
     (computed : processExecutionRequests config state body electra = .ok after) :
     ExitedCapKept state after :=

@@ -59,7 +59,7 @@ noncomputable def terminal (s : ℕ) : ℕ := by
   exact if h : ∃ k, ¬ inD ((hop inD next)^[k] s) then (hop inD next)^[Nat.find h] s else s
 
 /-- Once a chain has left the set, it stays where it is. -/
-theorem iterate_stays {s : ℕ} {k : ℕ} (out : ¬ inD ((hop inD next)^[k] s)) :
+private theorem iterate_stays {s : ℕ} {k : ℕ} (out : ¬ inD ((hop inD next)^[k] s)) :
     ∀ j, (hop inD next)^[k + j] s = (hop inD next)^[k] s := by
   intro j
   induction j with
@@ -69,7 +69,7 @@ theorem iterate_stays {s : ℕ} {k : ℕ} (out : ¬ inD ((hop inD next)^[k] s)) 
     simp [hop, out]
 
 /-- The terminal is any late enough iterate of a chain that leaves the set. -/
-theorem terminal_eq_iterate {s : ℕ} (h : ∃ k, ¬ inD ((hop inD next)^[k] s)) {K : ℕ}
+private theorem terminal_eq_iterate {s : ℕ} (h : ∃ k, ¬ inD ((hop inD next)^[k] s)) {K : ℕ}
     (late : Nat.find h ≤ K) : terminal inD next s = (hop inD next)^[K] s := by
   classical
   unfold terminal
@@ -78,7 +78,7 @@ theorem terminal_eq_iterate {s : ℕ} (h : ∃ k, ¬ inD ((hop inD next)^[k] s))
   exact (iterate_stays inD next (Nat.find_spec h) j).symm
 
 /-- A source in the set shares its terminal with its target, unless both terminals stay in it. -/
-theorem terminal_next {s : ℕ} (member : inD s) :
+private theorem terminal_next {s : ℕ} (member : inD s) :
     terminal inD next (next s) = terminal inD next s ∨
       (inD (terminal inD next s) ∧ inD (terminal inD next (next s))) := by
   classical
@@ -106,7 +106,7 @@ theorem terminal_next {s : ℕ} (member : inD s) :
     exact h ⟨0, out⟩
 
 /-- A source in the set whose target leaves it has that target as its terminal. -/
-theorem terminal_of_next_out {s : ℕ} (member : inD s) (out : ¬ inD (next s)) :
+private theorem terminal_of_next_out {s : ℕ} (member : inD s) (out : ¬ inD (next s)) :
     terminal inD next s = next s := by
   rcases terminal_next inD next member with same | ⟨-, inside⟩
   · rw [← same]
