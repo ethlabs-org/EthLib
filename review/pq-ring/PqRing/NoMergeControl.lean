@@ -1,0 +1,79 @@
+import PqRing.BoundaryControl
+import PqRing.RegisteredExecutionControl
+
+/-!
+# Control: the upgrade to PQ merges no registration, and Heze accepts prefix data as a key
+
+Control for pq-orbit dcf80de99, which removes the mass consolidation (pq-orbit-swarm task 391).
+
+Before that commit, PQ data that opened with 24 zero bytes named a validator to consolidate into.
+
+The upgrade moved such a source's balance into its target and exited the source.
+
+Heze accepted such data only when the named validator held a registration.
+
+Both theorems fail on the library before the port.
+
+- `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 24 zero bytes then validator 0's key.
+  Validator 0 is compounding with the same withdrawal address and registered, so the old merge took it.
+  After any successful upgrade, validator 1 keeps its balance of 8192 ETH and has no exit.
+  `prefix_kept_exists`: such an upgrade exists.
+- `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a request whose data is 24 zero bytes then a key that no validator holds appends a registration.
+  The old handler refused it, since that key named no registered validator.
+
+The states are constructed, not runs from genesis.
+-/
+
+namespace EthLib.Consensus.NoMergeControl
+
+open Base Uint64 Serialization.Ssz
+
+/-- After any successful upgrade from BoundaryControl's `heze`, validator 1 keeps balance and exit. -/
+theorem prefix_kept {post : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post) :
+    post.balances.data[1]? = some 8192000000000 ∧
+      (post.validators.data[1]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH := by
+  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
+  have balances := upgradeToPq_balances ok merge
+  have computed := upgradeToPq_validators ok merge
+  subst merge
+  have facts := of_decide_eq_true BoundaryControl.mergedFacts_heze
+  obtain ⟨validators, registered, -, -⟩ := facts
+  have found : (removeUnfinalizedRegistrations BoundaryControl.heze).validators.data[1]? =
+      some (BoundaryControl.member 2) := by
+    rw [validators]
+    rfl
+  have kept := computeValidators_registered computed found (registered 1 (by decide))
+  refine ⟨?_, ?_⟩
+  · rw [balances]
+    rfl
+  · rw [kept]
+    simp only [Option.map_some, upgradePqKeys_exitEpoch, computeRegisteredValidator]
+    rfl
+
+/-- Such an upgrade exists, so `prefix_kept` is not vacuous. -/
+theorem prefix_kept_exists :
+    ∃ post, upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post ∧
+      post.balances.data[1]? = some 8192000000000 ∧
+      (post.validators.data[1]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH := by
+  obtain ⟨post, ok⟩ := BoundaryControl.upgradeToPq_heze_ok
+  exact ⟨post, ok, prefix_kept ok⟩
+
+/-- A request from RegisteredExecutionControl's validator, with prefix data naming no validator. -/
+def prefixRequest : ValidatorPQRegistrationRequest :=
+  ⟨RegisteredExecutionControl.address, ⟨Vector.replicate 48 9⟩,
+    Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 77⟩
+
+/-- Heze appends the registration: the data is a key like any other. -/
+theorem prefix_request_accepted :
+    (match processValidatorPqRegistrationRequest RegisteredExecutionControl.heze
+        ⟨Nat.le_refl _, by decide⟩ prefixRequest with
+      | .ok after => (after.validatorPqRegistrations (by decide)).data.size
+      | .error _ => 0) = 1 := by
+  decide +kernel
+
+#print axioms prefix_kept
+#print axioms prefix_kept_exists
+#print axioms prefix_request_accepted
+
+end EthLib.Consensus.NoMergeControl

@@ -990,7 +990,7 @@ def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
 
 /-- `upgrade_to_pq` (fork.md at 1747ff569), line for line.
 
-It merges the consolidation entries (EthLib's `mergeConsolidationRegistrations`).
+From pq-orbit dcf80de99 nothing is merged before `compute_validators`.
 
 It builds the PQ state with the ring's `compute_validators`, and carries the departure queues.
 
@@ -1000,7 +1000,7 @@ It carries the fork versions, the balances, the participation and the registrati
 
 It also carries the payload and PTC fields.
 
-Those fields come from EthLib's `upgradeToPqMerged` on the merged state.
+Those fields come from EthLib's `upgradeToPqMerged` on the Heze state.
 
 That lets the model build on both EthLib bases.
 
@@ -1017,11 +1017,10 @@ The upgrade at 48c8fb1c7 does not redraw: it only cuts Heze's PTC to `PTC_SIZE_P
 No ring reader reads the attesting sets it writes into the beacon state after the call. -/
 def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState preset .hegota) :
     Except RingError (RingState preset) := do
-  -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499 at 3d396fa7a).
+  -- `epoch = heze.get_current_epoch(pre)` comes first.
   --
-  -- It fails for `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
+  -- It fails for `SLOTS_PER_EPOCH = 0`.
   let _ ← arith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
-  let pre ← accessor (mergeConsolidationRegistrations pre)
   let validators ← computeValidators config pre
   -- The builders that did not register exit (as in EIP-8530).
   let builders := computeBuilders pre
