@@ -214,6 +214,46 @@ Each of those deposits is credited to its target validator after that validator 
 Getting the principal back needs control of that validator's payout address, and then its processing and the sweep.
 The 1 ETH minimum is taken from the deposit contract, not from the consensus specification.
 
+## From PQ an honest proposer holds an XMSS key, not a BLS key (pq-orbit-swarm task 434)
+
+From PQ the liveness premises ask for the honest validators' XMSS keys. Before, they asked for BLS keys, which no PQ state of a run holds, so `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` were vacuous on every run from genesis with a non-empty `honest`.
+
+- **The contradiction:** on a run from a genesis state, `Run.validators_keysAt` gives every key field of a PQ state the request form `XMSS_DEPOSIT_PREFIX ++ xmssPubkey`, whose byte 0 is zero. Byte 0 of a compressed BLS key is never zero: the compression flag `0x80` is set, and the point at infinity is `0xc0`. So the old `registered` premise, `validator.pubkey = Signatures.skToPk (key index)` at every fork, has no PQ state of a run with a non-empty `honest`. `PqProposalConditions.propose` puts the proposer in `honest`. The control `PqHonestKeysControl.old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) proves this.
+- **`ProposalConditions.registered`** (`Proofs/LivenessBlock.lean`):
+
+  ```text
+  old: ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+         validator.pubkey = Signatures.skToPk (key index)
+  new: ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+         (fork < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
+         ∀ pq : .pq ≤ fork, ∃ leaves privkey,
+           packBytes (getValidatorXmssPubkey state _ index) =
+             encodePublicKey (publicKey privkey leaves)
+  ```
+
+  Before PQ it means what it meant. From PQ it asks for the form that `xmssSigns` reads.
+- **The helper chain:** from PQ the RANDAO reveal is a VRF reveal, so only the check of a BLS reveal before PQ reads the proposer's BLS key (`randaoRevealValid_honest_bls`). Each premise below keeps the successful lookup and the unslashed status, and asks for the BLS key only before PQ:
+
+  ```text
+  old: owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+         validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false
+  new: owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+         (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false
+  ```
+
+  - `stateBeforeOperations_honestBlock_deposits`, `stateBeforeOperations_honestBlock` (`HonestBlockInput`) and the private `processBlock_honestBlock_of_attested` (`HonestBlock`) take this form.
+  - `processBlock_honestBlock_collected` (`HonestBlock`) and `processBlock_honestBlock_gathersTimely` (`HonestBlockAttestationOrder`) are stated on a `.pq` state. Their `owned` drops the BLS conjunct: `∃ validator, getValidator state block.proposerIndex = .ok validator ∧ validator.slashed = false`.
+  - The `registered` premises of `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate` (`HonestBlock`), `foldlM_processAttestation_honestAttestation`, `foldlM_processAttestation_honestSlotAggregate` (`HonestAttestationList`), `processAttestation_honestAttestation` (`HonestAttestations`) and `processAttestation_honestSlotAggregate` (`HonestSlotAggregate`) take the guard `fork < .pq →` on the key equality. Both block theorems admit a PQ state, whose honest block carries no attestation, and there their old premise was false on a run. An honest attestation or aggregate exists only before PQ (`lt_pq_of_honestAttestation`, `lt_pq_of_honestSlotAggregate`), so each signature check still reads the BLS key.
+  - The XMSS key of the proposer is not read by these steps. The signature of the block is checked outside them, from `xmssSigns`.
+  - `ProposalConditions.committeeKeys` and `slotKeys`, which ask that the BLS keys of the honest signers of the gap do not cancel, take the guard `fork < .pq →`. From PQ no honest vote is a BLS signature, and their only readers are before PQ.
+- **Unchanged, and why:** the other BLS-key premises over a generic fork already have another premise that holds only before PQ: a `before : fork < .pq` premise (`HonestAggregateSignatures`, `HonestAggregation`, `HonestBuilder`, `applySignedBlock_of_processBlock`, `verifyBlockSignature_of_getBlockSignature`, `processRandao_ne_invalidRandaoReveal`, the proposer preferences and PTC theorems of `HonestValidator`), a fork before Electra (`aggregateAttestation_valid_of_lt_electra`), or a construction that fails from PQ (`aggregateAttestation_valid_of_electra` builds single attestations, and `isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature` signs with BLS). The sync committee theorems of `HonestContributionSignatures` and `HonestValidator` read a sync committee, which PQ does not have. `plausible_liveness_beacon` asks for a state before Gloas.
+- **Consistency of the new premise:** `Run.validators_keysAt` constrains only the key field, which the new premise no longer reads from PQ. The XMSS key field holds the key of the validator's registration or of its PQ deposit, so a validator whose key comes from a seed it holds meets the premise. That a PQ state of a run from a Phase 0 genesis has such a validator, active and proposing, is argued, not proved:
+  - A validator already active at the upgrade stays active only with a registration finalized in Heze that survives the legacy-key filter, since the upgrade exits every other validator (`compute_validators`; `removeUnfinalizedPqRegistrations` and `getValidatorPqRegistrations`, `Transition/UpgradePq.lean`).
+  - A validator that deposits from PQ with a key that is not legacy joins with the keys its deposit names (`applyPendingDeposit`, `Transition/Operations.lean`). It becomes active only through the deposit queue and the activation churn of a live chain, so it does not avoid the need for registered validators at the upgrade.
+  - A run that shows either would finalize a Heze epoch with BLS-signed blocks from genesis, and its VRF root, a tree of 2^32 leaves, is beyond kernel evaluation. That witness is estimated at well over 10,000 lines and is not required.
+  - `Run`'s genesis is built by `initializeBeaconStateFromEth1` and is at Phase 0 (`Genesis.phase0`), so no run starts at a PQ genesis.
+  - A witness on a state upgraded from a constructed Heze state is open as the second part of this task.
+
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
 **Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 434 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
@@ -228,7 +268,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
     - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`).
   - The honest core quorum (`quorum`), at the last slots of `e + 1` and `e + 2` only: without the committees of that slot, the honest core members hold two thirds of the core's stake. The proof uses only slot success in `e`; the continuation premise still applies there, but no honest-core quorum is required.
   - A target vote counts when it is included by the last slot of its epoch.
-- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
+- **Added conclusion:** prefixes of the finalizing run reach the last slots of `e + 1` and `e + 2` (pq-orbit-swarm task 434: before, they were the ends of other honest runs from `x`). At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
 - **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content. The exception is a core of no stake, `B = 0`: there the added conclusion reads `0 ≤ 0` and asks for no vote either. The statement keeps no premise on the core's size.
 - **Assembled from:**
   - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
@@ -240,7 +280,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
   - `exists_epochContinuation` takes an implicit set `voters`, apart from `honest`: the honest run is by `honest`, and `GathersVotes`, `VotesGathered` read `voters`. Callers that pass one set unify both.
   - `runKept_of_pq` (`PlausibleLivenessSteps`) and `advanceSlotAcross_justification` (`FfgSlotSteps`) are no longer private.
 - **Next step, out of scope here:** derive the honest core quorum at each epoch end from the state `x`, through the core entry churn bound of `compute_core_indices_and_update_churn`. Until then the quorum is a premise at each checked epoch.
-- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427); that the epoch ends of the added conclusion lie on the finalizing run.
+- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427).
 
 ### Mainnet: missed slots tolerated
 
