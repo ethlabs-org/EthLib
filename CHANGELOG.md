@@ -7,6 +7,25 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Five effective-rise helpers are public
+
+- **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
+
+### The pin's consolidation inflow into a key fits that key's share
+
+- New: `Step.pinInflow` and `Run.pinInflow` (`Proofs/ForkChoice/FastConfirmation/PinInflowRun.lean`) read, at each slot step that ends a PQ epoch, what the pending consolidations can move into a key, at `consolidationGain` (pq-orbit-swarm task 349).
+- New: `Run.pinInflow_le_share` (same file): on a run from the finalized state, from PQ, that ends by the call's epoch, the read into a key outside the charged sources is at most that key's `pinInflowShare`.
+  It takes `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as the integrator ruled on task 349.
+- New: `inflowPotentialAt` (same file), a state's inflow potential, and `inflowPotential`, `passPendingConsolidations_potential`, `processEpoch_inflowPotential` and `processBlock_inflowPotential` (`PinInflowForest.lean`), its steps.
+- New: `pinInflowTerminal`, `pinInflowShare`, `pinInflowShare_sum_le` and `pinInflowCounted_of_entry` (`PinInflowForest.lean`): the shares of distinct keys sum to at most the charge.
+- New: `exitedCapKept_processBlock` (`PinInflowCaps.lean`): through a block, a validator with an exit keeps its exit epoch, effective balance and own cap, and a slashed validator stays slashed.
+- New: `sum_map_le_of_nodup_subset` (`PinInflowForest.lean`), the former private `sum_le_of_subset`, now public under this name: a list without repeats inside another sums to at most it.
+
+### Two pin queue facts are public
+
+- **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
+- **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
+
 ### Direct accountable safety at PQ with an a priori core drift, from two open laws
 
 - New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
@@ -16,15 +35,6 @@ Not yet released.
 - New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 16,896 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
 - New: `windowQueuedCoreExitStake`, the stake at `x` of the current or next core whose exit is already set and lands in the window, which the membership budget charges five times.
 - New: `derivedDepartureRise` observes, at each epoch boundary of a tail, the rise of each departing member above its least held price, and the rise of each member slashed at `x` that the boundary drops above its balance at `x` (`slashedDroppedKeys`); `derivedDepartureRise_boundary` states that a boundary adds both.
-
-### Five effective-rise helpers are public
-
-- **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
-
-### Two pin queue facts are public
-
-- **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
-- **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
 
 ### A PQ block's attestations carry at most a cap of orbit signatures
 
