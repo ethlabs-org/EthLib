@@ -14,11 +14,12 @@ Heze accepted such data only when the named validator held a registration.
 
 Both theorems fail on the library before the port.
 
-- `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 24 zero bytes then validator 0's key.
-  Validator 0 is compounding with the same withdrawal address and registered, so the old merge took it.
+- `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 24 zero bytes, then 0's key.
+  Validator 0 is compounding, with the same address, and registered: the old merge took it.
   After any successful upgrade, validator 1 keeps its balance of 8192 ETH and has no exit.
   `prefix_kept_exists`: such an upgrade exists.
-- `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a request whose data is 24 zero bytes then a key that no validator holds appends a registration.
+- `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a registration is appended.
+  Its data is 24 zero bytes, then a key that no validator holds.
   The old handler refused it, since that key named no registered validator.
 
 The states are constructed, not runs from genesis.
@@ -28,7 +29,7 @@ namespace EthLib.Consensus.NoMergeControl
 
 open Base Uint64 Serialization.Ssz
 
-/-- After any successful upgrade from BoundaryControl's `heze`, validator 1 keeps balance and exit. -/
+/-- After a successful upgrade from BoundaryControl's `heze`, validator 1 keeps balance and exit. -/
 theorem prefix_kept {post : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post) :
     post.balances.data[1]? = some 8192000000000 ∧

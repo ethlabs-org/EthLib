@@ -237,7 +237,8 @@ theorem removeUnfinalizedRegistrations_exit {pre merged : BeaconState preset .he
 /-- The filter keeps every pending consolidation and its target. -/
 theorem removeUnfinalizedRegistrations_consolidations {pre merged : BeaconState preset .hegota}
     (ok : removeUnfinalizedRegistrations pre = merged) :
-    (merged.pendingConsolidations (by decide)).data = (pre.pendingConsolidations (by decide)).data := by
+    (merged.pendingConsolidations (by decide)).data =
+      (pre.pendingConsolidations (by decide)).data := by
   subst ok
   rfl
 
@@ -297,7 +298,9 @@ theorem upgradeToPq_effectiveBalance_cases {config : Config} {pre : BeaconState 
 
 It compares only the two effective-balance reads.
 
-It read the consolidation merge, which pq-orbit dcf80de99 removes; it now always holds (`mergeKeepsAt_always`).
+It read the consolidation merge, which pq-orbit dcf80de99 removes.
+
+It now always holds (`mergeKeepsAt_always`).
 -/
 def MergeKeepsAt (pre : BeaconState preset .hegota) (i : Nat) : Prop :=
   ∀ merged, removeUnfinalizedRegistrations pre = merged →

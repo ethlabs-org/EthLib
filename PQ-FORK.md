@@ -1,11 +1,81 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [dcf80de99](https://github.com/ethlabs-org/consensus-specs/tree/dcf80de991b39b547e913441b86db00fafdf687a/specs/_features/pq), which removes the mass consolidation at the upgrade from `abe21137e`; that commit merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## The upgrade to PQ no longer merges consolidation registrations (pq-orbit dcf80de99, pq-orbit-swarm task 391)
+
+**Status: OPEN for review.**
+At `pq-orbit` [dcf80de99](https://github.com/ethlabs-org/consensus-specs/commit/dcf80de991b39b547e913441b86db00fafdf687a) the upgrade drops `merge_consolidation_registrations` and its helpers, and `PQ_CONSOLIDATION_PREFIX` goes.
+`upgrade_to_pq` now filters the unfinalized registrations and upgrades the filtered state; no balance moves, no validator exits for a consolidation entry, and no pending operation is retargeted.
+Heze's `process_validator_pq_registration_request` returns to its upstream form: every PQ data is a key, checked against the keys that other validators registered, and no data names a target.
+
+### What the library mirrors
+
+- `PQ_CONSOLIDATION_PREFIX`, `isPqConsolidation`, `pqConsolidationTarget` and `Transition/UpgradeMerge.lean` are removed.
+  `removeUnfinalizedRegistrations` moves to `Transition/UpgradePq.lean`.
+- `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`.
+  The names `upgradeToPqMerged` and `upgradeToPqMergedLookahead` stay.
+- `processValidatorPqRegistrationRequest` has no consolidation branch, and `validatorPqKeys` reads the key of every registration.
+- In the ring model, `upgradeToPqRing` and `hezePqData` read the Heze state directly.
+
+### What now holds outright
+
+- **The upgrade keeps every effective balance** (`upgradeToPq_effectiveBalance`, `Proofs/Transition/UpgradeFilterFacts.lean`).
+  `MergeKeepsAt pre i` now compares the reads across the filter, and `mergeKeepsAt_always` proves it for every state and position.
+  The statements that took it as a premise keep it, so their callers change nothing.
+- **No run is in the merge exception:** `Run.not_reserveOn` (`EffectiveKept.lean`) refutes `Run.ReserveOn` on every run.
+  The two lower-side run results and the floor family keep their `∨ tail.ReserveOn i` disjunct; with `Run.not_reserveOn` it is always false.
+- **No upgrade raises an effective balance:** `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`).
+  So `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`) prove the rise estimate's merge term zero.
+  Removing the term from `effectiveRise_le` is pq-orbit-swarm task 393.
+- **`mergeLoss` can still be positive.**
+  It reads a slot whose upgrades reach PQ, and charges the effective balance that the upgrades remove at a position.
+  The upgrade to PQ removes none, but an earlier upgrade in the same slot can.
+  For example, with every fork epoch from Electra to PQ equal to 1, the slot that starts epoch 1 runs every upgrade from Deneb to PQ.
+  `upgrade_to_electra` sets the effective balance of each validator still waiting for activation to 0 and queues its balance as a pending deposit (`balanceDrift_upgrade_upper`, its `queuePreActivation` step).
+  A validator with 32 ETH of effective balance and no activation epoch then has `mergeLoss` 32 ETH at that slot.
+  The term stays in `effectiveFall_le`; task 393 decides how to state it.
+- **Exceptions to keys and owners:** `RegisteredKeysSeparated` loses its consolidation guard, and the registration keys are distinct over every registration.
+
+### Statements that change
+
+The CHANGELOG entry of this port lists each change old → new.
+In short, every premise that only fed the merge is dropped, which strengthens each statement:
+
+- `MergeRatio` and its `ratio` premise, and the `slots` premise of `RunBounded.of_upgradeNext` and `of_processUpgrades`.
+- In `upgradeToPq_exists_ok` and `_of_lookahead`: `increment`, `stored`, `matched`, `room`, `inRegistry` and `supply`, with the matching fields of `PqUpgradeTotal`.
+- `registered` and `stored` in `upgradeToPq_exists_ok_of_run` and `_of_run_draws`.
+- `RegisteredUnslashed` and its lemmas, and the `registered` premise of `upgradeNext_supplyPotential_le` and `processUpgrades_supplyPotential_le`.
+- The Heze-window `registered` premise of the registry-lifecycle, reached-exit and active-kept families, and of the readers that forwarded it.
+  The `_of_genesis` forms, which existed only to derive it, are removed: `Run.activeKeptTo` replaces `Run.activeKeptTo_of_genesis`, and `Run.registryLifecycle_cases` replaces `Run.registryLifecycle_of_genesis`.
+- `PqUpgradeReady.of_keyOnly` becomes `PqUpgradeReady.of_registered`, with no merge and no key-only premise.
+- The merge-hypothesis lemmas take `merge : removeUnfinalizedRegistrations pre = merged`.
+- `upgradeBalanceReplay` lists the Heze-to-PQ crossing with limits 0 and 0, and `upgradeBalanceReplay_electra_crossing` states it so.
+
+### Controls
+
+- **New:** `review/pq-ring/PqRing/NoMergeControl.lean`, built by `lake build PqRing`.
+  `prefix_kept`: on BoundaryControl's Heze state, validator 1 registers 24 zero bytes then the key of validator 0, a registered compounding validator with the same address, which the old merge took as a target.
+  After any successful upgrade validator 1 keeps its 8,192 ETH balance and has no exit, and `prefix_kept_exists` shows such an upgrade.
+  `prefix_request_accepted`: Heze appends a registration whose data is 24 zero bytes then a key that no validator holds, which the old handler refused.
+- **Changed:** in `BoundaryControl`, validator 1's registration is that prefix data, and `mergedFacts_heze` decides the facts on the filtered state.
+- **Retired:** `MergeSelfControl` and `RegistrationKeysControl` checked the merge and the consolidation guard on keys, which no longer exist.
+- **Retired:** `ReservedCrossingControl`, the kernel counterexample to `reservedReplay_upgrades` across the crossing.
+  Its merge-target state has no merge to fail on.
+  Its stored-cap state reached the PQ draw cap only through the merge.
+  Without the merge, the draws of the upgrade read hashes that the kernel cannot evaluate.
+  pq-orbit-swarm task 392 changes the cap that the upgrade writes, so a new stored-cap control should follow it.
+  Until then the stored-cap break rests on the cited reason in [the crossing entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing): from PQ a key's cap is read from its credentials, so clause 8 of the reserve cut can rise without a token.
+
+### Known answers
+
+At dcf80de99 the generator commands of `tests/consensus/pq/README.md` pass and write every kept case of `minimal/pq/fork/fork/` and `minimal/heze/` byte for byte.
+The cases that pinned the merge are removed: `merge_consolidation_registrations/merge_retargets_pending_operations` (the family `pq-merge` goes), six fork cases and `withdrawals/merged_target_swept_to_stored_cap`.
 
 ## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
 
@@ -1465,7 +1535,7 @@ In the next epoch it reads these pieces:
 - the core-entry step, `Run.coreTotal_le_coreJoining_add_rises` (leaf L11(d)), for the rise of the total to the next core;
 - `effectiveRise_le_pq` with `keys` the next core and the reserve's own factors `orbitScaleAt` and `attesterScaleAt`, whose crossings, credits and transfers are then the reserve's terms;
 - `effectiveFall_le_of_scales` with the factor `⌈C / K⌉` for the previous orbit's members and `0` for every other validator, which for a voter of the current core is at most `orbitScaleAt`;
-- the facts of a run from PQ: no merge gain or loss, every effective balance within its own cap, and the ledger's attester rewards within `base i * attesterScaleAt state i`.
+- the facts of a run from PQ: no merge gain or loss (no merge gain on any run since the merge went), every effective balance within its own cap, and the ledger's attester rewards within `base i * attesterScaleAt state i`.
 
 **The anchor premise is strict, where the ruled default was non-strict.**
 
@@ -1476,7 +1546,7 @@ new:                 (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorSt
 
 A call reads its store's current target, and the anchor store's target is the anchor's own epoch, so targets reach the anchor's epoch.
 So the non-strict premise leaves calls whose target is `PQ_FORK_EPOCH`, whose boundary is the upgrade slot.
-There the upgrade's merge can raise a stored cap, and the hysteresis band fails.
+There the upgrade can raise a cap, since from PQ a compounding key's cap is read from its credentials, and the hysteresis band fails.
 Take a mainnet validator at 2,048 ETH effective, with 2,049.25 ETH and one Gwei of balance.
 If its cap rises from 2,048 ETH to 8,192 ETH, its balance is above the upward band.
 Its effective balance rises by 1 ETH, to 2,049 ETH; at the old cap it stays at 2,048 ETH.
@@ -1566,7 +1636,7 @@ An upgrade is due only at the epoch of the next fork, so a slot step into PQ end
 Past that epoch no boundary step crosses into PQ, and `hysteresis_of_run_slot` needs no unraised caps.
 **The builders' guard is per target: `config.PQ_FORK_EPOCH < target.epoch`, strict.**
 At target epoch `PQ_FORK_EPOCH` the boundary is the upgrade slot.
-The upgrade's merge can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capRaised`).
+The upgrade can raise a cap stored in the credentials above `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capRaised`).
 So `hysteresis_of_run_slot` needs unraised caps there, and the bands that the drift bound reads can fail.
 The assembly discharges the per-target guard with the strict premise below, since targets reach the anchor's epoch.
 The two proposals were:
@@ -1576,7 +1646,7 @@ The two proposals were:
 - `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, strict, only if the targets can reach back to the anchor's own epoch.
   That is a coverage restriction of one epoch of anchors, those in `PQ_FORK_EPOCH` itself (ruled acceptable).
 
-What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the merge rule (`mergeConsolidationRegistrations`), or a proof that a raised cap never matters to the quorum's drift.
+What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the cap the upgrade writes (pq-orbit-swarm task 392 changes it), or a proof that a raised cap never matters to the quorum's drift.
 
 The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
 Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them from Electra to before Gloas, and from PQ within depth 4 under [named premises](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises).
@@ -5707,6 +5777,8 @@ In it the exit comes before the activation and the eligibility, and the withdraw
 
 ## The per-validator fall and rise estimates break at the crossing for a merged validator
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `Run.mergeGain_eq_zero_always` proves the gain zero, and the loss stays only for an earlier upgrade in the same slot.
+
 - **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
 - **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
 - **After:** the per-voter fall adds `tailS.mergeLoss v`, and the summed rise adds `∑ tailS.mergeGain i`. Each term sums, over the slot steps of the branch whose upgrades cross into PQ, what the upgrades remove or add at that position, read from the step's actual `advanceSlot` output. It is 0 on a branch that ends before PQ (`_eq_zero`), so the one reader, `QuorumDriftBound`, keeps its statement.
@@ -5724,6 +5796,8 @@ Integrator ruling and cross-family review pending.
 - **Before PQ:** the statement is unchanged up to `if False`. The one reader, `QuorumDriftBound`, discharges both vacuously.
 
 ## The consolidation merge can move an effective balance at the PQ upgrade
+
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade keeps every effective balance; `mergeKeepsAt_always` and `Run.not_reserveOn` prove the exceptions below empty.
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`: `balanceDrift_upgrades_upper`, `balanceDrift_upgrades_active`, `UpgradesReach`, `UpgradesMerge`, `Run.ReserveOn`, `Run.not_reserveOn_of_lt`, `Run.outsideAll_of_invariant`, the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`), and the gain and admission results (`effective_gain_from_balance`, `joining_growth_from_admission`, `Run.effective_origin`). In `Proofs/Transition/UpgradeMergeFacts`: `MergeKeepsAt`, `upgradeToPq_effectiveBalance_cases`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `mergedEffective_toNat`, `mergeConsolidationRegistrations_rounded` and `upgradeToPq_effectiveBalance_rounded`.
 - **Why:** the merge sets an activated source's effective balance to 0 and recounts a target's from its merged balance. A source and a compounding target, each with 32 ETH of balance and effective balance, end at 0 and 64 (UpgradeMerge:42–51, 59–70). Heze registration checks an unexited validator and its credentials, not inactivity, so activation does not prevent it. Amendment 2 was ruled and then refined (confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367).
@@ -5789,6 +5863,8 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### The upgrade to PQ needs a registered validator: a named premise
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): `PqUpgradeReady.of_keyOnly` is `PqUpgradeReady.of_registered`, with no merge and no key-only premise.
+
 **The upgrade to PQ fails when, after the merge, no registered, unslashed validator is active at the upgrade epoch.** So the run theorems take `PqUpgradeDrawsEnd` as a named premise. It is not a run invariant: registration is voluntary, so no run fact gives a registered validator.
 
 - **Why it fails.** The upgrade draws the proposers of its epoch on the upgraded registry (`initializeProposerLookahead`). `computeValidators` exits every validator that is not registered on the merged state at the upgrade epoch. The merge exits each consolidation source and drops every consolidation entry. PQ proposer candidates are the active, unslashed validators (`pqProposerCandidates`). With none, `computeBalanceWeightedSelection` throws `noCandidates`. The spec says the same: "The upgrade needs at least one registered validator, as every later epoch does" (fork.md at 488ade24c). Superseded at pq-orbit `196f71028`: the upgrade now needs `SLOTS_PER_EPOCH` registered, unslashed, active validators in each of `F` and `F + 1` (`PqUpgradeLiveAt`, [above](#) in this file's 196f71028 entry).
@@ -5836,7 +5912,7 @@ At the audit head, the [forced rows](#forced-rows-the-evidence-for-each) listed 
 - Breaks at the crossing, behaviour intended, no loss: `reservedReplay_upgrades` on upgrades that cross into PQ (pq-orbit-swarm task 376).
   From PQ a cap can rise above the effective balance with no tokens minted, so `ReserveCut` clause 8 fails across the upgrade, and so does its potential bound for a merge target.
   The rise is the validator's own balance, which Heze would otherwise have swept; the reserve cut's ledger does not account for it.
-  `ReservedCrossingControl` checks both failures in the kernel ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)).
+  `ReservedCrossingControl` checked both failures in the kernel; it is retired with the merge, and the stored-cap failure rests on its cited reason ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)).
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
 
 ### Mainnet figures
@@ -6012,6 +6088,8 @@ These revisions are not a single passing build.
 
 ### The upgrade merges consolidation entries first and restarts the departure queues (restart superseded at 1747ff569)
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the merge is removed, and with it `RegisteredUnslashed`, `mergeConsolidationRegistrations_exists_ok` and the merge known answer.
+
 `upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues` (superseded at 1747ff569).
 The item **The restart** below says what changed, and the [key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits) describes the upgrade since then.
 - **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs 3d396fa7a fork.md:79–212; [ported from fa80959a1](#the-consolidation-merge-finds-its-targets-before-any-move)): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
@@ -6043,6 +6121,8 @@ The item **The restart** below says what changed, and the [key-model entry](#the
   - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
 
 ### The consolidation merge finds its targets before any move
+
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the merge is removed.
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
 
@@ -7806,6 +7886,8 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 
 ## In Heze, registration keys are distinct only over entries that hold a key
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): no data is a consolidation entry, so `validatorPqKeys` reads every registration and the keys are distinct over all of them; `RegistrationKeysControl` is retired.
+
 - **Declarations:** in `Proofs/Transition/PqRegistrations`, new `validatorPqKeys`, the keys of the validator registrations that are not consolidation entries; `PqRegistrationsDistinct` and `processValidatorPqRegistrationRequest_keys_nodup` read it.
 - **Before:** the first 32 bytes of every validator registration were distinct.
 - **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
@@ -8320,6 +8402,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Callers:** applied in this row: `SlotReplay` passes the cuts before Glamsterdam and `start` from the run; `Baseline:159` takes `startBeforePq` and `Baseline:247` forwards both cuts.
 
 ## The reserved replay of a slot's upgrades stops at the PQ crossing
+
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the crossing's replay has limits 0 and 0, the merge-target counterexample has no merge to fail on, and `ReservedCrossingControl` is retired; the stored-cap break rests on its cited reason.
 
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.

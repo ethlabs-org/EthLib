@@ -1,10 +1,8 @@
 # Source: ethlabs-org/consensus-specs at bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590
-# Source: ethlabs-org/consensus-specs (PQ consolidation merge test) at 3d396fa7aa211340a13948141768e13859c0d17e
 # Source: ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers) at 0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3
 # Source: ethlabs-org/consensus-specs (PQ orbit known answers) at 4f23e3e64ac8de2f2222257263b59bb4205b8315
 # Source: ethlabs-org/consensus-specs (PQ signature lists) at f66bfa8c918d4c07161b2ca9a254647a3e400092
 # Source: ethlabs-org/consensus-specs (PQ slashing limits) at 55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495
-# Source: ethlabs-org/consensus-specs (PQ finalized registrations) at 895561cf369882efc5597d4683b96e71878a2b69
 # Source: ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade) at 196f71028467b7ca50673f33ed70dee65070a78a
 # Source: ethlabs-org/consensus-specs (PQ signing) at 196f71028467b7ca50673f33ed70dee65070a78a
 # Source: ethlabs-org/consensus-specs (PQ orbit signature cap) at f48ccf95a960324edc3b5986b9bd690e4cebeca0

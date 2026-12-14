@@ -1282,8 +1282,9 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
     intro index validator found set
-    -- The merge moves an exit only from the far future, and this one is assigned.
-    obtain ⟨mid, midFound, moved⟩ := removeUnfinalizedRegistrations_exits merge index validator found
+    -- The filter moves an exit only from the far future, and this one is assigned.
+    obtain ⟨mid, midFound, moved⟩ :=
+      removeUnfinalizedRegistrations_exits merge index validator found
     have same : mid.exitEpoch = validator.exitEpoch := by
       rcases moved with ⟨kept, -⟩ | ⟨far, -⟩
       · exact kept

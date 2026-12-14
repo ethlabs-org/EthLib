@@ -1,7 +1,7 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
@@ -77,15 +77,6 @@ Its `config.yaml` lists the configuration values that differ from the minimal co
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Over the three calls the builder is paid exactly its balance.
 
-`minimal/pq/fork/merge_consolidation_registrations/` pins `merge_consolidation_registrations`, the consolidation merge that `upgrade_to_pq` runs after it removes the unfinalized registrations (spec `3d396fa7aa211340a13948141768e13859c0d17e`, `fork.md` :79–212).
-The case `merge_retargets_pending_operations` holds the Heze `BeaconState` of the minimal preset before and after the merge, in plain SSZ, as `pre.ssz` and `post.ssz`.
-Its Heze state has compounding credentials at one address, and these registrations:
-
-- validator 1 holds a key and registers two consolidation entries, to 3 and then to 4, so the later entry replaces its target in place: 1 merges into 4, and 3 keeps its balance;
-- validator 2 consolidates into 1, which is found as a qualifying target before any balance moves; 1 moves first, so it ends exited with 2's balance and an effective balance from it;
-- validators 5 and 6 share a public key, and validator 7 names it, so 7 merges into 6, the last validator with the key;
-- the pending consolidations into 1, 2 and 3 and the pending partial withdrawals of 1, 7 and 3 move to 4, 1 and 3, and to 4, 6 and 3.
-
 `minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, `validator.md` :348–389 and :421–440).
 At that commit the collector skips an orbit single once it holds `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` orbit singles.
 Nine cases are the calls that the seven unit tests of `test/pq/unittests/test_block_attestations.py` make, and four are the calls of scenarios that EthLib wrote.
@@ -152,7 +143,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 
 - `operations`: `consolidation_request/switch_from_compounding_is_ignored`.
   The request leaves the state unchanged when the validator already compounds.
-- `operations`: `withdrawals/merged_target_swept_to_stored_cap`, `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
+- `operations`: `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
 - `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
 - `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
@@ -170,13 +161,9 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: `attesting_set_update/no_core_entry_during_inactivity_leak` keeps the previous core, in its order, during a leak.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
 - `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
-- `fork`: `fork_unfinalized_consolidation_not_merged` merges neither a consolidation entry written after the finalized slot nor a finalized entry whose target's registration is not finalized.
 - `fork`: `fork_branches_agreeing_on_finality_share_keys` upgrades one branch of two that split after the finalized checkpoint; the test asserts that both give each index the same key or the derived key.
-- `fork`: `fork_merge_above_cap`, `fork_deposit_to_merged_validator`, `fork_merges_validators_sharing_a_key` and `fork_invalid_consolidation_entries_dropped` pin the consolidation merge after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
-- `fork`: `fork_ptc_redrawn_without_merged_sources` merges every odd validator into the one before it and checks that no merge source holds a seat of the window in the upgrade epoch or the next.
-  Cut from the Heze window instead, those seats include merge sources: 65 of the 128.
 - `fork`: `fork_ptc_window_matches_smaller_selection` checks that each committee of the epoch before the upgrade is Heze's draw cut to `PTC_SIZE_PQ` members.
 - `fork`: `fork_no_registrations` registers only the last `SLOTS_PER_EPOCH` validators, the fewest with which the upgrade can draw every committee of the window, and checks that the others exit.
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
@@ -199,7 +186,6 @@ Each test also asserts the claim of its cases, so a run that writes them has che
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
 The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
-The merge case is written by `test_merge_retargets_pending_operations` in `generator/pq_vectors/test_pq_merge_vectors.py`, which asserts each value listed above.
 The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
 It runs the five unit tests of the specification unchanged and records each call they make to `compute_block_attestations`, so the expected attestations are those that the specification's own tests assert on.
 Its four scenarios, `test_block_attestations_slashing_of_three_indices`, `test_block_attestations_slashings_at_the_limit`, `test_block_attestations_slashings_over_the_limit` and `test_block_attestations_slashings_at_the_slashing_limit`, run on the state of the specification's test of slashings, and each asserts the claim listed above.
@@ -224,15 +210,14 @@ The cases of `general/pq/xmss/sign` and `minimal/pq/signing` use `196f71028467b7
 Each expected signature is what the specification returned, and each test asserts that it verifies under the key that the state registers for its signer.
 
 The original ring pin is `bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590`; the Python binding tests cite it, and no case uses it any more.
-Heze registrations record the slot of their last write from `895561cf369882efc5597d4683b96e71878a2b69`, which changes the Heze states of the fork cases and of the consolidation merge case.
-So the consolidation merge case comes from that commit, with the same commands.
-There, the seven older fork cases changed only in `pre.ssz_snappy`, and the three cases of `test/pq/fork/test_pq_fork_finalized_registrations.py` and the four named above from `test/pq/fork/test_pq_fork_merge.py` were new.
-The consolidation merge case runs on the Heze phase: give that test `--fork=heze` in place of `--fork=pq`.
-
 From `196f71028467b7ca50673f33ed70dee65070a78a` the upgrade draws the payload timeliness committees of the upgrade epoch and the next from the upgraded state, so every case of `minimal/pq/fork/fork/` comes from that commit, with the same commands.
 There, the fourteen earlier fork cases keep their `pre.ssz_snappy`.
 Their `post.ssz_snappy` differs only in `ptc_window`, at the positions of the upgrade epoch and the next, 8 to 23 on minimal; the first 8 positions keep their committees.
-The three cases named above with the window are new: `fork_ptc_redrawn_without_merged_sources` and the two that `196f71028` changes, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations`.
+Two cases named above with the window were new there: `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations`, which `196f71028` changes.
+
+From `dcf80de991b39b547e913441b86db00fafdf687a` the upgrade no longer merges consolidation registrations, so the cases that pinned the merge are removed: the Heze known answer `merge_consolidation_registrations/merge_retargets_pending_operations`, the six fork cases `fork_merge_above_cap`, `fork_merges_validators_sharing_a_key`, `fork_deposit_to_merged_validator`, `fork_invalid_consolidation_entries_dropped`, `fork_unfinalized_consolidation_not_merged` and `fork_ptc_redrawn_without_merged_sources`, and `operations/withdrawals/merged_target_swept_to_stored_cap`.
+At that commit the same commands pass and write every kept case of `minimal/pq/fork/fork/` and `minimal/heze/` byte for byte as committed.
+They are `make test reftests=true preset=minimal debug=true`, with `fork=pq` and the eleven kept fork tests as `k`, then with `fork=heze` and the three `builder_pq_registration_request` tests.
 
 The block attestation cases use `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, the pin of the orbit signature cap: run the same command in a checkout of that commit, with `test_pq_block_attestation_vectors.py` as the test path.
 The eleven earlier cases were generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, and the run at `f48ccf95a` writes the same bytes; their `data.yaml` gains the orbit limit.
@@ -242,7 +227,7 @@ At an earlier commit, where `compute_block_attestations` takes no attester slash
 
 At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.
 The test key starts at leaf 32,256, so no case signs below that leaf.
-The generator writes every case of `general/pq/xmss/verify`, `epoch_processing/attesting_set_update`, `operations/withdrawals` and the merge case byte for byte as committed.
+The generator writes every case of `general/pq/xmss/verify`, `epoch_processing/attesting_set_update`, `operations/withdrawals` byte for byte as committed.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.

@@ -1408,9 +1408,11 @@ inductive UpgradesReach (config : Config) (checks : SignatureChecks) :
       (rest : UpgradesReach config checks next.val reached) :
       UpgradesReach config checks forked reached
 
-/-- The merge at a Heze state that the upgrades reach, with PQ due, changes `i`'s effective balance.
+/-- The filter at a Heze state that the upgrades reach, with PQ due, moves `i`'s effective balance.
 
-The state is the one the upgrades actually pass through, from the slot's own output. -/
+The state is the one the upgrades actually pass through, from the slot's own output.
+
+No state satisfies it (`mergeKeepsAt_always`): the upgrade to PQ does not merge. -/
 def UpgradesMerge (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (i : Nat) : Prop :=
   ∃ heze : BeaconState preset .hegota, UpgradesReach config checks forked ⟨.hegota, heze⟩ ∧
@@ -1418,7 +1420,9 @@ def UpgradesMerge (config : Config) (checks : SignatureChecks) (forked : ForkedB
 
 /-- A slot step of the run upgrades to PQ through a merge that changes `i`'s effective balance.
 
-The ring has no reserve; this is the exception it leaves for readers of a lower bound.
+The ring has no reserve; this was the exception it left for readers of a lower bound.
+
+No run satisfies it (`Run.not_reserveOn`), since the upgrade to PQ keeps every effective balance.
 -/
 def _root_.EthLib.Consensus.Run.ReserveOn {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (i : Nat) : Prop :=
@@ -1519,6 +1523,15 @@ theorem _root_.EthLib.Consensus.Run.not_reserveOn_of_lt {x y : ForkedBeaconState
   have pqDue : Fork.pq ≤ n.fork := processUpgrades_reach upgraded reach due
   exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (Nat.le_trans pqDue
     (fork_le_of_chainSteps rest.chainSteps)) early)
+
+/-- No run merges a validator: the upgrade to PQ keeps every effective balance.
+
+The exception `ReserveOn` that a lower bound leaves is empty since the upgrade removed the merge.
+-/
+theorem _root_.EthLib.Consensus.Run.not_reserveOn {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (i : Nat) : ¬ tail.ReserveOn i := by
+  rintro ⟨-, -, -, -, -, -, -, -, heze, -, -, merged⟩
+  exact merged (mergeKeepsAt_always heze i)
 
 /-- A run that merges validator `i` still does after one more step. -/
 private theorem _root_.EthLib.Consensus.Run.ReserveOn.snoc {x m n : ForkedBeaconState preset}
@@ -1634,7 +1647,7 @@ theorem balanceDrift_upgrades_upper_of_lt_pq {s t : ForkedBeaconState preset}
 
 /-- The upgrades of a slot leave an effective balance at most its old value or its new balance.
 
-At the upgrade to PQ the merge can raise a target's effective balance to its merged balance.
+`processUpgrades_effectiveAt_le` drops the second term, since no upgrade raises one.
 -/
 theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (i : Nat) :
@@ -1653,6 +1666,26 @@ theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
       rw [reached]
       rcases effectiveAt_upgradeToPq_cases upgradedOk i with kept | cleared | bounded <;> omega
   | case2 s notDue => cases ok; exact Nat.le_max_left _ _
+
+/-- The upgrades of a slot never raise an effective balance.
+
+The upgrade to PQ keeps every effective balance (`upgradeToPq_effectiveBalance`).
+-/
+theorem processUpgrades_effectiveAt_le {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (i : Nat) :
+    effectiveAt t i ≤ effectiveAt s i := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    by_cases early : next.val.fork < .pq
+    · exact (ih next rest).trans (balanceDrift_upgrade_upper nextOk early i)
+    · -- The upgrade to PQ is the last one.
+      rw [processUpgrades_eq_of_pq (Nat.le_of_not_lt early) rest]
+      obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
+        upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
+      rw [reached]
+      exact (upgradeToPq_effectiveBalance upgradedOk i).le
+  | case2 s notDue => cases ok; exact Nat.le_refl _
 
 /-- A slot inside one epoch only caches the slot.
 

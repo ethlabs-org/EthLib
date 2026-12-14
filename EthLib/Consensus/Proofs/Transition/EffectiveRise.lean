@@ -770,10 +770,11 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
 
 /-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
 
-It is the read after the upgrades, less the read after the slot's own transition (the merge's gain).
+It is the read after the upgrades, less the read after the slot's own transition.
 
-The PQ upgrade merges consolidation registrations, so a target can rise by a source's balance.
-It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
+It reads the slot's actual `advanceSlot` output, and is 0 at every other step.
+
+It is always 0 (`Run.mergeGain_eq_zero_always`): no upgrade raises an effective balance. -/
 noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
@@ -835,6 +836,30 @@ theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
   by_cases early : y.fork < .pq
   · exact run.mergeGain_eq_zero early i
   · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
+
+/-- No step gains effective balance at its upgrades, since no upgrade raises one. -/
+theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
+    (i : ℕ) : step.mergeGain i = 0 := by
+  cases step with
+  | block engine signed due ok => rfl
+  | slot ok =>
+    simp only [Step.mergeGain]
+    split
+    · split
+      · rename_i advanced advancedOk
+        obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
+        rw [advancedOk] at nextAdvanced
+        cases nextAdvanced
+        exact Nat.sub_eq_zero_of_le (processUpgrades_effectiveAt_le upgraded i)
+      · rfl
+    · rfl
+
+/-- No run gains effective balance at its upgrades. -/
+theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
 
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
 theorem rise_edge {z z' : ForkedBeaconState preset}
