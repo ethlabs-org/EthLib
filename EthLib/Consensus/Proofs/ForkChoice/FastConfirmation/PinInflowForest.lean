@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCredits
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCaps
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakTrace
 import EthLib.Consensus.Proofs.Transition.Totality.EffectiveBalances
 public import Mathlib.Logic.Function.Iterate
@@ -29,6 +30,8 @@ The potential of a key `T` is what the sources counted for `T` and still queued 
 A pass moves into `T` at most what that potential loses (`passPendingConsolidations_potential`).
 
 From PQ so does an epoch whose counted sources earn nothing (`processEpoch_inflowPotential`).
+
+A block raises no potential (`processBlock_inflowPotential`), since it keeps each cap of an exit.
 
 These are the per-epoch steps of the run-level bound of pq-orbit-swarm task 349.
 -/
@@ -940,6 +943,69 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
     rw [gains e member]
   rw [queueList] at pass
   rw [sums, queueList]
+  omega
+
+
+/-! ## One block -/
+
+/-- A list without repeats whose members all lie in another list sums to at most it. -/
+private theorem sum_le_of_subset {α : Type} (f : α → ℕ) {l1 l2 : List α} (nodup : l1.Nodup)
+    (sub : ∀ x ∈ l1, x ∈ l2) : (l1.map f).sum ≤ (l2.map f).sum := by
+  obtain ⟨l, perm, sublist⟩ := nodup.subperm sub
+  rw [← (perm.map f).sum_eq]
+  exact (sublist.map f).sum_le_sum fun _ _ => Nat.zero_le _
+
+/-- **A block's potential.** From PQ, a block raises no potential.
+
+Each counted entry still queued and unslashed after the block was queued before it.
+
+Each counted source before the block has an exit and is not active in the block's epoch.
+
+So the block raises none of its balances, and it keeps its effective balance and cap. -/
+theorem processBlock_inflowPotential (pq : .pq ≤ fork)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
+    (active : LookaheadActive s) (ok : processBlock config checks engine s block = .ok t)
+    (counted : ℕ → Prop) [DecidablePred counted]
+    (nodup : (((t.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).map
+      (·.sourceIndex)).Nodup)
+    (inherited : ∀ e ∈ (t.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList,
+      counted e.sourceIndex.toNat → unslashedAt t e.sourceIndex.toNat = true →
+        e ∈ (s.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList)
+    (quiet : ∀ e ∈ (s.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList,
+      counted e.sourceIndex.toNat → ∃ v, s.validators.data[e.sourceIndex.toNat]? = some v ∧
+        v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        isActiveAt s (getCurrentEpoch s) e.sourceIndex.toNat = false) :
+    inflowPotential counted t
+        (t.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ≤
+      inflowPotential counted s
+        (s.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList := by
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  -- The counted, unslashed entries after the block were queued before it.
+  have entries : inflowPotential counted t (t.pendingConsolidations electra).data.toList ≤
+      inflowPotential counted t (s.pendingConsolidations electra).data.toList := by
+    unfold inflowPotential
+    refine sum_le_of_subset _ ((List.Nodup.of_map _ nodup).filter _) fun e member => ?_
+    obtain ⟨inQueue, keep⟩ := List.mem_filter.mp member
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at keep
+    exact List.mem_filter.mpr ⟨inherited e inQueue keep.1 keep.2, by simpa using keep⟩
+  have caps := exitedCapKept_processBlock ok
+  refine entries.trans (inflowPotential_le_of_le counted _ fun e member counts unsl => ?_)
+  obtain ⟨v, found, exited, inactive⟩ := quiet e member counts
+  obtain ⟨w, wFound, flag, same⟩ := caps _ v found
+  obtain ⟨-, effective, cap⟩ := same exited
+  have wClear : w.slashed = false := by simpa [unslashedAt, wFound] using unsl
+  have vClear : v.slashed = false := by
+    cases h : v.slashed
+    · rfl
+    · rw [flag h] at wClear; cases wClear
+  refine ⟨by simp [unslashedAt, found, vClear], ?_⟩
+  have balance := processBlock_inactive_balance pq apart sets matched active ok inactive
+  unfold pinInflowMass balanceAt
+  unfold actualBalanceAt at balance
+  dsimp only at balance
+  simp only [found, wFound, Option.map_some, Option.getD_some, effective, cap]
   omega
 
 end Epoch
