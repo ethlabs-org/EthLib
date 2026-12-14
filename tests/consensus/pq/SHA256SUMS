@@ -7,6 +7,8 @@
 # Source: ethlabs-org/consensus-specs (PQ signing) at 196f71028467b7ca50673f33ed70dee65070a78a
 # Source: ethlabs-org/consensus-specs (PQ orbit signature cap) at f48ccf95a960324edc3b5986b9bd690e4cebeca0
 # Source: ethlabs-org/consensus-specs (PQ builder registration slot) at 621f48f1c7ee707eff97cd5f0300d0cac26a6b57
+# Source: ethlabs-org/consensus-specs (PQ builder registration finality, test and patch pin) at ab9d310cc46eaeaf88d643bf84853e96185a856a
+# Source: ethlabs-org/consensus-specs (PQ builder registration finality, generation base) at dcf80de991b39b547e913441b86db00fafdf687a
 # Source: ethlabs-org/consensus-specs (PQ drift-weighted core churn) at 8474b4377e38dbdbff3064bfce86d9ce35723420
 c1901a3ffa40aa0d3be9e5ff1b057fc0e3fbc9c357fecdf06d4495760cc8b375  general/pq/xmss/verify/verify_leaf_32256/data.yaml
 92ca753c2f399e31ed338620af735be1ea51432f9b2da7c6b705aff02fe67514  general/pq/xmss/verify/verify_leaf_32767/data.yaml
@@ -157,6 +159,10 @@ cf57f53c06d48d867d33f28c521da2d4456081ecb2224e3fccf2cd99380cafbd  minimal/pq/for
 6daf4407171a025b7f0a9edf6339d14aa648c8e22ee5c4e36f17be2adb72e278  minimal/pq/fork/fork/pyspec_tests/fork_carries_exit_and_consolidation_queues/meta.yaml
 637d334a507d08c7bde3b70701ad3256a4b0af39271c3b5ce511e864b280713a  minimal/pq/fork/fork/pyspec_tests/fork_carries_exit_and_consolidation_queues/post.ssz_snappy
 5260671a7537b8d4aba067e886c71704aaa2c0dd2cb86057ac05cf128e9e40f2  minimal/pq/fork/fork/pyspec_tests/fork_carries_exit_and_consolidation_queues/pre.ssz_snappy
+5613a0538012dadca537b9d3bcbc469ede4bf5025d9b724550cdb254eb9d10f9  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_builder_registrations/manifest.yaml
+6daf4407171a025b7f0a9edf6339d14aa648c8e22ee5c4e36f17be2adb72e278  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_builder_registrations/meta.yaml
+1a6b8108148be115fb68ed801d98268f18df7390dca5f153780e3b203b17ef3a  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_builder_registrations/post.ssz_snappy
+1c2b85ace448f0b04c7b8a09fde56383259f222e18d00273db99253165982dad  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_builder_registrations/pre.ssz_snappy
 a1b52c8197395df17f2579d10fb95ce91d6cd25177049307d9ab03b3f1b1e006  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_registrations/manifest.yaml
 6daf4407171a025b7f0a9edf6339d14aa648c8e22ee5c4e36f17be2adb72e278  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_registrations/meta.yaml
 f6aef3d0de8cd5112fc942af801b497290cbb0f6e398eb30e6c49525d9d92205  minimal/pq/fork/fork/pyspec_tests/fork_drops_unfinalized_registrations/post.ssz_snappy
