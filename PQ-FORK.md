@@ -211,7 +211,7 @@ The rows price task 494's capped reference state at W = 860 and U = 10, with the
 
 These figures are below the 827 epochs that pq-orbit-swarm task 505 aims at. The headline charges each missing key on both sides, twice as a fall and three times as a rise through the rise's headroom form. So the inactivity weighs on 2 · 7,168 + 3 · 14,336 key-weights. The bound gives no tolerance beyond these figures until the rise side is priced per key, in pq-orbit-swarm task 505.
 
-Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, as in task 494, and on no newly slashed key. No Lean statement yet instantiates the headline at the reference state (pq-orbit-swarm task 501).
+Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, as in task 494, and on no newly slashed key. Task 494's headline is instantiated at the reference state by `Run.balanceChargesCap_le_mainnet` (pq-orbit-swarm task 501); no Lean statement yet does the same for `Run.balanceChargesCap_le_perKey`.
 
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 
