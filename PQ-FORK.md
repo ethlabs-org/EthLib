@@ -9007,7 +9007,7 @@ The change adapts the historical control to the current carrier and changes only
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
-The target conclusion of a ruling, a third of the core stake slashable less core churn including refills, waits for the a priori bound `AccountableDriftBoundPq`, the planned name. It is a ruled target for PQ, not yet proved; the existing `AccountableDriftBound` is the pre-Gloas form (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
+The target conclusion of a ruling, a third of the core stake slashable less core churn including refills, is the a priori bound `AccountableDriftBoundPq`. It is proved from two open laws, as [the next section](#the-a-priori-bound-at-pq-rests-on-two-open-laws) records; the existing `AccountableDriftBound` is the pre-Gloas form (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
 A ruling form and its addendum give the changes, and an earlier form gives the FFG readers that it reads; a further ruling drops the fork guards below (as the PQ-FORK text of `f6af875a9` records; underlying ruling records not public; re-check pending, pq-orbit-swarm task 358).
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
@@ -9022,6 +9022,47 @@ An arithmetic counterexample, not a checked trace, shows that a bound on the act
 Take a core {A} of 32 ETH and an orbit {B} of 2048 ETH, where A double-votes and the core is stable.
 The active-stake form of `AccountableOrHashEvidence` then states 2080 ≤ 96.
 A window that crosses the upgrade stays true, because its drift charges the keys that leave the reference set.
+
+### The a priori bound at PQ rests on two open laws
+
+`accountableDriftBoundPq_of_laws` ([DriftBoundPq](EthLib/Consensus/Proofs/DirectSafety/DriftBoundPq.lean), pq-orbit-swarm task 374, step 1) proves `AccountableDriftBoundPq balance` from `CoreMembershipLaw` and `CoreBalanceLaw balance`.
+Both laws are premises of this theorem only, as the fast confirmation headline carries `PinDeepBalanceDriftWithin`; no theorem derives them yet.
+
+```text
+stake (refKeys x) ≤ 3 * stake (accountableKeys) + 2 * coreDrift balance x fin(b)
+                    + 2 * max (derivedRefills fin(b) left) (derivedRefills fin(b) right)
+  ∨ HashEvidence  ∨ LegacyKeyCollision
+coreDrift balance x high = coreMembershipBudget x high + balance x high
+coreMembershipBudget x high = coreChurnBudget (high + 1 - epoch x) + 5 * exitQueueStake x + slashedCoreStake x
+```
+
+- The premises are those of the pre-Gloas form, less the withdrawal-delay, `SLOTS_PER_EPOCH` and `MaxEffectiveBalancesAligned` premises, which no proof here needs. `a.fork < .glamsterdam` and `b.fork < .glamsterdam` become `PqInSharedPrefix x`, and the form adds `.pq ≤ x.fork → RingWindow preset`.
+- `CapOrder preset` is carried for the laws: `Run.coreLedger_of_genesis` takes it. `CapOrder.mainnet` and `CapOrder.minimal` give it, and `RingWindow.mainnet` and `RingWindow.minimal` give the ring window.
+- `stateDrift_le_coreMembershipDrift_add` splits each prefix's drift. Membership prices each key at its own event: a leaver at its last effective balance as a recent voter, a joiner at its first. Balance charges the falls to those prices and the rises from them.
+- The refills of seats slashed inside a tail are observed, not bounded a priori: `derivedRefills` is the largest `refillsAt` of a tail, the caps of the validators slashed there but not at `x`. A seat freed by slashing refills outside the core entry churn, and a tail slashing is evidence, not churn. Seats already slashed at `x` are a priori through `slashedCoreStake x`.
+- **Open, leaf 2: `CoreMembershipLaw`**, from the core ledger and the exit law past depth 40. It owes the boundary fold (loss plus boundary stake within the window's removals) and a per-landing-epoch exit bound, which also gives the term for an exit queue inherited from before PQ.
+- **Open, leaf 3: `CoreBalanceLaw`**, at any depth, after pq-orbit-swarm task 350. Its budget `balance` is a parameter until then.
+
+`coreChurnBudget` counts a departure five times: it leaves, and its effective balance pays for an entrant and for a displacement.
+At pq-orbit f48ccf95a, `compute_core_indices_and_update_churn` (`beacon-chain.md` L1771–1810) funds the entry budget with the carry, the core entry churn and the effective balance of the members that left. It admits entrants in rank order, and each one takes a free seat or displaces the lowest-ranked member.
+So in a core with lower-balance members at its bottom, one departure frees a seat and pays for displacements too.
+For example, a 2,048 ETH member leaves a core whose lowest members hold 32 ETH, with core entry churn 257 ETH and no carry: the budget is 2,305 ETH. It admits 72 candidates of 32 ETH that rank above those members by the hash tie-break (2,304 ETH). One takes the free seat and 71 displace members, so 2,048 + 2,272 = 4,320 ETH leaves the core in one update. The departed balance alone pays for 64 of the entrants, and so for 63 displacements (2,016 ETH) beyond the exit churn.
+A core of 8,192 ETH members only cannot take this path.
+
+**A property that breaks under the current spec:** accountable safety at PQ decays faster than the weak subjectivity formula assumes. The formula (`compute_weak_subjectivity_period`, `weak-subjectivity.md` at f48ccf95a) charges exit, consolidation and core entry churn at weight 1, so it does not charge displacements paid by departed balance. The proposed spec fix is freed-seats-only funding (trial commit 61686ae9b, which also counts consolidation churn at 4/3), pending fradamt. If it is adopted, a follow-up restores the weight-3 budget with a joint ledger law.
+
+Figures (arithmetic, not checked by a theorem except `coreChurnBudget_mainnet`). They leave out the cohort, booking and tail refill terms, which have no number yet, and the balance terms.
+
+| Shape | coreDrift, mainnet cap churns | At 256 epochs, full core of 50,331,648 ETH | 10% decay | Empty |
+| --- | --- | --- | --- | --- |
+| Proved shape, weight 5 (`coreChurnBudget_mainnet`) | 106,496 + 16,896 per epoch ETH | 13,822,634 ETH accountable | about 441 epochs | about 1,483 epochs |
+| Conditional on freed-seats-only funding, not adopted: weight 3 | 73,728 + 10,752 per epoch ETH | 14,893,056 ETH accountable | about 695 epochs | about 2,334 epochs |
+
+- At the churn limits of 34.8M ETH of active stake, the weight-5 shape reaches the 10% decay after about 583 epochs (2.6 days), against the formula's period of about 1,148 epochs (5.1 days).
+- The ring's turnover above EIP-8061 is deliberate: a seat refill for each departure, and core entry churn counted 3 × 512 ETH against activation churn of 256 ETH.
+- In an inactivity leak the leak term grows quadratically: a whole core that leaks loses core·n(n+1)/2^25 over n epochs, 7.4% of the core at one week (1,575 epochs).
+
+This entry makes no adequacy claim for the bound.
 
 ## The checkpoint pin counts the current core at PQ
 

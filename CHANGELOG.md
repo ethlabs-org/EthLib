@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Direct accountable safety at PQ with an a priori core drift, from two open laws
+
+- New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/DirectSafety/DriftBoundPq.lean`, pq-orbit-swarm task 374).
+  The unslashed core stake at `x` is at most three times the accountable stake, plus twice the a priori `coreDrift` and twice the refills observed on the tails.
+  The theorem takes two open laws, `CoreMembershipLaw` and `CoreBalanceLaw`, as premises; PQ-FORK names the tasks that owe them.
+- New: `stateDrift_le_coreMembershipDrift_add` splits a prefix's drift into membership, at each key's own event, and balance.
+- New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 16,896 ETH per epoch on mainnet.
+
 ### The reserved replay of a slot's upgrades holds from PQ
 
 - **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
