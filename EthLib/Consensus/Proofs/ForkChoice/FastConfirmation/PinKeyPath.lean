@@ -167,21 +167,37 @@ theorem _root_.EthLib.Consensus.Run.keyEndFall_append {x y z : ForkedBeaconState
   | nil => simp only [Run.append, Run.keyEndFall, Nat.add_zero]
   | snoc _ step ih => simp only [Run.append, Run.keyEndFall, ih, Nat.add_assoc]
 
+/-- A run's end rises are at least those of its first part. -/
+theorem _root_.EthLib.Consensus.Run.keyEndRise_le_append {x y z : ForkedBeaconState preset}
+    (pre : Run config checks x y) (post : Run config checks y z) (i : ℕ) :
+    pre.keyEndRise i ≤ (pre.append post).keyEndRise i := by
+  rw [Run.keyEndRise_append]; exact Nat.le_add_right _ _
+
+/-- A run's end falls are at least those of its first part. -/
+theorem _root_.EthLib.Consensus.Run.keyEndFall_le_append {x y z : ForkedBeaconState preset}
+    (pre : Run config checks x y) (post : Run config checks y z) (i : ℕ) :
+    pre.keyEndFall i ≤ (pre.append post).keyEndFall i := by
+  rw [Run.keyEndFall_append]; exact Nat.le_add_right _ _
+
 /-- From PQ, an update's price of a key is the split's, moved by the run's ends up to the update.
 
-The update reads the effective balances after its slot step.
+The update reads the effective balances after its slot step, the step from `mid` to `after`.
 
-So the run's part up to that step gives the move; its end rises and falls are the run's, at most.
--/
+So the run's part up to that step, `toAfter`, gives the move.
+
+Its end rises and falls are at most the run's (`Run.keyEndRise_le_append`). -/
 theorem Run.UpdateAt.balanceAt_sub_eq (pq : .pq ≤ fork) {split : BeaconState preset fork}
     {last : ForkedBeaconState preset} {run : Run config checks ⟨fork, split⟩ last}
     {mid update : BeaconState preset fork} (input : Run.UpdateAt run mid update) :
     ∃ (after : BeaconState preset fork) (toAfter : Run config checks ⟨fork, split⟩ ⟨fork, after⟩)
       (post : Run config checks ⟨fork, after⟩ last), run = toAfter.append post ∧
+      (∃ (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩)
+        (pre : Run config checks ⟨fork, split⟩ ⟨fork, mid⟩),
+        toAfter = pre.snoc (Step.slot computed)) ∧
       ∀ i, (balanceAt update i : ℤ) - balanceAt split i =
         toAfter.keyEndRise i - toAfter.keyEndFall i := by
   obtain ⟨after, computed, pre, post, split', kept⟩ := input.validators_eq
-  refine ⟨after, pre.snoc (Step.slot computed), post, split', fun i => ?_⟩
+  refine ⟨after, pre.snoc (Step.slot computed), post, split', ⟨computed, pre, rfl⟩, fun i => ?_⟩
   have path := (pre.snoc (Step.slot computed)).effectiveAt_sub_eq_keyEnd pq i
   simp only [effectiveAt] at path
   simpa only [balanceAt, kept] using path

@@ -7,9 +7,86 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ pin's drift and ledger bridge, jointly at the branches' ends
+
+pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `BridgeFits` producer of pq-orbit-swarm task 349 (`Proofs/ForkChoice/FastConfirmation/PinJoint{Keys,Ends,Membership,Run,Within}.lean`).
+
+- New: `PinJointRun.jointDrift_le_ends` bounds one call's drift plus `pinLedgerBridge` by the call's turnover, the two branches' rises and falls at the joint weights per end, `pinCohortCoeff d · pinUplift`, and `6 ·` each key's larger inflow amount over the two branches.
+  A part `restPart` of each end's reserve and an inflow `a` before the call's epoch are parameters; `PinJointRun.jointDrift_le_keptEnds` is the form with no inflow, and `PinJointRun.jointKeys` is the set of keys weighed.
+  Its rise hypotheses `riseA` and `riseB` must hold at every epoch end of every branch run from the split, not only at the witnesses, because the conclusion's runs are existential.
+- New: `PinJointWithin` and `pinJointWithin_of_run` (`PinJointWithin.lean`): from PQ, the no-inflow form for every honest call that `BridgeFits` takes, with the voters of `PinBranchDriftWithin`.
+- New: `PinJointRun.jointRiseA`, `jointFallA`, `jointRiseB` and `jointFallB`, the joint weights by an end's offset from the split; `branchCoef`, `evA`, `evB`, `wA`, `wB`, `eventA` and `eventB`, one key's weight at an end; `branch_witness` and `branchKey_eq`, one key's drift and events as its weighted moves at a run's ends; `branchEnds_le`, `branchA_ends` and `branchB_ends`, those moves at most the ends' weighted residual rises and falls plus each key's weighted inflow, which is the weighted ends alone with no inflow.
+- New: `PinJointRun.shapeA` and `shapeB`, the branches' core updates within depth 4, with what each reads, writes and credits; `coefA_update`, `coefA_last`, `coefB_last`, `coefB_one`, `coefB_first`, `coefB_second`, `uplift_depth4`, `uplift_depth4_same`, `uplift_depth3`, `uplift_no_update`, `inflow_depth4`, `inflow_depth4_same`, `inflow_depth3`, `inflow_no_update` and `inflowWeights_le`, the coefficient bounds on reached memberships.
+- New: `PinJointRun.events_eq`, `riser_of_core`, `clean_before`, `endAmount_congr_of_ge`, `endAmount_mul_le` and `endAmount_nonneg`.
+- New: `Run.UpdateAt.after_epoch` (`PinJointRun.lean`, in the `Network` namespace): an update's slot step lands in the epoch after the update's.
+- New: `PinBranchDrift.stepEndPartWeightedAt` and `runEndPartWeightedAt`, the weighted end parts of a part that reads the end's state, with `runEndPartWeightedAt_const`, `_eq_endAmount` and `_le_sum_mul` (`PinJointRun.lean`).
+- New: `PinBranchDrift.epochStart_of_branch` and `PinBranchDrift.end_bounds` (`PinJointEnds.lean`): from PQ, the rise and fall bounds at any epoch end of a branch run from the split.
+- New: `PinBranchUpdates.read_zero`, `read_succ`, `length_eq`, `epoch_eq`, `update_facts`, `coreSetAt_eq_written` and `inactive_of_left` (`PinJointMembership.lean`): which cores a branch's updates read and write, and that a member of the read core that leaves the candidates and is unslashed at the branch end is inactive from the update's target epoch onward.
+- New: `PinJointKeys.creditedAt`, `unionOf`, `eventSum`, `readingCoeff`, `departedAt_eq`, `coreDepartedSum_eq`, `coreAdmittedSet_eq_unionOf`, `coreDisplacedSet_eq_unionOf`, `spend_le`, `credits_le`, `readings_eq`, `branch_eq` and `pinLedgerBridge_le` (`PinJointKeys.lean`): an upper bound on `pinLedgerBridge` by a sum of per-key events; the union prices a repeated admission once, while the event sum counts it twice.
+- Changed: `leftCandidates_cases`, `Run.UpdateAt.facts`, `eq_epoch_succ` and `coreSetAt_eq_heldCore` (`PinCoreLedger.lean`) are public; their statements are unchanged.
+
 ### Five effective-rise helpers are public
 
 - **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
+
+### The pin's consolidation inflow into a key fits that key's share
+
+- New: `Step.pinInflow` and `Run.pinInflow` (`Proofs/ForkChoice/FastConfirmation/PinInflowRun.lean`) read, at each slot step that ends a PQ epoch, what the pending consolidations can move into a key, at `consolidationGain` (pq-orbit-swarm task 349).
+- New: `Run.pinInflow_le_share` (same file): on a run from the finalized state, from PQ, that ends by the call's epoch, the read into a key outside the charged sources is at most that key's `pinInflowShare`.
+  It takes `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as the integrator ruled on task 349.
+  **Statement change** within this unreleased section: it no longer takes `delay : 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, which the depth condition, `within` and the run from `fin` already give.
+
+  ```text
+  old: Run.pinInflow_le_share genesis history run pq call (delay : 1 ≤ delay) delays caps apart lookahead depth within outside
+  new: Run.pinInflow_le_share genesis history run pq call delays caps apart lookahead depth within outside
+  ```
+- New: `inflowPotentialAt` (same file), a state's inflow potential, and `inflowPotential`, `passPendingConsolidations_potential`, `processEpoch_inflowPotential` and `processBlock_inflowPotential` (`PinInflowForest.lean`), its steps.
+- New: `pinInflowTerminal`, `pinInflowShare`, `pinInflowShare_sum_le` and `pinInflowCounted_of_entry` (`PinInflowForest.lean`): the shares of distinct keys sum to at most the charge.
+- New: `exitedCapKept_processBlock` (`PinInflowCaps.lean`): through a block, a validator with an exit keeps its exit epoch, effective balance and own cap, and a slashed validator stays slashed.
+- New: `sum_map_le_of_nodup_subset` (`PinInflowForest.lean`), the former private `sum_le_of_subset`, now public under this name: a list without repeats inside another sums to at most it.
+- New, supporting (`PinConsolidationInflow.lean`): `pinInflowCutoff`, `pinInflowDue`, `pinInflowMass`, `pinInflowRead`, `pinInflowEntries`, `pinConsolidationInflow`, `pinConsolidationInflow_zero` and `pinConsolidationInflow_mono`, the charge and its reads.
+- New, supporting (`PinInflowCredits.lean`): `processEpoch_exitedBalance_le` bounds the net balance rise, at an epoch end, of a key that has exited, is not yet withdrawable and is ineligible, by the consolidations into it; `processBlock_inactive_balance` says a block gives no net rise to a key inactive in its epoch.
+- New, supporting (`PinInflowForest.lean`): `PinInflowChain.hop` and `PinInflowChain.terminal`, `pinInflowQueue`, `pinInflowCharged`, `pinInflowNext`, `pinInflowCounted`, `unslashedAt`, `inflowPotential_nil`, `inflowPotential_cons`, `inflowPotential_le_of_le`, and `ExitedKept` with `ExitedKept.of_validators` and `ExitedKept.trans`.
+- New, supporting (`PinInflowCaps.lean`): `ExitedCapSame` with `ExitedCapSame.refl`, `.trans`, `.of_far` and `.of_fields`, `ExitedCapKept`, `exitedCapSame_executionCredentials` and `exitedCapKeptBlockLaws`.
+- New, supporting (`Proofs/Transition/IneligibleRewardsPq.lean`): `scaleOrbitDeltas_getD_zero` and `processRewardsAndPenalties_balance_of_ineligible_pq` (from PQ the rewards leave an ineligible balance alone).
+
+### Two pin queue facts are public
+
+- **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
+- **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
+
+### The PQ pin's keys at its epoch ends, one end and then a whole run
+
+pq-orbit-swarm task 390, stage 1: the per-key price path, for use by the depth ≤ 4 bridge and the deep pin (`Proofs/ForkChoice/FastConfirmation/PinKeyEnds.lean`).
+
+- New: `PinKeyEnds.oneEnd_le` bounds one epoch end.
+  Each key's rise enters as `a + b`, and only `b` is summed against the end's rise bound.
+  The keys' weighted rises and falls at that end are at most `αR · R + αF · F + Σ_k max(ρ k, 0) · a k`.
+  `R` and `F` are the end's own bounds, which the caller supplies, and `ρ k` is key `k`'s rise coefficient.
+- New: `Step.endAmount` and `Run.endAmount` read an amount at each slot step that ends an epoch, with `Run.endAmount_append`, `_add`, `_neg`, `_const_mul`, `_sum`, `_mono_of_le`, `_prefix`, `_ite_lt_of_le` and `_ite_lt_of_ge`.
+- New: `Run.endAmount_keys_le` repeats `oneEnd_le` at every end of a run.
+- New: `keyEndMove`, a key's rise less its fall at one end, and `Run.keyEndRise_eq_endAmount`, `Run.keyEndFall_eq_endAmount` and `Run.effectiveAt_sub_eq_endAmount`: from PQ, a key's net move along a run is the sum of its moves at the run's ends.
+- New: `Run.UpdateAt.balanceAt_sub_eq_endAmount`, `Run.UpdateAt.balanceAt_le_add_falls` and `Run.UpdateAt.balanceAt_le_add_rises`: from PQ, a core update's price of a key is the split's, moved by the key's ends up to and including the update's own end, the slot step from `mid` to `after`, which the conclusions name.
+- New: `PinBranchDrift.stepEndPartWeighted` and `PinBranchDrift.runEndPartWeighted` weigh one end part by the end's offset from the run's first epoch.
+  `runEndPartWeighted_one` equates the weight `1` with `runEndPart`, `runEndPartWeighted_eq_endAmount` reads it as end amounts, and `runEndPartWeighted_le_sum_mul` bounds it by the weights over the run's offsets times a bound on each end.
+
+### One key's path along a run from PQ
+
+- New: `Step.keyEndRise`, `Step.keyEndFall`, `Run.keyEndRise` and `Run.keyEndFall` (`Proofs/ForkChoice/FastConfirmation/PinKeyPath.lean`): a key's rises and falls at the epoch ends that a step or a run crosses (pq-orbit-swarm task 349, read by pq-orbit-swarm task 390).
+- New: `Run.effectiveAt_sub_eq_keyEnd` (same file): from PQ, a key's net move along a run is its end rises less its end falls; `Run.effectiveAt_sub_le_keyEndRise` and `Run.effectiveAt_sub_le_keyEndFall` bound its rise and its fall.
+- New: `Run.keyEndRise_append` and `Run.keyEndFall_append` (same file): the sums split at a run's middle state.
+- New: `Run.keyEndRise_le_append` and `Run.keyEndFall_le_append` (same file): a run's end rises and falls are at least those of its first part.
+- New: `Run.UpdateAt.validators_eq` and `Run.UpdateAt.balanceAt_sub_eq` (same file): a core update reads the validators of the state after its slot step, so its price of a key is the split balance plus the end rises less the end falls up to that step. That part of the run is a run to `mid` followed by the update's slot step from `mid` to `after`, which the statement names.
+
+### Direct accountable safety at PQ with an a priori core drift, from two open laws
+
+- New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
+  The unslashed core stake at `x` is at most three times the accountable stake, plus twice the a priori `coreDrift`, twice the observed opening rotation at `x`, and six times the refills and the departing members' rises observed on the tails.
+  The theorem takes two open laws, `CoreMembershipLaw` and `CoreBalanceLaw`, as premises; PQ-FORK names the tasks that owe them.
+- New: `stateDrift_le_coreMembershipDrift_add` splits a prefix's drift into membership, at each key's least held price, and balance.
+- New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 16,896 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
+- New: `windowQueuedCoreExitStake`, the stake at `x` of the current or next core whose exit is already set and lands in the window, which the membership budget charges five times.
+- New: `derivedDepartureRise` observes, at each epoch boundary of a tail, the rise of each departing member above its least held price, and the rise of each member slashed at `x` that the boundary drops above its balance at `x` (`slashedDroppedKeys`); `derivedDepartureRise_boundary` states that a boundary adds both.
 
 ### A PQ block's attestations carry at most a cap of orbit signatures
 

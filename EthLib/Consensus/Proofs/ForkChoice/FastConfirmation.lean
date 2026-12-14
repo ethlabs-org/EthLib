@@ -38,6 +38,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepCarry
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDueBridge
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinEndTransport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBridgeBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepCoefficients
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
@@ -45,6 +46,11 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCa
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointCoefficients
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointKeys
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointRun
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointWithin
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustified
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCoreLedger
@@ -53,7 +59,10 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPartialQueu
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationQueue
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowBooking
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCaps
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCredits
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowForest
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowRun
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
