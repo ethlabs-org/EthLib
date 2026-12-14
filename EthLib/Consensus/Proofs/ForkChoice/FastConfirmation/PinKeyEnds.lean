@@ -395,7 +395,7 @@ theorem Run.UpdateAt.balanceAt_sub_eq_endAmount (pq : .pq ≤ fork)
 
 Those are the ends before the epoch that its slot step starts.
 
-The deep bridge's sets read it (`PinDeepGeneric.keyBridge_le`). -/
+It supplies the fall inequality for the deep bridge's sets (`PinDeepGeneric.keyBridge_le`). -/
 theorem Run.UpdateAt.balanceAt_le_add_falls (pq : .pq ≤ fork)
     {split : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, split⟩ last} {mid update : BeaconState preset fork}
@@ -424,7 +424,8 @@ theorem Run.UpdateAt.balanceAt_le_add_falls (pq : .pq ≤ fork)
 
 Those are the ends before the epoch that its slot step starts.
 
-The deep bridge's credits read it (`PinDeepGeneric.keyBridge_le`). -/
+It supplies the rise inequality for the deep bridge's credits (`PinDeepGeneric.keyBridge_le`).
+-/
 theorem Run.UpdateAt.balanceAt_le_add_rises (pq : .pq ≤ fork)
     {split : BeaconState preset fork} {last : ForkedBeaconState preset}
     {run : Run config checks ⟨fork, split⟩ last} {mid update : BeaconState preset fork}

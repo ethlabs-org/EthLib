@@ -9,11 +9,12 @@ Not yet released.
 
 ### The PQ pin's keys at its epoch ends, one end and then a whole run
 
-pq-orbit-swarm task 390, stage 1: the per-key price path that the depth ≤ 4 bridge and the deep pin both read (`Proofs/ForkChoice/FastConfirmation/PinKeyEnds.lean`).
+pq-orbit-swarm task 390, stage 1: the per-key price path, for use by the depth ≤ 4 bridge and the deep pin (`Proofs/ForkChoice/FastConfirmation/PinKeyEnds.lean`).
 
 - New: `PinKeyEnds.oneEnd_le` bounds one epoch end.
-  The keys' weighted rises and falls at that end are at most `αR · R + αF · F`, where `R` and `F` are the end's own bounds, which the caller supplies.
-  Each rise can enter as `a + b`: only `b` is summed against `R`, and `a` stays per key at its coefficient's positive part.
+  Each key's rise enters as `a + b`, and only `b` is summed against the end's rise bound.
+  The keys' weighted rises and falls at that end are at most `αR · R + αF · F + Σ_k max(ρ k, 0) · a k`.
+  `R` and `F` are the end's own bounds, which the caller supplies, and `ρ k` is key `k`'s rise coefficient.
 - New: `Step.endAmount` and `Run.endAmount` read an amount at each slot step that ends an epoch, with `Run.endAmount_append`, `_add`, `_neg`, `_const_mul`, `_sum`, `_mono_of_le`, `_prefix`, `_ite_lt_of_le` and `_ite_lt_of_ge`.
 - New: `Run.endAmount_keys_le` repeats `oneEnd_le` at every end of a run.
 - New: `keyEndMove`, a key's rise less its fall at one end, and `Run.keyEndRise_eq_endAmount`, `Run.keyEndFall_eq_endAmount` and `Run.effectiveAt_sub_eq_endAmount`: from PQ, a key's net move along a run is the sum of its moves at the run's ends.
