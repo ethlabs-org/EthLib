@@ -63,6 +63,12 @@ directories = ["tests/consensus/pq"]
 commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
 
+# The two registration pass cases of consolidations into one target in either order (consensus-specs PR 5989),
+# from EthLib's generator on the consolidation line's upstream-ready branch (pq-orbit-swarm task 372).
+[repositories."ethlabs-org/consensus-specs (PQ consolidations, upstream-ready)"]
+commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
+directories = ["tests/consensus/pq"]
+
 # The roots of PQ attestations whose signature is a list of XMSS signatures,
 # and the slashing-limit block cases, whose block roots that list changes.
 [repositories."ethlabs-org/consensus-specs (PQ signature lists)"]

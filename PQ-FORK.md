@@ -85,9 +85,40 @@ With distinct owners, it is unregistered and exits at `min(old exit, F)`, so a f
 Every other reader keeps its statement and reads the applied pairs through `appliedConsolidations_sublist`.
 `mergeConsolidationRegistrations_exists_ok` and `PqUpgradeTotal` keep theirs: `supply` keeps the first sum below `2^64`, and `stored` with `room` keep `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT` there.
 `mergeConsolidationRegistrations_exits`, `mergeConsolidationRegistrations_positions` and `upgradeToPq_effectiveBalance_cases` also keep theirs, since the first loop writes no validator for a skipped pair.
-`MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` keep their statements, which are about the uncapped fold over every pair of `getConsolidationTargets`.
-The upgrade no longer runs that fold: `balanceOf_mergeConsolidationRegistrations` folds `appliedConsolidations`.
-pq-orbit-swarm task 372 restates the transfer lemmas, and the other MassConsolidation readers, on the applied pairs.
+`MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` read the applied pairs since pq-orbit-swarm task 372 ([below](#the-transfer-lemmas-read-the-applied-pairs-pq-orbit-swarm-task-372)).
+
+## The transfer lemmas read the applied pairs (pq-orbit-swarm task 372)
+
+The consolidation line now tracks `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq/fork.md), which stores the sweep threshold in a validator field.
+Its merge loop (:184–192) skips a pair whose target is not compounding after the credential switch, or whose source and target balances exceed `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
+A skipped pair moves nothing, so the three transfer lemmas now describe the registration pass itself, over `appliedConsolidations`, in place of the uncapped fold over every selected pair.
+This part reads no selection rule: it holds for whichever pairs the loop applies.
+The selection, the applied-iff condition and the order corollary follow on task 382's second part.
+
+### Statements that change
+
+| Public statement | Old → new | Why |
+| --- | --- | --- |
+| `MassConsolidation.upgradeTransfers_credit` | from a successful fold of every pair of `getConsolidationTargets`, the credit of that fold → from a successful `mergeConsolidationRegistrations`, the credit of the merged balances, with `destination (appliedConsolidations …)` | The upgrade folds only the applied pairs |
+| `MassConsolidation.upgradeTransfers_conserved` | the sum over `xs` after the uncapped fold → the sum over `xs` after the registration pass; still an equality | As above; conservation over the applied pairs is proved, not weakened |
+| `MassConsolidation.upgradeTransfers_perm` | two successful folds of permutations of every selected pair agree → any successful fold of a permutation of the applied pairs agrees with the registration pass | Permuting the applied pairs keeps the balances; which pairs apply still depends on the order |
+
+The docstring of `upgradeTransfers_perm` no longer says that the order does not matter.
+Which pairs apply depends on the order: with a target at 8,191 ETH and sources at 2 and 1 ETH, only the first source applies.
+
+### Selected sources keep their deposit lemmas
+
+`Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements; only their docstrings change, from "moved" to "selected, applied or skipped".
+Both take a pair of `getConsolidationTargets`, so they hold for every selected source, applied or skipped.
+With `OwnersDistinct` the source's only registration is its consolidation entry, so it holds no self-registration, and the upgrade's PQ data of the source is none either way.
+At 60f972c2b a skipped source is unregistered (fork.md :141–146), and an applied one has its balance moved, which writes no key.
+Restating them on the applied pairs would weaken them.
+
+### Fail-without checks
+
+The registration pass cases `consolidations_order_two_then_one` and `consolidations_order_one_then_two` (`lake exe known-answers`, family `pq-merge`) come from pyspec at 60f972c2b.
+A target at 8,191 ETH ends with 8,193 ETH in one order and 8,192 ETH in the other, and the skipped source keeps its balance.
+The uncapped fold that the old statements read gives 8,194 ETH in both orders, so a reading of them as the upgrade fails on these cases.
 
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
@@ -1014,7 +1045,7 @@ The transfer and merge results assume success; none proves that a call succeeds,
 | `balanceOf_applyUpgradeConsolidation` | A successful transfer is `move` on the balances. The checked addition succeeded, so no sum wraps. It takes no premise on the endpoints: when they are equal, both give that balance zero |
 | `balanceOf_foldlM_applyUpgradeConsolidation` | A successful fold of transfers is the fold of `move`, in the same order |
 | `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` | Accounting's `credit`, `conserved` and `orderIndependent` for successful folds, under their premises |
-| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for the uncapped fold over every pair that `getConsolidationTargets` selects after the finality filter. `getConsolidationTargets_removeUnfinalizedRegistrations_valid` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise. From ad64fb622 the upgrade folds only the applied pairs, so these describe it only when no pair is skipped; pq-orbit-swarm task 372 restates them on `appliedConsolidations` |
+| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for a successful registration pass, over `appliedConsolidations` after the finality filter (pq-orbit-swarm task 372). `getConsolidationTargets_removeUnfinalizedRegistrations_valid` with `appliedConsolidations_sublist` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
 | `balanceOf_mergeConsolidationRegistrations` | After a successful `process_validator_pq_registrations`, the balances are the fold of `move` over `appliedConsolidations`, since its threshold pass writes only validators |
 | `balanceOf_removeUnfinalizedRegistrations` | The finality filter keeps every balance |
 

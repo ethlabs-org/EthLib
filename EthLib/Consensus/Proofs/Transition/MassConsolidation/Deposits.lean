@@ -227,7 +227,7 @@ theorem upgradeToPq_pendingDeposit {config : Config} {pre : BeaconState preset .
     simp only [depositAfter, first, Array.getElem?_eq_getElem inside] at mapped
     rw [← Option.some.inj mapped]
 
-/-! ## A moved source -/
+/-! ## A selected source, applied or skipped -/
 
 /-- `compute_validators` keeps each validator's BLS key until it writes the keys. -/
 private theorem pubkey_of_upgradePqValidator {epoch delay : Epoch} {registered : Bool}
@@ -294,11 +294,19 @@ private theorem upgradePqData_source {pre merged : BeaconState preset .hegota}
     rw [entry] at keep
     exact Bool.noConfusion keep.1
 
-/-- A moved source's pending deposit names the source's derived key after a successful upgrade.
+/-- A selected source's pending deposit names the source's derived key after a successful upgrade.
 
 The deposit after it is in the queue after the upgrade.
 
+The source is that of a pair of `getConsolidationTargets`, applied or skipped.
+
 `owners` (distinct owners of the registrations) rules out a self-registration of the source.
+
+So the upgrade's PQ data of the source is none whether its pair applies or not.
+
+At 60f972c2b a skipped source is unregistered (fork.md :141–146), so it holds its derived key.
+
+An applied source holds it too, since moving its balance writes no key.
 
 `first` assumes that the source is the first validator with the deposit's key. -/
 theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState preset .hegota}
@@ -447,7 +455,11 @@ private theorem unique_of_moved {config : Config} {pre : BeaconState preset .heg
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at fresh
     simp [held] at fresh
 
-/-- After a successful upgrade a moved source's pending deposit credits the source, not the target.
+/-- After a successful upgrade a selected source's pending deposit credits it, not its target.
+
+The source is that of a pair of `getConsolidationTargets`, applied or skipped.
+
+Its key after the upgrade is its derived key either way (`upgradeToPq_pendingDeposit_of_moved`).
 
 `owners` assumes distinct owners of the registrations, and `noCollision` no SHAKE256 collision.
 

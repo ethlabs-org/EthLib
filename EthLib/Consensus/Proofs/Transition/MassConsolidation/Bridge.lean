@@ -126,67 +126,6 @@ theorem foldlM_orderIndependent {xs : List ValidatorIndex} (unique : xs.Nodup)
     balanceOf_foldlM_applyUpgradeConsolidation okF]
   exact orderIndependent xs unique _ perm valid sources terminal j hj
 
-/-! ## The uncapped fold over the selected pairs
-
-From ad64fb622 the upgrade folds only the applied pairs (`appliedConsolidations`).
-
-These three statements are about the fold over every selected pair.
-
-The upgrade runs that fold only when no pair is skipped. -/
-
-/-- The transfers of every selected pair credit each index of `xs` with the balances that end there.
-
-`xs` holds every owner of a registration of the Heze state, so the selected pairs are valid. -/
-theorem upgradeTransfers_credit {pre post : BeaconState preset .hegota}
-    {xs : List ValidatorIndex} (unique : xs.Nodup)
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : (getConsolidationTargets (removeUnfinalizedRegistrations pre)).foldlM
-      (fun b p => applyUpgradeConsolidation b p.1 p.2) (removeUnfinalizedRegistrations pre) =
-        .ok post)
-    {j : ValidatorIndex} (hj : j ∈ xs) :
-    balanceOf post j = (xs.map fun i =>
-      if destination (getConsolidationTargets (removeUnfinalizedRegistrations pre)) i = j then
-        balanceOf pre i else 0).sum :=
-  foldlM_credit unique (getConsolidationTargets_removeUnfinalizedRegistrations_valid inside) ok hj
-
-/-- The transfers of every selected pair conserve the sum of the balances over `xs`. -/
-theorem upgradeTransfers_conserved {pre post : BeaconState preset .hegota}
-    {xs : List ValidatorIndex} (unique : xs.Nodup)
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : (getConsolidationTargets (removeUnfinalizedRegistrations pre)).foldlM
-      (fun b p => applyUpgradeConsolidation b p.1 p.2) (removeUnfinalizedRegistrations pre) =
-        .ok post) :
-    (xs.map (balanceOf post)).sum = (xs.map (balanceOf pre)).sum :=
-  foldlM_conserved (pre := removeUnfinalizedRegistrations pre) unique
-    (getConsolidationTargets_removeUnfinalizedRegistrations_valid inside) ok
-
-/-- Any successful order of the transfers of every selected pair leaves each balance in `xs` alike.
-
-The capped loop of ad64fb622 does depend on the order, since a skipped pair moves nothing.
-
-Take a limit of 10, a target at 6, and sources at 4 and 3.
-
-In that order the 4 applies at exactly 10 and the 3 is skipped.
-
-Reversed, the 3 applies and the 4 is skipped. -/
-theorem upgradeTransfers_perm {pre first second : BeaconState preset .hegota}
-    {xs : List ValidatorIndex} (unique : xs.Nodup) (owners : OwnersDistinct pre (by decide))
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    {fs : List (ValidatorIndex × ValidatorIndex)}
-    (perm : (getConsolidationTargets (removeUnfinalizedRegistrations pre)).Perm fs)
-    (okE : (getConsolidationTargets (removeUnfinalizedRegistrations pre)).foldlM
-      (fun b p => applyUpgradeConsolidation b p.1 p.2) (removeUnfinalizedRegistrations pre) =
-        .ok first)
-    (okF : fs.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2)
-      (removeUnfinalizedRegistrations pre) = .ok second)
-    {j : ValidatorIndex} (hj : j ∈ xs) : balanceOf first j = balanceOf second j :=
-  foldlM_orderIndependent unique perm
-    (getConsolidationTargets_removeUnfinalizedRegistrations_valid inside)
-    (getConsolidationTargets_sources_nodup _)
-    (getConsolidationTargets_target_not_mem_sources
-      (ownersDistinct_removeUnfinalizedRegistrations owners))
-    okE okF hj
-
 /-! ## The whole registration pass -/
 
 /-- The threshold pass writes only validators, so it keeps every balance. -/
@@ -215,5 +154,75 @@ theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState pres
   obtain ⟨_, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
   rw [balanceOf_upgradeRegistrationSteps steps,
     balanceOf_foldlM_applyUpgradeConsolidation transfers]
+
+/-! ## The transfers of the applied pairs
+
+From ad64fb622 the first loop skips a pair whose two balances exceed the cap plus one increment.
+
+So the upgrade moves balances only along `appliedConsolidations`, the pairs it applies, in order.
+-/
+
+/-- The applied pairs have distinct endpoints, both in any list `xs` that holds every owner. -/
+private theorem appliedConsolidations_valid {pre : BeaconState preset .hegota}
+    {xs : List ValidatorIndex}
+    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
+    ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+      e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 := fun e member =>
+  getConsolidationTargets_removeUnfinalizedRegistrations_valid inside e
+    ((appliedConsolidations_sublist _).subset member)
+
+/-- After the registration pass, each index of `xs` holds the balances that applied pairs end there.
+
+`xs` holds every owner of a registration of the Heze state, so the applied pairs are valid.
+
+A pair that the cap skips moves nothing, so its source keeps its balance. -/
+theorem upgradeTransfers_credit {pre merged : BeaconState preset .hegota}
+    {xs : List ValidatorIndex} (unique : xs.Nodup)
+    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    {j : ValidatorIndex} (hj : j ∈ xs) :
+    balanceOf merged j = (xs.map fun i =>
+      if destination (appliedConsolidations (removeUnfinalizedRegistrations pre)) i = j then
+        balanceOf pre i else 0).sum := by
+  rw [balanceOf_mergeConsolidationRegistrations ok]
+  exact credit xs unique _ _ (appliedConsolidations_valid inside) j hj
+
+/-- The registration pass conserves the sum of the balances over `xs`.
+
+`xs` holds every owner of a registration of the Heze state.
+
+A skipped pair moves nothing, and an applied pair moves its source's balance to its target. -/
+theorem upgradeTransfers_conserved {pre merged : BeaconState preset .hegota}
+    {xs : List ValidatorIndex} (unique : xs.Nodup)
+    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (xs.map (balanceOf merged)).sum = (xs.map (balanceOf pre)).sum := by
+  rw [balanceOf_mergeConsolidationRegistrations ok]
+  exact conserved xs unique _ _ (appliedConsolidations_valid inside)
+
+/-- Any successful order of the applied transfers leaves each balance of `xs` as the pass leaves it.
+
+The sources are distinct, and by distinct owners no target is a source.
+
+Which pairs apply still depends on the order in which the cap reads them. -/
+theorem upgradeTransfers_perm {pre merged second : BeaconState preset .hegota}
+    {xs : List ValidatorIndex} (unique : xs.Nodup) (owners : OwnersDistinct pre (by decide))
+    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    {fs : List (ValidatorIndex × ValidatorIndex)}
+    (perm : (appliedConsolidations (removeUnfinalizedRegistrations pre)).Perm fs)
+    (okF : fs.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2)
+      (removeUnfinalizedRegistrations pre) = .ok second)
+    {j : ValidatorIndex} (hj : j ∈ xs) : balanceOf merged j = balanceOf second j := by
+  -- A target at 8,191 ETH with sources at 2 and 1 ETH, under the cap 8,193 ETH, applies only one.
+  --
+  -- In that order the 2 ETH source applies at exactly 8,193 ETH; reversed, the 1 ETH source does.
+  have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
+  rw [balanceOf_mergeConsolidationRegistrations ok, balanceOf_foldlM_applyUpgradeConsolidation okF]
+  refine orderIndependent xs unique _ perm (appliedConsolidations_valid inside)
+    ((getConsolidationTargets_sources_nodup _).sublist (sub.map _)) (fun e member named => ?_) j hj
+  exact getConsolidationTargets_target_not_mem_sources
+    (ownersDistinct_removeUnfinalizedRegistrations owners) e (sub.subset member)
+    ((sub.map _).subset named)
 
 end EthLib.Consensus.MassConsolidation

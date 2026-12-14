@@ -7,6 +7,27 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The transfer lemmas read the applied pairs (pq-orbit-swarm task 372, first part)
+
+The consolidation line follows `work/pq-orbit-upstream-ready` at 60f972c2b, whose merge loop skips a pair it cannot apply.
+
+- **BREAKING CHANGE, statement change:** `MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` take a successful registration pass and read `appliedConsolidations`.
+
+  ```text
+  old: (ok : (getConsolidationTargets (removeUnfinalizedRegistrations pre)).foldlM
+         (fun b p => applyUpgradeConsolidation b p.1 p.2) (removeUnfinalizedRegistrations pre) = .ok post)
+       credit:    balanceOf post j = Σ i ∈ xs, if destination (getConsolidationTargets …) i = j then balanceOf pre i
+       conserved: Σ i ∈ xs, balanceOf post i = Σ i ∈ xs, balanceOf pre i
+       perm:      fs a permutation of getConsolidationTargets …, both folds succeed → balanceOf first j = balanceOf second j
+  new: (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+       credit:    balanceOf merged j = Σ i ∈ xs, if destination (appliedConsolidations …) i = j then balanceOf pre i
+       conserved: Σ i ∈ xs, balanceOf merged i = Σ i ∈ xs, balanceOf pre i
+       perm:      fs a permutation of appliedConsolidations …, its fold succeeds → balanceOf merged j = balanceOf second j
+  ```
+
+- **Documentation only:** `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements, which hold for every selected source, applied or skipped; their docstrings say so.
+- **New known answers:** `consolidations_order_two_then_one` and `consolidations_order_one_then_two` (family `pq-merge`), from pyspec at 60f972c2b: only the first of two sources into a target at 8,191 ETH applies.
+
 ### The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382, first part)
 
 The first loop of `process_validator_pq_registrations` follows ad64fb622 (fork.md:188–194), ahead of the consolidation pin d6491af02.

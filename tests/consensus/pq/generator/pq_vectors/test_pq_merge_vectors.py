@@ -117,3 +117,75 @@ def test_registrations_consolidate_and_store_caps(spec, phases, state):
     )
     _write(case, "pre.ssz", pre.encode_bytes())
     _write(case, "post.ssz", state.encode_bytes())
+
+
+def _order_case(spec, post_spec, state, sources, name):
+    """Run the registration pass with the consolidations of `sources` into 1, in that order."""
+    state = state.copy()
+    target = _registration(state, 1)
+    for source in sources:
+        state.validator_pq_registrations.append(
+            spec.ValidatorPQRegistration(
+                validator_index=source,
+                target_index=1,
+                pq_data=target.pq_data,
+                sweep_threshold=target.sweep_threshold,
+            )
+        )
+    total = sum(state.balances)
+    epoch = spec.get_current_epoch(state)
+    pre = state.copy()
+
+    post_spec.process_validator_pq_registrations(state)
+
+    applied, skipped = sources
+    assert sum(state.balances) == total
+    # The first source fits under the cap and moves; the second would exceed it and stays.
+    assert state.balances[1] == pre.balances[1] + pre.balances[applied]
+    assert state.balances[applied] == 0
+    assert state.validators[applied].exit_epoch == epoch
+    assert state.balances[skipped] == pre.balances[skipped]
+    assert state.validators[skipped] == pre.validators[skipped]
+    # The target counts its rounded balance at once, capped at `MAX_EFFECTIVE_BALANCE_PQ`.
+    assert state.validators[1].effective_balance == post_spec.MAX_EFFECTIVE_BALANCE_PQ
+    assert state.validators[1].withdrawal_credentials == pre.validators[1].withdrawal_credentials
+
+    case = OUT / "minimal/pq/fork/process_validator_pq_registrations" / name
+    _write(case, "pre.ssz", pre.encode_bytes())
+    _write(case, "post.ssz", state.encode_bytes())
+    return state
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+def test_consolidations_into_one_target_depend_on_order(spec, phases, state):
+    """Two consolidations into a target at 8,191 ETH, from sources at 2 and 1 ETH.
+
+    The cap admits a target balance of 8,193 ETH, so only the first source in order applies.
+    Validator 1 is the `0x02` target; every other validator has `0x01` credentials.
+    The target's credentials hold 8,192 ETH in bytes 1-2, which the pass leaves as they are.
+    """
+    post_spec = phases[PQ]
+    for index, validator in enumerate(state.validators):
+        if index == 1:
+            # 8,192 in increments of 1 ETH, little-endian.
+            stored = (8192).to_bytes(2, "little")
+            middle = stored + b"\x00" * 9
+            prefix = spec.COMPOUNDING_WITHDRAWAL_PREFIX
+        else:
+            middle = b"\x00" * 11
+            prefix = spec.ETH1_ADDRESS_WITHDRAWAL_PREFIX
+        validator.withdrawal_credentials = prefix + middle + ADDRESS
+    _set_balance(state, 1, 8191 * GWEI)
+    _set_balance(state, 2, 2 * GWEI)
+    _set_balance(state, 3, 1 * GWEI)
+    register_xmss_pubkeys(spec, state, [1])
+    _registration(state, 1).sweep_threshold = 2048
+    limit = post_spec.MAX_EFFECTIVE_BALANCE_PQ + post_spec.EFFECTIVE_BALANCE_INCREMENT
+    assert limit == 8193 * GWEI
+
+    first = _order_case(spec, post_spec, state, (2, 3), "consolidations_order_two_then_one")
+    second = _order_case(spec, post_spec, state, (3, 2), "consolidations_order_one_then_two")
+    assert first.balances[1] == 8193 * GWEI
+    assert second.balances[1] == 8192 * GWEI
