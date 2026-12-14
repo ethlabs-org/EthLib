@@ -1,0 +1,5 @@
+max_attestation_signatures_per_block: 128
+max_attestations_pq: 16
+max_orbit_attestation_signatures_per_block: 2
+limits_lowered: true
+xmss_active: false

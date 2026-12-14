@@ -21,6 +21,8 @@ It skips a single that fails a check, and one whose attester its group already h
 
 It also skips a new root once the groups reach `MAX_ATTESTATIONS_PQ`.
 
+It skips an orbit single once it holds `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` orbit singles.
+
 It stops once it holds its signature budget.
 
 The budget is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less the signatures of the attester slashings.
@@ -30,7 +32,8 @@ This file proves three facts about a successful run.
 * `computeBlockAttestations_groups`: each emitted attestation is the group of its ordered members.
   It has their committees, distinct seats, bits and signatures.
 * `computeBlockAttestations_covers`: each eligible single of a prefix is covered.
-  That needs the eligible pairs of that prefix to fit both caps.
+  That needs the eligible pairs of that prefix to fit the signature and group caps.
+  At most the orbit cap of the prefix's singles may be orbit singles.
 * `computeBlockAttestations_ok`: the run succeeds when every check reads.
   It also needs the data of one root to agree, and the signature cap to fit an attestation.
   The signatures of the attester slashings must be within the signature cap.
@@ -126,9 +129,28 @@ def CollectedGroup (config : Config) (checks : SignatureChecks)
       ((members.mergeSort fun a b => a.attesterIndex ≤ b.attesterIndex).map
         (·.signature)).toArray
 
-/-- All emitted groups, in output order, within both caps of the collector.
+/-- The orbit read of the collector on a single (`validator.md:369–370` at pq-orbit f48ccf95a).
 
-The signatures of the block's attester slashings count toward the signature cap. -/
+It reads whether the attester is in the orbit of the attesting set of the epoch of the slot.
+
+It fails when that set is not held. -/
+def collectOrbit (state : BeaconState preset .pq) (s : SingleAttestationPq) :
+    Except ProposerError Bool := do
+  let set ← (getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot)).mapError
+    .accessor
+  return set.orbit.data.contains s.attesterIndex
+
+/-- Whether a single is an orbit single: the orbit read gives true. -/
+def isOrbitSingle (state : BeaconState preset .pq) (s : SingleAttestationPq) : Bool :=
+  match collectOrbit state s with
+  | .ok orbit => orbit
+  | .error _ => false
+
+/-- All emitted groups, in output order, within the caps of the collector.
+
+The signatures of the block's attester slashings count toward the signature cap.
+
+At most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` members are orbit singles. -/
 def CollectedGroups (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (attesterSlashings : List (AttesterSlashing preset .pq))
@@ -137,51 +159,67 @@ def CollectedGroups (config : Config) (checks : SignatureChecks)
   groups.length ≤ preset.MAX_ATTESTATIONS_PQ.toNat ∧
   (groups.map (·.2.length)).sum + slashingSignatureCount attesterSlashings ≤
     preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
-  List.Forall₂ (fun g a => CollectedGroup config checks state singles g.1 g.2 a) groups out.toList
+  List.Forall₂ (fun g a => CollectedGroup config checks state singles g.1 g.2 a) groups out.toList ∧
+  (groups.map fun g => (g.2.filter (isOrbitSingle state)).length).sum ≤
+    preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
 
 /-! ## The loop of the collector -/
 
 /-- One step of the loop of the collector, as the routine elaborates it.
 
-The loop stops at `signatureBudget` signatures. -/
+The loop stops at `signatureBudget` signatures.
+
+Its state is the groups, the count of signatures and the count of orbit signatures. -/
 def collectBody (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
-    (signatureBudget : Nat) (s : SingleAttestationPq) (acc : Array CollectorGroup × Nat) :
-    Except ProposerError (ForInStep (Array CollectorGroup × Nat)) :=
+    (signatureBudget : Nat) (s : SingleAttestationPq) (acc : Array CollectorGroup × Nat × Nat) :
+    Except ProposerError (ForInStep (Array CollectorGroup × Nat × Nat)) :=
   let groups := acc.fst
-  let count := acc.snd
-  if count == signatureBudget then pure (.done (groups, count))
+  let count := acc.snd.fst
+  let orbitCount := acc.snd.snd
+  if count == signatureBudget then pure (.done (groups, count, orbitCount))
   else
     let epoch := computeEpochAtSlot preset s.data.slot
     do
     let perSlot ← Except.mapError ProposerError.accessor
       (getCommitteeCountPerSlotChecked state epoch)
-    if s.committeeIndex ≥ perSlot then pure (.yield (groups, count))
+    if s.committeeIndex ≥ perSlot then pure (.yield (groups, count, orbitCount))
     else do
       let committee ← Except.mapError ProposerError.accessor
         (getBeaconCommittee state s.data.slot s.committeeIndex)
-      if !committee.contains s.attesterIndex then pure (.yield (groups, count))
+      if !committee.contains s.attesterIndex then pure (.yield (groups, count, orbitCount))
       else do
         let domain ← Except.mapError ProposerError.accessor
           (getDomain config state DOMAIN_BEACON_ATTESTER (some s.data.target.epoch))
         let root ← Except.mapError ProposerError.ssz (computeSigningRoot s.data domain)
         if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
-            (pqSigningMessage root) s.signature then pure (.yield (groups, count))
+            (pqSigningMessage root) s.signature then pure (.yield (groups, count, orbitCount))
         else do
-          let dataRoot ← Except.mapError ProposerError.ssz (SszType.hashTreeRoot s.data)
-          let jp : Unit → Array CollectorGroup →
-              Except ProposerError (ForInStep (Array CollectorGroup × Nat)) :=
-            fun _ groups => pure (.yield (groups, count + 1))
-          match groups.findFinIdx? (fun g => g.fst == dataRoot) with
-          | some i =>
-            match groups[i] with
-            | (key, data, members) =>
-              if members.any (fun m => m.attesterIndex == s.attesterIndex) then
-                pure (.yield (groups, count))
-              else jp () (groups.set i (key, data, s :: members))
-          | _ =>
-            if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then
-              pure (.yield (groups, count))
-            else jp () (groups.push (dataRoot, s.data, [s]))
+          let set ← Except.mapError ProposerError.accessor
+            (getAttestingSet state (by decide) epoch)
+          let isOrbit := set.orbit.data.contains s.attesterIndex
+          if isOrbit && orbitCount == preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then
+            pure (.yield (groups, count, orbitCount))
+          else do
+            let dataRoot ← Except.mapError ProposerError.ssz (SszType.hashTreeRoot s.data)
+            let jp : Unit → Array CollectorGroup →
+                Except ProposerError (ForInStep (Array CollectorGroup × Nat × Nat)) :=
+              fun _ groups =>
+                let count := count + 1
+                if isOrbit then
+                  let orbitCount := orbitCount + 1
+                  pure (.yield (groups, count, orbitCount))
+                else pure (.yield (groups, count, orbitCount))
+            match groups.findFinIdx? (fun g => g.fst == dataRoot) with
+            | some i =>
+              match groups[i] with
+              | (key, data, members) =>
+                if members.any (fun m => m.attesterIndex == s.attesterIndex) then
+                  pure (.yield (groups, count, orbitCount))
+                else jp () (groups.set i (key, data, s :: members))
+            | _ =>
+              if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then
+                pure (.yield (groups, count, orbitCount))
+              else jp () (groups.push (dataRoot, s.data, [s]))
 
 /-- The admission of an eligible single with data root `r`, after the checks and the stop. -/
 def collectAdmit (groups : Array CollectorGroup) (count : Nat) (s : SingleAttestationPq)
@@ -196,18 +234,42 @@ def collectAdmit (groups : Array CollectorGroup) (count : Nat) (s : SingleAttest
     if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then (groups, count)
     else (groups.push (r, s.data, [s]), count + 1)
 
-/-- A loop step stops at the signature budget, skips an ineligible single, or admits one. -/
+/-- The admission with the orbit count: it rises with the count when the single is an orbit single.
+-/
+def collectAdmitOrbit (groups : Array CollectorGroup) (count orbitCount : Nat)
+    (s : SingleAttestationPq) (r : Root) (orbit : Bool) : Array CollectorGroup × Nat × Nat :=
+  ((collectAdmit (preset := preset) groups count s r).1,
+    (collectAdmit (preset := preset) groups count s r).2,
+    if orbit then orbitCount + ((collectAdmit (preset := preset) groups count s r).2 - count)
+    else orbitCount)
+
+/-- The data of a single has a root. -/
+private theorem hashTreeRoot_data (s : SingleAttestationPq) :
+    ∃ root, SszType.hashTreeRoot s.data = .ok root :=
+  SszType.hashTreeRoot_total (SszType.AlwaysSized.sized s.data)
+
+/-- A loop step stops at the signature budget, skips a single, or admits one.
+
+It skips an ineligible single, and an orbit single at the orbit cap. -/
 theorem collectBody_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {signatureBudget : Nat} {s : SingleAttestationPq}
     {groups : Array CollectorGroup}
-    {count : Nat} {step : ForInStep (Array CollectorGroup × Nat)}
-    (stepped : collectBody config checks state signatureBudget s (groups, count) = .ok step) :
-    (count = signatureBudget ∧ step = .done (groups, count)) ∨
+    {count orbitCount : Nat} {step : ForInStep (Array CollectorGroup × Nat × Nat)}
+    (stepped :
+      collectBody config checks state signatureBudget s (groups, count, orbitCount) = .ok step) :
+    (count = signatureBudget ∧ step = .done (groups, count, orbitCount)) ∨
     (count ≠ signatureBudget ∧
-      collectCheck config checks state s = .ok none ∧ step = .yield (groups, count)) ∨
+      collectCheck config checks state s = .ok none ∧ step = .yield (groups, count, orbitCount)) ∨
     (count ≠ signatureBudget ∧
-      ∃ r, collectCheck config checks state s = .ok (some r) ∧
-        step = .yield (collectAdmit (preset := preset) groups count s r)) := by
+      (∃ r, collectCheck config checks state s = .ok (some r)) ∧ collectOrbit state s = .ok true ∧
+      orbitCount = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat ∧
+      step = .yield (groups, count, orbitCount)) ∨
+    (count ≠ signatureBudget ∧
+      ∃ r orbit, collectCheck config checks state s = .ok (some r) ∧
+        collectOrbit state s = .ok orbit ∧
+        ¬(orbit = true ∧ orbitCount = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) ∧
+        step =
+          .yield (collectAdmitOrbit (preset := preset) groups count orbitCount s r orbit)) := by
   unfold collectBody at stepped
   by_cases full : count = signatureBudget
   · left
@@ -217,7 +279,7 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
   have notFull : (count == signatureBudget) = false := by
     simpa using full
   simp only [notFull, Bool.false_eq_true, ↓reduceIte] at stepped
-  unfold collectCheck
+  unfold collectCheck collectOrbit
   cases perSlotOk : getCommitteeCountPerSlotChecked state
       (computeEpochAtSlot preset s.data.slot) with
   | error e => simp [perSlotOk, Except.mapError, bind, Except.bind] at stepped
@@ -248,24 +310,33 @@ theorem collectBody_ok {config : Config} {checks : SignatureChecks}
   · simp only [bad, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at stepped ⊢
     exact .inl ⟨full, trivial, stepped.symm⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
-  cases dataRootOk : SszType.hashTreeRoot s.data with
-  | error e => simp [dataRootOk] at stepped
-  | ok dataRoot =>
-  simp only [dataRootOk, pure, Except.pure] at stepped ⊢
-  refine .inr ⟨full, dataRoot, rfl, ?_⟩
-  unfold collectAdmit
+  obtain ⟨dataRoot, dataRootOk⟩ := hashTreeRoot_data s
+  cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
+  | error e => simp [setOk] at stepped
+  | ok set =>
+  simp only [setOk, dataRootOk, pure, Except.pure] at stepped ⊢
+  right
+  by_cases skip : (set.orbit.data.contains s.attesterIndex &&
+      orbitCount == preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) = true
+  · simp only [skip, ↓reduceIte, Except.ok.injEq] at stepped
+    simp only [Bool.and_eq_true, beq_iff_eq] at skip
+    exact .inl ⟨full, ⟨dataRoot, rfl⟩, by rw [skip.1], skip.2, stepped.symm⟩
+  simp only [skip, Bool.false_eq_true, ↓reduceIte] at stepped
+  simp only [Bool.and_eq_true, beq_iff_eq] at skip
+  refine .inr ⟨full, dataRoot, set.orbit.data.contains s.attesterIndex, rfl, rfl, skip, ?_⟩
+  unfold collectAdmitOrbit collectAdmit
   cases found : groups.findFinIdx? (fun g => g.fst == dataRoot) with
   | none =>
     simp only [found] at stepped ⊢
-    split at stepped <;> simp_all
+    by_cases o : s.attesterIndex ∈ set.orbit.data <;> split at stepped <;> split <;> simp_all
   | some i =>
     simp only [found] at stepped ⊢
     by_cases dup : ∃ x ∈ groups[i].2.2, x.attesterIndex = s.attesterIndex
     · simp_all
     · have fresh : (groups[i].2.2.any fun m => m.attesterIndex == s.attesterIndex) = false := by
         simpa using dup
-      simp only [fresh, Bool.false_eq_true, ↓reduceIte, Except.ok.injEq] at stepped ⊢
-      exact stepped.symm
+      simp only [fresh, Bool.false_eq_true, ↓reduceIte] at stepped ⊢
+      by_cases o : s.attesterIndex ∈ set.orbit.data <;> simp_all
 
 /-! ## The invariant of the loop -/
 
@@ -516,6 +587,91 @@ theorem CollectInv.admit {config : Config} {checks : SignatureChecks}
         subst mm
         exact ⟨List.mem_append_right _ (List.mem_singleton_self _), eligible⟩
 
+/-- The members of the groups. -/
+def groupMembers (groups : List CollectorGroup) : List SingleAttestationPq :=
+  groups.flatMap (·.2.2)
+
+/-- What the loop holds of its orbit count: the orbit singles among the members, within the cap. -/
+def OrbitInv (state : BeaconState preset .pq) (groups : Array CollectorGroup) (orbitCount : Nat) :
+    Prop :=
+  ((groupMembers groups.toList).filter (isOrbitSingle state)).length = orbitCount ∧
+    orbitCount ≤ preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+
+/-- Adding a member to group `i` adds it to the members. -/
+private theorem groupMembers_set_perm {l : List CollectorGroup} {i : Nat} (hi : i < l.length)
+    (x : SingleAttestationPq) :
+    (groupMembers (l.set i (l[i].1, l[i].2.1, x :: l[i].2.2))).Perm (x :: groupMembers l) := by
+  have split : groupMembers l = groupMembers (l.take i) ++ l[i].2.2 ++
+      groupMembers (l.drop (i + 1)) := by
+    have whole := List.take_append_drop i l
+    rw [← List.getElem_cons_drop hi] at whole
+    conv_lhs => rw [← whole]
+    simp only [groupMembers, List.flatMap_append, List.flatMap_cons, List.append_assoc]
+  rw [split, List.set_eq_take_append_cons_drop, ite_eq_left_of_eq_true _ _ (eq_true hi)]
+  simp only [groupMembers, List.flatMap_append, List.flatMap_cons, List.cons_append,
+    List.append_assoc]
+  exact List.perm_middle
+
+/-- The loop starts with no orbit single. -/
+theorem OrbitInv.start {state : BeaconState preset .pq} :
+    OrbitInv state (#[] : Array CollectorGroup) 0 :=
+  ⟨rfl, Nat.zero_le _⟩
+
+/-- An admission keeps the orbit invariant, when the orbit cap does not skip the single. -/
+theorem OrbitInv.admit {state : BeaconState preset .pq} {groups : Array CollectorGroup}
+    {count orbitCount : Nat} (inv : OrbitInv state groups orbitCount) {x : SingleAttestationPq}
+    {r : Root} {orbit : Bool} (read : collectOrbit state x = .ok orbit)
+    (room :
+      ¬(orbit = true ∧ orbitCount = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)) :
+    OrbitInv state (collectAdmitOrbit (preset := preset) groups count orbitCount x r orbit).1
+      (collectAdmitOrbit (preset := preset) groups count orbitCount x r orbit).2.2 := by
+  have single : isOrbitSingle state x = orbit := by simp [isOrbitSingle, read]
+  -- A new member raises the orbit count by its orbit bit, within the cap.
+  have grown : ∀ members : List SingleAttestationPq,
+      members.Perm (x :: groupMembers groups.toList) →
+      (members.filter (isOrbitSingle state)).length =
+        (if orbit then orbitCount + 1 else orbitCount) ∧
+      (if orbit then orbitCount + 1 else orbitCount) ≤
+        preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+    intro members perm
+    rw [(perm.filter _).length_eq, List.filter_cons, single]
+    have bound := inv.2
+    have counted := inv.1
+    cases orbit
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      exact ⟨counted, bound⟩
+    · simp only [↓reduceIte, List.length_cons, true_and] at room ⊢
+      omega
+  unfold collectAdmitOrbit collectAdmit
+  cases found : groups.findFinIdx? (fun g => g.fst == r) with
+  | some i =>
+    by_cases dup : (groups[i].2.2.any fun m => m.attesterIndex == x.attesterIndex) = true
+    · simp only [dup, ↓reduceIte, Nat.sub_self, Nat.add_zero, ite_self]
+      exact inv
+    simp only [dup, Bool.false_eq_true, ↓reduceIte, Nat.add_sub_cancel_left]
+    have iLt : i.val < groups.toList.length := by simp
+    have perm := groupMembers_set_perm iLt x
+    simp only [Array.getElem_toList] at perm
+    have := grown _ perm
+    simp only [OrbitInv, Array.toList_set]
+    cases orbit <;> simpa using this
+  | none =>
+    by_cases capped : groups.size = preset.MAX_ATTESTATIONS_PQ.toNat
+    · simp only [capped, beq_self_eq_true, ↓reduceIte, Nat.sub_self, Nat.add_zero,
+        ite_self]
+      exact inv
+    have notCapped : (groups.size == preset.MAX_ATTESTATIONS_PQ.toNat) = false := by
+      simpa using capped
+    simp only [notCapped, Bool.false_eq_true, ↓reduceIte, Nat.add_sub_cancel_left]
+    have perm : (groupMembers (groups.push (r, x.data, [x])).toList).Perm
+        (x :: groupMembers groups.toList) := by
+      simp only [groupMembers, Array.toList_push, List.flatMap_append, List.flatMap_cons,
+        List.flatMap_nil, List.append_nil]
+      exact List.perm_append_singleton _ _
+    have := grown _ perm
+    simp only [OrbitInv]
+    cases orbit <;> simpa using this
+
 /-- The demand of a prefix lies in the demand of the whole list. -/
 theorem demandPairs_subset_of_prefix {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {read pre : List SingleAttestationPq} (within : read <+: pre) :
@@ -560,23 +716,80 @@ private theorem CollectCov.step {config : Config} {checks : SignatureChecks}
     · exact inside v (same ▸ vIn) (same ▸ List.prefix_refl _) r ok
     · exact grows (cov v (.inr ⟨vIn, earlier⟩) r ok)
 
+/-- The members of the groups do not repeat: each member gives its pair, and the pairs do not. -/
+theorem CollectInv.members_nodup {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {read : List SingleAttestationPq}
+    {groups : Array CollectorGroup} {count : Nat}
+    (inv : CollectInv config checks state signatureBudget read groups count) :
+    (groupMembers groups.toList).Nodup := by
+  let rootOf : SingleAttestationPq → Root := fun m =>
+    match collectCheck config checks state m with
+    | .ok (some r) => r
+    | _ => default
+  have paired : (groupMembers groups.toList).map (fun m => (rootOf m, m.attesterIndex)) =
+      admittedPairs groups.toList := by
+    unfold groupMembers admittedPairs
+    rw [List.map_flatMap]
+    refine List.flatMap_congr fun g gIn => List.map_congr_left fun m mIn => ?_
+    have eligible := ((inv.group g gIn).2.2 m mIn).2
+    simp only [rootOf, eligible]
+  have pairs := inv.pairs
+  rw [← paired] at pairs
+  exact pairs.of_map _
+
+/-- The orbit cap skips no orbit single of a prefix with at most the orbit cap of orbit singles.
+
+At the cap the members hold the cap of orbit singles, all read before it. -/
+theorem orbit_skip_absurd {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {signatureBudget : Nat}
+    {pre read : List SingleAttestationPq} {x : SingleAttestationPq}
+    {groups : Array CollectorGroup} {count orbitCount : Nat}
+    (inv : CollectInv config checks state signatureBudget read groups count)
+    (orbitInv : OrbitInv state groups orbitCount)
+    (orbitLimit : (pre.filter (isOrbitSingle state)).length ≤
+      preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+    (within : read ++ [x] <+: pre) (orbit : collectOrbit state x = .ok true)
+    (full : orbitCount = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) : False := by
+  classical
+  -- The orbit members number the cap and lie among the orbit singles read.
+  have sub : (groupMembers groups.toList).filter (isOrbitSingle state) ⊆
+      read.filter (isOrbitSingle state) := by
+    intro m mIn
+    rw [List.mem_filter] at mIn ⊢
+    refine ⟨?_, mIn.2⟩
+    obtain ⟨g, gIn, mg⟩ := List.mem_flatMap.mp mIn.1
+    exact ((inv.group g gIn).2.2 m mg).1
+  have le := (inv.members_nodup.filter _).length_le_of_subset sub
+  rw [orbitInv.1, full] at le
+  -- The single itself is one more orbit single of the prefix.
+  have more := ((within.filter (isOrbitSingle state)).length_le)
+  have single : isOrbitSingle state x = true := by simp [isOrbitSingle, orbit]
+  simp only [List.filter_append, List.filter_cons, single, ↓reduceIte, List.filter_nil,
+    List.length_append, List.length_singleton] at more
+  omega
+
 /-- A successful loop ends in groups that keep the invariant over some prefix of the input.
 
-When the eligible pairs of a prefix `pre` fit both limits, the groups hold the pair of each of them.
+When the eligible pairs of a prefix `pre` fit three limits, the groups hold the pair of each.
 
-The limits are the signature budget and the group cap.
+The limits are the signature budget, the group cap and the orbit cap.
+
+The orbit limit counts the prefix's raw orbit singles, not its distinct eligible pairs.
 
 Those are the pairs of the eligible singles of `pre`. -/
 theorem collect_loop {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {signatureBudget : Nat}
-    {pre suf : List SingleAttestationPq} {out : Array CollectorGroup × Nat}
-    (looped : forIn (pre ++ suf) ((#[] : Array CollectorGroup), 0)
+    {pre suf : List SingleAttestationPq} {out : Array CollectorGroup × Nat × Nat}
+    (looped : forIn (pre ++ suf) ((#[] : Array CollectorGroup), 0, 0)
       (collectBody config checks state signatureBudget) = .ok out)
     (signatures : (demandPairs config checks state pre).length ≤ signatureBudget)
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
-      preset.MAX_ATTESTATIONS_PQ.toNat) :
+      preset.MAX_ATTESTATIONS_PQ.toNat)
+    (orbitLimit : (pre.filter (isOrbitSingle state)).length ≤
+      preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat) :
     (∃ read, read <+: pre ++ suf ∧
-      CollectInv config checks state signatureBudget read out.1 out.2) ∧
+      CollectInv config checks state signatureBudget read out.1 out.2.1) ∧
+    OrbitInv state out.1 out.2.2 ∧
     ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
       (r, v.attesterIndex) ∈ admittedPairs out.1.toList := by
   -- The coverage of every single of `pre` when the signature budget stops the loop.
@@ -603,23 +816,28 @@ theorem collect_loop {config : Config} {checks : SignatureChecks}
       cases vIn
   refine forIn_ok_invariant
     (fun read st => read <+: pre ++ suf ∧
-      CollectInv config checks state signatureBudget read st.1 st.2 ∧
-      CollectCov config checks state pre read st.1)
+      CollectInv config checks state signatureBudget read st.1 st.2.1 ∧
+      OrbitInv state st.1 st.2.2 ∧ CollectCov config checks state pre read st.1)
     (fun st => (∃ read, read <+: pre ++ suf ∧
-        CollectInv config checks state signatureBudget read st.1 st.2) ∧
+        CollectInv config checks state signatureBudget read st.1 st.2.1) ∧
+      OrbitInv state st.1 st.2.2 ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
         (r, v.attesterIndex) ∈ admittedPairs st.1.toList)
-    ⟨List.nil_prefix, CollectInv.start, start⟩ ?_ ?_ ?_ looped
-  · rintro read x rest st st' split ⟨-, inv, cov⟩ stepped
-    obtain ⟨groups, count⟩ := st
+    ⟨List.nil_prefix, CollectInv.start, OrbitInv.start, start⟩ ?_ ?_ ?_ looped
+  · rintro read x rest st st' split ⟨-, inv, orbitInv, cov⟩ stepped
+    obtain ⟨groups, count, orbitCount⟩ := st
     have readPrefix : read ++ [x] <+: pre ++ suf := ⟨rest, by rw [split]; simp⟩
-    rcases collectBody_ok stepped with ⟨-, stop⟩ | ⟨-, skipped, ⟨⟩⟩ | ⟨notFull, r, ok, ⟨⟩⟩
+    rcases collectBody_ok stepped with ⟨-, stop⟩ | ⟨-, skipped, ⟨⟩⟩ |
+      ⟨-, -, orbit, full, ⟨⟩⟩ | ⟨notFull, r, orbit, ok, orbitOk, room, ⟨⟩⟩
     · cases stop
-    · refine ⟨readPrefix, inv.extend x, cov.step (fun _ h => h) fun _ r' ok' => ?_⟩
+    · refine ⟨readPrefix, inv.extend x, orbitInv, cov.step (fun _ h => h) fun _ r' ok' => ?_⟩
       rw [skipped] at ok'
       cases ok'
+    · -- An orbit single of the prefix is never skipped at the orbit cap.
+      refine ⟨readPrefix, inv.extend x, orbitInv, cov.step (fun _ h => h) fun within _ _ => ?_⟩
+      exact (orbit_skip_absurd inv orbitInv orbitLimit within orbit full).elim
     · obtain ⟨inv', grows, admitted⟩ := inv.admit notFull ok
-      refine ⟨readPrefix, inv', cov.step grows fun within r' ok' => ?_⟩
+      refine ⟨readPrefix, inv', orbitInv.admit orbitOk room, cov.step grows fun within r' ok' => ?_⟩
       rw [ok] at ok'
       cases ok'
       rcases admitted with held | ⟨capped, noRoot⟩
@@ -637,14 +855,17 @@ theorem collect_loop {config : Config} {checks : SignatureChecks}
           mem_demandPairs.mpr ⟨x, within.subset (by simp), ok, rfl⟩, rfl⟩)) noRoot
       rw [List.length_map, Array.length_toList, capped] at lt
       exact absurd groupLimit (Nat.not_le_of_lt lt)
-  · rintro read x rest st st' split ⟨readPrefix, inv, cov⟩ stepped
-    obtain ⟨groups, count⟩ := st
-    rcases collectBody_ok stepped with ⟨full, ⟨⟩⟩ | ⟨_, _, stop⟩ | ⟨_, _, _, stop⟩
-    · exact ⟨⟨read, readPrefix, inv⟩, atStop read groups count readPrefix inv cov full⟩
+  · rintro read x rest st st' split ⟨readPrefix, inv, orbitInv, cov⟩ stepped
+    obtain ⟨groups, count, orbitCount⟩ := st
+    rcases collectBody_ok stepped with ⟨full, ⟨⟩⟩ | ⟨_, _, stop⟩ | ⟨_, _, _, _, stop⟩ |
+      ⟨_, _, _, _, _, _, stop⟩
+    · exact ⟨⟨read, readPrefix, inv⟩, orbitInv,
+        atStop read groups count readPrefix inv cov full⟩
     · cases stop
     · cases stop
-  · rintro ⟨groups, count⟩ ⟨readPrefix, inv, cov⟩
-    exact ⟨⟨_, readPrefix, inv⟩, fun v vIn r ok =>
+    · cases stop
+  · rintro ⟨groups, count, orbitCount⟩ ⟨readPrefix, inv, orbitInv, cov⟩
+    exact ⟨⟨_, readPrefix, inv⟩, orbitInv, fun v vIn r ok =>
       cov v (.inr ⟨vIn, List.prefix_append pre suf⟩) r ok⟩
 
 /-- The emission of one group, as the routine writes it. -/
@@ -854,7 +1075,7 @@ theorem computeBlockAttestations_eq {config : Config} {checks : SignatureChecks}
     computeBlockAttestations config checks state singles attesterSlashings =
       if slashingSignatureCount attesterSlashings ≤
           preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then
-        (forIn singles ((#[] : Array CollectorGroup), 0) (collectBody config checks state
+        (forIn singles ((#[] : Array CollectorGroup), 0, 0) (collectBody config checks state
           (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
             slashingSignatureCount attesterSlashings))) >>=
           fun r => r.1.mapM (emitGroup state)
@@ -961,14 +1182,38 @@ theorem collectCheck_some {config : Config} {checks : SignatureChecks}
   exact ⟨⟨committee, rfl, by simpa using absent⟩,
     ⟨domain, root, rfl, rootOk, by simpa using bad⟩, rfl⟩
 
+/-- The orbit read of a single succeeds when its checks read.
+
+The checks first count the committees of the single's slot epoch, which reads its attesting set. -/
+theorem collectOrbit_ok_of_collectCheck {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {s : SingleAttestationPq} {result : Option Root}
+    (checked : collectCheck config checks state s = .ok result) :
+    ∃ orbit, collectOrbit state s = .ok orbit := by
+  unfold collectCheck at checked
+  -- The checks read the count of committees first, so that read succeeds.
+  obtain ⟨count, counted⟩ : ∃ count, getCommitteeCountPerSlotChecked state
+      (computeEpochAtSlot preset s.data.slot) = .ok count := by
+    cases h : getCommitteeCountPerSlotChecked state (computeEpochAtSlot preset s.data.slot) with
+    | error e => simp [h, Except.mapError, bind, Except.bind] at checked
+    | ok n => exact ⟨n, rfl⟩
+  -- From PQ the count reads the attesting set of the epoch.
+  cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
+  | error e =>
+    simp [getCommitteeCountPerSlotChecked, getActiveValidatorIndicesChecked, setOk,
+      bind, Except.bind] at counted
+  | ok set =>
+    exact ⟨set.orbit.data.contains s.attesterIndex, by
+      simp [collectOrbit, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]⟩
+
 /-- A step of the loop succeeds when every read of the checks of its single succeeds. -/
 theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {s : SingleAttestationPq}
     (reads : ∃ result, collectCheck config checks state s = .ok result)
-    (signatureBudget : Nat) (acc : Array CollectorGroup × Nat) :
+    (signatureBudget : Nat) (acc : Array CollectorGroup × Nat × Nat) :
     ∃ step, collectBody config checks state signatureBudget s acc = .ok step := by
   obtain ⟨result, checked⟩ := reads
-  obtain ⟨groups, count⟩ := acc
+  obtain ⟨orbit, orbitOk⟩ := collectOrbit_ok_of_collectCheck checked
+  obtain ⟨groups, count, orbitCount⟩ := acc
   unfold collectBody
   unfold collectCheck at checked
   by_cases full : (count == signatureBudget) = true
@@ -1001,6 +1246,9 @@ theorem collectBody_exists_ok {config : Config} {checks : SignatureChecks}
       (pqSigningMessage root) s.signature) = true
   · exact ⟨_, by simp only [bad, ↓reduceIte]; rfl⟩
   simp only [bad, Bool.false_eq_true, ↓reduceIte] at checked ⊢
+  cases setOk : getAttestingSet state (by decide) (computeEpochAtSlot preset s.data.slot) with
+  | error e => simp [collectOrbit, setOk, Except.mapError, bind, Except.bind] at orbitOk
+  | ok set =>
   cases dataRootOk : SszType.hashTreeRoot s.data with
   | error e => simp [dataRootOk] at checked
   | ok dataRoot =>
@@ -1145,6 +1393,11 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
       slashingSignatureCount attesterSlashings ≤ preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
       preset.MAX_ATTESTATIONS_PQ.toNat)
+    -- At most the orbit cap of the prefix's singles are orbit singles.
+    --
+    -- It counts raw singles, not distinct eligible pairs.
+    (orbitLimit : (pre.filter (isOrbitSingle state)).length ≤
+      preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
     (sameData : SameDataAtRoot config checks state (pre ++ suf)) :
     ∃ groups, CollectedGroups config checks state (pre ++ suf) attesterSlashings groups out ∧
       ∀ v ∈ pre, ∀ r, collectCheck config checks state v = .ok (some r) →
@@ -1154,9 +1407,10 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
     Nat.le_of_add_left_le signatures
   rw [computeBlockAttestations_eq, ite_eq_left fits, bind_ok_iff] at computed
   obtain ⟨st, looped, emitted⟩ := computed
-  obtain ⟨⟨read, readPrefix, inv⟩, cov⟩ := collect_loop looped (by omega) groupLimit
+  obtain ⟨⟨read, readPrefix, inv⟩, orbitInv, cov⟩ :=
+    collect_loop looped (by omega) groupLimit orbitLimit
   have emits := forall₂_of_array_mapM emitted
-  refine ⟨st.1.toList.map fun g => (g.2.1, g.2.2), ⟨?_, ?_, ?_⟩, ?_⟩
+  refine ⟨st.1.toList.map fun g => (g.2.1, g.2.2), ⟨?_, ?_, ?_, ?_⟩, ?_⟩
   · simpa using inv.sized
   · -- The pairs held are within the budget, so with the slashings they are within the cap.
     have capped := inv.capped
@@ -1169,6 +1423,10 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
   · rw [List.forall₂_map_left_iff]
     exact forall₂_imp_mem emits fun g gIn a emitted =>
       collectedGroup_of_inv within nodup inRange room sameData readPrefix.subset inv gIn emitted
+  · -- The orbit singles among the members are the orbit count, within the orbit cap.
+    have counted := orbitInv.1
+    rw [groupMembers, List.filter_flatMap, List.length_flatMap] at counted
+    simpa [List.map_map, Function.comp_def, counted] using orbitInv.2
   · intro v vIn r eligible
     have held := cov v vIn r eligible
     simp only [admittedPairs, List.mem_flatMap, List.mem_map, Prod.mk.injEq] at held
@@ -1177,6 +1435,392 @@ theorem computeBlockAttestations_covers {config : Config} {checks : SignatureChe
     refine ⟨(g.2.1, g.2.2), List.mem_map.mpr ⟨g, gIn, rfl⟩, ?_, m, mIn, sameIndex⟩
     rw [← wData]
     exact sameData w (readPrefix.subset (members w wIn).1) v (List.mem_append_left _ vIn) r
+      (sameRoot ▸ (members w wIn).2) eligible
+
+/-! ## The cover by core and orbit demand -/
+
+/-- The eligible pairs of the core singles of a list: those the orbit read does not mark. -/
+def coreDemand (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
+    (singles : List SingleAttestationPq) : List (Root × ValidatorIndex) :=
+  demandPairs config checks state (singles.filter fun s => !isOrbitSingle state s)
+
+/-- The eligible pairs of the orbit singles of a list. -/
+def orbitDemand (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
+    (singles : List SingleAttestationPq) : List (Root × ValidatorIndex) :=
+  demandPairs config checks state (singles.filter (isOrbitSingle state))
+
+/-- Two singles with one data and one attester have the same orbit read. -/
+theorem isOrbitSingle_congr {state : BeaconState preset .pq} {a b : SingleAttestationPq}
+    (data : a.data = b.data) (attester : a.attesterIndex = b.attesterIndex) :
+    isOrbitSingle state a = isOrbitSingle state b := by
+  unfold isOrbitSingle collectOrbit
+  rw [data, attester]
+
+/-- The demand of a sublist lies in the demand of the list. -/
+private theorem demandPairs_subset_of_sublist {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {small large : List SingleAttestationPq}
+    (within : small.Sublist large) :
+    demandPairs config checks state small ⊆ demandPairs config checks state large := by
+  intro p mem
+  obtain ⟨s, sIn, ok, same⟩ := mem_demandPairs.mp mem
+  exact mem_demandPairs.mpr ⟨s, within.subset sIn, ok, same⟩
+
+/-- A pair of the core demand is in no orbit pair of the same list's singles.
+
+That is, eligible singles with one root and one attester have one data, so one orbit read. -/
+private theorem not_orbit_of_coreDemand {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    (sameData : SameDataAtRoot config checks state singles) {p : Root × ValidatorIndex}
+    (core : p ∈ coreDemand config checks state singles) {m : SingleAttestationPq}
+    (mIn : m ∈ singles) (ok : collectCheck config checks state m = .ok (some p.1))
+    (attester : m.attesterIndex = p.2) : isOrbitSingle state m = false := by
+  obtain ⟨a, aIn, aOk, aSame⟩ := mem_demandPairs.mp core
+  have aCore := (List.mem_filter.mp aIn).2
+  rw [Bool.not_eq_true'] at aCore
+  rw [isOrbitSingle_congr (sameData m mIn a (List.mem_of_mem_filter aIn) p.1 ok aOk)
+    (attester.trans aSame.symm)]
+  exact aCore
+
+/-- The core and orbit demand of a list are no more than its demand. -/
+theorem coreDemand_add_orbitDemand_le {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {singles : List SingleAttestationPq}
+    (sameData : SameDataAtRoot config checks state singles) :
+    (coreDemand config checks state singles).length +
+        (orbitDemand config checks state singles).length ≤
+      (demandPairs config checks state singles).length := by
+  rw [← List.length_append]
+  refine length_le_of_subset ?_ (List.nodup_dedup _) ?_
+  · refine List.nodup_append.mpr ⟨List.nodup_dedup _, List.nodup_dedup _, ?_⟩
+    intro p core q orbit same
+    subst same
+    obtain ⟨b, bIn, bOk, bSame⟩ := mem_demandPairs.mp orbit
+    have bOrbit := (List.mem_filter.mp bIn).2
+    rw [not_orbit_of_coreDemand sameData core (List.mem_of_mem_filter bIn) bOk bSame] at bOrbit
+    cases bOrbit
+  · intro p mem
+    rcases List.mem_append.mp mem with core | orbit
+    · exact demandPairs_subset_of_sublist (List.filter_sublist) core
+    · exact demandPairs_subset_of_sublist (List.filter_sublist) orbit
+
+/-- The orbit members of the groups, as pairs of root and attester. -/
+def orbitPairs (state : BeaconState preset .pq) (groups : List CollectorGroup) :
+    List (Root × ValidatorIndex) :=
+  groups.flatMap fun g => (g.2.2.filter (isOrbitSingle state)).map fun m => (g.1, m.attesterIndex)
+
+/-- The orbit pairs of the groups are a sublist of their pairs. -/
+private theorem orbitPairs_sublist (state : BeaconState preset .pq) (groups : List CollectorGroup) :
+    (orbitPairs state groups).Sublist (admittedPairs groups) := by
+  induction groups with
+  | nil => exact List.Sublist.slnil
+  | cons g rest ih =>
+    simp only [orbitPairs, admittedPairs, List.flatMap_cons] at ih ⊢
+    exact ((List.filter_sublist).map _).append ih
+
+/-- The orbit pairs of the groups number their orbit members. -/
+private theorem orbitPairs_length (state : BeaconState preset .pq) (groups : List CollectorGroup) :
+    (orbitPairs state groups).length =
+      ((groupMembers groups).filter (isOrbitSingle state)).length := by
+  simp [orbitPairs, groupMembers, List.filter_flatMap, List.length_flatMap]
+
+/-- What the loop holds of a prefix while it reads inside it.
+
+Each eligible single read is held, or is an orbit single and the orbit count is at the cap. -/
+def CovOrbit (config : Config) (checks : SignatureChecks) (state : BeaconState preset .pq)
+    (read : List SingleAttestationPq) (st : Array CollectorGroup × Nat × Nat) : Prop :=
+  ∀ v ∈ read, ∀ r, collectCheck config checks state v = .ok (some r) →
+    (r, v.attesterIndex) ∈ admittedPairs st.1.toList ∨
+      (isOrbitSingle state v = true ∧
+        st.2.2 = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
+
+/-- The pairs of a prefix's demand that the groups hold: at least the cap of the bound. -/
+def CoverGood (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset .pq) (signatureBudget : Nat) (pre : List SingleAttestationPq)
+    (st : Array CollectorGroup × Nat × Nat) : Prop :=
+  min signatureBudget ((coreDemand config checks state pre).length +
+      min preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+        (orbitDemand config checks state pre).length) ≤
+    ((admittedPairs st.1.toList).filter (· ∈ demandPairs config checks state pre)).length
+
+/-- Growing groups keep the bound. -/
+private theorem CoverGood.grow {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {signatureBudget : Nat} {pre : List SingleAttestationPq}
+    {st st' : Array CollectorGroup × Nat × Nat}
+    (good : CoverGood config checks state signatureBudget pre st)
+    (nodup : (admittedPairs st.1.toList).Nodup) (nodup' : (admittedPairs st'.1.toList).Nodup)
+    (grows : admittedPairs st.1.toList ⊆ admittedPairs st'.1.toList) :
+    CoverGood config checks state signatureBudget pre st' := by
+  refine good.trans (length_le_of_subset (nodup.filter _) (nodup'.filter _) fun p mem => ?_)
+  rw [List.mem_filter] at mem ⊢
+  exact ⟨grows mem.1, mem.2⟩
+
+/-- The bound, once the loop has read the whole prefix and covers it up to the orbit cap. -/
+private theorem coverGood_of_cov {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {signatureBudget : Nat}
+    {pre suf : List SingleAttestationPq} {groups : Array CollectorGroup} {count orbitCount : Nat}
+    (sameData : SameDataAtRoot config checks state (pre ++ suf))
+    (inv : CollectInv config checks state signatureBudget pre groups count)
+    (orbitInv : OrbitInv state groups orbitCount)
+    (cov : CovOrbit config checks state pre (groups, count, orbitCount)) :
+    CoverGood config checks state signatureBudget pre (groups, count, orbitCount) := by
+  have samePre : SameDataAtRoot config checks state pre := fun a aIn b bIn =>
+    sameData a (List.mem_append_left _ aIn) b (List.mem_append_left _ bIn)
+  -- The groups hold only pairs of the prefix, so the filter keeps them all.
+  have kept : (admittedPairs groups.toList).filter (· ∈ demandPairs config checks state pre) =
+      admittedPairs groups.toList :=
+    List.filter_eq_self.mpr fun p mem => by simpa using inv.admitted_subset mem
+  unfold CoverGood
+  rw [kept]
+  refine Nat.le_trans (Nat.min_le_right _ _) ?_
+  -- The core pairs of the prefix are all held.
+  have coreHeld : coreDemand config checks state pre ⊆ admittedPairs groups.toList := by
+    intro p core
+    obtain ⟨a, aIn, aOk, aSame⟩ := mem_demandPairs.mp core
+    have aCore := (List.mem_filter.mp aIn).2
+    rcases cov a (List.mem_of_mem_filter aIn) p.1 aOk with held | ⟨orbit, -⟩
+    · rw [aSame] at held
+      exact held
+    · rw [orbit] at aCore
+      cases aCore
+  by_cases full : orbitCount = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+  · -- At the orbit cap, the orbit members hold the cap of other pairs.
+    have orbitHeld : orbitPairs state groups.toList ⊆ admittedPairs groups.toList :=
+      (orbitPairs_sublist state _).subset
+    have orbitNodup := inv.pairs.sublist (orbitPairs_sublist state groups.toList)
+    have disjoint :
+        ∀ p ∈ coreDemand config checks state pre, p ∉ orbitPairs state groups.toList := by
+      intro p core orbit
+      simp only [orbitPairs, List.mem_flatMap, List.mem_map, List.mem_filter] at orbit
+      obtain ⟨g, gIn, m, ⟨mIn, mOrbit⟩, rfl⟩ := orbit
+      have member := (inv.group g gIn).2.2 m mIn
+      rw [not_orbit_of_coreDemand samePre core member.1 member.2 rfl] at mOrbit
+      cases mOrbit
+    have total := length_le_of_subset
+      (List.nodup_append.mpr ⟨List.nodup_dedup _, orbitNodup,
+        fun p pIn q qIn same => disjoint p pIn (same ▸ qIn)⟩) inv.pairs
+      (fun p mem => (List.mem_append.mp mem).elim (coreHeld ·) (orbitHeld ·))
+    rw [List.length_append, orbitPairs_length, orbitInv.1, full] at total
+    have := Nat.min_le_left preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+      (orbitDemand config checks state pre).length
+    simp only [coreDemand, demandPairs] at total ⊢
+    omega
+  · -- Below the orbit cap every eligible single of the prefix is held.
+    have allHeld : demandPairs config checks state pre ⊆ admittedPairs groups.toList := by
+      intro p mem
+      obtain ⟨a, aIn, aOk, aSame⟩ := mem_demandPairs.mp mem
+      rcases cov a aIn p.1 aOk with held | ⟨-, atCap⟩
+      · rw [aSame] at held
+        exact held
+      · exact absurd atCap full
+    have total := (coreDemand_add_orbitDemand_le samePre).trans
+      (length_le_of_subset (List.nodup_dedup _) inv.pairs allHeld)
+    have := Nat.min_le_right preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+      (orbitDemand config checks state pre).length
+    omega
+
+/-- A successful loop holds, of a prefix's demand, the cap of the core and capped orbit demand.
+
+That is `min(budget, |core demand| + min(orbit cap, |orbit demand|))` pairs of the prefix's demand.
+
+It needs the prefix's roots to fit the group cap, and one data for each root. -/
+theorem collect_loop_demand {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {signatureBudget : Nat}
+    {pre suf : List SingleAttestationPq} {out : Array CollectorGroup × Nat × Nat}
+    (looped : forIn (pre ++ suf) ((#[] : Array CollectorGroup), 0, 0)
+      (collectBody config checks state signatureBudget) = .ok out)
+    (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
+      preset.MAX_ATTESTATIONS_PQ.toNat)
+    (sameData : SameDataAtRoot config checks state (pre ++ suf)) :
+    (∃ read, read <+: pre ++ suf ∧
+      CollectInv config checks state signatureBudget read out.1 out.2.1) ∧
+    OrbitInv state out.1 out.2.2 ∧ CoverGood config checks state signatureBudget pre out := by
+  have start : pre <+: [] → CoverGood config checks state signatureBudget pre
+      ((#[] : Array CollectorGroup), 0, 0) := by
+    intro empty
+    rw [List.prefix_nil.mp empty]
+    simp [CoverGood, coreDemand, orbitDemand, demandPairs]
+  refine forIn_ok_invariant
+    (fun read st => read <+: pre ++ suf ∧
+      CollectInv config checks state signatureBudget read st.1 st.2.1 ∧
+      OrbitInv state st.1 st.2.2 ∧
+      (read <+: pre → CovOrbit config checks state read st) ∧
+      (pre <+: read → CoverGood config checks state signatureBudget pre st))
+    (fun st => (∃ read, read <+: pre ++ suf ∧
+        CollectInv config checks state signatureBudget read st.1 st.2.1) ∧
+      OrbitInv state st.1 st.2.2 ∧ CoverGood config checks state signatureBudget pre st)
+    ⟨List.nil_prefix, CollectInv.start, OrbitInv.start,
+      fun _ v vIn => absurd vIn List.not_mem_nil, start⟩ ?_ ?_ ?_ looped
+  · rintro read x rest st st' split ⟨-, inv, orbitInv, cov, good⟩ stepped
+    obtain ⟨groups, count, orbitCount⟩ := st
+    have readPrefix : read ++ [x] <+: pre ++ suf := ⟨rest, by rw [split]; simp⟩
+    have earlier : read ++ [x] <+: pre → read <+: pre :=
+      fun within => (List.prefix_append read [x]).trans within
+    -- From `read ++ [x]` inside the prefix, the coverage, then the bound at the prefix's end.
+    have finish : ∀ (st' : Array CollectorGroup × Nat × Nat) (read' : List SingleAttestationPq),
+        read' = read ++ [x] →
+        CollectInv config checks state signatureBudget read' st'.1 st'.2.1 →
+        OrbitInv state st'.1 st'.2.2 →
+        admittedPairs groups.toList ⊆ admittedPairs st'.1.toList →
+        (read' <+: pre → CovOrbit config checks state read' st') →
+        read' <+: pre ++ suf ∧
+          CollectInv config checks state signatureBudget read' st'.1 st'.2.1 ∧
+          OrbitInv state st'.1 st'.2.2 ∧
+          (read' <+: pre → CovOrbit config checks state read' st') ∧
+          (pre <+: read' → CoverGood config checks state signatureBudget pre st') := by
+      rintro ⟨groups', count', orbitCount'⟩ read' rfl inv' orbitInv' grows covNew
+      refine ⟨readPrefix, inv', orbitInv', covNew, fun past => ?_⟩
+      rcases List.prefix_concat_iff.mp past with same | before
+      · subst same
+        exact coverGood_of_cov sameData inv' orbitInv' (covNew (List.prefix_refl _))
+      · exact (good before).grow inv.pairs inv'.pairs grows
+    rcases collectBody_ok stepped with ⟨-, stop⟩ | ⟨-, skipped, ⟨⟩⟩ |
+      ⟨-, -, orbit, full, ⟨⟩⟩ | ⟨notFull, r, orbit, ok, orbitOk, room, ⟨⟩⟩
+    · cases stop
+    · refine finish _ _ rfl (inv.extend x) orbitInv (fun _ h => h) fun within v vIn r' ok' => ?_
+      rcases List.mem_append.mp vIn with old | new
+      · exact cov (earlier within) v old r' ok'
+      · rw [List.mem_singleton] at new
+        subst new
+        rw [skipped] at ok'
+        cases ok'
+    · refine finish _ _ rfl (inv.extend x) orbitInv (fun _ h => h) fun within v vIn r' ok' => ?_
+      rcases List.mem_append.mp vIn with old | new
+      · exact cov (earlier within) v old r' ok'
+      · rw [List.mem_singleton] at new
+        subst new
+        exact .inr ⟨by simp [isOrbitSingle, orbit], full⟩
+    · obtain ⟨inv', grows, admitted⟩ := inv.admit notFull ok
+      -- The orbit count stays at the cap once there, since the cap skips every orbit single.
+      have orbitKept : orbitCount = preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat →
+          (collectAdmitOrbit (preset := preset) groups count orbitCount x r orbit).2.2 =
+            orbitCount := by
+        intro atCap
+        cases orbit
+        · rfl
+        · exact absurd ⟨rfl, atCap⟩ room
+      refine finish _ _ rfl inv' (orbitInv.admit orbitOk room) grows
+        fun within v vIn r' ok' => ?_
+      rcases List.mem_append.mp vIn with old | new
+      · rcases cov (earlier within) v old r' ok' with held | ⟨isOrbit, atCap⟩
+        · exact .inl (grows held)
+        · exact .inr ⟨isOrbit, (orbitKept atCap).trans atCap⟩
+      · rw [List.mem_singleton] at new
+        subst new
+        rw [ok] at ok'
+        cases ok'
+        rcases admitted with held | ⟨capped, noRoot⟩
+        · exact .inl held
+        -- The group cap rejects only a root beyond the roots of the prefix.
+        exfalso
+        have lt := length_lt_of_subset inv.roots (List.nodup_dedup _)
+          (fun a mem' => by
+            have mem := inv.roots_subset mem'
+            rw [List.mem_dedup] at mem ⊢
+            obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp mem
+            exact List.mem_map.mpr ⟨p, demandPairs_subset_of_prefix (earlier within) pIn, rfl⟩)
+          (List.mem_dedup.mpr (List.mem_map.mpr ⟨(r, v.attesterIndex),
+            mem_demandPairs.mpr ⟨v, within.subset (by simp), ok, rfl⟩, rfl⟩)) noRoot
+        rw [List.length_map, Array.length_toList, capped] at lt
+        exact absurd groupLimit (Nat.not_le_of_lt lt)
+  · rintro read x rest st st' split ⟨readPrefix, inv, orbitInv, cov, good⟩ stepped
+    obtain ⟨groups, count, orbitCount⟩ := st
+    rcases collectBody_ok stepped with ⟨full, ⟨⟩⟩ | ⟨_, _, stop⟩ | ⟨_, _, _, _, stop⟩ |
+      ⟨_, _, _, _, _, _, stop⟩
+    · refine ⟨⟨read, readPrefix, inv⟩, orbitInv, ?_⟩
+      rcases List.prefix_or_prefix_of_prefix readPrefix (List.prefix_append pre suf) with
+        within | past
+      · -- The budget stops the loop inside the prefix: every pair held is of the prefix.
+        have kept : (admittedPairs groups.toList).filter
+            (· ∈ demandPairs config checks state pre) = admittedPairs groups.toList :=
+          List.filter_eq_self.mpr fun p mem => by
+            simpa using demandPairs_subset_of_prefix within (inv.admitted_subset mem)
+        unfold CoverGood
+        rw [kept, inv.counted, full]
+        exact Nat.min_le_left _ _
+      · exact good past
+    · cases stop
+    · cases stop
+    · cases stop
+  · rintro ⟨groups, count, orbitCount⟩ ⟨readPrefix, inv, orbitInv, -, good⟩
+    exact ⟨⟨_, readPrefix, inv⟩, orbitInv, good (List.prefix_append pre suf)⟩
+
+/-- The block covers, of a prefix's eligible singles, a sublist that meets the orbit cap's bound.
+
+The sublist's demand is at least `min(budget, |core demand| + min(orbit cap, |orbit demand|))`.
+
+The budget is the signature cap less the slashings' signatures. -/
+theorem computeBlockAttestations_covers_demand {config : Config} {checks : SignatureChecks}
+    {state : BeaconState preset .pq} {pre suf : List SingleAttestationPq}
+    {attesterSlashings : List (AttesterSlashing preset .pq)}
+    {out : Array (Attestation preset .pq)}
+    (computed :
+      computeBlockAttestations config checks state (pre ++ suf) attesterSlashings = .ok out)
+    (within : state.RegistryWithinLimit)
+    (nodup : AttestingSetsNodup state) (inRange : AttestingSetsInRange state)
+    (room : state.validators.data.size * (preset.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    (groupLimit : ((demandPairs config checks state pre).map (·.1)).dedup.length ≤
+      preset.MAX_ATTESTATIONS_PQ.toNat)
+    (sameData : SameDataAtRoot config checks state (pre ++ suf)) :
+    ∃ groups sub, CollectedGroups config checks state (pre ++ suf) attesterSlashings groups out ∧
+      sub.Sublist pre ∧
+      min (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
+            slashingSignatureCount attesterSlashings)
+          ((coreDemand config checks state pre).length +
+            min preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+              (orbitDemand config checks state pre).length) ≤
+        (demandPairs config checks state sub).length ∧
+      ∀ v ∈ sub, ∀ r, collectCheck config checks state v = .ok (some r) →
+        ∃ g ∈ groups, g.1 = v.data ∧ ∃ m ∈ g.2, m.attesterIndex = v.attesterIndex := by
+  classical
+  have fits := slashingSignatureCount_le_of_computeBlockAttestations computed
+  rw [computeBlockAttestations_eq, ite_eq_left fits, bind_ok_iff] at computed
+  obtain ⟨st, looped, emitted⟩ := computed
+  obtain ⟨⟨read, readPrefix, inv⟩, orbitInv, good⟩ :=
+    collect_loop_demand looped groupLimit sameData
+  have emits := forall₂_of_array_mapM emitted
+  set held := admittedPairs st.1.toList with heldEq
+  -- The sublist: the eligible singles of the prefix whose pair the groups hold.
+  let sub := pre.filter fun v => match collectCheck config checks state v with
+    | .ok (some r) => decide ((r, v.attesterIndex) ∈ held)
+    | _ => false
+  have subHeld : ∀ v ∈ sub, ∀ r, collectCheck config checks state v = .ok (some r) →
+      (r, v.attesterIndex) ∈ held := by
+    intro v vIn r ok
+    have pass := (List.mem_filter.mp vIn).2
+    rw [ok] at pass
+    simpa using pass
+  refine ⟨st.1.toList.map fun g => (g.2.1, g.2.2), sub, ?_, List.filter_sublist, ?_, ?_⟩
+  · refine ⟨by simpa using inv.sized, ?_, ?_, ?_⟩
+    · -- The pairs held are within the budget, so with the slashings they are within the cap.
+      have capped := inv.capped
+      rw [← inv.counted] at capped
+      have total : (admittedPairs st.1.toList).length +
+          slashingSignatureCount attesterSlashings ≤
+            preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat := by
+        omega
+      simpa [admittedPairs, List.length_flatMap, Function.comp_def] using total
+    · rw [List.forall₂_map_left_iff]
+      exact forall₂_imp_mem emits fun g gIn a emitted =>
+        collectedGroup_of_inv within nodup inRange room sameData readPrefix.subset inv gIn emitted
+    · have counted := orbitInv.1
+      rw [groupMembers, List.filter_flatMap, List.length_flatMap] at counted
+      simpa [List.map_map, Function.comp_def, counted] using orbitInv.2
+  · refine good.trans (length_le_of_subset (inv.pairs.filter _) (List.nodup_dedup _) ?_)
+    intro p mem
+    rw [List.mem_filter, decide_eq_true_eq] at mem
+    obtain ⟨v, vIn, ok, same⟩ := mem_demandPairs.mp mem.2
+    refine mem_demandPairs.mpr ⟨v, List.mem_filter.mpr ⟨vIn, ?_⟩, ok, same⟩
+    rw [ok]
+    simpa [same] using mem.1
+  · intro v vIn r eligible
+    have h := subHeld v vIn r eligible
+    simp only [heldEq, admittedPairs, List.mem_flatMap, List.mem_map, Prod.mk.injEq] at h
+    obtain ⟨g, gIn, m, mIn, sameRoot, sameIndex⟩ := h
+    obtain ⟨-, ⟨w, wIn, wData⟩, members⟩ := inv.group g gIn
+    refine ⟨(g.2.1, g.2.2), List.mem_map.mpr ⟨g, gIn, rfl⟩, ?_, m, mIn, sameIndex⟩
+    rw [← wData]
+    exact sameData w (readPrefix.subset (members w wIn).1) v
+      (List.mem_append_left _ (List.mem_of_mem_filter vIn)) r
       (sameRoot ▸ (members w wIn).2) eligible
 
 /-- Every successful run of the collector emits its groups in order, within both caps. -/
@@ -1194,14 +1838,14 @@ theorem computeBlockAttestations_groups {config : Config} {checks : SignatureChe
   have fits := slashingSignatureCount_le_of_computeBlockAttestations computed
   obtain ⟨groups, collected, -⟩ := computeBlockAttestations_covers (pre := []) (suf := singles)
     computed within nodup inRange room (by simpa [demandPairs] using fits) (by simp [demandPairs])
-    sameData
+    (by simp) sameData
   exact ⟨groups, collected⟩
 
 /-- A group of a successful collector loop holds eligible singles of the input with its data. -/
 theorem collected_group_members {config : Config} {checks : SignatureChecks}
     {state : BeaconState preset .pq} {signatureBudget : Nat} {singles : List SingleAttestationPq}
-    {st : Array CollectorGroup × Nat}
-    (looped : forIn singles ((#[] : Array CollectorGroup), 0)
+    {st : Array CollectorGroup × Nat × Nat}
+    (looped : forIn singles ((#[] : Array CollectorGroup), 0, 0)
       (collectBody config checks state signatureBudget) = .ok st)
     (sameData : SameDataAtRoot config checks state singles)
     {key : Root} {data : AttestationData} {members : List SingleAttestationPq}
@@ -1209,7 +1853,7 @@ theorem collected_group_members {config : Config} {checks : SignatureChecks}
     ∀ m ∈ members, m ∈ singles ∧ m.data = data ∧
       collectCheck config checks state m = .ok (some key) := by
   obtain ⟨⟨read, readPrefix, inv⟩, -⟩ := collect_loop (pre := []) (suf := singles) looped
-    (by simp [demandPairs]) (by simp [demandPairs])
+    (by simp [demandPairs]) (by simp [demandPairs]) (by simp)
   obtain ⟨-, ⟨w, wIn, wData⟩, eligible⟩ := inv.group _ gIn
   intro m mIn
   exact ⟨readPrefix.subset (eligible m mIn).1,
@@ -1217,6 +1861,8 @@ theorem collected_group_members {config : Config} {checks : SignatureChecks}
       key (eligible m mIn).2 (eligible w wIn).2).trans wData, (eligible m mIn).2⟩
 
 /-- The collector succeeds when every read of its checks succeeds.
+
+Those reads include the attesting set of each single's slot epoch, which the orbit read takes.
 
 Eligible singles with one data root must have one data.
 
@@ -1236,7 +1882,7 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
       preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat)
     (slashingsFit : slashingSignatureCount attesterSlashings ≤
       preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat)
-    (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0)
+    (committeesFit : ∀ st, forIn singles ((#[] : Array CollectorGroup), 0, 0)
         (collectBody config checks state (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
           slashingSignatureCount attesterSlashings)) = .ok st →
       ∀ key data members, (key, data, members) ∈ st.1.toList →
@@ -1244,12 +1890,12 @@ theorem computeBlockAttestations_ok {config : Config} {checks : SignatureChecks}
         (sortedSet (members.map (·.committeeIndex))) committees →
       (committees.map Array.size).sum ≤ maxAttesters preset .pq) :
     ∃ out, computeBlockAttestations config checks state singles attesterSlashings = .ok out := by
-  obtain ⟨st, looped⟩ := forIn_exists_ok ((#[] : Array CollectorGroup), 0)
+  obtain ⟨st, looped⟩ := forIn_exists_ok ((#[] : Array CollectorGroup), 0, 0)
     fun s mem acc => collectBody_exists_ok (reads s mem)
       (preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat -
         slashingSignatureCount attesterSlashings) acc
   obtain ⟨⟨read, readPrefix, inv⟩, -⟩ := collect_loop (pre := []) (suf := singles) looped
-    (by simp [demandPairs]) (by simp [demandPairs])
+    (by simp [demandPairs]) (by simp [demandPairs]) (by simp)
   obtain ⟨out, emitted⟩ := array_mapM_exists_ok (f := emitGroup state) (xs := st.1) fun g gIn => by
     obtain ⟨key, data, members⟩ := g
     have gIn' : (key, data, members) ∈ st.1.toList := Array.mem_toList_iff.mpr gIn
@@ -1312,7 +1958,7 @@ theorem CollectedGroups.counts {config : Config} {checks : SignatureChecks}
       (members.map SingleAttestationPq.attesterIndex).toFinset.card)
       out.toList (groups.map (·.2)) := by
   rw [List.forall₂_map_right_iff]
-  exact forall₂_imp_mem collected.2.2.flip fun _ _ _ group => CollectedGroup.count_bits group
+  exact forall₂_imp_mem collected.2.2.1.flip fun _ _ _ group => CollectedGroup.count_bits group
 
 /-! ## The preset bounds -/
 
