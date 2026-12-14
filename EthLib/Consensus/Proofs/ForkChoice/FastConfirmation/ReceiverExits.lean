@@ -55,7 +55,19 @@ From PQ a voter can also leave a later attesting set with no exit, when the orbi
 
 The control `review/pq-ring/PqRing/OrbitRedrawControl.lean` shows it on a constructed state.
 
+That state is not shown to be reached from genesis.
+
+It is on the minimal preset, with `CORE_SIZE = 0`, `ORBIT_SIZE = 1` and the candidates `[0, 1, 2]`.
+
 There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserve is 0.
+
+Not shown: that a run state at that epoch holds the set the update wrote.
+
+Not shown either: the same redraw at the minimal and mainnet core and orbit sizes.
+
+`dropped_voter_unreserved` there holds at every core size.
+
+A source voter that a later read omits, and that has no exit, adds nothing to this reserve.
 
 PQ-FORK.md records it under "Orbit redraw". -/
 def exitReserveWithin (source : BeaconState preset fork) (epochs : ℕ) : ℕ :=

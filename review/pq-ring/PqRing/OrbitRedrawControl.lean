@@ -31,20 +31,66 @@ A source attester can leave a later set with no exit.
 - `omitted_exceeds_reserve`: over a window of two epochs, epoch 13 omits 32 ETH of source stake.
   The near exit reserve of that window is 0.
 
-**What is argued, not checked:**
+**Not shown:**
 
 - That a run from genesis reaches such a state.
   The control does not run the other steps of the epoch transition, nor the slots between epochs.
 - That a run state at epoch 13 holds the set that the update of epoch 11 wrote.
   The ring keeps a set until the update two epochs later overwrites its position.
-- That the same redraw happens with the minimal or mainnet core and orbit sizes.
+  No run is checked.
+- The same redraw at the minimal and mainnet core and orbit sizes, 6144 and 2048 on both.
   An empty core keeps every sort in the kernel to one element.
   The kernel does not reduce `List.mergeSort` on more.
+
+**Why an empty core does not empty the claim:**
+
+- The spec at 196f71028 sets `CORE_SIZE` as a configuration value.
+  It states only `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`, which 0 meets.
+- The library's `Config` has no lower bound either.
+  Neither shipped configuration uses 0, and some library lemmas assume `CORE_SIZE ≠ 0`.
+- The mechanism does not read the core.
+  `dropped_voter_unreserved` holds at every fork, configuration and core size.
+  A source voter that a later read omits, and that has no exit, adds its stake to the omitted stake.
+  It adds nothing to the near exit reserve.
+  The control is its instance (`redraw_instance`).
+  A core only changes which validators the orbit is drawn from.
 -/
 
 namespace EthLib.Consensus.OrbitRedrawControl
 
 open Base Uint64
+
+/-- A source voter that a later read omits, and that has no exit, adds its stake to the omission.
+
+It adds nothing to the near exit reserve.
+
+This holds at every fork, configuration and core size, since it reads only the source and the read.
+-/
+theorem dropped_voter_unreserved {preset : Preset} {fork : Fork} {source : BeaconState preset fork}
+    {later : List ValidatorIndex} {v : ValidatorIndex}
+    (voter : v ∈ getActiveValidatorIndices source (getCurrentEpoch source)) (dropped : v ∉ later)
+    (noExit : source.validators.data[v.toNat]?.map (·.exitEpoch) = some FAR_FUTURE_EPOCH)
+    (epochs : ℕ) :
+    balanceAt source v.toNat ≤ Models.stake (fun u => balanceAt source u.toNat)
+        {u ∈ Models.Network.sourceVoters source | u ∉ later} ∧
+      (source.validators.data[v.toNat]?).any (fun validator =>
+        validator.exitEpoch != FAR_FUTURE_EPOCH &&
+          decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
+          decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)) =
+        false := by
+  refine ⟨?_, ?_⟩
+  · unfold Models.stake
+    exact Finset.single_le_sum (f := fun u : ValidatorIndex => balanceAt source u.toNat)
+      (fun _ _ => Nat.zero_le _)
+      (Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr voter, dropped⟩)
+  · cases found : source.validators.data[v.toNat]? with
+    | none => simp
+    | some validator =>
+      rw [found] at noExit
+      simp only [Option.map_some, Option.some.injEq] at noExit
+      simp [noExit]
+
+#print axioms dropped_voter_unreserved
 
 /-- The source reads validator 1 alone at its own epoch, 11. -/
 theorem source_voters : getActiveValidatorIndices source (getCurrentEpoch source) = [1] := by
@@ -84,5 +130,19 @@ theorem omitted_exceeds_reserve :
   decide +kernel
 
 #print axioms omitted_exceeds_reserve
+
+/-- The witness is an instance of `dropped_voter_unreserved`: validator 1 at window epoch 13. -/
+theorem redraw_instance :
+    balanceAt source 1 ≤ Models.stake (fun u => balanceAt source u.toNat)
+        {u ∈ Models.Network.sourceVoters source | u ∉ getActiveValidatorIndices redrawn 13} ∧
+      (source.validators.data[(1 : ValidatorIndex).toNat]?).any (fun validator =>
+        validator.exitEpoch != FAR_FUTURE_EPOCH &&
+          decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
+          decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 2)) = false := by
+  obtain ⟨voters, -, at13, -⟩ := redraw_drops
+  exact dropped_voter_unreserved (v := 1) (later := getActiveValidatorIndices redrawn 13)
+    (by rw [voters]; simp) (by rw [at13]; decide) (by decide +kernel) 2
+
+#print axioms redraw_instance
 
 end EthLib.Consensus.OrbitRedrawControl
