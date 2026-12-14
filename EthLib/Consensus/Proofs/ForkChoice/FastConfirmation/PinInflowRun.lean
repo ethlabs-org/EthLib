@@ -83,7 +83,6 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g fin) (run : Run config checks fin y) (pq : .pq ≤ fin.fork)
     (call : BeaconState preset fin.fork)
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delays : config.UpgradeDelayFits) (caps : CapOrder preset)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
@@ -93,10 +92,13 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     run.pinInflow T ≤ pinInflowShare call fin.state T := by
   classical
   have electraF : .pectra ≤ fin.fork := Nat.le_trans (by decide) pq
-  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
   have short : (getCurrentEpoch call).toNat + 1 ≤
       (getCurrentEpoch fin.state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
     unfold pinDepth at depth; omega
+  -- The run's end is between `fin` and the call, so the window gives a positive delay.
+  have finY := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
+  have delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
   have invF : Invariant fin.state := history.invariant genesis.invariant
   have orderedF := history.pendingConsolidationsOrdered genesis delayPos (fun _ => delays.delay)
   have distinctF : ((pinInflowQueue call fin.state).map (·.sourceIndex)).Nodup := by
