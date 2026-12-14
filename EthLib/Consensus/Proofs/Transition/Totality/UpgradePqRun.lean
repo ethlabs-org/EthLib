@@ -375,7 +375,7 @@ theorem computeAttestingSet_members_length {state : BeaconState preset .pq} {epo
   have split := List.length_eq_length_filter_add (core.contains ·) (l := candidates)
   have notCore : (candidates.filter (!core.contains ·)).length =
       (candidates.filter (fun x => !(core.contains x))).length := rfl
-  simp only [AttestingSet.members, List.length_mergeSort, List.length_append,
+  simp only [AttestingSet.members_eq_mergeSort, List.length_mergeSort, List.length_append,
     toAttestingSetIndices_ok coreOk, Array.length_toList, orbitSize, countEq]
   rw [← notCore] at split
   omega

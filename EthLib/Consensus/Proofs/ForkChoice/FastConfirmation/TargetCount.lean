@@ -108,7 +108,7 @@ private theorem getCurrentTargetScore_eq_stake
     by_cases pq : .pq ≤ fork
     · simp only [pq, ↓reduceDIte, getTotalCoreBalance, bind_ok_iff] at totalOk
       obtain ⟨set, read, -⟩ := totalOk
-      have all := (List.mergeSort_perm _ _).nodup_iff.mp (unique pq _ set read)
+      have all := (Base.mergeSort_perm _ _).nodup_iff.mp (unique pq _ set read)
       simpa [justificationVoters, pq, read] using (List.nodup_append.mp all).1
     · simp only [pq, ↓reduceDIte, getTotalActiveBalance, bind_ok_iff] at totalOk
       obtain ⟨_, activeOk, -⟩ := totalOk
@@ -774,7 +774,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
         split at voter
         · rename_i set setOk
           have found : v.toNat < state.validators.data.size := sets.inRange pq _ set setOk v
-            (List.mem_mergeSort.mpr (List.mem_append.mpr (.inl voter)))
+            (Base.mem_mergeSort.mpr (List.mem_append.mpr (.inl voter)))
           refine ⟨fun ps' ok => ?_, _, Array.getElem?_eq_getElem found,
             fun before => absurd pq (Nat.not_le_of_lt before), fun pq' indices read => ?_⟩
           · obtain rfl := Except.ok.inj (ok.symm.trans participantsOk)
@@ -804,7 +804,7 @@ theorem Execution.honestTargetVotes_of_byzantineStakeAtMost [DecidablePred (· �
           have present : v ∈ set.core.data.toList →
               (state.validators.data[v.toNat]?).isSome := fun core => by
             have := sets.inRange pq _ set setOk v
-              (List.mem_mergeSort.mpr (List.mem_append.mpr (.inl core)))
+              (Base.mem_mergeSort.mpr (List.mem_append.mpr (.inl core)))
             simp [Array.getElem?_eq_getElem this]
           simp only [equivs, members, Store.ffgPastMembers, Store.equivocatorsOf,
             Store.countedMembers, pq, ↓reduceDIte, ↓reduceIte,

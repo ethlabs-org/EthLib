@@ -218,7 +218,7 @@ theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
     | ok set =>
       rw [readOk] at read
       have inMembers : v ∈ set.members := by
-        unfold AttestingSet.members
+        simp only [AttestingSet.members_eq_mergeSort]
         exact (List.mergeSort_perm _ _).mem_iff.mpr
           (List.mem_append_left _ (List.mem_toFinset.mp read))
       have inside := wellFormed.inRange pq e1 set readOk v inMembers
@@ -307,7 +307,7 @@ theorem active_of_read (window : RingWindow preset) {pq : .pq ≤ fork}
     | ok set =>
       rw [readOk] at read
       have inMembers : v ∈ set.members := by
-        unfold AttestingSet.members
+        simp only [AttestingSet.members_eq_mergeSort]
         exact (List.mergeSort_perm _ _).mem_iff.mpr
           (List.mem_append_left _ (List.mem_toFinset.mp read))
       have inside := wellFormed.inRange pq t set readOk v inMembers

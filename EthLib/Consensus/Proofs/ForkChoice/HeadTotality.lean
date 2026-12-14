@@ -712,7 +712,7 @@ private theorem mem_active_of_getForkChoiceIndices {state : BeaconState preset f
       simpa [getForkChoiceIndices, setOk, Except.mapError, bind, Except.bind, pure, Except.pure]
         using read
     rw [← same] at member
-    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, AttestingSet.members]
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, AttestingSet.members_eq_mergeSort]
     exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
 
 variable (store) in

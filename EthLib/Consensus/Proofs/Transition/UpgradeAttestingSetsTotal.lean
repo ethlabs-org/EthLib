@@ -83,7 +83,7 @@ theorem computeOrbitIndices_exists_ok {state : BeaconState preset .pq} {epoch : 
     rw [List.getElem?_eq_getElem read] at bad
     cases bad
   · rename_i drawn drawnOk
-    refine ⟨drawn.mergeSort, rfl, ?_⟩
+    refine ⟨drawn.mergeSort, by rw [Base.mergeSort_eq]; rfl, ?_⟩
     rw [List.length_mergeSort, mapM_ok_length drawnOk, List.length_range]
     exact Nat.min_le_left _ _
 

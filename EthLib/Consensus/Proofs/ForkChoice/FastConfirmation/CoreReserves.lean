@@ -189,7 +189,7 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
       config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat := by
     have length : attestingSet.members.length =
         attestingSet.core.data.size + attestingSet.orbit.data.size := by
-      simp [AttestingSet.members, List.length_mergeSort]
+      simp [AttestingSet.members_eq_mergeSort, List.length_mergeSort]
     have := sized pq _ _ readOk
     have := List.toFinset_card_le attestingSet.members
     omega

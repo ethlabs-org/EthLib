@@ -105,7 +105,7 @@ theorem attesting_of_mem_getForkChoiceIndices {state : BeaconState preset fork} 
         using read
     rw [← same] at member
     have attests : v ∈ attestingSet.members :=
-      List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
+      Base.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
     simpa [isAttestingAtFork, getActiveValidatorIndices, pq, setOk, List.contains_iff_mem]
       using attests
 
