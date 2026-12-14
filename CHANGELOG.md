@@ -26,6 +26,11 @@ Not yet released.
 - New, supporting (`PinInflowCaps.lean`): `ExitedCapSame` with `ExitedCapSame.refl`, `.trans`, `.of_far` and `.of_fields`, `ExitedCapKept`, `exitedCapSame_executionCredentials` and `exitedCapKeptBlockLaws`.
 - New, supporting (`Proofs/Transition/IneligibleRewardsPq.lean`): `scaleOrbitDeltas_getD_zero` and `processRewardsAndPenalties_balance_of_ineligible_pq` (from PQ the rewards leave an ineligible balance alone).
 
+### The pin producer's end bookkeeping (pq-orbit-swarm task 349, part a)
+
+- New: `pinUplift_le_pinCohort` (`Proofs/ForkChoice/FastConfirmation/PinEndTransport.lean`): the cohort's uplift is at most its caps, when the registry fits 64-bit indices.
+- New: `runEndPart_le_mul` and `runEndParts_le_call` (same file): a run's sum of one end part, or of its kept rises and falls, is at most the run's count of epochs times a bound on each end, such as the call's parts under `PinEndsTransport`.
+
 ### Two pin queue facts are public
 
 - **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.

@@ -95,6 +95,97 @@ theorem pinUpcomingAt_of_scheduled {fin z : BeaconState preset fork} (pq : .pq �
   pinUpcomingAt_of_activeAt
     ((pinWindow_active_eq pq toZ (UInt64.le_trans reach fixed) i).trans scheduled) after reach
 
+/-- The cohort's uplift is at most its caps.
+
+Each cohort key is priced at the larger of its cap and its split balance.
+
+So its price less its split balance is at most its cap.
+
+The registry fits 64-bit indices, so each position reads back as itself. -/
+theorem pinUplift_le_pinCohort {split pulled fin : BeaconState preset fork}
+    (indexable : pulled.RegistryIndexable) :
+    pinUplift split pulled fin ≤ pinCohort pulled fin := by
+  unfold pinUplift pinCohort
+  refine Finset.sum_le_sum fun i member => ?_
+  obtain ⟨inside, cohort⟩ := Finset.mem_filter.mp member
+  have below : i < 2 ^ 64 := Nat.lt_of_lt_of_le (Finset.mem_range.mp inside) indexable
+  have back : (UInt64.ofNat i).toNat = i := UInt64.toNat_ofNat_of_lt' below
+  simp only [pinPrice, back, cohort, ↓reduceIte]
+  omega
+
+/-- A run's sum of one end part is at most its count of epochs times a bound on each end.
+
+Each epoch end of the run is a slot step that the run contains.
+
+When each such end's part is at most `c`, the run's sum is at most `c` per epoch it crosses. -/
+theorem runEndPart_le_mul (anc : BeaconState preset fork) (windowEnd : Epoch)
+    (part : ReserveParts → ℕ) (c : ℕ) {x y : ForkedBeaconState preset}
+    (run : Run config checks x y)
+    (bound : ∀ (z : BeaconState preset fork) (w : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨fork, z⟩ = .ok w),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
+        part (pinEndGainLoss config z anc windowEnd) ≤ c) :
+    PinBranchDrift.runEndPart config anc windowEnd part run ≤
+      ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) * c := by
+  induction run with
+  | nil => simp [PinBranchDrift.runEndPart]
+  | @snoc middle last pre step ih =>
+    have before := ih fun z w computed member crossing =>
+      bound z w computed (.earlier member step) crossing
+    have toMiddle := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have toLast := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (.single step.chainStep))
+    simp only [PinBranchDrift.runEndPart]
+    have one : PinBranchDrift.stepEndPart config anc windowEnd part step ≤
+        if getCurrentEpoch middle.state < getCurrentEpoch last.state then c else 0 := by
+      cases step with
+      | block => simp [PinBranchDrift.stepEndPart]
+      | slot ok =>
+        simp only [PinBranchDrift.stepEndPart]
+        split
+        · rename_i same
+          obtain ⟨f, st⟩ := middle
+          dsimp only at same
+          subst same
+          split
+          · rename_i crossing
+            exact bound st last ok (.last pre (Step.slot ok)) crossing
+          · exact Nat.zero_le _
+        · exact Nat.zero_le _
+    split at one
+    · rename_i crossing
+      have more := UInt64.lt_iff_toNat_lt.mp crossing
+      have grow : ((getCurrentEpoch middle.state).toNat - (getCurrentEpoch x.state).toNat) * c + c ≤
+          ((getCurrentEpoch last.state).toNat - (getCurrentEpoch x.state).toNat) * c := by
+        rw [← Nat.succ_mul]
+        exact Nat.mul_le_mul_right _ (by omega)
+      omega
+    · have stay : ((getCurrentEpoch middle.state).toNat - (getCurrentEpoch x.state).toNat) * c ≤
+          ((getCurrentEpoch last.state).toNat - (getCurrentEpoch x.state).toNat) * c :=
+        Nat.mul_le_mul_right _ (by omega)
+      omega
+
+/-- A run's kept rises and falls, summed over its epoch ends, are at most the call's per epoch.
+
+This is how the branch ends meet the call's weighted ends under `PinEndsTransport`.
+
+Branch A crosses at most `d - 2` epochs and branch B `d - 1`, at depth `d`. -/
+theorem runEndParts_le_call (anc : BeaconState preset fork) (windowEnd : Epoch)
+    (call : ReserveParts) {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (bound : ∀ (z : BeaconState preset fork) (w : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨fork, z⟩ = .ok w),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
+        (pinEndGainLoss config z anc windowEnd).keptRise ≤ call.keptRise ∧
+          (pinEndGainLoss config z anc windowEnd).falls ≤ call.falls) :
+    PinBranchDrift.runEndPart config anc windowEnd (·.keptRise) run ≤
+        ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) * call.keptRise ∧
+      PinBranchDrift.runEndPart config anc windowEnd (·.falls) run ≤
+        ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat) * call.falls :=
+  ⟨runEndPart_le_mul anc windowEnd _ _ run fun z w computed member crossing =>
+      (bound z w computed member crossing).1,
+    runEndPart_le_mul anc windowEnd _ _ run fun z w computed member crossing =>
+      (bound z w computed member crossing).2⟩
+
 /-! ## The transport from the ends to the call -/
 
 section Execution
