@@ -184,23 +184,29 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 The family `heze-registrations` runs them, on the Heze `BeaconState` of the minimal preset with the configuration of the tests, which puts every fork up to Heze at epoch 0.
 A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no state after when the case has no `post.ssz_snappy`.
 
-- `validator_pq_registration_request`: all 46 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_after_target_update` of `test_heze_consolidation_kills.py`.
-  They pin the 190-byte request, the stored target index and sweep threshold, the uniqueness of the first 36 bytes among self-registrations, the zeroed data and the target self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
+- `validator_pq_registration_request`: all 50 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_after_target_update` of `test_heze_consolidation_kills.py`.
+  They pin the 190-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 36 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
   `consolidation_pq_data_of_target`, `consolidation_nonzero_first_part` and `consolidation_nonzero_second_part` reject a consolidation whose data is not zeroed, even when it repeats the target's data.
+  `consolidation_nonzero_sweep_threshold` and `consolidation_sweep_threshold_of_target` reject a consolidation with zero data and a nonzero threshold.
 - `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a target which registered a consolidation into another validator is ignored.
   It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
-- `builder_pq_registration_request`: the 9 Heze cases of the builder registration request, whose rule #5987 keeps.
+- `builder_pq_registration_request`: the 9 Heze cases of the builder registration request at the earlier pin, whose rule #5987 keeps.
 
-They come from `ethlabs-org/consensus-specs` branch `draft/pq-orbit-consolidations-5996` at commit `92a86d882d0c17d143f7c76dbf2c5a86388eb7a7` (pq-orbit-swarm task 388), with:
+They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `89dee62f9b649d79996330c4777ddcd0f22e7f4b` (pq-orbit-swarm task 388), with:
 
 ```text
 make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request or test_heze_consolidation_kills"
 ```
 
+Ten cases stay at the earlier pin, `draft/pq-orbit-consolidations-5996` at `92a86d882d0c17d143f7c76dbf2c5a86388eb7a7`, written by the same command there: the 9 builder registration cases and `process_validator_pq_registration_request__pq_data_registered_by_builder`.
+At `89dee62f9b649d79996330c4777ddcd0f22e7f4b` a builder registration also holds its `slot`, which this branch's Heze state lacks, so those states do not decode here.
+They move to that pin, with the 3 builder cases it adds for the slot, once this branch has the field (pq-orbit-swarm task 394).
+Their rule is the same at both pins, apart from that slot.
+
 The reference-test plugin writes the four cases of `test_heze_consolidation_kills.py` under a handler named after that file.
 They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
 
-Two changes of the Heze request reach these cases over the earlier pin `d6491af02`.
+Three changes of the Heze request reach these cases over the earlier pin `d6491af02`.
 First, the request holds the PQ data before the target key, as the predeploy contract writes its 190-byte record:
 
 ```text
@@ -209,10 +215,11 @@ after:   source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | 
 ```
 
 Second, a consolidation request carries zeroed PQ data, and needs only a self-registration of its target.
-So every request file and every state that holds a consolidation entry changes, and five cases replace three.
-`consolidation_different_first_part`, `consolidation_different_second_part` and `consolidation_matches_stale_consolidation` are gone.
-`consolidation_pq_data_of_target`, `consolidation_nonzero_first_part`, `consolidation_nonzero_second_part`, `consolidation_nonzero_pq_data_keeps_registration` and `consolidation_after_target_update` are new.
-The last commit of the pin changes only the upgrade to PQ, which none of these cases runs.
+Third, its sweep threshold must be zero too.
+So every request file and every state that holds a consolidation entry changes.
+`consolidation_different_first_part`, `consolidation_different_second_part`, `consolidation_different_sweep_threshold` and `consolidation_matches_stale_consolidation` are gone.
+`consolidation_pq_data_of_target`, `consolidation_nonzero_first_part`, `consolidation_nonzero_second_part`, `consolidation_nonzero_pq_data_keeps_registration`, `consolidation_nonzero_sweep_threshold`, `consolidation_sweep_threshold_of_target`, `consolidation_after_target_update`, `records_slot`, `overwrite_updates_slot` and `resubmission_updates_slot` are new.
+The Python test `test_consolidation_request_needs_zero_threshold` sends the request of `consolidation_nonzero_sweep_threshold` with threshold 1, which must keep the state, and with threshold 0, which must change it.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 

@@ -9,7 +9,7 @@ import EthLib.Consensus.Proofs.Transition.Requests
 
 An overwrite, an exit, a slashing or a queued consolidation changes only the entry of its owner.
 
-See heze/beacon-chain.md:315–400 and 725–794 at 92a86d882.
+See heze/beacon-chain.md:317–402 and 726–799 at 89dee62f9.
 
 An overwrite replaces that entry exactly (`store`, from Admission).
 
@@ -41,7 +41,7 @@ def cancel (entries : Array ValidatorPQRegistration) (index : ValidatorIndex) :
 
 /-- Whether the entry's target holds a self-registration, whatever its data and threshold.
 
-This is the Heze target guard of a consolidation with zeroed data and no pending blocker.
+This is the Heze target guard of a consolidation with zero data and threshold and no blocker.
 
 It is not the PQ merge test, which also drops a self-entry whose key is a legacy key. -/
 def matched (entries : Array ValidatorPQRegistration) (r : ValidatorPQRegistration) : Bool :=
@@ -110,12 +110,12 @@ theorem store_replaces (distinct : (entries.toList.map (·.validatorIndex)).Nodu
 
 /-! ## Staleness is not permanent -/
 
-/-- For a consolidation entry with zeroed data, the guard without a pending target is the match. -/
+/-- For a consolidation entry with zero data and threshold, the unblocked guard is the match. -/
 theorem admits_eq_matched (apart : r.validatorIndex ≠ r.targetIndex)
-    (zeroed : r.pqData = Vector.replicate 72 0) :
+    (zeroed : r.pqData = Vector.replicate 72 0) (unset : r.sweepThreshold = 0) :
     admits entries false r.validatorIndex r.targetIndex r.pqData r.sweepThreshold =
       matched entries r := by
-  simp [admits, matched, apart, zeroed]
+  simp [admits, matched, apart, zeroed, unset]
 
 /-- A target's consolidation into another validator keeps an incoming entry, now unmatched. -/
 theorem store_stale (distinct : (entries.toList.map (·.validatorIndex)).Nodup)

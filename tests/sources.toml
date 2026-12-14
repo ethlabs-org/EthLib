@@ -62,10 +62,17 @@ directories = ["tests/consensus/pq"]
 commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
 
-# The Heze operations cases of registration consolidations, from the draft branch's own tests:
-# the request wire order and the zero-data consolidation request (pq-orbit-swarm task 388).
+# The Heze operations cases of the builder registration request, and the validator case
+# `pq_data_registered_by_builder`, whose states hold builder registrations without the `slot` of the
+# pin below, which this branch lacks; they move to that pin with pq-orbit-swarm task 394.
 [repositories."ethlabs-org/consensus-specs (Heze registration requests)"]
 commit = "92a86d882d0c17d143f7c76dbf2c5a86388eb7a7"
+directories = ["tests/consensus/pq"]
+
+# Every other Heze operations case of registration consolidations, from the branch's own tests:
+# the request wire order and the zero consolidation request (pq-orbit-swarm task 388).
+[repositories."ethlabs-org/consensus-specs (Heze registration requests, upstream-ready)"]
+commit = "89dee62f9b649d79996330c4777ddcd0f22e7f4b"
 directories = ["tests/consensus/pq"]
 
 # The roots of PQ attestations whose signature is a list of XMSS signatures,
