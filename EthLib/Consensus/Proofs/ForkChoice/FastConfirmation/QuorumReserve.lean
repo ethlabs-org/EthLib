@@ -1950,13 +1950,16 @@ A key funded at such an end is no riser there, so its rise is a processed deposi
 
 Those are at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end, besides the split's carry.
 
+Each of at most `MAX_PENDING_DEPOSITS_PER_EPOCH` funded keys can also round up by the upward band.
+
 They are charged at the largest rise coefficients, 3 on the call's branch and 6 on the counted one.
 
-The deposit carry at the split is not charged; the producer of `PinDeepBalanceDriftWithin` owes it.
+`pinDeepAllowance` charges the split's carry on its own, through the carry at the finalized state.
 
 It stays separate until a joint form with `keptRise`'s deposit term lands (task 324). -/
 def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
-  (3 + 6) * config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat *
+  (3 + 6) * (config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand) *
     (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
 
 /-- From PQ past depth 4, the call's allowance for its balance drift since the split.
@@ -1969,6 +1972,12 @@ Those are the uplift bounds at every depth (`PinDeepGeneric.uplift_le`).
 
 It adds the rise of keys funded past the fixed epochs, `pinDepartedRise`.
 
+It adds the counted branch's repricing of its bookings: five times the falls of each of its ends.
+
+It adds the deposit carry at the finalized state, at the largest rise coefficients `3 + 6`.
+
+It bounds the carry at the split together with the slack of `pinDepartedRise`.
+
 The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     ℕ :=
@@ -1977,7 +1986,9 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
         (pinDepth state finalizedState)) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
     12 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
-    pinDepartedRise config preset (pinDepth state finalizedState)
+    pinDepartedRise config preset (pinDepth state finalizedState) +
+    5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
+    (3 + 6) * pinDepositCarry finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 

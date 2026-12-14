@@ -1717,7 +1717,7 @@ Past `MAX_SEED_LOOKAHEAD + 1`, exits that the counted branch books at or after t
 The queue law charges them at their booked prices, and the guard rises from 5 to 40.
 
 **Open obligations that the deep premises carry.** None of these is discharged; a reader must not take the deep pin as proved from the run alone.
-- `PinDeepBalanceDriftWithin`, the balance side past depth 4; its producer belongs to the task 324 family. That producer owes, besides the drift itself:
+- `PinDeepBalanceDriftWithin`, the balance side past depth 4; its producer belongs to the task 324 family, now pq-orbit-swarm task 350. [Task 350's part 1](#the-deep-repricing-excludes-the-cohort-and-the-deep-allowance-prices-the-repricing-and-the-carry) excludes the cohort from the repricing and prices the repricing and the carry in `pinDeepAllowance`; the items below stay open until its producer lands. That producer owes, besides the drift itself:
   - the booking repricing term below;
   - the composition of the per-end bounds of [the deep pin's coefficients](#the-deep-pins-coefficients-hold-at-every-depth) over each key's price path on a reached run;
   - the deposit carry at the split, `depositBalanceToConsume` there, which `pinDepartedRise` does not charge.
@@ -1895,6 +1895,80 @@ extras_depth5: drops `pinDeepEnds 5 = 14` and its two inequalities; keeps the fa
 - **The due keys.** A key with a partial due weighs at most 12 at every depth (`uplift_le`), so the deep allowance charges `12 · pinDueCaps`. Task 333's argument that the bridge pays the due keys covers only d ≤ 4.
 - **Pricing.** `review/pq-ring-fcr-l8-depth2/deep_pin2.py` now prices the parts column with the extras inside the `max`, and its output does not change. On the steady Threshold row the shape (a) ends exceed the call's reserve, and the rows hold no due key: d40 uses 98.01% of the 80% margin and d41 100.54%. The other steady rows stop at 4 (quiet, 512-compounding, 8,192 ETH orbits) and 5 (free seat).
 - With the parts form in force, the carry table's parts column applies: break-even at a carry of about 11,132 ETH at d40.
+
+### The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry
+
+**Status: statement changes, part 1 of pq-orbit-swarm task 350; the producer is part 2; cross-family review pending.**
+`PinDeepBalanceDriftWithin` stays OPEN and stays the headlines' premise. Part 1 narrows it, and prices in `pinDeepAllowance` the charges that its producer reads.
+The producer proves it jointly with a deep transport premise (the last item below).
+
+**The repricing no longer covers cohort keys** (the integrator's ruling 2 on task 350).
+
+```text
+PinRunExitLaw (PinJustifiedPq.lean)
+old: … → Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, last⟩) → … → ∃ post ⊆ departed, ∃ booked,
+       PinPostBooked config checks split last post booked ∧ (last = pulled → post = ∅) ∧ …
+new: … → ∀ toLast : Run config checks ⟨fork, split⟩ ⟨fork, last⟩, … → ∃ post ⊆ departed, ∃ booked,
+       PinPostBooked config checks toLast post booked ∧
+       (∀ v ∈ post, pinCohortMember pulled fin v.toNat = false) ∧ (last = pulled → post = ∅) ∧ …
+PinDeepBalanceDriftWithin, and the `drift` hypothesis of quorum_outside_lt_of_deep_pin
+old: … Nonempty (Run … split counted) … ∀ postB bookedB, postB ⊆ departedB →
+       PinPostBooked config checks split counted postB bookedB → …
+new: … ∀ toCounted : Run … split counted, … ∀ postB bookedB, postB ⊆ departedB →
+       (∀ v ∈ postB, pinCohortMember pulled fin v.toNat = false) →
+       PinPostBooked config checks toCounted postB bookedB → …
+```
+
+- **Why.** For a key in the call's near-exit cohort, `pinPrice` is its cap, so the repricing is not a fall.
+  A compounding key with a 32 ETH effective balance, whose exit both branches include, is booked at 32 ETH on B. Its `pinPrice` is at least 2,048 ETH (`withdrawalMaxEffectiveBalance`), so the term is at least 5 · 2,016 = 10,080 ETH, which no fall pays.
+  `11 · pinCohort` pays that key 11 · 2,048 = 22,528 ETH, but its uplift at the weight 11 of `uplift_le` and the repricing need 16 · 2,016 = 32,256 ETH. So the old form asked for a charge the allowance does not carry, and risked vacuity on such runs.
+- **The headline never needed it.** `pinRunExitLaw_of_run` builds `post` from keys outside the pulled cohort, the filter at `CoreExitEnvelope.lean`:402; the law now states it.
+- **No stake leaves the bound.** In `quorum_outside_lt_of_deep_pin`, the step `depLeB` splits `departedB` into `postB` and the rest. The rest holds every cohort key of `departedB`, since `postB` has none, and the law's cohort bound charges it at `pinPrice` within `pinCohort`. So the cohort term still charges the excluded keys.
+
+**`PinPostBooked` takes the branch's run** (beyond ruling 1's list; confirmed by the integrator on pq-orbit-swarm task 350).
+
+```text
+PinPostBooked
+old: PinPostBooked config checks split last post booked :=
+       ∀ v ∈ post, ∃ run : Run … split last, ∃ charge ∈ run.departureCharges, …
+new: PinPostBooked config checks (run : Run … split last) post booked :=
+       ∀ v ∈ post, ∃ charge ∈ run.departureCharges, …
+```
+
+The repricing is a fall of each booked key between the split and its booking. The branch side bounds it by the falls of the counted branch's epoch ends, which it reads on `toCounted`. With the old form each key's charge could sit on another run between the same two states, whose ends are not those of `toCounted`, and no lemma shows two such runs equal. `Run.pinPostBookings_le` already built its charges on the given run, so the law's proof does not change.
+
+**The deep allowance prices the repricing and the carry** (rulings 3 and 4).
+
+```text
+pinDeepAllowance
+old: … + pinSeparatorTerm + pinDepartedRise config preset d
+new: … + pinSeparatorTerm + pinDepartedRise config preset d
+       + 5 * (pinDepth state fin - 1) * (pinCallParts config state fin).falls
+       + (3 + 6) * pinDepositCarry fin
+```
+
+- **Repricing.** `deep_pin2.py` prices it at every deep depth, 5 included, and checks it against `5 · (d − 1) · F` on a row with falls (F = 12,288 ETH per end: 245,760 ETH at d5). The producer bounds each booked key's repricing by its falls at the counted branch's epoch ends before its booking, at weight 5. `deep_pin2.py` priced `5 · F · (d − 1)` outside the allowance; it is now in Lean. The falls per end `F` are 0 on all five steady mainnet rows of `pin_allowance.py` (Threshold, Quiet, 512 compounding, both orbits of 8,192 ETH, free seat), so no row moves; no served mainnet state has a measured `F` yet. At d40, with the band below, the slack is 93,884.715 ETH, so the term alone breaks even at F ≈ 481.460 ETH per end. F also enters the loss and the falls extra, 650 · F in all, so the joint break-even is **F ≈ 144.438 ETH per end**.
+- **Carry.** The split's carry is at most the carry at `fin` plus one deposit churn per epoch from `fin` to the split (`funding_deposit_run_rate` on the shared run), and a branch from a split `m` epochs after `fin` crosses `m` fewer unfixed ends than `pinDepartedRise` charges. So `(3 + 6) · pinDepositCarry fin` pays the rest; the producer (part 2) proves this. At d40 on parts, with the upward band below: 98.13% at a carry of 0, 98.23% at 551.365 ETH and 98.48% at 1,954.365 ETH, the measurements recorded above (98.68%, 98.78% and 99.03% on the former interim form). The break-even carry is now about 10,431.635 ETH on parts and 7,367.046 ETH on the former interim form.
+
+**The departed rise adds the upward band: a gap found and closed** (ruling 5, route (b)).
+
+```text
+pinDepartedRise config preset d
+old: (3 + 6) * MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS * (d - (MAX_SEED_LOOKAHEAD + 1))
+new: (3 + 6) * (MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS + MAX_PENDING_DEPOSITS_PER_EPOCH * upwardBand)
+       * (d - (MAX_SEED_LOOKAHEAD + 1))
+```
+
+- **The gap.** A key funded at an unfixed end can rise by its deposit plus less than the upward band (1.25 ETH on mainnet), because its effective balance rounds up once its balance passes the band. At most `MAX_PENDING_DEPOSITS_PER_EPOCH` (16) keys are funded per end. The old charge counted only the deposit.
+- **Route (a) fails.** Route (a) would charge the rounding to shape (a)'s pending-deposit bands in `keptRise` at no cost. `keptRise` is the minimum of the risers' headroom and its sum of terms, so a non-riser's rise does not fit in it: the separator recorded on pq-orbit-swarm task 324 puts every riser at `MAX_EFFECTIVE_BALANCE_PQ`, so `keptRise = 0`, while a non-riser gains 32 ETH.
+- **Cost.** 86,940 ETH at d40 on mainnet, up from 80,640 ETH: 98.13% of the 80% margin on parts and 98.68% on the former interim form (`deep_pin2.md`). d41 uses 100.67% and 100.99%, so the guard stays at 40.
+
+**The producer proves drift and bridge jointly** (the integrator's ruling (J) on pq-orbit-swarm task 349, which covers depths 5 to 40).
+The producer, part 2, proves `PinDeepBalanceDriftWithin`'s inequality from the run through the joint coefficients of `PinDeepGeneric.lean` (`keyBridge_le`, `riseA_at`, `riseB_at`, `fallA_at`, `fallB_at`). It leaves open only a deep transport premise from the branches' end reserves to the call's parts, matching the d ≤ 4 transport of task 349. That PR changes the headline premise and records it here with old → new; a separated deep `BridgeFits` stays as an alternative certificate.
+- **Why a separated certificate is not used (formal end-weight comparison).** The deep coefficients are joint. A key credited at A's last update has drift weight −3 (it is in the call's previous core), so the joint bound gives it 0, but the bridge alone needs its credit weight 3. A credit can follow A's ends `c` to `c + d − 4`, and `riseExtraA` pays 1 only up to `c + d − 5`. So a bridge charged alone, beside base-weight drift ends, needs `3 · (d − 3)` kept rises on A against the extra `d − 4`: a shortfall of `(2d − 5) · R`.
+  B's rises (3 against 3), the falls from depth 6 (no cancellation in the joint fall bounds) and the uplift (5 on the branch side plus at most 6 in the bridge, the joint 11) have none. At d5 the enumerated 12 falls fall short of the bridge's 15 by `3 · F`; F is 0 on the steady rows.
+- **The separated form's gap, priced.** `(2d − 5) · R`, and `3 · F` more at d5, is a formal end-weight gap of a separated certificate, not a proved lower bound on the allowance. Charging it would cost 885,152.726 ETH at d40 on the Threshold row (R = 11,802.036 ETH per end), 115.72% of the margin, and would lower the last confirming depth from 40 to 34 (97.71%; d35 is 100.71%). So a separated deep fallback is not acceptable without a new ruling: the joint producer has to close, or task 350 stops and reports before any fallback.
+- **What the joint proof must supply** (the other-family review on task 349): the depth-5 fall table (12), not the generic 15; the booked repricing at weight 5, separately; for `keyBridge_le`, the actual event price bounds, a single credit and the classification; for `riseA_at` and `fallA_at`, the placement and membership facts. The per-key price path is the shared `Run.effectiveAt_sub_eq_keyEnd` with `Run.keyEndRise` and `Run.keyEndFall` (`PinKeyPath.lean`, task 349).
 
 ### OPEN: the PQ pin confirms nothing past depth 40
 

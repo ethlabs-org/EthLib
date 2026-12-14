@@ -101,7 +101,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch last).toNat) :
-    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks split last post booked ∧
+    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks toLast post booked ∧
       stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
         ((getCurrentEpoch last).toNat -
             ((getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
@@ -167,7 +167,7 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
   refine ⟨fun v => (call v).call.amount.toNat, fun v member => ?_, ?_⟩
   · obtain ⟨charge, charged, index, amount⟩ := callCharge v member
-    exact ⟨toLast, charge, charged, index, amount⟩
+    exact ⟨charge, charged, index, amount⟩
   have injective : ∀ a ∈ post, ∀ b ∈ post, call a = call b → a = b := by
     intro a inA b inB same
     have indices :=

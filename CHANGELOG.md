@@ -20,6 +20,22 @@ Not yet released.
          ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
   ```
 
+### The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry
+
+- **Statement change:** `PinPostBooked` takes the counted branch's run (pq-orbit-swarm task 350). The repricing reads the falls of that run's epoch ends, and a headline passes the run that its `toCounted` walks, so no existential premise is added.
+
+  ```text
+  old: PinPostBooked config checks split last post booked :=
+         ∀ v ∈ post, ∃ run : Run … split last, ∃ charge ∈ run.departureCharges, …
+  new: PinPostBooked config checks (run : Run … split last) post booked :=
+         ∀ v ∈ post, ∃ charge ∈ run.departureCharges, …
+  ```
+- **Statement change:** `PinRunExitLaw` quantifies the run to the branch's end, `∀ toLast : Run … split last`, in place of `Nonempty`, and states that its `post` holds no key of the call's near-exit cohort. `pinRunExitLaw_of_run` keeps its hypotheses.
+- **Statement change, premise weakened:** `PinDeepBalanceDriftWithin` and the `drift` hypothesis of `quorum_outside_lt_of_deep_pin` take the counted branch's run explicitly and a `postB` outside the cohort. A cohort key's `pinPrice` is its cap, so the old form asked for a repricing that no fall pays (at least 10,080 ETH for a 32 ETH compounding key). In `quorum_outside_lt_of_deep_pin` the step `depLeB` still charges those keys, through the law's cohort bound on the departures outside `postB`.
+- **Statement change:** `pinDeepAllowance` adds `5 * (pinDepth state fin - 1) * (pinCallParts config state fin).falls` and `(3 + 6) * pinDepositCarry fin`. `pinDepartedRise` adds `MAX_PENDING_DEPOSITS_PER_EPOCH * upwardBand` per unfixed end: 86,940 ETH at depth 40 on mainnet, 98.13% of the Threshold row's 80% margin on parts.
+- **Not a cost:** the deep pin's producer proves drift and bridge jointly (route (J)). A separated deep certificate would leave `(2d − 5) · R` unpaid: `75 · R` = 885,152.726 ETH at depth 40 on the Threshold row, 115.72% of the margin. That figure is a formal end-weight gap of a separated certificate, not a necessary cost of the allowance, and a separated deep fallback needs a new ruling.
+  PQ-FORK records the change ("The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry").
+
 ### The registration preservation theorems drop their repeated fork bound
 
 - **Statement change, premise removed:** twelve theorems no longer take `before : fork < .pq` (pq-orbit-swarm task 353).

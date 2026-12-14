@@ -391,7 +391,7 @@ theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
 
 /-! ## The base of K0 and K2, K1, and the headlines from the upgrade -/
 
-/-- `L₀`, the legacy set at the upgrade (r1108).
+/-- `L₀`, the legacy set at the upgrade.
 
 It holds the validators of the merged Heze state that no kept registration names.
 
@@ -449,7 +449,7 @@ theorem upgradeLegacy_complete {merged : BeaconState preset .hegota} {i : Valida
   | true => rfl
   | false => exact absurd ⟨inside, named⟩ notLegacy
 
-/-- **Outside `L₀`, a validator holds the key of a kept registration (r1124, r1125).**
+/-- **Outside `L₀`, a validator holds the key of a kept registration.**
 
 Take an index of the registry after the upgrade that is not in `L₀`.
 
@@ -551,7 +551,7 @@ theorem upgrade_legacy_not_active {config : Config} {rc : RingConfig}
     False :=
   segment.legacy_not_active (upgradeToPqRing_exited ok merge) legacy found active late
 
-/-- **K2 from the upgrade** (headline, r724).
+/-- **K2 from the upgrade** (headline).
 
 On a PQ segment from the upgrade, take the validator a deposit creates at `n = |s₀.validators|`.
 
