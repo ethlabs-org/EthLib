@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.EpochDecomposition
 import EthLib.Consensus.Proofs.Transition.Slot
 import EthLib.Consensus.Proofs.UpgradeAttestingSets
+import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 
 /-!
 # Proofs: along a chain, the justified checkpoints are slack-justified for the active sets
@@ -1068,6 +1069,51 @@ private theorem Run.previousSet_empty (ordered : config.ForkEpochsOrdered)
       config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
     (Config.forkAtEpoch_eq_pq_iff _).mp
       ((prefixRun.onSchedule ordered onSchedule).symm.trans (fork_eq_pq late))
+  induction run with
+  | nil => exact absurd pq (Nat.not_le_of_lt early)
+  | @snoc u x pre step ih =>
+    have xAt := UInt64.le_iff_toNat_le.mp (atPq (.snoc pre step) pq)
+    by_cases uPq : .pq ≤ u.fork
+    · -- A step inside PQ keeps each successful read of an epoch up to its own.
+      have uAt := UInt64.le_iff_toNat_le.mp (atPq pre uPq)
+      have uLe := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+      have single := Relation.ReflTransGen.single step.chainStep
+      obtain ⟨uFork, uState⟩ := u
+      obtain ⟨xFork, xState⟩ := x
+      obtain rfl := fork_eq_pq uPq
+      obtain rfl := fork_eq_pq pq
+      exact ih uPq (by omega) (read_before_chain single
+        (UInt64.le_iff_toNat_le.mpr (by rw [beforeNat]; omega)) read)
+    · -- The step that crosses into PQ is a slot, whose upgrades write the empty set.
+      cases step with
+      | slot ok =>
+        obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp ok
+        have curEq : getCurrentEpoch x.state = config.PQ_FORK_EPOCH :=
+          UInt64.toNat_inj.mp (by omega)
+        have empty := processUpgrades_previousSet upgraded (Nat.lt_of_not_le uPq) pq
+          (by rw [curEq]; exact read)
+        rwa [curEq] at empty
+      | block => exact absurd pq uPq
+
+/-- `Run.previousSet_empty` from genesis, with no schedule premise.
+
+A PQ state reached from genesis is at the PQ fork epoch or later (`Run.pqForkEpoch_le`). -/
+theorem Run.previousSet_empty_of_genesis {first last : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (positive : 0 < config.PQ_FORK_EPOCH.toNat) (run : Run config checks first last)
+    (pq : .pq ≤ last.fork)
+    (within : (getCurrentEpoch last.state).toNat ≤ config.PQ_FORK_EPOCH.toNat)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet last.state pq (config.PQ_FORK_EPOCH - 1) = .ok attestingSet) :
+    attestingSet = .empty (config.PQ_FORK_EPOCH - 1) := by
+  have early : first.fork < .pq := by rw [genesis.phase0]; decide
+  have beforeNat : (config.PQ_FORK_EPOCH - 1).toNat = config.PQ_FORK_EPOCH.toNat - 1 := by
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by simp; omega))]
+    simp
+  -- A PQ state of the run is at the PQ fork epoch or later.
+  have atPq : ∀ {x : ForkedBeaconState preset}, Run config checks first x → .pq ≤ x.fork →
+      config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
+    prefixRun.pqForkEpoch_le genesis late
   induction run with
   | nil => exact absurd pq (Nat.not_le_of_lt early)
   | @snoc u x pre step ih =>

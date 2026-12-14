@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoter
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
+import EthLib.Consensus.Proofs.Transition.BranchLedger
 import Batteries.Data.UInt
 
 /-!
@@ -135,14 +136,11 @@ theorem actualBalanceAt_le_of_notLowered {fork : Fork} {s t : BeaconState preset
     obtain ⟨later, read', le⟩ := kept earlier read
     simpa [actualBalanceAt, read, read'] using UInt64.le_iff_toNat_le.mp le
 
-/-- From PQ, a block keeps the floor of a validator that cannot withdraw in full.
+/-- `block_floor` for a validator that cannot withdraw in full at the end of the block.
 
-The floor is the smaller of its balance before the block and an amount `L` within its cap.
-
-After the block, its balance plus what the block's recorded passes charge it is at least the floor.
-
-It must exit after the epoch, read after the block, and stay within its own cap. -/
-theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+It need not exit after the epoch; a slashed one must. -/
+theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
+    {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (caps : CapOrder preset) (within : t.RegistryWithinLimit) (ordered : ExitsOrdered s)
     (computed : processBlock config checks engine s block = .ok t)
@@ -153,7 +151,12 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
     (later : getCurrentEpoch s < val.withdrawableEpoch)
     (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val)
     (L : Nat) (limit : L ≤ (withdrawalMaxEffectiveBalance preset fork val).toNat)
-    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    -- Read after the block, it cannot withdraw in full in the epoch.
+    --
+    -- If it is slashed there, it also exits after the epoch.
+    (unwithdrawn : ∀ w, t.validators.data[v.toNat]? = some w →
+      getCurrentEpoch s < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch s < w.exitEpoch)) :
     min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       actualBalanceAt ⟨fork, t⟩ v.toNat + charged v.toNat events := by
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
@@ -179,9 +182,36 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
   have lifeTail : RegistryLifecycle run.parented last :=
     (RegistryLifecycle.of_data (congrArg (·.data) inputValidators)).trans
       (registryLifecycle_processOperations operatedOk)
+  have livesTail : BlockLedger.Lives run.parented last :=
+    BlockLedger.Lives.of_data_left (congrArg (·.data) inputValidators)
+      (livesStep_processOperations operatedOk).1
+  -- After the payload of the parent the record cannot withdraw in full in the epoch.
+  have laterAt : ∀ wp, run.parented.validators.data[v.toNat]? = some wp →
+      getCurrentEpoch s < wp.withdrawableEpoch := fun wp foundP => by
+    have orderedP := (frame_processParentExecutionPayload paid).exitsOrdered ordered wp
+      (Array.mem_of_getElem? foundP)
+    by_cases far : wp.exitEpoch = FAR_FUTURE_EPOCH
+    · -- An unassigned exit leaves the withdrawable epoch at the far future.
+      have exitP : getCurrentEpoch s < wp.exitEpoch := by
+        rw [far]
+        exact UInt64.lt_of_lt_of_le later (UInt64.le_iff_toNat_le.mpr (by
+          have bound := val.withdrawableEpoch.toNat_lt
+          change _ ≤ 18446744073709551615
+          omega))
+      exact UInt64.lt_of_lt_of_le exitP orderedP
+    · -- An assigned exit fixes the withdrawable epoch, which only a slashing raises.
+      obtain ⟨wt, foundT, lifeT⟩ := lifeTail.validators v.toNat wp foundP
+      obtain ⟨-, moved⟩ := (livesTail.later v.toNat wp wt foundP foundT).withdrawable far
+      rcases moved with slashed | same
+      · -- A slashed record exits after the epoch, and withdraws no earlier than it exits.
+        have exitT := (unwithdrawn wt foundT).2 slashed
+        rw [lifeT.exitEpoch far] at exitT
+        exact UInt64.lt_of_lt_of_le exitT orderedP
+      · rw [← same]
+        exact (unwithdrawn wt foundT).1
   -- The payload of the parent keeps the floor and the record of the validator.
   obtain ⟨wp, foundP, -, laterP, -, -⟩ :=
-    processParentExecutionPayload_floor caps ordered paid lifeTail found later capped exiting
+    processParentExecutionPayload_floor_of_later caps paid found capped laterAt
   have floorP := processParentExecutionPayload_capFloor paid found limit
   -- The payload lowers no cap, so `L` stays within the cap of the record.
   have limitP : L ≤ (withdrawalMaxEffectiveBalance preset fork wp).toNat := by
@@ -269,6 +299,32 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
   have minLe := Nat.min_le_left (queuePaidOf run.headed v)
     (L - preset.MIN_ACTIVATION_BALANCE.toNat)
   omega
+
+/-- From PQ, a block keeps the floor of a validator that cannot withdraw in full.
+
+The floor is the smaller of its balance before the block and an amount `L` within its cap.
+
+After the block, its balance plus what the block's recorded passes charge it is at least the floor.
+
+It must exit after the epoch, read after the block, and stay within its own cap. -/
+theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    (caps : CapOrder preset) (within : t.RegistryWithinLimit) (ordered : ExitsOrdered s)
+    (computed : processBlock config checks engine s block = .ok t)
+    {events : List (BalanceEvent preset)}
+    (replayed : gloasBlockBalanceReplay (config := config) (checks := checks)
+      (Nat.le_trans (by decide) pq) engine s block = .ok (t, events))
+    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    (later : getCurrentEpoch s < val.withdrawableEpoch)
+    (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val)
+    (L : Nat) (limit : L ≤ (withdrawalMaxEffectiveBalance preset fork val).toNat)
+    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
+      actualBalanceAt ⟨fork, t⟩ v.toNat + charged v.toNat events :=
+  block_floor_of_withdrawable pq caps within ordered computed replayed found later capped L limit
+    fun w read => ⟨UInt64.lt_of_lt_of_le (exiting w read)
+      ((frame_processBlock computed).exitsOrdered ordered w (Array.mem_of_getElem? read)),
+      fun _ => exiting w read⟩
 
 /-- One recorded pass keeps the balance plus the charge from falling, if the pass itself does. -/
 theorem record_floor {fork : Fork} (i : Nat) (source : BalanceSource)
@@ -366,7 +422,8 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
     (capped : EffectiveBalancesCapped z.state) (ordered : ExitsOrdered y.state)
     (matched : BalancesMatch y.state)
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
-    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
+    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.withdrawableEpoch) :
     actualBalanceAt z i ≤ actualBalanceAt y i + charged i events ∧
       (preset.IncrementWithinUpwardBand →
         old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
@@ -444,10 +501,8 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
   -- The validator at `y` has the withdrawable epoch it had at every stage of the epoch.
   have atY : advanced.validators.data[i]? = some { vm with effectiveBalance := eff' } := by
     rw [yValidators]; exact atUpdated
-  have laterY : (getCurrentEpoch advanced).toNat < vm.withdrawableEpoch.toNat := by
-    have exitY := UInt64.lt_iff_toNat_lt.mp (stays _ atY)
-    have order := UInt64.le_iff_toNat_le.mp (ordered _ (Array.mem_of_getElem? atY))
-    exact Nat.lt_of_lt_of_le exitY order
+  have laterY : (getCurrentEpoch advanced).toNat < vm.withdrawableEpoch.toNat :=
+    UInt64.lt_iff_toNat_lt.mp (unwithdrawn { vm with effectiveBalance := eff' } atY)
   -- The floor: the balance at `z` reaches the replay's end, less what the passes charge.
   have floor : actualBalanceAt z i ≤ actualBalanceAt ⟨z.fork, middle⟩ i + charged i recorded := by
     have electra : .pectra ≤ z.fork := Nat.le_trans (by decide) pq
@@ -542,7 +597,9 @@ theorem boundary_fall {z y : ForkedBeaconState preset}
     old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
         min (actualBalanceAt z i) old.effectiveBalance.toNat) :=
-  (boundary_step ok pq next replayed capped ordered matched found stays).2 bands
+  (boundary_step ok pq next replayed capped ordered matched found
+    (fun w read =>
+      UInt64.lt_of_lt_of_le (stays w read) (ordered w (Array.mem_of_getElem? read)))).2 bands
 
 /-- From PQ, the slot that ends an epoch keeps the floor of a balance.
 
@@ -560,6 +617,21 @@ theorem boundary_floor {z y : ForkedBeaconState preset}
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     actualBalanceAt z i ≤ actualBalanceAt y i + charged i events :=
-  (boundary_step ok pq next replayed capped ordered matched found stays).1
+  (boundary_step ok pq next replayed capped ordered matched found
+    (fun w read =>
+      UInt64.lt_of_lt_of_le (stays w read) (ordered w (Array.mem_of_getElem? read)))).1
+
+/-- `boundary_floor` for a validator that cannot withdraw in full at `y`, exited or not. -/
+theorem boundary_floor_of_withdrawable {z y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (capped : EffectiveBalancesCapped z.state) (ordered : ExitsOrdered y.state)
+    (matched : BalancesMatch y.state)
+    {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
+    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.withdrawableEpoch) :
+    actualBalanceAt z i ≤ actualBalanceAt y i + charged i events :=
+  (boundary_step ok pq next replayed capped ordered matched found unwithdrawn).1
 
 end EthLib.Consensus.StakeFall

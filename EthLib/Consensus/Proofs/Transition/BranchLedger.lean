@@ -731,6 +731,40 @@ theorem livesStep_processBlock {fork : Fork} {a t : BeaconState preset fork}
       exact .refl _
   exact head.trans (folds.trans tail)
 
+/-- The operations of a block are a step of later registries.
+
+The registry lifecycle and the slashed keys come with the step. -/
+theorem livesStep_processOperations {fork : Fork} {a t : BeaconState preset fork}
+    {body : BeaconBlockBody preset fork} {parentSlot : Slot}
+    (computed : processOperations config checks a body parentSlot = .ok t) :
+    Lives a t ∧ RegistryLifecycle a t ∧ SlashedPersistence a t := by
+  obtain ⟨proposersDone, slashingsDone, attested, proposersOk, slashingsOk, attestedOk, rest⟩ :=
+    processOperations_folds_of LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun ok => ⟨lives_processDeposit ok, registryLifecycle_processDeposit ok,
+        .of_frame (frame_processDeposit ok).toFrame⟩)
+      (fun ok => ⟨lives_processVoluntaryExit ok, registryLifecycle_processVoluntaryExit ok,
+        .of_frame (frame_processVoluntaryExit ok).toFrame⟩)
+      (fun ok => by
+        refine ⟨?_, registryLifecycle_processBlsToExecutionChange ok,
+          .of_frame (frame_processBlsToExecutionChange ok).toFrame⟩
+        obtain ⟨run, rfl⟩ := processBlsToExecutionChange_ok ok
+        exact Lives.setValidator run.validatorOk run.nextOk
+          ⟨rfl, fun _ => ⟨UInt64.le_refl _, .inr rfl⟩⟩)
+      (fun ok => ⟨lives_processExecutionRequests ok, registryLifecycle_processExecutionRequests ok,
+        .of_frame (frame_processExecutionRequests ok).toFrame⟩)
+      computed
+  have folds := (foldlM_ok_rel LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => ⟨lives_processProposerSlashing ok,
+        registryLifecycle_processProposerSlashing ok,
+        .of_frame (frame_processProposerSlashing ok).toFrame⟩) proposersOk).trans <|
+    (foldlM_ok_rel LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => ⟨lives_processAttesterSlashing ok,
+        registryLifecycle_processAttesterSlashing ok,
+        .of_frame (frame_processAttesterSlashing ok).toFrame⟩) slashingsOk).trans <|
+    (foldlM_ok_rel LivesStep LivesStep.refl (fun one two => one.trans two)
+      (fun _ _ _ ok => .of_validators (processAttestation_registry ok).1) attestedOk).trans rest
+  exact folds
+
 end BlockLives
 
 /-- The tally of a run inside one epoch, read at its last state.
