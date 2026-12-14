@@ -89,11 +89,14 @@ Every other reader keeps its statement and reads the applied pairs through `appl
 
 ## The transfer lemmas read the applied pairs (pq-orbit-swarm task 372)
 
-These statements hold at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq/fork.md), where the consolidation line is moving; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
+The consolidation line is moving to [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq/fork.md); the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
 There the merge loop (:184–192) skips a pair whose target is not compounding after the credential switch, or whose source and target balances exceed `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
-A skipped pair moves nothing, so the three transfer lemmas now describe the registration pass itself, over `appliedConsolidations`, in place of the uncapped fold over every selected pair.
-This part reads no selection rule: it holds for whichever pairs the loop applies.
-The selection, the applied-iff condition and the order corollary follow on task 382's second part.
+A skipped pair itself transfers nothing, so the three transfer lemmas now describe this branch's registration pass, over `appliedConsolidations`, in place of the uncapped fold over every selected pair.
+Two claims are separate:
+- **The accounting is proved for this branch's applied list**, and it reads no selection rule or skip condition, so it carries over to the shape of the new loop.
+- **Agreement of the applied list with 60f972c2b is pending** until task 382's second part. This branch's pass still asks a source to match its target's PQ data and threshold (`Transition/UpgradeMerge.lean`, `consolidationTargetStep`) and tests only the cap (`applyCappedConsolidation`). So it can apply a pair that 60f972c2b skips (fork.md :175–186): a self-registered `0x01` target at the minimum threshold stays `0x01` there, with a matching source and a sum below the cap.
+
+The selection, the applied-iff condition and the order corollary follow on task 382's second part, for its ported pass.
 
 ### Statements that change
 
@@ -109,7 +112,8 @@ Which pairs apply depends on the order: with a target at 8,191 ETH and sources a
 ### Selected sources keep their deposit lemmas
 
 `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements; only their docstrings change, from "moved" to "selected, applied or skipped".
-Both take a pair of `getConsolidationTargets`, so they hold for every selected source, applied or skipped.
+Both take a pair of `getConsolidationTargets`, so they hold for every source that this branch selects, applied or skipped.
+Agreement of that selected domain with 60f972c2b is pending until task 382's second part, as for the applied list.
 With `OwnersDistinct` the source's only registration is its consolidation entry, so it holds no self-registration, and the upgrade's PQ data of the source is none either way.
 At 60f972c2b a skipped source is unregistered (fork.md :141–146), and an applied one has its balance moved, which writes no key.
 Restating them on the applied pairs would weaken them.

@@ -9,8 +9,9 @@ Not yet released.
 
 ### The transfer lemmas read the applied pairs (pq-orbit-swarm task 372, first part)
 
-These statements hold at 60f972c2b of `work/pq-orbit-upstream-ready`, where the consolidation line is moving; the pin line at the top of PQ-FORK still names d6491af02 until pq-orbit-swarm task 382 moves it.
-At 60f972c2b the merge loop skips a pair it cannot apply.
+The accounting holds for the pairs that this branch's pass applies, and it reads no selection rule or skip condition, so it carries over to the merge loop of 60f972c2b (`work/pq-orbit-upstream-ready`), where the consolidation line is moving.
+Agreement of the applied list with 60f972c2b is pending until pq-orbit-swarm task 382's second part ports that loop: this branch's pass still asks a source to match its target's PQ data and threshold, and tests only the cap, so it can apply a pair that 60f972c2b skips, such as one into a self-registered `0x01` target at the minimum threshold.
+The pin line at the top of PQ-FORK still names d6491af02.
 
 - **BREAKING CHANGE, statement change:** `MassConsolidation.upgradeTransfers_credit`, `upgradeTransfers_conserved` and `upgradeTransfers_perm` take a successful registration pass and read `appliedConsolidations`.
 
@@ -26,7 +27,7 @@ At 60f972c2b the merge loop skips a pair it cannot apply.
        perm:      fs a permutation of appliedConsolidations …, its fold succeeds → balanceOf merged j = balanceOf second j
   ```
 
-- **Documentation only:** `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements, which hold for every selected source, applied or skipped; their docstrings say so.
+- **Documentation only:** `Ranked.upgradeToPq_pendingDeposit_of_moved` and `upgradeToPq_pendingDeposit_credit_of_moved` keep their statements, which hold for every source that this branch selects, applied or skipped; their docstrings say so. Agreement of that selected domain with 60f972c2b is pending until task 382's second part.
 - **New known answers:** `consolidations_order_two_then_one` and `consolidations_order_one_then_two` (family `pq-merge`), from pyspec at 60f972c2b: only the first of two sources into a target at 8,191 ETH applies.
 
 ### PqRing builds on the registration consolidations (pq-orbit-swarm task 379)

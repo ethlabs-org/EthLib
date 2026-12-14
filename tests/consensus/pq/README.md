@@ -97,7 +97,9 @@ The merge admits a target balance of at most 8,193 ETH, so only the first of the
 - `consolidations_order_one_then_two`: 3 applies and 1 ends with 8,192 ETH; 2 keeps its validator and its 2 ETH.
 
 Each consolidation repeats 1's PQ data and threshold, which `60f972c2b` does not read, so the selection of earlier pins agrees on these states.
-Validator 1's credentials hold 8,192 ETH in bytes 1–2, the cap that earlier pins write there, and `60f972c2b` writes no credentials, so both leave them as they are; validator 1 ends with an effective balance of 8,192 ETH.
+Validator 1's credentials hold 8,192 ETH in bytes 1–2, the cap that earlier pins write there.
+`60f972c2b` leaves this already-compounding target's credentials unchanged, so both leave them as they are.
+Validator 1 ends with an effective balance of 8,192 ETH.
 
 `minimal/pq/validator/block_attestations/` pins `compute_block_attestations`, the honest proposer's collector of single attestations (spec `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, unchanged since `fcf6be6872e91266d3b3d73228f8ffb652668c17`, `validator.md` :412–431).
 Seven cases are the calls that the five unit tests of `test/pq/unittests/test_block_attestations.py` make, and four are the calls of scenarios that EthLib wrote.
