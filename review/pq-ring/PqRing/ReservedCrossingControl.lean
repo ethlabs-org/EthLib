@@ -61,15 +61,26 @@ At pq-ring's pin, pq-orbit abe21137e, the upgrade rewrites bytes 1 and 2 only fo
 
 That is `settle_consolidation_target`, at `_features/pq/fork.md` around lines 150 to 165.
 
-So a registered validator keeps the bytes its owner set before the fork; the owner chose the cap.
+Merge targets are registered too, and a registered non-target keeps the bytes its owner set.
 
-Its capped balance rises from 2,048 ETH to 2,100 ETH with no balance rise and no token.
+On the consolidations draft 11f73efdd the owner supplies a sweep threshold instead.
+
+That threshold is not always the final cap there (fork.md:145-165 and :226-236).
+
+An out-of-range threshold falls back to the Heze cap.
+
+A threshold more than one increment below the balance after the merge is raised to it.
+
+So at that draft a threshold of 2,048 ETH with a balance of 2,100 ETH gives a cap of 2,100 ETH.
+
+At pq-ring's pin the capped balance of validator 16 rises from 2,048 to 2,100 ETH, with no token.
 
 What the states are not:
 
 - They carry no run premise, like BoundaryControl's state, and are not shown reachable.
-- Every effective balance is at most the Heze cap of 2,048 ETH.
+- Every effective balance of both Heze input states is at most the Heze cap of 2,048 ETH.
   Some balances are above it, as Heze allows until the sweep.
+- That ceiling is for the input states: after the merge each target is at 8,192 ETH.
 
 The theorems:
 

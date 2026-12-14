@@ -8273,19 +8273,21 @@ This section records the earlier seat-based frozen cap and its controls, not the
   From PQ `withdrawalMaxEffectiveBalance` reads the cap of a compounding key from bytes 1 and 2 of its credentials, up to 8,192 ETH, where Heze caps the key at 2,048 ETH.
   The cut bounds the capped balance `min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v)`, and the potential, by held tokens, so these bounds can rise by more than the balance.
   The behaviour is intended: the rise is the validator's own balance, which Heze would otherwise have swept, and nothing is minted.
-  In the stored-cap example below the effective balance goes from 2,048 to 2,100 ETH at the next update, and those 52 ETH were already its balance.
+  In the stored-cap example below the effective balance goes from 2,048 to 2,100 ETH at the next effective-balance update if its balance stays 2,100 ETH until then, and those 52 ETH were already its balance; the control proves the capped balance right after the upgrade, not that later update.
   The reserve cut's ledger does not account for this rise, so the statement breaks, with no loss.
 - **Control:** `review/pq-ring/PqRing/ReservedCrossingControl.lean` (pq-orbit-swarm task 376), built by `lake build PqRing`.
   Two constructed Heze states at slot 80, epoch 10, on the minimal preset, with `PQ_FORK_EPOCH = 10`; `upgrade_ok` shows that the upgrade from each succeeds.
   `reservedReplay_upgrades_merge_fails` uses a merge target, with no cap stored in any credentials: target 0 holds 2,100 ETH, takes 6,092 ETH from its source and settles at 8,192 ETH.
   Its potential bound then needs 8,192 ETH, where it held 2,048 ETH and the merge credit adds at most its balance rise of 6,092 ETH: 8,140 ETH, 52 ETH short.
   `reservedReplay_upgrades_storedCap_fails` uses a registered key still to activate whose credentials store a cap of 8,192 ETH: with an unchanged balance of 2,100 ETH, clause 8 of the cut goes from 2,048 ETH to 2,100 ETH, and no token can be minted for it.
-  Where the bytes come from: at pq-ring's pin, pq-orbit abe21137e, the upgrade rewrites bytes 1 and 2 only for merge targets (`settle_consolidation_target`, `_features/pq/fork.md` around lines 150 to 165), so a registered validator keeps the bytes its owner set before the fork.
-  On the consolidations draft 11f73efdd, registration rewrites them to the registered threshold (`process_validator_pq_registrations`, through `set_max_effective_balance` and `get_upgrade_max_effective_balance`, fork.md around lines 215 to 248).
-  Either way the owner chose the cap.
+  Where the bytes come from: at pq-ring's pin, pq-orbit abe21137e, the upgrade rewrites bytes 1 and 2 only for merge targets, which are registered too (`settle_consolidation_target`, `_features/pq/fork.md` around lines 150 to 165), so a registered non-target keeps the bytes its owner set before the fork.
+  On the consolidations draft 11f73efdd, the owner supplies a sweep threshold, which is not always the final cap.
+  There `get_upgrade_max_effective_balance` (fork.md:145-165) falls back to the Heze cap for a threshold out of range, and raises it to the rounded balance after the merge, up to 8,192 ETH, when it is more than one increment below that balance; `process_validator_pq_registrations` (fork.md:226-236) writes that computed maximum through `set_max_effective_balance`.
+  For example, at that draft a threshold of 2,048 ETH with a balance of 2,100 ETH gives a cap of 2,100 ETH.
   `upgradeBalanceReplay_crossing_nonempty` reads `upgradeBalanceReplay_electra_crossing` on the merge-target state: the replay is not empty.
   What the states are not: they carry no run premise and are not shown reachable from genesis.
-  Every effective balance in them is at most the Heze cap of 2,048 ETH; some balances are above it, as Heze allows until the sweep.
+  Every effective balance in both Heze input states is at most the Heze cap of 2,048 ETH; some balances are above it, as Heze allows until the sweep.
+  The ceiling is for the input states only: after the merge each target is at 8,192 ETH.
   After the merge the eight targets are the only active validators, all at the PQ draw cap of 8,192 ETH, so every draw of the upgrade accepts the candidate it reads and the kernel evaluates no hash.
 - **Lifting the cut (recorded, not built):** a crossing credit from the validator's own balance above its Heze effective balance.
   At the fork each registered validator's effective balance may rise toward `min (balance at the fork, cap)`, paid from its balance minus its effective balance at the fork.
