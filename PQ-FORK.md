@@ -7147,11 +7147,16 @@ From PQ, `exitUnseatedEntrants` also exits registered entrants that win no seat,
 At PQ, a fresh deposit with non-BLS withdrawal credentials creates a validator without a signature check (`2f7a0fe35`).
 `DepositsWitnessed.keys` retains the signed-deposit alternative for keys inherited from before PQ.
 `Run.depositsWitnessed_of_before` recovers the old keys clause before PQ; its `.queued` clause comes from `Run.depositsWitnessed` itself.
-The invalid-BLS successful-insertion kernel control that this change requires is `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a` (it predates cut 3c, reads the removed `createsValidator` and `isXmssDeposit`, and is not built).
-It calls `applyPendingDepositPq` once on a constructed PQ state with an empty registry; it is not a run from genesis.
-A deposit with an XMSS-prefixed key, compounding credentials and a signature that every check rejects still inserts a validator with that key (`xmssDeposit_inserted`).
-The insertion also holds for every `SignatureChecks`, `bls` included (`xmssDeposit_inserted_any`).
-The same deposit with its first key byte changed to 1, so without the XMSS prefix, is not inserted (`blsDeposit_rejected`).
+The invalid-BLS successful-insertion kernel control that this change requires was `review/pq-unit3-f-controls/XmssDepositControl.lean` at `d5e3e857a`, kernel-checked there against an older library (the file's last commit is `b3af0e2ea`; it reads the removed `applyPendingDepositPq`, `createsValidator` and `isXmssDeposit`, and is not built).
+`review/pq-ring/PqRing/XmssDepositControl.lean` re-checks it against the current library, which `lake build PqRing` builds (pq-orbit-swarm task 351).
+It calls `applyPendingDeposit` once on a constructed PQ state with an empty registry; it is not a run from genesis.
+A deposit with an XMSS-prefixed key, compounding credentials and a signature that every check rejects still inserts a validator with that key and no exit (`xmssDeposit_inserted`).
+The insertion also holds for every `SignatureChecks`, `bls` included, since that path reads no signature (`nonBls_checks_unread`, `xmssDeposit_inserted_any`).
+Under checks that reject every signature, the keys clause before PQ, a deposit among the inputs whose signature the check accepts, then fails for every set of inputs (`oldKeys_fails`).
+The current `DepositsWitnessed` holds there through the non-BLS credential disjunct (`depositsWitnessed_after`).
+The same deposit with BLS credentials leaves the state unchanged (`blsDeposit_ignored`).
+The old control's contrast, the deposit without the XMSS prefix not inserted (`blsDeposit_rejected`), no longer holds on the current rules.
+That legacy deposit, with the same non-BLS credentials, is now also inserted for every `SignatureChecks`, and its validator exits at once (`legacyDeposit_exits`).
 Both changes need operation-level controls before they land.
 `PinDrift.Internal.charge_activated` takes `y.fork < .pq`, because from PQ `exitUnseatedEntrants` (`EpochUpdates.lean:173–182`) moves an existing validator from exit `FAR` to a finite exit while its activation is still `FAR`.
 An unregistered pending validator can likewise get a finite exit at the upgrade.
@@ -7344,10 +7349,11 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
   `effectiveBalanceCapOf` and `withdrawalMaxEffectiveBalance` do not change.
 - **Reason:** spec [43baf66f3](https://github.com/ethlabs-org/consensus-specs/blob/43baf66f35721c603706efe226dca56092f65ce4/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request) (upstream #5975), heze/beacon-chain.md:622–624: a validator with any execution credentials can register.
   The invariant still holds along a run: registration needs execution credentials, a switch to compounding keeps them, and a BLS change applies only to `0x00` credentials.
-- **Evidence:** arbitrary-state control `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean`, kernel-checked on a constructed minimal Heze state that is not a run from genesis.
+- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegisteredExecutionControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
+  It re-checks against the current library `review/pq-unit3-registered-execution/RegisteredExecutionControl.lean` at `4e8b24424`, kernel-checked there against an older library.
   Its one validator is active, unexited and has `0x01` credentials.
   `compoundingForm_fails`: its registration request succeeds, and after it the compounding form fails.
-  `registered_eligible`: after any success the execution form holds.
+  `registered_eligible`: after that success the current `RegisteredValidatorsEligible` holds, with execution credentials and distinct owners.
 
 ## In Heze, registration keys are distinct only over entries that hold a key
 
@@ -7356,10 +7362,11 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 - **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
   `processParentPqRegistrations_distinct` keeps its statement over the new definition.
 - **Reason:** spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request), heze/beacon-chain.md:646–661: consolidation PQ data skips the key check, since many validators may consolidate into one (:617–622).
-- **Evidence:** arbitrary-state control `review/pq-b002-registration-keys/RegistrationKeysControl.lean`, kernel-checked on a constructed minimal Heze state that is not a run from genesis.
+- **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
+  It re-checks against the current library `review/pq-b002-registration-keys/RegistrationKeysControl.lean` at `5398cc140`, kernel-checked there against an older library.
   `target` has compounding credentials and a key registration; two validators with `0x01` credentials and `target`'s address each register consolidation data naming it.
-  `keys_repeat`: both requests succeed and their entries repeat a key, so the old form fails.
-  `distinct_before` and `distinct_after`: the new form holds before and after.
+  `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 36 bytes), so the old form, every key distinct, fails.
+  `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds before and after.
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
 - From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.
 
