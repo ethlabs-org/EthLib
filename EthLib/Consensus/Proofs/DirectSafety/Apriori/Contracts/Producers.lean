@@ -681,7 +681,9 @@ end RunContracts
 
 Before PQ only: from PQ the clash reads active attesting sets, which need the seed lookahead fit.
 
-`cachedAbsence_of_lookahead` gives the PQ form, and the only reader runs before Gloas. -/
+The PQ form `cachedAbsence_of_lookahead` also needs uncrossed tails and no colliding legacy keys.
+
+The only reader runs before Gloas. -/
 def CachedAbsenceProducer : Prop := ∀ {g x a b : ForkedBeaconState preset}
   (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b),
   Genesis (config := config) (checks := checks) g → Parameters preset →
