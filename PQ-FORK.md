@@ -3212,7 +3212,8 @@ No headline premise changes: `BridgeFits` stays the headline's premise until tas
 **Each key's drift and bridge events are its moves at the two branches' epoch ends.**
 `PinJointRun.jointDrift_le_ends` (`FastConfirmation/PinJointRun.lean`) weighs every key of the call by the `PinJoint` coefficients, per branch and per end.
 A key's weight at an end is its drift weight before the branch's last epoch, plus the event weight of each core update up to that update's own end (`branchCoef`).
-`Run.UpdateAt.balanceAt_sub_eq_endAmount` (stage 1) reads each event's price as the split's balance moved by the key's ends, so the bridge's events and the drift sum to the weighted moves (`branch_witness`, `branchKey_eq`).
+`Run.UpdateAt.balanceAt_sub_eq_endAmount` (stage 1) reads each event's price as the split's balance moved by the key's ends, so the bridge's events and the drift are the weighted moves less `(w + Σ ev) · u`, the key's drift and event weights times its uplift (`branch_witness`, `branchKey_eq`).
+The bridge is at most the sum of these per-key events (`pinLedgerBridge_le`).
 The rises and falls at each end are then summed into that end's kept rise and falls (`PinBranchDrift.end_bounds`).
 
 ```text
@@ -3229,7 +3230,7 @@ pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from
   That a voter is in the call's current core comes from the call's voters, as in `PinBranchDriftWithin`.
 - **The weights depend on the end's offset from the split.** With one update on A and up to two on B, `branchCoef` takes the coefficient tables of `PinJoint` at each end; `uplift_depth4`, `uplift_depth3` and `uplift_no_update` bound the cohort at `pinCohortCoeff d`.
 - **An inflow can be split off the rise.** The general form takes a part `restPart` of each end's reserve and an inflow `a` into each key before the call's epoch; each key's two branches charge the inflow at most `6 · max` of its two runs' amounts (`inflowWeights_le`, per key at most `6` over the two branches' first two ends).
-  `jointDrift_le_keptEnds` is the form with no inflow; task 349 supplies the inflow and its bound.
+  `jointDrift_le_keptEnds` is the form with no inflow; task 349 supplies the inflow and must supply the per-terminal share bound that pays `6 · max`.
 - **Still open.** Moving the branches' weighted ends to the call's parts in `pinCallAllowance` is task 349's transport, and the deep form for task 350 is stage 3 of task 390.
   The joint weights at some ends exceed the extras that `pinCallAllowance` charges ([the task 349 entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only)); this entry proves the left side, not that it fits.
 
