@@ -72,7 +72,11 @@ The run invariant is `BoundKeyProvenance`, at the first PQ state (`upgradeToPq_b
 While `d` waits, each holder of its bound key comes from the upgrade, or was created by a BLS-named deposit pending at `p` with the same record key, whose credentials it keeps up to the switch to compounding.
 While no validator holds that key, each deposit ahead of `d` in the queue names a BLS key or reaches a validator.
 So a deposit request that names the bound key in XMSS form joins the queue after `d` and cannot take the key first; the guard `processDepositRequest_of_legacy` keeps BLS-named requests out of the queue.
-The frames are in `Proofs/Transition/BoundKeySteps.lean`: from PQ a block and each epoch stage other than the pending deposits keep every validator's position and key, keep its credentials up to the switch to compounding (or rewrite BLS ones), and only append to the queue; the pass applies or postpones the queue in order (`PassPendingDepositsFacts.walk`), and only an applied deposit adds a validator, at the end of the registry, under the key it searched and found absent (`applyPendingDeposit_registry_pq`).
+The frames are in `Proofs/Transition/BoundKeySteps.lean`.
+From PQ a block and each epoch stage other than the pending deposits keep every validator's position and key, and only append to the queue (`RecordsKept`).
+They keep each validator's credentials up to the switch to compounding, or rewrite BLS ones (`CredentialsReach`).
+The pass applies or postpones the queue in order (`PassPendingDepositsFacts.walk`).
+Only an applied deposit adds a validator, at the end of the registry, under the key it searched and found absent (`applyPendingDeposit_registry_pq`).
 
 A holder from the upgrade holds a derived key or a registered key (`upgradePqKeys`).
 A derived key is SHAKE256 of 49 bytes and the bound key SHAKE256 of 81, so that arm is a proved collision (`BoundKeyHolder.credentialsFrom`).

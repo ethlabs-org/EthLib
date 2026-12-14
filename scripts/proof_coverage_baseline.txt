@@ -3212,6 +3212,11 @@ touched fusaka EthLib.Consensus.Builders
 touched glamsterdam EthLib.Consensus.Builders
 touched hegota EthLib.Consensus.Builders
 touched pq EthLib.Consensus.Builders
+touched phase0 EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched altair EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched bellatrix EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched shapella EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
+touched dencun EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
 touched pectra EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
 touched fusaka EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
 touched glamsterdam EthLib.Consensus.COMPOUNDING_WITHDRAWAL_PREFIX
