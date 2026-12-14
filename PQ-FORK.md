@@ -3301,10 +3301,11 @@ So each key carries at most its largest joint weight on A's ends before the call
 **Confirmation needs more reserve, by the inflow charge.**
 The charge is 6 times the measure of the consolidation sources in `fin`'s queue that are due by the call, at depths 3 and 4.
 At mainnet slot 15,862,059 (epoch 495,689) the design lead measured it at 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest (integrator's comment on task 349); no source sat at a cap.
-So the charge takes about 5,000 ETH of margin in the median window, and confirmation still succeeds there on the modelled steady 34.8M ETH row at zero whistleblower reward.
-That row's margin is +8,215 ETH before the charge and +3,222 ETH after it, over the median window; it is a modelled row, not a measurement at the slot.
-In the 90th-percentile window the row keeps +3,030 ETH; in the lumpiest window (charge 15,382 ETH) it goes to −7,167 ETH, so confirmation fails there.
-The threshold rows confirm at mainnet scale, the free seat at depth 4 and 80% does not today, and every row confirms at 90%.
+The charge flips no modelled row (the design lead's ruling on task 349).
+The threshold rows keep margins in the millions of ETH, the smallest +4.45M ETH, so a charge of at most 15,382 ETH leaves them confirming.
+The free seat at depth 4 and 80% does not confirm at mainnet scale with or without the charge: with Electra's whistleblower reward it is at −153,185 ETH at 34.8M ETH, with a crossover near 4.39M ETH of attesting-set stake, and the capped ring's attesting-set total reaches 16.8M ETH.
+The 34.8M ETH row at zero whistleblower reward, where the lumpiest window's charge took the margin from +8,215 to −7,167 ETH, assumed improvement 17, which was rejected; it does not describe a new failure.
+The charges carry over unchanged to the 2,048 ETH basis, since mainnet's queue already runs under Electra's cap.
 The allowance and margin at the slot itself are not yet measured; task 349 owes that measurement, priced under the current core churn rule.
 
 **Still open.** `PinEndsTransport` is assumed, not proved.
