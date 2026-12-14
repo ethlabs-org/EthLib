@@ -92,7 +92,7 @@ No orbit member is assumed honest.
 
   `double_vote` proves that premise for two different checkpoints of one epoch.
 - **The span.** The intended application is one epoch or two consecutive epochs.
-  That ruling is recorded only in a non-public record; re-check pending (pq-orbit-swarm task 358).
+  Commit 9c6061a83 on ethlabs-org/EthLib records that ruling, after a cross-family recheck.
 
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
