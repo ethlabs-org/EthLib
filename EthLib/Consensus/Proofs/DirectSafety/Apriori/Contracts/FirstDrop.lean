@@ -1736,19 +1736,23 @@ private theorem effectiveKept_epoch_replay_middle
     {fork : Fork} {s t middle : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
-      .ok (middle, events)) (early : fork < .pq) : EffectiveKept s middle := by
+      .ok (middle, events)) : EffectiveKept s middle := by
   obtain ⟨actual, updated, recorded, replay, _update, _validators, _balances, processed⟩ :=
     epochBalanceReplay_result_before s t ok
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  exact effectiveKept_epochBeforePayments_of_lt processed early
+  obtain ⟨c, kept, raised⟩ := effectiveKept_epochBeforePayments processed
+  -- The stages before the pending consolidations keep each effective balance.
+  --
+  -- At every fork the pending consolidations keep each effective balance too.
+  exact fun i inside => (raised.2 i).2.trans (kept i inside)
 private theorem capped_epoch_replay_middle
     {fork : Fork} {s t middle : BeaconState preset fork}
     (ok : processEpoch config checks s = .ok t)
     (replayed : epochBalanceReplay (config := config) (checks := checks) s =
       .ok (middle, events))
-    (early : fork < .pq) (capped : ∀ v ∈ s.validators.data,
+    (capped : ∀ v ∈ s.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v) :
     ∀ v ∈ middle.validators.data,
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v := by
@@ -1757,16 +1761,20 @@ private theorem capped_epoch_replay_middle
   have same := Except.ok.inj (replay.symm.trans replayed)
   have stateEq : actual = middle := congrArg Prod.fst same
   subst actual
-  have bound := capped_epochBeforePayments processed
-    (fun v member => (capBoundAt_of_lt_pq early v).symm ▸ capped v member)
-  exact fun v member => capBoundAt_of_lt_pq early v ▸ bound v member
+  -- At every fork the bound of a validator is its own cap.
+  have bound := capped_epochBeforePayments processed (fun v member =>
+    (capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) (fork := fork) v).symm ▸
+      capped v member)
+  exact fun v member =>
+    capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) (fork := fork) v ▸
+      bound v member
 private theorem slot_replay_middle_effective
     {fork : Fork} {s cached epoched middle : BeaconState preset fork}
     (cachedOk : processSlot s = .ok cached)
     (epochOk : processEpoch config checks cached = .ok epoched)
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
-      .ok (middle, events)) (early : fork < .pq) : EffectiveKept s middle := by
-  have kept := effectiveKept_epoch_replay_middle epochOk replayed early
+      .ok (middle, events)) : EffectiveKept s middle := by
+  have kept := effectiveKept_epoch_replay_middle epochOk replayed
   have same : cached.validators = s.validators := by
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
@@ -1791,10 +1799,10 @@ private theorem reachable_replay_middle_bounds
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     rfl
   have originalCaps := shared.effectiveBalance_capped_of_lt_pq genesis caps early
-  have middleCaps := capped_epoch_replay_middle epochOk replayed early
+  have middleCaps := capped_epoch_replay_middle epochOk replayed
     (by simpa only [same] using originalCaps)
   refine ⟨?_, middleCaps v (Array.mem_of_getElem? found)⟩
-  have kept := slot_replay_middle_effective cachedOk epochOk replayed early i inside
+  have kept := slot_replay_middle_effective cachedOk epochOk replayed i inside
   have original := reachable_effective_alignment shared genesis aligned
     outer.state.validators.data[i] (by simp)
   have originalRead := Array.getElem?_eq_getElem inside
@@ -1906,7 +1914,7 @@ theorem reachable_update_decrease_gap
     (replayed : epochBalanceReplay (config := config) (checks := checks) cached =
       .ok (middle, events))
     (update : processEffectiveBalanceUpdates middle = .ok updated)
-    -- Before PQ the stages before the payments keep the effective balances.
+    -- Before PQ each effective balance reached from genesis is at most its cap.
     (early : outer.fork < .pq)
     (inside : i < outer.state.validators.data.size)
     (decreases : effectiveAt ⟨outer.fork, updated⟩ i < effectiveAt outer i) :
@@ -1918,7 +1926,7 @@ theorem reachable_update_decrease_gap
         amount v.effectiveBalance = .ok effective ∧
       effective < v.effectiveBalance ∧ v.effectiveBalance.toNat = effectiveAt outer i ∧
       preset.downwardBand < v.effectiveBalance.toNat - amount.toNat := by
-  have kept := slot_replay_middle_effective cachedOk epochOk replayed early
+  have kept := slot_replay_middle_effective cachedOk epochOk replayed
   obtain ⟨v, amount, effective, found, balance, after, scalar, lower, before⟩ :=
     effective_update_decrease_witness kept update inside decreases
   obtain ⟨whole, capped⟩ := reachable_replay_middle_bounds shared genesis caps aligned
