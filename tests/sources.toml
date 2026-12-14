@@ -62,14 +62,7 @@ directories = ["tests/consensus/pq"]
 commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
 
-# The Heze operations cases of the builder registration request, and the validator case
-# `pq_data_registered_by_builder`, whose states hold builder registrations without the `slot` of the
-# pin below, which this branch lacks; they move to that pin with pq-orbit-swarm task 394.
-[repositories."ethlabs-org/consensus-specs (Heze registration requests)"]
-commit = "92a86d882d0c17d143f7c76dbf2c5a86388eb7a7"
-directories = ["tests/consensus/pq"]
-
-# Every other Heze operations case of registration consolidations, from the branch's own tests:
+# The Heze operations cases of registration consolidations, from the branch's own tests:
 # the request wire order and the zero consolidation request (pq-orbit-swarm task 388).
 [repositories."ethlabs-org/consensus-specs (Heze registration requests, upstream-ready)"]
 commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
@@ -92,10 +85,20 @@ directories = []
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
 directories = ["tests/consensus/pq"]
 
+# The block attestation cases, regenerated when the collector skips orbit singles at a cap.
+[repositories."ethlabs-org/consensus-specs (PQ orbit signature cap)"]
+commit = "f48ccf95a960324edc3b5986b9bd690e4cebeca0"
+directories = ["tests/consensus/pq"]
+
 # Three fork cases of the PTC redraw at the upgrade, whose Heze states predate the consolidations.
 # `scripts/KnownAnswers.lean` holds them pending until 11f73efdd (pq-orbit-swarm task 373).
 [repositories."ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade)"]
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
+directories = ["tests/consensus/pq"]
+
+# The Heze builder registration cases, from the pin where a builder registration records its slot.
+[repositories."ethlabs-org/consensus-specs (PQ builder registration slot)"]
+commit = "621f48f1c7ee707eff97cd5f0300d0cac26a6b57"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.
