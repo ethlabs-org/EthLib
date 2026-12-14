@@ -1013,7 +1013,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     (Internal.CapStep.processBlock conditions.run.caps blockOk).slashed_exit_assigned withdrawable
       advancedHolds.exiting, advancedHolds.queued.processBlock withdrawable blockOk,
     flagsAfter, fun heze before =>
-      processBlock_registeredEligible before blockOk (advancedHolds.registrations heze before),
+      processBlock_registeredEligible blockOk (advancedHolds.registrations heze before),
     advancedHolds.sets.of_kept conditions.run.ring.seedRoom (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows
       (UInt64.le_of_eq (by simp only [getCurrentEpoch, afterSlot]))

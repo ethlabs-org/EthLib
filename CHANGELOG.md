@@ -23,6 +23,26 @@ Not yet released.
 - **Not a cost:** the deep pin's producer proves drift and bridge jointly (route (J)). A separated deep certificate would leave `(2d − 5) · R` unpaid: `75 · R` = 885,152.726 ETH at depth 40 on the Threshold row, 115.72% of the margin. That figure is a formal end-weight gap of a separated certificate, not a necessary cost of the allowance, and a separated deep fallback needs a new ruling.
   PQ-FORK records the change ("The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry").
 
+### The registration preservation theorems drop their repeated fork bound
+
+- **Statement change, premise removed:** twelve theorems no longer take `before : fork < .pq` (pq-orbit-swarm task 353).
+  Each already takes `heze : .hegota ≤ fork ∧ fork < .pq`, the proof that reads the registration list, so `before` was `heze.2`.
+  Since cut 3c the PQ state has no registration list, so the fork bound is part of the predicate's type.
+  - `initiateValidatorExit_registeredEligible (before) (computed) (held)` becomes `initiateValidatorExit_registeredEligible (computed) (held)`.
+  - `queueConsolidation_registeredEligible (before) (ok) (held)` becomes `queueConsolidation_registeredEligible (ok) (held)`.
+  - `slashValidator_registeredEligible (before) (ok) (held)` becomes `slashValidator_registeredEligible (ok) (held)`.
+  - `processBlock_registeredEligible (before) (ok) (held)` becomes `processBlock_registeredEligible (ok) (held)`.
+  - `processRegistryUpdates_registeredEligible (before) (ok) (held)` becomes `processRegistryUpdates_registeredEligible (ok) (held)`.
+  - `advanceSlot_registeredEligible (before) (ok) (held)` becomes `advanceSlot_registeredEligible (ok) (held)`.
+  - `processBlock_ownersDistinct (before) (ok) (held)` becomes `processBlock_ownersDistinct (ok) (held)`.
+  - `processRegistryUpdates_ownersDistinct (_before) (ok) (held)` becomes `processRegistryUpdates_ownersDistinct (ok) (held)`.
+  - `advanceSlot_ownersDistinct (before) (ok) (held)` becomes `advanceSlot_ownersDistinct (ok) (held)`.
+  - `processBlock_pqKeysDistinct (before) (ok) (held)` becomes `processBlock_pqKeysDistinct (ok) (held)`.
+  - `processRegistryUpdates_pqKeysDistinct (_before) (ok) (held)` becomes `processRegistryUpdates_pqKeysDistinct (ok) (held)`.
+  - `advanceSlot_pqKeysDistinct (before) (ok) (held)` becomes `advanceSlot_pqKeysDistinct (ok) (held)`.
+- BREAKING CHANGE: a caller drops the first explicit argument, the proof of `fork < .pq`.
+  `upgradeNext_*`, `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct` and `ChainStep.registeredEligible` keep their statements: their `before` builds the interval proof itself.
+
 ### The slack FFG theorems drop the premise at the epoch before PQ
 
 - **Statement change:** `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` drop `boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e`; their conclusions are unchanged (pq-orbit-swarm task 354).
