@@ -7239,7 +7239,7 @@ Cross-family review pending.
 - **Order of the epoch:** from PQ `processRegistryUpdates` sets eligibility and ejects only. The seat pass (`pruneAttesterRecords`, `processSeatUpdates`, `exitUnseatedEntrants`) runs after the pending consolidations and before the builder payments and the effective-balance updates.
 - **Historical proof forms:** b002504af widened the third case of `applyPendingDeposit_cases` and `applyPendingDeposit_new_cases` to an XMSS deposit from PQ and to the registration that may follow.
   The `_of_lt_pq` corollaries kept the old forms.
-  The PQ deposit and `DepositDroppable` forms are superseded. The current statement is the one in the code: `DepositDroppable` (`Transition/Operations.lean`), read by the pending-deposit pass (`Transition/EpochPending.lean`). The record of the change is not public (integrator's batch 1 ruling on pq-orbit-swarm task 367).
+  The PQ deposit and `DepositDroppable` forms are superseded by a ruling, whose content the lines below state. The current statement is the one in the code: `DepositDroppable` (`Transition/Operations.lean`), read by the pending-deposit pass (`Transition/EpochPending.lean`). The record of the change is not public (integrator's batch 1 ruling on pq-orbit-swarm task 367).
   At PQ, `createsValidator_true` and its `_new_arms` are false.
   A fresh non-XMSS key with execution credentials and an invalid signature is created, then exited.
   That ruling states PQ acceptance by credential prefix and guards only the invalid-signature droppable branch with `fork < .pq`.
