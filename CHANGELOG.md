@@ -7,6 +7,39 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The validator registration request follows the predeploy record order, and a consolidation carries zero data and threshold (pq-orbit-swarm task 388)
+
+- **BREAKING CHANGE, wire format:** from Heze, `ValidatorPQRegistrationRequest` encodes `pq_data` before `target_pubkey`, as the predeploy contract writes its record and as consensus-specs `draft/pq-orbit-consolidations-5996` ce7e0875a says.
+  The size stays 190 bytes, so a record in the old order still decodes, to the wrong fields.
+
+  ```text
+  old:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
+  new:  source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | sweep_threshold 2
+  ```
+
+  Callers that build or parse the request, alone or in `ExecutionRequests`, write and read the new order.
+  In Lean the structure declares its fields in the new order, so the anonymous constructor `⟨address, source, data, target, threshold⟩` takes the PQ data third.
+- The stored `ValidatorPQRegistration` keeps its layout, and the upgrade to PQ does not change.
+- **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation only with zeroed PQ data and a zero sweep threshold, and needs only a self-registration of its target, with no match on data or threshold (consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b).
+  A consolidation request with nonzero data or a nonzero threshold changes no state.
+- **BREAKING CHANGE, statement change:** in `MassConsolidation.Ranked`, `admits` and `matched` follow that rule: a consolidation needs the target's self-entry with the same data and threshold → zero data, a zero threshold and any target self-entry.
+
+  ```text
+  order:              one pqData and threshold for the target and the consolidation
+                   →  separate (data, level) for the target and (pqData, threshold) for the
+                      consolidation, with zeroed : pqData = 0 and unset : threshold = 0
+  admits_eq_matched:  apart
+                   →  apart, zeroed : r.pqData = 0, unset : r.sweepThreshold = 0
+  store_stale, stale_then_restore:
+                      differs : the target's self-write has other data or another threshold
+                   →  away : the target's write names another target, next ≠ r.targetIndex
+  store_restore, step_restore:
+                      the target's self-write repeats the entry's own data and threshold
+                   →  the target's self-write has any data and threshold
+  ```
+- **New:** `MassConsolidation.Ranked.admits_of_threshold_ne_zero` and `request_rejected_of_threshold_ne_zero`: a consolidation with a nonzero threshold is not admitted, and a checked request of one is the identity.
+- The Heze operations known answers are regenerated at 60f972c2b, the builder registration cases and `pq_data_registered_by_builder` included, once pq-orbit-swarm task 394 brought the builder registration `slot`; `PQ-FORK.md` records the changes.
+
 ### The transfer lemmas read the applied pairs (pq-orbit-swarm task 372, first part)
 
 The accounting holds for the pairs that this branch's pass applies, and it reads no selection rule or skip condition, so it carries over to the merge loop of 60f972c2b (`work/pq-orbit-upstream-ready`), where the consolidation line is moving.
@@ -358,7 +391,7 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 
 - **Definition change:** `processBuilderPqRegistrationRequest` writes `state.slot` into the entry it overwrites or appends.
 - New: `processBuilderPqRegistrationRequest_written` and `processBuilderPqRegistrationRequest_slot` (`Proofs/Transition/PqRegistrations.lean`).
-- On the registration consolidations (pq-orbit-swarm task 394), the Heze known answers whose state holds a builder registration predate the field; `known-answers` sets them aside (`hezePending`) until pq-orbit-swarm task 388 regenerates them.
+- On the registration consolidations (pq-orbit-swarm task 394), the Heze known answers whose state holds a builder registration predate the field; `known-answers` set them aside (`hezePending`) until pq-orbit-swarm task 388 regenerated them at 60f972c2b; none is set aside now.
 
 ### The reserved replay of a slot's upgrades holds from PQ
 
