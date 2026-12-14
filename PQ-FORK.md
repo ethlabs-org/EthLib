@@ -156,7 +156,7 @@ epochSyncCommittees_validators:
 
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
-**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is covered at its own 1,036 candidates a seat only under the labelled orbit balance scenario; priced at the cap it stays a gap. Everything is in `AccountableSafetyPq/TailChargesPricing.lean` and `AccountableSafetyPq/OrbitBalanceScenario.lean`.
+**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860), but only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is covered at its own 1,036 candidates a seat only under the labelled orbit balance scenario; priced at the cap it stays a gap. Everything is in `AccountableSafetyPq/TailChargesPricing.lean` and `AccountableSafetyPq/OrbitBalanceScenario.lean`.
 
 ### The headroom charge
 
@@ -193,7 +193,7 @@ Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom 
 `tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`.
 `Run.balanceChargesCap_le_mainnet` proves `balanceChargesCap tail high ≤ tailChargesRowMainnet 10 n L` under these hypotheses, with T = 34,000,000 ETH, U = 10, at most `n` crossed epochs and at most `L` leak epochs ([pq-orbit-swarm task 501](https://github.com/ethlabs-org/pq-orbit-swarm/issues/501)).
 It also requires the headline's run from genesis, PQ start, successful balance replay and tail shorter than half a slashings vector.
-The floor and uplift hold at every state that splits the tail; this is a conditional reference-state corollary, not a bound for every run.
+The floor and uplift hold at every state that splits the tail; this is a conditional reference-state corollary, not a bound for every run. Its `noHeadroom` hypothesis includes the keys absent at `x`, so the capped no-leak row it yields fits only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512).
 
 | row (twice the headline's price at the reference state, ETH) | price | room |
 |---|---|---|
@@ -202,7 +202,7 @@ The floor and uplift hold at every state that splits the tail; this is a conditi
 | capped ring (U = 10, W = 860), longest leak within the worst-placement budget (`leakTolerance_mainnet`) | 51 epochs | 809,778 |
 | 32 ETH orbit (U = 1,036, W = 967), no leak epoch (`tailChargesRowOrbit_mainnet`) | about 4,846,563 | 371,506 ✗ |
 
-`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it ([entry](#inactivity-is-charged-per-key-pq-orbit-swarm-task-499)).
+`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. **The capped ring's no-leak row fits only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512).** A key absent at `x` pays its cap at `u` in the headroom form, and the row sets that headroom to 0 as a label, not a proved fact. Priced at the headline's rise weight 3, the absent keys' share of the deposit pool would give about 1,530,991 ETH; that is pq-orbit-swarm task 505's estimate, not decided in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it ([entry](#inactivity-is-charged-per-key-pq-orbit-swarm-task-499)).
 
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Those values come from the reference registry, which does not bound later candidates, so every row is conditional on them. The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10, and at U = 16 it is 49 epochs (`tailChargesRowSeats_mainnet`).
 
@@ -222,7 +222,7 @@ The rows are the headline's price at the reference state with the orbit at `b`, 
 | largest `b` that fits, same row (`tailChargesRowOrbitBalance_bounds_mainnet`) | `b` = 84.244610732 ETH fits, one Gwei more does not | 371,506 |
 | longest leak at `b` = 32 ETH, same row (`leakToleranceOrbitBalance_mainnet`) | 8 epochs fit, 9 do not | 371,506 |
 
-The cap-priced 32 ETH orbit row stays a gap: at the cap the zero-leak price is about 4,846,563 ETH, so the bound gives no share of the 371,506 ETH room. The capped ring's row is unchanged.
+The cap-priced 32 ETH orbit row stays a gap: at the cap the zero-leak price is about 4,846,563 ETH, so the bound gives no share of the 371,506 ETH room. The capped ring's row is unchanged, and still fits only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512).
 
 ### Not yet priced
 
@@ -237,7 +237,7 @@ The cap-priced 32 ETH orbit row stays a gap: at the cap the zero-leak price is a
 
 ## Inactivity is charged per key (pq-orbit-swarm task 499)
 
-**Status: the headline has a sibling that charges each key its own inactivity penalties, and the capped ring's rows are decided in Lean.** The capped ring is covered with no leak. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. Then it tolerates a leak of 253 epochs if every key misses the target. It covers a window-long leak if at most about 11.6% of the keys miss. All of this holds only if T and U hold at each state that splits the tail, and no key is newly slashed. Everything is in `AccountableSafetyPq/InactivityPerKey.lean`; no existing statement changes.
+**Status: the headline has a sibling that charges each key its own inactivity penalties, and the capped ring's rows are decided in Lean.** The capped ring is covered with no leak, only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512), as in task 494. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. Then it tolerates a leak of 253 epochs if every key misses the target. It covers a window-long leak if at most about 11.6% of the keys miss. All of this holds only if T and U hold at each state that splits the tail, and no key is newly slashed. Everything is in `AccountableSafetyPq/InactivityPerKey.lean`; no existing statement changes.
 
 ### Each key pays its own entry
 
@@ -256,6 +256,8 @@ A key that hits the target in an epoch pays no inactivity penalty for it; one th
 ### Mainnet rows
 
 The rows price task 494's capped reference state at W = 860 and U = 10, with the scores 0 at `x`. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. These are the `leaks` and `recovering` premises of `Run.inactivityPenalty_le_schedule`, so the thresholds hold for that placement, not for every placement of the leak epochs. A key misses the target in every epoch or hits it in every epoch; `fall` of the 7,168 reference keys and `rise` of the 14,336 recent keys miss. `perKeyRowMainnet U n L fall rise` is twice the per-epoch flag price and the missing keys' schedule price on the fall side, plus three times those and the window term on the rise side.
+
+Every row here keeps task 494's rise side, so it fits only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512).
 
 | row | twice the per-key price fits | room (ETH) |
 |---|---|---|
