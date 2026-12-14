@@ -48,7 +48,9 @@ theorem replacementCharge_pair_le
   unfold replacementCharge entryFunding
   omega
 
-/-- Given overlap and a funding budget, opening credit costs at most two caps, even after a leak. -/
+/-- Given overlap and a funding budget, opening credit costs at most six caps, even after a leak.
+
+From pq-orbit 5f07d0fe8 the opening credit is below three caps, not one. -/
 theorem safetyMargin_of_entryCarry {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (pre : Run config checks g ⟨fork, source⟩)
@@ -68,14 +70,14 @@ theorem safetyMargin_of_entryCarry {g : ForkedBeaconState preset}
       6 * ((period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) * churn.toNat) +
         excess) :
     (100 - 3 * SAFETY_DECAY.toNat) * total.toNat ≤
-      300 * (accountable + 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) + 100 * excess := by
+      300 * (accountable + 6 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) + 100 * excess := by
   obtain ⟨t, k, ht, hk, hp⟩ := computeWeakSubjectivityPeriodGloas_eq_ok_iff.mp computed
   simp only [wsBalance, pq, ↓reduceDIte, core, Except.ok.injEq] at ht
   rw [rate, Except.ok.injEq] at hk
   subst t k
   have decay := churn_le_of_balanceChurnPeriod_eq_ok hp
-  have opening : (source.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
-    pre.coreEntryWithin caps genesis pq
+  have opening : (source.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
+    (pre.coreEntryWithin caps genesis).le pq
   have pair := replacementCharge_pair_le l r
   have ten : SAFETY_DECAY.toNat = 10 := rfl
   rw [ten] at decay ⊢

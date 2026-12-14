@@ -101,6 +101,22 @@ theorem getConsolidationChurnLimit_le_ceiling {config : Config} {s : BeaconState
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; omega))]
     omega
 
+/-- An exit churn that is computed is at most the bound read from the same state: the least churn,
+the effective balances and one increment. -/
+theorem getExitChurnLimit_le_ceiling {config : Config} {s : BeaconState preset fork}
+    {churn : Gwei} (computed : getExitChurnLimit config s = .ok churn) :
+    churn.toNat ≤ exitChurnCeiling config s := by
+  obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
+  have totalLe := (getTotalActiveBalance_bounds totalOk).2
+  have remainder : ∀ amount : Gwei, amount % preset.EFFECTIVE_BALANCE_INCREMENT ≤ amount :=
+    fun amount => Base.Uint64.mod_le _ _
+  have share : (total / config.CHURN_LIMIT_QUOTIENT_GLOAS).toNat ≤ total.toNat := by
+    rw [UInt64.toNat_div]
+    exact Nat.div_le_self _ _
+  rw [roundToIncrement, UInt64.toNat_sub_of_le _ _ (remainder _), UInt64.max_def]
+  unfold exitChurnCeiling
+  split <;> omega
+
 /-- A bound on one consolidation churn, for effective balances that sum to at most the budget.
 
 It is the consolidation churn envelope at the budget, or at one increment when that is larger. -/

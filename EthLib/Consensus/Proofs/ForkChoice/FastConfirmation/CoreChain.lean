@@ -312,7 +312,7 @@ theorem updateCore_ledger {config : Config} {state after : BeaconState preset fo
     (computed : updateCore config state pq epoch candidates = .ok (after, core))
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
-    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimitBeforeDrift config state = .ok limit →
       limit.toNat ≤ churn) :
     stake (effectiveBalanceNat state) (core.toFinset \ previousSet.core.data.toList.toFinset) +
         (after.coreEntryBalance pq).toNat ≤
@@ -408,11 +408,41 @@ theorem updateCore_ledger {config : Config} {state after : BeaconState preset fo
     exact List.mem_eraseDups.mpr (List.mem_filter.mpr ⟨List.mem_toFinset.mp inP',
       by simpa using mem_of_getCoreEntrants entrantsOk p.1 entrant⟩)
 
-/-- The ledger of `compute_core_indices_and_update_churn`, through `updateCore`.
+/-- The stake of a list's members is at most the sum over the list. -/
+private theorem stake_toFinset_le {w : ValidatorIndex → ℕ} :
+    ∀ list : List ValidatorIndex, stake w list.toFinset ≤ (list.map w).sum
+  | [] => by simp [stake]
+  | a :: rest => by
+    have rest' := stake_toFinset_le (w := w) rest
+    unfold stake at rest' ⊢
+    rw [List.toFinset_cons, List.map_cons, List.sum_cons]
+    by_cases member : a ∈ rest.toFinset
+    · rw [Finset.insert_eq_of_mem member]
+      omega
+    · rw [Finset.sum_insert member]
+      omega
 
-The core it reads has at most `CORE_SIZE` members.
+/-- A validator of the core read that did not leave the candidates is in the registry and active.
+-/
+private theorem active_of_left_false {state : BeaconState preset fork} {epoch : Epoch}
+    {v : ValidatorIndex} (stays : leftCandidates state epoch v = false) :
+    ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator epoch = true := by
+  unfold leftCandidates at stays
+  split at stays
+  · rename_i validator read
+    refine ⟨validator, read, ?_⟩
+    cases h : isActiveValidator validator epoch <;> simp_all
+  · cases stays
 
-With no seat that core is empty, so nothing enters, nothing leaves and no budget is kept. -/
+/-- The ledger of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).
+
+What it admits, plus the balance it keeps, is at most the carried balance and the churn.
+So is what it displaces; the stake that left the candidates no longer funds either.
+Each displaced member weighs at most an entrant that the update admits and keeps
+(`computeCoreIndicesFrom_cut`).
+
+The size and repeat premises are not read. -/
 theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
@@ -420,8 +450,8 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
-    (small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
-    (stored : AttestingSetsNodup state)
+    (_small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
+    (_stored : AttestingSetsNodup state)
     {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
       limit.toNat ≤ churn) :
     stake (effectiveBalanceNat state) (core.toFinset \ previousSet.core.data.toList.toFinset) +
@@ -437,39 +467,43 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
       leftCandidates state epoch v = false →
       ∃ e ∈ core.toFinset, e ∉ previousSet.core.data.toList.toFinset ∧
         effectiveBalanceNat state v ≤ effectiveBalanceNat state e := by
-  have within : ∀ previousEpoch' previous, liftArith (Uint64.subChecked epoch 1) =
-      .ok previousEpoch' → getAttestingSet state pq previousEpoch' = .ok previous →
-        previous.core.data.size ≤ config.CORE_SIZE.toNat := fun previousEpoch' previous epochOk
-      setOk => by
-    obtain rfl : previousEpoch' = previousEpoch :=
-      Except.ok.inj (epochOk.symm.trans previousEpochOk)
-    obtain rfl : previous = previousSet := Except.ok.inj (setOk.symm.trans previousOk)
-    exact small
-  by_cases seats : 0 < config.CORE_SIZE.toNat
-  · obtain ⟨loopCore, loopOk, same⟩ := computeCoreIndicesFrom_eq_updateCore
-      (getAttestingCandidates_spec candidatesOk).1 seats within stored computed
-    have eq : loopCore.toFinset = core.toFinset := Finset.ext fun v => by
-      simp only [List.mem_toFinset, same v]
-    have bound := updateCore_ledger candidatesOk loopOk previousEpochOk previousOk churnLe
-    rwa [eq] at bound
-  · -- No seat: the core read is empty, and so is the core written.
-    have noSeats : config.CORE_SIZE.toNat = 0 := by omega
-    have kept := computeCoreIndicesFrom_no_seats noSeats within computed
-    have readEmpty : previousSet.core.data.toList.toFinset = ∅ := by
-      have size := small
-      rw [noSeats] at size
-      have nil : previousSet.core.data.toList = [] :=
-        List.eq_nil_of_length_eq_zero (by simpa using size)
-      rw [nil]
-      rfl
-    obtain ⟨previousEpoch', previous, previousEpochOk', previousOk', length, -⟩ :=
-      computeCoreIndicesFrom_bounds computed
-    obtain rfl : previousEpoch' = previousEpoch :=
-      Except.ok.inj (previousEpochOk'.symm.trans previousEpochOk)
-    obtain rfl : previous = previousSet := Except.ok.inj (previousOk'.symm.trans previousOk)
-    have coreNil : core = [] := List.eq_nil_of_length_eq_zero (by omega)
-    rw [readEmpty, kept, coreNil]
-    simp [stake]
+  obtain ⟨previousEpoch', previousSet', displaced, admitted, previousEpochOk', previousOk', leaves,
+    -, -, -, coreFrom, spends⟩ := computeCoreIndicesFrom_leaves computed
+  obtain rfl : previousEpoch = previousEpoch' :=
+    Except.ok.inj (previousEpochOk.symm.trans previousEpochOk')
+  obtain rfl : previousSet = previousSet' := Except.ok.inj (previousOk.symm.trans previousOk')
+  -- The update spends at most the carried balance and the churn.
+  have spent : (admitted.map (effectiveBalanceNat state)).sum +
+      (displaced.map (effectiveBalanceNat state)).sum + (after.coreEntryBalance pq).toNat ≤
+      (state.coreEntryBalance pq).toNat + churn := by
+    rcases spends with ⟨rfl, rfl, rfl⟩ | ⟨limit, churnOk, spends⟩
+    · simp
+    · have := churnLe limit churnOk
+      omega
+  have admittedLe : stake (effectiveBalanceNat state)
+      (core.toFinset \ previousSet.core.data.toList.toFinset) ≤
+      (admitted.map (effectiveBalanceNat state)).sum := by
+    refine (stake_mono fun v member => ?_).trans (stake_toFinset_le admitted)
+    obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
+    rcases coreFrom v (List.mem_toFinset.mp inCore) with entered | old
+    · exact List.mem_toFinset.mpr entered
+    · exact absurd (List.mem_toFinset.mpr old) outside
+  have displacedLe : stake (effectiveBalanceNat state)
+      (previousSet.core.data.toList.toFinset.filter fun v =>
+        v ∉ core.toFinset ∧ leftCandidates state epoch v = false) ≤
+      (displaced.map (effectiveBalanceNat state)).sum := by
+    refine (stake_mono fun v member => ?_).trans (stake_toFinset_le displaced)
+    obtain ⟨inPrevious, gone, stays⟩ := Finset.mem_filter.mp member
+    rcases leaves v (List.mem_toFinset.mp inPrevious) (fun inCore => gone
+      (List.mem_toFinset.mpr inCore)) with popped | inactive
+    · exact List.mem_toFinset.mpr popped
+    · exact absurd (active_of_left_false stays) inactive
+  refine ⟨by omega, by omega, fun v inPrevious gone stays => ?_⟩
+  obtain ⟨e, inCore, outside, le⟩ := computeCoreIndicesFrom_cut candidatesOk computed
+    previousEpochOk previousOk (List.mem_toFinset.mp inPrevious)
+    (fun inCore => gone (List.mem_toFinset.mpr inCore)) (active_of_left_false stays)
+  exact ⟨e, List.mem_toFinset.mpr inCore, fun inPrevious' => outside
+    (List.mem_toFinset.mp inPrevious'), le⟩
 
 /-- **One attesting-set update's ledger** (L8(i′) for one update).
 
@@ -508,8 +542,8 @@ theorem processAttestingSetUpdate_ledger {config : Config}
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨previousEpoch, previous, previousEpochOk, previousOk, -, -⟩ :=
     computeCoreIndicesFrom_bounds coreOk
   -- The epoch written is the current one plus two, and the one read is one before it.
@@ -1048,9 +1082,9 @@ theorem Run.coreLedger {config : Config} {checks : SignatureChecks}
 
 For a split state that a run from genesis reaches, the ledger holds at `coreEntryChurnCap`.
 
-The bank at the source is at most `MAX_EFFECTIVE_BALANCE_PQ`.
+The bank at the source is at most `3 * MAX_EFFECTIVE_BALANCE_PQ` (pq-orbit 5f07d0fe8).
 
-So over `d` updates the stake admitted is at most `o + d · c` plus the core stake that left.
+So over `d` updates the stake admitted is at most `3 * o + d · c` plus the core stake that left.
 
 Here `o` is `MAX_EFFECTIVE_BALANCE_PQ` and `c` is `coreEntryChurnCap`.
 
@@ -1063,10 +1097,12 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) :
     ∃ updates, Run.CoreLedger pq run state (coreEntryChurnCap config preset) updates ∧
       coreAdmittedSum config pq updates ≤
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + updates.length * coreEntryChurnCap config preset +
+        3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+          updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
       coreDisplacedSum config pq updates ≤
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + updates.length * coreEntryChurnCap config preset +
+        3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+          updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have churns : ∀ update, UpdateInputOn config checks source update →
@@ -1079,8 +1115,8 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
   obtain ⟨updates, ledger⟩ :=
     Run.coreLedger lookahead three pq run (pre.attestingSetsSized_of_lt early)
       (pre.attestingSetsNodup_of_lt early) churns
-  have opening : (source.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
-    pre.coreEntryWithin caps genesis pq
+  have opening : (source.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
+    (pre.coreEntryWithin caps genesis).le pq
   have := ledger.admitted
   have := ledger.displaced
   exact ⟨updates, ledger, by omega, by omega⟩

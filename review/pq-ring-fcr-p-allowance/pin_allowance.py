@@ -215,9 +215,14 @@ RESERVE_WINDOW = 0
 TERMS_WINDOW = 1
 
 
+# The opening bank and the core entry churn per epoch on mainnet, in ETH (pq-orbit 5f07d0fe8).
+# The bank is below three PQ caps, and the churn is the exit churn at the largest PQ total.
+OPENING, CORE_CHURN = 3 * 8192, 2048
+
+
 def core_charge(depth):
     """`pinCoreCharge config preset depth 0` on mainnet, in ETH."""
-    return 5 * (8192 + 512 * depth) + 7 * (2 * 8192 + depth * (2048 + 1024))
+    return 5 * (OPENING + CORE_CHURN * depth) + 7 * (2 * 8192 + depth * (2048 + 1024))
 
 
 def allowance(reserve, depth, overlay):
@@ -366,7 +371,7 @@ def block_bound(slashed=SLASHED_PER_BLOCK):
 
 def main():
     """Print the table."""
-    assert core_charge(4) == 251_904 and core_charge(2) == 203_776
+    assert core_charge(4) == 364_544 and core_charge(2) == 301_056
     out = [
         "# The restated PQ pin allowance on the mainnet rows of EthLib PR 69",
         "",
@@ -506,7 +511,7 @@ def admit_bound(depth):
 
     The opening bank, the core entry churn and the departures, as `pinCoreCharge` counts them.
     """
-    return 8192 + depth * 512 + exit_envelope(depth)
+    return OPENING + depth * CORE_CHURN + exit_envelope(depth)
 
 
 def reach_joining(joining, depth, in_next_core=0):
