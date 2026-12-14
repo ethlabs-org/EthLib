@@ -22,10 +22,14 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 - **BREAKING CHANGE, definition change:** `CollectedGroups` gains a last conjunct, the orbit singles among the members within the cap.
   `collected.2.2` becomes `collected.2.2.1` for the groups.
 - **BREAKING CHANGE, definition change:** `collectBody` takes and returns the loop state `groups × count × orbitCount`.
+  So do the loops that `computeBlockAttestations_eq` and `collected_group_members` read: their initial state is `(#[], 0, 0)`, and `collected_group_members` takes a loop result `Array CollectorGroup × Nat × Nat`.
   New: `collectOrbit`, `isOrbitSingle`, `collectAdmitOrbit`, `groupMembers`, `OrbitInv`, `CollectInv.members_nodup`, `CollectedGroups.orbitSignatureCount_le`.
+- New: `coreDemand` and `orbitDemand`, the eligible pairs of a list's core and orbit singles, with `coreDemand_add_orbitDemand_le`, `isOrbitSingle_congr`, `collect_loop_demand` and `computeBlockAttestations_covers_demand`.
+  The last covers a sublist of a prefix whose demand is at least `min(budget, |core demand| + min(orbit cap, |orbit demand|))`, with no premise on the orbit singles.
 - **Statement change:** `collectBody_ok` has a fourth case, the orbit skip, and its admission case reads the orbit.
 - **Statement change:** `collectBody_exists_ok`, `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` take `orbitReads`, the orbit read of each single succeeds.
-- **Statement change:** the coverage lemmas take a third limit, at most the orbit cap of the prefix's singles are orbit singles.
+- **Statement change:** `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  Their reader `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
 
   ```text
   old: collect_loop (looped) (signatures) (groupLimit)
@@ -34,13 +38,21 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
        : (∃ read, … CollectInv … out.1 out.2.1) ∧ OrbitInv state out.1 out.2.2 ∧ ∀ v ∈ pre, …
   old: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (sameData)
   new: computeBlockAttestations_covers (computed) … (signatures) (groupLimit) (orbitLimit) (sameData)
-  old: computeBlockAttestations_covers_timely … (past) (oneData)
-  new: computeBlockAttestations_covers_timely … (past) (oneData) (orbitFit)
-  old: computeBlockAttestations_covers_timely_or_collision … (past) (oneData)
-  new: computeBlockAttestations_covers_timely_or_collision … (past) (oneData) (orbitFit)
-  old: processBlock_honestBlock_gathersTimely … (indexed)
-  new: processBlock_honestBlock_gathersTimely … (indexed) (orbitFit)
   ```
+
+- **Statement change:** the three timely lemmas keep their premises and count the timely demand as core and capped orbit demand, as `GathersVotesPq` does.
+  They cover a sublist of the timely singles, not a prefix, since the orbit cap skips orbit singles in the middle.
+  The lemmas are `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`.
+
+  ```text
+  old: ∃ … pre, … pre <+: timely ∧
+         min budget |demand timely| ≤ |demand pre| ∧ …
+  new: ∃ … pre, … pre.Sublist timely ∧
+         min budget (|coreDemand timely| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbitDemand timely|)
+           ≤ |demand pre| ∧ …
+  ```
+
+  For `processBlock_honestBlock_gathersTimely` the budget is `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` and the timely singles are `singles.filter (timelyAt state)`.
 
 - **Statement change, definition change:** `GathersVotesPq` counts the core and orbit voters of the gap apart, with the new `InCurrentOrbit`.
   `exists_honestBlock_gathersVotesPq` keeps its premises and proves the new bound.

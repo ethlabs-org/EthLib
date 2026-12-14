@@ -39,8 +39,22 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
 
   The old statement is false under the skip: on mainnet, a gap with 300 orbit voters and 100 core voters gives a block that flags 356 voters, not 400.
   The orbit is read at the attesting set of the current epoch (`InCurrentOrbit`). The honest proposer takes the core voters of the gap first, so the bound keeps both the core and the orbit guarantee.
-- The coverage lemmas take a third limit, at most the orbit cap of the covered prefix's singles are orbit singles: `collect_loop`, `computeBlockAttestations_covers`, `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision`, and their reader `processBlock_honestBlock_gathersTimely`.
-  Without it the cover fails: an orbit single of the prefix past the orbit cap is skipped.
+- `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
+  Without it that cover fails, because an orbit single of the prefix past the orbit cap is skipped.
+  `exists_honestBlock_gathersVotesPq` discharges it, since its prefix puts the core voters first.
+- The three timely lemmas, `computeBlockAttestations_covers_timely`, `computeBlockAttestations_covers_timely_or_collision` and `processBlock_honestBlock_gathersTimely`, are corrected in route 1's form, with no new premise.
+  The guide orders singles by class, not by core and orbit, so the orbit cap can skip timely orbit singles anywhere in the timely list.
+
+  ```text
+  old: pre <+: timely ∧ min budget |demand timely| ≤ |demand pre|
+  new: pre.Sublist timely ∧
+       min budget (|coreDemand timely| + min MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK |orbitDemand timely|)
+         ≤ |demand pre|
+  ```
+
+  `computeBlockAttestations_covers_demand` proves the new bound, through `collect_loop_demand`.
+  While it reads the timely singles, the collector holds each eligible single it has read, unless the single is an orbit single and the orbit count is at its cap.
+  Below the cap it holds every timely pair. At the cap it holds every core pair and the cap of orbit pairs, all of them timely.
 - `computeBlockAttestations_ok` and `computeBlockAttestations_ok_of_processBlock` take `orbitReads`: the collector reads the attesting set of each single's epoch.
 
 ### Evidence
