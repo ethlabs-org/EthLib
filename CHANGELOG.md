@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade's finality filter takes the specification's name
+
+pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
+
+- Renamed: `removeUnfinalizedRegistrations` is `removeUnfinalizedPqRegistrations`, and each lemma named after it, such as `removeUnfinalizedRegistrations_shape`, follows.
+
 ### A ranked core update is ordered
 
 pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
@@ -16,11 +22,16 @@ pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8
 - New: `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_admitted_facts`, `coreUpdate_core_between`, `coreUpdate_retained_mem_target_of_short`, `coreUpdate_stake_retained_le` and `coreUpdate_core_eq_target` (same file): no target incumbent is displaced, every admitted entrant outranks every displaced member, the new core weighs at least the retained core in the input state, and the fixpoint.
 - New control: `review/pq-ring/PqRing/CoreDisplacementOrderControl.lean`.
 
-### The upgrade's finality filter takes the specification's name
+### Core entry makes aggregate progress while an entrant waits
 
-pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
+New, no breaking change (pq-orbit-swarm task 411): `Proofs/CoreEntryProgress.lean`.
 
-- Renamed: `removeUnfinalizedRegistrations` is `removeUnfinalizedPqRegistrations`, and each lemma named after it, such as `removeUnfinalizedRegistrations_shape`, follows.
+- New: `walkCoreEntrants_stall`, `RankedWithEntrant`, `RankedWithEntrant.of_computed`, `RankedWithEntrant.of_candidate`, `coreRetained_of_computed`, `RankedWithEntrant.stall` and `RankedWithEntrant.admits`: a ranked core update with a waiting entrant that admits nobody writes the carry read plus the churn, below `3 * B`, or below `B` with an empty retained core; once the budget reaches that cost, it admits.
+- New: `UpdateInput`, `UpdateStalls`, `Run.Stalls`, `epochAt`, `churnsRead`, `Run.carry_of_stalls`, `Run.admits_of_stalls`, `Run.admits_mainnet` and `Run.admits_minimal`: from PQ, over a run whose updates stall, the carry is the first carry plus the churns read, and an entrant is admitted once they reach the cost.
+- New: `coreEntry_figures`, `getCoreEntryChurnLimit_ge` and `churnsRead_ge`: the least counts of updates that reach the cost from zero at the preset floors, and the churn floor.
+- New: `rankedEntrants_ne_nil`: the entrant list is non-empty when the retained core is short and a non-exiting candidate lies outside it.
+- New: `CarryIs`, `Run.carry_of_same_epoch`, `advanceSlot_carry_crossing`, `advanceSlotAcross_of_pq`, `coreUpdateEpoch` and `attestingSetUpdate_core`: the carry inside one epoch and across a crossing slot.
+- Changed: `coreEntryBalance_of_tail` (`Proofs/Transition/CoreEntryBound.lean`) is public, with its statement unchanged.
 
 ### The PQ known answers take the pq-orbit test batch
 
