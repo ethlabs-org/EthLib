@@ -77,6 +77,7 @@ def record_calls(request, monkeypatch):
     def recording_copy(spec):
         module = copy_of_spec(spec)
         compute = module.compute_block_attestations
+
         # The limits of the preset, before a test lowers them on this copy.
         # Before f48ccf95a there is no orbit cap, and the limits have no third entry.
         def current_limits():
@@ -119,7 +120,9 @@ def record_calls(request, monkeypatch):
     assert calls, "the test made no call to compute_block_attestations"
     # The node name ends in the preset, in brackets.
     name = (
-        request.node.name.split("[")[0].removeprefix("test_block_attestations_").removeprefix("test_")
+        request.node.name.split("[")[0]
+        .removeprefix("test_block_attestations_")
+        .removeprefix("test_")
     )
     for index, call in enumerate(calls):
         case = OUT / "minimal/pq/validator/block_attestations" / f"{name}_{index}"
@@ -140,7 +143,7 @@ def record_calls(request, monkeypatch):
             + f"limits_lowered: {'true' if call['lowered'] else 'false'}\n"
             f"xmss_active: {'true' if call['xmss'] else 'false'}\n"
             # Only a call that raises has this line, and no attestations file.
-            + ("raises: true\n" if raised else "")
+             + ("raises: true\n" if raised else "")
         )
 
 
