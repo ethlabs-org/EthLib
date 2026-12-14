@@ -199,33 +199,20 @@ def coreChurnBudget (config : Config) (preset : Preset) (epochs : Nat) : Nat :=
   -- A departure counts five times.
   --
   -- It leaves, and its balance pays for an entrant that joins and one that displaces.
-  --
-  -- A departure's balance can rise after its exit is booked, and the rise pays three times.
-  --
-  -- A consolidation still lands on a target that booked its exit: at most the consolidation churn.
-  --
-  -- Rewards are allowed one increment per `MIN_ACTIVATION_BALANCE` of departures, in aggregate.
-  let lateCredit := consolidationChurnCapPq config preset +
-    (exitChurnCapPq config preset + consolidationChurnCapPq config preset +
-        preset.MIN_ACTIVATION_BALANCE.toNat - 1) / preset.MIN_ACTIVATION_BALANCE.toNat *
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-  3 * (bank + epochs * coreEntryChurnCapPq config preset) + 5 * departures +
-    3 * (epochs * lateCredit)
+  3 * (bank + epochs * coreEntryChurnCapPq config preset) + 5 * departures
 
-/-- On mainnet the core churn charge is 106,496 ETH plus 20,256 ETH per epoch. -/
+/-- On mainnet the core churn charge is 106,496 ETH plus 16,896 ETH per epoch. -/
 theorem coreChurnBudget_mainnet (epochs : Nat) :
     coreChurnBudget Config.mainnet Preset.mainnet epochs =
-      (106496 + 20256 * epochs) * 1000000000 := by
+      (106496 + 16896 * epochs) * 1000000000 := by
   have exit : exitChurnCapPq Config.mainnet Preset.mainnet = 2048000000000 := by decide
   have consolidation : consolidationChurnCapPq Config.mainnet Preset.mainnet = 1024000000000 := by
     decide
   have entry : coreEntryChurnCapPq Config.mainnet Preset.mainnet = 512000000000 := by decide
   have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat = 8192000000000 := by decide
-  have activation : Preset.mainnet.MIN_ACTIVATION_BALANCE.toNat = 32000000000 := by decide
-  have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 1000000000 := by decide
   unfold coreChurnBudget
   dsimp only
-  rw [exit, consolidation, entry, cap, activation, increment]
+  rw [exit, consolidation, entry, cap]
   omega
 
 /-- The epochs of a window from `x` up to epoch `high + 1`. -/
@@ -303,6 +290,39 @@ theorem derivedRefills_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
   · exact le_max_left _ _
   · exact le_rfl
 
+/-! ## Rises of departing members observed on the tails -/
+
+/-- The keys that a state's current core holds and its next core drops, whose exit lands by then.
+
+They leave the core when the next epoch starts, unslashed. -/
+noncomputable def departingKeys {fork : Fork} (s : BeaconState preset fork) :
+    Finset BLSPubkey := by
+  classical
+  exact (refKeys s \ nextRefKeys s).filter fun k =>
+    ∃ v ∈ s.validators.data.toList, v.pubkey = k ∧
+      v.exitEpoch.toNat ≤ (getCurrentEpoch s).toNat + 1
+
+/-- The rises that a tail observes in departing members, up to epoch `high + 1`.
+
+At each epoch boundary it adds each departing key's balance above its least held price before. -/
+noncomputable def derivedDepartureRise {x : ForkedBeaconState preset} (high : Nat) :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | y, .snoc (middle := m) pre _ => by
+    classical
+    exact derivedDepartureRise high pre +
+      if getCurrentEpoch m.state < getCurrentEpoch y.state ∧
+          (getCurrentEpoch y.state).toNat ≤ high + 1 then
+        ∑ k ∈ departingKeys y.state, (effectiveWeight y.state k - (minWeight pre k).getD 0)
+      else 0
+
+/-- A step keeps or raises the observed departure rises. -/
+theorem derivedDepartureRise_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
+    (pre : Run config checks x m) (step : Step config checks m n) :
+    derivedDepartureRise high pre ≤ derivedDepartureRise high (pre.snoc step) := by
+  simp only [derivedDepartureRise]
+  exact Nat.le_add_right _ _
+
 /-! ## The opening rotation and the stake fit -/
 
 /-- The rotation that `x` inherits from the two core updates before it, priced at `x`.
@@ -332,7 +352,7 @@ theorem RingStakeFits.minimal : RingStakeFits Config.minimal Preset.minimal := b
 
 /-- An open law on every prefix of a tail from PQ: the membership drift fits its budget.
 
-Its budget adds the observed opening rotation at `x` and three times the observed refills. -/
+Its budget adds the observed opening rotation at `x`, refills and departure rises. -/
 def CoreMembershipLaw : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
   -- The run to `x` starts at genesis, the caps are ordered and the ring window holds.
@@ -343,7 +363,8 @@ def CoreMembershipLaw : Prop := ∀ {g x u : ForkedBeaconState preset}
   ¬ LegacyKeyCollision shared.legacyKeys →
   PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
-      coreMembershipBudget (config := config) x high + openingRotation x + 3 * refillsAt x u
+      coreMembershipBudget (config := config) x high + openingRotation x + 3 * refillsAt x u +
+        3 * derivedDepartureRise high tail
 
 /-- An open law on every prefix of a tail from PQ: the balance drift fits `balance x high`.
 
@@ -362,11 +383,9 @@ noncomputable def coreDrift (balance : ForkedBeaconState preset → Nat → Nat)
 
 /-- The a priori accountable-safety statement from PQ, for a balance budget.
 
-The unslashed core stake at `x` is at most three times the accountable stake, plus three terms.
+The unslashed core stake at `x` is at most three times the accountable stake, plus four terms.
 
-They are twice the core drift, twice the opening rotation at `x` and six times the refills.
-
-The last two are observed: the rotation that `x` inherits, and the refills the tails observe. -/
+They are the core drift, and the observed opening rotation, refills and departure rises. -/
 def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
   -- Two runs extend a common run from a genesis state `g` to `x`.
@@ -397,13 +416,16 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
           --
           -- Each refill pays for an entrant and for its displacements, so it counts three times.
           6 * max (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
-            (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) ∨
+            (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) +
+          -- Departing members' rises above their least held price are observed too.
+          6 * max (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat left)
+            (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat right) ∨
       -- Otherwise the hash objects of the two runs contain hash evidence.
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision shared.legacyKeys
 
-/-- A tail's observed drift is at most the core drift, the opening and three times its refills. -/
+/-- A tail's observed drift is at most the core drift, the opening, its refills and its rises. -/
 theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat → Nat}
     (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks))
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance)
@@ -415,12 +437,13 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
       coreDrift (config := config) balance x high + openingRotation x +
-        3 * derivedRefills high tail := by
+        3 * derivedRefills high tail + 3 * derivedDepartureRise high tail := by
   refine derivedDrift_le_of_prefixes high start
     (fun pre => coreDrift (config := config) balance x high + openingRotation x +
-      3 * derivedRefills high pre)
-    (fun pre step _ => Nat.add_le_add_left
-      (Nat.mul_le_mul_left 3 (derivedRefills_le_snoc high pre step)) _)
+      3 * derivedRefills high pre + 3 * derivedDepartureRise high pre)
+    (fun pre step _ => Nat.add_le_add
+      (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (derivedRefills_le_snoc high pre step)) _)
+      (Nat.mul_le_mul_left 3 (derivedDepartureRise_le_snoc high pre step)))
     (fun pre _ within => ?_) tail
   -- Each prefix splits into its membership and balance parts, and each fits its law.
   have split := stateDrift_le_coreMembershipDrift_add pre
@@ -444,19 +467,30 @@ theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → 
   rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
     enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
-    · -- Each tail's observed drift fits the core drift, the opening and three times its refills.
+    · -- Each tail's observed drift fits the core drift, the opening, its refills and its rises.
       have onLeft := derivedDrift_le_coreDrift membership balances shared left _ genesis caps
         window order fits carries keys upgraded start
       have onRight := derivedDrift_le_coreDrift membership balances shared right _ genesis caps
         window order fits carries keys upgraded start
-      have larger : max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
+      have refillsLe := le_max_left (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right)
+      have refillsRe := le_max_right (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right)
+      have risesLe := le_max_left
+        (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat right)
+      have risesRe := le_max_right
+        (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat right)
+      have both : max (derivedDrift b.state.finalizedCheckpoint.epoch.toNat left)
           (derivedDrift b.state.finalizedCheckpoint.epoch.toNat right) ≤
           coreDrift (config := config) balance x b.state.finalizedCheckpoint.epoch.toNat +
             openingRotation x +
             3 * max (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
-              (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) :=
-        max_le (onLeft.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (le_max_left _ _)) _))
-          (onRight.trans (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (le_max_right _ _)) _))
+              (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) +
+            3 * max (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat left)
+              (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat right) :=
+        max_le (by omega) (by omega)
       exact .inl (.inl (by omega))
     · exact .inl (.inr hashes)
   · exact .inr collision

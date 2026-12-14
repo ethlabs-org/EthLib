@@ -10,10 +10,10 @@ Not yet released.
 ### Direct accountable safety at PQ with an a priori core drift, from two open laws
 
 - New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).
-  The unslashed core stake at `x` is at most three times the accountable stake, plus twice the a priori `coreDrift`, twice the observed opening rotation at `x` and six times the refills observed on the tails.
+  The unslashed core stake at `x` is at most three times the accountable stake, plus twice the a priori `coreDrift`, twice the observed opening rotation at `x`, and six times the refills and the departing members' rises observed on the tails.
   The theorem takes two open laws, `CoreMembershipLaw` and `CoreBalanceLaw`, as premises; PQ-FORK names the tasks that owe them.
 - New: `stateDrift_le_coreMembershipDrift_add` splits a prefix's drift into membership, at each key's least held price, and balance.
-- New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 20,256 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
+- New: `coreChurnBudget` and `coreChurnBudget_mainnet`, 106,496 ETH plus 16,896 ETH per epoch on mainnet, and `RingStakeFits` with its mainnet and minimal proofs.
 - New: `windowQueuedCoreExitStake`, the stake at `x` of the current or next core whose exit is already set and lands in the window, which the membership budget charges five times.
 
 ### The replay of upgrades that cross into PQ is stated exactly
