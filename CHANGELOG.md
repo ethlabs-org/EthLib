@@ -40,7 +40,7 @@ pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orb
   ```
 
   `effectiveAt_le_withdrawalMax_of_lt_pq shared genesis caps (early : x.fork < .pq) initial` is new, with the same conclusion and no premise on the cap; the pre-PQ readers in `FirstDrop`, `LeakFloor` and `PinDriftBound` use it.
-- **Statement change:** `PinDriftBound.Internal.effective_le_cap_at` takes `early : z.fork < .pq` after `caps`; every caller is in a `Setting`, which is before PQ.
+- **Statement change:** `PinDriftBound.Internal.effective_le_cap_at` takes `early : z.fork < .pq` after `caps`. All nine calling declarations are before PQ: `effective_le_max_pre` supplies `z.fork < .pectra` directly, and the other eight a `Setting`.
 - **BREAKING CHANGE, statement change (`PinBridgePrice`):** `effective_loss_le_of_payment_floor`, `effective_kept_of_constant_balance` and `effective_loss_le_due_of_payment_floor` replace `capped : EffectiveBalancesCapped split` with a genesis `g`, `genesis : Genesis config checks g`, a run `history` from `g` (to `split`, or to `fin` in the `due` form), `own`, and `live : v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch split < v.exitEpoch` after `found`.
   `cap_le_on_balance_path` takes `pq : .pq ≤ x.fork` and bounds by the own cap; the private `cap_bound_eq` is removed.
 - **BREAKING CHANGE, statement change (`MassConsolidation/Deposits`):** with pq-ring's port of 9b46ad6ce the upgrade drops a pending deposit for no validator that names an XMSS key.
@@ -56,7 +56,7 @@ pq-ring's floor split and its drop of `owners` from `Hysteresis.upgrade` (pq-orb
   `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt` and `effective_loss_from_floor` keep `unmerged : ¬ tail.ReserveOn i`.
   The split rests on `mergeConsolidationRegistrations_rounded`: every merged position ends with its balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance.
   That holds for pq-ring's merge but not for the registration pass at d6491af02, which caps each registered effective balance at its sweep threshold.
-  In the pyspec at d6491af02, a 41 ETH validator with a 40 ETH threshold ends with effective balance 40 ETH, below both its rounded balance and `MAX_EFFECTIVE_BALANCE_PQ`.
+  At d6491af02 a registered merge target whose balance after the transfer is 41 ETH, with threshold 40 ETH, ends with effective balance 40 ETH: the strict raise test leaves its cap at 40 ETH (fork.md:152–163), and the pass clips the recounted 41 ETH to 40 ETH (:228–232).
   So `mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded` and `mergedEffective_toNat` are not added here, and the private `mergedAt_merge` stays in `Proofs/Transition/Upgrade.lean`.
 
 ### The reserved replay of a slot's upgrades holds from PQ

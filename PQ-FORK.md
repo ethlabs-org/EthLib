@@ -17,9 +17,9 @@ The merge of pq-ring keeps two `pq-orbit` changes that d6491af02 lacks.
 
 1. The upgrade redraws the PTC of the upgrade epoch and the next ([196f71028](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028)).
 2. The deposit-key binding of 9b46ad6ce ([pq-orbit-swarm task 366](#from-pq-a-legacy-validator-deposit-reaches-a-key-bound-to-its-withdrawal-credentials-pq-orbit-swarm-task-366)), with three behaviours d6491af02 does not have:
-   - from PQ, a BLS-named deposit reaches the key bound to its withdrawal credentials, in pending-deposit processing, deposit requests and the pending-deposit lookup of preregistration requests;
+   - from PQ, a pending BLS-named deposit reaches the key bound to its withdrawal credentials, in pending-deposit processing and in the pending-deposit lookup of preregistration requests;
    - the upgrade drops a pending deposit that names an XMSS key no validator holds;
-   - from PQ, a deposit request that names a BLS key is ignored.
+   - from PQ, a deposit request that names a BLS key is ignored, so it is never accepted and the bound-key lookup credits it nothing; a request that names an XMSS key is looked up by that key.
 
 The binding does not interact with the consolidation pass.
 That pass reads no deposit by key, and `computePendingDeposits` takes each validator's key from the Heze registrations, which a consolidation leaves unchanged.
@@ -28,17 +28,18 @@ A deposit pending for a consolidated source is renamed to that source's key and 
 ### Where this branch differs from pq-ring
 
 **The floor family keeps `unmerged`.** pq-ring's three-way split of the floor family (pq-orbit-swarm task 369, EthLib PR 154) rests on `mergeConsolidationRegistrations_rounded`: every merged position ends with its balance, in whole increments up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance.
-That is false under the registration pass of d6491af02, which caps each registered effective balance at its sweep threshold.
-In pyspec at d6491af02, a validator with balance 41 ETH and threshold 40 ETH ends with effective balance 40 ETH, below its rounded balance and below `MAX_EFFECTIVE_BALANCE_PQ` ([the floor family](#the-consolidation-merge-can-move-an-effective-balance-at-the-pq-upgrade)).
+That is false under the registration pass of d6491af02, which caps each registered effective balance at its maximum.
+For example, a registered merge target whose balance after the transfer is 41 ETH, with threshold 40 ETH, ends with effective balance 40 ETH, below its rounded balance and below `MAX_EFFECTIVE_BALANCE_PQ`. The raise test is strict (`40 + 1 < 41` fails, fork.md:152–163 at d6491af02), so its cap stays 40 ETH, and the pass recounts the target's 41 ETH and clips it to 40 ETH (:228–232). A non-target keeps the smaller of its old effective balance and its cap: with balance 41 ETH and old effective balance 32 ETH it ends at 32 ETH ([the floor family](#the-consolidation-merge-can-move-an-effective-balance-at-the-pq-upgrade)).
 
 **PRs 154 and 158, theorem by theorem:**
 
 | Theorem | Here | Why |
 | --- | --- | --- |
-| `Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor` | differ: keep `unmerged : ¬ tail.ReserveOn i` and two cases | the split does not hold for the registration pass |
+| `Run.effectiveAt_ge_of_balanceFloor`, `effective_loss_from_floor` | differ: keep `unmerged : ¬ tail.ReserveOn i`, and conclude a disjunction of two cases | the split does not hold for the registration pass |
+| `Run.effectiveAt_ge_min_capAt` | differs: keeps `unmerged : ¬ tail.ReserveOn i`, and concludes one fold-min inequality | as above |
 | `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq`, `effective_loss_from_floor_of_lt_pq` | same as pq-ring | PR 154 did not change them |
 | `mergeConsolidationRegistrations_rounded`, `upgradeToPq_effectiveBalance_rounded`, `mergedEffective_toNat` | absent | false for the registration pass, or read only by the two above |
-| `PinBridgePrice.effective_loss_le_of_payment_floor` | differs: refutes the merge with the guard, and takes the [open own-cap premise](#open-validators-that-have-not-exited-are-within-their-own-cap-pq-orbit-swarm-task-370-part-2) | follows the floor family here |
+| `PinBridgePrice.effective_loss_le_of_payment_floor` | differs in its inputs: `capped` becomes `genesis` and `history`, the [open own-cap premise](#open-validators-that-have-not-exited-are-within-their-own-cap-pq-orbit-swarm-task-370-part-2) `own`, and `live`. Inside the proof, `not_reserve_on` supplies the floor family's `unmerged`, which is no caller input | follows the floor family and the own cap here |
 | `Hysteresis.upgrade` | differs: takes neither `pqCap`, `bands` nor `owners`, and concludes `HysteresisUnraisedExcept` with the threshold pass's gap (`UpgradesCapGap`) | the consolidation design's statement; it never took `owners` |
 | `hysteresisUnraised_of_run_slot` | differs: concludes `HysteresisUnraisedExcept last.state (SlotCapGap config checks middle last)` | reads `Hysteresis.upgrade` above |
 | `OwnersDistinct`, `Run.validatorPqOwnersDistinct` | same as pq-ring | PR 158 did not change them |
@@ -70,6 +71,8 @@ The readers that take it, each as `own` with exactly this shape:
 - the six PQ forms of `Execution.confirmedWalk_end_on_honest_heads` (`FastConfirmationSafety`), which pass it on.
 
 The pre-PQ readers (`FirstDrop` replay lemmas, `LeakFloor`, `PinDriftBound`) read `effectiveAt_le_withdrawalMax_of_lt_pq` and take no premise.
+
+**Deviation from the ruling, accepted by the integrator:** `PinDrift.Internal.effective_le_cap_at` takes `early : z.fork < .pq`, not a restriction to validators that have not exited and not the premise. All nine declarations that call it (16 call sites) are before PQ: `effective_le_max_pre` supplies `z.fork < .pectra` directly, and the other eight read it from a `Setting`, directly or by fork monotonicity. So no reader loses PQ coverage, and the premise stays off readers that do not need it.
 
 ### An unregistered validator keeps its effective balance above its cap
 
@@ -162,7 +165,7 @@ A record's credentials keep their address (bytes 12 to 31) across the switch fro
 
 ## PinDriftBound drops `within` on `fresh_unslashed` and `range` on `cap_le_cap_of_run` (pq-orbit-swarm task 362)
 
-**On this branch (pq-orbit-swarm task 370): pq-ring only; here `cap_le_cap_of_run` takes `range` again and `capBoundAt_eq_withdrawalMaxEffectiveBalance` does not exist.** At d6491af02 a stored cap counts from `MIN_ACTIVATION_BALANCE`, so a PQ cap can be below the Electra maximum and fall at the upgrade; from PQ the own cap does not fall (`Run.withdrawalMax_mono_of_pq`), and readers of the own cap take the [open own-cap premise](#open-validators-that-have-not-exited-are-within-their-own-cap-pq-orbit-swarm-task-370-part-2). The `fresh_unslashed` change holds here as below.
+**On this branch (pq-orbit-swarm task 370): pq-ring only; here `cap_le_cap_of_run` takes `range` again, `capBoundAt_eq_withdrawalMaxEffectiveBalance` does not exist, the two private PQ helpers `capAt_le_of_step_pq` and `capAt_le_of_run_pq` remain, and `capCeil_path` still splits on the fork, with no change to its signature.** At d6491af02 a stored cap counts from `MIN_ACTIVATION_BALANCE`, so a PQ cap can be below the Electra maximum and fall at the upgrade; from PQ the own cap does not fall (`Run.withdrawalMax_mono_of_pq`), and readers of the own cap take the [open own-cap premise](#open-validators-that-have-not-exited-are-within-their-own-cap-pq-orbit-swarm-task-370-part-2). The `fresh_unslashed` change holds here as below.
 
 **Status: OPEN for review.**
 A cross-family review (pq-orbit-swarm task 358) found that both premises can go.
@@ -844,8 +847,8 @@ Its spec is that of `50179bbb9`; it adds tests only.
 It lands together with the Heze side above, so the prefix classification that subsection describes is gone on the combined head: every reader classifies by `isConsolidationEntry`.
 
 The opt-in ring snapshot under `review/pq-ring/` (`lake build PqRing`) predates these two ports.
-It still builds the old four-field registration and reads the removed `isPqConsolidation`, so it does not build on this branch.
-Its port is pending, and no gate of this branch builds it.
+It still builds the old registrations and requests, and reads the removed `isPqConsolidation`.
+**The review controls do not build on this branch until the follow-up port under pq-orbit-swarm task 370 lands.** On the consolidation base 7 of its 13 modules fail (`AccountableSafety`, `ApiOrbitControl`, `Deposits`, `EnterCoreControl`, `EntryCreditControl`, `HezeKeys`, `Upgrade`). Here those 7 fail, and so do `BoundaryControl`, `RegisteredExecutionControl` and `RegistrationKeysControl`, three of the 15 modules that the merge brings from pq-ring, for the same reason: they build three-field registrations and requests.
 
 ### What the library mirrors
 
@@ -858,7 +861,7 @@ Its port is pending, and no gate of this branch builds it.
 - The pass keeps the registrations, the pending consolidations and the pending partial withdrawals. Nothing is retargeted.
 - `withdrawalMaxEffectiveBalance` (`Credentials.lean`, beacon-chain.md :1239–1251) accepts stored caps from `MIN_ACTIVATION_BALANCE`, so a stored value can lower the cap below the Electra maximum.
 - Credential types follow the pin. Heze accepts a registration from a source with `0x01` or `0x02` credentials (C1, heze/beacon-chain.md:725–792). The threshold pass makes `0x01` into `0x02` and stores a cap only in `0x02` credentials; a `0x00` validator keeps its credentials, which no run reaches since Heze rejects its registration. That upstream's EIP-8483 request path accepts only `0x02` is a design note, not a port change.
-- No deviation from the pin. The threshold policy and the PTC draws follow the pin; the PR #230 proposals and `pq-orbit-consolidations-recommended` are not ported.
+- The threshold policy follows the pin; the PR #230 proposals and `pq-orbit-consolidations-recommended` are not ported. **On this branch (pq-orbit-swarm task 370): the PTC draws do not follow the pin; here the upgrade redraws the PTC of the upgrade epoch and the next, as pq-ring does ([ahead of the pin](#this-branch-is-ahead-of-its-consolidation-pin-pq-orbit-swarm-task-370)).**
 
 ### Statements that change
 
@@ -4378,7 +4381,7 @@ PQ still carries the two request lists in `ExecutionRequests` (`:639–640`) and
   They are `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct`, `ChainStep.registeredEligible`, `RegistryLifecycleTo.chainStep`, `Run.registryLifecycleTo`, `ChainStep.reachedExitsKept`, `Run.reachedExitsKept`, `upgradeNext_reachedExitsKept`, `Run.retired_validator`, `Run.slashedActivated_of`, the `Run.newly_slashed_withdrawableEpoch*`, `Run.slashed_withdrawableEpoch_mono_epoch*` and `Run.slashed_withdrawable_eq*` theorems, `RegisteredUnslashed.of_eligible`, `UpgradeReady.of_run`, `CapStep.processUpgrades`, `CapStep.run`, `CapStep.upgrade`, the field `ChainHolds.registrations`, and their private helpers.
   `upgradeNext_registeredEligible`, `upgradeNext_ownersDistinct` and `upgradeNext_pqKeysDistinct` conclude for `⟨late, before⟩`.
   `upgradeNext_pubkeysDistinct_of_pq` takes its premise for the pair.
-  `Hysteresis.upgrade` did too until pq-orbit-swarm task 369 removed its `owners` premise.
+  `Hysteresis.upgrade` did too until pq-orbit-swarm task 369 removed its `owners` premise. **On this branch (pq-orbit-swarm task 370): pq-ring history only; here `Hysteresis.upgrade` never took `owners` ([the differences](#where-this-branch-differs-from-pq-ring)).**
 - The premise "the upgraded state keeps the registrations" goes from `upgradeToPqMerged_exists_ok`, `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `PqUpgradeTotal`, `UpgradeReady`, `UpgradeDraws`, `UpgradeDrawsEnd`, `PqUpgradeDrawsEnd`, `PqUpgradeObligations` and `mergedDraws`: a PQ state has no list to keep.
 - Removed, because they state facts about the lists from PQ:
   - `RegistrationsAppend` and its module, which said that from PQ the registrations only grow, with `registrationsAppend_advanceSlot`, `registrationsAppend_processBlock`, `registrationsAppend_processEpoch` and the `validatorPqRegistrations_*` frame lemmas there;
@@ -5719,7 +5722,7 @@ Whether to port the model's total to the core balance is a separate decision.
 |---|---|---|
 | `capBoundAt_eq_withdrawalMaxEffectiveBalance` (Totality/Bound, new) | — → `capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v`, at every fork | new law; replaces QuorumDriftBound's private `capBoundAt_eq_of_pq`. **On this branch (pq-orbit-swarm task 370): pq-ring only; here removed: false at d6491af02, where a PQ cap can be below the Electra maximum.** |
 | `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` | `(early : x.fork < .pq)` → removed | generalization to every fork. **On this branch (pq-orbit-swarm task 370): pq-ring only; here it takes `own` and `live` (the [open own-cap premise](#open-validators-that-have-not-exited-are-within-their-own-cap-pq-orbit-swarm-task-370-part-2)), and `effectiveAt_le_withdrawalMax_of_lt_pq` keeps the pre-PQ form.** |
-| PinDriftBound `effective_le_cap_at` | `(early : z.fork < .pq)` → removed | generalization to every fork. **On this branch (pq-orbit-swarm task 370): pq-ring only; here it takes `early` again: every caller is in a `Setting`, before PQ.** |
+| PinDriftBound `effective_le_cap_at` | `(early : z.fork < .pq)` → removed | generalization to every fork. **On this branch (pq-orbit-swarm task 370): pq-ring only; here it takes `early` again: all nine calling declarations are before PQ (`effective_le_max_pre` supplies `z.fork < .pectra` directly, the other eight a `Setting`).** |
 | `Branch.activeEffective_le_funded` | `(before : x.fork < .pq)` → `(sets : AttestingSetsWellFormed x.state)` | generalization, with no separate arm before PQ: `AttestingSetsWellFormed.of_lt before x.state` gives `sets` from `before` for every state, so every caller before PQ supplies it, and Ceiling's and Branch's callers do so. From PQ, `Run.attestingSetsWellFormed` gives it on runs under the seed-lookahead fit |
 | `Branch.previousStake_le_start` | `(before : x.fork < .pq)` → `(sets : AttestingSetsWellFormed x.state)` | generalization, as above |
 
@@ -6382,7 +6385,7 @@ Integrator ruling and cross-family review pending.
   - The two lower-side run results keep `∨ tail.ReserveOn i`: `Run.effectiveAt_eq_of_balanceBand` and `Run.effectiveAt_ge_of_noEscape`. Their inductions take `¬ tail.ReserveOn i`.
   - The floor family takes `unmerged : ¬ tail.ReserveOn i`, as a guard, and keeps it on this branch.
     - pq-ring split it three ways (kept; cleared with zero balance; target rounded to the cap) in pq-orbit-swarm task 369 (EthLib PR 154), on `mergeConsolidationRegistrations_rounded`: every merged position ends with its balance in whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`, as its effective balance.
-    - That fact is about pq-ring's merge. The registration pass at d6491af02 caps each registered effective balance at its sweep threshold, so it fails here: in the pyspec at d6491af02, a 41 ETH validator with a 40 ETH threshold ends with effective balance 40 ETH, below its rounded balance and below `MAX_EFFECTIVE_BALANCE_PQ`.
+    - That fact is about pq-ring's merge. The registration pass at d6491af02 caps each registered effective balance at its sweep threshold, so it fails here: a registered merge target whose balance after the transfer is 41 ETH, with threshold 40 ETH, ends with effective balance 40 ETH, below its rounded balance and below `MAX_EFFECTIVE_BALANCE_PQ`. The raise test is strict (`40 + 1 < 41` fails, fork.md:152–163 at d6491af02), so its cap stays 40 ETH, and the pass recounts the target's 41 ETH and clips it to 40 ETH (:228–232). A non-target keeps the smaller of its old effective balance and its cap: with balance 41 ETH and old effective balance 32 ETH it ends at 32 ETH.
     - The merge of pq-ring 936fe57ea keeps this branch's floor family, `Proofs/Transition/Upgrade.lean` and `Proofs/Transition/UpgradeMergeFacts.lean`, as the integrator ruled for upgrade-merge, registration and cap files. A split for the registration pass would need a third case bounded by the sweep threshold, not by `MAX_EFFECTIVE_BALANCE_PQ`.
 - **Outstanding reader ports (L8):**
   - `EffectiveRise` `rise_edge` (:719–801): the max bound reads the final balance, not the balance before the merge, so it carries the merge gain as a funded arm.
