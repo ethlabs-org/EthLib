@@ -9,6 +9,11 @@ Not yet released.
 
 ### Proof additions
 
+- In Lean, the successful SSTORE lemma sits beside the instruction, and the moved halt lemma of `keepReads` has a reader in the library ([#6268](https://github.com/ethereum/EthLib/pull/6268), part of [#3635](https://github.com/ethereum/EthLib/issues/3635)).
+  `sstoreStep_eq_ok` moves from `Execution/Proofs/Evm/Instructions/Storage.lean` to `Execution/Evm/Instructions/Storage.lean`, and the termination measure of SSTORE and the proof in `Execution/Proofs/Evm/Call/Halts.lean` that storage keeps the error read it.
+  `keepReads_eq_ok` (`Execution/Evm/Step.lean`) now follows from `keepReads_eq_ok_halt`.
+  No existing statement changes.
+
 - In Lean, when `engine_getBlobs` versions 2 to 4 answer `null`, and how the answers of versions 2 and 3 relate ([#6253](https://github.com/ethereum/EthLib/pull/6253)).
   `Engine/Proofs/GetBlobs.lean`: `getBlobsV2_eq_ok_none_iff` (new) shows that version 2 answers `null` exactly when the request fits and the pool does not serve or lacks a requested blob with all its cell proofs.
   `getBlobsV3_eq_ok_none_iff` and `getBlobsV4_eq_ok_none_iff` (new) show that versions 3 and 4 answer `null` exactly when the request fits and the pool does not serve.
