@@ -7,6 +7,24 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### `Hysteresis.upgrade` drops its owners premise
+
+- **Statement change, premise removed:** `Hysteresis.upgrade` (`Proofs/Transition/Upgrade.lean`) no longer takes `owners` (part 3 of pq-orbit-swarm task 369).
+  Since the merge port to spec 3d396fa7a, every merged position ends with its rounded post-merge balance, whatever the registration owners (`mergeConsolidationRegistrations_rounded`).
+  The proof never read `owners`: the private lemma it reached already left the argument unused.
+
+  ```text
+  old: Hysteresis.upgrade holds electraFloor electraCap pqCap bands
+         (owners : ∀ heze : .hegota ≤ forked.fork ∧ forked.fork < .pq,
+           ((forked.state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
+         capped computed : HysteresisUnraised after.state
+  new: Hysteresis.upgrade holds electraFloor electraCap pqCap bands capped computed :
+         HysteresisUnraised after.state
+  ```
+
+  A caller drops the argument.
+  `hysteresisUnraised_of_run_slot` keeps its statement; `OwnersDistinct` and `Run.validatorPqOwnersDistinct` are unchanged.
+
 ### The floor family splits three ways at the PQ merge
 
 - **Statement change, premise removed:** the floor family of `Proofs/Transition/EffectiveKept.lean` drops `unmerged : ¬ tail.ReserveOn i` (pq-orbit-swarm task 369).
