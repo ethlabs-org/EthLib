@@ -19,6 +19,11 @@ Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck 
 - New control (`review/kernel-controls/KernelControls/EpochCrossingControl.lean`, target `KernelControls`): `crosses`, one slot across an epoch boundary of an eight-validator minimal PQ state, by `decide +kernel`.
   It took 2 min 33 s and peaked at 22.8 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
 - No existing statement changes.
+### The displacement counts read the churn of a full capped core
+
+pq-orbit-swarm task 464.
+
+- Changed: `displacementThird_386_mainnet`, `displacementTwoThirds_386_mainnet` and their `_tight` forms are renamed `_449` and state 449 ETH an epoch. That is the exit churn of a full capped core with 1,024 orbit members at 32 ETH; the counts bound a spend over `d` epochs whose update limits sum to at most `d` × 449 ETH, for example with a full capped core and an orbit under 65,536 ETH at every update. The counts move from 38,026 to 32,691 and from 76,052 to 65,381 epochs. A full capped core reads at least 448 ETH, so it cannot read 386 ETH, the churn at 6,144 seats.
 
 ### The honest core quorum for light cores
 
