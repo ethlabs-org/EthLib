@@ -17,13 +17,13 @@ import Std.Data.TreeSet.Lemmas
 
 This file proves two of them from facts that a run already has.
 
-- Each nonzero pending payment of the merged state names a builder.
-  The merge keeps the payments and the builders.
+- Each nonzero pending payment of the filtered state names a builder.
+  The registration filter keeps the payments and the builders.
   A payment is part of what its builder owes.
   The builder debt invariant (`BuilderDebtCovered`) bounds that by the builder's balance.
   A builder with a positive balance is in the registry.
-- The payment quorum of the merged state is computed.
-  The merge keeps the effective balances within the budget of the run.
+- The payment quorum of the filtered state is computed.
+  The filter keeps the validator array, so its effective balances stay within the budget of the run.
 
 The third is the draw of the proposers on the upgraded registry.
 
@@ -95,24 +95,22 @@ def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Pro
 /-- The facts of the preset that the upgrade to PQ reads on a run.
 
 - The payment quorum is at least one Gwei, so the builder debt invariant holds along the run.
-- The largest stored effective balance, in increments, fits a `Uint16`.
 - A full core and a full orbit fit their lists.
 - An orbit has at least `SLOTS_PER_EPOCH` seats, so the upgrade's sets fill every slot.
 
 Each is proved for mainnet and minimal. -/
 structure PqUpgradePreset (preset : Preset) (config : Config) : Prop where
   quorum : preset.PaymentQuorumPositive
-  stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16
   fits : AttestingSetFits preset config
   orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat
 
 /-- The mainnet preset and configuration meet the facts of the upgrade to PQ. -/
 theorem PqUpgradePreset.mainnet : PqUpgradePreset Preset.mainnet Config.mainnet :=
-  ⟨paymentQuorumPositive_presets.1, storedPq_mainnet, attestingSetFits_mainnet, by decide⟩
+  ⟨paymentQuorumPositive_presets.1, attestingSetFits_mainnet, by decide⟩
 
 /-- The minimal preset and configuration meet the facts of the upgrade to PQ. -/
 theorem PqUpgradePreset.minimal : PqUpgradePreset Preset.minimal Config.minimal :=
-  ⟨paymentQuorumPositive_presets.2, storedPq_minimal, attestingSetFits_minimal, by decide⟩
+  ⟨paymentQuorumPositive_presets.2, attestingSetFits_minimal, by decide⟩
 
 /-- The index of each registration that the upgrade reads is a registered index. -/
 theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
@@ -230,7 +228,7 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
 
 /-- The upgrade to PQ fails when:
 
-after the merge, no registered, unslashed validator is active at the upgrade epoch.
+after the registration filter, no registered, unslashed validator is active at the upgrade epoch.
 
 The proposer draw of that epoch then has no candidate. -/
 theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
@@ -251,7 +249,7 @@ theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
 
 /-- On the merged state, each nonzero pending payment names a builder of the registry.
 
-The merge keeps the payments and the builders.
+The registration filter keeps the payments and the builders.
 
 A payment is part of what its builder owes, which the builder's balance covers.
 
@@ -558,15 +556,15 @@ theorem slots_le_active_of_upgradeToPqMergedLookahead {m : BeaconState preset .h
 
 /-- On a run, the proposers of the upgrade epoch and its lookahead are drawable.
 
-They are drawable on the registry that the upgrade gives the merged state.
+They are drawable on the registry that the upgrade gives the filtered state.
 
 This holds under `PqUpgradeDrawsEnd`.
 
-The merge and the upgrade keep the size of the registry, at most `2^40` on a run.
+The filter keeps the validator array, and the upgrade keeps its size, at most `2^40` on a run.
 
-Before the upgrade each effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+Each effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, within the cap of the PQ draw.
 
-The merge sets a target's at most `MAX_EFFECTIVE_BALANCE_PQ`, the cap of the PQ draw. -/
+The filter and the upgrade keep every effective balance. -/
 theorem mergedDraws {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
@@ -757,7 +755,7 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
 
 Some conditions of a run hold, and the state keeps the bounds of a run within them.
 
-The state keeps its shape, and each registered validator is eligible.
+The state keeps its shape.
 
 The finalized epoch is not ahead of the current epoch (`PqFinalizedNotAhead`).
 
@@ -767,7 +765,6 @@ def PqUpgradeContext (config : Config) (pre : BeaconState preset .hegota) : Prop
     RunConditions preset config start budget epochs lastEpoch ∧
     RunBounded config start budget elapsed pre ∧ elapsed ≤ epochs ∧
     (getCurrentEpoch pre).toNat ≤ lastEpoch ∧ Shaped pre ∧
-    RegisteredValidatorsEligible pre (by decide) ∧
     PqFinalizedNotAhead pre
 
 /-- In the context of a run, the upgrade to PQ succeeds when:
@@ -777,7 +774,7 @@ theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
     (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd config pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
-  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, -, finalized⟩ :=
+  obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, finalized⟩ :=
     context
   exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended pq.fits pq.orbit
     covered draws finalized

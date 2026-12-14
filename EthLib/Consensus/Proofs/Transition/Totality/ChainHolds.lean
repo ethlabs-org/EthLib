@@ -2255,14 +2255,12 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         · subst heze
           obtain ⟨post, ok⟩ := pqOk advanced advancedOk _ passes due pre rfl
             ⟨_, _, _, _, _, advancedRun, bounded, by omega, by rw [epochEq]; omega, shaped,
-              registrations (show Fork.hegota ≤ Fork.hegota by decide)
-                (show Fork.hegota < Fork.pq by decide),
               -- The chain's invariant, kept by the slot's upgrades, bounds the finalized epoch.
               (passes.invariant advancedHolds.invariant).finalized_le_currentEpoch⟩
           exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
         · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
             (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due
-            voted (fun _ => nonzero) registrations
+            voted (fun _ => nonzero)
           exact upgradeNext_exists_ok (config := config) (checks := checks)
             (fun _ => advancedRun.configPositive.churn) (fun same => absurd same heze)
             (fun _ same => absurd (congrArg ForkedBeaconState.fork same) heze) ready

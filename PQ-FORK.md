@@ -42,8 +42,11 @@ Heze's `process_validator_pq_registration_request` returns to its upstream form:
 
 ### Statements that change
 
-The CHANGELOG entry of this port lists each change old → new.
-In short, every premise that only fed the merge is dropped, which strengthens each statement:
+The CHANGELOG entry of this port lists each change old → new, in three groups.
+(a) The direct totality and lifecycle theorems need fewer assumptions.
+(b) Statements about the intermediate state, predicates and callback contexts change meaning, each old → new: an equality naming the filtered state is a different hypothesis from one naming the merged state, and a context with fewer conjuncts gives a callback less.
+(c) The six old totality inputs, and the supply and lifecycle uses of registration, existed only for the merge.
+The dropped premises and changed definitions:
 
 - `MergeRatio` and its `ratio` premise, and the `slots` premise of `RunBounded.of_upgradeNext` and `of_processUpgrades`.
 - In `upgradeToPq_exists_ok` and `_of_lookahead`: `increment`, `stored`, `matched`, `room`, `inRegistry` and `supply`, with the matching fields of `PqUpgradeTotal`.
@@ -52,6 +55,8 @@ In short, every premise that only fed the merge is dropped, which strengthens ea
 - The Heze-window `registered` premise of the registry-lifecycle, reached-exit and active-kept families, and of the readers that forwarded it.
   The `_of_genesis` forms, which existed only to derive it, are removed: `Run.activeKeptTo` replaces `Run.activeKeptTo_of_genesis`, and `Run.registryLifecycle_cases` replaces `Run.registryLifecycle_of_genesis`.
 - `PqUpgradeReady.of_keyOnly` becomes `PqUpgradeReady.of_registered`, with no merge and no key-only premise.
+- `UpgradeReady` at Heze drops the in-range registration conjunct, and `UpgradeReady.of_run` its `registered` premise.
+- `PqUpgradePreset` drops `stored`, and `PqUpgradeContext` drops `RegisteredValidatorsEligible`, which no callback read.
 - The merge-hypothesis lemmas take `merge : removeUnfinalizedRegistrations pre = merged`.
 - `upgradeBalanceReplay` lists the Heze-to-PQ crossing with limits 0 and 0, and `upgradeBalanceReplay_electra_crossing` states it so.
 

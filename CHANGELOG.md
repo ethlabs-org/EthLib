@@ -10,26 +10,32 @@ Not yet released.
 ### The upgrade to PQ no longer merges consolidation registrations
 
 `pq-orbit` dcf80de99 removes the mass consolidation at the upgrade, and the specification pin moves to it (pq-orbit-swarm task 391).
-Every statement change below drops a premise or a definition that only fed the merge, so each new statement implies the old one, except where a line says otherwise.
+The statement changes fall into three groups, and each line below names its group.
+
+- (a) Fewer assumptions: the direct totality and lifecycle theorems drop premises, so each new statement implies the old one.
+- (b) Changed meaning: statements about the intermediate state, predicates and callback contexts now describe the filtered state, not the merged one.
+  An equality naming that state is a different hypothesis, not a weaker one: in `NoMergeControl` the old merge zeroes validator 1, which the filter keeps.
+  Removing a conjunct from a context weakens that context, which strengthens what a provider of a callback must show.
+- (c) Merge-only inputs: the six old totality inputs, and the supply and lifecycle uses of registration, existed only for the merge.
 
 - Removed from the specification: `PQ_CONSOLIDATION_PREFIX`, `isPqConsolidation`, `pqConsolidationTarget`, and `Transition/UpgradeMerge.lean` with `mergeConsolidationRegistrations`, `mergeConsolidationEntries`, `mergeKeyHolders`, `getConsolidationTargets`, `lookupConsolidationTarget`, `consolidationTargetStep`, `setConsolidationTarget`, `settleConsolidationTarget`, `findLastValidatorByPubkey`, `applyUpgradeConsolidation` and `retargetPendingOperations`.
   `removeUnfinalizedRegistrations` moves to `Transition/UpgradePq.lean` unchanged.
 - **Behaviour change:** `upgradeToPq` upgrades `removeUnfinalizedRegistrations pre` with no merge.
   `processValidatorPqRegistrationRequest` has no consolidation branch: every PQ data is a key, refused when another validator registered the same key.
-- **Statement change:** `upgradeToPq_merged`.
+- **Statement change (b):** `upgradeToPq_merged`.
 
   ```text
   old: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧ upgradeToPqMerged config merged = .ok mid ∧ mid = post
   new: ∃ merged mid, removeUnfinalizedRegistrations pre = merged ∧ upgradeToPqMerged config merged = .ok mid ∧ mid = post
   ```
-- **Statement change:** the merge hypothesis of `upgradeToPq_balances`, `upgradeToPq_builderFields`, `upgradeToPq_validator_bounds`, `upgradeToPq_validators`, `mergedDraws`, `mergedPtcDrawable` and `effectiveBalanceSum_merged_le`, and the bound state of `upgradeNext_validators_of_pq`, `PqUpgradeObligations`, `PqUpgradeDrawsEnd`, the `merged` field of `PqUpgradeTotal` and the `merged` and `none` premises of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead` and `upgradeToPq_ne_ok_of_no_candidate`.
+- **Statement change (b):** the merge hypothesis of `upgradeToPq_balances`, `upgradeToPq_builderFields`, `upgradeToPq_validator_bounds`, `upgradeToPq_validators`, `mergedDraws`, `mergedPtcDrawable` and `effectiveBalanceSum_merged_le`, and the bound state of `upgradeNext_validators_of_pq`, `PqUpgradeObligations`, `PqUpgradeDrawsEnd`, the `merged` field of `PqUpgradeTotal` and the `merged` and `none` premises of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead` and `upgradeToPq_ne_ok_of_no_candidate`.
 
   ```text
   old: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
   new: (merge : removeUnfinalizedRegistrations pre = merged)
   ```
   `mergedPayments_named` read the merge of `pre` itself; it now reads `removeUnfinalizedRegistrations pre = m`.
-- **Statement change:** `MergeRatio` and `upgradeNext_mergeRatio` are removed, and with them `ratio`; `slots` goes too where only the merge read it.
+- **Statement change (a), and (b) for `PqUpgradeContext`:** `MergeRatio` and `upgradeNext_mergeRatio` are removed, and with them `ratio`; `slots` goes too where only the merge read it.
 
   ```text
   old: RunBounded.of_upgradeNext … (slots : preset.SLOTS_PER_EPOCH ≠ 0) (ratio : MergeRatio pre) …
@@ -40,10 +46,10 @@ Every statement change below drops a premise or a definition that only fed the m
   new: PqUpgradeObligations.of_run … (no ratio)
   old: effectiveBalanceSum_merged_le … (ratio : MergeRatio ⟨.hegota, pre⟩) (merge : …) …
   new: effectiveBalanceSum_merged_le … (merge : removeUnfinalizedRegistrations pre = m) …
-  old: PqUpgradeContext pre := ∃ start budget epochs lastEpoch elapsed, … ∧ RegisteredValidatorsEligible pre _ ∧ MergeRatio ⟨.hegota, pre⟩ ∧ …
-  new: PqUpgradeContext pre := ∃ start budget epochs lastEpoch elapsed, … ∧ RegisteredValidatorsEligible pre _ ∧ …
+  old: PqUpgradeContext pre := ∃ start budget epochs lastEpoch elapsed, … ∧ Shaped pre ∧ RegisteredValidatorsEligible pre _ ∧ MergeRatio ⟨.hegota, pre⟩ ∧ PqFinalizedNotAhead pre
+  new: PqUpgradeContext pre := ∃ start budget epochs lastEpoch elapsed, … ∧ Shaped pre ∧ PqFinalizedNotAhead pre
   ```
-- **Statement change:** `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` drop six premises, and `PqUpgradeTotal` the five of them it held (all but `inRegistry`).
+- **Statement change (a) and (c):** `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` drop six premises, and `PqUpgradeTotal` the five of them it held (all but `inRegistry`).
 
   ```text
   old: upgradeToPq_exists_ok … (increment : EFFECTIVE_BALANCE_INCREMENT ≠ 0) (stored : MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16) (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64) (inRegistry : ∀ r ∈ registrations, r.validatorIndex.toNat < size) (supply : 2 * balanceSum pre < 2 ^ 64) …
@@ -52,7 +58,7 @@ Every statement change below drops a premise or a definition that only fed the m
   new: PqUpgradeTotal config pre := capped ∧ slots ≠ 0 ∧ epochFits ∧ …
   ```
   `upgradeToPq_exists_ok_of_lookahead` drops the same six.
-- **Statement change:** `registered` and `stored` leave the run forms.
+- **Statement change (a):** `registered` and `stored` leave the run forms.
 
   ```text
   old: upgradeToPq_exists_ok_of_run … (registered : RegisteredValidatorsEligible pre _) (stored : MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16) …
@@ -60,7 +66,7 @@ Every statement change below drops a premise or a definition that only fed the m
   old: upgradeToPq_exists_ok_of_run_draws … (registered : RegisteredValidatorsEligible pre _) (stored : …) (ratio : MergeRatio ⟨.hegota, pre⟩) …
   new: upgradeToPq_exists_ok_of_run_draws … (none of the three)
   ```
-- **Statement change:** `RegisteredUnslashed`, `RegisteredUnslashed.of_eligible`, `RegisteredUnslashed.of_run` and `upgradeNext_registeredUnslashed` are removed.
+- **Statement change (a) and (c):** `RegisteredUnslashed`, `RegisteredUnslashed.of_eligible`, `RegisteredUnslashed.of_run` and `upgradeNext_registeredUnslashed` are removed.
 
   ```text
   old: upgradeNext_supplyPotential_le … (registered : RegisteredUnslashed pre) …
@@ -68,7 +74,7 @@ Every statement change below drops a premise or a definition that only fed the m
   old: processUpgrades_supplyPotential_le … (registered : RegisteredUnslashed forked) …
   new: processUpgrades_supplyPotential_le … (no registered)
   ```
-- **Statement change:** the Heze-window `registered` premise leaves the registry-lifecycle, reached-exit and active-kept families and their readers.
+- **Statement change (a) and (c):** the Heze-window `registered` premise leaves the registry-lifecycle, reached-exit and active-kept families and their readers.
   On the upgrade itself it was `(registered : RegisteredValidatorsEligible.Eligible pre _)`; on a step or run from `x`, `(registered : ∀ heze before, RegisteredValidatorsEligible x.state ⟨heze, before⟩)`, guarded by `.pq ≤ y.fork →` in the last two.
 
   ```text
@@ -91,8 +97,8 @@ Every statement change below drops a premise or a definition that only fed the m
   ```
 - **Removed:** `Run.registryLifecycleTo_of_genesis`, `Run.reachedExitsKept_of_genesis`, `Run.activeKeptTo_of_genesis` and `Run.registryLifecycle_of_genesis`, which only derived `registered` on a run from genesis.
   Use `Run.registryLifecycleTo`, `Run.reachedExitsKept`, the new `Run.activeKeptTo` (the run form, with no genesis premise) and the new `Run.registryLifecycle_cases`.
-- **Statement change:** `PqUpgradeReady.of_keyOnly` becomes `PqUpgradeReady.of_registered`, with no merge hypothesis and no key-only premise.
-- **Statement change:** `validatorPqKeys` reads the key of every registration, and `RegisteredKeysSeparated` loses its guard.
+- **Statement change (b):** `PqUpgradeReady.of_keyOnly` becomes `PqUpgradeReady.of_registered`, with no merge hypothesis and no key-only premise.
+- **Statement change (b):** `validatorPqKeys` reads the key of every registration, and `RegisteredKeysSeparated` loses its guard.
   Both are definitions; a reader sees more keys, not fewer.
 
   ```text
@@ -101,7 +107,23 @@ Every statement change below drops a premise or a definition that only fed the m
   old: RegisteredKeysSeparated … := ∀ r ∈ …, isPqConsolidation r.pqData = false → pqKey r.pqData ≠ computeValidatorDepositPubkey …
   new: RegisteredKeysSeparated … := ∀ r ∈ …, pqKey r.pqData ≠ computeValidatorDepositPubkey …
   ```
-- **Statement change:** `upgradeBalanceReplay` lists the Heze-to-PQ crossing with limits 0 and 0, and `mergeLimit` and `mergeSources` are removed; `upgradeBalanceReplay_electra_crossing` states the crossing with limit 0 in place of `mergeLimit`.
+- **Statement change (b):** `upgradeBalanceReplay` lists the Heze-to-PQ crossing with limits 0 and 0, and `mergeLimit` and `mergeSources` are removed; `upgradeBalanceReplay_electra_crossing` states the crossing with limit 0 in place of `mergeLimit`.
+- **Statement change (a) and (c):** `UpgradeReady` at Heze no longer requires every registration index to be in the registry, so `UpgradeReady.of_run` drops `registered`.
+
+  ```text
+  old: UpgradeReady ⟨.hegota, pre⟩ := (∀ r ∈ registrations, r.validatorIndex.toNat < pre.validators.data.size) ∧ ptc ∧ seedRoom ∧ look ∧ slotRoom ∧ proposers
+  new: UpgradeReady ⟨.hegota, pre⟩ := ptc ∧ seedRoom ∧ look ∧ slotRoom ∧ proposers
+  old: UpgradeReady.of_run conditions holds shaped resolved counted ended draws due voted started (registered : ∀ heze before, RegisteredValidatorsEligible …)
+  new: UpgradeReady.of_run conditions holds shaped resolved counted ended draws due voted started
+  ```
+- **Statement change (a), and (b) for the context:** `PqUpgradePreset` drops `stored`, which only the merge read, and `PqUpgradeContext` drops `RegisteredValidatorsEligible` (shown above).
+  No `PqUpgradeOkAt` callback read that conjunct: `PqUpgradesOk.of_draws`, `PqUpgradesTotal.toOk`, `PqUpgradesOk.mainnet` and the held-head advance ignore it.
+
+  ```text
+  old: structure PqUpgradePreset where quorum stored fits orbit
+  new: structure PqUpgradePreset where quorum fits orbit
+  ```
+  `PqUpgradePreset.mainnet` and `.minimal` build the new structure; `storedPq_mainnet` and `storedPq_minimal` stay as facts.
 - Moved: `Proofs/Transition/UpgradeMergeFacts.lean` is `Proofs/Transition/UpgradeFilterFacts.lean`, and its `mergeConsolidationRegistrations_*` facts are `removeUnfinalizedRegistrations_*` facts about the filter (`positions`, `epoch`, `shape`, `queues`, `registrations`, `pubkeys`, `exits`, `exit`, `consolidations`, `retarget`, `rounded`); `removeUnfinalizedRegistrations_frame` is in `Proofs/Transition/UpgradePq.lean`.
   `MergeKeepsAt pre i` compares the reads across the filter.
   Removed with the merge: `UpgradeMergeTotal` (`MergeKeeps`, `MergeKept`, `mergeConsolidationRegistrations_exists_ok`, `mergeConsolidationRegistrations_keeps`), `mergeConsolidationRegistrations_within`, `mergeConsolidationRegistrations_exit_of_keyOnly`, `mergeConsolidationRegistrations_registrations_eq`, `upgradeValidatorRegistrations_merge`, and in `Proofs/Transition/UpgradePq.lean` the merge facts `applyUpgradeConsolidation_ok`, `applyUpgradeConsolidation_slot`, `applyUpgradeConsolidations_invariant`, `getConsolidationTargets_compounding`, `getConsolidationTargets_mem`, `mem_setConsolidationTarget`, `mergeConsolidationRegistrations_epoch`, `_eq_self`, `_frame` and `_ok`.

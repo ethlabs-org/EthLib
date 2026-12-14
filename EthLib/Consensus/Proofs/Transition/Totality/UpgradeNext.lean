@@ -333,7 +333,6 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
 
 `UpgradeReady` gives:
 
-- the registrations inside the registry;
 - the payload committee bound;
 - the three epoch bounds.
 
@@ -505,9 +504,7 @@ def UpgradeReady (forked : ForkedBeaconState preset) : Prop :=
   | ⟨.glamsterdam, _⟩ => True
   -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
   | ⟨.hegota, pre⟩ =>
-    (∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat < pre.validators.data.size) ∧
-      preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat ∧
+    preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat ∧
       (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
         preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
       preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
@@ -566,7 +563,7 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     exact ⟨⟨⟨.hegota, upgradeHezeFields config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩,
       by simp [upgradeNext, ok]⟩
   | hegota =>
-    obtain ⟨-, ptc, seedRoom, look, slotRoom, -⟩ := ready
+    obtain ⟨ptc, seedRoom, look, slotRoom, -⟩ := ready
     obtain ⟨cap, slots, nextRoom, fits, ring, merged, finalized⟩ := pqTotal pre rfl
     obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) cap slots (delayRoom rfl) ptc
       seedRoom look slotRoom nextRoom fits ring merged finalized
