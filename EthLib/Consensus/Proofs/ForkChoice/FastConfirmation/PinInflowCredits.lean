@@ -243,13 +243,12 @@ A block raises a balance only at its proposer (`processBlock_balance_rise_le`).
 Its proposer is the one the input state reads, and that one is active (`proposer_active`). -/
 theorem processBlock_inactive_balance (pq : .pq ≤ fork)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
     (active : LookaheadActive s) (ok : processBlock config checks engine s block = .ok t)
     {i : ℕ} (inactive : isActiveAt s (getCurrentEpoch s) i = false) :
     actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i := by
-  obtain ⟨credit, -, rise⟩ := processBlock_balance_rise_le pq apart lookahead sets matched ok
+  obtain ⟨credit, -, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
   have bound := rise i
   have proposerActive := active.proposer_active
     (processBlock_proposer (Nat.le_trans (by decide) pq) ok)
