@@ -303,13 +303,9 @@ theorem slackFinalized_justifyingSet_of_chainSteps
 
 The validator sets are those that the justifying steps of the run read.
 
-They agree at each epoch but the one before PQ, by `JustifyingSetsAgreeOnAt.of_genesis`.
+A justifying step whose test passes reads what the other steps of its checkpoint read.
 
-`boundary` gives the agreement at that epoch, and the specification forces it to be a premise.
-
-There the Heze step reads every validator active at the epoch.
-
-The upgrade writes an empty attesting set for that epoch, so the PQ step reads an empty set.
+That is `JustifyingSetsCoverOn.of_genesis`, which needs no premise at the epoch before PQ.
 
 The weights and the votes are those of `slackFinalized_activeSetAt_of_chainSteps`. -/
 theorem slackFinalized_justifyingSet_on
@@ -327,8 +323,6 @@ theorem slackFinalized_justifyingSet_on
         .ok state)
     (separated : config.ForkEpochsSeparated) {last : ForkedBeaconState preset}
     (tail : Run config checks ⟨fork, state⟩ last)
-    -- The justifying steps of a checkpoint of the epoch before PQ read one set.
-    (boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e)
     -- Each step of the run must meet the bounds on the stake and the blocks.
     (meets : ∀ {u v : ForkedBeaconState preset} (step : Step config checks u v),
       tail.Contains step → SlackStepBounds block u v) :
@@ -337,14 +331,14 @@ theorem slackFinalized_justifyingSet_on
       (ffgVotes block (runVotes config checks ⟨fork, state⟩ last))
       (last.state.finalizedCheckpoint.toFfg block) := by
   have chain := tail.slackSteps fun step contained =>
-    .of_justifyingSetOn (JustifyingSetsAgreeOnAt.of_genesis computed separated tail boundary)
+    .of_justifyingSetOn (JustifyingSetsCoverOn.of_genesis computed separated tail meets)
       step contained (meets step contained)
   -- The sets, weights and votes are fixed along the chain.
   generalize justifyingSetOn block tail = V at chain ⊢
   generalize justifyingNextSetOn block tail = U at chain ⊢
   generalize justifyingBalances config checks block ⟨fork, state⟩ last = W at chain ⊢
   generalize runVotes config checks ⟨fork, state⟩ last = attested at chain ⊢
-  clear meets boundary tail
+  clear meets tail
   suffices holds : SlackFinalityInvariant V U W (block (Vector.replicate 32 0)) attested block
       last from holds.finalized
   induction chain with

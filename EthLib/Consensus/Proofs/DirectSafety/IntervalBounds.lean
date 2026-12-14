@@ -2387,7 +2387,7 @@ private theorem intervalLoss_step_sites {x y : ForkedBeaconState preset}
     -- The slot keeps the registrations of `x` before PQ.
     have advancedRegistered (registered : intervalLoss_Registered x y) :
         intervalLoss_Registered ⟨x.fork, advanced⟩ y := fun reached late before =>
-      advanceSlot_registeredEligible before advanceOk (registered reached late before)
+      advanceSlot_registeredEligible advanceOk (registered reached late before)
     obtain rfl : crossings = sited := Except.ok.inj (crossingOk.symm.trans sitedOk)
     obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
     have cachedStep : intervalLoss_SiteStep (config := config) x ⟨x.fork, cached⟩ := by

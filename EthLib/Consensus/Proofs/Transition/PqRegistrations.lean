@@ -573,7 +573,6 @@ theorem processParentPqRegistrations_eligible {heze : .hegota ≤ fork ∧ fork 
 /-- A Heze exit removes the registration before writing the validator's exit epoch. -/
 theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork ∧ fork < .pq}
     {index : ValidatorIndex}
-    (before : fork < .pq)
     {config : Config} (computed : initiateValidatorExit config state index = .ok after)
     (held : RegisteredValidatorsEligible state heze) : RegisteredValidatorsEligible after heze := by
   obtain ⟨_, _, ⟨_, rfl⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ := initiateValidatorExit_ok computed
@@ -585,7 +584,7 @@ theorem initiateValidatorExit_registeredEligible {heze : .hegota ≤ fork ∧ fo
   change r ∈ (if .pq ≤ fork then state.validatorPqRegistrations heze else
     ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
       (·.validatorIndex == index)⟩).data at member
-  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt before)] at member
+  rw [ite_eq_right (show ¬ .pq ≤ fork from Nat.not_le_of_lt heze.2)] at member
   -- The validator has at most one registration, and the exit removed it.
   obtain ⟨old, other⟩ := mem_swapRemoveRegistration held.ownersDistinct member
   obtain ⟨v, found, stays, compound⟩ := held.eligible r old

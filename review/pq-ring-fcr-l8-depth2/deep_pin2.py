@@ -79,10 +79,8 @@ def booking_repricing(groups, churn, core_joining, depth):
 
     A booked key's effective balance can fall between the split and its booking.
     That fall is at most the row's falls per end over B's `depth - 1` ends.
-    It is 0 up to depth 5, where nothing booked after the split lands.
+    `pinDeepAllowance` charges it at every deep depth, 5 included, as `5 * (d - 1) * F`.
     """
-    if depth <= 5:
-        return 0
     parts = {}
     PA.gain_loss(groups, churn, core_joining, pin=True, parts=parts)
     return 5 * parts["falls"] * (depth - 1)
@@ -195,7 +193,26 @@ def main():
             f"| {entry[0]} | {last_depth(parts_allowance, True, row_margin(row), row)} |"
             f" {last_depth(interim_allowance, True, row_margin(row), row)} |"
         )
-    out += []
+    # A check row with falls: the Threshold row with each key 1 ETH below its effective balance.
+    falling = [PA.group(6144, 2048, 2047 * GWEI, 8192)]
+    parts = {}
+    PA.gain_loss(falling, churn, core_joining, pin=True, parts=parts)
+    falls = parts["falls"]
+    out += [
+        "",
+        "A check row with falls, not a steady row: the Threshold row with each key's balance"
+        " 1 ETH below its effective balance."
+        f" Its falls per end are F = {PA.eth(falls)} ETH.",
+        "The booking repricing matches `pinDeepAllowance`'s `5 * (pinDepth - 1) * F`:",
+        "",
+        "| Depth | `5 * (d - 1) * F` | Script |",
+        "|---:|---:|---:|",
+    ]
+    for depth in (5, 6, 40):
+        lean = 5 * (depth - 1) * falls
+        script = booking_repricing(falling, churn, core_joining, depth)
+        assert script == lean
+        out.append(f"| {depth} | {PA.eth(lean)} | {PA.eth(script)} |")
     print("\n".join(out))
 
 

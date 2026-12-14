@@ -70,7 +70,7 @@ theorem slackFinalized_activeSetAt_of_chainSteps_of_subset
 
 The validator sets are those of `slackFinalized_justifyingSet_on`, at every fork.
 
-It takes the same `boundary`, which the specification forces at the epoch before PQ.
+It takes no premise at the epoch before PQ.
 
 The larger sets must contain the votes and justifying balances of the run. -/
 theorem slackFinalized_justifyingSet_on_of_subset
@@ -85,8 +85,6 @@ theorem slackFinalized_justifyingSet_on_of_subset
         .ok state)
     (separated : config.ForkEpochsSeparated) {last : ForkedBeaconState preset}
     (tail : Run config checks ⟨fork, state⟩ last)
-    -- The justifying steps of a checkpoint of the epoch before PQ read one set.
-    (boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e)
     (meets : ∀ {u v : ForkedBeaconState preset} (step : Step config checks u v),
       tail.Contains step → SlackStepBounds block u v)
     (weights : ∀ c, justifyingBalances config checks block ⟨fork, state⟩ last c ⊆ W c)
@@ -94,7 +92,7 @@ theorem slackFinalized_justifyingSet_on_of_subset
     SlackFinalized (justifyingSetOn block tail) (justifyingNextSetOn block tail) W
       (block (Vector.replicate 32 0)) (ffgVotes block attested)
       (last.state.finalizedCheckpoint.toFfg block) :=
-  (slackFinalized_justifyingSet_on positive window apart computed separated tail boundary
+  (slackFinalized_justifyingSet_on positive window apart computed separated tail
     meets).mono
     weights (ffgVotes_mono votes)
 

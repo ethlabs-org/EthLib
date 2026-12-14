@@ -8,7 +8,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
 /-!
 # The upgrade places the keys unstamped, and starts the key invariants of PQ
 
-Ring lane R2, rows U4 and K1, and the base of K0 and K2 (#13 r607, r640).
+Ring lane R2, rows U4 and K1, and the base of K0 and K2.
 
 Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/fork.md`, `upgrade_to_pq`.
 

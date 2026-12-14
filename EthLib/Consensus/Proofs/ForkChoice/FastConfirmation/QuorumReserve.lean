@@ -1733,6 +1733,11 @@ This is from pq-orbit-swarm task 324, comment 7660506062. -/
 def pinCohortCoeff (depth : ℕ) : ℕ :=
   if depth ≤ 2 then 5 else if depth = 3 then 6 else 8
 
+/-- The cohort's joint coefficient is at least five at every depth, the drift's weight. -/
+theorem five_le_pinCohortCoeff (depth : ℕ) : 5 ≤ pinCohortCoeff depth := by
+  unfold pinCohortCoeff
+  split_ifs <;> omega
+
 /-- The joint coefficient of the rise of a key with a partial due at the finalized state.
 
 The key is outside the cohort. The values are `6`, `7` and `9` at depths 2, 3 and 4. -/

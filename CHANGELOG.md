@@ -20,7 +20,53 @@ Not yet released.
 - **Statement change:** `PinRunExitLaw` quantifies the run to the branch's end, `∀ toLast : Run … split last`, in place of `Nonempty`, and states that its `post` holds no key of the call's near-exit cohort. `pinRunExitLaw_of_run` keeps its hypotheses.
 - **Statement change, premise weakened:** `PinDeepBalanceDriftWithin` and the `drift` hypothesis of `quorum_outside_lt_of_deep_pin` take the counted branch's run explicitly and a `postB` outside the cohort. A cohort key's `pinPrice` is its cap, so the old form asked for a repricing that no fall pays (at least 10,080 ETH for a 32 ETH compounding key). In `quorum_outside_lt_of_deep_pin` the step `depLeB` still charges those keys, through the law's cohort bound on the departures outside `postB`.
 - **Statement change:** `pinDeepAllowance` adds `5 * (pinDepth state fin - 1) * (pinCallParts config state fin).falls` and `(3 + 6) * pinDepositCarry fin`. `pinDepartedRise` adds `MAX_PENDING_DEPOSITS_PER_EPOCH * upwardBand` per unfixed end: 86,940 ETH at depth 40 on mainnet, 98.13% of the Threshold row's 80% margin on parts.
+- **Not a cost:** the deep pin's producer proves drift and bridge jointly (route (J)). A separated deep certificate would leave `(2d − 5) · R` unpaid: `75 · R` = 885,152.726 ETH at depth 40 on the Threshold row, 115.72% of the margin. That figure is a formal end-weight gap of a separated certificate, not a necessary cost of the allowance, and a separated deep fallback needs a new ruling.
   PQ-FORK records the change ("The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry").
+
+### The registration preservation theorems drop their repeated fork bound
+
+- **Statement change, premise removed:** twelve theorems no longer take `before : fork < .pq` (pq-orbit-swarm task 353).
+  Each already takes `heze : .hegota ≤ fork ∧ fork < .pq`, the proof that reads the registration list, so `before` was `heze.2`.
+  Since cut 3c the PQ state has no registration list, so the fork bound is part of the predicate's type.
+  - `initiateValidatorExit_registeredEligible (before) (computed) (held)` becomes `initiateValidatorExit_registeredEligible (computed) (held)`.
+  - `queueConsolidation_registeredEligible (before) (ok) (held)` becomes `queueConsolidation_registeredEligible (ok) (held)`.
+  - `slashValidator_registeredEligible (before) (ok) (held)` becomes `slashValidator_registeredEligible (ok) (held)`.
+  - `processBlock_registeredEligible (before) (ok) (held)` becomes `processBlock_registeredEligible (ok) (held)`.
+  - `processRegistryUpdates_registeredEligible (before) (ok) (held)` becomes `processRegistryUpdates_registeredEligible (ok) (held)`.
+  - `advanceSlot_registeredEligible (before) (ok) (held)` becomes `advanceSlot_registeredEligible (ok) (held)`.
+  - `processBlock_ownersDistinct (before) (ok) (held)` becomes `processBlock_ownersDistinct (ok) (held)`.
+  - `processRegistryUpdates_ownersDistinct (_before) (ok) (held)` becomes `processRegistryUpdates_ownersDistinct (ok) (held)`.
+  - `advanceSlot_ownersDistinct (before) (ok) (held)` becomes `advanceSlot_ownersDistinct (ok) (held)`.
+  - `processBlock_pqKeysDistinct (before) (ok) (held)` becomes `processBlock_pqKeysDistinct (ok) (held)`.
+  - `processRegistryUpdates_pqKeysDistinct (_before) (ok) (held)` becomes `processRegistryUpdates_pqKeysDistinct (ok) (held)`.
+  - `advanceSlot_pqKeysDistinct (before) (ok) (held)` becomes `advanceSlot_pqKeysDistinct (ok) (held)`.
+- BREAKING CHANGE: a caller drops the first explicit argument, the proof of `fork < .pq`.
+  `upgradeNext_*`, `Run.registeredEligible`, `Run.validatorPqOwnersDistinct`, `Run.validatorPqKeysDistinct` and `ChainStep.registeredEligible` keep their statements: their `before` builds the interval proof itself.
+
+### The slack FFG theorems drop the premise at the epoch before PQ
+
+- **Statement change:** `slackJustifiedCheckpoints_justifyingSet_on`, `slackFinalized_justifyingSet_on` and `slackFinalized_justifyingSet_on_of_subset` drop `boundary : ∀ e, e + 1 = config.PQ_FORK_EPOCH.toNat → JustifyingSetsAgreeOnAt block tail e`; their conclusions are unchanged (pq-orbit-swarm task 354).
+  The premise was false on every run past the first PQ epoch boundary with a validator active at `PQ_FORK_EPOCH - 1`: the upgrade writes the attesting set of that epoch empty, so the PQ read of it is empty while the Heze read holds the active validators.
+  A caller drops the argument.
+- **Statement change:** `SlackStepHypotheses.sets` asks, from PQ, for the sets of an epoch only when its test passes.
+  Old: `moved → ends → ∀ current, TargetSetsMatch … (epoch current)`.
+  New: `moved → ends → ∀ current, (.pq ≤ forked.fork → StepJustifies forked.state current) → TargetSetsMatch … (epoch current)`.
+  Before PQ the condition is vacuous, so the sets still match for both recent epochs; only the PQ arm is gated.
+  A producer of the old form passes `fun … _ => old …`.
+- **Statement change:** the `sets` premise of `processJustificationAndFinalization_slackBits` and `advanceSlot_slackBits` takes the same condition.
+  Old: `∀ current, TargetSetsMatch …` (under `(state.slot + 1) % SLOTS_PER_EPOCH = 0 →` for `advanceSlot_slackBits`).
+  New: `∀ current, (.pq ≤ fork → StepJustifies state current) → TargetSetsMatch …`.
+- **Statement change:** `SlackStepHypotheses.of_justifyingSetOn` takes `cover : JustifyingSetsCoverOn block tail` (new) in place of `agree : ∀ e, JustifyingSetsAgreeOnAt block tail e`.
+  `JustifyingSetsCoverOn` asks that a justifying step whose test passes, or any one before PQ, read what every justifying step of its checkpoint reads.
+- **Statement change:** `processJustificationAndFinalization_weighed` also returns, for each recent epoch, the target indices and the `getTotalBalance` read of its target balance.
+  A caller that destructures it adds one component after `weighed`.
+- **Removed:** `JustifyingSetsAgreeOnAt.of_genesis`, which took `boundary`; `JustifyingSetsCoverOn.of_genesis` (new) replaces it, with `meets` in place of `boundary`.
+- New: `StepJustifies` (`Proofs/Transition/EpochJustification.lean`), the test of a recent epoch as `processJustificationAndFinalization` weighs it, with `getTotalBalance`'s floor of one increment; `StepJustifies.of_passed`, `processJustificationAndFinalization_stepJustifies`, `StepJustifies.of_processSlot` and `advanceSlot_stepJustifies_of_ne`.
+- New: `not_stepJustifies_beforePq`: on a run from genesis, no step from a PQ state passes the test of the epoch before PQ, so PQ justification starts fresh at the PQ fork epoch.
+- New: `upgradeToPq_previousSet`, `upgradeToPqMergedLookahead_previousSet` and `upgradeAttestingSets_previousSet` (`Proofs/UpgradeAttestingSets.lean`): after the upgrade, a successful read of the epoch before it is the empty set, for every length of the ring; also `getAttestingSet_of_replicate` and `writeUpgradeAttestingSet_keeps`.
+  The review control `review/pq-ring/PqRing/BoundaryControl.lean` cites them in place of its own forms on a ring of three sets.
+- PQ-FORK records the change ("The FFG chain theorems read the justifying sets") and removes `boundary` from its table of assumptions.
+- BREAKING CHANGE: the three theorems drop their `boundary` argument; producers of `SlackStepHypotheses` and callers of `SlackStepHypotheses.of_justifyingSetOn`, `processJustificationAndFinalization_slackBits`, `advanceSlot_slackBits` and `processJustificationAndFinalization_weighed` adapt as above.
 
 ### The PQ headline reads the departure carries only at the first PQ state
 
@@ -2557,6 +2603,10 @@ Not yet released.
 
 
 ### Changes that break callers
+- In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.
+  So `BridgeFits` gets weaker and `PinBranchDriftWithin` stronger; `pinBranchDriftWithin_of_run` proves it with the same hypotheses, and the allowance does not change.
+  A caller that proved the earlier `BridgeFits` states it as `BridgeFitsJoint` and applies `BridgeFits.of_joint`; PQ-FORK "From PQ the branch side of `BridgeFits` charges the drift's weights only" gives the reasons.
+  `Models.Network.five_le_pinCohortCoeff` (new, `QuorumReserve.lean`) states `5 ≤ pinCohortCoeff d`; `PinBranchDrift.five_le_pinCohortCoeff` keeps its name, and `Step.pinEndReserve` keeps its `lastEpoch` binder.
 - In Lean, `Execution.source_surplus_or_historical_evidence_with`, `Execution.isAncestor_getHead_of_historical_anchor_with`, `Execution.honestHeadsCover_of_viableAt`, `Execution.honestHeadsCover_of_checked_call`, `Execution.rootViable_of_checked_call`, `Execution.callInvariant_of_run`, `Execution.confirmedRoot_covers`, `Execution.confirmedRoot_covers_of_lt_pq`, and `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` with their `_mainnet` and `_minimal` corollaries (`Consensus/Proofs/ForkChoice/`) drop the premise `voterTotals : … CheckpointVoterTotalsRead …`, and `StepCtx` drops its field `voterTotals`.
   A caller removes the argument; the conclusions are unchanged, and PQ-FORK "`CheckpointVoterTotalsRead` is proved from the run" gives the reasons.
 - In Lean, `Store.computeHonestFfgSupportForCurrentTarget` takes phase0's body at every fork, against the core balance from PQ, as `pq-orbit` c9f305954 does: the weight so far is `computeCommitteeWeightBetweenSlots` and the adversarial weight `computeAdversarialWeight`, from the epoch start to `t - 1`.

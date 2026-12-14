@@ -74,7 +74,7 @@ theorem Run.registeredValidator_afterSlot {g : ForkedBeaconState preset}
       v.slashed = false ∧ hasExecutionWithdrawalCredential v = true ∧
       v.effectiveBalance ≤ getMaxEffectiveBalance preset v ∧
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
-  obtain ⟨v, found, stays, compound⟩ := (advanceSlot_registeredEligible (by decide) slot
+  obtain ⟨v, found, stays, compound⟩ := (advanceSlot_registeredEligible slot
     (run.registeredEligible genesis (Nat.le_refl _)
       (show Fork.hegota < .pq by decide))).eligible r mem
   have kept := (Internal.CapStep.run_of_lt_pq run caps (show Fork.hegota < .pq by decide)).1.trans
