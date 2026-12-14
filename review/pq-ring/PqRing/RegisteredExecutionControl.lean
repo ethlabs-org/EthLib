@@ -115,9 +115,7 @@ def heze : BeaconState Preset.minimal .hegota where
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 
-/-- The PQ registration request of the validator, from its withdrawal address.
-
-Its data holds a key: it does not open with `PQ_CONSOLIDATION_PREFIX`. -/
+/-- The PQ registration request of the validator, from its withdrawal address. -/
 def request : ValidatorPQRegistrationRequest :=
   ⟨address, ⟨Vector.replicate 48 9⟩, Vector.replicate 72 3⟩
 

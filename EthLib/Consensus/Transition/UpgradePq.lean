@@ -2,7 +2,8 @@ module
 
 public import EthLib.Consensus.AttestingSets
 public import EthLib.Consensus.Transition.Upgrade
-public import EthLib.Consensus.Transition.UpgradeMerge
+public import EthLib.Consensus.Credentials
+public import EthLib.Consensus.Transition.PqRegistrations
 public import EthLib.Consensus.DepositPubkey
 import Std.Data.TreeSet
 
@@ -27,6 +28,26 @@ So does `upgrade_to_pq` at the WIP mirror of pq-fast/gloas-min-ring 0272625d3.
 namespace EthLib.Consensus
 
 open Base Uint64 Cryptography.Bls
+
+/-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
+
+It removes each validator registration last written after the finalized slot.
+
+The finalized slot is the first slot of the finalized epoch.
+
+Its validator counts as unregistered, even if an earlier version of the registration was finalized.
+ -/
+abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
+    BeaconState preset .hegota :=
+  -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.
+  --
+  -- The product is taken in `Nat`, so this step cannot fail.
+  --
+  -- The specification fails when the product overflows 64 bits, and the upgrade checks that first.
+  let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+  let kept := (pre.validatorPqRegistrations (by decide)).data.filter
+    (·.slot.toNat ≤ finalizedSlot)
+  { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
 
 /-- PQ `get_validator_pq_registrations`: the registrations without a validator's derived key.
 
@@ -342,7 +363,7 @@ So the key is read from `pre`, and every index found is in range.
 def computePendingDeposits (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   computePendingDepositsWith (upgradePqDataMap pre) pre
 
-/-- The upgrade of a merged Heze state up to the proposer lookahead.
+/-- The upgrade of a Heze state, after its registration filter, up to the proposer lookahead.
 
 It applies the validator assignments in registry order.
 
@@ -455,7 +476,9 @@ def redrawUpgradePtcWindow (post : BeaconState preset .pq) :
   return .ofVector (Vector.ofFn fun q =>
     if q.val < preset.SLOTS_PER_EPOCH.toNat then kept[q] else drawn.elements[q])
 
-/-- Upgrade a Heze state whose consolidation entries are merged.
+/-- Upgrade a Heze state after its registration filter.
+
+The name stays from the consolidation merge that pq-orbit dcf80de99 removes.
 
 The state is upgraded up to the proposer lookahead.
 
@@ -473,23 +496,20 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 It first removes the registrations written after the finalized slot (spec cf754297d).
 
-It merges the consolidation entries into their targets (spec 3d396fa7a, fork.md :188–212).
-
-Then it upgrades the merged state.
+Then it upgrades the filtered state; from pq-orbit dcf80de99 nothing is merged in between.
 
 From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
 def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
-  -- The current epoch of the Heze state comes first (fork.md :499).
+  -- The current epoch of the Heze state comes first.
   --
-  -- It fails for `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
+  -- It fails for `SLOTS_PER_EPOCH = 0`.
   --
   -- The finalized slot of the filter comes next, and fails when it overflows 64 bits (cf754297d).
   let _ ← liftAccessor (liftArith do
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
-  -- Only finalized registrations count, consolidation entries too.
-  let merged ← liftAccessor (mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre))
-  upgradeToPqMerged config merged
+  -- Only finalized registrations count.
+  upgradeToPqMerged config (removeUnfinalizedRegistrations pre)
 
 end EthLib.Consensus

@@ -770,10 +770,11 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
 
 /-- The effective balance that position `i` gains at a slot whose upgrades cross into PQ.
 
-It is the read after the upgrades, less the read after the slot's own transition (the merge's gain).
+It is the read after the upgrades, less the read after the slot's own transition.
 
-The PQ upgrade merges consolidation registrations, so a target can rise by a source's balance.
-It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
+It reads the slot's actual `advanceSlot` output, and is 0 at every other step.
+
+It is always 0 (`Run.mergeGain_eq_zero_always`): no upgrade raises an effective balance. -/
 noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     (step : Step config checks u w) (i : ℕ) : ℕ :=
   match step with
@@ -785,7 +786,7 @@ noncomputable def Step.mergeGain {u w : ForkedBeaconState preset}
     else 0
   | .block _ _ _ _ => 0
 
-/-- The merge gains of position `i` over the steps of a run. -/
+/-- The upgrade gains of position `i` over the steps of a run. -/
 noncomputable def Run.mergeGain {x y : ForkedBeaconState preset} :
     Run config checks x y → ℕ → ℕ
   | .nil, _ => 0
@@ -800,7 +801,7 @@ theorem Run.mergeGain_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeGain i + step.mergeGain i = _
     rw [ih, Run.mergeGain, Nat.add_assoc]
 
-/-- A run that ends before PQ crosses no merge. -/
+/-- A run that ends before PQ has no upgrade gain. -/
 theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (early : y.fork < .pq) (i : ℕ) : run.mergeGain i = 0 := by
   induction run with
@@ -814,7 +815,7 @@ theorem Run.mergeGain_eq_zero {x y : ForkedBeaconState preset} (run : Run config
       exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
     | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
 
-/-- A run that starts at PQ crosses no merge. -/
+/-- A run that starts at PQ has no upgrade gain. -/
 theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeGain i = 0 := by
   induction run with
@@ -829,12 +830,36 @@ theorem Run.mergeGain_eq_zero_of_pq {x y : ForkedBeaconState preset}
       exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
     | block engine signed due ok => simp [Run.mergeGain, Step.mergeGain, zero]
 
-/-- A run that keeps its fork crosses no merge. -/
+/-- A run that keeps its fork has no upgrade gain. -/
 theorem Run.mergeGain_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeGain i = 0 := by
   by_cases early : y.fork < .pq
   · exact run.mergeGain_eq_zero early i
   · exact run.mergeGain_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
+
+/-- No step gains effective balance at its upgrades, since no upgrade raises one. -/
+theorem Step.mergeGain_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
+    (i : ℕ) : step.mergeGain i = 0 := by
+  cases step with
+  | block engine signed due ok => rfl
+  | slot ok =>
+    simp only [Step.mergeGain]
+    split
+    · split
+      · rename_i advanced advancedOk
+        obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
+        rw [advancedOk] at nextAdvanced
+        cases nextAdvanced
+        exact Nat.sub_eq_zero_of_le (processUpgrades_effectiveAt_le upgraded i)
+      · rfl
+    · rfl
+
+/-- No run gains effective balance at its upgrades. -/
+theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (i : ℕ) : run.mergeGain i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
 
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
 theorem rise_edge {z z' : ForkedBeaconState preset}
@@ -869,7 +894,7 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- A PQ merge at the slot adds its actual gain on top.
+      -- The slot's upgrade gain (`mergeGain`, always 0) is added on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -1528,7 +1553,7 @@ theorem effectiveRise_le_pq_risers_split
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top.
+    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     (∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -1556,7 +1581,7 @@ theorem effectiveRise_le_pq_risers_split
     whistleblower depositCredit due dueStake
     proposers depositRecipients recipients debited transfers depositGain slashBack syncP creditMax
     crossing headroom inflowZ debitedCard offDebited capsKept
-  -- The slot that leaves the epoch is one step of the branch, so its merge gain is charged.
+  -- The slot that leaves the epoch is one step of the branch, so its upgrade gain is charged.
   have edgeGain : ∀ i, (Step.slot edge : Step config checks ⟨F, zs⟩ z').mergeGain i ≤
       tailS.mergeGain i := fun i => by
     rw [split, Run.mergeGain_append, Run.mergeGain]
@@ -2568,7 +2593,7 @@ theorem effectiveRise_le_pq_risers_split
         · exact Nat.zero_le _
       simp only [depositGain, depositRecipients, electra, ↓reduceIte]
       exact Nat.mul_le_mul_right _ (by omega)
-  -- Each rise is its rise less the merge gain, plus that gain.
+  -- Each rise is its rise less the upgrade gain, plus that gain.
   have withGain : ∑ i ∈ U, (effectiveAt y i - effective i) ≤
       ∑ i ∈ U, ((effectiveAt y i - tailS.mergeGain i) - effective i) +
       ∑ i ∈ positions with upcoming i, tailS.mergeGain i := by
@@ -2812,7 +2837,7 @@ theorem effectiveRise_le_pq_risers_inside
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top.
+    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -2996,7 +3021,7 @@ theorem effectiveRise_le_pq_risers
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top.
+    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -3166,7 +3191,7 @@ theorem effectiveRise_le_pq
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top.
+    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +
@@ -3314,7 +3339,7 @@ theorem effectiveRise_le
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top.
+    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain) +

@@ -6,7 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.PayloadInputs
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 import EthLib.Consensus.Proofs.AttestingSetUpdate
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.SetsKeptBlock
 
 /-!
@@ -1626,7 +1626,7 @@ theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
 
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
-The validators after it are `computeValidators` of the merged Heze state.
+The validators after it are `computeValidators` of the filtered Heze state.
 
 `upgradePqValidator` leaves a registered validator's epochs unchanged.
 
@@ -1641,7 +1641,7 @@ theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
     ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧
+      removeUnfinalizedRegistrations state = merged ∧
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
         .ok post.val.state.validators.data := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
@@ -2008,7 +2008,7 @@ The validator is activated by the start epoch of the step.
 
 Or the slot advances to the PQ upgrade, which exits the validator at the upgrade epoch.
 
-The merge does so for a consolidation source.
+Before pq-orbit dcf80de99 the merge did so for a consolidation source.
 
 The assignment does so for an unregistered validator outside the kept role.
 

@@ -22,7 +22,7 @@ An exit or a consolidation removes one.
 
 No deposit registers before PQ.
 
-From spec 3d396fa7a the merge at the PQ upgrade does not need it: it finds every target first.
+From spec dcf80de99 the PQ upgrade does not merge, so it does not need it.
 
 So `Hysteresis.upgrade` no longer reads it.
 -/

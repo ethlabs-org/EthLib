@@ -49,7 +49,7 @@ theorem PqKeysDistinct.removeUnfinalizedRegistrations {pre : BeaconState preset 
     PqKeysDistinct (removeUnfinalizedRegistrations pre) (by decide) := by
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys at *
   simp only [Array.toList_filter]
-  exact ⟨held.1.sublist (((List.filter_sublist).filter _).map _),
+  exact ⟨held.1.sublist (List.filter_sublist.map _),
     held.2.sublist (List.filter_sublist.map _)⟩
 
 /-- No registration is inherited from Gloas. -/

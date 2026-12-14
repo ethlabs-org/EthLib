@@ -239,7 +239,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     (pq : .pq ≤ fork)
     -- An assumption on the anchor: its epoch is after the PQ fork epoch.
     --
-    -- So no call's boundary state is the upgrade slot, where a merge can raise a cap.
+    -- So no call's boundary state is the upgrade slot, where a stored cap can rise.
     (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
     (delays : config.UpgradeDelayFits)
@@ -490,7 +490,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq [DecidablePred (· ∈ J)
     (pq : .pq ≤ fork)
     -- An assumption on the anchor: its epoch is after the PQ fork epoch.
     --
-    -- So no call's boundary state is the upgrade slot, where a merge can raise a cap.
+    -- So no call's boundary state is the upgrade slot, where a stored cap can rise.
     (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
     -- The withdrawability delays fit the upgrade to PQ, as on mainnet and minimal.
     (delays : config.UpgradeDelayFits)

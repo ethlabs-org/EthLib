@@ -2018,19 +2018,13 @@ theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
 
 The run never raises an assigned exit epoch.
 
-A run that ends before PQ keeps each assigned epoch exactly.
-
-A run that reaches PQ reads the registrations of its start. -/
+A run that ends before PQ keeps each assigned epoch exactly. -/
 theorem inactive_from_exit {x y : ForkedBeaconState preset} (tail : Run config checks x y)
-    (registered : .pq ≤ y.fork → ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
-      RegisteredValidatorsEligible x.state ⟨heze, before⟩) {i : ℕ} {v : Validator}
+    {i : ℕ} {v : Validator}
     (found : x.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {e : Epoch} (reached : v.exitEpoch ≤ e) :
     isActiveAt y.state e i = false := by
-  have life : RegistryLifecycleTo config.PQ_FORK_EPOCH x.state y.state := by
-    by_cases late : .pq ≤ y.fork
-    · exact tail.registryLifecycleTo (registered late)
-    · exact (tail.registryLifecycleTo_of_lt (Nat.lt_of_not_le late)).lifecycleTo _
+  have life : RegistryLifecycleTo config.PQ_FORK_EPOCH x.state y.state := tail.registryLifecycleTo
   obtain ⟨later, foundLater, kept⟩ := life.validators i v found
   have inactive : isActiveValidator later e = false := by
     unfold isActiveValidator
@@ -2094,8 +2088,7 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
     simp only at epochs
     have zBefore : zf < .pq := Nat.lt_trans
       (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.early) (by decide)
-    have inactive := Internal.inactive_from_exit r1 (fun _ => shared.registeredEligible h.genesis)
-        found
+    have inactive := Internal.inactive_from_exit r1 found
         notFar (e := getPreviousEpoch zs)
       (UInt64.le_iff_toNat_le.mpr (by omega))
     obtain ⟨v, foundV, isActive⟩ := (mem_getActiveValidatorIndices within

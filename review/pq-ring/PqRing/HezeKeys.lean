@@ -189,13 +189,13 @@ theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : Validat
     hezePqData pre i =
       (((regsNaming pre (by decide) i).filter fun r =>
         !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
-          (pqKey r.pqData) && !isPqConsolidation r.pqData).getLast?).map (·.pqData) := by
+          (pqKey r.pqData)).getLast?).map (·.pqData) := by
   unfold hezePqData regsNaming
   rw [upgradeValidatorRegistrations_eq_filter]
-  rw [Array.toList_filter, List.filter_filter, List.filter_filter, List.filter_filter]
+  rw [Array.toList_filter, List.filter_filter, List.filter_filter]
   congr 3
   funext r
-  simp only [Bool.and_comm, Bool.and_assoc]
+  simp only [Bool.and_comm]
 
 /-- **#5852 for U4.5.** A Heze payload none of whose registration requests names `i` is neutral.
 

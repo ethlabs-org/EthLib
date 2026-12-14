@@ -72,7 +72,7 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : 
 
 /-! ## Pending deposits across the upgrade -/
 
-/-- The merge before the upgrade keeps the pending deposits and the keys of the registry. -/
+/-- The filter before the upgrade keeps the pending deposits and the keys of the registry. -/
 private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged, upgradeToPqMerged config merged = .ok post ∧
@@ -80,9 +80,9 @@ private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
       merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   refine ⟨merged, upgraded, ?_, ?_⟩
-  · obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
+  · obtain ⟨_, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
     rw [shape]
-  · exact Array.toList_inj.mp (by simpa using mergeConsolidationRegistrations_pubkeys merge)
+  · exact Array.toList_inj.mp (by simpa using removeUnfinalizedRegistrations_pubkeys merge)
 
 /-- Whether the upgrade keeps a deposit reads only the keys of the registry. -/
 private theorem keptAtPqUpgrade_eq_of_keys {one other : BeaconState preset .hegota}

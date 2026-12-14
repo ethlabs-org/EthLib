@@ -30,6 +30,8 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaisedBlock
 import EthLib.Consensus.Proofs.Transition.BalanceCappedBlock
 import EthLib.Consensus.Proofs.Transition.BranchLedger
+import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import EthLib.Base.Proofs.Nat
 import Batteries.Data.UInt
@@ -595,9 +597,9 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 /-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ.
 
-It is the read after the slot's own transition, less the read after the upgrades (the merge's loss).
+It is the read after the slot's own transition, less the read after the upgrades (always 0).
 
-The PQ upgrade merges consolidation registrations, so an active source can end at 0.
+It is always 0 (`Run.mergeLoss_eq_zero_always`): the upgrade to PQ keeps every effective balance.
 
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
@@ -611,7 +613,7 @@ noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
     else 0
   | .block _ _ _ _ => 0
 
-/-- The merge losses of position `i` over the steps of a run. -/
+/-- The upgrade losses of position `i` over the steps of a run. -/
 noncomputable def Run.mergeLoss {x y : ForkedBeaconState preset} :
     Run config checks x y → ℕ → ℕ
   | .nil, _ => 0
@@ -626,7 +628,7 @@ theorem Run.mergeLoss_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeLoss i + step.mergeLoss i = _
     rw [ih, Run.mergeLoss, Nat.add_assoc]
 
-/-- A run that ends before PQ crosses no merge. -/
+/-- A run that ends before PQ has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (early : y.fork < .pq) (i : ℕ) : run.mergeLoss i = 0 := by
   induction run with
@@ -640,7 +642,7 @@ theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config
       exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
     | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
 
-/-- A run that starts at PQ crosses no merge. -/
+/-- A run that starts at PQ has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
   induction run with
@@ -655,12 +657,157 @@ theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
       exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
     | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
 
-/-- A run that keeps its fork crosses no merge. -/
+/-- A run that keeps its fork has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 := by
   by_cases early : y.fork < .pq
   · exact run.mergeLoss_eq_zero early i
   · exact run.mergeLoss_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
+
+/-- The upgrade to PQ succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it. -/
+private theorem slots_of_upgradeToPq {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    preset.SLOTS_PER_EPOCH ≠ 0 := by
+  intro zero
+  simp [upgradeToPq, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
+    Except.mapError] at ok
+
+/-- From a Heze state with no validator registration, the upgrade to PQ fails.
+
+No validator is registered, so the draws of the upgrade have no candidate. -/
+private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
+    (empty : (pre.validatorPqRegistrations (by decide)).data = #[])
+    (post : BeaconState preset .pq) : upgradeToPq config pre ≠ .ok post := fun ok => by
+  refine upgradeToPq_ne_ok_of_no_candidate (slots_of_upgradeToPq ok) ?_ post ok
+  intro m filtered i v _ registered
+  have none : ∀ h, (m.validatorPqRegistrations h).data = #[] := by
+    intro h
+    apply Array.eq_empty_iff_forall_not_mem.mpr
+    intro r member
+    have old := removeUnfinalizedRegistrations_registrations filtered r member
+    rw [empty] at old
+    simp at old
+  unfold pqRegisteredIndices upgradeValidatorRegistrations at registered
+  rw [none, Array.filter_empty] at registered
+  exact absurd registered (by simp [Std.TreeSet.contains_emptyc])
+
+/-- An upgrade into Heze starts with no validator registration. -/
+private theorem upgradeNext_heze_empty {s : ForkedBeaconState preset}
+    {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (ok : upgradeNext config checks s = .ok next) (heze : next.val.fork = .hegota) :
+    ∀ h, (next.val.state.validatorPqRegistrations h).data = #[] := by
+  obtain ⟨fork, state⟩ := s
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+  all_goals first
+    | (obtain ⟨_, upgraded, rfl⟩ := ok
+       first
+        | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; intro _; rfl)
+        | (dsimp only at heze; exact absurd heze (by decide)))
+
+/-- From a Heze state with no validator registration, no upgrades of a slot reach PQ. -/
+private theorem processUpgrades_not_pq_of_empty {x t : ForkedBeaconState preset}
+    (heze : x.fork = .hegota) (empty : ∀ h, (x.state.validatorPqRegistrations h).data = #[])
+    (ok : processUpgrades config checks x = .ok t) : t.fork < .pq := by
+  obtain ⟨fork, state⟩ := x
+  dsimp only at heze empty
+  subst heze
+  rw [processUpgrades] at ok
+  split at ok
+  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
+    have later : Fork.hegota < next.val.fork := next.property
+    have pq : Fork.pq ≤ next.val.fork := by
+      revert later
+      generalize next.val.fork = f
+      cases f <;> decide
+    obtain ⟨_, upgraded, start, -, upgradedOk⟩ := upgradeNext_toPq nextOk pq
+    cases start
+    exact absurd upgradedOk (upgradeToPq_ne_ok_of_empty (empty _) upgraded)
+  · cases ok
+    exact (by decide : Fork.hegota < Fork.pq)
+
+/-- Upgrades from before Heze never reach PQ in one slot.
+
+They pass through the upgrade to Heze, which starts with no registration. -/
+private theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (early : s.fork < .hegota) : t.fork < .pq := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    by_cases heze : next.val.fork = .hegota
+    · exact processUpgrades_not_pq_of_empty heze (upgradeNext_heze_empty nextOk heze) rest
+    · by_cases pq : Fork.pq ≤ next.val.fork
+      · obtain ⟨_, _, start, -⟩ := upgradeNext_toPq nextOk pq
+        rw [start] at early
+        exact absurd early (by decide : ¬ Fork.hegota < Fork.hegota)
+      · have below : next.val.fork < .hegota := by
+          revert heze pq
+          generalize next.val.fork = f
+          cases f <;> decide
+        exact ih next rest below
+  | case2 s notDue =>
+    cases ok
+    exact Nat.lt_trans early (by decide)
+
+/-- From Heze, the upgrades of a slot keep every effective balance. -/
+private theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (heze : s.fork = .hegota) (i : Nat) :
+    effectiveAt t i = effectiveAt s i := by
+  obtain ⟨fork, state⟩ := s
+  dsimp only at heze
+  subst heze
+  rw [processUpgrades] at ok
+  split at ok
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    have later : Fork.hegota < next.val.fork := next.property
+    have pq : Fork.pq ≤ next.val.fork := by
+      revert later
+      generalize next.val.fork = f
+      cases f <;> decide
+    rw [processUpgrades_eq_of_pq pq rest]
+    obtain ⟨_, upgraded, start, reached, upgradedOk⟩ := upgradeNext_toPq nextOk pq
+    cases start
+    rw [reached]
+    exact upgradeToPq_effectiveBalance upgradedOk i
+  · cases ok
+    rfl
+
+/-- No step loses effective balance at upgrades that cross into PQ.
+
+A crossing starts at Heze, whose upgrade to PQ keeps every effective balance.
+
+From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to PQ fails. -/
+theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
+    (i : ℕ) : step.mergeLoss i = 0 := by
+  cases step with
+  | block engine signed due ok => rfl
+  | slot ok =>
+    simp only [Step.mergeLoss]
+    split
+    · rename_i crossed
+      split
+      · rename_i advanced advancedOk
+        obtain ⟨next, nextAdvanced, upgraded⟩ := bind_ok_iff.mp ok
+        rw [advancedOk] at nextAdvanced
+        cases nextAdvanced
+        by_cases heze : u.fork = .hegota
+        · rw [processUpgrades_effectiveAt_of_heze upgraded heze i, Nat.sub_self]
+        · have early : u.fork < .hegota := by
+            have := crossed.1
+            revert heze this
+            generalize u.fork = f
+            cases f <;> decide
+          exact absurd crossed.2 (Nat.not_le_of_lt (processUpgrades_not_pq_of_lt upgraded early))
+      · rfl
+    · rfl
+
+/-- No run loses effective balance at its upgrades. -/
+theorem Run.mergeLoss_eq_zero_always {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (i : ℕ) : run.mergeLoss i = 0 := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih => simp only [Run.mergeLoss, ih, step.mergeLoss_eq_zero, Nat.add_zero]
 
 /-- Take a validator that exits after an epoch and is not slashed, in a bounded registry.
 
@@ -726,7 +873,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
   --
   -- Before PQ the upgrades keep the effective balance unless they cross into PQ.
   --
-  -- When they cross into PQ, the merge's loss is charged.
+  -- When they cross into PQ, the upgrade loss (`mergeLoss`, always 0) is charged.
   --
   -- From PQ no upgrade follows.
   have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
@@ -2869,9 +3016,9 @@ theorem effectiveFall_le_of_scales_risers
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
         --
-        -- That is the merge's loss.
+        -- That is the upgrade loss, `mergeLoss`, which is 0.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -2898,7 +3045,7 @@ theorem effectiveFall_le_of_scales_risers
   have zEpoch : getCurrentEpoch z.state = getCurrentEpoch T.state := UInt64.toNat_inj.mp zEpochN
   have z'Epoch : getCurrentEpoch z'.state = getCurrentEpoch y.state :=
     UInt64.toNat_inj.mp (z'EpochN.trans nextT.symm)
-  -- The slot that leaves the epoch is one step of the branch, so its merge loss is charged.
+  -- The slot that leaves the epoch is one step of the branch, so its upgrade loss is charged.
   have edgeLoss : ∀ i, (Step.slot edge : Step config checks z z').mergeLoss i ≤
       tailS.mergeLoss i := fun i => by
     rw [split, Run.mergeLoss_append, Run.mergeLoss]
@@ -3447,7 +3594,7 @@ theorem effectiveFall_le_of_scales_risers
     have actualEq : actual v.toNat = actualBalanceAt P v.toNat := rfl
     have creditV := creditBound v
     rw [fallEq, syncPEq, actualEq, penaltyEq]
-    -- Read the voter's effective balance at `y` together with the merge loss.
+    -- Read the voter's effective balance at `y` together with the upgrade loss.
     have fallY : EB ≤ (effectiveAt y v.toNat + tailS.mergeLoss v.toNat) +
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB
           (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) := by
@@ -3747,9 +3894,9 @@ theorem effectiveFall_le_of_scales
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
         --
-        -- That is the merge's loss.
+        -- That is the upgrade loss, `mergeLoss`, which is 0.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3879,9 +4026,9 @@ theorem effectiveFall_le
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
         --
-        -- That is the merge's loss.
+        -- That is the upgrade loss, `mergeLoss`, which is 0.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --

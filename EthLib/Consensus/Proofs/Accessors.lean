@@ -246,7 +246,7 @@ def EffectiveBalancesAligned (state : BeaconState preset fork) : Prop :=
 
 These are the largest before Electra, the activation balance and the largest from Electra.
 
-From PQ the largest stored cap is one too, since a merge target's effective balance can be it. -/
+From PQ the largest stored cap is one too, since a stored cap can reach it. -/
 def MaxEffectiveBalancesAligned (preset : Preset) : Prop :=
   preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
     preset.MIN_ACTIVATION_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧

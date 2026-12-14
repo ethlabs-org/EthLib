@@ -560,8 +560,6 @@ theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconSta
 
 They are those of `pre` written by the finalized slot (`removeUnfinalizedRegistrations`).
 
-A registration that names a consolidation target registers no key, and the upgrade drops it.
-
 A registration's key is chosen by its registrant, while the bound key is SHAKE256 of public inputs.
 
 Heze's predeploy checks a proof of possession of a registered key (heze/beacon-chain.md:613–618).
@@ -573,8 +571,7 @@ This premise remains an explicit assumption, not a consequence proved from that 
 The Lean does not model the check. -/
 def RegisteredKeysSeparated (pre : BeaconState preset .hegota) (d : PendingDeposit) : Prop :=
   ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data,
-    isPqConsolidation r.pqData = false →
-      pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
+    pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
 
 /-- A state on which a slot applies its pending deposits.
 
@@ -647,8 +644,8 @@ theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
       rw [registered] at same
       obtain ⟨r, member, -, rfl, -⟩ := upgradePqData_eq_some registered
       have inMerged := Array.mem_toList_iff.mp member
-      rw [mergeConsolidationRegistrations_registrations_eq merge, Array.mem_filter] at inMerged
-      refine absurd ?_ (separated r inMerged.1 (by simpa using inMerged.2))
+      subst merge
+      refine absurd ?_ (separated r inMerged)
       simpa only [computeValidatorDepositPubkey, carried.legacy, ↓reduceIte] using same
     | none =>
       rw [registered] at same
