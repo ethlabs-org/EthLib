@@ -421,8 +421,8 @@ theorem processJustificationAndFinalization_total
         (total := denom) (previous := p) (current := c) previousRoot currentRoot
         (by omega) (by omega) (by omega) epochs.1 epochs.2
       refine ⟨after, ?_⟩
-      simp only [pq, ↓reduceDIte, previousOk, currentOk, prevSetOk, curSetOk, coreOk, pOk, cOk,
-        liftAccessor, Except.mapError, bind, Except.bind, ok]
+      simp only [pq, ↓reduceDIte, getCoreTargetBalance, previousOk, currentOk, prevSetOk,
+        curSetOk, coreOk, pOk, cOk, liftAccessor, Except.mapError, bind, Except.bind, ok]
     simp only [pq, ↓reduceDIte]
     obtain ⟨previousBalance, previousBalanceOk, previousLe⟩ :=
       getTotalBalance_exists_ok previousIn fitsSum

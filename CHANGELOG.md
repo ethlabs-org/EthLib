@@ -64,6 +64,15 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - New: `LEGACY_DEPOSIT_PUBKEY_DOMAIN`, `computeValidatorDepositPubkey`, `validatorDepositRecordPubkey`, `keptAtPqUpgrade`, `computePendingDepositsWith_kept`, `computeValidatorDepositPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `validatorDepositRecordPubkey_of_lt_pq`, `depositRecordPubkey_of_pq`, `pendingAmount_filter_le_self`, `pendingAmount_le_of_amounts`.
   `Proofs/Transition/DepositBinding.lean` (new) holds `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `validatorDepositRecordPubkey_legacy_eq`, `keptAtPqUpgrade_eq_false_iff`, `upgradeToPq_legacyPendingDeposit_kept`, `upgradeToPq_pendingAmount`, `applyPendingDeposit_legacy_refund`, `applyPendingDeposit_zeroFilled_lost`, `applyPendingDeposit_pq_accounting` and `depositTargetPosition_refund_credentials`.
 
+### Justification reads the core target balance through `getCoreTargetBalance`
+
+- New: `getCoreTargetBalance` (`Consensus/Transition/EpochJustification.lean`), PQ `get_core_target_balance` at pq-orbit c57245f6f (pq-orbit-swarm task 364).
+  It returns the total effective balance of the unslashed validators with the timely target flag that are in the core of an epoch.
+- **Definition change, no statement change:** from PQ, `processJustificationAndFinalizationAltair` reads the current core total, then `getCoreTargetBalance` of the previous and the current epoch, as the spec's `process_justification_and_finalization` does at c57245f6f.
+  A successful step weighs the same balances as before.
+  The reads run in the spec's new order, so when several of them fail, the error returned can be a different one.
+  A proof that unfolds the PQ branch meets `getCoreTargetBalance` in place of the inline reads.
+
 ### PinDriftBound drops two premises
 
 - **Statement change:** `PinDrift.Internal.fresh_unslashed` drops `within` (pq-orbit-swarm task 362).
