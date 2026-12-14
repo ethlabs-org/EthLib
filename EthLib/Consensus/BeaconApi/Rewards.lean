@@ -242,7 +242,7 @@ The floor makes it no exact expectation: with `delta = 1`, `C = 3` and `K = 2` i
 
 An epoch outside the attesting set pays 0.
 
-The design is in the orbit thread, #13 r620. -/
+PQ-FORK.md states its bounds under "Open mirror gaps". -/
 def idealFlagReward (config : Config) (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (flagIndex : Fin PARTICIPATION_FLAG_WEIGHTS.length) (index : ValidatorIndex) :
     Except TransitionError Gwei := do

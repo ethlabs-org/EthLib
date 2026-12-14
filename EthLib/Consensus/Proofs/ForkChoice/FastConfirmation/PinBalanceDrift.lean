@@ -30,17 +30,17 @@ open Base Uint64 Models DirectSafety
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
+-- `lastEpoch` keeps its name so that existing callers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- The weighted pin-only end reserve at the input of a slot step that ends an epoch.
-
-The step is on a branch whose last state is in epoch `lastEpoch`.
 
 The window ends at `windowEnd`.
 
-`n` counts the branch's core updates at or after this end: `lastEpoch - 1` less the end's epoch.
+Branch A weighs it `2 * G + 4 * L`, branch B `3 * G + 2 * L`.
 
-Branch A weighs it `2 * G + 4 * L + n * F`.
+These are the drift's weights; the bridge's extra weights stay in the call's allowance only.
 
-Branch B weighs it `3 * G + 2 * L + (2 * n - 1) * F`, plus `3 * R` when an update follows.
+`lastEpoch` is unused: it keeps the signature that `Step.pinEndExtras` reads.
 
 A step that ends no epoch, or that starts at another fork, adds `0`. -/
 def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
@@ -51,10 +51,29 @@ def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
       if getCurrentEpoch before.state < getCurrentEpoch after.state then
         let parts := pinEndGainLoss config (cast (congrArg (BeaconState preset) same) before.state)
           finalizedState windowEnd
+        if onA then 2 * parts.gain + 4 * parts.loss else 3 * parts.gain + 2 * parts.loss
+      else 0
+    else 0
+  | _, _, .block .. => 0
+
+/-- The extra end weights that `Step.pinEndReserve` charged before pq-orbit-swarm task 349.
+
+`n` counts the branch's core updates at or after this end: `lastEpoch - 1` less the end's epoch.
+
+Branch A charged `n * F`, branch B `(2 * n - 1) * F`, plus `3 * R` when an update follows.
+
+The call's allowance charges them too, so `BridgeFitsJoint` counted them on both sides. -/
+def _root_.EthLib.Consensus.Step.pinEndExtras (config : Config)
+    (finalizedState : BeaconState preset fork) (onA : Bool) (lastEpoch : ℕ) (windowEnd : Epoch) :
+    {x y : ForkedBeaconState preset} → Step config checks x y → ℕ
+  | before, after, .slot _ =>
+    if same : before.fork = fork then
+      if getCurrentEpoch before.state < getCurrentEpoch after.state then
+        let parts := pinEndGainLoss config (cast (congrArg (BeaconState preset) same) before.state)
+          finalizedState windowEnd
         let n := lastEpoch - 1 - (getCurrentEpoch before.state).toNat
-        if onA then 2 * parts.gain + 4 * parts.loss + n * parts.falls
-        else 3 * parts.gain + 2 * parts.loss + (2 * n - 1) * parts.falls +
-          (if 1 ≤ n then 3 * parts.keptRise else 0)
+        if onA then n * parts.falls
+        else (2 * n - 1) * parts.falls + (if 1 ≤ n then 3 * parts.keptRise else 0)
       else 0
     else 0
   | _, _, .block .. => 0
@@ -66,6 +85,14 @@ def _root_.EthLib.Consensus.Run.pinEndReserve (config : Config)
   | _, _, .nil => 0
   | _, _, .snoc pre step => pre.pinEndReserve config finalizedState onA lastEpoch windowEnd +
       step.pinEndReserve config finalizedState onA lastEpoch windowEnd
+
+/-- The extra end weights of each epoch that a branch's run ends, as `Step.pinEndExtras` charges. -/
+def _root_.EthLib.Consensus.Run.pinEndExtras (config : Config)
+    (finalizedState : BeaconState preset fork) (onA : Bool) (lastEpoch : ℕ) (windowEnd : Epoch) :
+    {x y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, _, .nil => 0
+  | _, _, .snoc pre step => pre.pinEndExtras config finalizedState onA lastEpoch windowEnd +
+      step.pinEndExtras config finalizedState onA lastEpoch windowEnd
 
 /-- The price of the pin's cohort above its effective balance at the split. -/
 def pinUplift (split pulled finalizedState : BeaconState preset fork) : ℕ :=
@@ -98,7 +125,11 @@ def pinDueRise (split pulled counted finalizedState : BeaconState preset fork)
   ∑ i ∈ Finset.range pulled.validators.data.size with pinDueMember pulled finalizedState i,
     max (toPulled.peakAbove i (balanceAt split i)) (toCounted.peakAbove i (balanceAt split i))
 
-/-- The uplift charge on the branch side: the cohort's, at its joint coefficient.
+/-- The uplift charge on the branch side: five times the cohort's uplift, the drift's weight.
+
+The call's allowance charges the cohort at its joint coefficient, `pinCohortCoeff`.
+
+The excess over `5` is the bridge's budget for the cohort.
 
 The partial-due keys add nothing here: the end weights pay their rises in the branches' drift.
 
@@ -106,7 +137,7 @@ The call side no longer charges them either: the bridge charges them at most the
 
 `PinDueBridge.lean` proves that allocation within depth 4. -/
 def pinUpliftCharge (split pulled fin : BeaconState preset fork) : ℕ :=
-  pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin
+  5 * pinUplift split pulled fin
 
 /-- The partial-due keys' uplift is at most their caps: a cap less a balance is at most the cap. -/
 theorem pinDueUplift_le_pinDueCaps (split pulled fin : BeaconState preset fork) :
@@ -137,6 +168,15 @@ def pinBranchEnds (config : Config) (fin split pulled counted : BeaconState pres
     toCounted.pinEndReserve config fin false (getCurrentEpoch counted).toNat
       (getCurrentEpoch pulled + 1)
 
+/-- Both branches' extra end weights, which `pinBranchEnds` charged before task 349. -/
+def pinBranchExtras (config : Config) (fin split pulled counted : BeaconState preset fork)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : ℕ :=
+  toPulled.pinEndExtras config fin true (getCurrentEpoch pulled).toNat
+      (getCurrentEpoch pulled + 1) +
+    toCounted.pinEndExtras config fin false (getCurrentEpoch counted).toNat
+      (getCurrentEpoch pulled + 1)
+
 section Execution
 
 variable {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
@@ -151,11 +191,13 @@ Take the calls and the branches that `PinBalanceDriftWithin` takes, with the run
 
 The bridge `pinLedgerBridge` moves the two ledgers to the prices of the split.
 
-Each branch's drift is charged at its own epoch ends, `Run.pinEndReserve`.
+Each branch's drift is charged at its own epoch ends, `Run.pinEndReserve`, at the drift's weights.
 
-The cohort's uplift is charged at its joint coefficient.
+The cohort's uplift is charged five times, the drift's weight.
 
-Their sum is at most the call's allowance, `pinCallAllowance`. -/
+Their sum is at most the call's allowance, `pinCallAllowance`.
+
+The allowance's extra end weights and the cohort's joint coefficient above `5` are the bridge's. -/
 def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
     (pulled anc fin : BeaconState preset fork)
@@ -194,6 +236,54 @@ def BridgeFits (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
         (departedA ∪ slashedA) (departedB ∪ slashedB) +
       ((pinBranchEnds config fin split pulled counted toPulled toCounted +
         pinUpliftCharge split pulled fin : ℕ) : ℤ) ≤
+    ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
+
+/-- `BridgeFits` as stated before pq-orbit-swarm task 349, kept to compare the two.
+
+Its branch side also charged the bridge's extra end weights and the cohort at its joint coefficient.
+
+The call's allowance charges both, so they counted on both sides.
+
+`BridgeFits.of_joint` proves that it implies `BridgeFits`. -/
+def BridgeFitsJoint (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
+  ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
+    (pulled anc fin : BeaconState preset fork)
+    (target : Checkpoint),
+    (e.world n).time ≤ last →
+    ((e.world n).state u).getHead config = .ok node →
+    ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled →
+    ((e.world n).state u).getCurrentTarget config node.root = .ok target →
+    ((e.world n).state u).blockStates[target.root]? = some anc →
+    (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+      ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
+    (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
+    ∀ w ∈ J, ∀ k (root : Root) (base counted split : BeaconState preset fork),
+    (e.world k).time ≤ last →
+    ((e.world k).state w).blockStates[root]? = some base →
+    (counted = base ∨ ∃ slot, processSlots config checks base slot = .ok counted) →
+    Nonempty (Run config checks g ⟨fork, fin⟩) →
+    Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) →
+    ∀ (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+      (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
+    anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch split →
+    getCurrentEpoch pulled ≤ getCurrentEpoch counted →
+    (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
+    pinDepth pulled fin ≤ 4 →
+    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
+      (slashedFlagAt pulled v.toNat).getD false = false) →
+    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
+      (slashedFlagAt counted v.toNat).getD false = false) →
+    ∀ (updatesA updatesB : List (BeaconState preset fork))
+      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    PinBranchUpdates config checks pq split pulled updatesA →
+    PinBranchUpdates config checks pq split counted updatesB →
+    PinCreditsClassified pq split pulled updatesA departedA slashedA →
+    PinCreditsClassified pq split counted updatesB departedB slashedB →
+    pinLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
+        (departedA ∪ slashedA) (departedB ∪ slashedB) +
+      ((pinBranchEnds config fin split pulled counted toPulled toCounted +
+        pinBranchExtras config fin split pulled counted toPulled toCounted +
+        pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin : ℕ) : ℤ) ≤
     ((pinCallAllowance config pulled anc fin : ℕ) : ℤ)
 
 /-- The branches' drift from PQ; within depth 4 `pinBranchDriftWithin_of_run` proves it.
@@ -268,6 +358,27 @@ theorem pinBalanceDriftWithin_of_bridgeFits {g : ForkedBeaconState preset} {last
     runB finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
     departedB slashedB tieA tieB creditsA creditsB
   push_cast at drift fit ⊢
+  omega
+
+/-- The statement of `BridgeFits` before pq-orbit-swarm task 349 implies the current one.
+
+The dropped terms, the extra end weights and the cohort's coefficient above `5`, are nonnegative. -/
+theorem BridgeFits.of_joint {g : ForkedBeaconState preset} {last : ℕ}
+    (joint : BridgeFitsJoint (e := e) g last) : BridgeFits (e := e) g last := by
+  intro pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
+    finAnchor w receiver k root base counted split timeK held reach toFin fromFin toPulled
+    toCounted finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
+    departedB slashedB tieA tieB creditsA creditsB
+  have fit := joint pq u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk
+    finHeld finAnchor w receiver k root base counted split timeK held reach toFin fromFin toPulled
+    toCounted finalized later near shallow cleanA cleanB updatesA updatesB departedA slashedA
+    departedB slashedB tieA tieB creditsA creditsB
+  have coeff := five_le_pinCohortCoeff (pinDepth pulled fin)
+  have uplift : 5 * pinUplift split pulled fin ≤
+      pinCohortCoeff (pinDepth pulled fin) * pinUplift split pulled fin :=
+    Nat.mul_le_mul_right _ coeff
+  unfold pinUpliftCharge
+  push_cast at fit ⊢
   omega
 
 end Execution

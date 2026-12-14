@@ -2410,7 +2410,7 @@ The saved per-epoch and rolling-window reports reproduce the figures, independen
 
 **Before the envelope change: the eight-validator trace of task 270**, eight 2,048 ETH validators each with 1,984 ETH due at `fin`, labelled as a trace, not an allowance.
 Under EthLib PR 77's definition, `pinBridgeBound` was `3 · 8 · 1,984` = 47,616 ETH, the trace's admission contributions before offsets, and `pinSeparatorTerm` was `6 · 8 · 2,048` = 98,304 ETH.
-At depth 4 the branch side of `BridgeFits` rises by 150,528 ETH: the bridge 47,616, two first-end falls of 49,152 and three later ends of 1,536.
+At depth 4 the branch side of `BridgeFits` rose by 150,528 ETH: the bridge 47,616, two first-end falls of 49,152 and three later ends of 1,536 (historical: PR 77's statement, before task 331's weights and task 349's branch side).
 The allowance rises by 153,600 ETH: 47,616 + 98,304 + the call's five full-epoch reserves of `3 · 8 · 64` = 1,536 each.
 `pinSeparatorTerm` charges the whole balance at `fin`, as the integrator ruled on task 319: it is 3,072 ETH above the trace's need, because it also counts the 64 ETH that the call's reserves already read.
 Counting it twice is sound; subtracting it, `6 · Σ (balanceAt fin − effective at the call)`, needs a proof that each first end's `quorumReserve` counts those validators, the per-key decomposition of task 324, and may follow it with a PQ-FORK row.
@@ -2455,6 +2455,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 
 **Status: pq-orbit-swarm task 331, the joint allocation; integrator rulings on task 331 (r1600 and the cohort and due-class rulings), the shared definition agreed on task 324; cross-family review pending.
 The per-key coefficients are proved; the definition that charges them, `pinCallAllowance`, and the branch side of `BridgeFits` are task 324's change, which reads them.
+Task 349 moves the extras and the cohort's coefficient above 5 off the branch side of `BridgeFits`; see [the entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only).
 `price ≤ effective` for uncharged keys stays OPEN by name.**
 
 The bridge reprices a key at the input of a core update, after that epoch end's effective-balance update.
@@ -2495,6 +2496,8 @@ extra per-end weights (task 331)
 old: none
 new: d4  A end S: +F;  B end S: +3·F + 3·R;  B end S+1: +F + 3·R      d3  B end S: +F + 3·R
 ```
+
+Task 349 moves the branch side of both blocks: the extra per-end weights and the cohort's coefficient above 5 now stay in `pinCallAllowance` only, as the bridge's budget; see [the entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only).
 
 **The separator for the old cohort charge.** A 32 ETH cohort key with an 8,192 ETH cap has `u` = 8,160 ETH; at d4 it needs `8 · 8,160 = 65,280` ETH against the old `6 · 8,192 = 49,152` ETH.
 A 2,048 ETH member with the same cap needs `8 · 6,144 = 49,152` ETH, exactly the old charge; the new charge is `8 · 8,192 = 65,536` ETH.
@@ -2870,9 +2873,58 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 - **The per-key sums go back to the ends' reserves.** `branch_ends` walks each branch from the split and sums each key's rises into the ends' kept rises and its falls into their falls. `runEndPart_le_pinEndReserve` bounds the weighted parts, 2 and 4 on A and 3 and 2 on B, by `Run.pinEndReserve`. No end's bound is a total that fails to split per key, so the stop condition is not hit.
 - **The window ends at `epoch(pulled) + 1`.** Within depth 4 that is at most `epoch(fin) + 3`, so `SeedLookaheadAtLeastThree` keeps it inside each boundary state's fixed epoch.
 - **Depth 5 is not proved here.** The rise window alone needs `MAX_SEED_LOOKAHEAD ≥ d − 1`, so depth 5 would fit the presets' lookahead of 4, but this producer reads `PinBranchDriftWithin`'s depth bound of 4 and proves nothing past it.
-- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `five_le_pinCohortCoeff` puts `5 · Σ uplift` within `pinCohortCoeff · pinUplift`, part of `pinUpliftCharge`.
+- **The uplift is charged per key at five times.** Only cohort keys have an uplift, and they leave the call's next core. So each key's uplift weighs at most 5, and `5 · Σ uplift ≤ 5 · pinUplift = pinUpliftCharge` (task 349).
 - **Due keys are charged through the kept rise.** A key outside the cohort has its price equal to its split balance, so its rise after the split is one of the ends' kept rises. The proof reads no `pinDueUplift` term and needs no `pinDueRise_le_pinDueUplift` (accepted by the integrator). pq-orbit-swarm task 333 drops the due summand from the branch side and from `pinCallAllowance` (d ≤ 4).
 - No figure moves in this final producer step: it changes no allowance or `BridgeFits` statement. Earlier steps of the same branch do move figures, such as the `creditMax` change's threshold-row delta [above](#a-pin-risers-rise-at-a-branch-end-stays-within-the-ends-kept-rise).
+
+### From PQ the branch side of `BridgeFits` charges the drift's weights only
+
+**Status: pq-orbit-swarm task 349, part 2 of the route note, accepted by the integrator's ruling on task 349; cross-family review pending.**
+
+**`BridgeFits` charged the bridge's budget on both of its sides.**
+Task 331's extra end weights went into `Step.pinEndReserve`, on the left of `BridgeFits`, and into `pinWeightedEnds`, on the right.
+The cohort's joint coefficient `pinCohortCoeff d` went into `pinUpliftCharge` on the left and into `pinCallAllowance` on the right.
+`pinBranchDriftWithin_of_run` reads neither on the left: it uses `2 · R + 4 · F` per end of branch A and `3 · R + 2 · F` per end of branch B (`runEndPart_le_pinEndReserve`), and `5 · uplift`.
+So when the ends' parts equal the call's, as on every steady row at the maximum count of ends, the two copies of the extras cancel, and the bridge got none of the `5 · F + 6 · R` at d4 that task 331 sized for it.
+The left side also charged the cohort's uplift at `pinCohortCoeff d`, which is `(pinCohortCoeff d − 5) · pinUplift` more than the drift's `5 · pinUplift`.
+
+**Separator (task 322's, conditional).** A non-cohort 8,192 ETH key with nothing due is debited 250,000,001 Gwei, reprices to 8,191 ETH, and is admitted at the first update on both branches.
+The bridge is `2 · 1 + 1 · 1` = 3 ETH, and the envelope `pinBridgeBound` charges 0.
+On a steady row at the maximum count, the old `BridgeFits` fails by 3 ETH; the extras it charged on both sides are 7,057.865 ETH on the light-orbit free seat at d4.
+The new `BridgeFits` leaves those 7,057.865 ETH to the bridge, so the 3 ETH fit.
+This compares the two sides on a steady model; it is not a reached run.
+
+```text
+Step.pinEndReserve                                   (PinBalanceDrift.lean)
+old: A: 2·G + 4·L + n·F        B: 3·G + 2·L + (2n − 1)·F + (1 ≤ n ? 3·R : 0)
+new: A: 2·G + 4·L              B: 3·G + 2·L
+     -- the dropped terms are Step.pinEndExtras, summed by Run.pinEndExtras and pinBranchExtras
+
+pinUpliftCharge split pulled fin
+old: pinCohortCoeff (pinDepth pulled fin) · pinUplift split pulled fin
+new: 5 · pinUplift split pulled fin
+
+BridgeFits: statement text unchanged; it reads the two definitions above, so it gets weaker
+BridgeFitsJoint (new): BridgeFits as stated before, with pinBranchExtras and pinCohortCoeff d · pinUplift
+BridgeFits.of_joint (new): BridgeFitsJoint g last → BridgeFits g last
+PinBranchDriftWithin: statement text unchanged; it gets stronger, and pinBranchDriftWithin_of_run
+  still proves it with the same hypotheses
+pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
+```
+
+- **Old ⇒ new is proved.** `BridgeFits.of_joint`: the dropped terms are nonnegative, and `5 ≤ pinCohortCoeff d`.
+- **No new premise.** `pinBranchDriftWithin_of_run` keeps its hypotheses; `runEndPart_le_pinEndReserve` keeps its statement and needs only `keptRise ≤ gain` and `falls ≤ loss`.
+- **No row moves.** The allowance and the vote margin do not change, so every row's slack against the margin is the same.
+  The slack of `BridgeFits` itself grows by the dropped terms, `pinBranchExtras` plus `(pinCohortCoeff d − 5) · pinUplift`.
+  On a steady row at the maximum count these are at d4 the extras `5 · F + 6 · R` plus `3 · pinUplift`, at d3 `F + 3 · R` plus `1 · pinUplift`, and at d2 nothing.
+  With no cohort and no other slack the old slack on such a row is 0, so the new slack is the extras: light-orbit free seat 7,057.865 ETH, the 34.8M ETH row 56,496.557 ETH, the 34.8M ETH row at zero whistleblower reward 5,528.104 ETH; F is 0 on each.
+  With a cohort the old slack need not be 0, since the right side charges `pinCohortCoeff d · pinCohort` at the caps and the left charged the uplift only.
+  For example, a member with cap 32 ETH and split balance 32 ETH has uplift 0 and adds 256 ETH to the right side at d4.
+  Inputs: the shared split of `review/pq-ring-fcr-p-allowance/pin_allowance.py` through `review/pq-ring-fcr-p-joint/joint.py`'s rows, unchanged.
+- **Still open.** `BridgeFits` stays an assumption. Producing the bridge from the per-end laws (the per-key price-path composition) and the transport from the branches' end states to the call's parts are the next steps of task 349.
+- **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.
+  The bridge's own coefficients exceed the extras at some ends (`7·F + 8·R` against `5·F + 6·R` at d4, `2·F + 3·R` against `F + 3·R` at d3). That is a formal gap in the end weights, not a checked lower bound on `pinCallAllowance`.
+  A separated certificate, if it were ever used, would add `2·F + 2·R` at d4 and `F` at d3: 2,352.621708344 ETH on the light-orbit free seat at d4 (R = 1,176.310854172 ETH, F = 0). That is the cost of that certificate, not a necessary price.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -5845,7 +5897,7 @@ That port is the follow-up row (r602, after the gate): runs ending before PQ the
 The old premises require a nonzero exit churn quotient, not a nonzero consolidation churn quotient.
 At slot 0 with an empty mainnet-preset PQ registry and ceiling 5, every old premise holds when only `CONSOLIDATION_CHURN_LIMIT_QUOTIENT` is changed to zero.
 The PQ update cannot return a state because computing consolidation churn divides by zero.
-The [Lean witness](https://ampcode.com/artifacts/pq-registryelectra-totality-concrete-counterexample-lean-d228ccee-cff1-4358-9ea5-14bd9b00effd) also proves the same state succeeds under the unmodified mainnet configuration.
+A Lean witness also proves the same state succeeds under the unmodified mainnet configuration: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 Both standard configurations have nonzero consolidation quotients; no PQ totality theorem for them follows from this control.
 At PQ, the public `processRegistryUpdates_total_of_pq` (RegistryPq) proves success under the PQ quotient, record, balance and cursor-room hypotheses: the slot, balances and effective balances stay, and consolidation-cursor room remains.
 It does not export the Electra exit-cost and carry inequalities.
@@ -6031,7 +6083,7 @@ Nothing in the tree calls these declarations; `Models.Network.Execution.Static` 
 
 ### Fork-aware draw contracts
 
-The [sync witnesses](https://ampcode.com/artifacts/pq-synccommittee-totality-unconditional-counterexamples-lean-968c9f13-26e1-44de-bda0-f2359105e8eb) and [proposer and PTC witnesses](https://ampcode.com/artifacts/pq-lookahead-ptc-totality-decision-record-lean-witnesses-16a02612-9329-4584-b4d6-aa3ebf435a4d) distinguish empty candidates from arithmetic room.
+The sync witnesses and the proposer and PTC witnesses distinguish empty candidates from arithmetic room: witness not in the public tree; re-check pending (pq-orbit-swarm task 358).
 An unslashed validator at the draw cap, activated at 0 and replaced at 3, passes ordinary activity at epoch 5 but cannot sign at PQ.
 The Opus proof owners and independent Astra reviewer agree on these changes; agreement does not imply a downstream build.
 

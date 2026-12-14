@@ -561,7 +561,7 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
 
 /-- The upgrade to PQ gives well formed attesting sets.
 
-The restart of the departure queues writes no read of a set. -/
+Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither. -/
 theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     AttestingSetsWellFormed post := by

@@ -8,7 +8,9 @@ import EthLib.Consensus.DepositPubkey
 /-!
 # Every validator active from the upgrade holds a registered key, fixed for its life
 
-Ring lane R2, rows K0–K2 (#13 r640, a5f9's scoping, r667's separator).
+Ring lane R2, rows K0–K2.
+
+PQ-FORK.md describes K0 in "Ring: K0 reads a ghost legacy set".
 
 Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/`.
 
@@ -21,7 +23,7 @@ It writes the keys its deposit names, and exits the validator at once for a lega
 The statements, over `KChain r s L₀ L`, a PQ segment of stamped steps from the upgrade output `r`:
 - **K0** `KChain.legacy_not_active`: no legacy validator is active from the upgrade epoch `F` on.
 
-  That is r1097 and r1105; the legacy set `L` holds the validators with keys derived from BLS keys.
+  The legacy set `L` holds the validators with keys derived from BLS keys.
 
   The record does not tell them apart, so `L` is a ghost set that the steps carry.
 
@@ -93,7 +95,7 @@ def eligibilityOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Ep
 def isRegistered (state : BeaconState preset .pq) (index : ValidatorIndex) : Bool :=
   ((regsOf state).map (·.validatorIndex)).contains index
 
-/-- The K0 invariant over a ghost set `L` of legacy validators (r1097, r1105).
+/-- The K0 invariant over a ghost set `L` of legacy validators.
 
 A legacy validator holds keys derived from its BLS key.
 
@@ -186,7 +188,7 @@ def LegacyCreated (before after : BeaconState preset .pq) : Prop :=
     ∃ v, after.validators.data[before.validators.data.size]? = some v ∧
       v.exitEpoch = getCurrentEpoch before
 
-/-- The exact law of one step for the legacy set (r1108).
+/-- The exact law of one step for the legacy set.
 
 `L'` is `L`, and the validator the step creates at `n` if it is legacy (`LegacyCreated`). -/
 def legacyNext (before after : BeaconState preset .pq) (L : ValidatorIndex → Prop) :
@@ -210,7 +212,7 @@ theorem legacyNext_of_size {before after : BeaconState preset .pq} {L : Validato
 
 Each step fixes the legacy set after it by the exact law `legacyNext`.
 
-Each step also adds at most one validator, so `legacyNext` sees every validator it creates (r1113).
+Each step also adds at most one validator, so `legacyNext` sees every validator it creates.
 
 So the set at the end is determined by the set at the start and the states.
 
@@ -750,7 +752,7 @@ theorem addValidatorPq_size {config : Config} {s t : BeaconState preset .pq}
   let ⟨_, _, size, _⟩ := addValidatorPq_summary ok
   size
 
-/-- **The exact law at a deposit (r1111).** A deposit creates a legacy validator iff its key is.
+/-- **The exact law at a deposit.** A deposit creates a legacy validator iff its key is.
 
 Its key field names a BLS key (`is_legacy_pubkey`); the preset has two slots an epoch. -/
 theorem addValidatorPq_legacyCreated (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
