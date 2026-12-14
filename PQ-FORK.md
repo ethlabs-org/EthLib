@@ -38,8 +38,8 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
    `applyPendingDeposit_legacy_refund`: when no validator holds its bound key, it appends a refund record: a validator with its credentials, its bound key and its amount, exited at the current epoch and withdrawable after the delay; a later deposit with the same BLS key and credentials reaches that validator and adds its amount there.
    The theorem gives the record, not a payout: an actual withdrawal needs eligible execution credentials.
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
-   Its scope is exactly that: a BLS-named zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
-   An XMSS-named request can still enter the queue after PQ; this theorem does not speak of one.
+   Its scope is exactly that: a zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
+   The carried follow-on in this example is BLS-named; the theorem also applies to an XMSS-named pending deposit satisfying the same premises.
    "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 12 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
    `validatorDepositRecordPubkey_legacy_eq` shows why it does not join the validator of a deposit with other credentials: two legacy deposits with one bound key have one BLS key and one set of credentials, or SHAKE256 collides (`Shake256Collision`).
 4. `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers keep their statements: a deposit still creates a validator only under the key it searched and found absent.
@@ -59,7 +59,8 @@ The theorems of properties 2, 3 and 5 hold for any deposit that `applyPendingDep
 No proof discharges it yet, so the refund record is proved only when that premise holds.
 This is a gap in the proof, not a shown reachable loss.
 If the bound key is already held, `applyPendingDeposit_pq_accounting` still credits the holder.
-`depositTargetPosition_refund_credentials` gives the deposit's credentials only when the holder was itself created for a legacy deposit (holder provenance), or the two deposits' hash inputs collide in SHAKE256 (a hash collision); the two are separate conditions.
+Given the holder's record key and credentials from the first legacy deposit, a later legacy deposit that reaches it has matching credentials or the two hash inputs collide in SHAKE256 (`depositTargetPosition_refund_credentials`).
+Holder provenance is the premise; a hash collision is an alternative conclusion, not an alternative to provenance.
 
 Why queue order alone does not discharge it:
 - A registered key comes straight from the registration's `pqData` (`upgradePqKeys`); only the unregistered arm hashes.

@@ -225,7 +225,7 @@ Its credentials start with the BLS prefix, so no validator is created for it.
 
 It changes nothing, and the pass over the pending deposits drops it from the queue.
 
-Its record key differs from a legacy deposit's with one BLS key and other credentials.
+If both are legacy, its record key differs from that of the same BLS key with other credentials.
 
 The only exception is a collision of SHAKE256 (`validatorDepositRecordPubkey_legacy_eq`).
 
