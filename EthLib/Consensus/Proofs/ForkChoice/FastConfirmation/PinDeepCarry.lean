@@ -8,11 +8,11 @@ import EthLib.Consensus.Proofs.Transition.ActiveKept
 /-!
 # The deposit carry along the deep pin's window (pq-orbit-swarm task 350)
 
-From PQ, a run's deposit credits and final carry are within its starting carry and one churn per epoch.
+From PQ, a run's deposit credits and final carry fit its first carry and one churn per epoch.
 
 The churn of deposits is at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` from Gloas.
 
-So the carry at a split is at most the carry at the finalized state and that churn per epoch between.
+So a split's carry is at most the finalized state's carry and that churn per epoch between.
 -/
 
 @[expose] public section
@@ -29,7 +29,7 @@ theorem fundingCarry_eq (s : BeaconState preset fork) :
 
 /-- From PQ, a run's deposit credits and final carry fit its first carry and one churn per epoch.
 
-The churn is `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS`, the cap of the deposit churn from Gloas. -/
+The churn is `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS`, the deposit churn's cap from Gloas. -/
 theorem carry_add_credits_le {g : ForkedBeaconState preset} {x y : BeaconState preset fork}
     (pq : .pq ≤ fork) (genesis : Genesis config checks g) (shared : Run config checks g ⟨fork, x⟩)
     (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
