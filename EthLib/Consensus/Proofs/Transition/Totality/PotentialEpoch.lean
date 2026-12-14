@@ -50,7 +50,7 @@ From PQ the rise of the rewards is an open assumption, `pqRewards`:
 
 the orbit rewards can add to the issuance.
 
-r659's bound closes it only with an orbit-aware budget.
+The count-form bound closes it only with an orbit-aware budget.
 
 The potential after it is read at the next epoch. -/
 theorem processEpoch_supplyPotential_le {config : Config} {checks : SignatureChecks}

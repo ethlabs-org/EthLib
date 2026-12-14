@@ -358,7 +358,7 @@ end Facts
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
 - The mainnet flag numerator uses the registry budget to bound previous participants.
-  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`, r1042).
+  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`).
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give.
@@ -896,7 +896,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       post validators mixes⟩
   | _ => simp [upgradeDue, Config.nextFork] at due
 
-/-- The obligations of the upgrade to PQ that no run fact gives, the open part of r741.
+/-- The obligations of the upgrade to PQ that no run fact gives.
 
 On the merged state each nonzero pending payment names a builder.
 

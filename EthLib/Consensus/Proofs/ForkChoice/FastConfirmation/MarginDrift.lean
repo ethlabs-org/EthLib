@@ -162,7 +162,7 @@ theorem windowRise_of_lt (before : fork < .pq) (store : Store preset fork)
 
 /-- The window stake that a later state gains over an earlier one in a store, at some positions.
 
-A window weight sums over its members' positions only (r932). -/
+A window weight sums over its members' positions only. -/
 def windowRiseOn (store : Store preset fork) (before after : BeaconState preset fork)
     (W : Finset ℕ) : ℕ :=
   ∑ i ∈ W, (windowBalanceAt (config := config) store after i -
@@ -422,7 +422,7 @@ theorem computeCommitteeWeightBetweenSlots_le_add_windowRise {head : Root}
 
 That rise is at the positions the window sums:
 
-from PQ its members' (r932). -/
+from PQ its members'. -/
 theorem computeCommitteeWeightBetweenSlots_le_add_windowRiseOn {head : Root}
     {before after : BeaconState preset fork} {first finish : Slot} {weight beforeWeight : Gwei}
     (empty : ¬ finish < first)
@@ -472,7 +472,7 @@ Take a store that also reads the source's voters from PQ.
 
 In it, the sum with the rise of the window stake at each position is at most the reserve too.
 
-An empty window reads no voters and weighs nothing, so it needs only the first sum (r917). -/
+An empty window reads no voters and weighs nothing, so it needs only the first sum. -/
 def RunDriftReserve (source : BeaconState preset fork) (shift : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork) (score sourceScore : Gwei),
     (∃ balances, Store.forkChoiceBalances state = .ok balances) →
@@ -587,7 +587,7 @@ theorem Execution.windowMarginDriftNear_of_runDriftReserve {anchor : Store prese
       have := reserved.1
       simp only [UInt64.toNat_zero]
       omega
-    -- A nonempty window reads the source's voters through its source weight (r917).
+    -- A nonempty window reads the source's voters through its source weight.
     have sourceRead : ∀ pq : .pq ≤ fork, ∃ indices,
         getForkChoiceIndices source pq = .ok indices :=
       fun pq => Store.getForkChoiceIndices_ok_of_weight pq empty sourceMaximumOk
@@ -635,7 +635,7 @@ The positions are those of a window's members.
 
 It asks in every store that reads the source's voters of fork choice from PQ.
 
-A nonempty window gives that read (r917), and its members (r932). -/
+A nonempty window gives that read, and its members. -/
 def RunRiseWithin (source : BeaconState preset fork) (rise : ℕ) : Prop :=
   ∀ (store : Store preset fork) (state : BeaconState preset fork),
     Nonempty (Run config checks ⟨fork, source⟩ ⟨fork, state⟩) →
@@ -1350,7 +1350,7 @@ theorem runFallWithin_of_pq (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOO
   have effective := falls state run gap clean p honest
   omega
 
-/-! ## The window rise from PQ (r913, r917)
+/-! ## The window rise from PQ
 
 A store counts a position of a later state that it did not count in the source in one of two ways.
 
@@ -1437,7 +1437,7 @@ take a window's member positions that a store reads as voters in a reached state
 
 Take those in the source union and not in the source.
 
-From PQ their source stake weighs at most `stale` (r932).
+From PQ their source stake weighs at most `stale`.
 
 A fresh read of the source counts the whole union, so this is zero there.
 
@@ -1575,7 +1575,7 @@ theorem runStaleWithin_of_staleCharge {source : BeaconState preset fork} :
     simp [chosen.2.1, chosen.2.2]
   · exact Nat.zero_le _
 
-/-- **The window rise from PQ (r917, r932).**
+/-- **The window rise from PQ.**
 
 Take a store that reads the source.
 

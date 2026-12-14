@@ -105,7 +105,7 @@ def validate (config : Config) (checks : SignatureChecks) (setup : TrustedSetup)
   | .singleAttestation electra attestation subnetId =>
     -- From PQ a subnet vote carries an XMSS signature.
     --
-    -- So from PQ the BLS form is rejected unchecked (r695):
+    -- So from PQ the BLS form is rejected unchecked:
     --
     -- a vote built as the legacy message is never verified with the wrong scheme.
     if .pq ≤ fork then return .reject "single attestation must carry an XMSS signature from PQ"
