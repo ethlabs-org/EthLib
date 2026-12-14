@@ -70,7 +70,11 @@ def computeDepositPubkey (key : Vector UInt8 48) : Vector UInt8 36 :=
 
 A legacy key is hashed with the withdrawal credentials of the deposit.
 
-So deposits that name one BLS key with other credentials reach other XMSS keys.
+So two legacy deposits with one BLS key and other credentials get other XMSS keys.
+
+The only exception is a collision of SHAKE256.
+
+Which validator holds a given XMSS key is a separate question that the hash does not answer.
 
 An XMSS key named in request form is read back, whatever the credentials. -/
 def computeValidatorDepositPubkey (key : Vector UInt8 48) (withdrawalCredentials : Bytes32) :
@@ -112,7 +116,9 @@ From PQ it is the request form of `compute_validator_deposit_pubkey` (9b46ad6ce)
 
 That key reads the key of the deposit and its withdrawal credentials.
 
-So a legacy deposit reaches only a validator whose key is bound to its own credentials. -/
+So a legacy deposit reaches the validator that holds its credential-bound key, if any.
+
+The hash does not say who created that holder: holder provenance is a separate fact. -/
 def validatorDepositRecordPubkey (fork : Base.Fork) (pubkey : Cryptography.Bls.BLSPubkey)
     (withdrawalCredentials : Bytes32) : Cryptography.Bls.BLSPubkey :=
   if .pq ≤ fork then requestPubkey (computeValidatorDepositPubkey pubkey.bytes

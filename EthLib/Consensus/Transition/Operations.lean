@@ -513,7 +513,9 @@ A new validator holds that XMSS key and the VRF root of `compute_deposit_vrf_roo
 
 A legacy deposit exits its new validator at once, without exit churn.
 
-So it is refunded to its own withdrawal credentials, to which its XMSS key is bound.
+That validator is a refund record with the deposit's own withdrawal credentials.
+
+An actual withdrawal of its balance needs credentials that the withdrawal sweep accepts.
 
 [EIP-8365]: https://eips.ethereum.org/EIPS/eip-8365#deposit-processing
 -/

@@ -157,7 +157,7 @@ theorem upgradeToPq_pendingAmount {pre : BeaconState preset .hegota}
 
 /-! ## Deposits after the upgrade -/
 
-/-- **A legacy deposit for a new key is refunded to its own address, and joined by its peers.**
+/-- **A legacy deposit whose bound key is absent creates its refund record, which peers join.**
 
 From PQ, take a deposit that names a BLS key, with credentials other than BLS ones.
 
@@ -171,7 +171,9 @@ It exits at the current epoch, and is withdrawable `MIN_VALIDATOR_WITHDRAWABILIT
 
 A later deposit with the same BLS key and the same credentials reaches that validator.
 
-It adds its amount to that validator's balance. -/
+It adds its amount to that validator's balance.
+
+This is the refund record; an actual withdrawal needs credentials that the sweep accepts. -/
 theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (credentials : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
@@ -223,9 +225,11 @@ Its credentials start with the BLS prefix, so no validator is created for it.
 
 It changes nothing, and the pass over the pending deposits drops it from the queue.
 
-A legacy deposit's record key reads its credentials (`validatorDepositRecordPubkey_legacy_eq`).
+Its record key differs from a legacy deposit's with one BLS key and other credentials.
 
-So a deposit with zero credentials misses the validator that one with other credentials creates.
+The only exception is a collision of SHAKE256 (`validatorDepositRecordPubkey_legacy_eq`).
+
+That no validator holds its record key is the premise `notCreated`, not a fact of the hash.
 -/
 theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .pq ≤ fork)
     (zeroFilled : deposit.withdrawalCredentials = Vector.replicate 32 0)
@@ -294,15 +298,17 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq �
       · rw [Array.getElem?_eq_none outside] at found
         cases found
 
-/-- **Every refund pays its own address, unless SHAKE256 collides.**
+/-- **A refund record keeps the credentials of the deposits it takes, unless SHAKE256 collides.**
 
-From PQ, take a validator created for a legacy deposit `first`.
+From PQ, take a validator created for a legacy deposit `first` (holder provenance, a premise here).
 
 It holds the credentials and the record key of `first`.
 
 A legacy deposit that reaches it has the credentials of `first`.
 
-Otherwise the two deposits' hash inputs collide in SHAKE256. -/
+Otherwise the two deposits' hash inputs collide in SHAKE256 (a hash collision).
+
+A record is not a payout: an actual withdrawal needs credentials that the sweep accepts. -/
 theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit} (pq : .pq ≤ fork)
     {position : Nat} {refund : Validator}
     (found : state.validators.data[position]? = some refund)

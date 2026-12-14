@@ -34,7 +34,22 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
   `balanceNotRaised_processEpochAltair`, `balanceNotRaised_processPendingDeposits` (`BalanceNotRaised.lean`);
   `effectiveBalance_le_of_leakRun`, `twoThirds_of_leakRun`, `leakEpoch_advanceSlot`, `leakEpoch_processEpoch`, `twoThirds_of_leakRun_start` (`InactivityLeak*.lean`);
   `applyPendingDeposit_absent_balances` (`Apriori/Reserved/Operations.lean`);
-  `PqRing.applyPendingDeposit_newKey`, `PqRing.applyPendingDeposit_knownKey`, `PqRing.applyPendingDeposit_newKey_not_candidate`, `xmssDeposit_shape` (`review/pq-ring`).
+  `PqRing.applyPendingDeposit_newKey`, `PqRing.applyPendingDeposit_knownKey`, `PqRing.applyPendingDeposit_newKey_not_candidate` (`review/pq-ring`).
+- **Definition and statement change, review controls:** the PQ deposit model of `review/pq-ring` follows the new key.
+  `PqRing.depositValidatorPq` and `PqRing.addValidatorPq` (`PqRing/Keys.lean`) build the validator from `computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials`, where they read `computeDepositPubkey deposit.pubkey.bytes`.
+  The same replacement changes these statements, and nothing else in them:
+
+  ```text
+  PqRing.addValidatorPq_cases (Keys.lean):    old: … (requestPubkey (computeDepositPubkey deposit.pubkey.bytes)) …
+                                              new: … (requestPubkey (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials)) …
+  PqRing.addValidatorPq_summary (Keys.lean):  old: w.xmssPubkey = computeDepositPubkey deposit.pubkey.bytes
+                                              new: w.xmssPubkey = computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials
+  PqRing.processDepositRequest_drops_unbound (Deposits.lean):
+    old: (bound : … .find? (·.pubkey == computeDepositPubkey request.pubkey.bytes) = some entry)
+    new: (bound : … .find? (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials) = some entry)
+  ```
+
+  `PqRing.xmssDeposit_shape` (`XmssDepositControl.lean`) reads `validatorDepositRecordPubkey .pq xmssDeposit.pubkey xmssDeposit.withdrawalCredentials`, where it read `depositRecordPubkey .pq xmssDeposit.pubkey`.
 - **Statement change:** the lemmas over any key take the credentials too.
   `depositTargetStatus_applyPendingDeposit (computed) (nextEpoch) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`, and its PQ alternative compares `validatorDepositRecordPubkey` of the two.
   `depositTargetStatus_ne_indexOutOfRange (state) (nextEpoch) (pubkey) (index)` becomes `… (pubkey) (withdrawalCredentials) (index)`, and `depositTargetPosition_of_lt_pq (before) (state) (pubkey)` becomes `… (pubkey) (withdrawalCredentials)`.
