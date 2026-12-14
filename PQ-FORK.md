@@ -13,8 +13,9 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 **Status: proved, with no new premise. `accountable_share_direct_joint` charges the partials paid to `x`'s reference keys inside the departure term, with no separate term.**
 No existing statement changes.
-At the capped ring with no leak epoch, the sibling's room at W = 860 holds task 494's price of about 210,031 ETH against about 809,778 ETH, under task 494's labels.
-That row is not yet a consequence of a proved bound on the sibling's charges; the gap is named under "The row" below.
+Read by headroom (pq-orbit-swarm task 514), the sibling's tail charge fits the capped W = 860 no-leak row with the fall partials priced, about 210,031 ETH against about 809,778 ETH.
+The row bounds that tail charge only; six observed terms at `x` stay in the direct share's charge.
+The rises' partials remain observed, with the absent-key headroom label; both belong to task 512's line.
 
 A tail's partial withdrawals and its exits book one exit counter.
 `accountable_share_direct` charges the exit churn in full through the membership budget, and charges the partials again as fall charges.
@@ -59,20 +60,46 @@ Its `largest`, the trace's largest in-window partial, has no a priori bound.
 
 ### The row
 
-`tailChargesRow_mainnet` (task 494) decides twice the capped-ring price with no leak epoch exactly: 210,031.294546120 ETH at W = 860.
-`fullPeriodRoom_mainnet` puts the room between 809,778 ETH inclusive and 809,779 ETH exclusive.
-With the fall partials inside the departure term, the sibling's room is the same: its fixed charges are `directChargesPq W`, unchanged.
-The row holds under task 494's labels:
-- the reference state of task 494: 7,168 reference keys at `x` and 14,336 recent keys at the end, scores 0 at `x`, none newly slashed;
-- the floor T = 34,000,000 ETH and the uplift U = 10 at every state that splits the tail;
-- the observed headroom and opening deficit at 0, and `dueQueuedPartials x` at 0 at the reference state, which queues none, as observed terms;
-- the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm tasks 512 and 513): the row fits only under it.
+**After pq-orbit-swarm task 514, this is the capped W = 860 row with the fall partials priced; the rises' partials remain observed.**
+The capped W = 860 no-leak row has its falls fully priced.
+Beyond task 494's observed terms, two labels remain, absent-key headroom and no recent partials, and both belong to task 512's line.
 
-**The row is not yet a consequence of a proved bound on the sibling's charges.**
-`Run.balanceChargesCap_le_mainnet` bounds the headroom form by the row only under `noReferencePartials`, which sets the fall partials to 0.
-The sibling reads the observed form without the fall partials, as `accountable_share_direct` reads the observed form.
-Two follow-ups would close it: a headline that bounds the partial-free charges with no `noReferencePartials` premise, and a reader of the sibling through `coreBalanceLawCap`.
-What this task proves is that the fall partials no longer need that premise in the direct share: they are priced inside the departure term.
+`accountable_share_direct_jointCap` is the sibling read by headroom, through `coreBalanceLawCap`.
+Its charge term reads `derivedBalanceChargesCapNoPartials`, the largest charges by headroom without the fall partials.
+`balanceChargesCap_eq_noPartials` splits the charges by headroom into those charges and twice the fall partials, as `balanceChargesAt_eq_noPartials` does for the observed form.
+
+- **The headline.** `Run.balanceChargesCapNoPartials_le_mainnet` bounds the partial-free charges by `tailChargesRowMainnet 10 n L`, with no `noReferencePartials` hypothesis.
+  It adds no separate partials price: the fall partials are not in the charge it bounds, and the departure term pays them through `coreMembershipLawPqJoint`.
+- **The reader.** `derivedBalanceChargesCapNoPartials_le_mainnet` takes the row's labels, `TailRowLabelsMainnet`, at every in-horizon prefix.
+  Under them, the partial-free charges fit `tailChargesRowMainnet 10 n 0`.
+  `directObservedPqJointCap_le_row` then puts twice the row in the sibling's charge term, for both tails.
+- **The arithmetic.** `directShareJointCapRow_mainnet` decides twice the row at W = 860 exactly, 210,031.294546120 ETH, and fits it in the room, from `tailChargesRow_mainnet` and `fullPeriodRoom_mainnet`.
+  The room lies between 809,778 ETH inclusive and 809,779 ETH exclusive.
+  With the fall partials inside the departure term, the sibling's fixed charges are `directChargesPq W`, unchanged, so the room is the same.
+
+The row's labels, `TailRowLabelsMainnet`, at every in-horizon prefix of both tails:
+- the reference state of task 494: at most 7,168 reference keys at `x` and 14,336 recent keys at the end, scores 0 at `x`, nothing newly slashed, no leak epoch;
+- a tail shorter than half the slashings vector, crossing at most `n` epochs, whose balance replay succeeds;
+- the floor T = 34,000,000 ETH and the uplift U = 10 at every state that splits the tail;
+- the rises' partials, the headroom and the opening deficit of the recent keys at each prefix's end (`partialsOf`, `headroomOf`, `deficitOf`), as observed terms at 0;
+- within that headroom, the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm tasks 512 and 513): the row fits only under it.
+
+**What the row bounds.** `directObservedPqJointCap_le_row` bounds only twice the larger of the two tails' charges by twice the row.
+The direct share's charge term `directObservedPqJointCap` keeps six observed terms at the opening state `x`, at their weights, which are not labels of the row:
+- `4 · windowQueuedCoreExitStake x high`, the core exits that `x` queues;
+- `2 · openingRotation x`;
+- `4 · pinCarryExcess x`, what `x`'s queues carry above the PQ churns;
+- `4 · openingDeficit x`, which is not the recent keys' `deficitOf` above;
+- `4 · dueQueuedPartials x high`, the partial withdrawals that `x` queues;
+- `slashedRefStake x`.
+
+Reading the share as just twice the row sets these six to 0 at `x`, as observations separate from the labels, and uses `windowEpochs ≤ 860` for the fixed charges.
+At the reference state of task 494 they are 0.
+
+**The rises' partials stay observed, owned by task 512's line.**
+The headline charges the rises up to three times, once for the recent keys and twice more for the boundary keys among them, and the direct share doubles that.
+So a rise partial weighs up to 6, against the departure term's weight 4, and the joint counter pays each Gwei once.
+A rise partial is real stake only when a later credit refills it, so a separate price would count that refill twice; task 512 owns this open assumption.
 
 ## Boundary rises are priced separately (pq-orbit-swarm task 512)
 
@@ -2215,7 +2242,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Certified window at a ceiling](#the-window-at-a-ceiling-on-the-attesting-stake-pq-orbit-swarm-task-484) (pq-orbit-swarm task 484) | `coreMembershipLawPqAt`, `accountable_of_certifiedWindowPqAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPq` and `WindowCeiling` on each tail, a premise until task 459; `certifiedAtMainnet_rows` and `certified_32_mainnet` check arithmetic only |
 | [Net window at a ceiling](#the-window-on-the-net-budget-at-a-ceiling-with-queued-exits-bounded-from-the-run-pq-orbit-swarm-task-489) (pq-orbit-swarm task 489) | `Run.windowQueuedCoreExitStake_le`, `coreMembershipLawPqNetAt`, `accountable_of_certifiedWindowPqNetAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPqAt`, `A` on the totals from PQ to `x`, the pre-fork carry `UpgradeQueuesCarry` and the rise `r` (task 459); `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` check arithmetic only |
-| [Fall partials in the departure term](#the-direct-share-charges-the-fall-partials-inside-its-departure-term-pq-orbit-swarm-task-510) (pq-orbit-swarm task 510) | `accountable_share_direct_joint`, `accountableDriftBoundPqJoint`, `coreMembershipLawPqJoint` | not yet witnessed; the premises are those of `accountable_share_direct` |
+| [Fall partials in the departure term](#the-direct-share-charges-the-fall-partials-inside-its-departure-term-pq-orbit-swarm-task-510) (pq-orbit-swarm task 510) | `accountable_share_direct_joint`, `accountable_share_direct_jointCap`, `accountableDriftBoundPqJoint`, `coreMembershipLawPqJoint` | not yet witnessed; the premises are those of `accountable_share_direct`. The W = 860 row (pq-orbit-swarm task 514, `directObservedPqJointCap_le_row`) takes `TailRowLabelsMainnet` at every in-horizon prefix: the rises' partials and the absent-key headroom stay observed (task 512) |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 | [Quorum credit, form B](#form-b-the-a-priori-headline-accountabledriftboundpqcreditedwith) (pq-orbit-swarm task 479) | `accountableDriftBoundPqCredited_of_law`, `accountableDriftBoundPqCredited`, `accountableDriftBoundPqCreditedNet` | not yet witnessed; the premises are those of `AccountableDriftBoundPqWith` and task 494's pricing premises; `few`, `floor` and `uplift` stay premises on each prefix of either tail. Task 501 instantiates task 494's headline at the reference state's values; it does not discharge them. `formBRows_mainnet` and `QuorumCreditControl.formB_tight` check arithmetic only |
 
