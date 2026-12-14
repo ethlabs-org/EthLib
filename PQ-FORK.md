@@ -9,6 +9,22 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Each queued partial withdrawal names an activated validator (pq-orbit-swarm task 496)
+
+**Status: proved, with no premise beyond a run from genesis. No existing statement changes.**
+`Run.partialsActivated` (`Transition/PartialsActivated.lean`) proves that every state reached from genesis satisfies `PartialLedger.PartialsActivated`. Each queued partial withdrawal names a validator whose activation epoch is assigned and at most the state's epoch.
+`Run.partialsAssigned` gives `Internal.AssignedPartials` at every fork; `Internal.CapStep.run` proves it only before Gloas.
+
+- Only a withdrawal request appends to the queue, at every fork from Electra on, through `requestPartialWithdrawal`.
+  `canRequest` accepts only an active validator, so the entry's validator is activated by the request's epoch (`canRequest_activated`).
+  From Gloas the requests run in the parent's payload (`processParentExecutionPayload`), and the proof covers it, with the PQ preregistrations and exit requests.
+- Every other block stage keeps the queue or drops a prefix of it (the withdrawals pass), and keeps the registry's lifecycle (`processBlock_partialsActivated`).
+- Each upgrade carries the queue: Electra starts an empty one, Fulu, Gloas and Heze carry the same entries, and the PQ upgrade keeps every entry through its filter.
+  The PQ upgrade may lower an activation epoch to the PQ fork epoch, which stays at most the state's epoch (`RegistryLifecycleTo.chainStep`).
+
+The `PartialLedger` declarations repeat three lemmas of task 350's branch; one definition remains once task 350 part 2a lands.
+Part 2 of task 496 uses the invariant to remove two task 350 charges.
+
 ## The refill row is tied to a run, with block rewards priced and consolidations read by target (pq-orbit-swarm task 516)
 
 **Status: proved. The refill row keeps its premises; the narrowed row strengthens `floor` and `uplift`.**
