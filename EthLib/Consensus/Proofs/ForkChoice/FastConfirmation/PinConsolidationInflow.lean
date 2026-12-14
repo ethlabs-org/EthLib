@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.FfgStake
+public import EthLib.Consensus.Credentials
 
 /-!
 # The pin's consolidation inflow: stake that lands on a key before the call's parts see it
@@ -50,9 +51,11 @@ def pinInflowDue (state finalizedState : BeaconState preset fork) (c : PendingCo
   (finalizedState.validators.data[c.sourceIndex.toNat]?).any fun v =>
     !v.slashed && decide (v.withdrawableEpoch ≤ pinInflowCutoff state)
 
-/-- What a charged source can move, read at `fin`: the larger of its effective and actual balance.
+/-- What a charged source can move, read at `fin`: its effective or actual balance, up to its cap.
 
-A source moves at most its effective balance when the pass reaches it.
+The cap is `withdrawalMaxEffectiveBalance`, which an exited source keeps until its transfer.
+
+A source moves at most its effective balance when the pass reaches it, which is at most its cap.
 
 An exited source gets no rewards and its deposits wait, so only inflow from other sources lifts it.
 
@@ -60,7 +63,9 @@ The actual balance at `fin` covers the effective update that such inflow can tri
 
 This is the one place that fixes the measure (pq-orbit-swarm task 349). -/
 def pinInflowMass (finalizedState : BeaconState preset fork) (i : ℕ) : ℕ :=
-  max (balanceAt finalizedState i) (((finalizedState.balances.data[i]?).map (·.toNat)).getD 0)
+  min (max (balanceAt finalizedState i) (((finalizedState.balances.data[i]?).map (·.toNat)).getD 0))
+    (((finalizedState.validators.data[i]?).map fun v =>
+      (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0)
 
 /-- Whether the pass over the queue reads an entry and goes on, at `fin`'s registry.
 
