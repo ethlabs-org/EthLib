@@ -5985,7 +5985,7 @@ Today (RegistryPq:60–85) it takes the premises of the Electra theorem except `
 It does not export the Electra exit-cost and carry inequalities.
 The callers are `Totality/EpochElectra:552,571` (PQ and pre-PQ) and `Totality/EpochExits:835` (pre-PQ); the restriction does not establish that either caller must change its statement.
 `fork < .pq` stays, because it does not restate another premise: it stands for premises on the attesting set, which `processRegistryUpdates_total_of_pq` states.
-`review/pq-ring/PqRing/RegistryElectraPqControl.lean` shows that the theorem without it is false (`old_statement_false`): at a mainnet PQ state where every other premise holds, an ejection reads the exit churn, which reads an attesting set that is not held.
+`review/pq-ring/PqRing/RegistryElectraPqControl.lean` shows that the theorem without it is false (`old_statement_false`): at a constructed mainnet PQ state where every other premise holds, an ejection reads the exit churn, which reads an attesting set that is not held.
 
 An independent OpenAI reviewer approved the Anthropic-authored pre-PQ corollary at `352c4ac1e` and reproduced a second counterexample with a positive quotient.
 A full consolidation queue with two seats fails where the one-seat control succeeds; with an open queue the successful booking advances the earliest epoch from 0 to 15.
