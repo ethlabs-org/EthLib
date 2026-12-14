@@ -37,7 +37,7 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
 2. `upgradeToPq_legacyPendingDeposit_kept`: a BLS-named deposit pending at the upgrade for a key of no validator stays queued, unchanged.
    `applyPendingDeposit_legacy_refund`: when no validator holds its bound key, it appends a refund record: a validator with its credentials, its bound key and its amount, exited at the current epoch and withdrawable after the delay; a later deposit with the same BLS key and credentials reaches that validator and adds its amount there.
    The theorem gives the record, not a payout: an actual withdrawal needs eligible execution credentials.
-   `Run.carriedLegacyDeposit_refund` (`BoundKeyProvenance.lean`) drops that premise along a run, under `RegisteredKeysSeparated` and up to a SHAKE256 collision (below).
+   `Run.carriedLegacyDeposit_refund_of_genesis` (`BoundKeyProvenance.lean`) drops that premise on a run from genesis, under `RegisteredKeysSeparated` and up to a SHAKE256 collision (below).
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
    Its scope is exactly that: a zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
    The carried follow-on in this example is BLS-named; the theorem also applies to an XMSS-named pending deposit satisfying the same premises.
@@ -57,14 +57,17 @@ The theorems of properties 2, 3 and 5 hold for any deposit that `applyPendingDep
 
 **Property 2 without its premise (pq-orbit-swarm task 375): proved under `RegisteredKeysSeparated`, and up to a SHAKE256 collision.**
 `applyPendingDeposit_legacy_refund` keeps its statement and its premise that no validator holds the bound key; it is the lemma for the first case below.
-`Run.carriedLegacyDeposit_cases` (`Proofs/Transition/BoundKeyProvenance.lean`) drops that premise along a run.
-It takes a BLS-named deposit `d` pending at the first PQ state `p`, with credentials other than 0x00 (`CarriedLegacyDeposit`), and the state `u` on which the pass of a later slot applies it (`PendingDepositsInput`, `PassPendingDepositsFacts`).
+`Run.carriedLegacyDeposit_cases_of_contains` and `Run.carriedLegacyDeposit_refund_of_genesis` (`Proofs/Transition/BoundKeyProvenance.lean`) drop that premise on a run from genesis.
+The run contains its step to the first PQ state `p`, and `pre` is any Heze state with `upgradeToPq config pre = .ok p`; the run's step to PQ upgrades such a state (`Step.upgradeToPq_of_lt_pq`), so that hypothesis is satisfiable.
+They take a BLS-named deposit `d` pending at `p`, with credentials other than 0x00 (`CarriedLegacyDeposit`), and the state `u` on which the pass of a slot from the run's last state applies it (`PassPendingDepositsFacts`).
+The refund form reads one balance for each validator at `p` from genesis (`reachable_balancesMatch`); the cases form needs no genesis.
+Their engines, `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`, take the upgrade `upgradeToPq config pre = .ok p` and a run from `p` (`PendingDepositsInput`).
 At `u` one of three cases holds:
 - no validator holds the bound key of `d`;
 - the first holder keeps the credentials of `d`: bytes 1 to 31, and the prefix, which may only move from 0x01 to 0x02 (`CredentialsFrom`), so an earlier matching deposit created that refund record;
 - SHAKE256 collides, on the hash input of the bound key and another input.
 
-`Run.carriedLegacyDeposit_refund` restates property 2 with that premise gone.
+The refund form restates property 2 with that premise gone.
 In the first case `d` creates its refund record, with the conclusion of `applyPendingDeposit_legacy_refund`; in the second it adds its amount to that holder.
 It is still a refund record, not a payout: an actual withdrawal needs eligible execution credentials.
 

@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
+public import EthLib.Consensus.Proofs.Transition.ChainRoots
 
 /-!
 # Proofs: who holds the key that a legacy deposit carried across the upgrade binds
@@ -783,5 +784,147 @@ theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
   · obtain ⟨index, position, raised⟩ := applyPendingDeposit_known_increase located computed
     exact .inr (.inl ⟨i, v, index, located, found, credentials, position, raised⟩)
   · exact .inr (.inr collision)
+
+/-! ## Runs from genesis -/
+
+/-- An upgrade from a state before PQ to a state at PQ is the upgrade of a Heze state. -/
+private theorem upgradeNext_reaches_pq {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork) :
+    ∃ heze q, post.val = ⟨.pq, q⟩ ∧ upgradeToPq config heze = .ok q := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork <;>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
+    obtain ⟨_, upgraded, rfl⟩ := ok
+  case hegota => exact ⟨state, _, rfl, upgraded⟩
+  all_goals exact absurd late (by dsimp; decide)
+
+/-- Upgrades from a fork before PQ that reach a state at PQ upgrade a Heze state to it. -/
+theorem processUpgrades_reaches_pq {forked : ForkedBeaconState preset}
+    {p : BeaconState preset .pq} (computed : processUpgrades config checks forked = .ok ⟨.pq, p⟩)
+    (early : forked.fork < .pq) : ∃ pre, upgradeToPq config pre = .ok p := by
+  have reached := processUpgrades_induction
+    (property := fun s => s.fork < .pq ∨ ∃ heze q, s = ⟨.pq, q⟩ ∧ upgradeToPq config heze = .ok q)
+    (fun {pre post} held ok => by
+      rcases held with before | ⟨_, _, rfl, _⟩
+      · by_cases later : post.val.fork < .pq
+        · exact .inl later
+        · exact .inr (upgradeNext_reaches_pq ok (Nat.le_of_not_lt later))
+      · exact absurd (fork_lt_pq_of_upgradeNext ok) (by decide : ¬ Fork.pq < Fork.pq)) (.inl early)
+    computed
+  rcases reached with atPq | ⟨heze, q, same, upgraded⟩
+  · exact absurd atPq (by decide : ¬ Fork.pq < Fork.pq)
+  · cases same
+    exact ⟨heze, upgraded⟩
+
+/-- A step of a run from a state before PQ to a state at PQ upgrades a Heze state to it.
+
+A block keeps the fork, so the step is a slot. -/
+theorem Step.upgradeToPq_of_lt_pq {x : ForkedBeaconState preset} {p : BeaconState preset .pq}
+    (step : Step config checks x ⟨.pq, p⟩) (early : x.fork < .pq) :
+    ∃ pre, upgradeToPq config pre = .ok p := by
+  cases step with
+  | slot ok =>
+    simp only [advanceSlotAcross, bind_ok_iff] at ok
+    obtain ⟨_, -, upgrades⟩ := ok
+    exact processUpgrades_reaches_pq upgrades early
+  | block => exact absurd early (by decide : ¬ Fork.pq < Fork.pq)
+
+/-- **When the pass applies a carried legacy deposit, one of three cases holds, on any run.**
+
+Take a run that contains a step to `p` and ends at `a`.
+
+Take any Heze state `pre` that upgrades to `p`.
+
+From genesis the run's step to PQ upgrades such a state (`Step.upgradeToPq_of_lt_pq`).
+
+Take the state `s` on which the epoch of a slot from `a` applies its pending deposits.
+
+Then `Run.carriedLegacyDeposit_cases` holds.
+
+Its one premise is `RegisteredKeysSeparated pre d`. -/
+theorem Run.carriedLegacyDeposit_cases_of_contains {g x : ForkedBeaconState preset}
+    {p a s u : BeaconState preset .pq} (run : Run config checks g ⟨.pq, a⟩)
+    (step : Step config checks x ⟨.pq, p⟩) (member : run.Contains step)
+    {pre : BeaconState preset .hegota} (upgraded : upgradeToPq config pre = .ok p)
+    (slotRun : AdvanceSlotRun config checks a)
+    (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
+    (trace : EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .pendingDeposits) slotRun.cached s)
+    {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    (separated : RegisteredKeysSeparated pre d) {stop : PendingDeposit → Bool}
+    {nextEpoch : Epoch} {available processed : Gwei} {count : Nat}
+    {pass : PendingDepositsPass preset .pq} {read applied moved : List PendingDeposit}
+    {statuses : List (Bool × Bool)}
+    (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
+      (s.pendingDeposits (by decide)).data.toList pass read applied moved statuses)
+    {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u) :
+    depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∨
+      (∃ i v, depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
+        u.validators.data[i]? = some v ∧
+        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials) ∨
+      ∃ other, Shake256Collision other
+        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+          LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
+  obtain ⟨-, post, -⟩ := run.contains_split step member
+  exact Run.carriedLegacyDeposit_cases upgraded carried separated
+    ⟨a, slotRun, ⟨post⟩, epoched, trace⟩ facts split reached
+
+/-- **From genesis, a carried legacy deposit creates its refund record, or tops up one.**
+
+The premises are those of `Run.carriedLegacyDeposit_cases_of_contains`, on a run from genesis.
+
+A state reached from genesis has one balance for each validator (`reachable_balancesMatch`).
+
+Then `Run.carriedLegacyDeposit_refund` holds.
+
+Its one premise is `RegisteredKeysSeparated pre d`. -/
+theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState preset}
+    {p a s u u' : BeaconState preset .pq} (genesis : Genesis config checks g)
+    (run : Run config checks g ⟨.pq, a⟩) (step : Step config checks x ⟨.pq, p⟩)
+    (member : run.Contains step) {pre : BeaconState preset .hegota}
+    (upgraded : upgradeToPq config pre = .ok p) (slotRun : AdvanceSlotRun config checks a)
+    (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
+    (trace : EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .pendingDeposits) slotRun.cached s)
+    {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
+    (separated : RegisteredKeysSeparated pre d) {stop : PendingDeposit → Bool}
+    {nextEpoch : Epoch} {available processed : Gwei} {count : Nat}
+    {pass : PendingDepositsPass preset .pq} {read applied moved : List PendingDeposit}
+    {statuses : List (Bool × Bool)}
+    (facts : PassPendingDepositsFacts config checks stop nextEpoch available s processed count #[]
+      (s.pendingDeposits (by decide)).data.toList pass read applied moved statuses)
+    {before after : List PendingDeposit} (split : applied = before ++ d :: after)
+    (reached : before.foldlM (applyPendingDeposit config checks) s = .ok u)
+    (computed : applyPendingDeposit config checks u d = .ok u') :
+    (∃ refund : Validator,
+      u'.validators.data = u.validators.data.push refund ∧
+      u'.balances.data = u.balances.data.push d.amount ∧
+      refund.withdrawalCredentials = d.withdrawalCredentials ∧
+      refund.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials ∧
+      refund.exitEpoch = getCurrentEpoch u ∧
+      refund.withdrawableEpoch.toNat =
+        (getCurrentEpoch u).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
+      ∀ follow : PendingDeposit, follow.pubkey = d.pubkey →
+        follow.withdrawalCredentials = d.withdrawalCredentials →
+        depositTargetPosition u' follow.pubkey follow.withdrawalCredentials =
+            some u.validators.data.size ∧
+          applyPendingDeposit config checks u' follow = liftAccessor (do
+            increaseBalance u' (← liftArith (Uint64.ofNatChecked u.validators.data.size))
+              follow.amount)) ∨
+      (∃ (i : Nat) (v : Validator) (index : ValidatorIndex),
+        depositTargetPosition u d.pubkey d.withdrawalCredentials = some i ∧
+        u.validators.data[i]? = some v ∧
+        CredentialsFrom d.withdrawalCredentials v.withdrawalCredentials ∧
+        index.toNat = i ∧ increaseBalance u index d.amount = .ok u') ∨
+      ∃ other, Shake256Collision other
+        ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+          LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
+  obtain ⟨early, post, -⟩ := run.contains_split step member
+  have matched : BalancesMatch p := reachable_balancesMatch (early.snoc step) genesis
+  exact Run.carriedLegacyDeposit_refund upgraded carried separated matched
+    ⟨a, slotRun, ⟨post⟩, epoched, trace⟩ facts split reached computed
 
 end EthLib.Consensus
