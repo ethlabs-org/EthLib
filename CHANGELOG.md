@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The reserved replay of a slot's upgrades holds from PQ
+
+- **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
+  Upgrades that start at PQ are the identity, so both now also hold there; only upgrades that cross into PQ stay excluded.
+
+  ```text
+  old: reservedReplay_upgrades ok electra (beforePq : v.fork < .pq) replayed frame retired cover future
+  new: reservedReplay_upgrades ok electra (within : PqUncrossed u.fork v.fork) replayed frame retired cover future
+  old: upgradeBalanceReplay_electra_nil electra ok (beforePq : v.fork < .pq) replayed
+  new: upgradeBalanceReplay_electra_nil electra ok (within : PqUncrossed u.fork v.fork) replayed
+  ```
+
+  A caller that ends before PQ passes `PqUncrossed.of_lt_pq beforePq`.
+  The private `upgrades_reserved_facts` takes the same `within`.
+
 ### Justification reads the core target balance through `getCoreTargetBalance`
 
 - New: `getCoreTargetBalance` (`Consensus/Transition/EpochJustification.lean`), PQ `get_core_target_balance` at pq-orbit c57245f6f (pq-orbit-swarm task 364).

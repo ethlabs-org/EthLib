@@ -4884,7 +4884,7 @@ Whether to port the model's total to the core balance is a separate decision.
   - Recorded false at PQ: corrected, or cut (lead's scoping on pq-orbit-swarm task 122):
     - `Contracts.FirstDrop.effectiveAt_le_withdrawalMax` **holds at every fork** (pq-orbit-swarm task 337). Old → new: "false as stated at PQ: from PQ a stored compounding cap can sit below the effective balance; only `capBoundAt` bounds it" → "true at every fork, by `capBoundAt_eq_withdrawalMaxEffectiveBalance`". This record conflated it with the private `withdrawalMax_le` below, which compares the caps of two records and stays false at PQ with its 8,192 / 2,048 ETH separator. A key's own cap does bound its effective balance: from PQ a stored compounding cap outside its range reads back as `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the cap is never below Electra's and `capBoundAt` equals it. Its readers keep reading the cap; no reroute to `capBoundAt` is needed. The rows are in the task 337 entry below.
     - `Contracts.FirstDrop.step_decrease_of_regime` (`early : n.fork < .pq`): **cut.** The merge at the PQ upgrade moves effective balances, so `effectiveAt_upgradeToPq_of_ok` was false and is removed. That failure is at the merge crossing only: from PQ no upgrade is due, so the upgrades of a slot keep the state (`processUpgrades_eq_of_pq`, ActiveKept), and a tail wholly at PQ does not meet it. A form for such tails is not stated (pq-orbit-swarm task 359).
-    - `Assembly.upgradeBalanceReplay_electra_nil` (`ok`, `beforePq : v.fork < .pq`): **cut.** The Hegota upgrade records the merge crossing.
+    - `Assembly.upgradeBalanceReplay_electra_nil` (`ok`, `within : PqUncrossed u.fork v.fork`): **cut at the crossing only** (pq-orbit-swarm task 369). Old → new: `beforePq : v.fork < .pq` → `within : PqUncrossed u.fork v.fork`. From PQ no upgrade is due, so upgrades that start at PQ record nothing. On upgrades that cross into PQ, when they and their replay succeed, the conclusion `crossings = []` fails: the replay of the Hegota upgrade lists the merge crossing (`upgradeBalanceReplay`, `IntervalFunding`).
   - Dropped, or proved in a PQ form (task 122). The statements of the public readers do not change:
     - Penalties' private `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing`: `before : x.fork < .pq` → `sets : AttestingSetsWellFormed x.state`. The proofs read the current indices through `sets.inRange` and `sets.nodup`, and a current member is active by `sets.active` (`isActiveValidator_of_isAttestingAtFork`). The readers, all before Gloas, pass `AttestingSetsWellFormed.of_lt`; on runs `Run.attestingSetsWellFormed` gives `sets` under the seed-lookahead fit.
     - Ceiling's private `replayRewards_unscaled_credits_zero`: `before : fork < .pq` is dropped. It reads `replayRewards_credit_sum_orbit` in place of `replayRewards_credit_sum`. From PQ each flag credit is `orbitScaleAt` of the raw entry, and `orbitScaleAt_zero` keeps a zero entry zero. From Altair the base reward is the same at every fork, so an overflowing reward factor still leaves every raw entry zero.
@@ -5663,7 +5663,10 @@ The [forced rows](#forced-rows-the-evidence-for-each) list 78 public theorems th
 - Broken, with a control or a checked witness: 15 rows.
 - Broken, with a cited reason and no kernel control yet: 17 rows, `isValidIndexedAttestation_lt_size` and `topicBound_eq_pectra` included.
 - Pre-PQ facts by design: 15 rows.
-- Not forced: `reservedReplay_upgrades`, being widened (ruled, not yet implemented, pq-orbit-swarm task 369; confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367), and `getSignedProposerPreferences_ok`, the BLS duty, whose PQ duty is `getSignedProposerPreferencesXmss`.
+- Not forced: `reservedReplay_upgrades` and `getSignedProposerPreferences_ok`, the BLS duty, whose PQ duty is `getSignedProposerPreferencesXmss`.
+  `reservedReplay_upgrades` is widened (pq-orbit-swarm task 369): it takes `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq`, so it holds for upgrades that start at PQ too ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)).
+  The widening was ruled, as the PQ-FORK text of `d195f4940` records and pq-orbit-swarm task 367 (comment 7693160577, item 6) confirms.
+  Only upgrades that cross into PQ stay cut, with a cited reason and no kernel control yet; the follow-up is pq-orbit-swarm task 376.
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
 
 ### Mainnet figures
@@ -8146,19 +8149,34 @@ This section records the earlier seat-based frozen cap and its controls, not the
   `startBeforePq` is needed because the pending-consolidation order at `x` bounds an unslashed source's withdrawable epoch only before PQ.
 - **Callers:** applied in this row: `SlotReplay` passes the cuts before Glamsterdam and `start` from the run; `Baseline:159` takes `startBeforePq` and `Baseline:247` forwards both cuts.
 
-## The reserved replay of a slot's upgrades stops before PQ
+## The reserved replay of a slot's upgrades stops at the PQ crossing
 
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
 - **After:** `reservedReplay_upgrades` takes `beforePq : v.fork < .pq`, a restriction of the upgrade step.
-  This cut is broader than forced and is being widened (the widening ruled, not yet implemented, pq-orbit-swarm task 369, as the integrator's batch 1 ruling on pq-orbit-swarm task 367 confirms; cross-family review REJECT as forced, record not public, re-check pending, pq-orbit-swarm task 358): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
+  This cut was broader than forced, and the widening was ruled (the ruling and cross-family review REJECT as forced, as the PQ-FORK text of `e7f347c4b` records; the ruling is confirmed on pq-orbit-swarm task 367, comment 7693160577, item 6; the review record is not public; re-check pending, pq-orbit-swarm task 358): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity.
   Only a run that crosses the upgrade may stay cut, with a real counterexample or a crossing proof.
   `fresh_not_initial` takes `delays : .pq ≤ x.fork → config.UpgradeDelayFits`, vacuous before PQ.
   `ProposerSlashingReplay` takes a `ProposerSlashing fork`.
+- **Widened (pq-orbit-swarm task 369):** `reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq`, and so does the private `upgrades_reserved_facts`.
+  Old → new: `reservedReplay_upgrades ok electra (beforePq : v.fork < .pq) replayed frame retired cover future` → `reservedReplay_upgrades ok electra (within : PqUncrossed u.fork v.fork) replayed frame retired cover future`; `upgradeBalanceReplay_electra_nil electra ok (beforePq : v.fork < .pq) replayed` → `upgradeBalanceReplay_electra_nil electra ok (within : PqUncrossed u.fork v.fork) replayed`.
+  The new case is upgrades that start at PQ: no upgrade is due there, so `processUpgrades_eq_of_pq` keeps the state, the replay records nothing, and the reserve cut, the queue and the covers carry over unchanged.
+  Upgrades that end before PQ keep the proof and the statement they had.
+- **What stays cut:** upgrades that cross into PQ, from Hegota or through a chain of upgrades due at the same slot that ends at PQ (`processUpgrades`).
+  On them the conclusion `crossings = []` of `upgradeBalanceReplay_electra_nil` fails whenever the upgrades and their replay succeed: the replay of the Hegota upgrade always lists the merge crossing, even with a zero merge limit (`upgradeBalanceReplay`, `IntervalFunding`).
+  This refutes `crossings = []`, not `reservedReplay_upgrades` itself.
+  `reservedReplay_upgrades` then has to pass that event as a `ReservedEvent` that is not a consolidation pass, so it needs the reserve cut at the first PQ state, with tokens issued only for balance rises (`OwnedCredit`).
+  The proof keeps the cut by keeping every field that the cut reads, and the crossing can change three: the merge can move balances, the exits and withdrawable epochs of unregistered validators can fall, and the cap of a compounding key can rise.
+  A cap rise is one that no token pays: from PQ `withdrawalMaxEffectiveBalance` reads the increments stored in the credentials, up to 8,192 ETH, where Heze caps the key at 2,048 ETH (the `withdrawalMax_le` record in the Apriori readers entry checks a key with both caps, by `decide` outside the tree).
+  The cut bounds `min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v)` by held tokens, alone or added to `effectiveAt x i`, so that bound can rise at the crossing without a balance rise.
+  For example, a key with an unchanged balance of 2,100 ETH and a stored cap of 8,192 ETH takes the bound from 2,048 ETH to 2,100 ETH, and `OwnedCredit` can mint nothing for it; a key whose stored cap is 2,048 ETH keeps its bound.
+  So a crossing proof needs a reserve cut that carries the cap rise, and a counterexample needs a Heze state whose upgrade to PQ succeeds; neither is done, and no kernel control checks the failure.
+  The integrator ruled the follow-up, a crossing proof or a successful-upgrade witness, as pq-orbit-swarm task 376.
 - **Reason:** the upgrade to PQ rewrites the registry (`upgradePqValidator` lowers exits), so `processUpgrades_retained_data` keeps the registry, balances and queue only for upgrades that end before PQ.
   `Run.pendingConsolidation_invariant` reads `delays` from PQ.
   `ProposerSlashing` is indexed by the fork.
 - **Callers:** applied in this row: `SlotReplay:256` and `:715` pass `absurd` before Glamsterdam, and `Assembly:2270` reads the new `ProposerSlashingReplay`.
+  The widening (task 369) is applied: `SlotReplay:729` and `:743`, and PinDriftBound `EventsKept:231` and `PreviousEpochRise:131`, pass `PqUncrossed.of_lt_pq` of their pre-Glamsterdam forks; no caller starts at PQ yet.
 
 ## The consolidation transfer bound needs settled reserve targets
 
@@ -8660,7 +8678,7 @@ The review column gives the verdict for each row; no public record holds these v
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | cross-family review ACCEPT |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
-| `reservedReplay_upgrades` | cut broader than forced, being widened (ruled, not yet implemented, pq-orbit-swarm task 369; the integrator's batch 1 ruling on pq-orbit-swarm task 367): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced |
+| `reservedReplay_upgrades` | narrowed to the crossing (pq-orbit-swarm task 369): it takes `within : PqUncrossed u.fork v.fork`, and upgrades that start at PQ keep the state (`processUpgrades_eq_of_pq`); a crossing can raise a compounding key's cap, which the reserve cut reads and no credit token pays; no kernel control yet, follow-up pq-orbit-swarm task 376 ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)). Before: cut broader than forced, being widened (ruling, as the PQ-FORK text of `e7f347c4b` records, confirmed on pq-orbit-swarm task 367, comment 7693160577, item 6): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced, of the `beforePq` form; the narrowed form: cross-family review CHANGE, documentation only, Lean accepted (pq-orbit-swarm task 369, comment 7694972478), recheck pending |
 | `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | cross-family review ACCEPT |
 | `Step.balanceEvents_no_reserve` | by design: reserve events start at PQ | `8af1dc0ca` | cross-family review ACCEPT |
 | `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | cross-family review ACCEPT |
