@@ -8,6 +8,68 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Mainnet and minimal PQ theorems take a configuration with a finite schedule (pq-orbit-swarm task 436)
+
+`Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), and so do the forks from Gloas on.
+No run from genesis reaches PQ under them: `upgradeDue` (`Transition/ForkBoundary.lean`) fires only at a slot whose epoch equals the fork epoch, and a slot's epoch is at most (2^64 − 1) / `SLOTS_PER_EPOCH`, below the sentinel.
+`ScheduledConfigControl.mainnet_never_upgraded` and `minimal_never_upgraded` show the weaker fact that no epoch is strictly past the disabled default.
+A theorem stated for them with a PQ state reached from genesis, or with `PQ_FORK_EPOCH < getCurrentEpoch state`, had premises nothing satisfies.
+
+Status: the four fast-confirmation forms still take `PinUpgradeCarries` (pq-orbit-swarm task 437), so they are not usable at ordinary churn until task 437 lands; `voterLossIn_le_capacity_mainnet` does not take it.
+
+### The family
+
+`Config.withForkEpochs base altair … pq` is `base` with the first epochs of its nine consensus forks replaced, and nothing else.
+`config.ScheduledFrom base` asks that `config` be such a variant, that its fork epochs be ordered (`ForkEpochsOrdered`), and that PQ's be below the sentinel (`PQ_FORK_EPOCH < FAR_FUTURE_EPOCH`).
+Every fork then has an epoch below the sentinel (`ScheduledFrom.altair_lt`).
+That does not make PQ reachable: with minimal's 8 slots per epoch the last reachable epoch is 2^61 − 1, so fork epochs 1, …, 8 and 2^63 make a member whose PQ never starts.
+The family stays broad; a restated theorem that needs a PQ state takes it as a premise, as `upgraded` does.
+Overriding `PQ_FORK_EPOCH` alone is not a member: with Gloas and Heze at `FAR_FUTURE_EPOCH` the forks are out of order.
+A fact about `base` that reads no fork epoch holds for every member, by unfolding (`ScheduledFrom.eq`).
+The members do not need `ForkEpochsSeparated`: no restated theorem reads it.
+
+### Restated theorems
+
+| Declaration | Change |
+|---|---|
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead` | any member of the mainnet family; `upgraded` stays strict |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` | the same |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead` | any member of the minimal family; `upgraded` stays strict |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` | the same |
+| `voterLossIn_le_capacity_mainnet` | any member of the mainnet family; its run from before PQ to a PQ anchor is now possible |
+| `Run.admits_mainnet` | any member of the mainnet family |
+| `Run.admits_minimal` | any member of the minimal family |
+
+The configuration facts they pass (`UpgradeDelayFits`, `HeadWeightsFit`, `ExitChurnOrder`, the slot share and the decided delay) read no fork epoch, so they hold for every member.
+Task 411's `Run.admits_mainnet` and `Run.admits_minimal` also take any member of their family.
+Their churn floor, core size and preset facts read no fork epoch, so each holds for the member.
+
+### Declarations that are unaffected
+
+The scan behind this list takes each declaration whose statement, before `:=`, names `Config.mainnet` or `Config.minimal` (directly, in `Run`, `ChainRun` or `Genesis`, or in `mainnet.PQ_FORK_EPOCH`).
+It keeps those that also mention `.pq`, `PQ_FORK_EPOCH`, `Run`, `ChainRun`, `Reaches`, `Genesis`, or a name ending in `Pq` or `_pq`.
+It finds the first five theorems restated above, 14 more in the library and 6 in the review controls.
+Task 411's two corollaries were not on the scanned base; they joined with EthLib PR 199.
+It misses named PQ predicates, scenario chains and controls typed at PQ, so the list is not exhaustive; each category below names what it covers, with the examples the scan missed.
+A declaration in these categories reads no run from genesis under the fixed configuration, so it is unaffected:
+
+- A decided figure about constants, with no state: `exitReserveBoundWithin_mainnet_pq`, `BlockStep.orbit_pqMainnet`, and in the controls `mainnet_core_headroom`.
+- A successful step on any state, with a variable configuration: `attestationBudget_floor_mainnet` takes a successful PQ block, and mainnet enters only in the figure.
+- A statement about one PQ state, or a predicate on one state: `size_slotCommitteeMembers_le_of_sized`, `size_slotCommitteeMembers_le_mainnet`, `epochOrbitFits_of_floor_pqMainnet`, `ChainHolds.movedRoom_pqMainnet` and `ChainHolds.scoredHead_pqMainnet` (`ChainHolds` is a predicate on one state), `RunBounded.flagNumerator_mainnet` (`RunBounded` likewise), and in the controls `mainnet_period_eq`, `mainnet_period` and `mainnet_period_full_orbit`.
+  A constructed PQ state meets such premises.
+- Runs and scenario chains from an arbitrary start: `ScenarioEnds.flagNumerator` (any start `f`), `processSlotsAcross_exists_ok_of_chain_pqMainnet` (a `ScenarioChain` from any `forked`), and `Store.Reachable.chainHolds_of_blockState_pqMainnet` (a store reached from any anchor).
+- A run before PQ: `processSlotsAcross_exists_ok_of_chain_mainnet`, `processSlotsAcross_exists_ok_of_chain_altairWitnessState` and `processSlotsAcross_exists_ok_mainnet` (each takes `EpochsBeforePq`), and `processSlotsAcross_exists_ok_emptyGenesisState` (Phase 0 genesis).
+- A control on a constructed PQ state: `TargetExitControl.pqBooked_ok` and `pq_target_books_32`, at `BeaconState Preset.minimal .pq`.
+- An explicit override: `computeSubscribedSubnets_mainnet_pq` reads `{ Config.mainnet with PQ_FORK_EPOCH := 0 }` on one epoch, and the controls `BoundaryControl.config` (`PQ_FORK_EPOCH := 10`, a constructed Heze state) and `RegistryElectraPqControl.old_statement_false` (a refutation) need no run.
+
+### Control
+
+`review/pq-ring/PqRing/ScheduledConfigControl.lean` checks in the kernel:
+- that no epoch is strictly past the PQ fork epoch of mainnet or minimal, the disabled default;
+- that `member`, minimal with the forks at epochs 1 to 8 and PQ at epoch 10, is in the minimal family and keeps minimal's core, orbit, churn floor and slot duration;
+- that the constructed PQ state `OrbitRedrawControl.source`, at epoch 11, meets `upgraded` under it.
+That state is not a run from genesis: a genesis run under `member` passes through each fork's upgrade, which this control does not build.
+
 ## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
 
 `Proofs/CoreEntryProgress.lean` proves that core entry admits within a bounded number of updates once an entrant waits, for `compute_core_indices_and_update_churn` at 5f07d0fe8.
@@ -33,7 +95,7 @@ That budget is below the first entrant's cost.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
 - `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
   The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
-  `Config.mainnet` and `Config.minimal` have `PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, so these two corollaries apply on runs from genesis only after pq-orbit-swarm task 436.
+  They take any configuration in the family of `Config.mainnet` or `Config.minimal` (`Config.ScheduledFrom`, pq-orbit-swarm task 436), since those two never start PQ.
 - `coreEntry_figures` (item 3), decided: the least count of updates that reaches the cost from zero at a uniform rate.
   At `B` = 2,048 ETH that is 16 updates at 384 ETH, 48 at 128 ETH and 96 at 64 ETH, and 6, 16 and 32 with an empty retained core.
   A starting carry, a cheaper entrant or a higher churn each admit sooner.
