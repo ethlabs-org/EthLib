@@ -1270,7 +1270,9 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
           Nat.add_zero] at bound
         exact ⟨bound,
           holds.builders (Nat.le_refl _)⟩)
-  -- The merge moves balances and sets effective balances from them, and the exit queue restarts.
+  -- The merge moves balances and sets effective balances from them.
+  --
+  -- Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed

@@ -2390,7 +2390,7 @@ Its exit moves to the upgrade epoch at the latest.
 
 The move keeps the order of exits.
 
-Its new exit stays below the carried earliest consolidation epoch (r808).
+Its new exit stays below the carried earliest consolidation epoch.
 
 An unslashed source withdraws by the unregistered delay after the upgrade epoch, or earlier.
 

@@ -81,7 +81,9 @@ From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further t
 
 They are the exits assigned before Electra, and a rise `R` per validator of the window.
 
-From PQ they also hold one restart of the exit queue at the upgrade. -/
+From PQ they also hold a term at the upgrade (`Run.exitReserveWithin_le`).
+
+Since spec 1747ff569 that upgrade restarts neither departure queue. -/
 def exitReserveBoundWithin (config : Config) (p : Preset) (fork : Fork) (total : Gwei)
     (epochs : ℕ) : ℕ :=
   -- Each epoch adds the exit churn and the consolidation churn of that balance.

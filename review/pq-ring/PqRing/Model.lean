@@ -28,7 +28,7 @@ Ring lanes state their properties against these names.
 
 They do so in their own files under `review/pq-ring/PqRing/`.
 
-A rename needs a ruling on #13.
+A rename needs an integrator ruling.
 
 The code mirror of these functions in `EthLib.Consensus` uses the same names.
 
