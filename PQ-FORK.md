@@ -2874,7 +2874,8 @@ drift_le_of_ends                               (PinBranchDrift.lean; new)
 Task 331's extra end weights went into `Step.pinEndReserve`, on the left of `BridgeFits`, and into `pinWeightedEnds`, on the right.
 The cohort's joint coefficient `pinCohortCoeff d` went into `pinUpliftCharge` on the left and into `pinCallAllowance` on the right.
 `pinBranchDriftWithin_of_run` reads neither on the left: it uses `2 · R + 4 · F` per end of branch A and `3 · R + 2 · F` per end of branch B (`runEndPart_le_pinEndReserve`), and `5 · uplift`.
-So when the ends' parts equal the call's, as on every steady row at the maximum count of ends, the two copies cancel, and the bridge got none of the `5 · F + 6 · R` at d4 and the cohort's coefficient above 5 that task 331 sized for it.
+So when the ends' parts equal the call's, as on every steady row at the maximum count of ends, the two copies of the extras cancel, and the bridge got none of the `5 · F + 6 · R` at d4 that task 331 sized for it.
+The left side also charged the cohort's uplift at `pinCohortCoeff d`, which is `(pinCohortCoeff d − 5) · pinUplift` more than the drift's `5 · pinUplift`.
 
 **Separator (task 322's, conditional).** A non-cohort 8,192 ETH key with nothing due is debited 250,000,001 Gwei, reprices to 8,191 ETH, and is admitted at the first update on both branches.
 The bridge is `2 · 1 + 1 · 1` = 3 ETH, and the envelope `pinBridgeBound` charges 0.
@@ -2903,7 +2904,11 @@ pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
 - **Old ⇒ new is proved.** `BridgeFits.of_joint`: the dropped terms are nonnegative, and `5 ≤ pinCohortCoeff d`.
 - **No new premise.** `pinBranchDriftWithin_of_run` keeps its hypotheses; `runEndPart_le_pinEndReserve` keeps its statement and needs only `keptRise ≤ gain` and `falls ≤ loss`.
 - **No row moves.** The allowance and the vote margin do not change, so every row's slack against the margin is the same.
-  The slack of `BridgeFits` itself on a steady row at the maximum count goes from 0 to the bridge's budget: at d4 the extras `5 · F + 6 · R` (light-orbit free seat 7,057.865 ETH, the 34.8M ETH row 56,496.557 ETH, the 34.8M ETH row at zero whistleblower reward 5,528.104 ETH; F is 0 on each), plus `3 · pinUplift` with a cohort; at d3 `F + 3 · R` and `1 · pinUplift`; at d2 nothing.
+  The slack of `BridgeFits` itself grows by the dropped terms, `pinBranchExtras` plus `(pinCohortCoeff d − 5) · pinUplift`.
+  On a steady row at the maximum count these are at d4 the extras `5 · F + 6 · R` plus `3 · pinUplift`, at d3 `F + 3 · R` plus `1 · pinUplift`, and at d2 nothing.
+  With no cohort and no other slack the old slack on such a row is 0, so the new slack is the extras: light-orbit free seat 7,057.865 ETH, the 34.8M ETH row 56,496.557 ETH, the 34.8M ETH row at zero whistleblower reward 5,528.104 ETH; F is 0 on each.
+  With a cohort the old slack need not be 0, since the right side charges `pinCohortCoeff d · pinCohort` at the caps and the left charged the uplift only.
+  For example, a member with cap 32 ETH and split balance 32 ETH has uplift 0 and adds 256 ETH to the right side at d4.
   Inputs: the shared split of `review/pq-ring-fcr-p-allowance/pin_allowance.py` through `review/pq-ring-fcr-p-joint/joint.py`'s rows, unchanged.
 - **Still open.** `BridgeFits` stays an assumption. Producing the bridge from the per-end laws (the per-key price-path composition) and the transport from the branches' end states to the call's parts are the next steps of task 349.
 - **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.

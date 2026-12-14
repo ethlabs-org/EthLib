@@ -30,6 +30,8 @@ open Base Uint64 Models DirectSafety
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
+-- `lastEpoch` keeps its name so that existing callers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
 /-- The weighted pin-only end reserve at the input of a slot step that ends an epoch.
 
 The window ends at `windowEnd`.
@@ -38,11 +40,11 @@ Branch A weighs it `2 * G + 4 * L`, branch B `3 * G + 2 * L`.
 
 These are the drift's weights; the bridge's extra weights stay in the call's allowance only.
 
-`_lastEpoch` is unused: it keeps the signature that `Step.pinEndExtras` reads.
+`lastEpoch` is unused: it keeps the signature that `Step.pinEndExtras` reads.
 
 A step that ends no epoch, or that starts at another fork, adds `0`. -/
 def _root_.EthLib.Consensus.Step.pinEndReserve (config : Config)
-    (finalizedState : BeaconState preset fork) (onA : Bool) (_lastEpoch : ℕ) (windowEnd : Epoch) :
+    (finalizedState : BeaconState preset fork) (onA : Bool) (lastEpoch : ℕ) (windowEnd : Epoch) :
     {x y : ForkedBeaconState preset} → Step config checks x y → ℕ
   | before, after, .slot _ =>
     if same : before.fork = fork then
