@@ -54,6 +54,47 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 
 - The honest PQ block theorem (`processBlock_honestBlock_collected` and its callers) keeps its statement: the collector's orbit skip proves the cap.
 
+### The floor family splits three ways at the PQ merge
+
+- **Statement change, premise removed:** the floor family of `Proofs/Transition/EffectiveKept.lean` drops `unmerged : ¬ tail.ReserveOn i` (pq-orbit-swarm task 369).
+  It gains a third case instead: the run merges the validator at PQ, and its effective balance ends at least `MAX_EFFECTIVE_BALANCE_PQ`.
+  A run with no merge refutes that case, so each new statement implies the old one.
+  A merge keeps the effective balance, clears a source with zero balance, or rounds a target's balance to the cap.
+  No premise on the registration owners is needed.
+
+  ```text
+  old: Run.effectiveAt_ge_of_balanceFloor tail i v found activated reference aligned floor previous
+         (unmerged : ¬ tail.ReserveOn i) :
+         reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_of_balanceFloor tail i v found activated reference aligned floor previous :
+         reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+
+  old: Run.effectiveAt_ge_min_capAt tail i v found activated reference aligned floor previous
+         (unmerged : ¬ tail.ReserveOn i) :
+         (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_min_capAt tail i v found activated reference aligned floor previous :
+         (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+
+  old: effective_loss_from_floor tail increment i v found activated drop floor
+         (unmerged : ¬ tail.ReserveOn i) :
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  new: effective_loss_from_floor tail increment i v found activated drop floor :
+         loss ≤ (effectiveAt x i + drop - actualBalanceAt x i) + (increment - 1) ∨
+           (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨
+           tail.ReserveOn i ∧ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+  ```
+
+  A caller drops the argument and refutes the new case with the proof of `¬ tail.ReserveOn i` it passed before.
+  `Run.effectiveAt_ge_of_balanceFloor_of_lt_pq` and `effective_loss_from_floor_of_lt_pq` keep their statements.
+
+- **New:** in `Proofs/Transition/UpgradeMergeFacts.lean`, `mergeConsolidationRegistrations_rounded` says that the merge leaves each position as it was, or gives it its balance after the merge in whole increments, up to the PQ cap, as its effective balance.
+  `upgradeToPq_effectiveBalance_rounded` reads the same at a position whose effective balance the merge changes (`¬ MergeKeepsAt pre i`), after the upgrade to PQ.
+  `mergedEffective_toNat` computes `mergedEffective` in `Nat`.
+  The proof was the private `mergedAt_merge` of `Proofs/Transition/Upgrade.lean`, whose owners argument was already unused; `Hysteresis.upgrade` keeps its statement.
+
 ### The reserved replay of a slot's upgrades holds from PQ
 
 - **BREAKING CHANGE, statement change:** `DirectSafety.Apriori.Internal.reservedReplay_upgrades` and `upgradeBalanceReplay_electra_nil` (`Proofs/DirectSafety/Apriori/Assembly.lean`) take `within : PqUncrossed u.fork v.fork` in place of `beforePq : v.fork < .pq` (pq-orbit-swarm task 369).
