@@ -1736,9 +1736,9 @@ private def SourcesExited {f : Fork} (s : BeaconState preset f) : Prop :=
   ∀ electra : .pectra ≤ f, ∀ c ∈ (s.pendingConsolidations electra).data.toList,
     ∃ v, s.validators.data[c.sourceIndex.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH
 
-/-- The PQ upgrade moves the pending consolidations to new targets, or keeps them.
+/-- The PQ upgrade keeps the pending consolidations.
 
-The merge of the consolidation entries moves a consolidation into a merged source to its target.
+The registration filter keeps them; the retargeting case has no instance since pq-orbit dcf80de99.
 
 That is `retarget_pending_operations` (fork.md :163–175 at 3d396fa7a).
 
@@ -1788,7 +1788,7 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
 
 Since spec 1747ff569 it carries both departure queues, and restarts neither.
 
-The merge writes neither queue epoch. -/
+The registration filter writes neither queue epoch. -/
 private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
@@ -1825,7 +1825,7 @@ If it is unslashed, its withdrawable epoch moves to a cap at the latest.
 
 The cap is the unregistered delay after the upgrade epoch.
 
-The merge leaves it alone: a registered validator has no exit. -/
+The registration filter leaves it alone. -/
 private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (eligible : RegisteredValidatorsEligible pre (by decide)) {i : Nat} {v : Validator}
@@ -1850,7 +1850,7 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     exits.resolve_right fun moved => assigned moved.1
   have inMerged := (Array.getElem?_eq_some_iff.mp atMerged).1
   have inPost : i < post.validators.data.size := by rw [size]; exact inMerged
-  -- A registration of the merged state was one before it, whose validator has no exit.
+  -- A registration of the filtered state was one before it, whose validator has no exit.
   have unregistered : (pqRegisteredIndices merged).contains i = false := by
     cases registered : (pqRegisteredIndices merged).contains i
     · rfl
@@ -2381,7 +2381,7 @@ Then the PQ upgrade keeps the order of exits and the invariant.
 
 A registered validator has no exit, and a pending source has one.
 
-So the merge leaves each source alone, and the upgrade treats it as unregistered.
+So the filter leaves each source alone, and the upgrade treats it as unregistered.
 
 Its exit moves to the upgrade epoch at the latest.
 
@@ -2848,7 +2848,7 @@ private theorem advance (holds : QueueInside state)
 
 The PQ upgrade needs eligible registrations and sources with an exit.
 
-It moves a consolidation into a merged source to a registered target, which has no exit. -/
+It keeps the pending consolidations, whose targets the filter leaves alone. -/
 private theorem upgrade {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : QueueInside pre.state)
@@ -3554,7 +3554,7 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
       rw [← Array.length_toList, queue, Array.length_toList]
       exact holds electra)
     holds ok (.inl fun s t upgraded holds => by
-      -- The merge moves targets only, so the queue keeps its length.
+      -- The filter keeps the queue, so it keeps its length.
       obtain ⟨g, queue, -⟩ := upgradeToPq_queue upgraded
       intro _
       have := holds (by decide)

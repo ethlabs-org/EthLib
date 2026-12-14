@@ -795,7 +795,7 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The merge writes neither list, nor do the upgrade's set writes.
+  -- The filter writes neither list, nor do the upgrade's set writes.
   obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded
@@ -869,7 +869,7 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     apply UInt64.lt_iff_toNat_lt.mpr
     rw [getPreviousEpoch_toNat]
     omega
-  -- The merge keeps the activation, and an exit it writes is the upgrade epoch.
+  -- The filter keeps the activation and the exit.
   obtain ⟨m, mRead, keep⟩ := keeps j _ old
   have mActive : isActiveValidator m (getPreviousEpoch pre) = true := by
     obtain ⟨-, -, activation, -, -, exits, -⟩ := keep

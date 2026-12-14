@@ -243,7 +243,7 @@ private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch}
 
 The fork version moves to PQ at the current epoch.
 
-The consolidation merge moves the partial withdrawals, so they are read apart. -/
+The partial withdrawals are read apart, as when the merge moved them. -/
 private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
     {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
     after.slot = pre.slot ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint ∧
@@ -291,9 +291,9 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [computeBuilders],
     _, merge, rfl⟩
 
-/-- The upgrade to PQ keeps the registry's size, and upgrades the validator the merge left there.
+/-- The upgrade to PQ keeps the registry's size, and upgrades the validator the filter left there.
 
-The merge keeps the public key, the slashed flag and the first credential byte (`MergeKeep`).
+The filter keeps the public key, the slashed flag and the first credential byte (`MergeKeep`).
 
 It keeps the exit and withdrawable epochs, or sets both to the current epoch.
 
@@ -325,7 +325,7 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
 
 /-- The upgrade from Heze to PQ is an upgrade frame.
 
-The merge exits each source at the current epoch.
+The filter changes no exit; `MergeKeep` still allows the source case.
 
 It moves the source's balance and queued entries to a target inside the registry.
 

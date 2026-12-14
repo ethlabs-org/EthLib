@@ -279,7 +279,7 @@ theorem quorumDrift_le_quorumReserve
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
       capsKept
-    -- Before PQ the branch merges nothing.
+    -- Before PQ the branch crosses no upgrade to PQ.
     simpa only [(edge.append tailS).mergeGain_eq_zero early, Finset.sum_const_zero,
       Nat.add_zero] using bound
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤

@@ -1259,7 +1259,7 @@ open Cryptography.Bls
 
 /-- From Electra the upgrades of a slot record no crossing unless they cross into PQ.
 
-The Hegota upgrade into PQ records the merge crossing.
+The Hegota upgrade into PQ records the crossing, with limits 0.
 
 From PQ no upgrade is due. -/
 theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}

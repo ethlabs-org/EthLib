@@ -9,9 +9,9 @@ import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 One slot conserves the funded stake and the deposit carry.
 
-An upgrade can lower the funded stake, and from PQ raise it by the balance its merge moves.
+An upgrade can lower the funded stake, and the upgrade to PQ moves no balance.
 
-The exceptions are the credits recorded by the replay, which include that merge.
+The exceptions are the credits recorded by the replay, whose PQ crossing has limit 0.
 
 At an epoch boundary one epoch of churn is also an exception.
 -/
@@ -149,7 +149,7 @@ private theorem funding_counted_eq (v : Validator) (e : Epoch) :
     · simp [isActiveValidator, exited, future, UInt64.not_lt.mp future]
   · simp [isActiveValidator, exited]
 
-/-- A successful upgrade of a merged Heze state carries the pending consolidations. -/
+/-- A successful upgrade of a filtered Heze state carries the pending consolidations. -/
 private theorem upgradeToPqMerged_consolidations {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     (post.pendingConsolidations (by decide)).data =
@@ -317,7 +317,7 @@ private theorem funding_slot_upgrade_of_ne {s : ForkedBeaconState preset}
     exact Nat.le_refl _
   · exact absurd rfl heze
 
-/-- An upgrade raises the funded stake only at PQ, by at most the balance its merge credits. -/
+/-- An upgrade raises the funded stake only at PQ, by at most its crossing's limit, which is 0. -/
 private theorem funding_slot_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok t) :
@@ -354,7 +354,7 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
     have tail : ∀ {head : List (BalanceEvent preset)}, EventsBounded (head ++ rest) →
         EventsBounded rest := fun held event member => held event (List.mem_append_right _ member)
     by_cases merge : s.fork = .hegota
-    · -- The merge at PQ is the one crossing that credits, within its limit.
+    · -- The crossing into PQ credits within its limit, which is 0.
       simp only [merge, ↓reduceIte] at step
       simp only [merge, reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at replay
       subst replay
@@ -478,7 +478,7 @@ theorem funding_slot_of {x y : ForkedBeaconState preset}
 
 The churn is at most the deposit cap, whose flag must be set from Gloas on.
 
-From PQ the upgrade's merge credits its targets, within the limit its crossing records. -/
+The upgrade to PQ credits within the limit its crossing records, which is 0. -/
 theorem funding_slot {x y : ForkedBeaconState preset}
     (gloas : Bool) (flag : gloas = false → y.fork < .glamsterdam)
     (indexable : x.state.RegistryIndexable)

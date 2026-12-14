@@ -2281,7 +2281,7 @@ private def intervalLoss_EventBetween {config : Config} {checks : SignatureCheck
         e.creditLimit = 0) ∨
       intervalLoss_BlockEvent (config := config) (checks := checks) x.state e ∨
       intervalLoss_EpochEvent e ∨
-      -- The merge at the upgrade to PQ, with a limit that may be positive.
+      -- The crossing of the upgrade to PQ, with limits 0.
       (e.source = .crossing ∧ e.before.fork = .hegota ∧ .pq ≤ e.after.fork ∧ .pq ≤ y.fork)) ∧
     SlashedPersistence x.state e.before.state ∧
     (e.source = .consolidations →
@@ -3539,7 +3539,7 @@ private theorem intervalLoss_execution_balance {fork : Fork} {s t : BeaconState 
 
 /-- At every fork, only reward, sync, slashing, deposit and consolidation events have credit.
 
-From PQ the merge crossing of the upgrade to PQ also has credit.
+The crossing of the upgrade to PQ also has credit, with limit 0.
 
 No step records a reserve event (`Step.balanceEvents_no_reserve`). -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
@@ -3562,7 +3562,7 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_credit_sources_any_fork
       exact fun h => zero (by rcases h with h | h | h | h <;> simp [h])
     · exact fun h => epoch.2.2.2.2.1 (by rcases h with h | h | h | h <;> simp [h])
     · exact fun h => by rcases h with h | h | h | h <;> rw [merge.1] at h <;> cases h
-  -- A crossing has credit only at the merge into PQ.
+  -- A crossing has credit only at the upgrade into PQ, with limit 0.
   have crossing : e.source = .crossing → 0 < e.creditLimit → .pq ≤ y.fork := by
     intro source positive
     rcases kind with crossing | block | epoch | merge

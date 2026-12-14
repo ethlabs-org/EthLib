@@ -1267,7 +1267,7 @@ Before PQ it keeps every assigned epoch. The upgrade to PQ moves an exit only do
 private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post)
-    -- At Heze each registration names an unexited validator, so the merge exits no exited one.
+    -- At Heze each registration names an unexited validator, so the filter changes no exited one.
     (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
       RegisteredValidatorsEligible pre.state ⟨heze, before⟩) :
     ExitsFall pre.state post.val.state := by

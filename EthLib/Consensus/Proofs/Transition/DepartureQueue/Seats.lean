@@ -6,7 +6,7 @@ import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Frames
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.Sites
 import all EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 import all EthLib.Consensus.Proofs.Transition.DepartureQueue.SeatBlock
--- The upgrade proofs use the private merge lemmas `mergeCap_merge` and `MergeCap`.
+-- The upgrade proofs use the private filter lemmas `mergeCap_merge` and `MergeCap`.
 import all EthLib.Consensus.Proofs.Transition.ValidatorStep
 
 /-!
@@ -89,7 +89,7 @@ private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
 
 /-- The upgrade to PQ, due at the PQ fork epoch, keeps each exit or lowers it to that epoch.
 
-The consolidation merge keeps an exit or sets the current epoch.
+The registration filter keeps every exit.
 
 `upgradePqValidator` keeps it or lowers it to the current epoch. -/
 private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}

@@ -447,7 +447,7 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   refine Nat.le_trans ?_ mergedLe
   have size := (computeValidators_spec (upgradeToPq_validators ok merge)).1
   have balances := upgradeToPq_balances ok merge
-  -- The upgrade of the merged state keeps at most the pending amounts, and the slashings.
+  -- The upgrade of the filtered state keeps at most the pending amounts, and the slashings.
   have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (merged.pendingDeposits (by decide)).data.toList := by
     subst midPost
@@ -552,7 +552,7 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
-  -- The merge moves balances from unslashed sources, and the upgrade lowers exits and withdrawals.
+  -- The filter moves no balance, and the upgrade lowers exits and withdrawals.
   --
   -- So no share grows.
   case hegota =>

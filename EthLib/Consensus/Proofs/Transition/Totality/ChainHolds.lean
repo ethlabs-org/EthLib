@@ -1075,7 +1075,7 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
   funext p
   exact departs_upgradePq assigned (by omega)
 
-/-- The merge before the upgrade to PQ keeps the count of departures since an epoch. -/
+/-- The filter before the upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
     (ok : removeUnfinalizedRegistrations pre = merged)
     (first : Nat) :
@@ -2069,7 +2069,7 @@ This is the one open premise of the upgrade to PQ on a run.
 
 Its draws of proposers and of payload timeliness committees end.
 
-The merged state has `SLOTS_PER_EPOCH` registered, unslashed, active validators (196f71028).
+The filtered state has `SLOTS_PER_EPOCH` registered, unslashed, active validators (196f71028).
 
 It has them in each epoch that the upgrade draws for.
 
@@ -2231,13 +2231,10 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (start.afterChain step blocks ((getCurrentEpoch advanced).toNat - startEpoch)) budget
           ((getCurrentEpoch advanced).toNat - startEpoch) upgrading.state ∧
         Shaped upgrading.state ∧ PendingResolved upgrading.state ∧
-        PendingVoted Set.univ upgrading.state ∧
-        (∀ (heze : .hegota ≤ upgrading.fork) (before : upgrading.fork < .pq),
-          RegisteredValidatorsEligible upgrading.state ⟨heze, before⟩))
+        PendingVoted Set.univ upgrading.state)
     ⟨.refl _, rfl, advancedBounded, advancedHolds.shaped, advancedHolds.resolved,
-      advancedHolds.voted, advancedHolds.registrations⟩
-    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted, registrations⟩
-        due => by
+      advancedHolds.voted⟩
+    (fun reached ⟨passes, slotEq, bounded, shaped, resolved, voted⟩ due => by
       have epochEq : getCurrentEpoch reached.state = getCurrentEpoch advanced := by
         unfold getCurrentEpoch
         rw [slotEq]
@@ -2271,8 +2268,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
           nextOk,
         upgradeNext_shaped advancedRun.caps nextOk shaped,
-        PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
-        fun late before => upgradeNext_registeredEligible nextOk late before⟩)
+        PendingResolved.of_altair altair _, PendingVoted.of_altair altair _⟩)
   exact ⟨after, by simp only [advanceSlotAcross, advancedOk, bind, Except.bind]; exact afterOk⟩
 
 end EthLib.Consensus

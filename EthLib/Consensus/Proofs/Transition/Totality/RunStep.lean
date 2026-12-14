@@ -893,7 +893,7 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
 
 /-- The obligations of the upgrade to PQ that no run fact gives.
 
-On the merged state each nonzero pending payment names a builder.
+On the filtered state each nonzero pending payment names a builder.
 
 The payment quorum is computed.
 

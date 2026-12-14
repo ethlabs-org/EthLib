@@ -1367,7 +1367,7 @@ private theorem upgradeToElectra_banded {pre : BeaconState preset .dencun}
     · exact UInt64.le_trans (below validator member) electraCap
     · exact below validator member
 
-/-! ## The consolidation merge at the PQ upgrade -/
+/-! ## The bands at the PQ upgrade -/
 
 /-- From PQ, a cap that has not risen is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 private theorem cap_le_electra
@@ -1394,15 +1394,9 @@ Let the increment be within the upward band.
 
 Then the upgrade to PQ keeps the bands.
 
-A position the merge leaves keeps its bands, as the other upgrades do.
+The registration filter keeps every position, so each keeps its bands, as at the other upgrades.
 
-A merged position has its balance in whole increments, up to the PQ cap, as its effective balance.
-
-Take a merged position below `MAX_EFFECTIVE_BALANCE_ELECTRA`, and so below the PQ cap.
-
-There its effective balance is less than one increment under its balance.
-
-At or above `MAX_EFFECTIVE_BALANCE_ELECTRA`, the up band does not apply. -/
+The proof's second case, a position the filter changes, has no instance (`mergeKeepsAt_always`). -/
 private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
@@ -1434,7 +1428,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
       Array.getElem?_eq_getElem inMerged
     rcases removeUnfinalizedRegistrations_rounded mergedOk position with ⟨vSame, bSame⟩ |
       ⟨w, b, vRead, bRead, merge⟩
-    · -- The merge left the position: its bands at Heze give the band at PQ.
+    · -- The filter keeps the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
       rw [bSame] at read
       have same := cap_of_credentials (preset := preset) (fork := .pq) credentials
@@ -1445,7 +1439,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
           (same.2.mpr raised))
       exact holds.1.up position _ balance seen read
         (fun pq => absurd pq (by dsimp only; decide)) (UInt64.lt_of_lt_of_le below falls)
-    · -- A merged position is less than one increment under its balance.
+    · -- A position the filter changed: no such position exists, and the bound holds anyway.
       rw [seen] at vRead
       obtain rfl := Option.some.inj vRead
       obtain rfl := Option.some.inj (read.symm.trans bRead)
@@ -1513,7 +1507,7 @@ private theorem banded_upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact banded_carry validators balances (by decide) (by decide) (by decide) holds
   · obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The PQ upgrade merges consolidation entries, then changes only epochs and carries balances.
+    -- The PQ upgrade filters registrations, then changes only epochs and carries balances.
     exact banded_upgradeToPq electraCap pqCap bands holds upgraded
 
 private theorem banded_processUpgrades {forked after : ForkedBeaconState preset}
@@ -1545,15 +1539,9 @@ The activation balance must be at most the Electra cap (`CapOrder.compounding`).
 
 The Electra cap must be at most the PQ cap (`CapOrder.pq`).
 
-The PQ cap clips a consolidation target's effective balance.
-
-The merge then tests it against the Electra cap.
-
 The increment must be within the upward band.
 
-A consolidation target takes its balance in whole increments as its effective balance.
-
-The merge needs no premise on the registration owners: it finds every target before any move.
+The upgrade to PQ needs no premise on the registration owners.
 
 Each effective balance must be at most its largest value before the upgrades. -/
 theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
@@ -1564,9 +1552,9 @@ theorem Hysteresis.upgrade {forked after : ForkedBeaconState preset}
     (electraFloor : preset.MAX_EFFECTIVE_BALANCE = preset.MIN_ACTIVATION_BALANCE)
     -- The activation balance must be at most the largest Electra effective balance.
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
-    -- The Electra cap must be at most the PQ cap, which clips a consolidation target.
+    -- The Electra cap must be at most the PQ cap.
     (pqCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-    -- A consolidation target at the PQ upgrade is within one increment of its balance.
+    -- The increment is within the upward band.
     (bands : preset.IncrementWithinUpwardBand)
     -- Each effective balance must be at most its largest value before the upgrades.
     (capped : ∀ validator ∈ forked.state.validators.data,

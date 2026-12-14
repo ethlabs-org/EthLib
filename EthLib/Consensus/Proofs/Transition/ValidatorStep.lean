@@ -5099,11 +5099,11 @@ private theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered : Bo
         have b := UInt64.le_iff_toNat_le.mp wd
         exact absurd (UInt64.le_iff_toNat_le.mpr (by omega)) big
 
-/-! ### The consolidation merge at the PQ upgrade -/
+/-! ### The registration filter at the PQ upgrade -/
 
 /-- Credentials that store the PQ cap.
 
-The merge writes them so for a target above the Electra cap. -/
+No upgrade writes them since pq-orbit dcf80de99; `capped_upgradeToPq` still allows them. -/
 private def StoredPq (w : Validator) : Prop :=
   ∃ u, hasCompoundingWithdrawalCredential u = true ∧ w.withdrawalCredentials =
     (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ).withdrawalCredentials
@@ -5115,7 +5115,7 @@ private theorem storedPq_setMax (u : Validator)
       (setMaxEffectiveBalance preset u preset.MAX_EFFECTIVE_BALANCE_PQ) :=
   ⟨u, compounding, rfl⟩
 
-/-- What the merge keeps of a validator, at the upgrade epoch `e`.
+/-- What the registration filter keeps of a validator, at the upgrade epoch `e`: all of it.
 
 It keeps its slashing and compounding test.
 
@@ -5198,7 +5198,7 @@ private theorem capBoundAt_pq_ge (caps : CapOrder preset) {w : Validator}
   rw [withdrawalMax_of_credentials creds,
     withdrawalMaxEffectiveBalance_setMax_pq caps (Nat.le_refl _) uComp]
 
-/-- Take a position the merge keeps by `MergeCap`.
+/-- Take a position the filter keeps by `MergeCap`.
 
 Read it from PQ with the same credentials and effective balance.
 
@@ -5244,7 +5244,7 @@ The bound does not fall.
 
 A compounding stored cap below 2048 ETH is lifted to it.
 
-A merge target above the Electra cap stores the PQ cap. -/
+The filter changes no validator, so the stored-cap case has no instance. -/
 private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post)
@@ -5300,7 +5300,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
   have live := currentEpoch_ne_far ok
   have sizePre : post.validators.data.size = pre.validators.data.size := size.trans keeps.1
-  -- Each validator is the old one through the merge, then `upgradePqValidator`.
+  -- Each validator is the old one through the filter, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
       ∃ m w, post.validators.data[i]? = some w ∧
         MergeCap (preset := preset) True (getCurrentEpoch pre) v m ∧ ∃ registered data u,
@@ -5314,7 +5314,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     rw [readEq, mergedEpoch] at stepped
     exact ⟨m, post.validators.data[i], Array.getElem?_eq_getElem inPost, keep, _, _, u, stepped,
       keys⟩
-  -- An exit before the merge stays through it: a source had none.
+  -- An exit before the filter stays through it.
   have kept {v m : Validator} (keep : MergeCap (preset := preset) True (getCurrentEpoch pre) v m)
       (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
       m.exitEpoch = v.exitEpoch ∧ m.withdrawableEpoch = v.withdrawableEpoch := by
@@ -6613,9 +6613,7 @@ Proved only before Gloas: an unassigned validator keeps its eligible balance.
 
 That needs a run from genesis, aligned caps and a finite epoch.
 
-A run that reaches PQ needs one premise.
-
-A registration from Heze must name a validator that can still merge. -/
+A run that reaches PQ takes a registration premise, unread since pq-orbit dcf80de99. -/
 theorem CapStep.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t)
     (caps : CapOrder preset)
@@ -6761,7 +6759,7 @@ private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
 
 /-- The PQ upgrade keeps it with no premise.
 
-The merge keeps the slashing flag.
+The registration filter keeps the slashing flag.
 
 A source's two epochs become the upgrade epoch, the current one. -/
 private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
@@ -6785,7 +6783,7 @@ private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
     rw [Array.getElem?_eq_getElem inside, Option.some.injEq, keys] at after
     subst after
     obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
-    -- Through the merge the two epochs stay, or become the current epoch.
+    -- Through the filter the two epochs stay.
     have bounds : m.exitEpoch ≤ getCurrentEpoch pre ∧
         m.withdrawableEpoch ≤ getCurrentEpoch pre := by
       rcases keep.2.2.1 with ⟨exit, withdrawal⟩ | ⟨-, exit, withdrawal⟩
@@ -6850,7 +6848,7 @@ Along any run from any start, it stays unslashed.
 
 Along any run, its two epochs also stay at most the current epoch.
 
-The PQ merge keeps the flag and sets a merged source's two epochs to the upgrade epoch.
+The upgrade to PQ keeps the flag, and its filter keeps the two epochs.
 
 So this needs no registration premise.
 

@@ -398,7 +398,7 @@ private theorem rise_edge_carry {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- A PQ merge at the slot adds its actual gain on top.
+      -- The slot's upgrade gain (`mergeGain`, always 0) is added on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
             v.effectiveBalance.toNat ∨
@@ -651,7 +651,7 @@ theorem effectiveRise_le_pq_credits
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- A PQ merge on the branch of `y` adds its actual gains on top.
+    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∃ processed : ℕ,
       (∀ (electra : .pectra ≤ P.fork) (electraY : .pectra ≤ y.fork),
         processed + (y.state.depositBalanceToConsume electraY).toNat ≤
@@ -678,7 +678,7 @@ theorem effectiveRise_le_pq_credits
     tailS.cross_split _ (Nat.le_refl _) (by omega)
   have zEpoch := UInt64.toNat_inj.mp zEpochN
   have z'Epoch := UInt64.toNat_inj.mp (z'EpochN.trans next.symm)
-  -- The slot that leaves the epoch is one step of the branch, so its merge gain is charged.
+  -- The slot that leaves the epoch is one step of the branch, so its upgrade gain is charged.
   have edgeGain : ∀ i, (Step.slot edge : Step config checks z z').mergeGain i ≤
       tailS.mergeGain i := fun i => by
     rw [split, Run.mergeGain_append, Run.mergeGain]
@@ -1711,7 +1711,7 @@ theorem effectiveRise_le_pq_credits
         · exact Nat.zero_le _
       simp only [depositGain, depositRecipients, electra, ↓reduceIte]
       exact Nat.mul_le_mul_right _ (by omega)
-  -- Each rise is its rise less the merge gain, plus that gain.
+  -- Each rise is its rise less the upgrade gain, plus that gain.
   refine ⟨processed, carryFact, ?_⟩
   have withGain : ∑ i ∈ U, ((effectiveAt y i - effective i) - landedFrom i) ≤
       ∑ i ∈ U, (((effectiveAt y i - tailS.mergeGain i) - effective i) - landedFrom i) +

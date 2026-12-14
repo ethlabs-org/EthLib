@@ -25,11 +25,11 @@ open Base
 
 variable {preset : Preset}
 
-/-- A merge target's effective balance: a balance in whole increments, up to the PQ cap. -/
+/-- A balance in whole increments, up to the PQ cap; unused since pq-orbit dcf80de99. -/
 abbrev mergedEffective (preset : Preset) (b : Gwei) : Gwei :=
   min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ
 
-/-- With the PQ cap a whole number of increments, so is a merge target's effective balance. -/
+/-- With the PQ cap a whole number of increments, so is `mergedEffective`. -/
 theorem mergedEffective_aligned {b : Gwei}
     (pq : preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     mergedEffective preset b % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
@@ -45,7 +45,7 @@ theorem mergedEffective_aligned {b : Gwei}
     simp [Nat.sub_mod_eq_zero_of_mod_eq]
   · exact pq
 
-/-- What the merge keeps of one validator, at the current epoch `e`.
+/-- What the registration filter keeps of one validator, at the current epoch `e`: all of it.
 
 The exit and withdrawable epochs are kept, or both become `e`.
 
@@ -82,7 +82,7 @@ theorem MergeKeep.trans {e : Epoch} {u v w : Validator} (one : MergeKeep (preset
     · exact .inr (.inl zero)
     · exact .inr (.inr raised)
 
-/-- The merge keeps the sizes of the registry and the balances, and relates each validator. -/
+/-- The filter keeps the sizes of the registry and the balances, and relates each validator. -/
 def MergePositions (e : Epoch) (s t : BeaconState preset .hegota) : Prop :=
   t.validators.data.size = s.validators.data.size ∧
     t.balances.data.size = s.balances.data.size ∧
@@ -328,7 +328,7 @@ theorem upgradeToPq_effectiveBalance {config : Config}
       ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 :=
   (ebAt_balAt_upgradeToPq ok i).1
 
-/-- A merge target's effective balance, as a number. -/
+/-- `mergedEffective` as a number. -/
 theorem mergedEffective_toNat (b : Gwei) :
     (mergedEffective preset b).toNat =
       min (b.toNat - b.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat)

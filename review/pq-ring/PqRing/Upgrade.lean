@@ -54,7 +54,7 @@ variable {preset : Preset}
 
 /-! ## The ring's upgrade -/
 
-/-- EthLib's merged upgrade copies the finalized checkpoint and the slot. -/
+/-- EthLib's upgrade of the filtered state copies the finalized checkpoint and the slot. -/
 theorem upgradeToPqMerged_carries {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint ∧ post.slot = pre.slot := by

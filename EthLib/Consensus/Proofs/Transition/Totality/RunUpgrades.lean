@@ -31,7 +31,7 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
   unfold effectiveBalanceSum
   rw [same]
 
-/-- At the upgrade to PQ, each effective balance and each balance is that of the merged state. -/
+/-- At the upgrade to PQ, each effective balance and each balance is that of the filtered state. -/
 private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : removeUnfinalizedRegistrations pre = merged) :
@@ -173,7 +173,7 @@ theorem upgradeToPq_lists {config : Config} {pre : BeaconState preset .hegota}
     have := length_le_of_filterMapM_ok addedOk
     simp only [Array.size_append, List.size_toArray]
     simpa using this
-  -- The fields that the upgrade writes from the merged state, after the attesting sets.
+  -- The fields that the upgrade writes from the filtered state, after the attesting sets.
   have fields : (mid.pendingPartialWithdrawals (by decide)).data.size =
         (merged.pendingPartialWithdrawals (by decide)).data.size ∧
       (mid.validatorPreregistrations (by decide)).data.size = 0 ∧
@@ -548,7 +548,7 @@ private theorem upgradeToElectra_bounds {pre : BeaconState preset .dencun}
 
 /-- An upgrade before the one to PQ never raises the sum of the effective balances.
 
-The merge at the upgrade to PQ can raise it. -/
+The upgrade to PQ keeps every effective balance, so it does not raise it either. -/
 private theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (notHeze : pre.fork ≠ .hegota) (computed : upgradeNext config checks pre = .ok next) :
@@ -924,7 +924,7 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
   · omega
   · rw [scores] at member
     exact holds.scores (by decide) score member
-  -- An exit is its old one, the current epoch from the merge, or at most the current epoch.
+  -- An exit is its old one, kept by the filter, or at most the current epoch.
   · intro w member set
     obtain ⟨i, found⟩ := Array.mem_iff_getElem?.mp member
     obtain ⟨v, mergedFound, -, -, -, -, same⟩ := upgradeToPq_validator_bounds ok merge found

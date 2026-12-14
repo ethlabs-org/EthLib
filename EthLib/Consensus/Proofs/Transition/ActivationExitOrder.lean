@@ -1480,9 +1480,9 @@ private theorem mergeKept_eq {e : Epoch} {v m : Validator}
 
 /-- The upgrade to PQ at its fork epoch keeps the properties, up to the exits it lowers.
 
-It first merges each consolidation entry.
+It first filters the registrations.
 
-A merged position keeps its epochs, or is a source that exits and is withdrawable at once.
+Each position keeps its epochs; the source case has no instance since pq-orbit dcf80de99.
 
 Such a source then exits at the PQ fork epoch, an exit PQ assigned outside the queue. -/
 private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
@@ -1498,7 +1498,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     rfl
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, frame.slot]
-  -- Each validator after the upgrade comes from one of `pre`, through the merge.
+  -- Each validator after the upgrade comes from one of `pre`, through the filter.
   have pull : ∀ w ∈ post.validators.data, ∃ v ∈ pre.validators.data, ∃ m,
       MergeKeep (preset := preset) (getCurrentEpoch pre) v m ∧
       ∃ registered data u, upgradePqValidator (getCurrentEpoch pre)
@@ -1515,7 +1515,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     obtain ⟨u, role, keys⟩ := each i insideMerged inside
     rw [mergedEpoch, read] at role
     exact ⟨_, Array.getElem_mem insidePre, m, keep, _, _, u, role, keys⟩
-  -- A merge source exits at the upgrade epoch, the PQ fork epoch, outside the queue.
+  -- The source case: an exit at the upgrade epoch, outside the queue; no position takes it.
   have sourceUnq : ∀ {m w : Validator} {registered : Bool},
       m.exitEpoch = getCurrentEpoch pre →
       upgradePqValidator (getCurrentEpoch pre)
@@ -1538,7 +1538,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
       · rw [same, exit]
       · rw [lowered, exit, Std.min_self]
     exact ⟨by rw [epochEq, fork]; exact UInt64.le_refl _, .inl (fork.trans due)⟩
-  -- A merge source is withdrawable when it exits, so it meets the upper bound of Heze.
+  -- The source case is withdrawable when it exits, so it meets the upper bound of Heze.
   have sourceUpper : ∀ {m : Validator}, m.exitEpoch = getCurrentEpoch pre →
       m.withdrawableEpoch = getCurrentEpoch pre → Upper config .hegota m := by
     intro m exit withdrawable
@@ -1561,7 +1561,7 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
   · exact .inr (sourceUnq exit one :)
-  -- The eligibility reads the activation epochs, which the merge keeps.
+  -- The eligibility reads the activation epochs, which the filter keeps.
   · rw [frame.finalized]
     refine (upgradePqOne (preset := preset) due one).2.2.2.1 _ ?_
     obtain ⟨-, -, activation, eligibility, -⟩ := keep

@@ -597,7 +597,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 /-- The effective balance that position `i` loses at a slot whose upgrades cross into PQ.
 
-It is the read after the slot's own transition, less the read after the upgrades (the merge's loss).
+It is the read after the slot's own transition, less the read after the upgrades (always 0).
 
 It is always 0 (`Run.mergeLoss_eq_zero_always`): the upgrade to PQ keeps every effective balance.
 
@@ -613,7 +613,7 @@ noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
     else 0
   | .block _ _ _ _ => 0
 
-/-- The merge losses of position `i` over the steps of a run. -/
+/-- The upgrade losses of position `i` over the steps of a run. -/
 noncomputable def Run.mergeLoss {x y : ForkedBeaconState preset} :
     Run config checks x y → ℕ → ℕ
   | .nil, _ => 0
@@ -628,7 +628,7 @@ theorem Run.mergeLoss_append {x m y : ForkedBeaconState preset} (pre : Run confi
     change (_ : Run config checks _ _).mergeLoss i + step.mergeLoss i = _
     rw [ih, Run.mergeLoss, Nat.add_assoc]
 
-/-- A run that ends before PQ crosses no merge. -/
+/-- A run that ends before PQ has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (early : y.fork < .pq) (i : ℕ) : run.mergeLoss i = 0 := by
   induction run with
@@ -642,7 +642,7 @@ theorem Run.mergeLoss_eq_zero {x y : ForkedBeaconState preset} (run : Run config
       exact fun crossed => absurd crossed.2 (Nat.not_le_of_lt early)
     | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
 
-/-- A run that starts at PQ crosses no merge. -/
+/-- A run that starts at PQ has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (late : .pq ≤ x.fork) (i : ℕ) : run.mergeLoss i = 0 := by
   induction run with
@@ -657,7 +657,7 @@ theorem Run.mergeLoss_eq_zero_of_pq {x y : ForkedBeaconState preset}
       exact fun crossed => absurd middle (Nat.not_le_of_lt crossed.1)
     | block engine signed due ok => simp [Run.mergeLoss, Step.mergeLoss, zero]
 
-/-- A run that keeps its fork crosses no merge. -/
+/-- A run that keeps its fork has no upgrade loss. -/
 theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (same : x.fork = y.fork) (i : ℕ) : run.mergeLoss i = 0 := by
   by_cases early : y.fork < .pq
@@ -873,7 +873,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
   --
   -- Before PQ the upgrades keep the effective balance unless they cross into PQ.
   --
-  -- When they cross into PQ, the merge's loss is charged.
+  -- When they cross into PQ, the upgrade loss (`mergeLoss`, always 0) is charged.
   --
   -- From PQ no upgrade follows.
   have upgradedLe : effectiveAt ⟨z.fork, advanced⟩ i ≤
@@ -3016,9 +3016,9 @@ theorem effectiveFall_le_of_scales_risers
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
         --
-        -- That is the merge's loss.
+        -- That is the upgrade loss, `mergeLoss`, which is 0.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -3045,7 +3045,7 @@ theorem effectiveFall_le_of_scales_risers
   have zEpoch : getCurrentEpoch z.state = getCurrentEpoch T.state := UInt64.toNat_inj.mp zEpochN
   have z'Epoch : getCurrentEpoch z'.state = getCurrentEpoch y.state :=
     UInt64.toNat_inj.mp (z'EpochN.trans nextT.symm)
-  -- The slot that leaves the epoch is one step of the branch, so its merge loss is charged.
+  -- The slot that leaves the epoch is one step of the branch, so its upgrade loss is charged.
   have edgeLoss : ∀ i, (Step.slot edge : Step config checks z z').mergeLoss i ≤
       tailS.mergeLoss i := fun i => by
     rw [split, Run.mergeLoss_append, Run.mergeLoss]
@@ -3594,7 +3594,7 @@ theorem effectiveFall_le_of_scales_risers
     have actualEq : actual v.toNat = actualBalanceAt P v.toNat := rfl
     have creditV := creditBound v
     rw [fallEq, syncPEq, actualEq, penaltyEq]
-    -- Read the voter's effective balance at `y` together with the merge loss.
+    -- Read the voter's effective balance at `y` together with the upgrade loss.
     have fallY : EB ≤ (effectiveAt y v.toNat + tailS.mergeLoss v.toNat) +
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB
           (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) := by
@@ -3894,9 +3894,9 @@ theorem effectiveFall_le_of_scales
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
         --
-        -- That is the merge's loss.
+        -- That is the upgrade loss, `mergeLoss`, which is 0.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --
@@ -4026,9 +4026,9 @@ theorem effectiveFall_le
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
         --
-        -- That voter falls by at most the computed fall plus its PQ merge loss on `y`'s branch.
+        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
         --
-        -- That is the merge's loss.
+        -- That is the upgrade loss, `mergeLoss`, which is 0.
         effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
           -- Take a voter credited more on that branch.
           --

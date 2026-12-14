@@ -145,7 +145,7 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) delayRoom
   obtain ⟨payments, paymentsOk⟩ := computeBuilderPendingPayments_exists_ok named
   obtain ⟨withdrawals, withdrawalsOk⟩ := computeBuilderPendingWithdrawals_exists_ok named quorum
-  -- The merged upgrade runs the worker of `computeValidators` on the one dictionary it builds.
+  -- The upgrade runs the worker of `computeValidators` on the one dictionary it builds.
   have workerOk : computeValidatorsWith (upgradePqDataMap pre)
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre = .ok out := outOk
   -- The sets, then the lookahead, are computed on the upgraded state.
@@ -170,7 +170,7 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
         obtain ⟨size, each⟩ := computeValidators_spec outOk
         have hi : i < pre.validators.data.size := size ▸ ho
         obtain ⟨w, computed, eq⟩ := each i hi ho
-        -- PQ registration changes exit dates and keys but keeps the merged effective balance.
+        -- PQ registration changes exit dates and keys but keeps the effective balance.
         rw [eq, upgradePqKeys_effectiveBalance, upgradePqValidator_eq computed]
         split <;> exact cap pre.validators.data[i] (Array.getElem_mem hi)) ring
     have frame := upgradeAttestingSets_frame writtenOk
@@ -429,7 +429,7 @@ def PqUpgradeReady (pre : BeaconState preset .hegota) : Prop :=
   ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
     PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64)
 
-/-- A successful upgrade of a merged Heze state has `SLOTS_PER_EPOCH` attesting validators.
+/-- A successful upgrade of a filtered Heze state has `SLOTS_PER_EPOCH` attesting validators.
 
 It has them in each epoch that it draws for (spec 196f71028).
 

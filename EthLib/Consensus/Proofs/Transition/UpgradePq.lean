@@ -368,7 +368,7 @@ theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .
       rfl
   rw [foldlM_writeUpgradeAttestingSet_frame folded, first]
 
-/-- The steps of the upgrade of a merged Heze state up to the proposer lookahead.
+/-- The steps of the upgrade of a filtered Heze state up to the proposer lookahead.
 
 It gives the validators of `computeValidators`, and keeps the balances, the slot and the header.
 
@@ -413,7 +413,7 @@ theorem upgradeToPqMergedLookahead_steps {config : Config} {pre : BeaconState pr
   refine ⟨payments, withdrawals, ?_, paymentsOk, withdrawalsOk, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     drawn⟩ <;> rw [frame] <;> first | exact computed | rfl
 
-/-- A successful upgrade of a merged Heze state has the steps of its upgrade up to the lookahead.
+/-- A successful upgrade of a filtered Heze state has the steps of its upgrade up to the lookahead.
 
 They are those of `upgradeToPqMergedLookahead_steps`. -/
 theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .hegota}
@@ -439,7 +439,7 @@ theorem upgradeToPqMerged_steps {config : Config} {pre : BeaconState preset .heg
   have steps := upgradeToPqMergedLookahead_steps ok
   exact steps
 
-/-- The upgrade of a merged Heze state carries its exit and consolidation queues. -/
+/-- The upgrade of a filtered Heze state carries its exit and consolidation queues. -/
 theorem upgradeToPqMerged_queues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
@@ -468,14 +468,14 @@ theorem upgradeToPqMerged_queues {config : Config} {pre : BeaconState preset .he
   have frame := upgradeAttestingSets_frame setsOk
   refine ⟨?_, ?_, ?_, ?_⟩ <;> rw [frame] <;> rfl
 
-/-- The upgrade of a merged Heze state carries its consolidation queue. -/
+/-- The upgrade of a filtered Heze state carries its consolidation queue. -/
 theorem upgradeToPqMerged_consolidationQueue {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.consolidationBalanceToConsume (by decide) = pre.consolidationBalanceToConsume (by decide) ∧
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) :=
   (upgradeToPqMerged_queues ok).2.2
 
-/-- Take a successful upgrade of a merged Heze state.
+/-- Take a successful upgrade of a filtered Heze state.
 
 It assigns the validators that `computeValidators` gives. -/
 theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset .hegota}
@@ -484,13 +484,13 @@ theorem upgradeToPqMerged_validators {config : Config} {pre : BeaconState preset
       .ok post.validators.data :=
   (upgradeToPqMerged_steps ok).choose_spec.choose_spec.1
 
-/-- A successful upgrade of a merged Heze state carries the balances. -/
+/-- A successful upgrade of a filtered Heze state carries the balances. -/
 theorem upgradeToPqMerged_balances {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     post.balances.data = pre.balances.data :=
   (upgradeToPqMerged_steps ok).choose_spec.choose_spec.2.2.2.1
 
-/-- Take a successful upgrade of a merged Heze state.
+/-- Take a successful upgrade of a filtered Heze state.
 
 It keeps the slot and header.
 
@@ -551,7 +551,7 @@ theorem upgradeToPqMerged_validator_bounds {config : Config} {pre : BeaconState 
   rw [eq]
   simpa using ⟨_, Array.getElem?_eq_getElem hi, upgradePqValidator_bounds computed⟩
 
-/-- A successful upgrade of a merged Heze state draws its lookahead on the upgraded state.
+/-- A successful upgrade of a filtered Heze state draws its lookahead on the upgraded state.
 
 The draw reads the registry, the mixes, the attesting sets and the slot, not the lookahead. -/
 theorem upgradeToPqMerged_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
@@ -594,13 +594,13 @@ theorem computePendingDeposits_size_le (pre : BeaconState preset .hegota) :
     (computePendingDeposits pre).size ≤ (pre.pendingDeposits (by decide)).data.size :=
   Array.size_filterMap_le
 
-/-! ## The upgrade to PQ: the merge of consolidation entries, then the merged upgrade -/
+/-! ## The upgrade to PQ: the registration filter, then the upgrade of the filtered state -/
 
-/-- A successful upgrade to PQ merges the consolidation entries, then upgrades the merged state.
+/-- A successful upgrade to PQ filters the registrations, then upgrades the filtered state.
 
-It first removes the registrations written after the finalized slot (spec cf754297d).
+The filter removes the registrations written after the finalized slot (spec cf754297d).
 
-From spec 1747ff569 nothing restarts the departure queues, so the result is the merged upgrade. -/
+From spec 1747ff569 nothing restarts the departure queues, so that upgrade is the result. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged mid,
@@ -639,7 +639,7 @@ theorem removeUnfinalizedRegistrations_frame {pre merged : BeaconState preset .h
 
 /-- Take a successful upgrade to PQ.
 
-It assigns the validators that `computeValidators` gives on the merged state. -/
+It assigns the validators that `computeValidators` gives on the filtered state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : removeUnfinalizedRegistrations pre = merged) :
@@ -649,7 +649,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
   subst mok merge midPost
   exact upgradeToPqMerged_validators (post := mid) upgraded
 
-/-- A successful upgrade to PQ carries the balances of the merged state. -/
+/-- A successful upgrade to PQ carries the balances of the filtered state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : removeUnfinalizedRegistrations pre = merged) :
@@ -662,7 +662,7 @@ theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset 
 
 It keeps the slot and header.
 
-It gives the builders of `computeBuilders` on the merged state.
+It gives the builders of `computeBuilders` on the filtered state.
 
 Their pending payments and withdrawals are those of spec ff6b25d3e.
 
@@ -696,7 +696,7 @@ theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState prese
 
 /-- Take the upgrade to PQ, and a validator after it.
 
-It comes from the one at its index in the merged state.
+It comes from the one at its index in the filtered state.
 
 `upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
@@ -749,7 +749,7 @@ theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota
   simpa [getCurrentEpoch, slot] using next
 
 
-/-- The upgrade of a merged Heze state rewrites its pending deposits with `computePendingDeposits`.
+/-- The upgrade of a filtered state rewrites its pending deposits with `computePendingDeposits`.
 
 It reads the keys of the validators after the upgrade from `pre`. -/
 theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState preset .hegota}
@@ -776,7 +776,7 @@ theorem upgradeToPqMerged_pendingDeposits {config : Config} {pre : BeaconState p
   rw [upgradeAttestingSets_frame setsOk]
   rfl
 
-/-- The upgrade of a merged Heze state keeps the amount of each pending deposit that it keeps.
+/-- The upgrade of a filtered Heze state keeps the amount of each pending deposit that it keeps.
 
 It keeps those that `keptAtPqUpgrade` selects, in order, and rewrites only their keys. -/
 theorem upgradeToPqMerged_pendingAmounts {config : Config} {pre : BeaconState preset .hegota}
@@ -885,7 +885,7 @@ theorem redrawUpgradePtcWindow_getElem {post : BeaconState preset .pq}
     refine ⟨slot, slotOk, ?_⟩
     simp [Serialization.Ssz.RootedVector.elements_ofVector, notBefore, computed]
 
-/-- The window after a successful upgrade of a merged Heze state (spec 196f71028, fork.md).
+/-- The window after a successful upgrade of a filtered Heze state (spec 196f71028, fork.md).
 
 Let `P = SLOTS_PER_EPOCH`, and `e` be the upgrade epoch.
 

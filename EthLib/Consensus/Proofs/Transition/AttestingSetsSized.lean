@@ -298,7 +298,7 @@ theorem upgradeAttestingSets_sized {p q : BeaconState preset .pq}
   obtain ⟨core, orbit⟩ := computeUpgradeAttestingSet_sizes setOk
   exact sized.of_writeCircular ringOk setEpoch core orbit
 
-/-- The upgrade of a merged Heze state gives sets within the sizes. -/
+/-- The upgrade of a filtered Heze state gives sets within the sizes. -/
 theorem upgradeToPqMerged_sized {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     AttestingSetsSized config post := by

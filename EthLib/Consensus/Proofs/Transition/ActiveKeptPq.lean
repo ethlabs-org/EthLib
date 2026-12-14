@@ -129,7 +129,7 @@ theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconStat
       (w.exitEpoch = v.exitEpoch ∨
         (w.exitEpoch = getCurrentEpoch pre ∧ getCurrentEpoch pre ≤ v.exitEpoch)) := by
   constructor
-  · -- The merge, the roles and the keys each keep the activation epoch.
+  · -- The filter, the roles and the keys each keep the activation epoch.
     obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
     obtain ⟨-, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
     obtain ⟨x, xFound, keep⟩ := (removeUnfinalizedRegistrations_positions merge).2.2 i v before

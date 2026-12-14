@@ -1491,7 +1491,7 @@ Before PQ they keep the registry.
 
 The upgrade to PQ keeps the first byte of the credentials at every old index.
 
-That is all the merge keeps of them. -/
+That is all `MergeKeep` records of them; the filter keeps them whole. -/
 private theorem processUpgrades_credentials {forked after : ForkedBeaconState preset}
     (electra : .pectra ≤ forked.fork) (computed : processUpgrades config checks forked = .ok after)
     {i : ℕ} {v : Validator} (found : forked.state.validators.data[i]? = some v) :

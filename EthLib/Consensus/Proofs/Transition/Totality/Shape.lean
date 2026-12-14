@@ -506,7 +506,7 @@ Each pending consolidation keeps its source.
 
 Its target stays or moves to a validator of the registry.
 
-This is as the consolidation merge retargets it. -/
+The registration filter keeps it. -/
 private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧

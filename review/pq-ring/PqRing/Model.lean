@@ -923,7 +923,7 @@ def initializeProposerLookahead (s : RingState preset) :
 
 /-- `compute_validators` [New in PQ:EIP8530] (fork.md at 1747ff569).
 
-It gives the validators of the merged Heze state their XMSS keys and VRF roots (`upgradePqKeys`).
+It gives the validators of the filtered Heze state their XMSS keys and VRF roots (`upgradePqKeys`).
 
 A validator registered in `get_validator_pq_registrations` keeps its epochs and its registered key.
 
@@ -946,7 +946,7 @@ def computeValidators (config : Config) (pre : BeaconState preset .hegota) :
 
 /-- `compute_builders` [New in PQ:EIP8530] (fork.md at 1747ff569), as EthLib computes it.
 
-It gives the builders of the merged Heze state their XMSS keys.
+It gives the builders of the filtered Heze state their XMSS keys.
 
 A registered one keeps its epochs; any other one is withdrawable at the upgrade epoch, or sooner. -/
 def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
@@ -1042,7 +1042,7 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   let base ← transition (upgradeToPqMerged config pre)
   let post : BeaconState preset .pq := { base with
     validators := .ofData validators fun before => absurd before (by decide)
-    -- The departure queues carry over from the merged Heze state (fork.md at 1747ff569).
+    -- The departure queues carry over from the filtered Heze state (fork.md at 1747ff569).
     proposerLookahead := fun _ => Vector.replicate _ 0
     builders := fun _ => builders
     builderPendingPayments := fun _ => payments

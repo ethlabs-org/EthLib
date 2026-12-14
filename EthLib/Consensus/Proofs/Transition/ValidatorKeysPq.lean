@@ -144,11 +144,11 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   simp at fresh
   exact fresh v inside same
 
-/-- After the upgrade of a merged Heze state to PQ, no two validators share a key.
+/-- After the upgrade of a filtered Heze state to PQ, no two validators share a key.
 
 Otherwise two BLS keys of the registry derive one XMSS key.
 
-The registrations of the merged state hold distinct keys.
+The registrations of the filtered state hold distinct keys.
 
 A registered key is the derived key of no validator, so a registered and a derived key differ. -/
 theorem upgradeToPqMerged_pubkeysDistinct {pre : BeaconState preset .hegota}
@@ -208,7 +208,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     (distinct : PubkeysDistinct pre) (keys : PqKeysDistinct pre (by decide)) :
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The merge keeps the key at every position.
+  -- The filter keeps the key at every position.
   have positions := removeUnfinalizedRegistrations_positions merge
   have sameKeys : validatorKeys merged = validatorKeys pre := by
     refine List.ext_getElem (by simp [validatorKeys, positions.1]) fun i inMerged inPre => ?_
@@ -385,7 +385,7 @@ theorem Run.pubkeysDistinct_of_noLegacyKeyCollision {g a : ForkedBeaconState pre
 
 /-- **A pending deposit for a validator still tops it up after the upgrade.**
 
-Take a pending deposit of the merged Heze state whose key is first held by validator `position`.
+Take a pending deposit of the filtered Heze state whose key is first held by validator `position`.
 
 After the upgrade the queue holds it with only its key changed.
 
@@ -425,7 +425,7 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
 
 Take a pending deposit of the Heze state whose key is first held by validator `position`.
 
-The merge keeps the pending deposits and the keys of the validators.
+The filter keeps the pending deposits and the keys of the validators.
 
 The upgrade then keeps the deposit with only its key changed, whatever its credentials.
 
@@ -445,12 +445,12 @@ theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureCh
       applyPendingDeposit config checks post after = liftAccessor (do
         increaseBalance post (← liftArith (Uint64.ofNatChecked position)) deposit.amount) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
-  -- The merge keeps the pending deposits.
+  -- The filter keeps the pending deposits.
   have pending :
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
     obtain ⟨_, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
     rw [shape]
-  -- The merge keeps the key of each validator, so the first holder of the key stays.
+  -- The filter keeps the key of each validator, so the first holder of the key stays.
   have firstMerged :
       merged.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position := by
     have keys : merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) :=

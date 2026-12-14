@@ -829,7 +829,7 @@ theorem runCharged_advanceSlotAcross {epochCharge : Nat}
 
 /-- The upgrade from Heze to PQ carries the end of the consolidation queue and the slot.
 
-The merge writes only the registry and the queues of registrations, consolidations and partials.
+The registration filter writes only the registrations.
 
 Since spec 1747ff569 the upgrade restarts neither departure queue: it carries both. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}

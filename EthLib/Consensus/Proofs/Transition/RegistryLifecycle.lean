@@ -1676,7 +1676,7 @@ theorem upgradePqValidator_lifecycleTo {v w : Validator} {epoch delay : Epoch}
 
 Each registered validator must have no exit.
 
-The merge overwrites a consolidation source's exit with the current epoch, raising a past exit. -/
+Before pq-orbit dcf80de99 the merge overwrote a source's exit with the current epoch. -/
 theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     RegistryLifecycleTo (getCurrentEpoch pre) pre post := by

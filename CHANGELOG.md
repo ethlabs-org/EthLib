@@ -12,7 +12,7 @@ Not yet released.
 `pq-orbit` dcf80de99 removes the mass consolidation at the upgrade, and the specification pin moves to it (pq-orbit-swarm task 391).
 The statement changes fall into three groups, and each line below names its group.
 
-- (a) Fewer assumptions: the direct totality and lifecycle theorems drop premises, so each new statement implies the old one.
+- (a) Fewer assumptions: the direct totality and lifecycle theorems drop premises, and callers supply fewer assumptions under the new semantics.
 - (b) Changed meaning: statements about the intermediate state, predicates and callback contexts now describe the filtered state, not the merged one.
   An equality naming that state is a different hypothesis, not a weaker one: in `NoMergeControl` the old merge zeroes validator 1, which the filter keeps.
   Removing a conjunct from a context weakens that context, which strengthens what a provider of a callback must show.

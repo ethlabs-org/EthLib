@@ -35,7 +35,7 @@ Their size, cap and sets follow from the run.
 
 Whether the draws end is a premise, as at every other upgrade.
 
-They also need `SLOTS_PER_EPOCH` validators registered on the merged state, in each epoch drawn.
+They also need `SLOTS_PER_EPOCH` validators registered on the filtered state, in each epoch drawn.
 
 Each is unslashed and active (`PqUpgradeReady`), so that each slot has a member of its committees.
 
@@ -56,15 +56,15 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## The premise that stays open -/
 
-/-- The draws of the upgrade to PQ, on the merged state.
+/-- The draws of the upgrade to PQ, on the filtered state.
 
-In each epoch that the upgrade draws for, `PqUpgradeReady` holds on the merged state (196f71028).
+In each epoch that the upgrade draws for, `PqUpgradeReady` holds on the filtered state (196f71028).
 
 It asks for `SLOTS_PER_EPOCH` registered, unslashed validators, active as the upgrade leaves them.
 
 Given them, and the size and cap of the upgraded registry, the draws of that epoch end.
 
-The upgrade draws on the merged state, so the witnesses are read there.
+The upgrade draws on the filtered state, so the witnesses are read there.
 
 The upgrade reads the state without its unfinalized registrations. -/
 def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Prop :=
@@ -162,9 +162,9 @@ theorem PqUpgradeReady.of_registered {m : BeaconState preset .hegota}
 
 /-! ## Without a registered candidate the upgrade fails -/
 
-/-- A successful upgrade of a merged state draws a proposer of its epoch.
+/-- A successful upgrade of a filtered state draws a proposer of its epoch.
 
-That proposer is a registered, unslashed validator of the merged state, active at the epoch.
+That proposer is a registered, unslashed validator of the filtered state, active at the epoch.
 
 A validator that is not registered exits at the upgrade epoch, so it is not active then.
 
@@ -197,7 +197,7 @@ theorem upgradeToPqMerged_registered_candidate {m : BeaconState preset .hegota}
     ⟨_, w, found, active, unslashed⟩
   clear found active unslashed member
   obtain ⟨i, w, found, active, unslashed⟩ := drawnOne
-  -- The proposer's validator on the upgraded registry comes from one of the merged state.
+  -- The proposer's validator on the upgraded registry comes from one of the filtered state.
   obtain ⟨size, each⟩ := computeValidators_spec computed
   obtain ⟨ho, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have hi : i < m.validators.data.size := size ▸ ho
@@ -245,9 +245,9 @@ theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
   have inactive := none m merge i v found registered unslashed
   exact Bool.false_ne_true (inactive.symm.trans active)
 
-/-! ## The merged payments name builders -/
+/-! ## The payments of the filtered state name builders -/
 
-/-- On the merged state, each nonzero pending payment names a builder of the registry.
+/-- On the filtered state, each nonzero pending payment names a builder of the registry.
 
 The registration filter keeps the payments and the builders.
 
@@ -276,7 +276,7 @@ theorem mergedPayments_named {pre m : BeaconState preset .hegota}
   unfold pendingBuilderTotal at owed
   exact builderIndex_lt_of_balance_pos (by omega)
 
-/-! ## The merged state keeps the effective balances within the budget -/
+/-! ## The filtered state keeps the effective balances within the budget -/
 
 variable {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
 
@@ -291,7 +291,7 @@ theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
   subst merge
   exact holds.effective_le conditions counted
 
-/-- On a run, the payment quorum of the merged state is computed.
+/-- On a run, the payment quorum of the filtered state is computed.
 
 Heze reads no attesting set.
 
@@ -311,7 +311,7 @@ theorem mergedQuorum_exists {m : BeaconState preset .hegota}
 
 /-! ## The ring window after the upgrade -/
 
-/-- The upgrade of a merged state up to the proposer lookahead fills the window of its epoch.
+/-- The upgrade of a filtered state up to the proposer lookahead fills the window of its epoch.
 
 The epoch after its own fits in 64 bits, since the upgrade writes its set. -/
 theorem RingHolds.of_upgradeToPqMergedLookahead (three : preset.ATTESTING_SET_EPOCHS = 3)
@@ -340,7 +340,7 @@ theorem RingHolds.of_upgradeToPqMergedLookahead (three : preset.ATTESTING_SET_EP
   · simp only [getCurrentEpoch, slot]
   · simpa [getCurrentEpoch] using upgradeAttestingSets_next setsOk
 
-/-- The upgrade of a merged state fills the window of its epoch, before the restart. -/
+/-- The upgrade of a filtered state fills the window of its epoch, before the restart. -/
 theorem RingHolds.of_upgradeToPqMerged (three : preset.ATTESTING_SET_EPOCHS = 3)
     {m : BeaconState preset .hegota} {mid : BeaconState preset .pq}
     (ok : upgradeToPqMerged config m = .ok mid) :

@@ -26,7 +26,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- **A run of slots of a chain succeeds across the upgrade to PQ and the epoch ends after it.**
 
-The upgrade succeeds under `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the merged state.
+The upgrade succeeds under `PqUpgradesDrawEnd`, which holds `PqUpgradeReady` on the filtered state.
 
 Its sets give each slot of its epoch and the next a member when the orbit fills the slots.
 
@@ -50,7 +50,7 @@ theorem ChainHolds.processSlotsAcross_exists_ok_of_candidates
     (later : forked.state.slot < slot)
     (within : slot.toNat / preset.SLOTS_PER_EPOCH.toNat ≤ startEpoch + epochs)
     (signers : SignersAtEnds config checks forked (slot.toNat - forked.state.slot.toNat))
-    -- Each due upgrade to PQ meets its draws, with `PqUpgradeReady` on the merged state.
+    -- Each due upgrade to PQ meets its draws, with `PqUpgradeReady` on the filtered state.
     (upgrades : PqUpgradesDrawEnd config checks forked (slot.toNat - forked.state.slot.toNat))
     -- At each epoch end, `SLOTS_PER_EPOCH` candidates in the epoch it draws for: liveness.
     (floor : CandidatesFillAtEnds config checks forked (slot.toNat - forked.state.slot.toNat))

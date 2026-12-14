@@ -1626,7 +1626,7 @@ theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
 
 /-- The upgrade to PQ starts from Heze, and gives each validator the epochs of its role.
 
-The validators after it are `computeValidators` of the merged Heze state.
+The validators after it are `computeValidators` of the filtered Heze state.
 
 `upgradePqValidator` leaves a registered validator's epochs unchanged.
 
@@ -2008,7 +2008,7 @@ The validator is activated by the start epoch of the step.
 
 Or the slot advances to the PQ upgrade, which exits the validator at the upgrade epoch.
 
-The merge does so for a consolidation source.
+Before pq-orbit dcf80de99 the merge did so for a consolidation source.
 
 The assignment does so for an unregistered validator outside the kept role.
 

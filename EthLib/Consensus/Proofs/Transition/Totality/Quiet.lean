@@ -198,7 +198,7 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
-  -- The merge does not write the flags.
+  -- The filter does not write the flags.
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
   subst midPost
   obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
