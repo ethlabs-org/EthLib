@@ -1,7 +1,7 @@
 """Write the known answer of the registration pass at the PQ upgrade."""
 
 # The case pins `process_validator_pq_registrations` at spec 60f972c2b (fork.md :162–203).
-# The first loop switches a registered `0x01` validator to `0x02` unless its threshold is the minimum.
+# The first loop switches a registered `0x01` validator to `0x02` above the minimum threshold.
 # It records the threshold of each validator that is then compounding.
 # The second loop consolidates into a target that recorded a threshold, within the PQ cap.
 # A target needs only its own registration; the PQ data and threshold of the entry are not read.
