@@ -168,16 +168,15 @@ def swapRemoveRegistration {α : Type} (entries : Array α) (target : α → Boo
   | none => entries
   | some i => (entries.swap i.val (entries.size - 1) i.isLt (by have := i.isLt; omega)).pop
 
-/-- From Heze: the state without the first PQ registration of a validator, if it has one.
+/-- From Heze until PQ: the state without the first PQ registration of a validator, if it has one.
 
-Before Heze the state has no registrations, and nothing changes. -/
+Before Heze and from PQ the state has no registrations, and nothing changes. -/
 abbrev removeValidatorPqRegistration (state : BeaconState preset fork)
     (index : ValidatorIndex) :
     BeaconState preset fork :=
   { state with
     validatorPqRegistrations := fun heze =>
-      if .pq ≤ fork then state.validatorPqRegistrations heze
-      else ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
+      ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data
         (·.validatorIndex == index)⟩ }
 
 /-- The state in which a validator starts to exit, unless it has already started. -/

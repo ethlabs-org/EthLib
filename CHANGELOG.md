@@ -7,6 +7,31 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ registration removals have no PQ arm
+
+- **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
+  The pin defines `remove_validator_pq_registration` only at Heze, and PQ's `initiate_validator_exit` and `initiate_validator_consolidation` do not call it.
+  A proof that unfolds the function no longer meets the conditional:
+
+  ```text
+  old: validatorPqRegistrations := fun heze => if .pq ≤ fork then state.validatorPqRegistrations heze
+         else ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
+  new: validatorPqRegistrations := fun heze =>
+         ⟨swapRemoveRegistration (state.validatorPqRegistrations heze).data (·.validatorIndex == index)⟩
+  ```
+
+- **Definition change, no statement change:** `removeBuilderPqRegistration` loses the same arm, since `builderPqRegistrations` is also `During .hegota .pq`.
+  The pin defines `remove_builder_pq_registration` only at Heze, and PQ's `initiate_builder_exit` no longer removes the registration.
+
+  ```text
+  old: builderPqRegistrations := fun heze => if .pq ≤ fork then state.builderPqRegistrations heze
+         else ⟨swapRemoveRegistration (state.builderPqRegistrations heze).data (·.builderPubkey == builderPubkey)⟩
+  new: builderPqRegistrations := fun heze =>
+         ⟨swapRemoveRegistration (state.builderPqRegistrations heze).data (·.builderPubkey == builderPubkey)⟩
+  ```
+
+- New: `removeBuilderPqRegistration_of_pq` (`Proofs/Builders.lean`) says that from PQ the function returns the state unchanged.
+
 ### The deep repricing excludes the cohort, and the deep allowance prices the repricing and the carry
 
 - **Statement change:** `PinPostBooked` takes the counted branch's run (pq-orbit-swarm task 350). The repricing reads the falls of that run's epoch ends, and a headline passes the run that its `toCounted` walks, so no existential premise is added.
