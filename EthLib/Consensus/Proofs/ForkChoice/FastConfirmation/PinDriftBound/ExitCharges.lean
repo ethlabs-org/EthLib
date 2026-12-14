@@ -3187,7 +3187,7 @@ private theorem slashed_deposit_held (h : Setting config checks g split fin pull
     · have nEarly : n.fork < .pq :=
         Nat.lt_of_le_of_lt (fork_le_of_chainSteps postR.chainSteps) (Setting.beforePq h)
       have := Internal.fresh_unslashed toM step h.genesis
-        (.of_lt_pq toM (Nat.lt_of_le_of_lt step.chainStep.fork_le nEarly)) (.of_lt_pq nEarly)
+        (.of_lt_pq toM (Nat.lt_of_le_of_lt step.chainStep.fork_le nEarly))
         (Nat.le_of_not_lt inside) foundN
       simp [this] at slashedN
   have cleanM : bm.slashed = false := by
