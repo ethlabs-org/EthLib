@@ -11919,6 +11919,7 @@ touched fusaka EthLib.Consensus.getNextSyncCommitteeIndices
 touched glamsterdam EthLib.Consensus.getNextSyncCommitteeIndices
 touched hegota EthLib.Consensus.getNextSyncCommitteeIndices
 touched pq EthLib.Consensus.getNextSyncCommitteeIndices
+touched pq EthLib.Consensus.getOrbitAttestationSignatureCount
 touched glamsterdam EthLib.Consensus.getPayloadAttestationDueMs
 touched hegota EthLib.Consensus.getPayloadAttestationDueMs
 touched pq EthLib.Consensus.getPayloadAttestationDueMs
