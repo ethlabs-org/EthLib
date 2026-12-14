@@ -7,6 +7,44 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### BlockCredits drops its unneeded lookahead and wellFormed premises
+
+- **Statement change:** `processOperations_floor` (`Proofs/Transition/BlockCredits.lean`) drops `lookahead` and `wellFormed` (pq-orbit-swarm task 361).
+  The floor reads the slashings, conversions and ledger of the operations, never the flag credit, so it holds at every fork from Electra with no attesting-set premise.
+
+  ```text
+  old: processOperations_floor (electra) (matched) (lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD)
+         (wellFormed : AttestingSetsWellFormed s) (computed) (found) (capped) (unslashed)
+  new: processOperations_floor (electra) (matched) (computed) (found) (capped) (unslashed)
+  ```
+
+- **Statement change:** `BlockCredits.block_balances` drops `lookahead` and keeps `wellFormed`.
+  Its flag-credit clause reads only that the members of the attesting sets of each epoch up to the current one are active there, which a steady step keeps without lookahead.
+
+  ```text
+  old: block_balances (lookahead : .pq ≤ fork → MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD) (wellFormed) (matched) (computed)
+  new: block_balances (wellFormed) (matched) (computed)
+  ```
+
+- **Statement change:** `processBlock_balance_rise_le`, `processBlock_balance_le_creditBound` and `processBlock_balance_le_creditBound_of_fit` (`Proofs/Transition/BlockCreditBound.lean`) drop `lookahead`, which they took only for `block_balances`.
+  `PqRing.blockCredits_le_flagGain` (`review/pq-ring/PqRing/RetainedGain.lean`) drops it too.
+
+  ```text
+  old: processBlock_balance_rise_le (pq) (apart) (lookahead : MIN_SEED_LOOKAHEAD + 1 ≤ MAX_SEED_LOOKAHEAD) (sets) (matched) (ok)
+  new: processBlock_balance_rise_le (pq) (apart) (sets) (matched) (ok)
+  ```
+
+- **Definition change:** the field `BlockCredits.Credited.potential` takes `MembersActive o` before `Reads o base`.
+
+  ```text
+  old: potential : ∀ altair base count, 2 ^ 64 ≤ count → Reads o base → … → …
+  new: potential : ∀ altair base count, 2 ^ 64 ≤ count → MembersActive o → Reads o base → … → …
+  ```
+
+- New: `BlockCredits.MembersActive` and `BlockCredits.MembersActive.of_wellFormed`.
+  `isActiveAt_of_getAttestingIndices_of` (`Proofs/Transition/Totality/FlagsActive.lean`) is now public.
+- `processOperations_floor_of_lt` keeps its statement; its `fork < .pq` premise is now unused, since `processOperations_floor` covers every fork from Electra.
+
 ### The PQ registration removals have no PQ arm
 
 - **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
