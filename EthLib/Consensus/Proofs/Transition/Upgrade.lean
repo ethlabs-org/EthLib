@@ -1396,7 +1396,7 @@ Then the upgrade to PQ keeps the bands.
 
 The registration filter keeps every position, so each keeps its bands, as at the other upgrades.
 
-The proof's second case, a position the filter changes, has no instance (`mergeKeepsAt_always`). -/
+The proof's second case, a position the filter changes, has no instance. -/
 private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (electraCap : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
