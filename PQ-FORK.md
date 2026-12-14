@@ -4819,7 +4819,15 @@ These transition laws change statement at PQ (R3, r728–r731, `work/fradamt/pq-
     - `Store.getSlotCommittee_exists_of_source`: a slot reads in a shuffling source that holds its epoch's set, with well formed sets, a registry within the limit, and a fitting seed. This is `getBeaconCommittee_exists`, which holds at every fork.
     - `Store.Reachable.getCommitteesBetweenSlots_exists_of_pq`: a reachable store reads every window of a known head from the anchor's slot on. Each block state holds its ring window and well formed sets (RingStore, AttestingSetsHold), and `RingHolds.of_processSlots` and `AttestingSetsWellFormed.of_processSlots` carry both to a processed source.
     - **Statement change (r968):** `source_surplus_or_historical_evidence_with` takes `pqWindows` (the committee windows fit) and `callerAdvances` from PQ. `RingWindow.seedRoom` supplies the lookahead bound. The run from genesis supplies the anchor's ring and well-formed sets.
-    - **Open, narrower:** `callerAdvances : ShufflingSourcesAdvance`, that each behind shuffling source processes to its epoch's start within the registry limit. Route: R1's `processEpoch_exists_ok_of_run` (8062e9aa8) through `processSlots_exists_ok`, given a store-level run bound: every held block state is a bounded run state. Of `PqRunInputs`, `fit` (R4c's √total route), `horizon`, `half`, `orbitRoom` and `PqEpochInputs` stay open. The same lemma discharges HistoricalTransport's `ReceiverCommitteeWindowsRead` and HistoricalCoverage's `windowsRead` to the receiver's `ShufflingSourcesAdvance` (R3 wires it).
+    - **Proved from the held-head advance:** `callerAdvances : ShufflingSourcesAdvance`, that each behind shuffling source processes to its epoch's start within the registry limit.
+      This entry listed it as open, narrower; it is no longer open.
+      `HeldHeadAdvanceInputs.shufflingSourcesAdvance` (`FastConfirmation/HeldHeadAdvance.lean`) proves it from PQ, given `forkWindow`.
+      It covers an honest store held at a time up to the limit, on a window whose last epoch is within the horizon.
+      `HeldHeadAdvanceInputs.nearWindowCounts` gives the caller's `NearWindowCounts` from it (L4), and `HeldHeadAdvanceInputs.receiverCommitteeWindowsRead` gives the receiver's `ReceiverCommitteeWindowsRead` (L3).
+      Only the `heldAdvance` headlines discharge them; the `_of_windowsRead` forms, the call invariant and `StepCtx` keep `windowsRead` and `counts` as hypotheses.
+      What stays open are the open fields of `HeldHeadAdvanceInputs`: `floor`, `draws`, `anchorChain`, `depositBudget`, `charged` and `epochsOpen` ([the held-head advance](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor)).
+      The route this entry planned, R1's `processEpoch_exists_ok_of_run` (8062e9aa8) under a store-level run bound, is superseded.
+      The advance reads the chain law `ChainHolds.processSlotsAcross_exists_ok` at each held state's chain witness instead.
   - The receiver's full maximum reads `CheckpointVoterTotalsRead` from `Execution.checkpointVoterTotalsRead` (leaf L5), so SourceWindowMargin no longer takes `voterTotals`.
   - **Same-source loss is zero.** `voterLossIn` compares identical voter lists.
     Both stores get those voters from `Store.forkChoiceBalances source`.
