@@ -60,22 +60,40 @@ theorem requestPubkey_injective {a b : Vector UInt8 36} (same : requestPubkey a 
   simp only [requestPubkey, Vector.toList_append] at bytes
   exact Vector.toList_inj.mp (List.append_cancel_left bytes)
 
-/-- `compute_deposit_pubkey` reads the XMSS key back from its request form.
-
-The request form starts with the XMSS prefix, so it is not legacy. -/
-theorem computeDepositPubkey_requestPubkey (key : Vector UInt8 36) :
-    computeDepositPubkey (requestPubkey key).bytes = key := by
+/-- The request form of an XMSS key is not legacy: its first 12 bytes are the XMSS prefix. -/
+theorem isLegacyPubkey_requestPubkey (key : Vector UInt8 36) :
+    isLegacyPubkey (requestPubkey key).bytes = false := by
   have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
   have front : (requestPubkey key).bytes.extract 0 12 = XMSS_DEPOSIT_PREFIX := by
     apply Vector.toList_inj.mp
     simp only [requestPubkey, Vector.toList_extract, Vector.toList_append, List.drop_zero]
     exact List.take_left' prefixLength
-  have back : (requestPubkey key).bytes.extract 12 48 = key := by
-    apply Vector.toList_inj.mp
-    simp only [requestPubkey, Vector.toList_extract, Vector.toList_append]
-    rw [List.drop_left' prefixLength, List.take_of_length_le (by simp)]
-  simp only [computeDepositPubkey, isLegacyPubkey, front, bne_self_eq_false, Bool.false_eq_true,
-    ↓reduceIte, requestXmssPubkey, back]
+  simp only [isLegacyPubkey, front, bne_self_eq_false]
+
+/-- The last 36 bytes of the request form are the XMSS key. -/
+theorem requestXmssPubkey_requestPubkey (key : Vector UInt8 36) :
+    requestXmssPubkey (requestPubkey key).bytes = key := by
+  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
+  apply Vector.toList_inj.mp
+  simp only [requestXmssPubkey, requestPubkey, Vector.toList_extract, Vector.toList_append]
+  rw [List.drop_left' prefixLength, List.take_of_length_le (by simp)]
+
+/-- `compute_deposit_pubkey` reads the XMSS key back from its request form.
+
+The request form starts with the XMSS prefix, so it is not legacy. -/
+theorem computeDepositPubkey_requestPubkey (key : Vector UInt8 36) :
+    computeDepositPubkey (requestPubkey key).bytes = key := by
+  simp only [computeDepositPubkey, isLegacyPubkey_requestPubkey, Bool.false_eq_true, ↓reduceIte,
+    requestXmssPubkey_requestPubkey]
+
+/-- `compute_validator_deposit_pubkey` reads the XMSS key back from its request form.
+
+It ignores the withdrawal credentials, since the request form is not legacy. -/
+theorem computeValidatorDepositPubkey_requestPubkey (key : Vector UInt8 36)
+    (withdrawalCredentials : Bytes32) :
+    computeValidatorDepositPubkey (requestPubkey key).bytes withdrawalCredentials = key := by
+  simp only [computeValidatorDepositPubkey, isLegacyPubkey_requestPubkey, Bool.false_eq_true,
+    ↓reduceIte, requestXmssPubkey_requestPubkey]
 
 /-! ## The keys after the upgrade -/
 
@@ -373,21 +391,19 @@ theorem Run.pubkeysDistinct_of_noLegacyKeyCollision {g a : ForkedBeaconState pre
 
 Take a pending deposit of the merged Heze state whose key is first held by validator `position`.
 
-After the upgrade the deposit at the same place keeps its amount.
+After the upgrade the queue holds it with only its key changed.
 
 Its key is the request form of that validator's XMSS key.
 
-If the keys after the upgrade are distinct, `position` is the first validator with that key.
-
-So `applyPendingDeposit` adds the amount to `position`, not to a new legacy validator. -/
+If the keys after the upgrade are distinct, `position` is the first validator with that key. -/
 theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPqMerged config pre = .ok post) (distinct : PubkeysDistinct post)
-    {index position : Nat} {deposit : PendingDeposit}
-    (queued : (pre.pendingDeposits (by decide)).data[index]? = some deposit)
+    {position : Nat} {deposit : PendingDeposit}
+    (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
-    ∃ after : PendingDeposit, (post.pendingDeposits (by decide)).data[index]? = some after ∧
-      after.amount = deposit.amount ∧
+    ∃ after ∈ (post.pendingDeposits (by decide)).data,
+      { after with pubkey := deposit.pubkey } = deposit ∧
       post.validators.data.findIdx? (·.pubkey == after.pubkey) = some position := by
   have size := (computeValidators_spec (upgradeToPqMerged_validators ok)).1
   obtain ⟨inPre, found, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp first
@@ -397,9 +413,10 @@ theorem upgradeToPqMerged_pendingDeposit_topUp {config : Config}
     Array.findFinIdx?_eq_some_iff.mpr ⟨found, fun j earlier => by simpa using before j earlier⟩
   refine ⟨{ deposit with pubkey := requestPubkey post.validators.data[position].xmssPubkey },
     ?_, rfl, ?_⟩
-  · rw [upgradeToPqMerged_pendingDeposits ok]
-    simp only [computePendingDeposits, computePendingDepositsWith_eq_scan, Array.getElem?_map,
-      queued, Option.map_some, firstFin, Fin.getElem_fin, upgradePqDataMap_getElem?]
+  · rw [upgradeToPqMerged_pendingDeposits ok, computePendingDeposits,
+      computePendingDepositsWith_eq_scan, Array.mem_filterMap]
+    refine ⟨deposit, queued, ?_⟩
+    simp only [firstFin, Fin.getElem_fin, upgradePqDataMap_getElem?]
     rw [upgradeToPqMerged_pendingKey ok inPre, upgradeToPqMerged_pubkey ok inside]
   · rw [← upgradeToPqMerged_pubkey ok inside]
     refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨inside, by simp, fun j before same => ?_⟩
@@ -414,18 +431,21 @@ Take a pending deposit of the Heze state whose key is first held by validator `p
 
 The merge keeps the pending deposits and the keys of the validators.
 
-The upgrade then rewrites the key of the deposit at the same place and keeps its amount.
+The upgrade then keeps the deposit with only its key changed, whatever its credentials.
 
-If the keys after the upgrade are distinct, `applyPendingDeposit` adds that amount to `position`.
--/
+If the keys after the upgrade are distinct, it reaches `position` with any credentials.
+
+So `applyPendingDeposit` adds its amount to `position`. -/
 theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureChecks}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) (distinct : PubkeysDistinct post)
-    {index position : Nat} {deposit : PendingDeposit}
-    (queued : (pre.pendingDeposits (by decide)).data[index]? = some deposit)
+    {position : Nat} {deposit : PendingDeposit}
+    (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
-    ∃ after : PendingDeposit, (post.pendingDeposits (by decide)).data[index]? = some after ∧
-      after.amount = deposit.amount ∧
+    ∃ after ∈ (post.pendingDeposits (by decide)).data,
+      { after with pubkey := deposit.pubkey } = deposit ∧
+      (∀ withdrawalCredentials : Bytes32,
+        depositTargetPosition post after.pubkey withdrawalCredentials = some position) ∧
       applyPendingDeposit config checks post after = liftAccessor (do
         increaseBalance post (← liftArith (Uint64.ofNatChecked position)) deposit.amount) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
@@ -442,22 +462,25 @@ theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureCh
     have found := congrArg (Array.findIdx? (· == deposit.pubkey)) keys
     simp only [Array.findIdx?_map, Function.comp_def] at found
     exact found.trans first
-  obtain ⟨after, found, amount, holder⟩ :=
+  obtain ⟨after, found, same, holder⟩ :=
     upgradeToPqMerged_pendingDeposit_topUp upgraded distinct (pending ▸ queued) firstMerged
-  refine ⟨after, found, amount, ?_⟩
-  -- The deposit names its validator by the request form of `compute_deposit_pubkey`.
-  have target : depositTargetPosition mid after.pubkey = some position := by
+  have amount : after.amount = deposit.amount := by rw [← same]
+  -- The deposit names its validator by the request form of its XMSS key, whatever its credentials.
+  have target : ∀ withdrawalCredentials : Bytes32,
+      depositTargetPosition mid after.pubkey withdrawalCredentials = some position := by
+    intro withdrawalCredentials
     obtain ⟨inside, named, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp holder
     -- Each key after the upgrade is the request form of its XMSS key.
     have request : after.pubkey = requestPubkey mid.validators.data[position].xmssPubkey := by
       rw [← upgradeToPqMerged_pubkey upgraded inside]
       exact (beq_iff_eq.mp named).symm
-    unfold depositTargetPosition depositRecordPubkey
+    unfold depositTargetPosition validatorDepositRecordPubkey
     rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _),
-      congrArg (fun key : Cryptography.Bls.BLSPubkey => requestPubkey (computeDepositPubkey
-        key.bytes))
-        request, computeDepositPubkey_requestPubkey, ← request]
+      congrArg (fun key : Cryptography.Bls.BLSPubkey => requestPubkey
+        (computeValidatorDepositPubkey key.bytes withdrawalCredentials)) request,
+      computeValidatorDepositPubkey_requestPubkey, ← request]
     exact holder
+  refine ⟨after, found, same, target, ?_⟩
   simp only [applyPendingDeposit, target, amount]
 
 end EthLib.Consensus

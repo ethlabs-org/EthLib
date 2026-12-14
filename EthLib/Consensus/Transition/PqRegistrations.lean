@@ -130,7 +130,9 @@ It stores a preregistration unless the list is full, or the key is already prere
 
 It also refuses the key of a validator, and a key that a pending deposit names.
 
-A pending deposit names `compute_deposit_pubkey` of its key, legacy or not (`is_pending_validator`).
+A pending deposit names `compute_validator_deposit_pubkey` of its key and its credentials.
+
+That is `is_pending_validator` at 9b46ad6ce (beacon-chain.md:1332–1347).
 
 From PQ a validator holds the request form of its XMSS key, which the key test compares. -/
 def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -141,7 +143,8 @@ def processValidatorPreregistrationRequest (state : BeaconState preset fork) (pq
       entries.any (·.pubkey == request.pubkey) then return state
   if state.validators.data.any (·.pubkey == requestPubkey request.pubkey) ||
       (state.pendingDeposits (Nat.le_trans (by decide) pq)).data.any
-        (computeDepositPubkey ·.pubkey.bytes == request.pubkey) then
+        (fun deposit => computeValidatorDepositPubkey deposit.pubkey.bytes
+          deposit.withdrawalCredentials == request.pubkey) then
     return state
   let expiry ← liftAccessor (liftArith
     (addChecked (getCurrentEpoch state) preset.PREREGISTRATION_EXPIRY_EPOCHS))

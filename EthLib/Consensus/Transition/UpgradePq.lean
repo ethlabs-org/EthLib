@@ -298,21 +298,25 @@ A matched deposit also reads `data[index]?`, whose cost depends on the `data` gi
 def computePendingDepositsWith (data : Std.TreeMap Nat (Vector UInt8 72))
     (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   let positions := firstKeyPositions pre.validators.data
-  (pre.pendingDeposits (by decide)).data.map fun deposit =>
+  (pre.pendingDeposits (by decide)).data.filterMap fun deposit =>
     -- The first validator with the key of the deposit, as the spec's registry lookup finds it.
     match positions[deposit.pubkey]? with
     | some index =>
       match pre.validators.data[index]? with
       -- `Bytes48(XMSS_DEPOSIT_PREFIX + validator.pubkey)`, with the XMSS key of the PQ record.
-      | some validator => { deposit with pubkey := (upgradePqKeys data[index]? validator).pubkey }
-      | none => deposit
-    | none => deposit
+      | some validator =>
+        some { deposit with pubkey := (upgradePqKeys data[index]? validator).pubkey }
+      | none => some deposit
+    -- A deposit for no validator keeps a legacy key, and one that names an XMSS key goes.
+    | none => if isLegacyPubkey deposit.pubkey.bytes then some deposit else none
 
-/-- PQ `compute_pending_deposits`, at spec 1747ff569: the pending deposits after the upgrade.
+/-- PQ `compute_pending_deposits`, at 9b46ad6ce (fork.md:398–422): the queue after the upgrade.
 
 A deposit for a validator of the Heze state names that validator's XMSS key in request form.
 
-Any other deposit keeps its key.
+A deposit for no validator keeps its key if it is legacy, and is removed otherwise.
+
+Such a deposit is not valid before the upgrade, since its key field names no BLS key.
 
 The specification reads the key from `validators[index]`, the output of `compute_validators`.
 

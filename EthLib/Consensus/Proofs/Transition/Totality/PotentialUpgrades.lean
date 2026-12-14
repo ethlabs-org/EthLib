@@ -809,13 +809,11 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   refine Nat.le_trans ?_ mergedLe
   have size := (computeValidators_spec (upgradeToPq_validators ok merge)).1
   have balances := upgradeToPq_balances ok merge
-  -- The upgrade of the merged state keeps the amounts of the pending deposits and the slashings.
-  have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList =
+  -- The upgrade of the merged state keeps at most the pending amounts, and the slashings.
+  have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (merged.pendingDeposits (by decide)).data.toList := by
     subst midPost
-    have kept := congrArg (fun a : Array Gwei => (a.toList.map UInt64.toNat).sum)
-      (upgradeToPqMerged_pendingAmounts mok)
-    simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
+    exact pendingAmount_le_of_amounts (upgradeToPqMerged_pendingAmounts mok)
   have slashings : post.slashings = merged.slashings := by
     subst midPost
     replace mok := upgradeToPqMerged_redraw mok
@@ -839,9 +837,8 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     rw [upgradeAttestingSets_frame setsOk]
   unfold supplyPotential
   rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
-    (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending, balances,
-    size]
-  refine Nat.add_le_add_left (sum_map_le_sum_map fun j _ => ?_) _
+    (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), balances, size]
+  refine Nat.add_le_add (Nat.add_le_add_left pending _) (sum_map_le_sum_map fun j _ => ?_)
   cases found : post.validators.data[j]? with
   | none => exact Nat.zero_le _
   | some w =>

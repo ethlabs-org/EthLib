@@ -63,12 +63,12 @@ theorem effectiveBalanceSum_eq_of_reads {fork post : Fork}
 
 It changes the registry and the balances.
 
-The pending deposits keep their amounts: the upgrade rewrites only their keys.
+The pending deposits keep at most their amounts: the upgrade rewrites keys and removes some.
 
 The merge before it moves pending consolidations to new targets, one for one. -/
 private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    pendingAmount (post.pendingDeposits (by decide)).data.toList =
+    pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
       (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
       post.historicalRoots = pre.historicalRoots ∧
@@ -86,13 +86,16 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
   have size : (merged.pendingConsolidations (by decide)).data.size =
       (pre.pendingConsolidations (by decide)).data.size := by
     rw [retargeted, Array.size_map]
-  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
-  -- The upgrade rewrites the key of a pending deposit and keeps its amount.
-  have amounts : pendingAmount (mid.pendingDeposits (by decide)).data.toList =
+  -- The upgrade rewrites the key of a pending deposit it keeps, and keeps its amount.
+  have amounts : pendingAmount (mid.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
-    have kept := congrArg (fun a : Array Gwei => (a.toList.map UInt64.toNat).sum)
-      (upgradeToPqMerged_pendingAmounts mok)
-    simpa [pendingAmount, Array.toList_map, List.map_map, Function.comp_def] using kept
+    have pending :
+        (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
+      obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
+      rw [shape]
+    have bound := pendingAmount_le_of_amounts (upgradeToPqMerged_pendingAmounts mok)
+    rwa [pending] at bound
+  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
   refine ⟨amounts, ?_⟩
   replace mok := upgradeToPqMerged_redraw mok
   obtain ⟨_, _, mok, -, rfl⟩ := mok
@@ -1118,9 +1121,10 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
   obtain ⟨pending, scores, roots, summaries, deposit, consolidationChurn, consolidations,
     queueSize, slashings⟩ := upgradeToPq_carried ok
   have positions := mergeConsolidationRegistrations_positions merge
-  have pendingSum : pendingDepositSum post = pendingDepositSum pre := by
+  have pendingSum : pendingDepositSum post ≤ pendingDepositSum pre := by
     rw [pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
+      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
+    exact pending
   have postBalances : balanceSum post = balanceSum merged := by
     unfold balanceSum
     rw [balances]
@@ -1175,8 +1179,7 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     fun _ => by rw [lists.2.2.2.1]; exact holds.partialWithdrawals (by decide),
     fun _ => by rw [lists.2.2.2.2.1]; exact Nat.zero_le _,
     fun _ => by rw [lists.2.2.2.2.2]; exact Nat.zero_le _⟩
-  · rw [pendingSum]
-    omega
+  · omega
   · rw [scores] at member
     exact holds.scores (by decide) score member
   -- An exit is its old one, the current epoch from the merge, or at most the current epoch.
@@ -1417,7 +1420,7 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), pending]
+      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
     omega
   all_goals simp only [upgradeNext] at computed; cases computed
 

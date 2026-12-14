@@ -29,6 +29,10 @@ A match removes the preregistration before the deposit joins the queue.
 
 Without a matching key the deposit takes the ordinary append path.
 
+From PQ a request that names a legacy key leaves the state unchanged.
+
+Otherwise its key is `compute_validator_deposit_pubkey` of the request's key and credentials.
+
 Only a successful append gives a post-state on either append path. -/
 theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request : DepositRequest) :
     processDepositRequest state electra request = .ok after ↔
@@ -39,7 +43,8 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
               state.slot⟩ = .ok pending ∧
           { recorded with pendingDeposits := fun _ => pending } = after
       if pq : .pq ≤ fork then
-        let key := computeDepositPubkey request.pubkey.bytes
+        if isLegacyPubkey request.pubkey.bytes then state = after else
+        let key := computeValidatorDepositPubkey request.pubkey.bytes request.withdrawalCredentials
         let entries := (state.validatorPreregistrations pq).data
         match entries.find? (·.pubkey == key) with
         | none => appended state
@@ -53,15 +58,28 @@ theorem processDepositRequest_success_iff (electra : .pectra ≤ fork) (request 
     unfold recordDepositRequestsStart
     split <;> first | rfl | split <;> rfl
   by_cases pq : .pq ≤ fork
-  · cases found : (state.validatorPreregistrations pq).data.find?
-        (·.pubkey == computeDepositPubkey request.pubkey.bytes) with
-    | none => simp [processDepositRequest, pq, found, liftAccessor, mapError_ok_iff,
-        addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
-    | some entry => cases matchesEntry : preregistrationMatches entry request <;>
-        simp [processDepositRequest, pq, found, matchesEntry, liftAccessor, mapError_ok_iff,
+  · cases legacy : isLegacyPubkey request.pubkey.bytes
+    · cases found : (state.validatorPreregistrations pq).data.find?
+          (·.pubkey == computeValidatorDepositPubkey request.pubkey.bytes
+            request.withdrawalCredentials) with
+      | none => simp [processDepositRequest, pq, legacy, found, liftAccessor, mapError_ok_iff,
           addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+      | some entry => cases matchesEntry : preregistrationMatches entry request <;>
+          simp [processDepositRequest, pq, legacy, found, matchesEntry, liftAccessor,
+            mapError_ok_iff, addPendingDeposit, bind_ok_iff, pure, Except.pure, slot]
+    · simp [processDepositRequest, pq, legacy, pure, Except.pure]
   · simp [processDepositRequest, pq, liftAccessor, mapError_ok_iff, addPendingDeposit,
       bind_ok_iff, pure, Except.pure, slot]
+
+/-- **From PQ a deposit request that names a legacy key changes nothing.**
+
+Its amount is not credited, and no deposit joins the queue.
+
+So from PQ only deposits pending at the upgrade name a legacy key. -/
+theorem processDepositRequest_of_legacy (electra : .pectra ≤ fork) (pq : .pq ≤ fork)
+    {request : DepositRequest} (legacy : isLegacyPubkey request.pubkey.bytes = true) :
+    processDepositRequest state electra request = .ok state := by
+  simp [processDepositRequest, pq, legacy, pure, Except.pure]
 
 /-- A validator PQ registration request writes only the registrations of validators. -/
 theorem processValidatorPqRegistrationRequest_eq {heze : .hegota ≤ fork ∧ fork < .pq}
