@@ -12,7 +12,7 @@ Row "Byzantine orbit stake is a hypothesis; accountable safety" of `statements.m
 
 It is accepted as a conditional quorum lemma.
 
-At PQ it counts the core only (r1008, r1019, r1019a).
+At PQ it counts the core only (PQ-FORK.md, "Ring: accountable safety counts the core only").
 
 Spec 613c2731b justifies with the core's target votes, weighed against the core's stake.
 
@@ -91,7 +91,11 @@ No orbit member is assumed honest.
   No signed target is a finalized checkpoint here.
 
   `double_vote` proves that premise for two different checkpoints of one epoch.
-- **The span.** The intended application is one epoch or two consecutive epochs (r611 (b)).
+- **The span.** The intended application is one epoch or two consecutive epochs.
+  Commit 9c6061a83 (on branch work/pari/pq-ring-accountable) records that ruling.
+  It wrote the wording after a cross-family recheck.
+  Commit 6211075a5 copied the file byte-for-byte from ae1021002 onto pq-ring.
+  That copy preserves the span wording.
 
   A3's two epochs are not restricted.
 - **Keys.** Both branches' PQ segments run from one common PQ state `X` (`KChain`).
@@ -100,7 +104,7 @@ No orbit member is assumed honest.
 
   `X` is a common PQ state, not a finalized checkpoint.
 
-  The caller supplies that each common signer existed at `X` (`inX`, r1019a).
+  The caller supplies that each common signer existed at `X` (`inX`).
 
   Every step keeps the key of each validator of its registry, so such a signer keeps its key of `X`.
 
@@ -108,14 +112,14 @@ No orbit member is assumed honest.
 
   The ring model has no finality step, and its candidates carry no eligibility stamp.
 
-  It is active at `e₁ ≥ F`, so K0 makes it legacy on neither branch (r1113).
+  It is active at `e₁ ≥ F`, so K0 makes it legacy on neither branch.
 
   That is `KChain.legacy_not_active`, from `LegacyExited L₀ F` at `X`.
 - **Across the upgrade.** The first PQ core is the upgrade's core filtered by the candidates.
 
   That is pq-orbit 0067c1d0b; the upgrade has no entry budget, so A2′ does not read it.
 
-## The bridge to FFG finality is open (r627)
+## The bridge to FFG finality is open
 
 The spec tests the previous and the current core's target votes against the current core total.
 
@@ -131,7 +135,7 @@ It passes the spec and fails the certificate.
 
 Deriving certificates from FFG finality is a separate open row.
 
-## The Heze tail (r601)
+## The Heze tail
 
 Take a Heze-era validator whose key was registered after the last pre-fork finalized checkpoint.
 
@@ -671,9 +675,9 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
     (branch₁ : KChain x s₁.beacon L₀ L₁) (branch₂ : KChain x s₂.beacon L₀ L₂)
     (exited : LegacyExited L₀ F x) (late : F.toNat ≤ e₁.toNat)
-    -- The caller supplies that each common signer existed at `X` (r1019a).
+    -- The caller supplies that each common signer existed at `X`.
     (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < x.validators.data.size)
-    -- Every overlapping pair is slashable; the model has no FFG composition (r611 (a), r627).
+    -- Every overlapping pair is slashable; the model has no FFG composition.
     (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :
     (∀ i ∈ f₁.signers ∩ f₂.signers, keyOf s₁.beacon i = keyOf s₂.beacon i ∧
       keyOf s₁.beacon i = keyOf x i ∧ ((keyOf x i).isSome ∧ ¬ L₁ i ∧ ¬ L₂ i) ∧
