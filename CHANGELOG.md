@@ -85,6 +85,21 @@ pq-orbit-swarm task 492. No existing public statement changes.
 - `Proofs/AccountableSafetyPq/CoreBalancePricing.lean`: `flagPotential`, `previousFlagPotential` and `Run.stepSum_le_flags_of`.
   `Run.stepSum_le_flags` is now the constant-weight corollary of `Run.stepSum_le_flags_of`, with its statement unchanged.
 
+### The orbit priced at its own balance
+
+pq-orbit-swarm task 502. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/OrbitBalanceScenario.lean`:
+  - `OrbitBalanceScenario`: a labelled scenario that at every state along the tail, every validator active at an attesting set's epoch and outside its core has effective balance at most `b`. It bounds the candidate pool of every draw. It is stated on active validators rather than on the candidate list because a member drawn into an orbit can be slashed before its rewards are read and stays reward-eligible.
+  - `orbitMember_active_notCore`, `effectiveBalance_le_of_orbitBalanceScenario` and `orbitWeight_le_orbitSize_of_scenario`: an orbit member read along the tail is active and outside the core, so the scenario bounds its effective balance, and the previous epoch's orbit weighs at most `ORBIT_SIZE * b`.
+- `Proofs/AccountableSafetyPq/ProposerCreditTight.lean`:
+  - `Run.proposerCredits_le_attesting_scenario`: `Run.proposerCredits_le_attesting` at `orbitCap = b`, with `orbitBounded` discharged by the scenario.
+  - `proposerTightScenario_mainnet`: the 32 ETH orbit row at its own `N` and `U`, 2,043.84 ETH against the 371,506 ETH room.
+- `Proofs/AccountableSafetyPq/TailChargesPricing.lean`:
+  - `keysPenaltyPriceOrbit`, `Run.penalties_positions_le_of_orbit`, `Run.penalties_keys_le_of_orbit` and `Run.balanceChargesCap_le_priced_of_orbit`: the penalty price and headline at an orbit weight `O`. The landed `Run.penalties_positions_le`, `Run.penalties_keys_le` and `Run.balanceChargesCap_le_priced` are their `O = ORBIT_SIZE * MAX_EFFECTIVE_BALANCE_ELECTRA` corollaries, with their statements unchanged.
+  - `Run.balanceChargesCap_le_priced_scenario`: the headline at `O = ORBIT_SIZE * b` under the scenario.
+  - Rows: `flagRowMainnetAt`, `tailChargesRowMainnetAt`, `flagRowMainnetAt_values`, `tailChargesRowOrbitBalance_mainnet`, `tailChargesRowOrbitBalance_bounds_mainnet` and `leakToleranceOrbitBalance_mainnet`. The landed rows are the cap case (`flagRowMainnet_eq_at`, `tailChargesRowMainnet_eq_at`): the 32 ETH orbit row at `b` = 32 ETH fits at 252,449.62 ETH, the largest fitting balance is 84.244610732 ETH, and the row tolerates 8 leak epochs.
+
 ### The certified window on the net budget at a ceiling, with queued exits bounded from the run
 
 pq-orbit-swarm task 489. No existing statement changes.
