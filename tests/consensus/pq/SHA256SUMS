@@ -2,6 +2,7 @@
 # Source: ethlabs-org/consensus-specs (Heze registration requests, upstream-ready) at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2
 # Source: ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade) at 196f71028467b7ca50673f33ed70dee65070a78a
 # Source: ethlabs-org/consensus-specs (PQ builder registration slot) at 621f48f1c7ee707eff97cd5f0300d0cac26a6b57
+# Source: ethlabs-org/consensus-specs (PQ consolidations, upstream-ready) at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2
 # Source: ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers) at 0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3
 # Source: ethlabs-org/consensus-specs (PQ orbit known answers) at 4f23e3e64ac8de2f2222257263b59bb4205b8315
 # Source: ethlabs-org/consensus-specs (PQ orbit signature cap) at f48ccf95a960324edc3b5986b9bd690e4cebeca0
@@ -754,6 +755,10 @@ d3175866aefaada4a39eb33b8fdf0e1bd47bcaf05863773b01c4a5545c46855b  minimal/pq/for
 6daf4407171a025b7f0a9edf6339d14aa648c8e22ee5c4e36f17be2adb72e278  minimal/pq/fork/fork/pyspec_tests/fork_unregistered_exited_validator_keeps_exit/meta.yaml
 f23792adcaa9fdb3b34232d0574deb5ef307f9be4cfed8c98799168acf3e0460  minimal/pq/fork/fork/pyspec_tests/fork_unregistered_exited_validator_keeps_exit/post.ssz_snappy
 9e97b631e4df9665c7a3250c7003b98d1ff76ff1e9ce35590b2ace72a98c7852  minimal/pq/fork/fork/pyspec_tests/fork_unregistered_exited_validator_keeps_exit/pre.ssz_snappy
+11b51be41d121ff7f4009f073ee486ebbc105ebde96b0846dc6eb6e0eea50246  minimal/pq/fork/process_validator_pq_registrations/consolidations_order_one_then_two/post.ssz
+b43a947c5f0dddfd11e5525dd59dc076ba40d55c46106fb37a826941021c1050  minimal/pq/fork/process_validator_pq_registrations/consolidations_order_one_then_two/pre.ssz
+61cef5365bb85419b406cb4156f41c17511597f4e7a7243941b983285197088a  minimal/pq/fork/process_validator_pq_registrations/consolidations_order_two_then_one/post.ssz
+4f2fc8f7ac36e1f2df3df65ef89e48087a2ffadbedd748c474a110931775e982  minimal/pq/fork/process_validator_pq_registrations/consolidations_order_two_then_one/pre.ssz
 c0ca74b324c7e5c00481eaf099a5b952bb273501233502a9df225bce98ba8ed9  minimal/pq/fork/process_validator_pq_registrations/registrations_consolidate_and_store_caps/post.ssz
 dbc57896accf9205fc7da8adf0895a664c4a79902d652f4b1db9bd18cb8a06b5  minimal/pq/fork/process_validator_pq_registrations/registrations_consolidate_and_store_caps/pre.ssz
 598ae1ce9c5db71e4ae263fb1b0bfb0af74494008685dd2bd3929838c26c246b  minimal/pq/operations/attestation/pyspec_tests/proposer_reward_is_eighth_of_attesters_base_reward/attestation.ssz_snappy
