@@ -7,6 +7,24 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## PinDriftBound drops `within` on `fresh_unslashed` and `range` on `cap_le_cap_of_run` (pq-orbit-swarm task 362)
+
+**Status: OPEN for review.**
+A cross-family review (pq-orbit-swarm task 358) found that both premises can go.
+
+- `PinDrift.Internal.fresh_unslashed` (`Band.lean`) drops `within : PqUncrossed m.fork n.fork`.
+  The proof splits on the step.
+  A slot step keeps the slashed flag at each position, also across the upgrade to PQ (`slashedFlagAt_advanceSlotAcross`).
+  The first state has no validator at the fresh position, so there is no flag to keep.
+  A block step keeps the fork, so the old proof applies with `PqUncrossed.refl`.
+  It keeps `keys : NoLegacyKeyCollision toM`, which the block case reads.
+- `PinDrift.Internal.cap_le_cap_of_run` (`BalanceBounds.lean`) drops `range : y.fork < .pq ∨ .pq ≤ z.fork`.
+  At every fork `capBoundAt` equals the cap (`capBoundAt_eq_withdrawalMaxEffectiveBalance`), so `Run.validatorCap_mono` gives the bound at both ends of any run.
+  A key absent from the first state has cap zero.
+  The two private PQ-only helpers `capAt_le_of_step_pq` and `capAt_le_of_run_pq` are retired, and `capCeil_path` no longer splits on the fork.
+
+Every caller drops the argument, and no other statement changes.
+
 ## The PQ registration removals have no PQ arm (pq-orbit-swarm task 357)
 
 **Status: OPEN for review.**
@@ -3568,7 +3586,8 @@ Two different BLS keys of the run could derive one XMSS key, so from PQ the regi
   `Run.pubkeysDistinct_of_keys` and `EpochCall.pubkeysDistinct_of_keys` take `keys : NoLegacyKeyCollision run` at every fork.
 - `validatorKeys_prefix_and_distinct_of_chainSteps` takes `within : PqUncrossed x.fork a.fork`: the run does not cross into PQ, whose upgrade rewrites every key.
   `validatorKeys_prefix_and_distinct_of_genesis_chainSteps` takes `early`.
-- These lemmas take `within` or `uncrossed`: `Run.slashed_evidence`, `slashedAt_forward`, `ScheduledAllocation.ofReads`, `HeaderCheck.proposerIndex_eq`, `fresh_unslashed`, `stake_le_add_referenceLoss`.
+- These lemmas take `within` or `uncrossed`: `Run.slashed_evidence`, `slashedAt_forward`, `ScheduledAllocation.ofReads`, `HeaderCheck.proposerIndex_eq`, `stake_le_add_referenceLoss`.
+  `fresh_unslashed` took `within` too, and no longer does ([pq-orbit-swarm task 362](#pindriftbound-drops-within-on-fresh_unslashed-and-range-on-cap_le_cap_of_run-pq-orbit-swarm-task-362)).
 - These take `keys`: `quorum_count`, `view_quorum_count`, `quorum_voters_recent`, `view_voters_recent`, `activeCount_le_refCount` with its `_of_lookahead`, `_mainnet` and `_minimal` forms, `reservedFrame_initial`, `cachedAbsence_of_lookahead`, `initialOwnership_exists`, `initialOwnership_endpointCover`, `increment_le_reference`, `ceiling_unit_of_guard_of_lookahead`, `floor_le_ceiling_of_lookahead`, `first_floor_of_guard_of_lookahead`, `slashed_waits`, `stake_le_add_referenceLoss`.
 - `ReducedTransferProducer` takes `a.fork < .pq` and `b.fork < .pq`, as upstream does; its only producer reads the reference keys before PQ.
 - `quorum_attestations` and `view_quorum_attestations` take `settled` and `late`, and `view_same_epoch`, `view_conflicting_fields_quorums` and `conflicting_fields_quorums` take `settledA` and `settledB`: a vote cast after the upgrade is read under the key of the record (`PqSettledFrom`, `Settled.lean`).
