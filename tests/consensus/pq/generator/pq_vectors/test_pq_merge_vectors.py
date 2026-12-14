@@ -1,10 +1,11 @@
 """Write the known answer of the registration pass at the PQ upgrade."""
 
 # The case pins `process_validator_pq_registrations` at spec 50179bbb9 (fork.md :206–233).
-# A registration into another validator consolidates when the target's own registration has the
-# same PQ data and sweep threshold. The threshold pass then gives each registered validator
-# compounding credentials that store its maximum effective balance, from the balances after the
-# consolidations. The registrations and the pending queues stay.
+# A registration into another validator consolidates when the target's own registration matches.
+# The match is on the PQ data and the sweep threshold.
+# The threshold pass then gives each registered validator compounding credentials.
+# They store its maximum effective balance, from the balances after the consolidations.
+# The registrations and the pending queues stay.
 
 import os
 from pathlib import Path
