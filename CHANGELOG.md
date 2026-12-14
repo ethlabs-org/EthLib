@@ -110,7 +110,7 @@ Every statement change below drops a premise or a definition that only fed the m
 - New: `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`): the rise estimate's merge term is always 0.
   `mergeLoss` can still be positive, from an Electra upgrade in the same slot; PQ-FORK gives the example.
 - Ring review: `upgradeToPqRing`, `hezePqData`, `upgradeLegacy`, `upgradeToPqRing_cases`, `upgradeLegacy_registeredKey`, `upgradeToPqRing_exited`, `upgrade_legacy_not_active` and `accountable_safety_from_upgrade` read the Heze state with no merge premise; `upgradePqData_eq_hezePqData` replaces `upgradePqData_merge`.
-  `MergeSelfControl`, `RegistrationKeysControl` and `ReservedCrossingControl` are retired, and `NoMergeControl` is new.
+  `MergeSelfControl`, `RegistrationKeysControl` and `ReservedCrossingControl` are retired; `NoMergeControl` is new, and `StoredCapCrossingControl` restates the stored-cap half of `ReservedCrossingControl` without the merge.
 - Known answers: the family `pq-merge` and the merge cases are removed; `tests/consensus/pq/README.md` lists them.
 
 ### Five effective-rise helpers are public

@@ -65,12 +65,16 @@ In short, every premise that only fed the merge is dropped, which strengthens ea
   `prefix_request_accepted`: Heze appends a registration whose data is 24 zero bytes then a key that no validator holds, which the old handler refused.
 - **Changed:** in `BoundaryControl`, validator 1's registration is that prefix data, and `mergedFacts_heze` decides the facts on the filtered state.
 - **Retired:** `MergeSelfControl` and `RegistrationKeysControl` checked the merge and the consolidation guard on keys, which no longer exist.
-- **Retired:** `ReservedCrossingControl`, the kernel counterexample to `reservedReplay_upgrades` across the crossing.
-  Its merge-target state has no merge to fail on.
-  Its stored-cap state reached the PQ draw cap only through the merge.
-  Without the merge, the draws of the upgrade read hashes that the kernel cannot evaluate.
-  pq-orbit-swarm task 392 changes the cap that the upgrade writes, so a new stored-cap control should follow it.
-  Until then the stored-cap break rests on the cited reason in [the crossing entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing): from PQ a key's cap is read from its credentials, so clause 8 of the reserve cut can rise without a token.
+- **Restated:** the stored-cap half of `ReservedCrossingControl` is `review/pq-ring/PqRing/StoredCapCrossingControl.lean`, built by `lake build PqRing`.
+  `reservedReplay_upgrades_storedCap_fails` still shows that `reservedReplay_upgrades` needs `within : PqUncrossed u.fork v.fork`: on that state every other premise holds and the conclusion fails.
+  The old state reached the PQ draw cap only through the merge; without it the upgrade's draws would read hashes that the kernel cannot evaluate.
+  The new state, `hezeStored`, is BoundaryControl's Heze state, whose eight registered validators are already at 8,192 ETH, plus validator 8.
+  Validator 8 is registered, still to activate, stores a cap of 8,192 ETH, and has a balance of 2,100 ETH; across the upgrade its capped balance goes from 2,048 to 2,100 ETH with no token.
+  Each key owns its potential, so validators 0 to 7 hold 8,192 ETH of units and validator 8 holds 2,048 ETH.
+  Effective balances of 8,192 ETH are above the Heze cap, so no Heze run reaches the state, as for the old one, which carried no run premise either.
+  pq-orbit-swarm task 392 changes the cap that the upgrade writes, and this control should be rechecked there.
+  `upgradeBalanceReplay_crossing_nonempty` moves there too: the replay of the crossing still lists one event, with limit 0, so `upgradeBalanceReplay_electra_nil` still needs `within`.
+- **Retired:** `reservedReplay_upgrades_merge_fails`, the merge-target half of `ReservedCrossingControl`: its state has no merge to fail on.
 
 ### Known answers
 
@@ -5912,7 +5916,7 @@ At the audit head, the [forced rows](#forced-rows-the-evidence-for-each) listed 
 - Breaks at the crossing, behaviour intended, no loss: `reservedReplay_upgrades` on upgrades that cross into PQ (pq-orbit-swarm task 376).
   From PQ a cap can rise above the effective balance with no tokens minted, so `ReserveCut` clause 8 fails across the upgrade, and so does its potential bound for a merge target.
   The rise is the validator's own balance, which Heze would otherwise have swept; the reserve cut's ledger does not account for it.
-  `ReservedCrossingControl` checked both failures in the kernel; it is retired with the merge, and the stored-cap failure rests on its cited reason ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)).
+  `StoredCapCrossingControl` checks the stored-cap failure in the kernel; the merge-target failure is gone with the merge ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)).
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
 
 ### Mainnet figures
@@ -8403,7 +8407,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
 
 ## The reserved replay of a slot's upgrades stops at the PQ crossing
 
-**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the crossing's replay has limits 0 and 0, the merge-target counterexample has no merge to fail on, and `ReservedCrossingControl` is retired; the stored-cap break rests on its cited reason.
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the crossing's replay has limits 0 and 0, and the merge-target counterexample has no merge to fail on; `StoredCapCrossingControl` restates the stored-cap counterexample without the merge.
 
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.
