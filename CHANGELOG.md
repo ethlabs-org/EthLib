@@ -7,6 +7,10 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Five effective-rise helpers are public
+
+- **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
+
 ### The PQ registration removals have no PQ arm
 
 - **Definition change, no statement change:** `removeValidatorPqRegistration` loses its `if .pq ≤ fork` arm, which could never run, since `validatorPqRegistrations` is `During .hegota .pq` (pq-orbit-swarm task 357).
