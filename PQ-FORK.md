@@ -78,10 +78,13 @@ The six PQ forms of `Execution.confirmedWalk_end_on_honest_heads` (`FastConfirma
 
 ### On misaligned presets a registered validator can sit above its cap
 
-**This property breaks when `MAX_EFFECTIVE_BALANCE_ELECTRA` is not a whole number of increments.** Mainnet and minimal are aligned (`maxEffectiveBalancesAligned_mainnet`, `_minimal`).
+**This property can break when `MAX_EFFECTIVE_BALANCE_ELECTRA` is not a whole number of increments.** Mainnet and minimal are aligned (`maxEffectiveBalancesAligned_mainnet`, `_minimal`).
 At d6491af02 `get_upgrade_max_effective_balance` falls back to the Heze maximum when the sweep threshold is out of range (fork.md:143–163), and the registration pass stores that maximum as a count of increments in the credentials of a compounding validator and caps the effective balance at it (:218–232).
-The cap read back is the count times the increment, so a maximum that is not a whole number of increments reads back rounded down.
+The cap read back is the count times the increment, so a maximum that is not a whole number of increments reads back rounded down, if the rounded value is at least `MIN_ACTIVATION_BALANCE`.
 A registered compounding validator with effective balance `MAX_EFFECTIVE_BALANCE_ELECTRA` then keeps it above its read-back cap, and it has not exited.
+If the rounded value is below the minimum, the property holds.
+For example, increment 4, minimum 6, Electra maximum 7 and PQ maximum 12 satisfy `CapOrder`.
+Count 1 decodes to 4, below the minimum, so the decoder returns 7 and an effective balance of 7 is within the cap (`Consensus/Credentials.lean`).
 A separating example is a single upgrade step built by hand, not a trace from genesis.
 Its preset has increment 2, `MIN_ACTIVATION_BALANCE` 4, `MAX_EFFECTIVE_BALANCE_ELECTRA` 9 and `MAX_EFFECTIVE_BALANCE_PQ` 12.
 Its validator is registered, not exited, compounding and not a target, with balance and effective balance 9 and threshold 0.
