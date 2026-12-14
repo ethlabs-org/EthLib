@@ -45,7 +45,8 @@ A source attester can leave a later set with no exit.
   The control does not run the other steps of the epoch transition, nor the slots between epochs.
   Its inputs are simplified: equal RANDAO mixes and a finalized epoch of 9.
 - That a run state at epoch 13 holds the set that the update of epoch 11 wrote.
-  The ring keeps a set until the update two epochs later overwrites its position.
+  The epoch-11 update writes tag 13.
+  The next scheduled write to that position is tag 16 at the end of epoch 14.
   No run is checked.
 - The same redraw at the minimal and mainnet orbit size, 2048 on both.
   A redraw drops an orbit member only when the candidates outside the core outnumber the orbit.
@@ -59,7 +60,7 @@ open Base Uint64
 
 /-- A source voter that a later read omits, and that has no exit, adds its stake to the omission.
 
-It adds nothing to the near exit reserve.
+The near exit reserve is at most the stake of the other active voters, so it does not count it.
 
 This holds at every fork, configuration and core size, since it reads only the source and the read.
 -/
@@ -70,22 +71,26 @@ theorem dropped_voter_unreserved {preset : Preset} {fork : Fork} {source : Beaco
     (epochs : ℕ) :
     balanceAt source v.toNat ≤ Models.stake (fun u => balanceAt source u.toNat)
         {u ∈ Models.Network.sourceVoters source | u ∉ later} ∧
-      (source.validators.data[v.toNat]?).any (fun validator =>
-        validator.exitEpoch != FAR_FUTURE_EPOCH &&
-          decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
-          decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + epochs)) =
-        false := by
+      Models.Network.exitReserveWithin source epochs ≤ Models.stake
+        (fun u => balanceAt source u.toNat) ((Models.Network.activeVoters source).erase v) := by
   refine ⟨?_, ?_⟩
   · unfold Models.stake
     exact Finset.single_le_sum (f := fun u : ValidatorIndex => balanceAt source u.toNat)
       (fun _ _ => Nat.zero_le _)
       (Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr voter, dropped⟩)
-  · cases found : source.validators.data[v.toNat]? with
-    | none => simp
+  · unfold Models.Network.exitReserveWithin Models.stake
+    apply Finset.sum_le_sum_of_subset
+    intro u member
+    obtain ⟨active, due⟩ := Finset.mem_filter.mp member
+    refine Finset.mem_erase.mpr ⟨?_, active⟩
+    rintro rfl
+    -- `v` has exit epoch `FAR_FUTURE_EPOCH`, so the reserve's test fails on it.
+    cases found : source.validators.data[u.toNat]? with
+    | none => simp [found] at due
     | some validator =>
       rw [found] at noExit
       simp only [Option.map_some, Option.some.injEq] at noExit
-      simp [noExit]
+      simp [found, noExit] at due
 
 #print axioms dropped_voter_unreserved
 
@@ -132,10 +137,8 @@ theorem omitted_exceeds_reserve :
 theorem redraw_instance :
     balanceAt source 1 ≤ Models.stake (fun u => balanceAt source u.toNat)
         {u ∈ Models.Network.sourceVoters source | u ∉ getActiveValidatorIndices redrawn 13} ∧
-      (source.validators.data[(1 : ValidatorIndex).toNat]?).any (fun validator =>
-        validator.exitEpoch != FAR_FUTURE_EPOCH &&
-          decide ((getCurrentEpoch source).toNat < validator.exitEpoch.toNat) &&
-          decide (validator.exitEpoch.toNat ≤ (getCurrentEpoch source).toNat + 2)) = false := by
+      Models.Network.exitReserveWithin source 2 ≤ Models.stake
+        (fun u => balanceAt source u.toNat) ((Models.Network.activeVoters source).erase 1) := by
   obtain ⟨voters, -, at13, -⟩ := redraw_drops
   exact dropped_voter_unreserved (v := 1) (later := getActiveValidatorIndices redrawn 13)
     (by rw [voters]; simp) (by rw [at13]; decide) (by decide +kernel) 2

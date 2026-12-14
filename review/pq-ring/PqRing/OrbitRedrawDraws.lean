@@ -225,7 +225,6 @@ theorem redrawn_core : readCore redrawn = (some [], 500000000) := by
 
 #print axioms redrawn_core
 
-
 /-- The core entry budget of epoch 11 is 0.5 ETH, below validator 1's 32 ETH.
 
 So the core update admits no entrant, and the core stays empty at the minimal `CORE_SIZE`. -/
