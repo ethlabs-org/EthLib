@@ -130,7 +130,7 @@ private theorem mergeConsolidationRegistrations_forkVersions
       increaseBalance s i d = .ok t → t.forkVersions = s.forkVersions := fun computed => by
     obtain ⟨_, set⟩ := increaseBalance_ok computed
     exact setB set
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one : first.forkVersions = pre.forkVersions :=
     (applyUpgradeConsolidations_invariant (fun b => b.forkVersions = pre.forkVersions)
       (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero _ set =>

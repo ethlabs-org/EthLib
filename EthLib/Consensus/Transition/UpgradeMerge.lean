@@ -20,6 +20,10 @@ It does so when the target's own registration holds the same PQ data and thresho
 
 That is spec 50179bbb9, fork.md :83–233.
 
+From ad64fb622 it skips a consolidation that leaves its target above the PQ cap (fork.md :188–194).
+
+It allows one increment above `MAX_EFFECTIVE_BALANCE_PQ`.
+
 Then it gives each validator registered for itself compounding credentials.
 
 They store its maximum effective balance, and its effective balance is capped there.
@@ -108,6 +112,27 @@ def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target 
   let sourceValidator ← getValidator pre source
   pre.setValidator source
     { sourceValidator with effectiveBalance := 0, exitEpoch := epoch, withdrawableEpoch := epoch }
+
+/-- One pass of the first loop of PQ `process_validator_pq_registrations` (ad64fb622, fork.md :190).
+
+It skips a consolidation whose two balances exceed the PQ cap plus one increment.
+
+Otherwise it applies the consolidation and appends its pair to `applied`. -/
+def applyCappedConsolidation
+    (step : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex))
+    (pair : ValidatorIndex × ValidatorIndex) :
+    Except AccessorError (BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) := do
+  let (pre, applied) := step
+  -- The balances are those that the earlier passes left, so a target's grows with each source.
+  --
+  -- Both sums are `Gwei` additions, which fail on overflow.
+  let consolidated ← liftArith
+    (addChecked (← getBalance pre pair.1) (← getBalance pre pair.2))
+  let limit ← liftArith
+    (addChecked preset.MAX_EFFECTIVE_BALANCE_PQ preset.EFFECTIVE_BALANCE_INCREMENT)
+  if consolidated > limit then return (pre, applied)
+  -- The spec's `targets` are the targets of the applied pairs.
+  return (← applyUpgradeConsolidation pre pair.1 pair.2, applied ++ [pair])
 
 /-- The first maximum of `get_upgrade_max_effective_balance` (fork.md :151–157).
 
@@ -214,6 +239,10 @@ abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
 
 It consolidates each validator that registered a matching consolidation into its target.
 
+From ad64fb622 it skips a consolidation whose two balances exceed the PQ cap plus one increment.
+
+Only the applied targets count as targets.
+
 Then it sets the credentials and caps the effective balance of each self-registered validator.
 
 It reads the balances after the consolidations.
@@ -225,9 +254,8 @@ Where the specification fails, it is an error: on a generic preset, or at an unk
 The Lean name stays from the earlier merge, which its readers cite. -/
 def mergeConsolidationRegistrations (pre : BeaconState preset .hegota) :
     Except AccessorError (BeaconState preset .hegota) := do
-  let targetOf := getConsolidationTargets pre
-  let pre ← targetOf.foldlM (fun pre p => applyUpgradeConsolidation pre p.1 p.2) pre
-  -- The set of the targets, read only for membership.
-  (upgradeValidatorRegistrations pre).foldlM (upgradeRegistrationStep (targetOf.map (·.2))) pre
+  let (pre, applied) ← (getConsolidationTargets pre).foldlM applyCappedConsolidation (pre, [])
+  -- The set of the applied targets, read only for membership.
+  (upgradeValidatorRegistrations pre).foldlM (upgradeRegistrationStep (applied.map (·.2))) pre
 
 end EthLib.Consensus

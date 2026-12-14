@@ -42,9 +42,12 @@ def withdrawableAfter (fork delay withdrawable : Nat) (slashed registered moved 
 def registeredAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
   (pqRegisteredIndices (removeUnfinalizedRegistrations pre)).contains i
 
-/-- Whether index `i` is the source of a pair that the upgrade selects. -/
+/-- Whether index `i` is the source of a pair that the upgrade applies.
+
+From ad64fb622 a selected pair above the cap is skipped, and its source is not moved.
+-/
 def movedAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
-  (getConsolidationTargets (removeUnfinalizedRegistrations pre)).any (·.1.toNat == i)
+  (appliedConsolidations (removeUnfinalizedRegistrations pre)).any (·.1.toNat == i)
 
 /-! ## One validator through `compute_validators` -/
 
@@ -190,12 +193,12 @@ private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconS
       merged.validators.data.size = pre.validators.data.size ∧
       (∀ j : Nat, (merged.validators.data[j]?).map Validator.pubkey =
         (pre.validators.data[j]?).map Validator.pubkey) ∧
-      (∀ j : Nat, (getConsolidationTargets pre).any (·.1.toNat == j) = true →
+      (∀ j : Nat, (appliedConsolidations pre).any (·.1.toNat == j) = true →
         ∃ v, merged.validators.data[j]? = some v ∧
           v.exitEpoch = getCurrentEpoch pre ∧ v.withdrawableEpoch = getCurrentEpoch pre) ∧
-      ∀ j : Nat, (getConsolidationTargets pre).any (·.1.toNat == j) = false →
+      ∀ j : Nat, (appliedConsolidations pre).any (·.1.toNat == j) = false →
         (merged.validators.data[j]?).map kept = (pre.validators.data[j]?).map kept := by
-  obtain ⟨_, first, rfl, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok ok
   obtain ⟨regs1, size1, keys1, moved1, kept1⟩ :=
     foldlM_applyUpgradeConsolidation_validators rfl transfers
   obtain ⟨regs2, size2, kept2⟩ := upgradeRegistrationSteps_kept steps
@@ -303,13 +306,13 @@ theorem upgradeToPq_epochs {config : Config} {pre : BeaconState preset .hegota}
       cases registeredAt pre i <;> cases merged.validators.data[i].slashed <;>
         simp [exitAfter, withdrawableAfter, e, d]
 
-/-- Moved: a selected source leaves the upgrade with both epochs at the upgrade epoch.
+/-- Moved: an applied source leaves the upgrade with both epochs at the upgrade epoch.
 
 It needs no premise on owners, activation or slashing, and the source is in the registry. -/
 theorem upgradeToPq_epochs_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre)) :
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
     ∃ w, post.validators.data[source.toNat]? = some w ∧
       w.exitEpoch = getCurrentEpoch pre ∧ w.withdrawableEpoch = getCurrentEpoch pre := by
   have moved : movedAt pre source.toNat = true :=
@@ -324,7 +327,7 @@ theorem upgradeToPq_epochs_of_moved {config : Config} {pre : BeaconState preset 
   simp only [moved, exitAfter, withdrawableAfter, ↓reduceIte] at exit withdrawable
   exact ⟨w, found, UInt64.toNat_inj.mp exit, UInt64.toNat_inj.mp withdrawable⟩
 
-/-- Unregistered: a validator that is not a selected source exits at `min(old, F)`.
+/-- Unregistered: a validator that is not an applied source exits at `min(old, F)`.
 
 It is withdrawable at its old epoch if slashed, and else at `min(old, F + delay)`. -/
 theorem upgradeToPq_epochs_of_unregistered {config : Config} {pre : BeaconState preset .hegota}
@@ -375,7 +378,7 @@ private theorem lt_size_of_registeredAt {config : Config} {pre : BeaconState pre
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     (registered : registeredAt pre i = true) : i < pre.validators.data.size := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨_, first, rfl, transfers, steps⟩ := mergeConsolidationRegistrations_ok merge
+  obtain ⟨first, -, transfers, steps⟩ := mergeConsolidationRegistrations_ok merge
   obtain ⟨regs, size, keys, -⟩ := foldlM_applyUpgradeConsolidation_validators rfl transfers
   obtain ⟨t, member, named⟩ := mem_of_registeredAt registered
   -- The transfers keep the registrations and the keys, so the pass reads the same entries.
@@ -395,6 +398,8 @@ private theorem eq_of_owner {pre : BeaconState preset .hegota}
 
 /-- Stale source: with distinct owners, a stored consolidation entry that is not applied.
 
+It was not selected, or from ad64fb622 its pair was skipped at the cap.
+
 Its validator is neither registered nor moved, so it exits and is withdrawable as stale.
 
 `inRange` assumes that the entry names a validator of the registry. -/
@@ -403,7 +408,7 @@ theorem upgradeToPq_epochs_of_stale {config : Config} {pre : BeaconState preset 
     (owners : OwnersDistinct pre (by decide)) {r : ValidatorPQRegistration}
     (stored : r ∈ (pre.validatorPqRegistrations (by decide)).data)
     (entry : r.targetIndex ≠ r.validatorIndex)
-    (unselected : ∀ p ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre),
+    (unselected : ∀ p ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
       p.1 ≠ r.validatorIndex)
     (inRange : r.validatorIndex.toNat < pre.validators.data.size) :
     ∃ w, post.validators.data[r.validatorIndex.toNat]? = some w ∧
@@ -442,7 +447,8 @@ theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState pr
     · rfl
     obtain ⟨⟨source, target⟩, member, named⟩ := List.any_eq_true.mp moved
     obtain ⟨apart, r, rIn, -, rSource, rTarget, -⟩ :=
-      (mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff owners).mp member
+      (mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff owners).mp
+        ((appliedConsolidations_sublist _).subset member)
     obtain ⟨t, tIn, self, tNamed⟩ := exists_of_registeredAt registered
     have sourceNamed : source.toNat = i := by simpa using named
     have same := eq_of_owner owners rIn tIn (by rw [rSource, tNamed, sourceNamed])

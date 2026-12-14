@@ -544,7 +544,7 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
       (hasExecutionWithdrawalCredential v = true →
         (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) →
         hasCompoundingWithdrawalCredential w = true) := by
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one := PositionsKept.transfers firstFold
   have two : PositionsKept first merged :=
     foldlM_ok_invariant (PositionsKept first) (fun _ _ _ held step => held.trans (.step step))
@@ -656,7 +656,7 @@ theorem mergeConsolidationRegistrations_ownCap (ordered : MergeCapsOrdered prese
     ∃ w, merged.validators.data[i]? = some w ∧
       w.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset .pq w := by
   obtain ⟨r, member, index⟩ := registered
-  obtain ⟨targetOf, first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨first, -, firstFold, secondFold⟩ := mergeConsolidationRegistrations_ok ok
   have one := PositionsKept.transfers firstFold
   rw [upgradeValidatorRegistrations_moves firstFold] at secondFold
   obtain ⟨before, after, split⟩ := List.append_of_mem (Array.mem_toList_iff.mpr member)

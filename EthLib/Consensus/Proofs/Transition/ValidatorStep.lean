@@ -5373,7 +5373,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     (registered : Q → CapOrder preset ∧ RegisteredValidatorsEligible.Eligible pre (by decide))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
-  obtain ⟨targetOf, first, targets, firstFold, secondFold⟩ :=
+  obtain ⟨first, sub, firstFold, secondFold⟩ :=
     mergeConsolidationRegistrations_ok ok
   have one : MergeCapAt Q (getCurrentEpoch pre) pre first := by
     refine (applyUpgradeConsolidations_invariant
@@ -5382,7 +5382,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
         .inl (UInt64.le_refl _)⟩⟩ firstFold).1
     intro b source target d b1 b2 sv b' member _ held _ inc zero sourceRead set
     -- The source names itself by a registration, so it has no exit before the merge.
-    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem targets _ member
+    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
     have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
         v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
       obtain ⟨u, read, exit, -⟩ := (registered q).2 r rIn
