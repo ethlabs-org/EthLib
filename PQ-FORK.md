@@ -1103,6 +1103,21 @@ All statements are new, so none changes an old one.
 | `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target with the entry's data and threshold keeps the entry and makes it match again, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answers `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin the stale case |
 | `removeValidatorPqRegistration_registrations`, `initiateValidatorExit_registrations`, `slashValidator_registrations`, `queueConsolidation_registrations` | none → before PQ, removal is `cancel`. An exit or a slashing cancels the validator's entry exactly when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry. A queued consolidation cancels the source's entry | Proved from the steps of each call |
 
+## Positions in the registration list (mass consolidation: RegistrationOrder)
+
+`MassConsolidation/RegistrationOrder.lean` (namespace `MassConsolidation.Ranked`, pq-orbit-swarm task 383) proves where `process_validator_pq_registration_request` and `remove_validator_pq_registration` put the entries of the validator PQ registration list, at consensus-specs `draft/pq-orbit-consolidations-5996` ad64fb622 (heze/beacon-chain.md:318–325 and 725–792; the file is the same as at d6491af02).
+Admission and Cancellation give membership; these statements give positions.
+They cover only these two handlers: none says that nothing else reorders the list.
+All statements are new, so none changes an old one.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `store_eq_push`, `request_appends` | none → an accepted request of a source with no entry appends its entry, with the current slot, after the unchanged old list | Proved from `store` and `request_eq` |
+| `store_eq_set`, `store_eq_set_of_nodup`, `request_overwrites` | none → a write for an owner whose first entry stands at `i` sets position `i` to the new entry and keeps every other position. With distinct owners, an accepted request of a source with an entry overwrites it in place, and its slot becomes `state.slot` | Proved; distinct owners come from `Run.validatorPqOwnersDistinct` |
+| `step_rejected`, `request_ok_cases` | none → a rejected write keeps the list. A request that succeeds either returns the state itself or passes `SourceChecked` and `admits` and returns `admitted` | Proved by unfolding each guard of the request |
+| `cancel_eq_set_pop`, `cancel_eq_set_pop_of_nodup`, `getElem_cancel`, `size_cancel`, `cancel_eq_self` | none → removing the entry of `v`, whose first entry stands at `i`, copies the last entry to `i` and drops the last position; every other position stays. A validator with no entry leaves the list unchanged | Proved from `swapRemoveRegistration`; `removeValidatorPqRegistration_registrations` (Cancellation) reads the removal as `cancel` |
+| `cancel_reorders`, `reorderEntries`, `reorderTargetData`, `reorderThirdData` | none → from empty registrations, target 0 and validator 1 self-register, then sources 2 and 3 consolidate into 0, each request admitted. Source 2 stands before 3. Removing the entry of validator 1, which is neither source nor target and names itself, moves 3 into its position, ahead of 2 | Proved on the concrete registrations through `store_eq_push` and `cancel_eq_set_pop`, with `simp` and `decide` for each admission and position |
+
 ## A pending source holds no registration, and a pending target only a self-registration (mass consolidation: Queue)
 
 `MassConsolidation/Queue.lean` (namespace `MassConsolidation.Ranked`) proves how the pending consolidation queue and the stored registrations constrain each other from Heze until PQ, at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:610–690 and 725–792).
