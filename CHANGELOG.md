@@ -54,6 +54,35 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 
 - The honest PQ block theorem (`processBlock_honestBlock_collected` and its callers) keeps its statement: the collector's orbit skip proves the cap.
 
+### Justification reads the core target balance through `getCoreTargetBalance`
+
+- New: `getCoreTargetBalance` (`Consensus/Transition/EpochJustification.lean`), PQ `get_core_target_balance` at pq-orbit c57245f6f (pq-orbit-swarm task 364).
+  It returns the total effective balance of the unslashed validators with the timely target flag that are in the core of an epoch.
+- **Definition change, no statement change:** from PQ, `processJustificationAndFinalizationAltair` reads the current core total, then `getCoreTargetBalance` of the previous and the current epoch, as the spec's `process_justification_and_finalization` does at c57245f6f.
+  A successful step weighs the same balances as before.
+  The reads run in the spec's new order, so when several of them fail, the error returned can be a different one.
+  A proof that unfolds the PQ branch meets `getCoreTargetBalance` in place of the inline reads.
+
+### PinDriftBound drops two premises
+
+- **Statement change:** `PinDrift.Internal.fresh_unslashed` drops `within` (pq-orbit-swarm task 362).
+  A validator that first appears in a step is unslashed also when the step crosses into PQ.
+
+  ```text
+  old: fresh_unslashed toM step genesis keys (within : PqUncrossed m.fork n.fork) fresh found
+  new: fresh_unslashed toM step genesis keys fresh found
+  ```
+
+- **Statement change:** `PinDrift.Internal.cap_le_cap_of_run` drops `range`.
+  A key's cap does not fall along any run, including one that crosses into PQ.
+
+  ```text
+  old: cap_le_cap_of_run caps (range : y.fork < .pq ∨ .pq ≤ z.fork) (post : Run config checks z y) i
+  new: cap_le_cap_of_run caps (post : Run config checks z y) i
+  ```
+
+  A caller drops the argument.
+
 ### Three FirstDrop replay lemmas hold at every fork
 
 - **Private statement change, no caller outside `FirstDrop.lean`:** three private theorems of `Proofs/DirectSafety/Apriori/Contracts/FirstDrop.lean` no longer take `early : fork < .pq` (pq-orbit-swarm task 359).
@@ -242,7 +271,7 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 
 ### The deep pin's deposit carry, measured on mainnet
 
-- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured by the pq-cl lead (pq-orbit-swarm task 338): 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
+- Documentation only: PQ-FORK records mainnet's `deposit_balance_to_consume` from ethpandaops' Tracoor archive, measured on pq-orbit-swarm task 338: 551.365 ETH at slot 15,856,211 and a 7-day sampled maximum of 1,954.365 ETH. Depth 40 stays inside the 80% margin at each, at about 98.36% on the parts allowance at the maximum (98.91% on the former interim form). No statement changes.
 
 ### The deep PQ pin reaches depth 40
 
@@ -339,7 +368,7 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
   The private Apriori helpers `penaltyCohort_cohort`, `unslashed_le_cohort` and `electra_slashing` (`DirectSafety/Apriori/Penalties.lean`) take `sets : AttestingSetsWellFormed x.state` in place of `before : x.fork < .pq`.
   `replayRewards_unscaled_credits_zero` (`Apriori/Ceiling.lean`) drops `before`, and `effective_update_at`, `effective_floor_update` and `effective_ceiling_update` (`FastConfirmation/PinDriftBound/Keys.lean`) drop an unused `early`.
   The readers before Gloas pass `AttestingSetsWellFormed.of_lt`, and their statements do not change.
-  PQ-FORK's r914 entry records each helper, and the PQ premises that stay, with a counterexample or the reason.
+  PQ-FORK.md's "Open mirror gaps" records each helper, and the PQ premises that stay, with a counterexample or the reason.
 
 ### The held-head advance derives that its states are sized
 
@@ -452,7 +481,7 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
   `computeBlockAttestations_eq_error_of_lt` and `slashingSignatureCount_le_of_computeBlockAttestations` (`Consensus/Proofs/HonestBlockAttestations.lean`) state that the collector fails when the slashings alone exceed that cap, and that a successful run has slashings within it.
   The known answers `tests/consensus/pq/minimal/pq/validator/block_attestations` hold the seven calls of the unit tests of ring `pq-orbit` and four scenarios on the count of the slashings' signatures, all generated at `55b1cd6c3`, and `lake exe known-answers` runs them as `pq-block-attestations`.
   `tests/generators.toml` files them under their own generator, `pq pyspec block attestations`.
-- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling r1302) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
+- In Lean, `slashingSignatureCount_le_of_processBlock` (`Consensus/Proofs/HonestBlockAttestationCap.lean`) proves from the `has_valid_signature_counts` check of the operations (ring `55b1cd6c3`, ruling on pq-orbit-swarm task 132) that every PQ block that a state accepts has attester slashings within `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` signatures and `MAX_ATTESTER_SLASHINGS_PQ` entries.
   `computeBlockAttestations_ok_of_processBlock` is `computeBlockAttestations_ok` on the slashings of such a block, without `slashingsFit`.
   `attestationBudget_floor_of_processBlock` bounds the collector's budget below by `MAX_ATTESTATION_SIGNATURES_PER_BLOCK - MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK` for those slashings; `attestationBudget_floor_mainnet` gives 896, which holds two slots of the attesting set (512), and `attestationBudget_floor_minimal` gives 64, which `minimal_attestationFloor_lt_twoSlots` shows is below two slots there (2,048).
 - In Lean, `Run.scheduledCap_kept` proves that a PQ validator with an assigned exit keeps its effective-balance cap.
@@ -2743,7 +2772,6 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 
 - The docstrings that quote PQ spec tags and section names match `pq-orbit` `21ca930a0`, which tags the attesting set's changes `[New in PQ:EIP8558]` and `[Modified in PQ:EIP8558]` and renames the PQ domain table "Domains". No statement changes.
 
-
 ### Changes that break callers
 - In Lean, `Step.pinEndReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/PinBalanceDrift.lean`) weighs each epoch end at the drift's weights only, `2 * G + 4 * L` on branch A and `3 * G + 2 * L` on branch B, and `pinUpliftCharge` is `5 * pinUplift`.
   So `BridgeFits` gets weaker and `PinBranchDriftWithin` stronger; `pinBranchDriftWithin_of_run` proves it with the same hypotheses, and the allowance does not change.
@@ -2761,7 +2789,7 @@ pq-orbit-swarm task 365 ports the orbit signature cap of pq-orbit `f48ccf95a` (u
 - In Lean, from PQ `computeBlockAttestations` takes the attester slashings of the block, as ring `pq-orbit` `fcf6be687` does (cross-family review pending, PQ-FORK "Honest block attestations leave room for attester slashings").
   It stops at `MAX_ATTESTATION_SIGNATURES_PER_BLOCK` less `slashingSignatureCount attesterSlashings`, and fails with an underflow when the slashings alone exceed the cap.
   `CollectedGroups` takes the slashings and counts their signatures with the members; `CollectedGroups.signers_le` and `computeBlockAttestations_caps` bound the set bits plus those signatures.
-  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK` (ruling r1193); from ring `55b1cd6c3` (ruling r1302) `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
+  `computeBlockAttestations_ok` takes the new premise `slashingsFit : slashingSignatureCount attesterSlashings ≤ MAX_ATTESTATION_SIGNATURES_PER_BLOCK` (ruling on pq-orbit-swarm task 132); from ring `55b1cd6c3` (ruling on the same task) `computeBlockAttestations_ok_of_processBlock` discharges it from block processing for the slashings of an accepted block.
   `computeBlockAttestations_covers` counts the slashings in `signatures`, and `computeBlockAttestations_groups`, `CollectedGroups.counts` and `CollectedGroups.length_le` take the slashings.
   `computeBlockAttestations_covers_timely` and `computeBlockAttestations_covers_timely_or_collision` cover `min (cap - slashings) …` eligible pairs.
   `collectBody`, `collectBody_ok`, `collectBody_exists_ok`, `CollectInv`, `collect_loop` and `collected_group_members` take the budget `signatureBudget`, and `computeBlockAttestations_eq` has the failure branch.
