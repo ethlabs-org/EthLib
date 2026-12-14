@@ -66,7 +66,7 @@ It changes the registry and the balances.
 The pending deposits keep at most their amounts: the upgrade rewrites keys and removes some.
 
 The registration filter before it keeps the pending consolidations. -/
-private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
+theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
@@ -117,6 +117,62 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, size, rfl⟩
+
+/-- A successful upgrade to PQ carries the exit balance left to consume. -/
+theorem upgradeToPq_exitBalanceToConsume {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) := by
+  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
+  replace mok := upgradeToPqMerged_redraw mok
+  obtain ⟨_, _, mok, -, rfl⟩ := mok
+  unfold upgradeToPqMergedLookahead at mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  dsimp only at mok
+  split at mok
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
+  simp only [pure, Except.pure, bind, Except.bind] at mok
+  split at mok
+  · cases mok
+  rename_i sets setsOk
+  split at mok
+  · cases mok
+  simp only [Except.ok.injEq] at mok
+  subst mok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+
+/-- A successful upgrade to PQ keeps the latest block hash, and keeps at most its pending deposits.
+-/
+theorem upgradeToPq_hashAndDeposits {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.latestBlockHash (by decide) = pre.latestBlockHash (by decide) ∧
+      (post.pendingDeposits (by decide)).data.size ≤
+        (pre.pendingDeposits (by decide)).data.size := by
+  obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
+  replace mok := upgradeToPqMerged_redraw mok
+  obtain ⟨_, _, mok, -, rfl⟩ := mok
+  unfold upgradeToPqMergedLookahead at mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
+  dsimp only at mok
+  split at mok
+  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at mok
+  simp only [pure, Except.pure, bind, Except.bind] at mok
+  split at mok
+  · cases mok
+  rename_i sets setsOk
+  split at mok
+  · cases mok
+  simp only [Except.ok.injEq] at mok
+  subst mok
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+  exact ⟨rfl, by simpa [computePendingDepositsWith] using Array.size_filterMap_le⟩
 
 private theorem length_le_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)} :
     ∀ {l : List α} {out : List β}, l.filterMapM f = .ok out → out.length ≤ l.length
