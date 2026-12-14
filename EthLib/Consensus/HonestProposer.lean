@@ -333,7 +333,13 @@ def slashingSignatureCount (attesterSlashings : List (AttesterSlashing preset fo
 
 It also takes the attester slashings of the block, whose signatures count toward the block's cap.
 
-It fails when those signatures alone exceed `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`. -/
+It fails when those signatures alone exceed `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`.
+
+At most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` of the signatures are of orbit validators.
+
+At that cap a further orbit single is skipped, so later core singles still fit.
+
+That is `validator.md:369–372` at pq-orbit f48ccf95a. -/
 def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset .pq) (singles : List SingleAttestationPq)
     (attesterSlashings : List (AttesterSlashing preset .pq)) :
@@ -346,6 +352,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
   let signatureBudget := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat - slashed
   let mut groups : Array (Root × AttestationData × List SingleAttestationPq) := #[]
   let mut count := 0
+  let mut orbitCount := 0
   for s in singles do
     if count == signatureBudget then break
     let epoch := computeEpochAtSlot preset s.data.slot
@@ -358,6 +365,11 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
     let root ← (computeSigningRoot s.data domain).mapError .ssz
     if !checks.xmssVerify (getValidatorXmssPubkey state (by decide) s.attesterIndex)
         (pqSigningMessage root) s.signature then continue
+    -- An orbit single at the orbit cap is skipped; the orbit is that of the epoch of its slot.
+    let set ← (getAttestingSet state (by decide) epoch).mapError .accessor
+    let isOrbit := set.orbit.data.contains s.attesterIndex
+    if isOrbit && orbitCount == preset.MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK.toNat then
+      continue
     let dataRoot ← (SszType.hashTreeRoot s.data).mapError .ssz
     if let some i := groups.findFinIdx? (fun g => g.1 == dataRoot) then
       let (key, data, members) := groups[i]
@@ -367,6 +379,7 @@ def computeBlockAttestations (config : Config) (checks : SignatureChecks)
       if groups.size == preset.MAX_ATTESTATIONS_PQ.toNat then continue
       groups := groups.push (dataRoot, s.data, [s])
     count := count + 1
+    if isOrbit then orbitCount := orbitCount + 1
   groups.mapM fun (_, data, members) => do
     let committees := sortedSet (members.map (·.committeeIndex))
     let mut bits := #[]
