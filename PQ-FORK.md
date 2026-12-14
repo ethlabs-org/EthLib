@@ -33,13 +33,11 @@ Heze's `process_validator_pq_registration_request` returns to its upstream form:
 - **No upgrade raises an effective balance:** `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`).
   So `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`) prove the rise estimate's merge term zero.
   Removing the term from `effectiveRise_le` is pq-orbit-swarm task 393.
-- **`mergeLoss` can still be positive.**
-  It reads a slot whose upgrades reach PQ, and charges the effective balance that the upgrades remove at a position.
-  The upgrade to PQ removes none, but an earlier upgrade in the same slot can.
-  For example, with every fork epoch from Electra to PQ equal to 1, the slot that starts epoch 1 runs every upgrade from Deneb to PQ.
-  `upgrade_to_electra` sets the effective balance of each validator still waiting for activation to 0 and queues its balance as a pending deposit (`balanceDrift_upgrade_upper`, its `queuePreActivation` step).
-  A validator with 32 ETH of effective balance and no activation epoch then has `mergeLoss` 32 ETH at that slot.
-  The term stays in `effectiveFall_le`; task 393 decides how to state it.
+- **No step loses effective balance at its upgrades:** `Step.mergeLoss_eq_zero` and `Run.mergeLoss_eq_zero_always` (`EffectiveFall.lean`) prove the fall estimate's merge term zero.
+  A slot whose upgrades reach PQ either starts at Heze, and then runs only the upgrade to PQ, which keeps every effective balance.
+  Or it starts earlier and runs the upgrade to Heze first, which leaves no validator registration.
+  The upgrade to PQ then has no registered candidate to draw and fails (`upgradeToPq_ne_ok_of_no_candidate`), so no such step exists.
+  Removing both merge terms from `effectiveFall_le` and `effectiveRise_le` is pq-orbit-swarm task 393.
 - **Exceptions to keys and owners:** `RegisteredKeysSeparated` loses its consolidation guard, and the registration keys are distinct over every registration.
 
 ### Statements that change
@@ -71,7 +69,10 @@ In short, every premise that only fed the merge is dropped, which strengthens ea
   The new state, `hezeStored`, is BoundaryControl's Heze state, whose eight registered validators are already at 8,192 ETH, plus validator 8.
   Validator 8 is registered, still to activate, stores a cap of 8,192 ETH, and has a balance of 2,100 ETH; across the upgrade its capped balance goes from 2,048 to 2,100 ETH with no token.
   Each key owns its potential, so validators 0 to 7 hold 8,192 ETH of units and validator 8 holds 2,048 ETH.
-  Effective balances of 8,192 ETH are above the Heze cap, so no Heze run reaches the state, as for the old one, which carried no run premise either.
+  The control holds on a constructed state that no Heze run reaches: it shows that `within` is needed, not that a run breaks.
+  Only the eight draw-cap validators are out of reach, since their effective balances of 8,192 ETH are above the Heze cap; validator 8's own record is one Heze allows.
+  The old state carried no run premise either.
+  A reachable variant needs the upgrade's draws to read hashes, which waits for pq-orbit-swarm task 392 or later.
   pq-orbit-swarm task 392 changes the cap that the upgrade writes, and this control should be rechecked there.
   `upgradeBalanceReplay_crossing_nonempty` moves there too: the replay of the crossing still lists one event, with limit 0, so `upgradeBalanceReplay_electra_nil` still needs `within`.
 - **Retired:** `reservedReplay_upgrades_merge_fails`, the merge-target half of `ReservedCrossingControl`: its state has no merge to fail on.
@@ -5811,7 +5812,7 @@ In it the exit comes before the activation and the eligibility, and the withdraw
 
 ## The per-validator fall and rise estimates break at the crossing for a merged validator
 
-**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `Run.mergeGain_eq_zero_always` proves the gain zero, and the loss stays only for an earlier upgrade in the same slot.
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `Run.mergeGain_eq_zero_always` and `Run.mergeLoss_eq_zero_always` prove both terms zero, and pq-orbit-swarm task 393 removes them.
 
 - **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
 - **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
@@ -5946,7 +5947,7 @@ At the audit head, the [forced rows](#forced-rows-the-evidence-for-each) listed 
 - Breaks at the crossing, behaviour intended, no loss: `reservedReplay_upgrades` on upgrades that cross into PQ (pq-orbit-swarm task 376).
   From PQ a cap can rise above the effective balance with no tokens minted, so `ReserveCut` clause 8 fails across the upgrade, and so does its potential bound for a merge target.
   The rise is the validator's own balance, which Heze would otherwise have swept; the reserve cut's ledger does not account for it.
-  `StoredCapCrossingControl` checks the stored-cap failure in the kernel; the merge-target failure is gone with the merge ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)).
+  `StoredCapCrossingControl` checks the stored-cap failure in the kernel, on a constructed state that no Heze run reaches: it shows that `within` is needed, not that a run breaks; the merge-target failure is gone with the merge ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)).
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
 
 ### Mainnet figures
