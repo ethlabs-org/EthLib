@@ -42,7 +42,8 @@ def effectiveBalanceNat (state : BeaconState preset fork) (index : ValidatorInde
 /-- Ring PQ `get_core_rank` at a8b0e5ed6 sorts first by checked balance deficit. -/
 private theorem rank_deficit {state : BeaconState preset fork} {index : ValidatorIndex}
     {rank : Gwei × Nat × ValidatorIndex} (read : getCoreRank state epoch index = .ok rank) :
-    rank.1.toNat + effectiveBalanceNat state index = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    rank.1.toNat + effectiveBalanceNat state index =
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   unfold getCoreRank at read
   obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
   unfold coreRank at read

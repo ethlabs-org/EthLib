@@ -1,11 +1,98 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [dcf80de99](https://github.com/ethlabs-org/consensus-specs/tree/dcf80de991b39b547e913441b86db00fafdf687a/specs/_features/pq), which removes the mass consolidation at the upgrade from `abe21137e`; that commit merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [c49bb00df](https://github.com/ethlabs-org/consensus-specs/tree/c49bb00df4fd744e4bf899c401a77365264d88b2/specs/_features/pq), which keeps Electra's maximum effective balance; its parent `dcf80de99` removes the mass consolidation at the upgrade from `abe21137e`, which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## PQ keeps Electra's maximum effective balance (pq-orbit c49bb00df, pq-orbit-swarm task 392)
+
+**Status: OPEN for review.**
+At `pq-orbit` [c49bb00df](https://github.com/ethlabs-org/consensus-specs/commit/c49bb00df4fd744e4bf899c401a77365264d88b2) the raised maximum effective balance goes.
+`MAX_EFFECTIVE_BALANCE_PQ`, the modified `get_max_effective_balance` that read a cap from bytes 1 and 2 of compounding credentials, `bytes_to_uint16` and `set_max_effective_balance` are removed.
+`compute_balance_weighted_selection` returns to Gloas's form, and `get_core_rank` and the leak bank of `compute_core_indices_and_update_churn` read `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+### What the library mirrors
+
+- `Preset.MAX_EFFECTIVE_BALANCE_PQ`, `bytesToUint16` and `setMaxEffectiveBalance` are removed, and the Beacon API configuration lists no `MAX_EFFECTIVE_BALANCE_PQ`.
+- `withdrawalMaxEffectiveBalance` keeps its name and has no PQ branch: from Electra it is `getMaxEffectiveBalance`.
+- `drawAccepts`, which serves the proposer, sync and PTC draws, compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
+- `coreRank` takes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  The leak lines of `updateCore` and `computeCoreIndicesFrom` are `min kept MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  Task 396 proves its carry bound against a symbolic cap `B`; whichever of 392 and 396 lands second sets `B = 3 · MAX_EFFECTIVE_BALANCE_ELECTRA` and deletes that line.
+
+### What holds outright, since no cap rises at the PQ upgrade
+
+At Heze a compounding validator's cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`, and at PQ it is the same.
+So the upgrade keeps every validator's cap, and each statement below holds with no premise about raised caps.
+
+- **The bands of hysteresis cross the PQ upgrade whole.**
+  `Hysteresis.upgrade` drops `pqCap` and `bands` and gives `Hysteresis`, not `HysteresisUnraised`.
+  `bands` served only the merge-target case of the private `banded_upgradeToPq`, which had no instance after task 391 and which task 393 stripped.
+  `hysteresis_of_run_slot` drops `unraised`, and `updateHysteresisAt_of_run_slot` gives `UpdateHysteresisAt` at every position.
+  `capRaised`, `HysteresisUnraised` and `hysteresisUnraised_of_run_slot` are removed; the readers in QuorumDrift, PinBranchDrift, PinJointEnds and PinDriftBound/PreviousEpochRise lose the argument that refuted a raised cap.
+- **`CapOrder` keeps `activation` and `compounding`.** `pq` (Electra's cap at most the PQ cap) and `pqStored` (the PQ cap fits two bytes in whole increments) existed only for the stored cap.
+- **`MaxEffectiveBalancesAligned` has three conjuncts.** The fourth aligned `MAX_EFFECTIVE_BALANCE_PQ`.
+- **`capBoundAt` is the cap at every fork** (`capBoundAt_eq_withdrawalMaxEffectiveBalance`), now by one unfolding.
+- **The draws are the same on both sides of PQ.** `proposerDraw_of_pectra`, `proposerDraw_eq_of_electra_iff` and `computeBalanceWeightedSelection_eq_of_eq` drop the premise that their forks are on the same side of PQ.
+- **`capMaxAt` is Electra's cap from Electra,** so the reward, horizon and ceiling bounds that held before PQ hold at every fork: `rewardsFit_mainnet`, `rewardsCeiling_mainnet`, `Preset.horizon_mainnet` and their minimal forms drop `early`.
+  Their PQ twins, with the smaller budget of 2^55 Gwei and the shorter horizon of 562,949 epochs, are removed.
+
+`EffectiveWithinOwnCap` is not on this branch: it exists only on the consolidations branch, which this port leaves as it is.
+
+### Mainnet figures at 2,048 ETH
+
+Each new figure has its own `decide` proof; every one that read the cap is four times smaller, or smaller by the cap's share.
+
+| Statement | Old, at 8,192 ETH | New, at 2,048 ETH |
+|---|---:|---:|
+| `coreChurnBudget_mainnet` (accountable core drift) | 106,496 + 16,896·e ETH | 26,624 + 4,224·e ETH |
+| largest PQ total `pinCoreTotal` | 67,108,864 ETH | 16,777,216 ETH |
+| `pinCoreChurn_mainnet` (core entry churn) | 512 ETH | 128 ETH |
+| `pinExitChurn_mainnet` | 2,048 ETH | 512 ETH |
+| `pinConsolidationChurn_mainnet` | 1,024 ETH | 256 ETH |
+| `pinExitEnvelope_mainnet_four` | 28,672 ETH | 7,168 ETH |
+| `pinCoreCharge_mainnet_four` (empty cohort) | 251,904 ETH | 62,976 ETH |
+| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 710,656 ETH, 14.4% of the margin | 521,728 ETH, 10.6% of the margin |
+| `exitReserveBoundWithin_mainnet_pq` (3 epochs) | 20,992 ETH | 8,704 ETH |
+| `baseRewardCeiling_mainnet` | 16,579,846,144 Gwei | 4,144,961,536 Gwei |
+| `orbitFloorBound_mainnet` | 1,393,230,062,551,040 Gwei | 348,307,515,637,760 Gwei |
+| `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei |
+| `blockChargeCapped_mainnet` | 512 epochs | 128 epochs |
+| `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs |
+| leak bank, `core_entry_balance` during a leak | at most 8,192 ETH | at most 2,048 ETH |
+
+### Fast confirmation becomes easier at the same stake
+
+Every reserve term that charges the cap shrinks by a factor of 4.
+
+- **The stress core can now confirm.** For 6,144 members at 32 ETH, the margin at 80% is 78,643.2 ETH.
+  The core charge was 155,648 ETH at depth 0, above it; it is now 38,912 ETH at depth 0 and 62,976 ETH at depth 4, both below.
+  `pinCoreCharge_mainnet_stress` is restated with `<`.
+- **The Threshold rows are not repriced here.** At depth 4 the core charge and the cap that each row subtracts fall from 251,904 + 8,192 to 62,976 + 2,048 ETH, 195,072 ETH less.
+  But the rows' states hold keys at 8,192 ETH (the free seat's key, the heavy orbit members, the joiner at E+1), which no PQ state holds now.
+  So the old rows do not carry over with a shifted margin, and this entry claims no row value.
+  The full rows on the capped ring, with the carry below `3 · 2,048` ETH, are recomputed with task 396's scripts by whichever of 392 and 396 lands second, and replace 396's interim rows.
+- `pinDeepGuard` (40) was priced at 8,192 ETH and is unchanged here; the same recomputation reprices it.
+
+### Controls
+
+- **New:** `review/pq-ring/PqRing/ElectraCapDrawControl.lean`. At PQ on mainnet a balance of 4,096 ETH with draw value `r = 40000`, and one of 2,048 ETH with `r = 65535`, are accepted, as at Heze; the old threshold refused both.
+- **Changed:** `EntryCreditControl` now banks `min(2 · 2,048, 2,048) = 2,048` ETH for two departures of 2,048 ETH (4,096 ETH under the old bank), and ranks a 257 ETH candidate at a deficit of 1,791 ETH (7,935 ETH under the old rank).
+  Its spend is `2,048 + 257 = 2,305` ETH.
+- **Changed:** `TargetExitControl`'s PQ half keeps credentials whose bytes 1 and 2 hold 8,192: `pqTarget_cap_2048` shows the cap is 2,048 ETH, and `pq_target_active_at_2048` that the consolidation raises the balance to 8,192 ETH and the effective balance only to 2,048 ETH.
+- **Changed:** `BoundaryControl` and `NoMergeControl` hold their validators at 2,048 ETH, the cap of the draws; `DrawSyncControl`'s `pqV` is at the Electra cap; `RetainedGain.mainnet_core_headroom` is 0 for a core of 2,048 ETH members, from 37,748,736 ETH.
+- **Retired:** `StoredCapCrossingControl`, whose state needs a stored cap.
+  `reservedReplay_upgrades_storedCap_fails` showed that `reservedReplay_upgrades` needs `within`; with no stored cap that witness is gone, and `within` stays, since the upgrade still exits unregistered validators.
+  Its replay half moves to `review/pq-ring/PqRing/CrossingReplayControl.lean`: on BoundaryControl's Heze state the upgrades cross into PQ and their replay lists the crossing, so `upgradeBalanceReplay_electra_nil` still needs `within`.
+
+### Known answers
+
+The draws change every PQ proposer lookahead and payload timeliness committee, so every kept PQ case is regenerated from pyspec at `3ae1fd48777b1adaa6f71089de0563cf399a6127`, which carries c49bb00df.
+`tests/consensus/pq/README.md` gives the commands and the test IDs, all of which pass there.
+`effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
 
 ## The upgrade to PQ no longer merges consolidation registrations (pq-orbit dcf80de99, pq-orbit-swarm task 391)
 

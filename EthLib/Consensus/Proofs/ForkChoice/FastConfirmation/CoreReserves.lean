@@ -150,7 +150,8 @@ That churn is the total active balance over `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`
 The total reads the attesting set of the current epoch, and is at least one increment. -/
 abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
   max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
+      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
     config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat / 2
 
 /-- From PQ, `RunCoreChurnWithin` at `coreEntryChurnCap`, for a source reached from genesis.
@@ -188,7 +189,8 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     have := List.toFinset_card_le attestingSet.members
     omega
   have weight : stake (fun index => balanceAt update index.toNat) attestingSet.members.toFinset ≤
-      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     (Finset.sum_le_card_nsmul _ _ _ fun index _ => balanceAt_le_pq caps pq capped index.toNat).trans
       (Nat.mul_le_mul_right _ count)
   have totalLe : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat

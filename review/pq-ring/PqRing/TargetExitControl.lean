@@ -62,7 +62,7 @@ V's exit was charged 32 ETH, so `rises` holds there only with `R` ≥ 2016 ETH.
 
 From PQ the same consolidation reaches 2048 ETH, on a second constructed state `p0` at the PQ rules.
 
-There V's credentials hold 8192 in bytes 1 and 2, which stored a cap of 8192 ETH before spec c49bb00df.
+There bytes 1 and 2 of V's credentials hold 8192, a stored cap of 8192 ETH before spec c49bb00df.
 
 S has 8160 ETH, withdrawable at epoch 9.
 

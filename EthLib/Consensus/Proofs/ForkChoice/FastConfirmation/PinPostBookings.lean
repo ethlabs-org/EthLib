@@ -67,7 +67,8 @@ theorem pinCoreTotal_bounds {g x : ForkedBeaconState preset} (genesis : Genesis 
         (run.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
       simpa [capMaxAt_of_pq pq] using bound
   have weight : stake (fun index => balanceAt s index.toNat) attestingSet.members.toFinset ≤
-      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     (Finset.sum_le_card_nsmul _ _ _ fun index _ => capped index.toNat).trans
       (Nat.mul_le_mul_right _ count)
   have small := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt

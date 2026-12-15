@@ -184,7 +184,8 @@ def PinCoreLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBea
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + pinDepth pulled fin * pinCoreChurn config preset)
+        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        pinDepth pulled fin * pinCoreChurn config preset)
 
 /-- The ledger bridge: from the event prices of the two branch ledgers to the pin's prices.
 
@@ -306,7 +307,8 @@ def PinRunLedgerLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeac
     (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinRunBranchLedger config checks pq split last updates
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + pinDepth pulled fin * pinCoreChurn config preset)
+        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        pinDepth pulled fin * pinCoreChurn config preset)
 
 /-- Keys whose exits a branch booked after the split, each at the price it booked.
 
@@ -1803,8 +1805,9 @@ theorem pinCoreCharge_mainnet_control_lt_margin :
 
 /-- For the stress core of 6,144 members at 32 ETH, the charge is below the margin up to depth 4.
 
-The margin at 80% participation is 78,643.2 ETH; the charge is 38,912 ETH at depth 0 and 62,976 ETH
-at depth 4.
+The margin at 80% participation is 78,643.2 ETH.
+
+The charge is 38,912 ETH at depth 0 and 62,976 ETH at depth 4.
 
 With the 8,192 ETH cap before spec c49bb00df it was 155,648 ETH at depth 0, above the margin. -/
 theorem pinCoreCharge_mainnet_stress :

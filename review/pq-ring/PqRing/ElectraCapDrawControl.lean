@@ -5,8 +5,7 @@ import EthLib.Consensus.Accessors
 
 This is the control for the draw threshold of pq-orbit c49bb00df, for pq-orbit-swarm task 392.
 
-Before c49bb00df, PQ `compute_balance_weighted_selection` compared against
-`MAX_EFFECTIVE_BALANCE_PQ`, 8,192 ETH.
+Before c49bb00df, PQ `compute_balance_weighted_selection` compared against 8,192 ETH.
 
 Since then it compares against `MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH, as Gloas does.
 

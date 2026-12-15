@@ -141,7 +141,8 @@ private theorem stake_names_le {state : BeaconState preset fork} :
 private theorem rank_deficit {state : BeaconState preset fork} {epoch : Epoch}
     {index : ValidatorIndex} {rank : Gwei × Nat × ValidatorIndex}
     (read : getCoreRank state epoch index = .ok rank) :
-    rank.1.toNat + effectiveBalanceNat state index = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    rank.1.toNat + effectiveBalanceNat state index =
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   unfold getCoreRank at read
   obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
   unfold coreRank at read
@@ -1063,10 +1064,12 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) :
     ∃ updates, Run.CoreLedger pq run state (coreEntryChurnCap config preset) updates ∧
       coreAdmittedSum config pq updates ≤
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + updates.length * coreEntryChurnCap config preset +
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
       coreDisplacedSum config pq updates ≤
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + updates.length * coreEntryChurnCap config preset +
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have churns : ∀ update, UpdateInputOn config checks source update →

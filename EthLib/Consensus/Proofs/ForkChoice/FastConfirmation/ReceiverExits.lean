@@ -1120,13 +1120,15 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
 
 /-- On mainnet four full attesting sets at the PQ cap fit 64 bits. -/
 theorem windowVoterStakeFits_mainnet :
-    4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
+    4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat *
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
       2 ^ 64 := by
   decide
 
 /-- On minimal four full attesting sets at the PQ cap fit 64 bits. -/
 theorem windowVoterStakeFits_minimal :
-    4 * Preset.minimal.ATTESTING_SET_LIMIT.toNat * Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
+    4 * Preset.minimal.ATTESTING_SET_LIMIT.toNat *
+      Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
       2 ^ 64 := by
   decide
 

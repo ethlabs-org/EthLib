@@ -66,8 +66,10 @@ theorem update_credit {f : Flows} (trace : Trace c s out pq epoch candidates fin
 
 /-- A healthy update leaves less credit than the maximum if every candidate is bounded by it. -/
 theorem healthy_closing_lt (ok : Consensus.updateCore c s pq epoch candidates = .ok (out, final))
-    (healthy : inInactivityLeak s = .ok false) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
+    (healthy : inInactivityLeak s = .ok false) (positive : 0 <
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
     (out.coreEntryBalance pq).toNat < preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   obtain ⟨_, _, _, -, -, -, -, leak | normal⟩ := updateCore_budget ok
   · have impossible := leak.1.1
@@ -119,7 +121,8 @@ inductive Opening (c : Config) (preset : Preset) (fork : Base.Fork) : Gwei → P
   | upgrade : Opening c preset fork 0
   | afterUpdate {s out : BeaconState preset fork} {pq : .pq ≤ fork} {epoch candidates final}
       (ok : Consensus.updateCore c s pq epoch candidates = .ok (out, final))
-      (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
+      (cap : ∀ i ∈ candidates, ∀ b, effectiveBalanceAt s i = .ok b → b ≤
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
       Opening c preset fork (out.coreEntryBalance pq)
 
 /-- All protocol windows obey the non-strict MAX bound, even if they start in a leak. -/

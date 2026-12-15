@@ -7,6 +7,72 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ keeps Electra's maximum effective balance
+
+pq-orbit c49bb00df removes the raised maximum effective balance; pq-orbit-swarm task 392 ports it.
+Validators keep Electra's caps at PQ: compounding credentials no longer store a cap in bytes 1 and 2.
+The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again, and the core rank and the entry budget banked during a leak use it too.
+
+- **Breaking:** `Preset.MAX_EFFECTIVE_BALANCE_PQ` is removed, with its entry in the Beacon API configuration.
+  `bytesToUint16` and `setMaxEffectiveBalance` are removed.
+- **Behaviour change:** `withdrawalMaxEffectiveBalance` has no PQ branch; from Electra it is `getMaxEffectiveBalance` at every fork.
+  `drawAccepts` compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
+  `coreRank` computes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`, and `updateCore` and `computeCoreIndicesFrom` bank at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
+- **Removed:** `capRaised`, `HysteresisUnraised` with `Hysteresis.unraised`, `HysteresisUnraised.hysteresis` and `HysteresisUnraised.updateHysteresisAt`, `hysteresisUnraised_of_run_slot`, `drawMax` and `drawMax_of_lt_pq`, `capMaxAt_le_pq`, `withdrawalMaxEffectiveBalance_setMax_pq`, `storedPq_mainnet`, `storedPq_minimal`, `Preset.horizon_mainnet_pq`, `Preset.horizon_minimal_pq`, `rewardsFit_mainnet_pq`, `rewardsFit_minimal_pq` and `rewardsCeiling_mainnet_pq`; `rewardsFitRoot_mainnet_maxPq` is renamed `rewardsFitRoot_mainnet_electra` and reads the 2,048 ETH cap.
+  No cap rises at the PQ upgrade, so these separated nothing; the statements below hold outright in their place.
+- **Statement change (stronger):** the bands of hysteresis hold at every position across the PQ upgrade.
+
+  ```text
+  old: Hysteresis.upgrade holds electraFloor electraCap (pqCap : MAX_EFFECTIVE_BALANCE_ELECTRA ≤ MAX_EFFECTIVE_BALANCE_PQ) (bands : IncrementWithinUpwardBand) capped computed : HysteresisUnraised after.state
+  new: Hysteresis.upgrade holds electraFloor electraCap capped computed : Hysteresis after.state
+  old: hysteresis_of_run_slot genesis bands caps activation run ok first (unraised : middle.fork < .pq → .pq ≤ last.fork → ∀ v ∈ last.state.validators.data, ¬ capRaised preset v) : Hysteresis last.state
+  new: hysteresis_of_run_slot genesis bands caps activation run ok first : Hysteresis last.state
+  old: updateHysteresisAt_of_run_slot … (early : middle.fork < .pq) : (∀ i, (.pq ≤ last.fork → ∀ v, … → ¬ capRaised preset v) → UpdateHysteresisAt last.state i) ∧ …
+  new: updateHysteresisAt_of_run_slot … : (∀ i, UpdateHysteresisAt last.state i) ∧ …
+  ```
+- **Statement change (narrower premise):** `CapOrder` keeps `activation` and `compounding`; `pq` and `pqStored` are removed.
+  `MaxEffectiveBalancesAligned` drops its fourth conjunct, the alignment of `MAX_EFFECTIVE_BALANCE_PQ`.
+- **Statement change:** the largest cap of a fork is Electra's from Electra.
+
+  ```text
+  old: capMaxAt preset fork = if .pq ≤ fork then MAX_EFFECTIVE_BALANCE_PQ else if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+  new: capMaxAt preset fork = if .pectra ≤ fork then MAX_EFFECTIVE_BALANCE_ELECTRA else MAX_EFFECTIVE_BALANCE
+  old: capMaxAt_le_electra caps (early : fork < .pq) : (capMaxAt preset fork).toNat ≤ MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  new: capMaxAt_le_electra caps : (capMaxAt preset fork).toNat ≤ MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  old: bidCapAt preset fork = if .pq ≤ fork then max MAX_EFFECTIVE_BALANCE_PQ (bidCap preset) else bidCap preset
+  new: bidCapAt preset fork = bidCap preset
+  ```
+  The same `early : fork < .pq` premise leaves `rewardsFit_mainnet`, `rewardsFit_minimal`, `rewardsCeiling_mainnet`, `rewardsCeiling_minimal`, `Preset.horizon_mainnet` and `Preset.horizon_minimal`, which hold at every fork, and `Internal.capMaxAt_le_electra` of the pin.
+  `capMaxAt_of_pq` is new: from PQ `capMaxAt` is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+- **Statement change:** the draw lemmas read the threshold `MAX_EFFECTIVE_BALANCE_ELECTRA` in place of `drawMax preset fork` (`drawAccepts_eq_of_pectra`, the probability and random-oracle bounds), and drop the premise that the two forks are on the same side of PQ (`proposerDraw_of_pectra`, `proposerDraw_eq_of_electra_iff`, `computeBalanceWeightedSelection_eq_of_eq`).
+  `electra_le_capMaxAt` drops `caps`, and `CapStep.compounding` drops `first`.
+- **Statement change:** every statement on `MAX_EFFECTIVE_BALANCE_PQ` reads `MAX_EFFECTIVE_BALANCE_ELECTRA`: the core entry bound, the stake ceilings, the overflow `fits` premises, the pin and drift terms and the totals of the attesting-set updates.
+- **Statement change:** the mainnet figures are recomputed at 2,048 ETH, each by `decide`; PQ-FORK gives old and new.
+
+  ```text
+  coreChurnBudget_mainnet                 old: (106496 + 16896 * epochs) ETH   new: (26624 + 4224 * epochs) ETH
+  pinCoreChurn_mainnet                    old: 512 ETH                         new: 128 ETH
+  pinExitChurn_mainnet                    old: 2048 ETH                        new: 512 ETH
+  pinConsolidationChurn_mainnet           old: 1024 ETH                        new: 256 ETH
+  pinExitEnvelope_mainnet_four            old: 28672 ETH                       new: 7168 ETH
+  pinCoreCharge_mainnet_four              old: 251904 ETH                      new: 62976 ETH
+  pinCoreCharge_mainnet_control           old: 710656 ETH                      new: 521728 ETH
+  exitReserveBoundWithin_mainnet_pq       old: 20992 ETH                       new: 8704 ETH
+  baseRewardCeiling_mainnet               old: 16579846144 Gwei                new: 4144961536 Gwei
+  orbitDeltaFit_mainnet (cap)             old: 2^13 * 10^9                     new: 2^11 * 10^9
+  orbitFloorBound_mainnet                 old: 1393230062551040 Gwei           new: 348307515637760 Gwei
+  epochOrbitFits_of_floor_pqMainnet       old: 10884609863680 Gwei             new: 2721152465920 Gwei
+  blockChargeCapped_mainnet               old: 512 epochs                      new: 128 epochs
+  epochConsolidationChargeCapped_mainnet  old: 1576960 epochs                  new: 394240 epochs
+  ```
+- **Statement change (reversed):** `pinCoreCharge_mainnet_stress` now states that the charge of the 6,144 × 32 ETH stress core is below its margin at depths 0 and 4.
+
+  ```text
+  old: 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 0 0 ∧ 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 4 0
+  new: 5 * pinCoreCharge … 0 0 < 2 * (6144 * 32 * 10^9) ∧ 5 * pinCoreCharge … 4 0 < 2 * (6144 * 32 * 10^9)
+  ```
+- **Known answers:** every kept PQ case is regenerated at pq-orbit 3ae1fd487, and `effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
+
 ### The readers drop the empty merge terms
 
 Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.

@@ -390,7 +390,7 @@ def BlockStep.mainnet : BlockStep :=
     --
     -- A validator that leaves the active set costs about 0.5 ETH, once, at the 2048 ETH cap.
     --
-    -- The registry load at the top of the chain is 21,004,288, so 42 million ETH covers them all, with room.
+    -- The registry load at the top of the chain is 21,004,288, so 42 million ETH covers them all.
     --
     -- The attestations of one block pay at most 70,315 ETH at the budget.
     rewards := 6 * 10 ^ 9, departures := 42 * 10 ^ 15, cap := 70315 * 10 ^ 9,
@@ -994,8 +994,11 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
 
 open EpochStage EpochTrace in
 /-- From rewards to the set update, no stage increases supply.
+
 Mainnet hysteresis gives three times effective stake at most four times balances.
-At supply below `2^63`, adding the cap and one churn gives at most 12,298,019,080,457,508,179 Gwei. -/
+
+At supply below `2^63`, the cap and one churn added give at most 12,298,019,080,457,508,179 Gwei.
+-/
 private theorem movedRoom_of_rewardedSupply {fork : Fork} {state moved : BeaconState Preset.mainnet fork}
     (invariant : Invariant state)
     (funded : ∀ rewarded, EpochTrace (action Config.mainnet checks) [.justification, .inactivity, .rewards]
@@ -1036,7 +1039,8 @@ theorem ChainHolds.movedRoom_pqMainnet {fork : Fork} {state moved : BeaconState 
       state pq scale count bound)
     (computed : EpochTrace.run (EpochStage.action Config.mainnet checks)
       (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved) :
-    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + consolidationChurnCeiling Config.mainnet moved +
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    consolidationChurnCeiling Config.mainnet moved +
       effectiveBalanceSum moved < 2 ^ 64 := by
   apply movedRoom_of_rewardedSupply holds.invariant _ computed
   intro rewarded trace
@@ -1191,7 +1195,8 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
       fun _ read => getBaseRewardTotal_le_budget (advancedHolds.bounded.size_le.trans run.load.1)
         (advancedHolds.bounded.effective_le run elapsed) (by decide) read
     have charge : PqBlockCharge Config.mainnet checks (orbitFloorBound Preset.mainnet
-        Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (2 ^ 57)) r signed after := by
+        Config.mainnet
+          Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (2 ^ 57)) r signed after := by
       apply PqBlockCharge.of_floor (by decide)
       · intro pq s read
         cases Except.ok.inj (advancedOk.symm.trans read)
