@@ -70,4 +70,62 @@ theorem rise_of_subsetRise {a t : ValidatorIndex → Nat} {C : Finset ValidatorI
     (subsetRise : ∀ S ⊆ C, stake t S ≤ stake a S + R) : stake t C ≤ stake a C + R :=
   subsetRise C (Finset.Subset.refl C)
 
+/-- A sum over the distinct elements of a list is at most the sum over the list. -/
+private theorem stake_toFinset_le' (l : List ValidatorIndex) (w : ValidatorIndex → Nat) :
+    stake w l.toFinset ≤ (l.map w).sum := by
+  classical
+  induction l with
+  | nil => simp [stake]
+  | cons a rest ih =>
+    rw [List.toFinset_cons, List.map_cons, List.sum_cons]
+    unfold stake at ih ⊢
+    by_cases present : a ∈ rest.toFinset
+    · rw [Finset.insert_eq_of_mem present]
+      omega
+    · rw [Finset.sum_insert present]
+      omega
+
+/-- **The stake an attesting-set update admits is within the carry and the entry churn.**
+
+The members of the core it writes that are not in the core it reads were admitted.
+
+`computeCoreIndicesFrom_leaves` bounds their stake by the carry and the churn.
+
+The stake is read at the input's balances.
+
+During a leak nothing is admitted. -/
+theorem updateWritten_admitted_le {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (computed : processAttestingSetUpdate config update pq = .ok after) {C : Nat}
+    (churnLe : ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C) :
+    stake (effectiveBalanceNat update)
+        (Models.Network.updateWritten config pq update \ Models.Network.updateRead pq update) ≤
+      (update.coreEntryBalance pq).toNat + C := by
+  classical
+  obtain ⟨candidates, core, middle, previous, coreOk, previousEpochOk, previousOk, writtenSet,
+    readSet⟩ := updateWritten_cases lookahead computed
+  obtain ⟨previousEpoch', previous', displaced, admitted, epochOk', setOk', -, -, -, -, origin,
+      spent⟩ := computeCoreIndicesFrom_leaves coreOk
+  obtain rfl : previousEpoch' = getCurrentEpoch update + 1 := by
+    rw [previousEpochOk] at epochOk'
+    exact (Except.ok.inj epochOk').symm
+  obtain rfl : previous' = previous := by
+    rw [previousOk] at setOk'
+    exact (Except.ok.inj setOk').symm
+  rw [writtenSet, readSet]
+  -- The new members were admitted.
+  have sub : core.toFinset \ previous'.core.data.toList.toFinset ⊆ admitted.toFinset := by
+    intro v member
+    obtain ⟨inCore, notRead⟩ := Finset.mem_sdiff.mp member
+    rcases origin v (List.mem_toFinset.mp inCore) with isAdmitted | inPrevious
+    · exact List.mem_toFinset.mpr isAdmitted
+    · exact absurd (List.mem_toFinset.mpr inPrevious) notRead
+  have bound := (stake_mono (w := effectiveBalanceNat update) sub).trans
+    (stake_toFinset_le' admitted (effectiveBalanceNat update))
+  rcases spent with ⟨-, rfl, -⟩ | ⟨churn, churnOk, budget⟩
+  · simp at bound
+    omega
+  · have := churnLe churn churnOk
+    omega
+
 end EthLib.Consensus
