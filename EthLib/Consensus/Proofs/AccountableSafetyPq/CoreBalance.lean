@@ -202,4 +202,45 @@ theorem position_fall {g x m : ForkedBeaconState preset}
       rfl
     omega
 
+/-! ## The fall of a key to its least held price -/
+
+/-- From PQ, a key of `x` falls to its least held price by at most its charged events.
+
+The events are those of a prefix of the tail, to the first state `R` of the least price's epoch.
+
+The fall also takes the window term and the deficit `d` at `x`.
+
+The key must be present, active and within the registry limit at that `R`. -/
+theorem key_fall {g x u : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (unique : PubkeysDistinct x.state) {i : Nat} {v : Validator}
+    (found : x.state.validators.data[i]? = some v) {w d : Nat}
+    (least : minWeight tail v.pubkey = some w)
+    (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
+    -- At the first state of the epoch of a state that holds the key, the position is active.
+    (entry : ∀ {R m : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
+      Run config checks m u → getCurrentEpoch R.state = getCurrentEpoch m.state →
+      v.pubkey ∈ heldRefKeys m.state →
+      i < R.state.validators.data.size ∧ StakeFall.activeAt R i = true ∧
+        R.state.RegistryWithinLimit) :
+    ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R u)
+      (events : List (BalanceEvent preset)),
+      seg.append post = tail ∧
+        seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events ∧
+        effectiveWeight x.state v.pubkey ≤ w + StakeFall.penalties i events +
+          StakeFall.partials i events + StakeFall.windowTerm preset + d := by
+  obtain ⟨m, pre, rest, split, held, price⟩ := minWeight_attained tail least
+  have inside : i < x.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨R, seg, post, events, splitM, replayed, fall⟩ := position_fall genesis history pre pq
+    caps bands atX inside (fun first second same => entry first second rest same held)
+  have atX' :=
+    effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique found
+  have atM := effectiveWeight_eq_effectiveAt_of_run pq pre unique found
+  refine ⟨R, seg, post.append rest, events, ?_, replayed, ?_⟩
+  · rw [Run.append_assoc, splitM, split]
+  · rw [atX', ← price, atM]
+    exact fall
+
 end EthLib.Consensus.DirectSafety
