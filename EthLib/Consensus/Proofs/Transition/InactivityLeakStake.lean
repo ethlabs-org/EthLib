@@ -204,17 +204,17 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
 
 /-- Two thirds of the core and the orbit need not be two thirds of the core.
 
-With equal weights, the whole orbit of 2,048 and 3,414 of the 6,144 core seats vote.
+With equal weights, the whole orbit of 1,024 and 4,438 of the 7,168 core seats vote.
 
-They are 5,462 of 8,192, at least two thirds; the core seats are below two thirds of 6,144.
+They are 5,462 of 8,192, at least two thirds; the core seats are below two thirds of 7,168.
 
 Thus this balance bound does not imply the PQ core quorum.
 
 Use `twoThirds_of_coreTarget_leakRun` for recovery. -/
 theorem orbitVoters_mainnet :
     2 * (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORBIT_SIZE.toNat) ≤
-        3 * (Config.mainnet.ORBIT_SIZE.toNat + 3414) ∧
-      3 * 3414 < 2 * Config.mainnet.CORE_SIZE.toNat := by
+        3 * (Config.mainnet.ORBIT_SIZE.toNat + 4438) ∧
+      3 * 4438 < 2 * Config.mainnet.CORE_SIZE.toNat := by
   decide
 
 end EthLib.Consensus

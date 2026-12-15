@@ -1699,7 +1699,7 @@ theorem depPre_pos_scan (h : Setting config checks g split fin pulled anc counte
 
 /-- A new validator changes the balance at one position at most. -/
 private theorem addValidatorToRegistry_one_key {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     ∃ k : ℕ, ∀ i, i ≠ k → t.balances.data[i]? = s.balances.data[i]? := by

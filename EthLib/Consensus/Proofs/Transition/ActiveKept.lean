@@ -228,7 +228,7 @@ theorem stepKeeps_slashValidator {slashedIndex : ValidatorIndex}
     (activeStep_slashValidator computed)
 
 private theorem stepKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -261,7 +261,7 @@ private theorem isActiveValidator_of_far {v : Validator}
 
 Its exit moves from the far future, but it was never activated, so activity stays. -/
 private theorem stepKeeps_exitAtOnce {s a : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {index : ValidatorIndex} {validator : Validator} {exit withdrawable : Epoch}
     (addedOk : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a)
@@ -377,7 +377,7 @@ private theorem ExitsStart.append {validator : Validator}
   exact absurd far assigned
 
 private theorem blockKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :

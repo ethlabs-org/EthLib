@@ -345,8 +345,8 @@ theorem size_slotCommitteeMembers_le_mainnet {state : BeaconState Preset.mainnet
     members.size ≤ 256 := by
   have bound := size_slotCommitteeMembers_le_of_attestingSet pq read found
   have slots : Preset.mainnet.SLOTS_PER_EPOCH.toNat = 32 := by decide
-  have coreSize : Config.mainnet.CORE_SIZE.toNat = 6144 := by decide
-  have orbitSize : Config.mainnet.ORBIT_SIZE.toNat = 2048 := by decide
+  have coreSize : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
+  have orbitSize : Config.mainnet.ORBIT_SIZE.toNat = 1024 := by decide
   rw [slots] at bound
   omega
 

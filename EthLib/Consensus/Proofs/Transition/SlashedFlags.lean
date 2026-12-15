@@ -50,7 +50,7 @@ private theorem slashFlags_initiateValidatorExit {config : Config}
 
 /-- A new validator has the same false flag as an absent registry position. -/
 private theorem slashFlags_addValidator {state after : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (run : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     ∀ i, (slashedFlagAt after i).getD false = (slashedFlagAt state i).getD false := by

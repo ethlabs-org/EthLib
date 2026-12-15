@@ -1,4 +1,5 @@
 import PqRing.EnterCoreControl
+import EthLib.Consensus.Transition.StateTransition
 
 /-!
 # Control: one PQ slot that crosses an epoch boundary reduces in the kernel
@@ -19,7 +20,7 @@ It has eight validators, all active from epoch 0, not exiting, at 2048 ETH each.
 
 Its ring holds the sets of epochs 9, 10 and 11, each with all eight validators in the core.
 
-Its finalized epoch is 8, so it does not leak, and the core update ranks its entrants.
+Its finalized epoch is 8, so it does not leak, and the core update ranks the candidates.
 
 Why eight: the PTC of each slot is drawn from the committees of that slot.
 

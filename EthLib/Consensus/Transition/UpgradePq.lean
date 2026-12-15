@@ -70,7 +70,7 @@ The derived keys sit in a search tree, so each registration looks its key up in 
 `getValidatorPqRegistrations_eq_filter` states the scan of the specification. -/
 def getValidatorPqRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
-  let legacy : Std.TreeSet (Vector UInt8 36) :=
+  let legacy : Std.TreeSet (XMSSPubkey) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
   (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
 
@@ -90,7 +90,7 @@ def pqRegisteredIndices (pre : BeaconState preset .hegota) : Std.TreeSet Nat :=
 /-- The PQ data that `compute_validators` reads for an index, by its dictionary of registrations.
 
 A later registration of the index overwrites an earlier one. -/
-def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vector UInt8 72) :=
+def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (PQData) :=
   ((getValidatorPqRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
 
 /-- The dictionary of `compute_validators`: the PQ data of each registered index.
@@ -98,9 +98,9 @@ def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vec
 It filters the registrations once, so a caller that reads many indices derives each BLS key once.
 
 It holds `upgradePqData pre index` at each index (`upgradePqDataMap_getElem?`). -/
-def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (Vector UInt8 72) :=
+def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (PQData) :=
   (getValidatorPqRegistrations pre).foldl
-    (fun (data : Std.TreeMap Nat (Vector UInt8 72)) r =>
+    (fun (data : Std.TreeMap Nat (PQData)) r =>
       data.insert r.validatorIndex.toNat r.pqData)
     {}
 
@@ -111,12 +111,12 @@ A registered validator takes the XMSS key and the VRF root of its PQ data.
 Any other validator takes the key and root derived from its BLS key.
 
 The 48-byte key field takes the request form. -/
-def upgradePqKeys (pqData : Option (Vector UInt8 72)) (v : Validator) : Validator :=
+def upgradePqKeys (pqData : Option (PQData)) (v : Validator) : Validator :=
   let key := match pqData with
     | some data => pqKey data
     | none => computeLegacyXmssPubkey v.pubkey.bytes
   let root := match pqData with
-    | some data => data.extract 36 72
+    | some data => data.extract 40 80
     | none => computeLegacyVrfRoot v.pubkey.bytes
   { v with pubkey := requestPubkey key, xmssPubkey := key, vrfRoot := root }
 
@@ -143,7 +143,7 @@ def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
 /-- `computeValidators` with its dictionary of registrations, `upgradePqDataMap pre`, given.
 
 An index is registered when the dictionary holds data for it. -/
-def computeValidatorsWith (data : Std.TreeMap Nat (Vector UInt8 72)) (withdrawabilityDelay : Epoch)
+def computeValidatorsWith (data : Std.TreeMap Nat (PQData)) (withdrawabilityDelay : Epoch)
     (pre : BeaconState preset .hegota) : Except TransitionError (Array Validator) :=
   pre.validators.data.zipIdx.mapM fun (v, i) =>
     upgradePqKeys data[i]? <$>
@@ -341,7 +341,7 @@ Building it and looking up all `D` deposit keys takes `O((V + D) log(V + 2))` ke
 A matched deposit also reads `data[index]?`, whose cost depends on the `data` given.
 
 `computePendingDepositsWith_eq_scan` states the scan of the specification. -/
-def computePendingDepositsWith (data : Std.TreeMap Nat (Vector UInt8 72))
+def computePendingDepositsWith (data : Std.TreeMap Nat (PQData))
     (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   let positions := firstKeyPositions pre.validators.data
   (pre.pendingDeposits (by decide)).data.filterMap fun deposit =>
