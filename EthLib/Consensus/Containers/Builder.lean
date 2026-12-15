@@ -30,7 +30,7 @@ open Base Cryptography.Bls Serialization.Ssz
 structure Builder where
   /-- Before PQ: the BLS public key of the builder.
 
-  From PQ: the 48 bytes that requests name the builder by, 12 zero bytes then its XMSS key. -/
+  From PQ: the 48 bytes that requests name the builder by, 8 zero bytes then its XMSS key. -/
   pubkey : BLSPubkey
   /-- The version of the builder. -/
   version : UInt8

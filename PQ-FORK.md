@@ -62,6 +62,50 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 - The tables priced by the archived review scripts (`review/pq-ring-fcr-*`, `review/pq-ring-carries-drain`, `review/pq-ring-leak-core`) and the sections that quote them are priced at 6,144 / 2,048 before fb56b74f1; their repricing is a follow-up.
   So are the historical records of earlier ports below, which state the figures of their own commit.
 
+## PQ keys, VRF roots and registration data are 40, 40 and 80 bytes (pq-orbit e956b70f8, pq-orbit-swarm task 451)
+
+**Status: proved; widths follow pq-orbit e956b70f8 (upstream equivalent: consensus-specs PR 6005, 03107a1c5).**
+The containers, requests and registrations read the widths of pq-orbit-swarm task 450's 160-bit leanXMSS: a 40-byte XMSS key and VRF root, 80 bytes of validator registration data, an 8-byte `XMSS_DEPOSIT_PREFIX` and a 2,264-byte signature.
+This task does not change `CORE_SIZE`, `ORBIT_SIZE` or the orbit cap; pq-orbit-swarm task 453 ports those in the same batch.
+
+**Wire layout.** Heze's `ValidatorPQRegistrationRequest` is the 148-byte record of the validator predeploy contract (was 140), and `BuilderPQRegistrationRequest` the 108-byte record of the builder predeploy contract (was 104):
+
+```text
+old: ValidatorPQRegistrationRequest = source_address (20) | validator_pubkey (48) | pq_data (72)
+new: ValidatorPQRegistrationRequest = source_address (20) | validator_pubkey (48) | pq_data (80)
+old: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48)   | pq_data (36)
+new: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48)   | pq_data (40)
+```
+
+`ValidatorPQRegistration` and `BuilderPQRegistration` hold the same `pq_data`.
+Uniqueness compares the first 40 bytes of the data (`pqKey`), and the upgrade splits it at byte 40 into key and VRF root (`data.extract 40 80`, `compute_validators`).
+Every request that names an XMSS key reads `pubkey[8:]` (`requestXmssPubkey`): deposits, builder deposits and exits, withdrawals, the compounding switch and consolidations, and bid gossip.
+A deposit's VRF root is `signature[:40]`, in `computeDepositVrfRoot` and in the preregistration check of `processDepositRequest`.
+The `withdrawal_credentials[12:]` address slices are unchanged.
+
+**Restated statements.** Each keeps its text; its types and definitions change width, so its meaning moves to the new layout:
+
+| Statement | Old | New |
+|---|---|---|
+| `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` (`ValidatorKeysPq.lean`) | on 36-byte keys; the request form is 12 zero bytes then the key | on 40-byte keys; 8 zero bytes then the key |
+| `isLegacyPubkey_requestPubkey` (`ValidatorKeysPq.lean`) | the first 12 bytes of the request form are the prefix | the first 8 bytes are |
+| `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some` (`ValidatorKeysPq.lean`) | 72-byte data, key `pqKey` = bytes 0 to 35 | 80-byte data, key = bytes 0 to 39 |
+| `requestPubkey_requestXmssPubkey`, `Validator.not_legacy_of_keysAt`, `findValidatorByPubkey_legacy`, `Validator.pubkey_beq_of_keysAt` (`LegacyRequests.lean`), `Run.pubkey_beq_of_keysAt` (`RunKeysAt.lean`) | a key that is not legacy is the request form of `pubkey[12:]`, its last 36 bytes | of `pubkey[8:]`, its last 40 bytes |
+| `Shake256Collision` (`DepositBinding.lean:24–26`), and through it `computeValidatorDepositPubkey_legacy_eq` and `validatorDepositRecordPubkey_legacy_eq` | two inputs whose 36 SHAKE256 output bytes (`shake256Bytes36`) agree | whose 40 output bytes (`shake256Bytes40`) agree |
+| `requestVrfRoot` (`DepositLedger.lean`) and its readers | the first 36 bytes of the signature | the first 40 |
+| `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` (`PqRegistrations.lean`) | distinct 36-byte keys | distinct 40-byte keys |
+| `skToPk_ne_requestPubkey` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) | no BLS key equals 12 zero bytes then a 36-byte key | no BLS key equals 8 zero bytes then a 40-byte key |
+| `size_encodeSignature` (`Cryptography/Proofs/Xmss/SingleTreeSigner.lean`) | an encoded signature has 1,894 bytes | 2,264 bytes |
+| `addValidatorPq_notLegacy` (`review/pq-ring/PqRing/Keys.lean`) | the new validator's VRF root is `deposit.signature.extract 0 36` | `extract 0 40` |
+| `upgradeLegacy_registeredKey` (`review/pq-ring/PqRing/Upgrade.lean`) | the ring key is `pqKey reg.pqData ++ reg.pqData.extract 36 72` | `++ reg.pqData.extract 40 80` |
+
+The proofs keep their shape: only prefix lengths, extract offsets and binder widths change, as pq-orbit-swarm task 450 made them.
+Byte 0 of the request form is still zero, and byte 0 of a compressed BLS key never is, so task 434's argument that no PQ key field is a BLS key (`skToPk_ne_requestPubkey`, `old_registered_false`) is unchanged; its wording now says eight zero bytes.
+Entries below that name 12, 36, 72 or 1,894 bytes at an older pin (`f90eeb4c2`, `3d396fa7a`, `6a1619b43`) describe that pin; the present-tense ones now read the new widths.
+
+**Known answers.** The `xmss_verify` and `xmss_sign` readers of `scripts/KnownAnswers.lean` read 40-byte keys and messages.
+The XMSS, signature and registration vectors stay at the old widths until pq-orbit-swarm task 452 regenerates them, so their known-answer cases fail on this head; task 452 regenerates them at pq-orbit eda0e51e7, and the batch of tasks 450 to 453 lands on one gate.
+
 ## The weak subjectivity safety theorems hold before PQ only (pq-orbit-swarm task 444)
 
 **Status: proved; cross-family review done.**
@@ -294,7 +338,7 @@ Every other place where PQ writes or checks a signature that an earlier fork fil
 
 ### What reads the signature
 
-`compute_deposit_vrf_root` reads `deposit.signature[:36]` only for a deposit that creates a validator. An excess deposit names a validator that exists, so the change reaches only the state root.
+`compute_deposit_vrf_root` reads `deposit.signature[:40]` only for a deposit that creates a validator. An excess deposit names a validator that exists, so the change reaches only the state root.
 No landed theorem concludes anything about the signature of this deposit; `QueueExcessActiveBalanceRun.pendingOk` states it, and `depositsKept_queueExcessActiveBalance` restates its deposit in the proof.
 
 ## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
@@ -617,7 +661,7 @@ The ledger does not claim that a queued deposit is ever processed, nor that a cr
 
 - **(a) A deposit request names a BLS key.**
   The request changes nothing (pq/beacon-chain.md:2532 at b4a00e5ab).
-  A BLS key is any key field whose first 12 bytes are not all zero.
+  A BLS key is any key field whose first 8 bytes are not all zero.
   This includes the requests of the last payload before the upgrade, which the first PQ block applies.
 - **(b) A preregistration of the request's key has other credentials or another VRF root.**
   The request changes nothing (pq/beacon-chain.md:2539–2544 at b4a00e5ab).
@@ -1468,7 +1512,7 @@ The published spec pin above does not move.
 The rule, as EthLib now states it from PQ:
 
 - A validator deposit reaches `computeValidatorDepositPubkey key credentials` (`compute_validator_deposit_pubkey`).
-  A BLS-named key gives SHAKE256 of the 48 key bytes, the 32 credential bytes and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02`; an XMSS-named key gives `key[12:]`, whatever the credentials.
+  A BLS-named key gives SHAKE256 of the 48 key bytes, the 32 credential bytes and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02`; an XMSS-named key gives `key[8:]`, whatever the credentials.
 - `applyPendingDeposit`, the pass of `processPendingDeposits`, `processDepositRequest` and the pending-deposit lookup of `processValidatorPreregistrationRequest` use that key.
   Builder deposits keep `compute_deposit_pubkey`.
 - At the upgrade, `computePendingDeposits` renames a deposit for an existing validator to that validator's XMSS key, keeps a BLS-named deposit for an unknown key, and removes an XMSS-named deposit for an unknown key.
@@ -1492,7 +1536,7 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
    Its scope is exactly that: a zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
    The carried follow-on in this example is BLS-named; the theorem also applies to an XMSS-named pending deposit satisfying the same premises.
-   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 12 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
+   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 8 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
    `validatorDepositRecordPubkey_legacy_eq` shows why it does not join the validator of a deposit with other credentials: two legacy deposits with one bound key have one BLS key and one set of credentials, or SHAKE256 collides (`Shake256Collision`).
 4. `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers keep their statements: a deposit still creates a validator only under the key it searched and found absent.
 5. `upgradeToPq_pendingAmount`: the pending amounts after the upgrade plus those of the removed deposits are the amounts before; `keptAtPqUpgrade_eq_false_iff` names the removed ones (XMSS-named, no validator), which the upstream note calls not valid before the upgrade.
@@ -1986,7 +2030,7 @@ The finding is traced through the definitions and kernel-checked below; it is no
 From Altair, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Transition/Totality/CandidateDraws.lean`) asked that every validator's 48-byte key pass BLS `KeyValidate` at each sync-period end.
 A sync period is 256 epochs on mainnet, about 27 hours, and 8 epochs on minimal.
 From PQ the keys that the fork writes never pass that check:
-- the upgrade writes `requestPubkey key`, 12 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
+- the upgrade writes `requestPubkey key`, 8 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
 - a PQ deposit writes the same form (`depositRecordPubkey`, through `applyPendingDeposit`);
 - a first byte of `0x00` has no compression bit, so `G1.uncompress` rejects it (BLS signature draft, Appendix C.2, step 2).
 
@@ -2112,7 +2156,7 @@ At f66bfa8c9, `attester_slashings_of_one_validator_at_count_limit` agrees, and E
 The two invalid cases fail on the slashing-signature count before the state root is read, so they agree with either type.
 The generator's cases, among them the block attestation cases, have the same bytes at f66bfa8c9 and at its parent `585ec6e07`.
 
-`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) is 1,894, and a signature is that many bytes, as `pq-orbit` declares at f66bfa8c9 and at `21ca930a0`.
+`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) was 1,894 at f66bfa8c9 and `21ca930a0`, and a signature is that many bytes; from pq-orbit-swarm task 450 it is 2,264.
 The test signatures come from `py-lean-pq` 0.23.0b3, the version that both commits lock.
 
 The spec sites read the list:
@@ -5306,7 +5350,7 @@ No deposit writes a registration any more.
 
 - `depositRecordPubkey fork key` (`Transition/Operations.lean`) is the 48-byte key by which a deposit names its validator: the key itself before PQ, and `requestPubkey (computeDepositPubkey key)` from PQ.
   `depositTargetPosition` is the first validator with that 48-byte key.
-  EthLib compares the 48-byte request form, not the 36-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
+  EthLib compares the 48-byte request form, not the 40-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
   The new validator's own key is `depositRecordPubkey`, so a deposit that reaches no validator adds a key that no validator has (`depositRecordPubkey_not_mem`), which the frame laws read.
 - `getValidatorFromDeposit`, `addValidatorToRegistryAltair` and `addValidatorToRegistry` take the XMSS key and VRF root of the new validator, by default `Validator.zeroKey`, which no layout before PQ reads.
   Every lemma about `addValidatorToRegistry` is stated for any keys (`{xmssPubkey vrfRoot}`); its other premises and conclusions are unchanged.
@@ -5352,7 +5396,7 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   A new builder needs no signature, holds the XMSS key, and a legacy deposit starts its exit at once.
   Before, an XMSS-prefixed deposit pushed a `BuilderPQRegistration` and other new builders exited by the `bda788d40` rule.
   `addBuilderToRegistry` takes the XMSS key of the new builder, by default `Validator.zeroKey`; the PQ layout stores it, so a new PQ builder with the zero key gave a wrong state root.
-- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[12:]`, legacy or not.
+- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[8:]` (`pubkey[12:]` at the pin), legacy or not.
 - **Validator preregistrations** (`:3043–3068`) refuse the key of a validator and a key that a pending deposit names through `compute_deposit_pubkey` (`is_pending_validator`, `:1285`).
   Before, EthLib compared the raw 48-byte key of each pending deposit, so a pending legacy deposit of the derived key did not block the request, and it also refused keys that Heze registrations named.
 - **Builder preregistrations** (`:3078–3099`) refuse only a preregistered key and the key of a builder.
@@ -5364,10 +5408,10 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
 - **Withdrawal and consolidation requests** (`:2862`, `:2971`) return at once on a legacy key, as the pin's first lines do (`:2864–2865`, `:2976–2979`).
   The guards come before the switch check and the consolidation churn, so EthLib no longer fails where the pin returns.
   Past the guards, EthLib keeps the Electra lookup, which compares the whole 48-byte key.
-  `LegacyRequests` proves that it agrees with the pin's `pubkey[12:]` lookup on a registry in request form:
+  `LegacyRequests` proves that it agrees with the spec's `pubkey[8:]` lookup (`pubkey[12:]` at the pin) on a registry in request form:
   - `processWithdrawalRequest_legacy` and `processConsolidationRequest_legacy`: a request with a legacy key returns `.ok state`, with no premise on the registry;
   - `findValidatorByPubkey_legacy`: a legacy key names no validator in request form;
-  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes.
+  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 40 bytes.
   `ConsolidationAccepted` gains the field `current`: from PQ neither key is legacy.
 - Statements that change:
   - `builderBalanceSum_processBuilderDepositRequest_pq` takes `useBuilderPreregistration state request = some checked`.
@@ -5901,7 +5945,7 @@ The checks below all failed on that head.
   L0 owns the follow-up to route the affected protocols and test the spec's fork contexts.
 
 The assembly's only failure absent from the baseline used old Heze registration widths.
-The proposer test uses the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
+The proposer test used the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
 
 ## PQ flag rewards use the previous attesting set
 
@@ -9538,7 +9582,7 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 - **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
   It re-checks against the current library `review/pq-b002-registration-keys/RegistrationKeysControl.lean` at `5398cc140`, kernel-checked there against an older library.
   `target` has compounding credentials and a key registration; two validators with `0x01` credentials and `target`'s address each register consolidation data naming it.
-  `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 36 bytes), so the old form, every key distinct, fails.
+  `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 40 bytes), so the old form, every key distinct, fails.
   `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds before and after.
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
 - From PQ the upgrade's merge removes every consolidation entry, so every key is distinct again; that lemma lands with the merge.

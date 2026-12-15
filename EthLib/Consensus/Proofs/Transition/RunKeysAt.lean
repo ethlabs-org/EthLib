@@ -94,7 +94,7 @@ theorem Run.findValidatorByPubkey_legacy (run : Run config checks g ⟨fork, sta
 
 /-- On a PQ state of a run from genesis, a key that is not legacy names a validator by its tail.
 
-The tail is `pubkey[12:]`. -/
+The tail is `pubkey[8:]`. -/
 theorem Run.pubkey_beq_of_keysAt (run : Run config checks g ⟨fork, state⟩)
     (genesis : Genesis config checks g) (pq : .pq ≤ fork) {validator : Validator}
     (member : validator ∈ state.validators.data) {pubkey : Cryptography.Bls.BLSPubkey}
