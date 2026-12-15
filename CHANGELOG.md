@@ -14,6 +14,17 @@ pq-orbit-swarm task 475 adds `Cryptography/Proofs/Hash/Sha256List.lean` and `Ser
 - New: `Sha256.hashList`, SHA-256 over the message as a list, with `Window.ofList`, `compressWindow`, `chainList` and `padList`; `hash_eq_hashList : hash m = hashList m`.
 - New: `combineList`, `listHasher`, `listHasher_eq : listHasher = sha256Hasher`, `hashTreeRoot_eq_listHasher`, `SszType.hashTreeRoot_eq_listHasher` (for a lawful type) and `zeroSubtree_eq_combineList`.
 - No library code changes, and no existing statement changes: `Sha256.hash`, `sha256Hasher` and every root keep their definitions, and the library imports neither module.
+### A witness of the premises of the core leak run
+
+pq-orbit-swarm task 442, under pq-orbit-swarm task 438, adds the `LeakWitness` modules of `review/kernel-controls/KernelControls`.
+
+- New: `LeakWitness.leakRun_witness` meets every premise of `twoThirds_of_coreTarget_leakRun` on a two-epoch run from a constructed leaking minimal PQ state, checked in the kernel step by step.
+  Consistency only: `missing` is made trivially true.
+- The stage checks use `stateEq`; frame lemmas carry unchanged roots.
+  Each slot's root is the term of its `processSlot`, and full steps are composed from their stages, not compared on their own.
+  The body root of the run's block stays a term, so no check hashes a state or the body.
+- The modules run in `KernelControls`, each alone; [BUILDING.md](BUILDING.md#kernel-controls) lists their cost. CI does not build them.
+- No existing statement changes.
 
 ### The honest core quorum charges each member's movement once
 
