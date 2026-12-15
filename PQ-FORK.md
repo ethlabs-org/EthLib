@@ -107,7 +107,7 @@ Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its st
 
 ## With drift, a 32 ETH core fails the honest core quorum margin at the carry bound (pq-orbit-swarm task 457)
 
-**Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le` (`penaltiesWithin_of_genesis`) under its pricing inputs; the other three window sums are premises pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
+**Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le_of_room` (`penaltiesWithin_of_genesis`) under its pricing inputs; the other three window sums are premises pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/HonestCoreQuorumRiseFall.lean` (new) discharges the rise premise `subsetRises` and the fall premise `F` of `quorum_of_genesis_top` on runs from genesis, through task 381's window ledger.
 `quorum_of_genesis_sums` is `quorum_of_genesis_top` with `R` and `F` read from the sums below.
@@ -175,7 +175,7 @@ The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it fee
 
 ### Premises
 
-- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le` at `Pen = 2 · epochPenaltyPrice E T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, and an indexable registry; task 459's `_card` and `AnchorRegistryRoom` corollaries discharge the last two.
+- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, and `AnchorRegistryRoom` at a horizon two epochs past `x`; task 459's `_card` form discharges `E`.
 - `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes task 459's lemmas in their stated shapes.
 - `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.

@@ -861,22 +861,26 @@ def BlockCreditWithin (config : Config) (checks : SignatureChecks) (x : BeaconSt
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockCredits config tail ≤ B
 
-/-- **From PQ, `PenaltiesWithin` on a run from genesis, from task 459's `Run.penalties_sum_le`.**
+/-- **From PQ, `PenaltiesWithin` on a run from genesis.**
+
+It follows from task 459's `Run.penalties_sum_le_of_room`.
 
 The window is at most two epochs, so its penalties are at most two epoch prices read at two.
 
 The scores at `x` are at most `bound`, and the eligible weight of `K` positions is at most `E`.
 
-At each state from `x` the registry is indexable, the base-reward total is at least `T > 0`.
+The registry of `x` leaves room for the deposits up to `horizon`, two epochs or more past `x`.
+
+At each state from `x` the base-reward total is at least `T > 0`.
 
 There the previous set has at most `U ≥ 1` candidates a seat. -/
 theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
     (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
     {K bound E T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
     (positive : 0 < T) (atLeastOne : 1 ≤ U)
-    (indexable : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
-      m.state.RegistryIndexable)
     (weight : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
       ∀ S : Finset ValidatorIndex, S.card ≤ K →
         ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat ≤ E)
@@ -888,13 +892,14 @@ theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconSta
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     PenaltiesWithin config checks x K (2 * epochPenaltyPrice preset config E T U bound 2) := by
   intro t tail high events replayed within S card inside unslashed
-  have sum := Run.penalties_sum_le genesis history tail (Nat.le_refl _) lookahead replayed S
-    inside (fun v member flagged => by
+  have sum := Run.penalties_sum_le_of_room genesis history tail lookahead room
+    (UInt64.le_iff_toNat_le.mpr (by omega)) replayed S inside (fun v member flagged => by
       unfold slashedFlagAt at flagged
       obtain ⟨w, found, isSlashed⟩ := Option.map_eq_some_iff.mp flagged
       rw [unslashed v member w found] at isSlashed
       cases isSlashed)
-    scored positive atLeastOne indexable (fun run => weight run S card) floor uplift
+    scored positive atLeastOne (fun pre _ _ => weight pre S card) (fun pre _ _ => floor pre)
+    (fun pre _ _ => uplift pre)
   have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
       epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
     simp only [epochAt]
