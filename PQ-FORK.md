@@ -158,6 +158,7 @@ The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH cor
 The capped core keeps about 12.9 million ETH of slack at full honesty.
 The figures are arithmetic witnesses on these constants, not reached states.
 The sibling `quorum_of_genesis_band` charges each member's movement once, and a 32 ETH core needs about 81% to 82% there ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)). This entry leaves `quorum_of_genesis_top` unchanged.
+The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it feeds `quorum_of_genesis_band`'s `moves` from the same window ledger, with no new premise.
 
 ### Premises
 
