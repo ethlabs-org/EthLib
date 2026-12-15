@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Branch
+public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
@@ -272,7 +273,8 @@ theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState
     (run : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
     (S : Finset Nat) {B : Nat → Nat} (monotone : Monotone B)
-    (pass : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+    (pass : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
       ∀ {cached : BeaconState preset m.fork} {post : BalanceReplay preset m.fork},
         processSlot m.state = .ok cached →
         epochBalanceReplay (config := config) (checks := checks) cached = .ok post →
@@ -290,7 +292,8 @@ theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState
       (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
     simp only [Run.balanceEvents, bind_ok_iff] at replayed
     obtain ⟨earlier, earlierOk, last⟩ := replayed
-    have prior := ih earlierOk
+    have prior := ih earlierOk (fun pre' rest' same => pass pre' (rest'.snoc step)
+      (by rw [same]; rfl))
     have grow : (epochAt m - epochAt x) * B (epochAt m - epochAt x) ≤
         (epochAt z - epochAt x) * B (epochAt z - epochAt x) :=
       Nat.mul_le_mul (by simp only [epochAt]; omega) (monotone (by simp only [epochAt]; omega))
@@ -312,7 +315,7 @@ theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState
           rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
         · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
           omega
-        · have one := pass pre cachedOk replayOk
+        · have one := pass pre (Run.nil.snoc (.slot ok)) rfl cachedOk replayOk
           have index : epochAt m + 1 - epochAt x = epochAt z - epochAt x := by
             rw [← next]
           have up : (epochAt m - epochAt x) * B (epochAt m - epochAt x) ≤
@@ -598,7 +601,7 @@ The positions of `S` are in the registry at `x`, and the sets at `x` are well fo
 
 The scores at `x` are at most `bound`.
 
-At each state of the run the registry is indexable, and the eligible weight of `S` is at most `E`.
+At each state that splits the run the registry is indexable, and `S` weighs at most `E`.
 
 There the base-reward total is at least `T`, and the previous set has at most `U` candidates a seat.
 -/
@@ -610,29 +613,32 @@ theorem Run.penaltyDebits_priced {checks : SignatureChecks} {x y : ForkedBeaconS
     (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
     (wellFormed : AttestingSetsWellFormed x.state) {bound : Nat} (scored : ScoresAtMost bound x)
     {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
-    (indexable : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
-      m.state.RegistryIndexable)
-    (weight : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
       ∑ j ∈ S, eligibleWeight m.state j ≤ E)
-    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
-    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks x m → ∀ (late : .pq ≤ m.fork) set,
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ j ∈ S, (events.map (penaltyDebit j)).sum ≤
       (epochAt y - epochAt x) *
         epochPenaltyPrice preset config E T U bound (epochAt y - epochAt x) := by
   refine run.penaltyDebits_le pq replayed S (epochPenaltyPrice_monotone E T U bound) ?_
-  intro m toM cached post cachedOk replayOk
+  intro m toM rest same cached post cachedOk replayOk
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps toM.chainSteps)
   have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toM.chainSteps)
   have sizes := registryGrows_of_chainSteps toM.chainSteps
   obtain ⟨-, -, scoredM⟩ := toM.scoresAtMost pq scored
   have wellM := toM.attestingSetsWellFormed lookahead wellFormed
-  have indexM := indexable toM
-  have weightM := weight toM
-  have floorM := floor toM
-  have upliftM := uplift toM pqM
+  have indexM := indexable toM rest same
+  have weightM := weight toM rest same
+  have floorM := floor toM rest same
+  have upliftM := uplift toM rest same pqM
   obtain ⟨mf, ms⟩ := m
   obtain rfl : mf = .pq := fork_eq_pq_of_le pqM
   have priced := epochReplay_penaltyDebits_priced (checks := checks) pqM lookahead cachedOk
@@ -899,7 +905,7 @@ Its penalties over `S` are at most `n` epoch prices, each read at `n`.
 
 At `x` the members are in the registry and the scores are at most `bound`.
 
-At each state of the tail the registry is indexable, and the eligible weight of `S` is at most `E`.
+At each state that splits the tail the registry is indexable, and `S` weighs at most `E`.
 
 There the base-reward total is at least `T`, and the previous set has at most `U` candidates a seat.
 -/
@@ -913,13 +919,16 @@ theorem Run.penalties_sum_le {checks : SignatureChecks} {g x y : ForkedBeaconSta
     (unslashed : ∀ v ∈ S, slashedFlagAt y.state v.toNat ≠ some true)
     {bound : Nat} (scored : ScoresAtMost bound x)
     {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
-    (indexable : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
-      m.state.RegistryIndexable)
-    (weight : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
       ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
-    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
-    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks x m → ∀ (late : .pq ≤ m.fork) set,
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
       getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
@@ -938,8 +947,53 @@ theorem Run.penalties_sum_le {checks : SignatureChecks} {g x y : ForkedBeaconSta
   · intro j member
     obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
     exact inside v chosen
-  · intro m toM
+  · intro m toM rest same
     rw [← sum_toNat_image S (eligibleWeight m.state)]
-    exact weight toM
+    exact weight toM rest same
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **(2), unslashed form within a horizon: `Run.penalties_sum_le` with `x`'s registry room.**
+
+The tail from `x` ends by `horizon`, and `x`'s registry leaves room for the deposits up to it.
+
+So every state that splits the tail has its registry within the limit, and so indexable. -/
+theorem Run.penalties_sum_le_of_room {checks : SignatureChecks} {g : ForkedBeaconState preset}
+    {x y : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : getCurrentEpoch y ≤ horizon)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v.toNat < x.validators.data.size)
+    (unslashed : ∀ v ∈ S, slashedFlagAt y v.toNat ≠ some true)
+    {bound : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
+    {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
+      ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
+      (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+          epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
+        epochPenaltyPrice preset config E T U bound
+          (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+            epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
+  refine Run.penalties_sum_le genesis history tail (Nat.le_refl _) lookahead replayed S inside
+    unslashed scored positive atLeastOne ?_ weight floor uplift
+  intro m pre rest _
+  obtain ⟨mf, ms⟩ := m
+  obtain rfl : mf = .pq :=
+    fork_eq_pq_of_le (fork_le_of_chainSteps pre.chainSteps)
+  have epochs := currentEpoch_le_of_chainSteps rest.chainSteps
+  exact (pre.registryWithinLimit_of_room (UInt64.le_trans epochs inHorizon)
+    fun _ => room).indexable
 
 end EthLib.Consensus
