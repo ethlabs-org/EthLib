@@ -522,7 +522,7 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
 
 /-- **From Electra, the pending balances credit each key its deposits and its consolidation gains.**
 
-The deposit credits of a set of keys that are not withdrawn fit the deposit churn and its carry.
+The deposit credits of a set of keys that are not withdrawn fit the churn cap and its carry.
 
 The consolidation gains are read after the deposits, at the next epoch. -/
 theorem pendingBalances_split {f : Fork} {reset before : BeaconState preset f}
@@ -536,10 +536,10 @@ theorem pendingBalances_split {f : Fork} {reset before : BeaconState preset f}
             if c.targetIndex.toNat = i then
               consolidationGain deposited (getCurrentEpoch deposited + 1) c
             else 0).sum) ∧
-      ∀ (U : Finset ℕ) (churn : Gwei), depositChurnLimit config reset = .ok churn →
-        (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
+      ∀ U : Finset ℕ, (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
-        ∑ i ∈ U, credit i ≤ (reset.depositBalanceToConsume electra).toNat + churn.toNat := by
+        ∑ i ∈ U, credit i ≤
+          (reset.depositBalanceToConsume electra).toNat + depositChurnCap config f := by
   unfold processPendingBalances at ok
   simp only [electra, ↓reduceDIte] at ok
   obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp ok
@@ -547,7 +547,11 @@ theorem pendingBalances_split {f : Fork} {reset before : BeaconState preset f}
   obtain ⟨credit, -, -, -, creditBound, creditSum⟩ := rise_pendingDeposits depositedOk matched
   obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass consolidatedOk
   obtain ⟨-, gainBound⟩ := passConsolidations_gain passed
-  refine ⟨deposited, credit, depositedOk, fun i inside => ?_, creditSum⟩
+  obtain ⟨_, _, _, _, _, _, churned, -⟩ := processPendingDeposits_pass depositedOk
+  have capped := depositChurnLimit_le_cap churned
+  refine ⟨deposited, credit, depositedOk, fun i inside => ?_,
+    fun U notWithdrawn => Nat.le_trans (creditSum U _ churned notWithdrawn)
+      (Nat.add_le_add_left capped _)⟩
   have after : actualBalanceAt ⟨f, before⟩ i = actualBalanceAt ⟨f, result.1⟩ i := by
     simp only [actualBalanceAt, balances]
   rw [after]
@@ -619,10 +623,10 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
       reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
       reset.slot = z.state.slot ∧ WithdrawableKept z.state reset ∧
       RegistryLifecycle z.state reset ∧
-      (∀ (U : Finset ℕ) (churn : Gwei), depositChurnLimit config reset = .ok churn →
-        (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
+      (∀ U : Finset ℕ, (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
-        ∑ i ∈ U, credit i ≤ (reset.depositBalanceToConsume electra).toNat + churn.toNat) ∧
+        ∑ i ∈ U, credit i ≤
+          (reset.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) ∧
       ∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
         (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) →
         effectiveAt z' v.toNat ≤ old.effectiveBalance.toNat ∨
