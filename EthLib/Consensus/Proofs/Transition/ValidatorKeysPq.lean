@@ -60,20 +60,20 @@ theorem requestPubkey_injective {a b : XMSSPubkey} (same : requestPubkey a = req
   simp only [requestPubkey, Vector.toList_append] at bytes
   exact Vector.toList_inj.mp (List.append_cancel_left bytes)
 
-/-- The request form of an XMSS key is not legacy: its first 12 bytes are the XMSS prefix. -/
+/-- The request form of an XMSS key is not legacy: its first 8 bytes are the XMSS prefix. -/
 theorem isLegacyPubkey_requestPubkey (key : XMSSPubkey) :
     isLegacyPubkey (requestPubkey key).bytes = false := by
-  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
-  have front : (requestPubkey key).bytes.extract 0 12 = XMSS_DEPOSIT_PREFIX := by
+  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 8 := by simp
+  have front : (requestPubkey key).bytes.extract 0 8 = XMSS_DEPOSIT_PREFIX := by
     apply Vector.toList_inj.mp
     simp only [requestPubkey, Vector.toList_extract, Vector.toList_append, List.drop_zero]
     exact List.take_left' prefixLength
   simp only [isLegacyPubkey, front, bne_self_eq_false]
 
-/-- The last 36 bytes of the request form are the XMSS key. -/
+/-- The last 40 bytes of the request form are the XMSS key. -/
 theorem requestXmssPubkey_requestPubkey (key : XMSSPubkey) :
     requestXmssPubkey (requestPubkey key).bytes = key := by
-  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
+  have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 8 := by simp
   apply Vector.toList_inj.mp
   simp only [requestXmssPubkey, requestPubkey, Vector.toList_extract, Vector.toList_append]
   rw [List.drop_left' prefixLength, List.take_of_length_le (by simp)]

@@ -384,7 +384,7 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     (notLegacy : ¬ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i) :
     ∃ reg ∈ getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre),
       reg.validatorIndex.toNat = i.toNat ∧
-      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72) := by
+      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 40 80) := by
   obtain ⟨validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
   have hj : i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size := size ▸ inside

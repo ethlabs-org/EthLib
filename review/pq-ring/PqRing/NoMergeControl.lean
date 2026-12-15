@@ -14,12 +14,12 @@ Heze accepted such data only when the named validator held a registration.
 
 Both theorems fail on the library before the port.
 
-- `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 24 zero bytes, then 0's key.
+- `prefix_kept`: on BoundaryControl's `heze`, validator 1 registers 32 zero bytes, then 0's key.
   Validator 0 is compounding, with the same address, and registered: the old merge took it.
   After any successful upgrade, validator 1 keeps its balance of 2048 ETH and has no exit.
   `prefix_kept_exists`: such an upgrade exists.
 - `prefix_request_accepted`: on RegisteredExecutionControl's `heze`, a registration is appended.
-  Its data is 24 zero bytes, then a key that no validator holds.
+  Its data is 32 zero bytes, then a key that no validator holds.
   The old handler refused it, since that key named no registered validator.
 
 The states are constructed, not runs from genesis.
@@ -63,7 +63,7 @@ theorem prefix_kept_exists :
 /-- A request from RegisteredExecutionControl's validator, with prefix data naming no validator. -/
 def prefixRequest : ValidatorPQRegistrationRequest :=
   ⟨RegisteredExecutionControl.address, ⟨Vector.replicate 48 9⟩,
-    Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 77⟩
+    Vector.ofFn fun i : Fin 80 => if i.val < 32 then 0 else 77⟩
 
 /-- Heze appends the registration: the data is a key like any other. -/
 theorem prefix_request_accepted :

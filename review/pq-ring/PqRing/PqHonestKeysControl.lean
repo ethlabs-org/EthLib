@@ -42,7 +42,7 @@ theorem skToPk_ne_requestPubkey (sk : Signatures.SecretKey) (key : XMSSPubkey) :
   intro same
   have head := congrArg (fun pubkey : BLSPubkey => pubkey.bytes[0]) same
   simp only [Signatures.skToPk, Signatures.pointToPubkey, requestPubkey, XMSS_DEPOSIT_PREFIX,
-    Vector.getElem_append_left (by decide : 0 < 12), Vector.getElem_replicate] at head
+    Vector.getElem_append_left (by decide : 0 < 8), Vector.getElem_replicate] at head
   exact compress_head_ne_zero _ head
 
 /-- From PQ, on a state reached from a genesis state, the old honest-key premise is false.

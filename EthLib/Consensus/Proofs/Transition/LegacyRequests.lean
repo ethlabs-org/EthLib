@@ -11,13 +11,13 @@ So does `process_consolidation_request` (`beacon-chain.md:2864–2865`, `:2976�
 
 EthLib checks the same guards first, so a request with a legacy key changes nothing.
 
-Otherwise the pin looks a validator up by the last 36 bytes of the key.
+Otherwise the pin looks a validator up by the last 40 bytes of the key.
 
 EthLib keeps the Electra lookup, which compares the whole 48-byte key.
 
 From PQ each validator holds the request form of its XMSS key there (`Validator.KeysAt`).
 
-A key that is not legacy is the request form of its last 36 bytes, so the two lookups agree.
+A key that is not legacy is the request form of its last 40 bytes, so the two lookups agree.
 -/
 
 @[expose] public section
@@ -28,21 +28,21 @@ open Base Cryptography.Bls
 
 variable {preset : Preset} {fork : Fork} {config : Config} {state after : BeaconState preset fork}
 
-/-- A key that is not legacy is the request form of its last 36 bytes, `pubkey[12:]`. -/
+/-- A key that is not legacy is the request form of its last 40 bytes, `pubkey[8:]`. -/
 theorem requestPubkey_requestXmssPubkey {key : BLSPubkey}
     (current : isLegacyPubkey key.bytes = false) :
     requestPubkey (requestXmssPubkey key.bytes) = key := by
-  have front : key.bytes.extract 0 12 = XMSS_DEPOSIT_PREFIX := by
+  have front : key.bytes.extract 0 8 = XMSS_DEPOSIT_PREFIX := by
     simp only [isLegacyPubkey, bne, Bool.not_eq_false', beq_iff_eq] at current
     exact current
   obtain ⟨bytes⟩ := key
-  have frontList : (bytes.extract 0 12).toList = XMSS_DEPOSIT_PREFIX.toList := by rw [front]
+  have frontList : (bytes.extract 0 8).toList = XMSS_DEPOSIT_PREFIX.toList := by rw [front]
   rw [Vector.toList_extract, List.drop_zero] at frontList
   simp only [requestPubkey, requestXmssPubkey, BLSPubkey.mk.injEq]
   apply Vector.toList_inj.mp
   rw [Vector.toList_append, Vector.toList_extract, ← frontList,
-    List.take_of_length_le (l := List.drop 12 bytes.toList) (by simp), Nat.sub_zero]
-  exact List.take_append_drop 12 _
+    List.take_of_length_le (l := List.drop 8 bytes.toList) (by simp), Nat.sub_zero]
+  exact List.take_append_drop 8 _
 
 /-- From PQ, a validator in request form has a key that is not legacy. -/
 theorem Validator.not_legacy_of_keysAt {validator : Validator} (pq : .pq ≤ fork)
@@ -63,9 +63,9 @@ theorem findValidatorByPubkey_legacy (pq : .pq ≤ fork)
   rw [same, legacy] at current
   cases current
 
-/-- From PQ, a key that is not legacy names a validator in request form by its last 36 bytes.
+/-- From PQ, a key that is not legacy names a validator in request form by its last 40 bytes.
 
-That is the comparison of `XMSSPubkey(pubkey[12:])` with the XMSS keys at 3d396fa7a. -/
+That is the comparison of `XMSSPubkey(pubkey[8:])` with the XMSS keys, at pq-orbit e956b70f8. -/
 theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .pq ≤ fork)
     (keys : validator.KeysAt fork) {pubkey : BLSPubkey}
     (current : isLegacyPubkey pubkey.bytes = false) :
