@@ -319,4 +319,84 @@ theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState
       subst last
       omega
 
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, one rewards pass's penalty debits over `S`, priced by `E`, `T` and `U`.**
+
+`E` bounds the eligible weight of `S`, and `T` floors the base-reward total.
+
+`U` bounds the orbit's candidates per seat, and `maxScore` the inactivity scores of `S`.
+
+An orbit member pays its flag penalties scaled by candidates over seats, so they cost `U` times. -/
+theorem passPenalties_le_priced {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {rewarded : BalanceReplay preset f}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded) {total : Gwei}
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {maxScore : Nat}
+    (capped : ∀ j ∈ S, ∀ score : UInt64,
+      (state.inactivityScores (Nat.le_trans (by decide) pq)).data[j]? = some score →
+        score.toNat ≤ maxScore)
+    {E T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E) (floor : T ≤ total.toNat)
+    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (uplift : set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      U * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
+        E * maxScore / (config.INACTIVITY_SCORE_BIAS.toNat *
+          (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+  have kernel := passPenalties_le_pq pq indexable wellFormed read replayed active S inside capped
+  -- Each flag price is at most the price of `E` at `T`.
+  have rootLe : T.sqrt ≤ total.toNat.sqrt := Nat.sqrt_le_sqrt floor
+  have rootPos : 0 < T.sqrt := Nat.sqrt_pos.mpr positive
+  have denomPos : 0 < WEIGHT_DENOMINATOR.toNat * T.sqrt :=
+    Nat.mul_pos (by decide) rootPos
+  have price : ∀ {w : Nat}, w ≤ E → ∀ c : Nat,
+      c * w / (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) ≤
+        c * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) := fun le c =>
+    (Nat.div_le_div_right (Nat.mul_le_mul_left c le)).trans
+      (Nat.div_le_div_left (Nat.mul_le_mul_left _ rootLe) denomPos)
+  have orbitLe : (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+      eligibleWeight state j else 0) ≤ E :=
+    (Finset.sum_le_sum fun j _ => by split <;> omega).trans weight
+  set X := ((participationFlagWeight f ⟨0, by decide⟩).toNat +
+    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat * E /
+      (WEIGHT_DENOMINATOR.toNat * T.sqrt)
+  have flag := price weight (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat)
+  have orbitFlag := price orbitLe (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat)
+  -- The uplift is at most `U - 1` times the price.
+  have scaled : (set.orbitCandidateCount.toNat - set.orbit.data.size) *
+      (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+        preset.BASE_REWARD_FACTOR.toNat *
+        (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+          eligibleWeight state j else 0) /
+        (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size ≤ (U - 1) * X := by
+    rcases Nat.eq_zero_or_pos set.orbit.data.size with empty | seats
+    · rw [empty, Nat.div_zero]
+      exact Nat.zero_le _
+    · refine Nat.div_le_of_le_mul ?_
+      calc (set.orbitCandidateCount.toNat - set.orbit.data.size) * _
+          ≤ ((U - 1) * set.orbit.data.size) * X := by
+            refine Nat.mul_le_mul ?_ orbitFlag
+            rw [Nat.sub_mul, Nat.one_mul]
+            omega
+        _ = set.orbit.data.size * ((U - 1) * X) := by ring
+  have inactivity : (∑ j ∈ S, eligibleWeight state j) * maxScore /
+      (config.INACTIVITY_SCORE_BIAS.toNat *
+        (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) ≤
+      E * maxScore / (config.INACTIVITY_SCORE_BIAS.toNat *
+        (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) :=
+    Nat.div_le_div_right (Nat.mul_le_mul_right _ weight)
+  have split : U * X = X + (U - 1) * X := by
+    obtain ⟨k, rfl⟩ : ∃ k, U = k + 1 := ⟨U - 1, by omega⟩
+    simp only [Nat.add_sub_cancel]
+    ring
+  rw [split]
+  omega
+
 end EthLib.Consensus
