@@ -849,7 +849,7 @@ The supply must be within the budget, which covers what the upgrade to Electra q
 A Heze state must name only unslashed sources in its consolidation entries. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
-    (registered : RegisteredUnslashed forked)
+    (registered : ConsolidationSourcesUnslashed forked)
     (eligible : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
       RegisteredValidatorsEligible.Eligible forked.state ⟨heze, before⟩)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
@@ -857,7 +857,7 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) := by
   refine (processUpgrades_induction
-    (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
+    (property := fun state => Shaped state.state ∧ ConsolidationSourcesUnslashed state ∧
       balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) ∧
