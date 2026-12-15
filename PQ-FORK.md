@@ -10,6 +10,55 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
 The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
 
+## The consolidation line takes 160-bit leanXMSS, 40-byte keys and the 7,168 / 1,024 sizes (pq-orbit-swarm task 454)
+
+**Status: ported; cross-family review pending; premises not yet witnessed, as for the statements of tasks 450, 451 and 453 that it imports.**
+Spec: `work/pq-orbit-upstream-ready` at [3cfe84014](https://github.com/ethlabs-org/consensus-specs/tree/3cfe84014b5f785fea3c65697a07b7ad7394751e/specs), which carries pq-orbit e956b70f8 (widths), fb56b74f1 (sizes) and eda0e51e7 (orbit cap).
+The width, crypto and size commits of pq-orbit-swarm tasks 450, 451 and 453 come from `work/fradamt/pq-ring` 9adabedaa as cherry-picks, each naming its source; the pq-ring branch is not merged.
+Their pq-ring PQ-FORK sections describe the same changes; this section restates them for this line.
+
+**Wire layout.** This line keeps `target_pubkey` and `sweep_threshold`, so its validator request is 198 bytes, not pq-ring's 148:
+
+```text
+old: ValidatorPQRegistrationRequest = source_address (20) | source_pubkey (48) | pq_data (72) | target_pubkey (48) | sweep_threshold (2)   190 bytes
+new: ValidatorPQRegistrationRequest = source_address (20) | source_pubkey (48) | pq_data (80) | target_pubkey (48) | sweep_threshold (2)   198 bytes
+old: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48) | pq_data (36)                                               104 bytes
+new: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48) | pq_data (40)                                               108 bytes
+```
+
+Self-registrations are unique in their first 40 bytes (`pqKey`), a consolidation must send all 80 bytes zeroed (`PQData`'s zero), and the upgrade splits the data at byte 40.
+Requests read an XMSS key as `pubkey[8:]`, and a deposit's VRF root is `signature[:40]`.
+This line's own sites read the named widths `PQData`, `XMSSPubkey` and `VRFRoot`: the MassConsolidation modules (Admission, Cancellation, Queue, RegistrationOrder, Deposits, CursorSlots), SweepThresholds, Invariants, ExitedRequests, the upgrade merge's legacy set and `RegistrationKeysControl`.
+
+**Restated statements, old → new.** Each keeps its logical shape; only binder widths, prefix lengths and extract offsets change.
+
+| Statement | Old | New |
+|---|---|---|
+| `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` (`ValidatorKeysPq`) | 36-byte keys; request form 12 zero bytes then the key | 40-byte keys; 8 zero bytes then the key |
+| `isLegacyPubkey_requestPubkey` (`ValidatorKeysPq`) | the first 12 bytes are the prefix | the first 8 bytes are |
+| `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some` (`ValidatorKeysPq`) | 72-byte data, key bytes 0 to 35 | 80-byte data, key bytes 0 to 39 |
+| `requestPubkey_requestXmssPubkey`, `Validator.not_legacy_of_keysAt`, `Validator.pubkey_beq_of_keysAt` (`LegacyRequests`), `Run.pubkey_beq_of_keysAt` (`RunKeysAt`) | request form of `pubkey[12:]`, the last 36 bytes | of `pubkey[8:]`, the last 40 bytes |
+| `Shake256Collision` (`DepositBinding`) and its readers | 36 SHAKE256 output bytes agree | 40 output bytes agree (`shake256Bytes40`) |
+| `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` (`PqRegistrations`) | distinct 36-byte keys among self-registrations | distinct 40-byte keys |
+| `size_encodeSignature` (`SingleTreeSigner`) | 1,894 bytes | 2,264 bytes |
+| `addValidatorPq_notLegacy` (`review/pq-ring/PqRing/Keys.lean`) | VRF root `signature.extract 0 36` | `extract 0 40` |
+| `upgradeLegacy_registeredKey` (`review/pq-ring/PqRing/Upgrade.lean`) | key `pqKey ++ pqData.extract 36 72` | `++ pqData.extract 40 80` |
+| MassConsolidation `admits`, `step` and their lemmas, `upgradePqKeys_some_pubkey` | `pqData : Vector UInt8 72`, zero `replicate 72 0` | `pqData : PQData`, zero `replicate 80 0` |
+
+**Sizes and cap.** `Config.mainnet` sets `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, and `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` is 128 on mainnet and 16 on minimal.
+This line's charge definitions differ from pq-ring's, so its figures are re-decided here, not copied:
+
+| Declaration | Old | New |
+|---|---|---|
+| `epochConsolidationChargeCapped_mainnet` (`ConsolidationMono`) | 1,576,960 epochs (32 blocks: 1,593,344; horizon about 1.75e13 epochs) | 1,839,104 epochs (32 blocks: 1,855,488; horizon about 9.9e12 epochs, 121 million years) |
+| `pinCoreCharge_mainnet_stress` (`PinJustifiedPq`) | stress core 6,144 × 32 ETH, margin 78,643.2 ETH, below this line's charge of 155,648 ETH at depth 0 | stress core 7,168 × 32 ETH, margin 91,750.4 ETH, still below 155,648 ETH at depth 0; same form, not weakened |
+| `ChainHolds.scoredHead_pqMainnet` (`Totality/ChainRun`) | `OrbitScaleFit` at scale 10,256 over a 2,048-seat orbit | at 20,512 over a 1,024-seat orbit |
+
+On this line the stress core still confirms nothing at any depth, unlike pq-ring, where the charge at depth 0 is 59,392 ETH.
+The tables that quote archived review scripts stay priced at 6,144 / 2,048, as their notes say.
+
+**Not here.** The overlap and activity rules are EthLib PR 212's; the core-entry drift rule, the PQ flag weights and the finality filter come with the task 405 sync. Neither the Electra cap nor the removal of the mass consolidation is ported.
+
 ## The consolidation pin moves to 60f972c2b (pq-orbit-swarm task 382)
 
 **Status: the pin moves with pq-orbit-swarm task 382, second part.**
