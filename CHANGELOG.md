@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The honest core quorum charges each member's movement once
+
+pq-orbit-swarm task 471 adds `Proofs/HonestCoreQuorumBand.lean`.
+
+- New: `quorum_of_genesis_band`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with each member's movement of effective balance over two hops bounded by `d v` and charged once, in the net form of the quorum. Against `quorum_of_genesis_top` with task 457's band in `R` and `F`, a 32 ETH core goes from 95.6% (and failing at the carry bound) to about 81% to 82%, with twice the band over the two hops.
+- New: `quorum_next_epoch_band`, `quorum_two_epochs_band`, `charge_le`, `natDist`, `riseOf`, `fallOf`, `stake_le_add_riseOf`, `stake_le_add_fallOf`, `riseOf_le`, `fallOf_le`, `stake_sdiff_add_inter`, `stake_sdiff_add_of_subset`, `stake_le_card_mul`, `topStake_le_mul_of`, `weightAt`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumBandControl.lean`): `table`, `coefficients`.
+- No existing statement changes: `quorum_of_genesis_top` is unchanged.
+
 ### The epoch transition and blocks keep the state roots
 
 pq-orbit-swarm task 470.
