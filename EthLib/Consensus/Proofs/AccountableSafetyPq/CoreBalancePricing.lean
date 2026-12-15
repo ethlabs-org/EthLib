@@ -645,4 +645,92 @@ theorem Run.penaltyDebits_priced {checks : SignatureChecks} {x y : ForkedBeaconS
   congr 2
   omega
 
+/-! ## Slashings: no charge to a position unslashed at the end -/
+
+/-- An increase of a balance lowers no balance. -/
+theorem increaseBalance_actual_le {f : Fork} {s t : BeaconState preset f}
+    {index : ValidatorIndex} {amount : Gwei} (ok : increaseBalance s index amount = .ok t)
+    (i : Nat) : actualBalanceAt ⟨f, s⟩ i ≤ actualBalanceAt ⟨f, t⟩ i := by
+  cases found : s.balances.data[i]? with
+  | none => simp [actualBalanceAt, found]
+  | some balance =>
+    obtain ⟨raised, located, value⟩ := balance_increaseBalance ok found
+    simp only [actualBalanceAt, found, located, Option.map_some, Option.getD_some]
+    omega
+
+open DirectSafety in
+/-- At every fork, a slashing lowers no balance but the slashed validator's.
+
+From Gloas it also cancels the builder payments of its blocks, which keeps the balances. -/
+theorem slashValidator_other_le {f : Fork} {s t : BeaconState preset f}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (ok : slashValidator config s index whistleblower = .ok t) {i : Nat} (other : index.toNat ≠ i) :
+    actualBalanceAt ⟨f, s⟩ i ≤ actualBalanceAt ⟨f, t⟩ i := by
+  obtain ⟨run, final⟩ := slashValidator_ok ok
+  have first : run.marked.balances = s.balances := by
+    obtain ⟨_, marked⟩ := setValidator_ok run.markedOk
+    simpa only [marked, BeaconState.putValidator] using coverage_exit run.exitedOk
+  have debit : actualBalanceAt ⟨f, run.lowered⟩ i = actualBalanceAt ⟨f, s⟩ i := by
+    obtain ⟨inside, lowered⟩ := decreaseBalance_eq_ok_iff.mp run.loweredOk
+    simp [lowered, actualBalanceAt, BeaconState.putBalance, other, first]
+  have one := increaseBalance_actual_le run.raisedOk i
+  have two := increaseBalance_actual_le run.lastOk i
+  have last : actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, run.last⟩ i := by
+    rw [final]
+    simp only [actualBalanceAt, run.balances_result]
+  omega
+
+/-- Position `i` keeps its balance or gains from `s` to `t`, unless it is slashed at `t`.
+
+A slashed flag at `i` persists from `s` to `t`. -/
+def KeptUnlessSlashed {f : Fork} (i : Nat) (s t : BeaconState preset f) : Prop :=
+  (slashedFlagAt t i ≠ some true → actualBalanceAt ⟨f, s⟩ i ≤ actualBalanceAt ⟨f, t⟩ i) ∧
+    (slashedFlagAt s i = some true → slashedFlagAt t i = some true)
+
+theorem KeptUnlessSlashed.refl {f : Fork} (i : Nat) (s : BeaconState preset f) :
+    KeptUnlessSlashed i s s :=
+  ⟨fun _ => Nat.le_refl _, id⟩
+
+theorem KeptUnlessSlashed.trans {f : Fork} {i : Nat} {s m t : BeaconState preset f}
+    (first : KeptUnlessSlashed i s m) (second : KeptUnlessSlashed i m t) :
+    KeptUnlessSlashed i s t :=
+  ⟨fun open' => Nat.le_trans (first.1 fun slashed => open' (second.2 slashed)) (second.1 open'),
+    fun slashed => second.2 (first.2 slashed)⟩
+
+open DirectSafety in
+/-- A slashing keeps every position unless it slashes it. -/
+theorem KeptUnlessSlashed.of_slashValidator {f : Fork} {s t : BeaconState preset f}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (ok : slashValidator config s index whistleblower = .ok t) (i : Nat) :
+    KeptUnlessSlashed i s t := by
+  obtain ⟨marked, others⟩ := slashValidator_slashedFlag ok
+  by_cases same : index.toNat = i
+  · subst same
+    have flagged : slashedFlagAt t index.toNat = some true := by
+      simp only [slashedFlag, Except.map] at marked
+      split at marked
+      · cases marked
+      · rename_i v found
+        simp only [Except.ok.injEq] at marked
+        simp [slashedFlagAt, getValidator_eq_ok_iff.mp found, marked]
+    exact ⟨fun open' => absurd flagged open', fun _ => flagged⟩
+  · rw [KeptUnlessSlashed, others i (Ne.symm same)]
+    exact ⟨fun _ => slashValidator_other_le ok same, id⟩
+
+/-- An attester slashing keeps every position unless it slashes it. -/
+theorem KeptUnlessSlashed.of_processAttesterSlashing {f : Fork} {checks : SignatureChecks}
+    {s t : BeaconState preset f} {slashing : AttesterSlashing preset f}
+    (ok : processAttesterSlashing config checks s slashing = .ok t) (i : Nat) :
+    KeptUnlessSlashed i s t :=
+  foldlM_slashIfSlashable_rel (KeptUnlessSlashed i) (KeptUnlessSlashed.refl i)
+    (fun one two => one.trans two) (fun _ _ slashed => .of_slashValidator slashed i)
+    (foldlM_slashIfSlashable_of_processAttesterSlashing ok)
+
+/-- A proposer slashing keeps every position unless it slashes it. -/
+theorem KeptUnlessSlashed.of_processProposerSlashing {f : Fork} {checks : SignatureChecks}
+    {s t : BeaconState preset f} {slashing : ProposerSlashing f}
+    (ok : processProposerSlashing config checks s slashing = .ok t) (i : Nat) :
+    KeptUnlessSlashed i s t :=
+  .of_slashValidator (slashValidator_of_processProposerSlashing ok) i
+
 end EthLib.Consensus
