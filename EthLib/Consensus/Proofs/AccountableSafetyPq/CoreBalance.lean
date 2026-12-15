@@ -522,4 +522,77 @@ theorem key_fall_of_run {g x u : ForkedBeaconState preset}
   show R.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
   omega
 
+/-! ## The falls of the reference keys -/
+
+/-- The first position of the registry that holds a key. -/
+def keyPosition {fork : Fork} (s : BeaconState preset fork) (k : BLSPubkey) : Nat :=
+  s.validators.data.toList.findIdx (·.pubkey == k)
+
+/-- A key of the registry is held at its first position. -/
+theorem keyPosition_spec {fork : Fork} {s : BeaconState preset fork} {k : BLSPubkey}
+    (present : ∃ v ∈ s.validators.data.toList, v.pubkey = k) :
+    ∃ v, s.validators.data[keyPosition s k]? = some v ∧ v.pubkey = k := by
+  have exists' : ∃ v ∈ s.validators.data.toList, (v.pubkey == k) = true := by
+    obtain ⟨v, member, key⟩ := present
+    exact ⟨v, member, by simp [key]⟩
+  have read := List.findIdx_getElem?_eq_getElem_of_exists exists'
+  have holds := List.findIdx_getElem (w := List.findIdx_lt_length_of_exists exists')
+  refine ⟨_, ?_, by simpa using holds⟩
+  rw [← Array.getElem?_toList]
+  exact read
+
+/-- How far the effective balance at a position lies above its balance and the downward band. -/
+def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  effectiveAt s i - (actualBalanceAt s i + preset.downwardBand)
+
+/-- The unslashed FFG voters of a state are among the keys its cores hold. -/
+theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    refKeys s ⊆ heldRefKeys s := by
+  classical
+  intro k member
+  simp only [refKeys, Finset.mem_filter] at member
+  exact recentRefKeys_subset_heldRefKeys s (by
+    simp only [recentRefKeys, Finset.mem_filter, Finset.mem_union]
+    exact ⟨.inl member.1, member.2⟩)
+
+/-- From PQ, the reference keys of `x` fall to their least held prices by at most their charges.
+
+Each key is charged at its first position.
+
+The charge is its penalties and partial withdrawals in the tail's replay, the window term, and its
+opening deficit at `x`. -/
+theorem refKeys_fall_le {g x u : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ∑ k ∈ refKeys x.state, (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
+      ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
+        StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
+          openingDeficitAt x (keyPosition x.state k)) := by
+  classical
+  refine Finset.sum_le_sum fun k member => ?_
+  -- The key is a voter of `x`, so the registry holds it.
+  have present : ∃ v ∈ x.state.validators.data.toList, v.pubkey = k := by
+    simp only [refKeys, justificationKeys, keysAt, Finset.mem_filter, List.mem_toFinset,
+      List.mem_filterMap, Option.map_eq_some_iff] at member
+    obtain ⟨⟨j, -, v, found, key⟩, -⟩ := member
+    exact ⟨v, by simpa using Array.mem_of_getElem? found, key⟩
+  obtain ⟨v, found, key⟩ := keyPosition_spec present
+  obtain ⟨w, least, -⟩ := minWeight_le_start tail (refKeys_subset_heldRefKeys _ member)
+  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
+    lookahead unique room inHorizon found (key ▸ least) cover replayed
+    (d := openingDeficitAt x (keyPosition x.state k)) (by unfold openingDeficitAt; omega)
+  rw [key] at fall
+  rw [least, Option.getD_some]
+  omega
+
 end EthLib.Consensus.DirectSafety
