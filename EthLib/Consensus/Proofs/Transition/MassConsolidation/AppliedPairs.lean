@@ -638,6 +638,48 @@ theorem upgradeCredentials_contains_iff {pre creds : BeaconState preset .hegota}
     simp only [Std.TreeMap.contains_emptyc, Bool.false_eq_true, false_iff]
     exact fun h => listed h.1
 
+/-- **Each applied transfer's source is active at the Heze epoch.**
+
+The loop applies a pair only when its source is active in the state it reads.
+
+A transfer keeps every other validator's activity, and never activates its own source.
+
+So a validator active in the loop was active after the credential switch, which keeps activity.
+
+It needs no premise on owners. -/
+theorem appliedTransfers_active {pre : BeaconState preset .hegota}
+    {t : ValidatorIndex × ValidatorIndex × Gwei} (member : t ∈ appliedTransfers pre) :
+    activeAt pre t.1 = true := by
+  unfold appliedTransfers at member
+  split at member
+  · rename_i creds thresholds credsOk
+    rw [← activeAt_upgradeCredentials credsOk]
+    split at member
+    · rename_i st applied fold
+      refine (foldlM_ok_invariant
+        (fun st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei) =>
+          (∀ i, activeAt st.1 i = true → activeAt creds i = true) ∧
+            ∀ u ∈ st.2, activeAt creds u.1 = true)
+        (fun st p st' ⟨kept, sources⟩ step => ?_) ⟨fun _ on => on, by simp⟩ fold).2 t member
+      obtain ⟨b, acc⟩ := st
+      obtain ⟨b', acc'⟩ := st'
+      dsimp only at kept sources ⊢
+      rcases applyCappedConsolidation_ok step with
+        ⟨rfl, rfl⟩ | ⟨-, ⟨u, uOk, uOn⟩, -, tb, sb, -, -, -, moved, rfl⟩
+      · exact ⟨kept, sources⟩
+      have sourceOn : activeAt creds p.1 = true :=
+        kept _ (by simp [activeAt, getValidator_eq_ok_iff.mp uOk, uOn])
+      refine ⟨fun i on => ?_, fun v vIn => ?_⟩
+      · by_cases same : i = p.1
+        · rw [same]; exact sourceOn
+        · exact kept i (by rwa [activeAt_applyUpgradeConsolidation moved same] at on)
+      · rcases List.mem_append.mp vIn with old | new
+        · exact sources v old
+        · rw [List.mem_singleton.mp new]
+          exact sourceOn
+    · cases member
+  · cases member
+
 /-- **The upgrade applies the transfers of `cappedSelect`.**
 
 It takes distinct owners and a successful `process_validator_pq_registrations`.
