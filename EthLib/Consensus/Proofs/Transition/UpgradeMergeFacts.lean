@@ -178,23 +178,37 @@ private theorem MergePositions.setValidator {e : Epoch} {s t : BeaconState prese
   · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using read,
       .refl e u⟩
 
-/-- A source exits at the epoch with no effective balance. -/
-private theorem MergeKeep.source (e : Epoch) (v : Validator) :
-    MergeKeep (preset := preset) e v
-      { v with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } :=
-  ⟨rfl, rfl, rfl, rfl, .inl rfl, .inr ⟨rfl, rfl⟩,
-    .inr (.inr ⟨0, 0, fun _ => by simp, by rw [UInt64.min_def]; simp⟩)⟩
+/-- A source's effective balance falls to its remainder in whole increments, or stays.
 
-/-- A merge of one source: the target takes its balance, then the source exits with nothing. -/
+A drained source exits at the epoch; one with a remainder keeps its epochs. -/
+private theorem MergeKeep.source (e : Epoch) (bal : Gwei) (v : Validator) :
+    MergeKeep (preset := preset) e v (sourceRecord preset e bal v) := by
+  have cap : MergeCap preset (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) :=
+    fun _ => aligned_rounded bal
+  unfold sourceRecord
+  split
+  · exact ⟨rfl, rfl, rfl, rfl, .inl rfl, .inr ⟨rfl, rfl⟩, .inr (.inl ⟨_, cap, rfl⟩)⟩
+  · exact ⟨rfl, rfl, rfl, rfl, .inl rfl, .inl ⟨rfl, rfl⟩, .inr (.inl ⟨_, cap, rfl⟩)⟩
+
+private theorem MergePositions.decreaseBalance {e : Epoch} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {d : Gwei} (computed : Consensus.decreaseBalance s i d = .ok t) :
+    MergePositions e s t := by
+  unfold Consensus.decreaseBalance at computed
+  simp only [bind_ok_iff] at computed
+  obtain ⟨_, -, set⟩ := computed
+  exact .setBalance set
+
+/-- A transfer from one source: the target gains the amount, and the source loses it.
+
+Then `sourceRecord` writes the source. -/
 private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState preset .hegota}
-    {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    {target source : ValidatorIndex} {d bal : Gwei} {sv : Validator}
     (inc : Consensus.increaseBalance b target d = .ok b1)
-    (zero : b1.setBalance source 0 = .ok b2) (found : getValidator b2 source = .ok sv)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    (dec : Consensus.decreaseBalance b1 source d = .ok b2) (found : getValidator b2 source = .ok sv)
+    (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b3) :
     MergePositions e b b3 :=
-  ((MergePositions.increaseBalance inc).trans (.setBalance zero)).trans
-    (.setValidator (getValidator_eq_ok_iff.mp found) (.source e sv) set)
+  ((MergePositions.increaseBalance inc).trans (.decreaseBalance dec)).trans
+    (.setValidator (getValidator_eq_ok_iff.mp found) (.source e bal sv) set)
 
 /-- A write of the threshold passes sets the credentials and caps the effective balance. -/
 private theorem MergePositions.write {e : Epoch} {targets : List ValidatorIndex}
@@ -217,8 +231,8 @@ theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState pres
     MergePositions (getCurrentEpoch pre) pre merged := by
   exact (mergeConsolidationRegistrations_invariant (MergePositions (getCurrentEpoch pre) pre)
     (fun _ _ _ _ _ _ held vOk set written => held.trans (.write vOk set written))
-    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set =>
-      held.trans (.source_step inc zero found set)) (.refl _ pre) ok).1
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ set =>
+      held.trans (.source_step inc dec found set)) (.refl _ pre) ok).1
 
 /-- Two states that differ at most in the validators and the balances. -/
 private def MergeShape (s t : BeaconState preset .hegota) : Prop :=
@@ -245,9 +259,12 @@ private theorem MergeShape.putValidator (s : BeaconState preset .hegota) (i : Na
 private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
     {target source : ValidatorIndex} {d : Gwei} {v : Validator}
     (inc : Consensus.increaseBalance b target d = .ok b1)
-    (zero : b1.setBalance source 0 = .ok b2) (set : b2.setValidator source v = .ok b3) :
-    MergeShape b b3 := by
+    (dec : Consensus.decreaseBalance b1 source d = .ok b2)
+    (set : b2.setValidator source v = .ok b3) : MergeShape b b3 := by
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  unfold Consensus.decreaseBalance at dec
+  simp only [bind_ok_iff] at dec
+  obtain ⟨_, -, zero⟩ := dec
   obtain ⟨_, rfl⟩ := setBalance_ok zero
   obtain ⟨_, rfl⟩ := setValidator_ok set
   exact ((MergeShape.putBalance _ _ _ _).trans (.putBalance _ _ _ _)).trans (.putValidator _ _ _ _)
@@ -256,7 +273,7 @@ private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
 private theorem MergeShape.merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeShape pre merged := by
   refine (mergeConsolidationRegistrations_invariant (MergeShape pre) ?_
-    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.trans (.source_step inc zero set))
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ set => held.trans (.source_step inc dec set))
     (.refl pre) ok).1
   intro b i v w b' _ held _ set _
   obtain ⟨_, rfl⟩ := setValidator_ok set
@@ -406,13 +423,14 @@ theorem upgradeValidatorRegistrations_merge {pre merged : BeaconState preset .he
 
 They keep the registrations and the keys, as the whole merge does. -/
 theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .hegota}
-    {targetOf : List (ValidatorIndex × ValidatorIndex)}
-    (fold : targetOf.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first) :
+    {transfers : List (ValidatorIndex × ValidatorIndex × Gwei)}
+    (fold : transfers.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) pre =
+      .ok first) :
     upgradeValidatorRegistrations first = upgradeValidatorRegistrations pre := by
   have positions : MergePositions (getCurrentEpoch pre) pre first :=
     (applyUpgradeConsolidations_invariant (MergePositions (getCurrentEpoch pre) pre)
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set =>
-        held.trans (.source_step inc zero found set)) (.refl _ pre) fold).1
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ set =>
+        held.trans (.source_step inc dec found set)) (.refl _ pre) fold).1
   have pubkeys : first.validators.data.toList.map (·.pubkey) =
       pre.validators.data.toList.map (·.pubkey) := by
     refine List.ext_getElem (by simp [positions.1]) fun i inFirst inPre => ?_
@@ -429,7 +447,7 @@ theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .heg
     simpa [List.map_map, Function.comp_def] using same
   obtain ⟨vs, bs, rfl⟩ : MergeShape pre first :=
     (applyUpgradeConsolidations_invariant (MergeShape pre)
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.trans (.source_step inc zero set))
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ set => held.trans (.source_step inc dec set))
       (.refl pre) fold).1
   rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
 
@@ -486,14 +504,17 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
   · rintro b i v w b' _ held vOk set ⟨⟨wEq, -⟩, -, -⟩
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     exact held.write (getValidator_eq_ok_iff.mp vOk) (by rw [wEq]) (by rw [wEq])
-  · intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
+  · intro b source target amount b1 b2 sv bal b' member _ held inc dec svOk _ set
     -- The source holds a registration, so it had no exit.
-    obtain ⟨r, rIn, -, named, -⟩ :=
-      getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
+    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _
+      ((appliedConsolidations_sublist pre).subset (mem_appliedConsolidations_of_transfer member))
     obtain ⟨u, uFound, far, -⟩ := registered r rIn
     dsimp only at named
     rw [named] at uFound
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    unfold decreaseBalance at dec
+    simp only [bind_ok_iff] at dec
+    obtain ⟨_, -, zero⟩ := dec
     obtain ⟨_, rfl⟩ := setBalance_ok zero
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     intro i v read
@@ -501,8 +522,18 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
     by_cases same : source.toNat = i
     · subst same
       obtain rfl := Option.some.inj (read.symm.trans uFound)
+      -- The balance writes keep the record that the transfer reads.
+      have svRead : sv = w := by
+        have current := getValidator_eq_ok_iff.mp svOk
+        simp only [BeaconState.putBalance] at current
+        exact Option.some.inj (current.symm.trans wFound)
+      subst svRead
       refine ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside), ?_⟩
-      simp [BeaconState.putValidator, ExitsFromFar, far]
+      -- A drained source exits from no exit; one with a remainder keeps its epochs.
+      unfold sourceRecord
+      split
+      · simp [BeaconState.putValidator, ExitsFromFar, far]
+      · simpa [BeaconState.putValidator, ExitsFromFar] using rel
     · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
         same] using wFound, rel⟩
 
@@ -534,15 +565,18 @@ theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconStat
         exact rel
       · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
           Array.getElem?_set_ne inside same] using yFound, rel⟩
-    · intro b source target d b1 b2 sv b' member _ held _ inc zero _ set
+    · intro b source target amount b1 b2 sv bal b' member _ held inc dec _ _ set
       -- The source registered a consolidation, so it is not `i`.
-      obtain ⟨r, rIn, entry, named, -⟩ :=
-        getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
+      obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _
+        ((appliedConsolidations_sublist pre).subset (mem_appliedConsolidations_of_transfer member))
       have same : source.toNat ≠ i := by
         intro same
         have key := keyOnly r rIn (by rw [named]; exact same)
         simp [key] at entry
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+      unfold decreaseBalance at dec
+      simp only [bind_ok_iff] at dec
+      obtain ⟨_, -, zero⟩ := dec
       obtain ⟨_, rfl⟩ := setBalance_ok zero
       obtain ⟨inside, rfl⟩ := setValidator_ok set
       intro v read
@@ -641,19 +675,39 @@ private theorem ebAt_mergeConsolidationRegistrations
         have le : w.effectiveBalance.toNat ≤ bal.toNat := by rw [target]; omega
         exact .inr (.inr (.inl (by simpa [balAt, read] using le)))
     · exact held
-  · -- A move clears a source, and only raises the target's balance.
-    intro b source target d b1 b2 sv b' _ _ held _ inc zero _ set
+  · -- A transfer leaves the source at most its remainder, and only raises the target's balance.
+    intro b source target d b1 b2 sv bal b' _ _ held inc dec _ balOk set
     obtain ⟨inside, rfl⟩ := setValidator_ok set
+    unfold decreaseBalance at dec
+    simp only [bind_ok_iff] at dec
+    obtain ⟨cur, -, zero⟩ := dec
     obtain ⟨zInside, rfl⟩ := setBalance_ok zero
     obtain ⟨tInside, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
     rw [ebAt_putValidator]
     split
-    · exact .inr (.inl rfl)
+    · rename_i hit
+      subst hit
+      refine .inr (.inr (.inl ?_))
+      rw [balAt_putValidator]
+      have read := getBalance_eq_ok_iff.mp balOk
+      have small : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+        exact Nat.mod_le _ _
+      have below := UInt64.le_iff_toNat_le.mp (Std.min_le_right
+        (a := sv.effectiveBalance) (b := bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT))
+      rw [UInt64.toNat_sub_of_le _ _ small] at below
+      have le : (sourceRecord preset (getCurrentEpoch pre) bal sv).effectiveBalance.toNat ≤
+          bal.toNat := by
+        unfold sourceRecord
+        split <;> (dsimp only; omega)
+      simpa [balAt, read] using le
     rename_i other
     have ebSame : ebAt ((b.putBalance target.toNat tInside
-        (b.balances.data[target.toNat] + d)).putBalance source.toNat zInside 0) i = ebAt b i := rfl
+        (b.balances.data[target.toNat] + d)).putBalance source.toNat zInside
+          (Uint64.saturatingSub cur d)) i = ebAt b i := rfl
     have balRaised : balAt b i ≤ balAt ((b.putBalance target.toNat tInside
-        (b.balances.data[target.toNat] + d)).putBalance source.toNat zInside 0) i := by
+        (b.balances.data[target.toNat] + d)).putBalance source.toNat zInside
+          (Uint64.saturatingSub cur d)) i := by
       by_cases hit : target.toNat = i
       · subst hit
         have sum : (b.balances.data[target.toNat] + d).toNat =

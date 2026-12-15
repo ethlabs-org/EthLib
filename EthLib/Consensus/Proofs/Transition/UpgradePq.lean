@@ -809,6 +809,23 @@ def appliedConsolidations (pre : BeaconState preset .hegota) :
     List (ValidatorIndex × ValidatorIndex) :=
   (appliedTransfers pre).map fun t => (t.1, t.2.1)
 
+/-- A balance less its remainder is a whole number of increments. -/
+theorem aligned_rounded {preset : Preset} (b : Gwei) :
+    (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  have le : b % preset.EFFECTIVE_BALANCE_INCREMENT ≤ b := by
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+    exact Nat.mod_le _ _
+  apply UInt64.toNat_inj.mp
+  rw [UInt64.toNat_mod, UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_mod]
+  simp [Nat.sub_mod_eq_zero_of_mod_eq]
+
+/-- The source and target of an applied transfer are an applied pair. -/
+theorem mem_appliedConsolidations_of_transfer {pre : BeaconState preset .hegota}
+    {source target : ValidatorIndex} {amount : Gwei}
+    (member : (source, target, amount) ∈ appliedTransfers pre) :
+    (source, target) ∈ appliedConsolidations pre :=
+  List.mem_map_of_mem (f := fun t => (t.1, t.2.1)) member
+
 /-- What `apply_upgrade_consolidation` writes over the source, which keeps `balance` (b2ac52cef).
 
 Its effective balance falls to the remainder in whole increments, if that is lower.

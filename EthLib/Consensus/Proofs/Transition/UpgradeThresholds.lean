@@ -36,16 +36,6 @@ theorem aligned_min {a b : Gwei} (one : a % preset.EFFECTIVE_BALANCE_INCREMENT =
   · exact one
   · exact two
 
-/-- A balance less its remainder is a whole number of increments. -/
-theorem aligned_rounded (b : Gwei) :
-    (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  have le : b % preset.EFFECTIVE_BALANCE_INCREMENT ≤ b := by
-    rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
-    exact Nat.mod_le _ _
-  apply UInt64.toNat_inj.mp
-  rw [UInt64.toNat_mod, UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_mod]
-  simp [Nat.sub_mod_eq_zero_of_mod_eq]
-
 /-! ## The alignment of the thresholds of the registration pass -/
 
 /-- Each effective balance is a whole number of increments. -/
@@ -98,12 +88,18 @@ theorem processValidatorPqRegistrations_sweepThresholdsAligned
     effective credsOk
   have firstAligned : EffectiveAligned first :=
     (applyUpgradeConsolidations_invariant EffectiveAligned
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec svOk _ set => by
         obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+        unfold decreaseBalance at dec
+        simp only [bind_ok_iff] at dec
+        obtain ⟨_, -, zero⟩ := dec
         obtain ⟨_, rfl⟩ := setBalance_ok zero
         obtain ⟨_, rfl⟩ := setValidator_ok set
-        exact EffectiveAligned.put (b := (_ : BeaconState preset .hegota).putBalance _ _ _) held
-          (by simp))
+        -- The source's effective balance falls to an aligned value, or stays.
+        have old := held _ (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp svOk))
+        refine EffectiveAligned.put (b := (_ : BeaconState preset .hegota).putBalance _ _ _) held ?_
+        unfold sourceRecord
+        split <;> exact aligned_min old (aligned_rounded _))
       credsAligned firstFold).1
   -- The first loop records aligned thresholds.
   have recorded : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →

@@ -205,13 +205,16 @@ private theorem upgradeCredentialsStep_exists_ok
 
 It also needs room for `2^17` increments, where the first loop computes a threshold.
 
-From ad64fb622 the first loop adds a source's balance to its target's, and the cap to an increment.
+From b2ac52cef the second loop moves at most a source's balance to its target.
 
-`supply` keeps the first sum below `2^64`, and `stored` with `room` keeps the second there. -/
+`supply` keeps the target's new balance below `2^64`.
+
+`_stored` is no longer read: it bounded the old check's `MAX_EFFECTIVE_BALANCE_PQ + INC`, which
+b2ac52cef removes. It stays so that the callers' bundles of premises keep their form. -/
 theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
-    (stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
+    (_stored : preset.MAX_EFFECTIVE_BALANCE_PQ / preset.EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16)
     (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
     (matched : BalancesMatch pre)
     (registered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
@@ -255,35 +258,29 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
     exact credsOk
   have frame := upgradeCredentials_frame credsOk'
   generalize hT : getConsolidationTargets pre = targetOf at inside
-  -- Each move succeeds and keeps `MergeKept`.
-  have step1 : ∀ b, ∀ p ∈ targetOf, MergeKept pre b →
-      ∃ out, applyUpgradeConsolidation b p.1 p.2 = .ok out ∧ MergeKept pre out := by
-    rintro b ⟨source, target⟩ member ⟨vs, bs, sum⟩
+  -- Each transfer of at most the source's balance succeeds and keeps `MergeKept`.
+  have step1 : ∀ b, ∀ p ∈ targetOf, MergeKept pre b → ∀ (a : Gwei)
+      (sB : p.1.toNat < b.balances.data.size), a.toNat ≤ (b.balances.data[p.1.toNat]'sB).toNat →
+      ∃ out, applyUpgradeConsolidation b p.1 p.2 a = .ok out ∧ MergeKept pre out := by
+    rintro b ⟨source, target⟩ member ⟨vs, bs, sum⟩ a sB small
     obtain ⟨src, pos⟩ := inside _ member
-    dsimp only at src pos ⊢
+    dsimp only at src pos sB small ⊢
     have sIn : source.toNat < b.validators.data.size := vs ▸ src
-    unfold applyUpgradeConsolidation
-    simp only [liftArith, divChecked, slots, ite_false, Except.mapError, bind, Except.bind]
-    -- The move: both balances are at most the sum, below `2^63`, so their sum fits.
-    have sB : source.toNat < b.balances.data.size := by rw [bs]; exact src
+    -- The target gains at most the sum, below `2^63`, so its balance fits.
     have tB : target.toNat < b.balances.data.size := by rw [bs]; exact pos
     have le1 := balance_le_balanceSum tB
     have le2 := balance_le_balanceSum sB
-    have lt : (b.balances.data[target.toNat]'tB).toNat +
-        (b.balances.data[source.toNat]'sB).toNat < 2 ^ 64 := by omega
+    have lt : (b.balances.data[target.toNat]'tB).toNat + a.toNat < 2 ^ 64 := by omega
     have inc := (increaseBalance_eq_ok_iff (after := b.putBalance target.toNat tB
-      ((b.balances.data[target.toNat]'tB) + (b.balances.data[source.toNat]'sB)))).mpr
-      ⟨tB, lt, rfl⟩
-    simp only [getBalance_inside sB, inc]
+      ((b.balances.data[target.toNat]'tB) + a))).mpr ⟨tB, lt, rfl⟩
     have sum1 := balanceSum_increaseBalance inc
-    -- The source's balance after the move is at least the balance it had.
-    have sB1 : source.toNat < (b.putBalance target.toNat tB
-        ((b.balances.data[target.toNat]'tB) +
-          (b.balances.data[source.toNat]'sB))).balances.data.size := by
-      simpa [BeaconState.putBalance] using sB
-    have grew : (b.balances.data[source.toNat]'sB).toNat ≤
-        ((b.putBalance target.toNat tB ((b.balances.data[target.toNat]'tB) +
-          (b.balances.data[source.toNat]'sB))).balances.data[source.toNat]'sB1).toNat := by
+    generalize hb1 : b.putBalance target.toNat tB ((b.balances.data[target.toNat]'tB) + a) = b1
+      at inc sum1
+    -- The source still holds at least `a` after the target's gain.
+    have sB1 : source.toNat < b1.balances.data.size := by
+      subst hb1; simpa [BeaconState.putBalance] using sB
+    have grew : (b.balances.data[source.toNat]'sB).toNat ≤ (b1.balances.data[source.toNat]'sB1).toNat := by
+      subst hb1
       simp only [BeaconState.putBalance, Array.getElem_set]
       split
       · rename_i same
@@ -291,38 +288,37 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
         simp only [same]
         omega
       · exact Nat.le_refl _
-    generalize hb1 : b.putBalance target.toNat tB
-      ((b.balances.data[target.toNat]'tB) + (b.balances.data[source.toNat]'sB)) = b1
-      at sum1 sB1 grew ⊢
-    have setB : b1.setBalance source 0 = .ok (b1.putBalance _ sB1 0) := by
-      simp [BeaconState.setBalance, sB1]
-    simp only [setB]
-    have sum2 := balanceSum_putBalance' sB1 0
-    have sV : source.toNat < (b1.putBalance _ sB1 0).validators.data.size := by
-      subst hb1; simpa [BeaconState.putBalance] using sIn
-    simp only [getValidator_inside sV, BeaconState.setValidator, sV, ↓reduceDIte]
-    refine ⟨_, rfl, ?_, ?_, ?_⟩
-    · subst hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using vs
-    · subst hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using bs
-    · show balanceSum (BeaconState.putValidator _ _ _ _) ≤ _
-      rw [balanceSum_putValidator]
-      simp only [UInt64.toNat_zero, Nat.add_zero] at sum2
-      omega
-  -- `MAX_EFFECTIVE_BALANCE_PQ` is below `2^16` increments, so the limit of the check fits.
-  have limitLt : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 := by
-    have incPos : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-      have : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≠ 0 := fun h =>
-        increment (UInt64.toNat_inj.mp (by simpa using h))
-      omega
-    have st := UInt64.lt_iff_toNat_lt.mp stored
-    have h65 : ((2 : UInt64) ^ 16).toNat = 65536 := by decide
-    rw [UInt64.toNat_div, h65] at st
-    have := (Nat.div_lt_iff_lt_mul incPos).mp st
-    have pow17 : (2 : Nat) ^ 17 = 131072 := rfl
-    omega
-  -- Each pass of the first loop succeeds: it checks two sums that fit, then skips or moves.
-  have capped : ∀ st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex),
+    have dec : decreaseBalance b1 source a = .ok (b1.putBalance _ sB1
+        (Uint64.saturatingSub (b1.balances.data[source.toNat]'sB1) a)) := by
+      simp [decreaseBalance, getBalance_inside sB1, BeaconState.setBalance, sB1, bind,
+        Except.bind]
+    have sum2 := balanceSum_putBalance' sB1
+      (Uint64.saturatingSub (b1.balances.data[source.toNat]'sB1) a)
+    rw [Uint64.toNat_saturatingSub] at sum2
+    generalize hb2 : b1.putBalance _ sB1
+      (Uint64.saturatingSub (b1.balances.data[source.toNat]'sB1) a) = b2 at dec sum2
+    have sV : source.toNat < b2.validators.data.size := by
+      subst hb2 hb1; simpa [BeaconState.putBalance] using sIn
+    have sB2 : source.toNat < b2.balances.data.size := by
+      subst hb2; simpa [BeaconState.putBalance] using sB1
+    unfold applyUpgradeConsolidation
+    simp only [inc, dec, getValidator_inside sV, getBalance_inside sB2, increment, ↓reduceIte,
+      bind, Except.bind]
+    have kept : ∀ v, MergeKept pre (b2.putValidator source.toNat sV v) := by
+      intro v
+      refine ⟨?_, ?_, ?_⟩
+      · subst hb2 hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using vs
+      · subst hb2 hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using bs
+      · rw [balanceSum_putValidator]
+        omega
+    split
+    · simp only [liftArith, divChecked, slots, ite_false, Except.mapError,
+        BeaconState.setValidator, sV, ↓reduceDIte]
+      exact ⟨_, rfl, kept _⟩
+    · simp only [BeaconState.setValidator, sV, ↓reduceDIte]
+      exact ⟨_, rfl, kept _⟩
+  -- Each pass of the second loop succeeds: it reads both balances, then skips or moves.
+  have capped : ∀ st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei),
       ∀ p ∈ targetOf, MergeKept pre st.1 →
         ∃ out, applyCappedConsolidation thresholds st p = .ok out ∧ MergeKept pre out.1 := by
     rintro ⟨b, acc⟩ ⟨source, target⟩ member kept
@@ -354,18 +350,18 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, getValidator_inside sV,
         getValidator_inside tV, sActive, no, bind, Except.bind, pure, Except.pure]
       exact ⟨_, rfl, vs, bs, sum⟩
-    have le1 := balance_le_balanceSum tB
-    have le2 := balance_le_balanceSum sB
-    have lt : (b.balances.data[source.toNat]'sB).toNat +
-        (b.balances.data[target.toNat]'tB).toNat < 2 ^ 64 := by omega
     unfold applyCappedConsolidation
     simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, getValidator_inside sV,
-      getValidator_inside tV, sActive, tActive, getBalance_inside sB,
-      getBalance_inside tB, liftArith, Uint64.addChecked_of_lt lt,
-      Uint64.addChecked_of_lt limitLt, Except.mapError, bind, Except.bind]
+      getValidator_inside tV, sActive, tActive, getBalance_inside tB, bind, Except.bind]
     split
     · exact ⟨_, rfl, vs, bs, sum⟩
-    · obtain ⟨out, moved, kept⟩ := step1 b (source, target) member ⟨vs, bs, sum⟩
+    · -- The amount is at most the source's balance.
+      simp only [getBalance_inside sB]
+      have small : (min (b.balances.data[source.toNat]'sB)
+          (preset.MAX_EFFECTIVE_BALANCE_PQ - b.balances.data[target.toNat]'tB)).toNat ≤
+          (b.balances.data[source.toNat]'sB).toNat :=
+        UInt64.le_iff_toNat_le.mp Std.min_le_left
+      obtain ⟨out, moved, kept⟩ := step1 b (source, target) member ⟨vs, bs, sum⟩ _ sB small
       simp only [moved, pure, Except.pure]
       exact ⟨_, rfl, kept⟩
   have credsKept : MergeKept pre creds := ⟨cvs, by rw [cbs]; exact matched, by
@@ -379,7 +375,7 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       ∀ e ∈ thresholds.toList,
       (st.1.validators.data.size = pre.validators.data.size ∧
         st.1.balances.data.size = pre.validators.data.size) →
-      ∃ out, raiseThresholdStep (applied.map (·.2)) st e = .ok out ∧
+      ∃ out, raiseThresholdStep (applied.map (·.2.1)) st e = .ok out ∧
         (out.1.validators.data.size = pre.validators.data.size ∧
           out.1.balances.data.size = pre.validators.data.size) := by
     rintro ⟨b, th⟩ ⟨i, t⟩ member ⟨bvs, bbs⟩
@@ -389,7 +385,7 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
     have index : i.toUInt64.toNat ≤ i := by
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat']
       exact Nat.mod_le _ _
-    obtain ⟨out, ok, ovs, obs⟩ := raiseThresholdStep_exists_ok increment (applied.map (·.2)) t
+    obtain ⟨out, ok, ovs, obs⟩ := raiseThresholdStep_exists_ok increment (applied.map (·.2.1)) t
       (b := b) (th := th) (i := i) (by omega) (by omega)
     exact ⟨out, ok, by omega, by rw [obs]; exact bbs⟩
   obtain ⟨⟨second, out⟩, settled, -⟩ := foldlM_exists_ok_and _ step (first, thresholds) ⟨vs, bs⟩
@@ -424,6 +420,14 @@ private theorem mergeKeeps_increaseBalance {cap : Gwei} {s t : BeaconState prese
   obtain ⟨_, set⟩ := increaseBalance_ok computed
   exact mergeKeeps_setBalance set
 
+private theorem mergeKeeps_decreaseBalance {cap : Gwei} {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {x : Gwei} (computed : decreaseBalance s i x = .ok t) :
+    MergeKeeps cap t s := by
+  unfold decreaseBalance at computed
+  simp only [bind_ok_iff] at computed
+  obtain ⟨_, -, set⟩ := computed
+  exact mergeKeeps_setBalance set
+
 /-- Writing a validator keeps `MergeKeeps` when its effective balance is within the bound.
 
 It also does when that is at most the effective balance of the validator it replaces. -/
@@ -448,7 +452,8 @@ Take the caps ordered and every effective balance of `pre` at most `MAX_EFFECTIV
 
 Then every one of the merged state is too.
 
-A source's falls to 0, and any other registered validator's is lowered.
+A source's falls to at most its remainder in whole increments, and any other registered
+validator's is lowered.
 
 A target's is its balance in whole increments, capped by a maximum of at most the PQ cap. -/
 theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset)
@@ -482,10 +487,11 @@ theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset
   have one : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ first pre :=
     (applyUpgradeConsolidations_invariant
       (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b pre)
-      (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero found set =>
+      (fun _ _ _ _ _ _ sv bal _ _ _ kept inc dec found _ set =>
+        -- A source's effective balance only falls.
         mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp found) set
-          (.inl (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _))))
-          (mergeKeeps_trans (mergeKeeps_setBalance zero)
+          (.inr (by unfold sourceRecord; split <;> exact Std.min_le_left)))
+          (mergeKeeps_trans (mergeKeeps_decreaseBalance dec)
             (mergeKeeps_trans (mergeKeeps_increaseBalance inc) kept)))
       zero.1 firstFold).1
   obtain ⟨out, secondFold⟩ := secondFold
