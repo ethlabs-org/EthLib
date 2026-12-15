@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
+import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 /-!
@@ -726,6 +727,60 @@ theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder 
   rcases held_or_popped window caps genesis pq toSource run start room active with
     held | ⟨updates, ledger, i, h, inRead, notWritten, validator, found, stillActive⟩
   · exact .inl ⟨held, mem_nextRefKeys_of_held pq held read⟩
+  · refine .inr ⟨updates, ledger, i, h, ?_⟩
+    unfold updatePopped
+    exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
+      validator, found, stillActive⟩
+
+/-- **A state's current core is the next core of a state one epoch before it on the run.**
+
+No epoch transition between them writes the ring slot of the later state's epoch. -/
+theorem heldCore_current_of_run (window : RingWindow preset) {fork : Fork} (pq : .pq ≤ fork)
+    {z y : BeaconState preset fork} (run : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1) :
+    heldCore pq y (getCurrentEpoch y) = heldCore pq z (getCurrentEpoch z + 1) := by
+  obtain ⟨t, same, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq run
+  cases same
+  have room : (getCurrentEpoch z).toNat + 1 < 2 ^ 64 := by
+    have := (getCurrentEpoch y).toNat_lt_size
+    simp only [UInt64.size] at this
+    omega
+  have epochEq : getCurrentEpoch y = getCurrentEpoch z + 1 := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+    exact next
+  rw [epochEq]
+  -- The slot of `z`'s next epoch is kept up to `y`, one epoch on.
+  have epochNat : (getCurrentEpoch z + 1).toNat = (getCurrentEpoch z).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+  exact heldCore_congr (kept.attesting pq _
+    (RingApart.of_window window.lookahead window.three (by omega) (by omega)))
+
+/-- **A member of `x`'s next core still active one epoch on is in a later state's current core.**
+
+Take a state `y` of a tail from `x`, at least one epoch on.
+
+The member is active, at `y`'s epoch, at the tail's last state `z` before `y`'s epoch boundary.
+
+Then it is in `y`'s current core, or an update of the run from `x` to `z` popped it. -/
+theorem held_current_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
+    (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
+    (active : isActiveAt z (getCurrentEpoch z + 1) v.toNat = true) :
+    v ∈ heldCore pq y (getCurrentEpoch y) ∨
+      ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
+        ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+  have room : (getCurrentEpoch z).toNat + 1 < 2 ^ 64 := by
+    have := (getCurrentEpoch y).toNat_lt_size
+    simp only [UInt64.size] at this
+    omega
+  rcases held_or_popped window caps genesis pq shared pre start room active with
+    held | ⟨updates, ledger, i, h, inRead, notWritten, validator, found, stillActive⟩
+  · exact .inl (heldCore_current_of_run window pq rest next ▸ held)
   · refine .inr ⟨updates, ledger, i, h, ?_⟩
     unfold updatePopped
     exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
