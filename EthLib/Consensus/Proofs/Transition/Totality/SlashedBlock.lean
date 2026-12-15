@@ -576,6 +576,23 @@ private theorem processBlock_slashings {engine : ExecutionEngine preset fork}
       frame_processAttestation ok⟩) attestedOk).trans (rest.trans tail)
   exact ⟨input, _, slashingsDone, head.1, head.2, proposersOk, slashingsOk, later⟩
 
+/-- A block runs its two folds of slashings between steps that keep the slashed balances.
+
+The proposer slashings run first, then the attester slashings. -/
+theorem processBlock_slashings_folds {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    ∃ input proposersDone slashingsDone,
+      input.slashings = state.slashings ∧
+      block.body.proposerSlashings.data.toList.foldlM (processProposerSlashing config checks)
+        input = .ok proposersDone ∧
+      block.body.attesterSlashings.data.toList.foldlM (processAttesterSlashing config checks)
+        proposersDone = .ok slashingsDone ∧
+      after.slashings = slashingsDone.slashings := by
+  obtain ⟨input, proposersDone, slashingsDone, head, -, proposersOk, slashingsOk, later⟩ :=
+    processBlock_slashings computed
+  exact ⟨input, proposersDone, slashingsDone, head.1, proposersOk, slashingsOk, later.1⟩
+
 /-- A block does not raise the slashed balances plus the effective balances not yet slashed.
 
 The sums of the balances not slashed read the positions of the registry before the block. -/

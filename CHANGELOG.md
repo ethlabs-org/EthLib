@@ -31,6 +31,52 @@ pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
   For it `noCrossing` is false, so the exact endpoint and cutoff fail; the endpoint disjunction of `Run.departureCharge_endpoint` still holds.
   The control checks only the local lowering of one `upgradePqValidator` call, from 10 to 5, not a booking or a crossing run.
 
+### Mainnet and minimal PQ theorems take a configuration with a finite schedule
+
+pq-orbit-swarm task 436. `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH`, so a theorem stated for them with a PQ state reached from genesis, or with `PQ_FORK_EPOCH < getCurrentEpoch state`, had premises no state meets.
+
+- New: `Config.withForkEpochs`, `Config.ScheduledFrom`, `Config.ScheduledFrom.eq` and `Config.ScheduledFrom.altair_lt` (`Proofs/ForkSchedule.lean`): a configuration equal to a base except for its nine consensus fork epochs, which are ordered, with PQ at a finite epoch.
+- **BREAKING CHANGE, statement change:** the four fast-confirmation forms take any member of the family of `Config.mainnet` (or `Config.minimal`) in place of that configuration. Every premise that read the fixed configuration reads `config`, and `upgraded` keeps its strict inequality.
+
+  ```text
+  old: Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead (pq : .pq ≤ fork)
+         (upgraded : Config.mainnet.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+         (pre : Run Config.mainnet .bls g ⟨fork, anchorState⟩) (genesis : Genesis Config.mainnet .bls g) ...
+  new: Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
+         (scheduled : config.ScheduledFrom Config.mainnet) (pq : .pq ≤ fork)
+         (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+         (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g) ...
+  ```
+
+  The same change applies to `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`, `…_pq_minimal_of_windowsRead` and `…_pq_minimal`; the execution `e` reads `honestForkChoice config`.
+- **BREAKING CHANGE, statement change:** `voterLossIn_le_capacity_mainnet` takes `(scheduled : config.ScheduledFrom Config.mainnet)` and a run `pre : Run config checks g ⟨.pq, anchor⟩` from a state before PQ, with the store and the loss read under `config`.
+- **BREAKING CHANGE, statement change:** `Run.admits_mainnet` and `Run.admits_minimal` (pq-orbit-swarm task 411) take any member of their family.
+
+  ```text
+  old: Run.admits_mainnet {checks} {x y} (pq : .pq ≤ x.fork) (run : Run Config.mainnet checks x y) ...
+         (input : UpdateInput Config.mainnet checks y.state before) ...
+  new: Run.admits_mainnet {checks} {config} (scheduled : config.ScheduledFrom Config.mainnet) {x y}
+         (pq : .pq ≤ x.fork) (run : Run config checks x y) ...
+         (input : UpdateInput config checks y.state before) ...
+  ```
+
+  Every other `Config.mainnet` in the statement, including `CORE_SIZE` in `entrant` and the computation in the conclusion, reads `config`; `Run.admits_minimal` changes the same way.
+- New control: `review/pq-ring/PqRing/ScheduledConfigControl.lean`.
+
+### What the slashings charge a slashed validator from PQ
+
+pq-orbit-swarm task 428 adds `Proofs/Transition/SlashingAssessment.lean`, `Proofs/Transition/SlashingRetention.lean` and `Proofs/Transition/SlashedThird.lean`, at pq-orbit c9ff9d9a8.
+
+- New: `Run.slashingPenaltyDue_iff_of_slashed`, `slashingPenaltyDue_epoch_unique`, `slashingPenaltyDue_at` and `slashValidator_exists_due`: a slashed validator has one due epoch, `a + floor(V / 2) = w`, assessed if processing reaches it, and nothing moves `w`.
+- New: `slashValidator_withdrawableEpoch_of_fresh`, `slashValidator_withdrawableEpoch_of_exiting` and `slashValidator_slashingsEntry`: what a slashing writes.
+- New: `assessment_lt_iff`, `exists_reset_iff`, `slashingRetentionBound` with `slashingRetentionBound_mainnet` (12,031), `slashingRetained_iff_mainnet`, `slashingNeverRetained_minimal` (for validators that had not exited before the slashing), `assessment_lt_iff_of_exiting` and `slashingRetained_minimal_late_evidence`.
+- New: `slashingsEntry`, `processEpoch_slashingsEntry`, `advanceSlotAcross_slashingsEntry`, `processBlock_slashingsEntry_le`, `Step.slashingsEntry_le`, `Run.slashingsEntry_le`, `Run.slashingsEntry_le_of_early`, `Run.slashingsEntry_cleared` and `Run.slashingBucket_at_charge`: the bucket of a slashing along a run.
+- New: `attestingStake`, `slashingPerIncrement`, `getTotalActiveBalance_ok_iff_of_pq`, `processSlashings_charge_of_pq`, `slashingCharge_whole_iff` and `processSlashings_whole_iff_of_pq`: the charge from PQ.
+- New: `churnQueue_epoch_le_iff` and `churnQueue_foldlM_epoch_le_iff`: when a booking leaves, from the queue's own fields.
+- New: `SlashedThird.*`: decided mainnet facts for a slashed third of a full core, with `freshQueue_heavy`, `charge_heavyOrbit_heavyChurn_unrefilled` and the kernel-evaluated `foldControls`.
+- New: `unslashedCoreStake`, `slashedCoreStake`, `not_stepJustifies_of_unslashed`, `not_stepJustifies_current_of_slashed`, `computeCoreIndicesAndUpdateChurn_slashed_mem` and `computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff`.
+- New: `processBlock_slashings_folds` (`Proofs/Transition/Totality/SlashedBlock.lean`) and `upgradeNext_slashings` (`Proofs/Transition/Totality/RunUpgrades.lean`).
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.

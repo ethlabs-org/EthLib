@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows
+public import EthLib.Consensus.Proofs.ForkSchedule
 import EthLib.Consensus.Proofs.ForkChoice.CommitteeAgreement
 import EthLib.Consensus.Proofs.ForkChoice.HonestEquivocators
 import EthLib.Consensus.Proofs.ForkChoice.RingStore
@@ -1436,21 +1437,29 @@ public theorem voterLossIn_le_capacity {caller receiver : Store preset fork}
   exact (Finset.sum_le_card_nsmul _ _ _ fun v _ => balances v).trans
     (Nat.mul_le_mul_right maxBalance card)
 
-/-- Mainnet PQ runs supply the 256 seats per slot without a size premise on any state. -/
+/-- PQ runs on a mainnet configuration with a finite schedule supply the 256 seats per slot.
+
+No state needs a size premise. -/
 public theorem voterLossIn_le_capacity_mainnet {caller receiver : Store Preset.mainnet .pq}
     {anchor source : BeaconState Preset.mainnet .pq} {block : BeaconBlock Preset.mainnet .pq}
-    {g : ForkedBeaconState Preset.mainnet} {checks : SignatureChecks}
-    (pre : Run Config.mainnet checks g ⟨.pq, anchor⟩) (early : g.fork < .pq)
-    (reachable : Store.Reachable Config.mainnet anchor block receiver)
-    (imported : receiver.BlockStatesFromParents Config.mainnet (· = checks) anchor block)
+    {g : ForkedBeaconState Preset.mainnet} {checks : SignatureChecks} {config : Config}
+    (scheduled : config.ScheduledFrom Config.mainnet)
+    (pre : Run config checks g ⟨.pq, anchor⟩) (early : g.fork < .pq)
+    (reachable : Store.Reachable config anchor block receiver)
+    (imported : receiver.BlockStatesFromParents config (· = checks) anchor block)
     {head : Root} {first finish : Slot} {window : Std.TreeSet ValidatorIndex} {n maxBalance : ℕ}
     (short : WindowWithin n first finish)
-    (read : receiver.getCommitteesBetweenSlots Config.mainnet head first finish = .ok window)
+    (read : receiver.getCommitteesBetweenSlots config head first finish = .ok window)
     (balances : ∀ v : ValidatorIndex, balanceAt source v.toNat ≤ maxBalance) :
-    voterLossIn caller receiver Config.mainnet source window ≤ n * 256 * maxBalance := by
+    voterLossIn caller receiver config source window ≤ n * 256 * maxBalance := by
+  -- The member keeps mainnet's core and orbit sizes, so its slot share is 256.
+  have share : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+      (Preset.mainnet.SLOTS_PER_EPOCH.toNat - 1)) / Preset.mainnet.SLOTS_PER_EPOCH.toNat = 256 := by
+    obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
+    exact mainnet_slotShare
   refine voterLossIn_le_capacity short (fun slot _ _ members computed => ?_) read balances
   -- The upgrade bounds the anchor's sets; later imports and slot processing preserve that bound.
-  rw [← mainnet_slotShare]
+  rw [← share]
   exact Store.card_getSlotCommittee_le_of_sized (Nat.le_refl _) (fun {_ _} held =>
     reachable.attestingSetsSized_of_blockState_of_last imported rfl
       (pre.attestingSetsSized_of_lt early) held) computed
