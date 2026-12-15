@@ -85,6 +85,11 @@ pq-orbit-swarm task 428 adds `Proofs/Transition/SlashingAssessment.lean`, `Proof
 - New: `SlashedThird.*`: decided mainnet facts for a slashed third of a full core, with `freshQueue_heavy`, `charge_heavyOrbit_heavyChurn_unrefilled` and the kernel-evaluated `foldControls`.
 - New: `unslashedCoreStake`, `slashedCoreStake`, `not_stepJustifies_of_unslashed`, `not_stepJustifies_current_of_slashed`, `computeCoreIndicesAndUpdateChurn_slashed_mem` and `computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff`.
 - New: `processBlock_slashings_folds` (`Proofs/Transition/Totality/SlashedBlock.lean`) and `upgradeNext_slashings` (`Proofs/Transition/Totality/RunUpgrades.lean`).
+### What the upgrade exits, and its carried queue entries (pq-orbit-swarm task 432)
+
+- **New:** `upgradeToPq_exits` (`Proofs/Transition/UpgradeExitsPq.lean`) states the partition into keyed and other validators and builders, conservation, the carried churn, and the active stake after the upgrade.
+- **New:** `upgradedValidator`, `upgradeKeyed`, `upgradeToPq_partition`, `upgradeToPq_builder_partition`, `upgradeToPq_conserved`, `upgradeToPq_exited_unregistered`, `upgradeToPq_activeStake` and `upgradePqData_eq_none`.
+- **New:** the fate of a carried entry of an exited validator: `isEligibleForPartialWithdrawals_of_exiting`, `upgradeToPq_topUp_status`, `upgradeToPq_source_withdrawable`, `passPendingConsolidations_moves`, `passPendingConsolidations_blocked`, `isFullyWithdrawableValidator_of_withdrawable`, `getPendingPartialWithdrawals_loop_exiting`, `depositTargetStatus_of_exiting`, `upgradeToPq_source_threshold`, `upgradeToPq_source_below_threshold`, `passPendingConsolidations_moves_zero`, `Run.pendingSource_unkeyed`, `upgradeToPq_sources_ordered` and the arithmetic control `threshold_control`. `PQ-FORK.md` states the four outcomes, and records the refuted queue-blocking finding.
 
 ### The upgrade's finality filter takes the specification's name
 
@@ -137,6 +142,20 @@ pq-orbit-swarm task 422 adds `Proofs/Transition/CandidateDecay.lean`.
 - New: `exitUnsetAt`, `openCandidates`, `droppedCandidates`, `closedCandidates`, `slashedCandidates`, `queueBudget` and `cheapDepartures`.
 - New control (`review/pq-ring/PqRing/CandidateDecayControl.lean`): `cheap_bookings_spend_no_churn` and `slashing_drops_within_lookahead`, kernel witnesses that neither the cheap term nor the slashing term can be dropped; `stale_queue_counts_more`; and the figure check `candidateHorizon_mainnet`, from the named caps.
 - No existing statement changes.
+
+### From PQ, an inactivity leak restores two thirds of a frozen core
+
+pq-orbit-swarm task 430, at pq-orbit c9ff9d9a8. No existing statement changes.
+
+- New (`Proofs/Transition/InactivityLeakCore.lean`): `computeCoreIndicesFrom_leak`, `processAttestingSetUpdate_core_leak`, `processEpoch_core_leak` and `advanceSlot_core_leak`, where an epoch of a leak keeps the core the previous one, filtered, or leaves no survivor before any refill.
+- New: `CoreNested`, `coreFrozen_of_kept` and `coreFrozen_of_leakRun`, where along a run of a leak the core read at the end is part of each visited state's previous-epoch core, or some write leaves no survivor.
+- New: `keepsSets_of_advanceSlot`, `QuietStep.keepsSets`, `quietSteps_keepsSets`, `VoterStep.keepsSets`, `voterSteps_keepsSets`, `eligibleAtPosition_of_mem_core`, `RegistryIndexable.of_within`, `processAttestingSetUpdate_validators` and `validators_of_tail`.
+- New: `twoThirds_of_coreBalance_le` and `twoThirds_of_leakRun_core`, the PQ forms of `twoThirds_of_effectiveBalance_le` and `twoThirds_of_leakRun` over the core's total, with the absent members' eligibility derived rather than assumed; the second is the stake lemma, over any list of voters read at the end.
+- New: `twoThirds_of_coreTarget_leakRun`, the recovery statement: its voters are the core's online unslashed target voters read by `getCoreTargetBalance`, their stake is read at the start, and only offline members that survive in the final core count as absent.
+- New: `untouched_of_not_eligible`, where an ineligible validator keeps its score in the inactivity updates and its balance in the rewards and penalties.
+- New: `leakEpochs_mainnet_half` (5,789 epochs), `leakEpochs_mainnet_third` (10,022 epochs) and `leakThresholds_mainnet`, facts of the mainnet preset and config constants.
+- `frame_epochStage` (`Proofs/Transition/PendingTail.lean`) is public; its statement is unchanged.
+- New local checks, not a premise witness: `review/pq-ring/PqRing/LeakCoreControl.lean`; new estimates: `review/pq-ring-leak-core/trajectory.py` and `topup.py`.
 
 ### A ranked core update is ordered
 

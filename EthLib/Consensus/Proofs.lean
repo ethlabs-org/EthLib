@@ -355,6 +355,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockCreditBound
 public import EthLib.Consensus.Proofs.Transition.InactivityLeak
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBetween
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBound
+public import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakEpoch
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakRun
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakStake
@@ -501,6 +502,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Proofs.Transition.UpgradeActiveExit
+public import EthLib.Consensus.Proofs.Transition.UpgradeExitsPq
 public import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 public import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal
