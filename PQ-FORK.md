@@ -10234,20 +10234,26 @@ pq-orbit-swarm task 425 proves the window form of the residual of task 419, per 
   At `y`, below its cap, the balance lies at most the upward band above the effective balance.
   So `window_fall` bounds the effective balance at `R` plus the credits by the effective balance at `y`, plus the penalties, the queued partial withdrawals, the other debits and `windowTerm`, the downward band plus the upward band.
   A validator that ends at its cap has not fallen (`window_fall_at_cap`), since its cap only rises.
-- **The debits split three ways** (`debits_le`): `penalties`, the recorded penalty passes; `partials`, the queued partial withdrawals, each booked through the exit churn as in task 419; and `otherDebits`.
-  The other debits are what the sweep pays above the cap, the excess a switch to compounding queues again, and a consolidation source's transfer.
+- **The debits are within three parts** (`debits_le`): `penalties`, the recorded penalty passes; `partials`, the queued partial withdrawals, each booked through the exit churn as in task 419; and `otherDebits`.
+  `P + W + X` is a proved upper bound on the debits, distinct from the exact per-event net ledger of `run_level`.
+  The other debits are validator sweep payouts (including full withdrawals of exited validators), the switch excess and consolidation-source transfers.
+  At an arbitrary position they can be the whole balance: a fully withdrawable validator with 32 ETH, no queued partial and no penalty is swept to zero, so its other debits are 32 ETH.
+  `window_fall_charged` asks for activity at `y`, which rules out that full sweep.
 - **Statement change F1: the sweep's payout is a debit.** The task counted only penalties and queued partial withdrawals as debits, and rewards, deposits and consolidation receipts as credits.
   That fails: at its cap the sweep pays every credit away, and the effective balance never rises.
-  A compounding validator at 2,048 ETH of balance and effective balance gets a top-up of 10 ETH, which the sweep pays back; a queued partial withdrawal of 10 ETH then leaves 2,038 ETH, and the update lowers the effective balance to 2,038 ETH (`sweep_witness_lowered`).
+  A compounding validator at 2,048 ETH of balance and effective balance gets a top-up of 10 ETH, which the sweep pays back.
+  A queued partial withdrawal of 10 ETH that matures after that sweep is paid in a later payload, since within one payload the queued partials precede the sweep; it leaves 2,038 ETH, and the update lowers the effective balance to 2,038 ETH (`sweep_witness_lowered`).
   Its penalties and queued partial withdrawals less its credits are 0, but it fell 10 ETH (`sweep_witness_exceeds`).
   A credit that the sweep pays away above the cap appears on both sides, as a credit and as an other debit, so the other debits do not inflate the net fall of a validator below its cap.
 - **Statement change F2: the term is the two bands, not one Gwei less.** The update keeps an effective balance whose balance is exactly the upward band above it.
   At `R` a validator has 64 ETH of effective balance over 63.75 ETH of balance, which the update keeps (`residual_witness_kept`).
   A queued partial withdrawal of 0.750000001 ETH leaves 62.999999999 ETH, lowered to 62 ETH (`residual_witness_lowered`).
-  In the next epoch a top-up of 1 ETH and a queued partial withdrawal of 0.749999999 ETH leave 63.25 ETH, and the update keeps 62 ETH (`window_witness_kept`).
+  Then a block pays a separately matured partial of 0.749999999 ETH, which leaves 62.25 ETH.
+  At the next epoch transition an already eligible 1 ETH deposit is credited before the effective-balance updates, which read 63.25 ETH and keep 62 ETH (`window_witness_kept`).
+  The order matters: a top-up credited first, at an earlier transition, would show the update 63.999999999 ETH and raise 62 ETH to 63 ETH before the partial.
   The fall is 2 ETH against 0.5 ETH of debits less credits: the two bands, 1.5 ETH on mainnet, exactly (`window_witness_tight`).
-  A run reaches it with an old, active, unexited compounding validator outside the attesting set, so with no rewards or penalties, that books its partial withdrawals in advance (`pq/beacon-chain.md:2751-2789`); each is paid in full once mature (`electra/beacon-chain.md:1393-1405` at b4a00e5ab).
-  The controls evaluate the update; they are not a checked reachable run.
+  The path uses an old, non-legacy, active and unexited compounding key outside the attesting set, so with no rewards or other debits in between, that books its partial withdrawals in advance with distinct maturities (`pq/beacon-chain.md:2751-2789`); each is paid in full once mature (`electra/beacon-chain.md:1393-1405` at b4a00e5ab), and the deposit needs enough deposit churn and finality.
+  Both controls check arithmetic and the update's results; they are not reached runs.
 - **The rise side.** `window_rise`: below its cap at `R`, the effective balance at `y` plus the debits is at most the effective balance at `R`, the credits and the two bands.
   At its cap at `R` it rises by at most the rise of its cap (`window_rise_at_cap`).
   A cap rises when a switch to compounding raises it from the activation balance; the switch queues the balance above the activation balance again, which returns as a deposit credit.

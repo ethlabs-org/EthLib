@@ -18,15 +18,23 @@ At `y`, below its cap, the balance lies at most the upward band above the effect
 
 So a fall in effective balance is at most the debits less the credits, plus the two bands.
 
-The debits split three ways: penalties, queued partial withdrawals, and the rest.
+The ledger is exact: each event's net move at a position is its credit less its debit.
 
-The rest is the sweep's payout above the cap, a switch's queued excess, and a source's transfer.
+The debits are within three parts, a proved upper bound (`debits_le`), not an exact split.
+
+The parts are penalties, queued partial withdrawals, and the other debits.
+
+The other debits are the validator sweep's payouts, including full withdrawals of exited validators.
+
+They also hold the excess a switch to compounding queues again, and consolidation-source transfers.
 
 A credit that the sweep pays away above the cap appears on both sides.
 
-It is a credit, and its payout is a debit of the rest, so the rest does not inflate the net fall.
+It is a credit, and its payout is an other debit, so the other debits do not inflate the net fall.
 
-`window_fall_charged` drops the rest and the credits, for a validator active at `y`.
+`window_fall_charged` drops the other debits and the credits, for a validator active at `y`.
+
+Its activity at `y` rules out a full withdrawal by the sweep.
 -/
 
 @[expose] public section
@@ -39,9 +47,12 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- What recorded passes take from position `i` beyond penalties and queued partial withdrawals.
 
-These are the sweep's payout above the cap and the excess a switch to compounding queues again.
+These are the validator sweep's payouts, including full withdrawals of exited validators.
 
-They are also the transfer of a consolidation source. -/
+A fully withdrawable validator can be swept to zero, so these can be its whole balance.
+
+They also hold the excess a switch to compounding queues again, and consolidation-source transfers.
+-/
 def otherDebits (i : Nat) (events : List (BalanceEvent preset)) : Nat :=
   (events.map fun e => debitAt i e - penaltyFall i e - partialPaid i e).sum
 
@@ -392,7 +403,11 @@ A compounding validator at 2,048 ETH of balance and effective balance gets a top
 
 Its effective balance is at its cap, so the sweep pays the 10 ETH back.
 
-A queued partial withdrawal of 10 ETH then leaves 2,038 ETH, and the update lowers it to 2,038 ETH.
+A queued partial withdrawal of 10 ETH matures after that sweep and is paid in a later payload.
+
+Within one payload the queued partial withdrawals precede the sweep.
+
+It leaves 2,038 ETH, and the update lowers the effective balance to 2,038 ETH.
 
 Over that window, penalties and queued partial withdrawals less credits are 0, but it fell 10 ETH.
 
@@ -404,21 +419,35 @@ The update keeps it (`residual_witness_kept`).
 
 A partial of 0.750000001 ETH leaves 62.999999999 ETH, then 62 ETH (`residual_witness_lowered`).
 
-In the next epoch a top-up of 1 ETH and a partial withdrawal of 0.749999999 ETH leave 63.25 ETH.
+Then a block pays a separately matured partial of 0.749999999 ETH, which leaves 62.25 ETH.
+
+At the next epoch transition an already eligible deposit of 1 ETH is credited first.
+
+The effective-balance updates come after it in that transition, and read 63.25 ETH.
 
 That is 62 ETH and the upward band, so the update keeps 62 ETH.
 
 The fall is 2 ETH against 0.5 ETH of debits less credits: the two bands exactly.
 
-A run reaches it with an old, active, unexited compounding validator outside the attesting set.
+The order matters: a top-up credited at an earlier transition shows the update 63.999999999 ETH.
 
-It books its partial withdrawals in advance (`pq/beacon-chain.md:2751-2789` at b4a00e5ab).
+That raises 62 ETH to 63 ETH before the partial is paid.
+
+The validator is an old, non-legacy compounding key, active and unexited, outside the attesting set.
+
+So it takes no rewards or other debits in between.
+
+It books its partial withdrawals in advance, with distinct maturities.
+
+That is `pq/beacon-chain.md:2751-2789` at b4a00e5ab.
 
 Each is paid in full once mature, as 32 ETH of activation balance leaves excess enough.
 
 That is `electra/beacon-chain.md:1393-1405` at b4a00e5ab.
 
-These controls evaluate the update; they are not a checked reachable run.
+The deposit needs enough deposit churn and finality to be applied at that transition.
+
+Both controls check arithmetic and the update's results, not reached runs.
 -/
 
 /-- At 2,038 ETH of balance, the update lowers 2,048 ETH to 2,038 ETH. -/
