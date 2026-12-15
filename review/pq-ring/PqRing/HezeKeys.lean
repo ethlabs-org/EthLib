@@ -17,7 +17,11 @@ Ring lane R2, the Heze-run lift. A Heze-side fact that the ring's upgrade reads.
 
   That is `processParentPqRegistrations_regsNaming`.
 
-  So the key that the upgrade gives `i` is unchanged (`hezeKeyOf_processParentPqRegistrations`).
+  So the key that `hezeKeyOf` gives `i` is unchanged (`hezeKeyOf_processParentPqRegistrations`).
+
+  The upgrade reads `hezeKeyOf` of the state through its finality filter.
+
+  That key is unchanged too (`hezeKeyOf_removeUnfinalized_processParentPqRegistrations`).
 
   This is the payload step of U4.5's Heze premise.
 
@@ -208,7 +212,9 @@ theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : Validat
 
 /-- **#5852 for U4.5.** A Heze payload none of whose registration requests names `i` is neutral.
 
-It leaves the key that the upgrade gives `i` as it is. -/
+It leaves the key that `hezeKeyOf` gives `i` on the unfiltered state as it is.
+
+The upgrade reads the filtered state: `hezeKeyOf_removeUnfinalized_processParentPqRegistrations`. -/
 theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset .hegota}
     {requests : ExecutionRequests preset .hegota} {i : ValidatorIndex}
     (ok : processParentPqRegistrations state requests = .ok after)
@@ -221,8 +227,45 @@ theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset
   unfold hezeKeyOf
   rw [data, validators]
 
+/-- The upgrade's finality filter keeps, of the entries naming `i`, those of a finalized slot. -/
+theorem regsNaming_removeUnfinalizedRegistrations (state : BeaconState preset .hegota)
+    (i : ValidatorIndex) :
+    regsNaming (removeUnfinalizedRegistrations state) (by decide) i =
+      (regsNaming state (by decide) i).filter fun r => decide (r.slot.toNat ≤
+        state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat) := by
+  unfold regsNaming
+  simp only [Array.toList_filter, List.filter_filter, Bool.and_comm]
+
+/-- **#5852 for U4.5, through the filter.** Such a payload keeps the key that the upgrade gives `i`.
+
+The upgrade reads `hezeKeyOf` of the filtered state, `removeUnfinalizedRegistrations`.
+
+The payload writes only the registrations, so it keeps the finalized slot of the filter. -/
+theorem hezeKeyOf_removeUnfinalized_processParentPqRegistrations
+    {state after : BeaconState preset .hegota} {requests : ExecutionRequests preset .hegota}
+    {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)
+    (none : ∀ r ∈ (requests.validatorPqRegistrations (by decide)).data,
+      ¬ NamesValidator state r.validatorPubkey i) :
+    hezeKeyOf (removeUnfinalizedRegistrations after) i =
+      hezeKeyOf (removeUnfinalizedRegistrations state) i := by
+  obtain ⟨validators, regs⟩ := processParentPqRegistrations_regsNaming ok none
+  have finalized : after.finalizedCheckpoint = state.finalizedCheckpoint := by
+    obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq ok
+    rfl
+  have data : hezePqData (removeUnfinalizedRegistrations after) i =
+      hezePqData (removeUnfinalizedRegistrations state) i := by
+    rw [hezePqData_eq_regsNaming, hezePqData_eq_regsNaming,
+      regsNaming_removeUnfinalizedRegistrations, regsNaming_removeUnfinalizedRegistrations, regs,
+      finalized]
+    simp only [validators]
+  unfold hezeKeyOf
+  rw [data]
+  simp only [removeUnfinalizedRegistrations, validators]
+
 #print axioms processValidatorPqRegistrationRequest_regsNaming
 #print axioms processParentPqRegistrations_regsNaming
+#print axioms regsNaming_removeUnfinalizedRegistrations
+#print axioms hezeKeyOf_removeUnfinalized_processParentPqRegistrations
 #print axioms hezeKeyOf_processParentPqRegistrations
 
 end EthLib.Consensus.Ring

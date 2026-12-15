@@ -703,6 +703,8 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
 
 The legacy set at `X = r.beacon` is `L₀ = upgradeLegacy merged`.
 
+`merged` is the registration pass on the filtered Heze state, as the upgrade reads it.
+
 `upgradeToPqRing_exited` discharges `LegacyExited` at the upgrade epoch `F = getCurrentEpoch pre`.
 
 The premise `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies its unique `merged`.
@@ -713,7 +715,7 @@ theorem accountable_safety_from_upgrade {config : Config} {rc : RingConfig}
     {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ} {L₁ L₂ : ValidatorIndex → Prop}
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
     (ok : upgradeToPqRing config rc pre = .ok r)
-    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
     (branch₁ : KChain r.beacon s₁.beacon (upgradeLegacy merged) L₁)
     (branch₂ : KChain r.beacon s₂.beacon (upgradeLegacy merged) L₂)
     (late : (getCurrentEpoch pre).toNat ≤ e₁.toNat)

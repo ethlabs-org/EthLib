@@ -157,11 +157,88 @@ The fork cases there also carry later rules of the line that EthLib does not mir
 So `ab9d310cc` is the new case's test and patch pin, and `dcf80de99` its generation base: its bytes come from `dcf80de99` with the change of `ab9d310cc` applied, where the eleven kept cases regenerate byte for byte (`tests/consensus/pq/README.md`, `tests/sources.toml`).
 `lake exe known-answers` agrees on all 54 reference cases, the new one included.
 
-### The ring model reads the unfiltered state
+### The ring model reads the filtered state (pq-orbit-swarm task 421)
 
-`upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) reads the validator and builder registrations of the Heze state with no finality filter, as it did before this change for validators.
-This port leaves the model as it is; a late write of an otherwise eligible registration can change the specification's output and not the model's.
-pq-orbit-swarm task 421 tracks the gap.
+**Status: OPEN for review.**
+When this port landed, `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) read the Heze state's validator and builder registrations with no finality filter, as it did before for validators.
+A late write of an otherwise eligible registration could change the specification's output and not the model's.
+pq-orbit-swarm task 421 closes that gap.
+
+**What changes in the model.**
+`upgradeToPqRing` now runs the checks of `upgradeToPq`, the epoch and then the finalized slot (`compute_start_slot_at_epoch`, fork.md:353 at ab9d310cc).
+Then it binds `removeUnfinalizedRegistrations pre`, the library's filter, not a copy, and every reader reads that state.
+Those readers are `computeValidators`, `computeBuilders`, the two builder payment functions and the base `upgradeToPqMerged`.
+The ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to the library's through `transition`, which maps the library's errors to the ring's.
+So the two payment functions test `isRegisteredBuilder`, which reads `get_builder_pq_registrations` (fork.md:76–87).
+All three builder readers now delegate to the library; the ring's `computeBuilders` already returned the library's pure `Builders` value.
+The ring's `paymentBuilder` is gone.
+
+**What the review found.**
+- The gap above: the validator, builder and payment readers read the unfiltered state.
+- Found by task 421: the ring's base `upgradeToPqMerged config pre` read the unfiltered state too.
+  So the model's pending deposits, its carried registration lists, the library's attesting sets and the redrawn PTC window came from unfiltered registrations.
+  A deposit for a validator with a late registration took that registration's key in the model and the derived key in the library.
+- Found by task 421: the ring did not compute the finalized slot, so it succeeded where `upgradeToPq` fails on a 64-bit overflow of that slot.
+  That needs a finalized epoch of at least `2^59` on mainnet; `PqFinalizedNotAhead` rules it out on runs.
+- The payment readers tested raw builder registration keys, not `get_builder_pq_registrations`.
+  So a builder whose only registration named its derived key was exited by the model's `computeBuilders` while its payments were kept and never settled.
+
+**Statements that change.**
+Write `F pre` for `removeUnfinalizedRegistrations pre`.
+Each statement keeps its hypotheses, with `pre` replaced by `F pre`; no premise is added.
+The build checks each one.
+
+```text
+upgradeToPqRing (Model.lean), a definition:
+  old: reads pre; fails only where the epoch, the ring steps or upgradeToPqMerged config pre fail
+  new: also fails on a 64-bit overflow of the finalized slot, as upgradeToPq does; then reads F pre everywhere
+computeBuilderPendingPayments, computeBuilderPendingWithdrawals (Model.lean), definitions:
+  old: a builder is registered when any raw builder registration names its key
+  new: transition of the library's functions, so a builder is registered when isRegisteredBuilder holds
+upgradeToPqRing_cases:
+  old: Ring.computeValidators config pre = .ok r.beacon.validators.data ∧ …
+  new: Ring.computeValidators config (F pre) = .ok r.beacon.validators.data ∧ …
+upgradeToPqRing_keyOf (U4.2):
+  old: keyOf r.beacon i = hezeKeyOf pre i
+  new: keyOf r.beacon i = hezeKeyOf (F pre) i
+carried_keys_agree_ring (U4.5):
+  old: … ↔ hezeKeyOf pre₁ i = hezeKeyOf pre₂ i
+  new: … ↔ hezeKeyOf (F pre₁) i = hezeKeyOf (F pre₂) i
+cohortKey_kept (K1):
+  old: keyOf s i = hezeKeyOf pre i
+  new: keyOf s i = hezeKeyOf (F pre) i
+upgradeLegacy_registeredKey:
+  old: (notLegacy : ¬ upgradeLegacy pre i) : ∃ reg ∈ getValidatorPqRegistrations pre, …
+  new: (notLegacy : ¬ upgradeLegacy (F pre) i) : ∃ reg ∈ getValidatorPqRegistrations (F pre), …
+upgradeToPqRing_exited (the base of K0):
+  old: LegacyExited (upgradeLegacy pre) (getCurrentEpoch pre) r.beacon
+  new: LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) r.beacon
+upgrade_legacy_not_active:
+  old: (segment : KChain r.beacon s (upgradeLegacy pre) L)
+  new: (segment : KChain r.beacon s (upgradeLegacy (F pre)) L)
+accountable_safety_from_upgrade (AccountableSafety.lean):
+  old: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy pre) Lᵢ)
+  new: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy (F pre)) Lᵢ)
+```
+
+`upgradeToPqRing_eligibilityOf`, `upgradeToPqRing_finalized`, `upgradeToPqRing_epoch` and `upgrade_depositKey` keep their text; they now take the filtered upgrade's output, and their conclusions read no registration.
+U4.5 still compares the two tips' keys; both upgrades now drop the late writes.
+That tips which agree on finality give each index the same key, or the derived key on one of them, is not claimed here: it is the first step of the `PqInSharedPrefix` follow-up.
+
+**Agreement with `upgradeToPq` on the crossing** (`review/pq-ring/PqRing/Upgrade.lean`).
+- `upgradeToPqRing_agrees (ok : upgradeToPqRing config rc pre = .ok r) : ∃ post lookahead, upgradeToPq config pre = .ok post ∧ r.beacon = { post with proposerLookahead := fun _ => lookahead }`.
+  The ring's beacon state is the library's post-state in every field but the proposer lookahead, which the ring draws itself.
+  It rests on `computeValidators_ring_eq`: the ring's `compute_validators` and the library's give the same validators when both succeed.
+- `upgradeToPq_keyOf (ok : upgradeToPq config pre = .ok post) (i) : keyOf post i = hezeKeyOf (F pre) i`, U4.2 on `upgradeToPq` with no ring premise.
+- `upgradeToPq_exited (ok : upgradeToPq config pre = .ok post) : LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) post`, the base of K0 on `upgradeToPq`.
+- `hezeKeyOf_removeUnfinalized_processParentPqRegistrations` (`HezeKeys.lean`) is the payload step of U4.5 on the filtered states.
+  The old `hezeKeyOf_processParentPqRegistrations` stays, on the unfiltered states.
+
+**Control.** `review/pq-ring/PqRing/RingFinalityControl.lean`, built by `lake build PqRing`: `ring_unfinalized_builder_exited` says that after any successful ring upgrade of BuilderFinalityControl's `hezeBuilders`, builder 0 has no withdrawable epoch and builder 1, registered one slot after the finalized slot, is withdrawable at 10, the upgrade epoch.
+It follows from `upgradeToPqRing_agrees` and `unfinalized_builder_exited`; on the ring model before task 421 builder 1 kept `FAR_FUTURE_EPOCH`, so the statement was false.
+The kernel does not reduce the ring upgrade (`decide +kernel` gets stuck), so the control has no kernel-checked witness that the upgrade succeeds.
+An executable check in the same file stands in: a `#guard_msgs` around a compiled `#eval` fails `lake build PqRing` unless the ring upgrade of `hezeBuilders` succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
+It is a regression test of compiled code, not a kernel witness.
 
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
@@ -2349,7 +2426,8 @@ The statement that does hold under the filter, that branches agreeing on finalit
 **Correction.** Heze also removes a validator's registration when its exit starts and when it becomes a consolidation source (`remove_validator_pq_registration`).
 On one branch such a removal gives that index the derived key at the upgrade, which no one can sign with, so it gives no second usable key.
 
-**Mirror gap.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merges the unfiltered state; it does not apply the filter.
+**Mirror gap, closed.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merged the unfiltered state; it did not apply the filter.
+pq-orbit-swarm task 421 applies it ([entry](#the-ring-model-reads-the-filtered-state-pq-orbit-swarm-task-421)).
 
 ### Known answers
 
