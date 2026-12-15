@@ -2180,4 +2180,98 @@ theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   rw [imageEq] at sum
   exact ⟨post, price, priced, sum, bound⟩
 
+open Classical in
+/-- **The membership drift's departures fit window churn, queued exits, pops and rotation.**
+
+Take the reference keys of `x` that are unslashed at the tail's end `y`.
+
+Keep those outside `y`'s recent cores.
+
+They cost at most the booked prices of a set of members and the window's queued exits.
+
+They also add the popped stake of the tail's ledger.
+
+They add the stake of `x`'s reference keys outside its next core, as `openingRotation` does.
+
+The booked prices, with the window's partials, fit `Run.windowExitsPartials_le`. -/
+theorem departures_le (window : RingWindow preset) (caps : CapOrder preset)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    {churn' : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn' long)
+    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    ∃ (post : Finset ValidatorIndex) (price : ValidatorIndex → ℕ),
+      PinPostBooked config checks tail post price ∧
+      (∑ k ∈ ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y),
+          (minWeight tail k).getD 0 ≤
+        Models.stake price post + windowQueuedCoreExitStake ⟨fork, x⟩ high +
+          (long.map fun u =>
+            Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum +
+          Models.stake (effectiveWeight x) (refKeys x \ nextRefKeys x)) ∧
+      ∃ exits : List (IndexedDepartureCall preset config),
+        DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
+          (y.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (y.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+        let H := (getCurrentEpoch y).toNat
+        let partials := exits.filter fun p =>
+          p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        Models.stake price post + (partials.map fun p => p.call.amount.toNat).sum ≤
+          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+            pinCarryExcess (config := config) x := by
+  classical
+  have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch y).toNat at later
+  by_cases same : (getCurrentEpoch y).toNat = (getCurrentEpoch x).toNat
+  · -- Within `x`'s epoch nothing departs.
+    obtain ⟨price, priced, bound⟩ :=
+      Run.windowExitsPartials_le genesis caps order fits pq shared tail ∅ (by simp)
+    refine ⟨∅, price, priced, ?_, bound⟩
+    have empty : ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) = ∅ := by
+      refine Finset.eq_empty_of_forall_notMem fun k member => ?_
+      obtain ⟨inF, notRecent⟩ := Finset.mem_filter.mp member
+      obtain ⟨inRef, unslashed⟩ := Finset.mem_filter.mp inF
+      exact notRecent (refKeys_mem_recent_of_sameEpoch pq tail (UInt64.toNat_inj.mp same)
+        inRef unslashed)
+    rw [empty, Finset.sum_empty]
+    exact Nat.zero_le _
+  -- Split the tail at its last epoch before `y`'s, with a ledger to there.
+  obtain ⟨z', pre, rest, epochZ, split⟩ :=
+    Run.exists_epoch_split tail ((getCurrentEpoch y).toNat - 1)
+      (by change (getCurrentEpoch x).toNat ≤ _; omega)
+      (by change _ ≤ (getCurrentEpoch y).toNat; omega)
+  obtain ⟨zf, z⟩ := z'
+  obtain rfl : zf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  have next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1 := by
+    change (getCurrentEpoch z).toNat = _ at epochZ
+    omega
+  obtain ⟨updates, ledger, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
+  have parts := departedRef_sum_le window caps twoSlots genesis pq shared tail clear pre rest
+    split.symm next ledger ledgerTail high within
+  obtain ⟨post, price, priced, bookedLe, bound⟩ :=
+    bookedHeld_sum_le window caps order fits twoSlots genesis pq shared tail clear
+      ((((((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y)).filter
+        (· ∈ nextRefKeys x)).filter fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1),
+          ∃ old w, x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset _) (pre' : Run config checks ⟨_, x⟩ ⟨_, ms⟩)
+            (rest' : Run config checks ⟨_, ms⟩ ⟨_, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms))
+      fun k member => (Finset.mem_filter.mp member).2
+  exact ⟨post, price, priced, by omega, bound⟩
+
 end EthLib.Consensus.DirectSafety
