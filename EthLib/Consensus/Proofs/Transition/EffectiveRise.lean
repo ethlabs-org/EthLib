@@ -894,7 +894,6 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
       --
-      -- The slot's upgrade gain (`mergeGain`, always 0) is added on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
         effectiveAt z' i ≤
             v.effectiveBalance.toNat ∨
@@ -1543,7 +1542,6 @@ theorem effectiveRise_le_pq_risers_split
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     (∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain)) ∧
@@ -2828,7 +2826,6 @@ theorem effectiveRise_le_pq_risers_inside
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain)
@@ -3011,7 +3008,6 @@ theorem effectiveRise_le_pq_risers
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain)
@@ -3180,7 +3176,6 @@ theorem effectiveRise_le_pq
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain)
@@ -3327,7 +3322,6 @@ theorem effectiveRise_le
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
         debited * creditMax + transfers + depositGain)

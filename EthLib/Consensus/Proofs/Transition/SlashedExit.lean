@@ -629,14 +629,16 @@ theorem Run.newly_slashed_withdrawableEpoch_of_caps {x y : ForkedBeaconState pre
   ((CapStep.run run caps).1.withdrawal i v w before after).2
     delay unslashed slashed
 
+-- The name `start` stays for callers that pass it by name.
+set_option linter.unusedVariables false in
 /-- `Run.newly_slashed_withdrawableEpoch_of_caps`, kept for compatibility.
 
-Since pq-orbit dcf80de99 it reads nothing of `_start`; task 393 keeps its callers unchanged. -/
+Since pq-orbit dcf80de99 it reads nothing of `start`; task 393 keeps its callers unchanged. -/
 theorem Run.newly_slashed_withdrawableEpoch {x y : ForkedBeaconState preset}
     (run : Run config checks x y)
     (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (_start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (start : SlashedActivated x.state ∧ ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
     (i : Nat) (v w : Validator)
     (before : x.state.validators.data[i]? = some v)

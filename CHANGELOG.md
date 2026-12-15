@@ -60,7 +60,7 @@ Each change removes a premise, a disjunct or a summand that is always absent or 
   ```
   So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
   `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
-  `Run.newly_slashed_withdrawableEpoch` keeps its statement; its `start` premise, now `_start`, is no longer read.
+  `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
 
 ### The upgrade to PQ no longer merges consolidation registrations
 
