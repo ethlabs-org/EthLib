@@ -171,4 +171,124 @@ private theorem ranked_view {state after : BeaconState preset fork} {pq : .pq �
   · exact .inr ⟨nonExitingSub.subset (List.mem_filter.mp late).1,
       mem_nonExiting nonExitingOk (List.mem_filter.mp late).1⟩
 
+section Ranked
+
+variable {state after : BeaconState preset fork} {pq : .pq ≤ fork} {epoch : Epoch}
+  {candidates core retained target : List ValidatorIndex}
+
+/-- A member of the new core outside the retained core is one of the walk's admitted entrants. -/
+private theorem admitted_of_new
+    {staying staying' displaced admitted : List ValidatorIndex}
+    (stayingPerm : staying.Perm retained) (stayingEq : staying = staying' ++ displaced)
+    (corePerm : core.Perm (staying' ++ admitted)) {e : ValidatorIndex} (inCore : e ∈ core)
+    (outside : e ∉ retained) : e ∈ admitted := by
+  rcases List.mem_append.mp (corePerm.mem_iff.mp inCore) with early | late
+  · exact absurd (stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_left _ early)) outside
+  · exact late
+
+/-- **No target incumbent is displaced.** A retained member that leaves the core is outside
+the target. -/
+theorem coreUpdate_displaced_not_mem_target
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = [])
+    {v : ValidatorIndex} (inRetained : v ∈ retained) (gone : v ∉ core) : v ∉ target := by
+  obtain ⟨_sorted, staying, staying', _displaced, _admitted, _rN, _sN, _order, _reads, _inSorted,
+    _fromSorted, _targetEq, stayingPerm, _stayingOrder, _stayingEq, _prefixOk, _pops, _seats,
+    outside, corePerm⟩ := ranked_view candidatesOk computed retainedOk targetOk ranked
+  refine outside v (stayingPerm.mem_iff.mpr inRetained) fun stays => gone ?_
+  exact corePerm.mem_iff.mpr (List.mem_append_left _ stays)
+
+/-- **Rank order.** Each admitted entrant ranks before each displaced member at the epoch, so it
+weighs at least as much in the update's input state. -/
+theorem coreUpdate_admitted_rankLt
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = [])
+    {e v : ValidatorIndex} (eCore : e ∈ core) (eNew : e ∉ retained)
+    (vRetained : v ∈ retained) (vGone : v ∉ core) :
+    RankLt (readRank state epoch) e v ∧ effectiveBalanceNat state v ≤ effectiveBalanceNat state e := by
+  have vOut := coreUpdate_displaced_not_mem_target candidatesOk computed retainedOk targetOk ranked
+    vRetained vGone
+  obtain ⟨sorted, staying, staying', displaced, admitted, -, -, sortedOrder, reads, inSorted, -,
+    targetEq, stayingPerm, -, stayingEq, prefixOk, -, -, -, corePerm⟩ :=
+    ranked_view candidatesOk computed retainedOk targetOk ranked
+  have eAdmitted := admitted_of_new stayingPerm stayingEq corePerm eCore eNew
+  have eTarget : e ∈ target := (List.mem_filter.mp (prefixOk.subset eAdmitted)).1
+  rw [targetEq] at eTarget vOut
+  have before := pairwise_of_mem_take sortedOrder eTarget (inSorted v vRetained) vOut
+  exact ⟨before, effectiveBalanceNat_le_of_rankLt (reads e (List.mem_of_mem_take eTarget))
+    (reads v (inSorted v vRetained)) before⟩
+
+/-- **Entrants.** Each admitted entrant is active at the epoch, not slashed and not exiting in the
+update's input state. -/
+theorem coreUpdate_admitted_facts
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = [])
+    {e : ValidatorIndex} (eCore : e ∈ core) (eNew : e ∉ retained) :
+    ∃ validator, state.validators.data[e.toNat]? = some validator ∧
+      isActiveValidator validator epoch = true ∧ validator.slashed = false ∧
+      validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨sorted, staying, staying', displaced, admitted, -, -, -, -, -, fromSorted, targetEq,
+    stayingPerm, -, stayingEq, prefixOk, -, -, -, corePerm⟩ :=
+    ranked_view candidatesOk computed retainedOk targetOk ranked
+  have eAdmitted := admitted_of_new stayingPerm stayingEq corePerm eCore eNew
+  have eTarget : e ∈ target := (List.mem_filter.mp (prefixOk.subset eAdmitted)).1
+  rw [targetEq] at eTarget
+  rcases fromSorted e (List.mem_of_mem_take eTarget) with kept | ⟨candidate, w, found, far⟩
+  · exact absurd kept eNew
+  obtain ⟨-, facts⟩ := getAttestingCandidates_spec candidatesOk
+  obtain ⟨w', found', active, unslashed⟩ := facts e candidate
+  rw [found] at found'
+  cases found'
+  exact ⟨w, found, active, unslashed, far⟩
+
+/-- **The new core lies between the target's incumbents and the retained core with the target.**
+
+It holds every retained member in the target, and each of its members is retained or in the
+target. -/
+theorem coreUpdate_core_between
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = []) :
+    (∀ v ∈ target, v ∈ retained → v ∈ core) ∧ (∀ v ∈ core, v ∈ retained ∨ v ∈ target) := by
+  refine ⟨fun v inTarget inRetained => ?_, fun v inCore => ?_⟩
+  · by_contra gone
+    exact coreUpdate_displaced_not_mem_target candidatesOk computed retainedOk targetOk ranked
+      inRetained gone inTarget
+  · by_cases kept : v ∈ retained
+    · exact .inl kept
+    obtain ⟨-, staying, staying', displaced, admitted, -, -, -, -, -, -, -, stayingPerm, -,
+      stayingEq, prefixOk, -, -, -, corePerm⟩ :=
+      ranked_view candidatesOk computed retainedOk targetOk ranked
+    exact .inr (List.mem_filter.mp
+      (prefixOk.subset (admitted_of_new stayingPerm stayingEq corePerm inCore kept))).1
+
+/-- **A short target holds every retained member.** -/
+theorem coreUpdate_retained_mem_target_of_short
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = [])
+    (short : target.length < config.CORE_SIZE.toNat) : ∀ v ∈ retained, v ∈ target := by
+  obtain ⟨sorted, -, -, -, -, -, -, -, -, inSorted, -, targetEq, -⟩ :=
+    ranked_view candidatesOk computed retainedOk targetOk ranked
+  intro v member
+  subst targetEq
+  rw [List.length_take] at short
+  rw [List.take_of_length_le (by omega)]
+  exact inSorted v member
+
+end Ranked
+
 end EthLib.Consensus
