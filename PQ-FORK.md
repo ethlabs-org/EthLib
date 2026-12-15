@@ -692,6 +692,7 @@ This line's charge definitions differ from pq-ring's, so its figures are re-deci
 |---|---|---|
 | `epochConsolidationChargeCapped_mainnet` (`ConsolidationMono`) | 1,576,960 epochs (32 blocks: 1,593,344; horizon about 1.75e13 epochs) | 1,839,104 epochs (32 blocks: 1,855,488; horizon about 9.9e12 epochs, 121 million years) |
 | `pinCoreCharge_mainnet_stress` (`PinJustifiedPq`) | stress core 6,144 × 32 ETH, margin 78,643.2 ETH, below this line's charge of 155,648 ETH at depth 0 | stress core 7,168 × 32 ETH, margin 91,750.4 ETH, still below the charge at depth 0 (237,568 ETH with the task 405 charge; 155,648 ETH before it); same form, not weakened |
+| `mainnet_core_headroom` (review `PqRing.RetainedGain`) | 6,144 seats × 6,144 ETH of PQ-cap headroom = 37,748,736 ETH | 7,168 seats × 6,144 ETH = 44,040,192 ETH; same form, not weakened (pq-ring states 0 under the Electra cap, which this line does not port) |
 | `ChainHolds.scoredHead_pqMainnet` (`Totality/ChainRun`) | `OrbitScaleFit` at scale 10,256 over a 2,048-seat orbit | at 20,512 over a 1,024-seat orbit |
 
 On this line the stress core still confirms nothing at any depth.
