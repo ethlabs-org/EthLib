@@ -54,7 +54,7 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 
 ## The weak subjectivity safety theorems hold before PQ only (pq-orbit-swarm task 444)
 
-**Status: proved; cross-family review pending.**
+**Status: proved; cross-family review done.**
 `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Proofs/Transition/WeakSubjectivitySafety.lean`) now take `fork < .pq` on the anchor state.
 Old: `(electra : .pectra ≤ fork)`. New: `(electra : .pectra ≤ fork) (_beforePq : fork < .pq)`; no reader outside that file calls either, and `_of_windows` passes the premise on.
 The reason: their trusted set is `getActiveValidatorIndices`, which from PQ is the core and the orbit, while the spec justifies with two thirds of the core, so the justifying set `V c` has to be a core.
@@ -782,7 +782,7 @@ The design lead accepted it with the fix proposed here. A text-only draft, conse
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 At `pq-orbit` [c49bb00df](https://github.com/ethlabs-org/consensus-specs/commit/c49bb00df4fd744e4bf899c401a77365264d88b2) the raised maximum effective balance goes.
 `MAX_EFFECTIVE_BALANCE_PQ`, the modified `get_max_effective_balance` that read a cap from bytes 1 and 2 of compounding credentials, `bytes_to_uint16` and `set_max_effective_balance` are removed.
 `compute_balance_weighted_selection` returns to Gloas's form, and `get_core_rank` and the leak bank of `compute_core_indices_and_update_churn` read `MAX_EFFECTIVE_BALANCE_ELECTRA`.
@@ -909,7 +909,7 @@ The new draw threshold can change any PQ proposer lookahead and payload timeline
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 Each justification test and each fork-choice weight reads vote data only through one core, which differs from function to function.
 No single theorem says "votes outside the current core change nothing", and such a theorem would be false.
 Take a previous core of A, B and C at 32 ETH each, and a current core of B and C after A exits.
@@ -1052,7 +1052,7 @@ These reads include the orbit by design, and no theorem above covers them.
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 At `pq-orbit` [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) the first step of `upgrade_to_pq` drops each validator and each builder registration last written after the finalized slot.
 `get_validator_pq_registrations` keeps only its derived-key test.
 `67c2e66c5` had moved the validator filter into that getter; `ab9d310cc` replaces it, so this port follows `ab9d310cc` and the filter stays one step at the top of the upgrade, as at `dcf80de99`.
@@ -1085,7 +1085,7 @@ The new case comes from its own test at ab9d310cc, which carries Electra's cap a
 
 ### The ring model reads the filtered state (pq-orbit-swarm task 421)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 When this port landed, `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) read the Heze state's validator and builder registrations with no finality filter, as it did before for validators.
 A late write of an otherwise eligible registration could change the specification's output and not the model's.
 pq-orbit-swarm task 421 closes that gap.
@@ -1295,7 +1295,7 @@ Their terms over-charge under 5f07d0fe8, so the statements stay true; the reason
 
 **Premises:** `upgradeToPq_effectiveBalance` witnessed by `BoundaryControl.upgradeToPq_heze_ok`; the other declarations not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 At `pq-orbit` [dcf80de99](https://github.com/ethlabs-org/consensus-specs/commit/dcf80de991b39b547e913441b86db00fafdf687a) the upgrade drops `merge_consolidation_registrations` and its helpers, and `PQ_CONSOLIDATION_PREFIX` goes.
 `upgrade_to_pq` now filters the unfinalized registrations and upgrades the filtered state; no balance moves, no validator exits for a consolidation entry, and no pending operation is retargeted.
 Heze's `process_validator_pq_registration_request` returns to its upstream form: every PQ data is a key, checked against the keys that other validators registered, and no data names a target.
@@ -1377,7 +1377,7 @@ The cases that pinned the merge are removed: `merge_consolidation_registrations/
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
-**Status: OPEN for review; same-family (Claude) reading and cross-family review pending.**
+**Status: proved; cross-family review done.**
 At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`); from pq-orbit eda0e51e7 the cap is 128 on mainnet and 16 on minimal ([entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 `get_orbit_attestation_signature_count` (`:1565–1574`) counts, for each attestation, its attesters in the orbit of the attesting set of its target epoch.
 `process_operations` asserts the count within the cap right after the attestations, on the state they leave (`:2441–2443`).
@@ -1433,7 +1433,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
 
 ## A Heze builder PQ registration records the slot of its last write (pq-orbit-swarm task 377)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 `pq-orbit` 621f48f1c merges upstream consensus-specs PR 5990 (`cc381baf1`), which changes Heze only.
 
 - `BuilderPQRegistration` gains `slot : Slot` as its third SSZ field (`heze/beacon-chain.md:184–195`), so the Heze state root changes wherever a builder registration is held.
@@ -1536,7 +1536,7 @@ The Heze predeploy checks a proof of possession of a registered key, so a regist
 
 ## PinDriftBound drops `within` on `fresh_unslashed` and `range` on `cap_le_cap_of_run` (pq-orbit-swarm task 362)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 A cross-family review (pq-orbit-swarm task 358) found that both premises can go.
 
 - `PinDrift.Internal.fresh_unslashed` (`Band.lean`) drops `within : PqUncrossed m.fork n.fork`.
@@ -1554,7 +1554,7 @@ Every caller drops the argument, and no other statement changes.
 
 ## The active count needs distinct keys only among the active validators (pq-orbit-swarm task 360)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 `activeCount_le_refCount` and its `_of_lookahead`, `_mainnet` and `_minimal` forms take `keys : NoLegacyKeyCollision shared`.
 A cross-family review (pq-orbit-swarm task 358) accepts that premise as sufficient, not necessary.
 The count reads only the keys of the validators active at `x`.
@@ -1579,7 +1579,7 @@ Validator 0 is active with key `A`, and validators 1 and 2 are not activated and
 
 ## The PQ registration removals have no PQ arm (pq-orbit-swarm task 357)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review done.**
 The pin defines `remove_validator_pq_registration` only at Heze (`specs/heze/beacon-chain.md:309–319`).
 At PQ the state removes `validator_pq_registrations` (`specs/_features/pq/beacon-chain.md:714–715`), and `initiate_validator_exit` and `initiate_validator_consolidation` no longer call the function (`:1651`, `:1672`).
 EthLib's field is `During .hegota .pq` since cut 3c (`01160da69`), so its proof argument already excludes PQ.
@@ -1594,7 +1594,7 @@ The pin defines `remove_builder_pq_registration` only at Heze (`specs/heze/beaco
 
 ## The deep slashing witness is a call of the caller's own walk (pq-orbit-swarm task 340)
 
-**Status: OPEN for review: same-family reader and cross-family review pending.**
+**Status: proved; cross-family review done.**
 Each PQ headline's deep slashing alternative, `PinDeepCoreSlashed`, now names a call of the caller `u`'s own list of calls, up to the headline's call.
 Before, any honest call at the same split within the depth guard could witness it.
 The window per call depth is unchanged (`pinSlashWindow`, at most 39 epochs past the split at depth 40). It reaches 39 epochs only through a deeper call of `u`'s walk.
@@ -1662,7 +1662,7 @@ six PQ headlines (conclusion):
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
-**Status: OPEN for review: same-family reader and cross-family review pending.**
+**Status: proved; cross-family review done.**
 `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`, new) proves that a run of slots of a chain succeeds across the upgrade to PQ and every epoch end after it, up to its last slot.
 Each state it reaches keeps `ChainHolds`, so a later proof can start from any state of `F` or `F + 1`, or later.
 `ChainHolds.processSlotsAcross_upgradeToPq` (new) states it for a run from a Heze state on the schedule (`OnSchedule`, `ForkEpochsOrdered`), before the first slot of `F`.
@@ -3296,8 +3296,15 @@ That bound is not justified by ordinary churn: the queue arithmetic below separa
   The bound is the largest churn read, not the churn the last Heze state reads: stake can fall after the booking that set the carry.
   So the carry above the PQ churns is at most `(exitCapAt T − cE) + (consolidationCapAt T − cC)` for any caps `cE`, `cC` (`Run.upgradeCarryExcess_le`, parametric in the caps for the consolidations line).
   Nothing from genesis bounds `T`, since deposits are unbounded, so the theorem takes `T`.
-  **Scoped gap.** The bound assumes the last state before PQ is at Electra or later. So a single step that crosses Electra and PQ together (equal fork epochs) is not covered: there the Electra seed is read at a state inside the upgrade that is not on the run, and `T` on the run's totals does not reach it.
-  No reader depends on `Run.upgradeCarries_le`; each reads the carry term at a state. A follow-up task covers the gap.
+  **No gap on a successful run** (pq-orbit-swarm task 449). The bounds take `electra : .pectra ≤ x.fork`, a last state before PQ at Electra or later, and every successful step into PQ meets it.
+  A slot runs its upgrades with no block between them.
+  From a fork before Heze, upgrades that reach PQ pass through the upgrade to Heze, which leaves no validator registration, so the upgrade to PQ has no registered candidate and fails (`processUpgrades_not_pq_of_lt`, `EffectiveFall.lean`, as for the merge term above).
+  So a step that reaches PQ from before PQ starts at Heze (`Step.hegota_le_of_pq`), with no premise on the schedule.
+  `Run.upgradeCarries_le_of_run` and `Run.upgradeCarryExcess_le_of_run` state the bounds with no `electra` and no schedule premise; `Run.upgradeCarries_le_of_separated` and `Run.upgradeCarryExcess_le_of_separated` derive `electra` from `ForkEpochsSeparated` and two slots an epoch instead (`twoSlots_mainnet`, `twoSlots_minimal`).
+  An attempted slot that would run the Electra and PQ upgrades together, as equal fork epochs schedule, fails at the upgrade to PQ, so it is no step of a run and the gap from task 437 is closed.
+  The figures for such a slot are hypothetical arithmetic, not a reachable `p`: at a 34M ETH total the mainnet Electra upgrade would split a 518 ETH balance churn into 256 ETH for exits and 262 ETH for consolidations, against caps of 128 ETH and 0 ETH at `T` = 0 and 1,037 ETH and 518 ETH at `T` = 34M ETH.
+  Before Electra such a run has no state that `totals` reads, so any `T`, 0 included, would meet it, and 256 ETH and 262 ETH exceed both caps at 0.
+  No reader depends on `Run.upgradeCarries_le`, `Run.upgradeCarryExcess_le` or their other forms; each reads the carry term at a state.
 - **The term, read at a state.** `exitCarryExcess`, `consolidationCarryExcess` and `queueCarryExcess cE cC s` (`QuorumReserve.lean`) read each queue's carry above its cap, counted only while the queue's epoch is at or past `epoch(s) + 1 + MAX_SEED_LOOKAHEAD`; `pinCarryExcess s` takes the PQ churns at `pinCoreTotal`.
   From a PQ state `fin` that a run from genesis reaches, every later split's guarded carry fits a churn and that queue's part of `pinCarryExcess fin` (`Run.pinCarries_within`): a queue whose epoch moved fits a churn (`Run.pinCarries_drain`), and one that kept it carries no more than at `fin`, where the same guard holds.
   No premise is needed, so `PinUpgradeCarries`, `PinInheritedCarries`, `PinInheritedCarries.of_upgrade` and `PinUpgradeCarries.of_inherited` are deleted.
