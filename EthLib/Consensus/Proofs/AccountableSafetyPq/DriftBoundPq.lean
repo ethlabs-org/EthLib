@@ -164,7 +164,7 @@ theorem stateDrift_le_coreMembershipDrift_add {x y : ForkedBeaconState preset}
   unfold stateDrift coreMembershipDrift coreBalanceDrift
   omega
 
-/-! ## The a priori membership budget -/
+/-! ## The PQ churn caps, the window and its queued exits -/
 
 /-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 def ringTotalCap (config : Config) (preset : Preset) : Nat :=

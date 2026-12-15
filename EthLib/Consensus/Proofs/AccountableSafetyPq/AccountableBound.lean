@@ -65,7 +65,7 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
           2 * coreDrift (config := config) balance x b.state.finalizedCheckpoint.epoch.toNat +
           -- The opening rotation at `x` is observed: slashings before `x` can fund it.
           2 * openingRotation x +
-          -- What `x`'s queues carry above the PQ churns, once on each tail.
+          -- What `x`'s queues carry above the PQ churns, at the law's weight 2, doubled.
           4 * pinCarryExcess (config := config) x.state +
           -- The balance charges each tail observes, until task 459 prices them a priori.
           2 * max (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
