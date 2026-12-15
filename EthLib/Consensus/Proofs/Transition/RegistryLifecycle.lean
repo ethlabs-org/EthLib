@@ -1682,10 +1682,10 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
     RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
-  have positions := removeUnfinalizedRegistrations_positions merge
+  have positions := removeUnfinalizedPqRegistrations_positions merge
   refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found => ?_⟩
   obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
-  obtain ⟨x', xFound', exits⟩ := removeUnfinalizedRegistrations_exits merge i v found
+  obtain ⟨x', xFound', exits⟩ := removeUnfinalizedPqRegistrations_exits merge i v found
   obtain rfl := Option.some.inj (xFound'.symm.trans xFound)
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : i < post.validators.data.size := size ▸ inMerged
@@ -1697,7 +1697,7 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
       · exact .inl exit
       · exact absurd far assigned⟩
   obtain ⟨w, role, eq⟩ := roles i inMerged outside
-  rw [removeUnfinalizedRegistrations_epoch merge] at role
+  rw [removeUnfinalizedPqRegistrations_epoch merge] at role
   -- Placing the keys keeps every epoch.
   have keys : ValidatorLifecycleTo (getCurrentEpoch pre) w post.validators.data[i] :=
     ⟨fun _ => .inl (by rw [eq, upgradePqKeys_activationEpoch]),

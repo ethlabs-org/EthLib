@@ -975,11 +975,11 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
               upgradeNext_validators_of_pq next reached
             have stateFar := preFar (show Fork.hegota < .pq by decide)
             -- The registration filter keeps each exit.
-            obtain ⟨sizeMerged, -, keeps⟩ := removeUnfinalizedRegistrations_positions mergeOk
+            obtain ⟨sizeMerged, -, keeps⟩ := removeUnfinalizedPqRegistrations_positions mergeOk
             -- The filter of the upgrade keeps the registry and the slot.
-            have sizeKept : (removeUnfinalizedRegistrations state).validators.data.size =
+            have sizeKept : (removeUnfinalizedPqRegistrations state).validators.data.size =
                 state.validators.data.size := rfl
-            have mergedEpoch := removeUnfinalizedRegistrations_epoch mergeOk
+            have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergeOk
             obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
               simp only [getCurrentEpoch, slot']

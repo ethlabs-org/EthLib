@@ -34,7 +34,7 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
 /-- At the upgrade to PQ, each effective balance and each balance is that of the filtered state. -/
 private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : removeUnfinalizedRegistrations pre = merged) :
+    (merge : removeUnfinalizedPqRegistrations pre = merged) :
     post.validators.data.size = merged.validators.data.size ∧
       (∀ i : Nat, ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
         ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) ∧
@@ -82,7 +82,7 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
         (pre.pendingConsolidations (by decide)).data.size ∧
       post.slashings = pre.slashings := by
   obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
-  obtain ⟨g, retargeted, -⟩ := removeUnfinalizedRegistrations_retarget merge
+  obtain ⟨g, retargeted, -⟩ := removeUnfinalizedPqRegistrations_retarget merge
   have size : (merged.pendingConsolidations (by decide)).data.size =
       (pre.pendingConsolidations (by decide)).data.size := by
     rw [retargeted, Array.size_map]
@@ -91,11 +91,11 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
       pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
     have pending :
         (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-      obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
+      obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
       rw [shape]
     have bound := pendingAmount_le_of_amounts (upgradeToPqMerged_pendingAmounts mok)
     rwa [pending] at bound
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
   refine ⟨amounts, ?_⟩
   replace mok := upgradeToPqMerged_redraw mok
   obtain ⟨_, _, mok, -, rfl⟩ := mok
@@ -156,7 +156,7 @@ theorem upgradeToPq_lists {config : Config} {pre : BeaconState preset .hegota}
       (post.validatorPreregistrations (by decide)).data.size = 0 ∧
       (post.builderPreregistrations (by decide)).data.size = 0 := by
   obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
-  obtain ⟨_, header, builders, -, withdrawals, -⟩ := removeUnfinalizedRegistrations_frame merge
+  obtain ⟨_, header, builders, -, withdrawals, -⟩ := removeUnfinalizedPqRegistrations_frame merge
   obtain ⟨_, ws, -, -, wOk, -, -, hdr, bld, -, bpw, -, -⟩ := upgradeToPqMerged_steps mok
   have partials : (merged.pendingPartialWithdrawals (by decide)).data.size =
       (pre.pendingPartialWithdrawals (by decide)).data.size := by
@@ -881,13 +881,13 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     RunBounded config start budget elapsed post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   -- The filter of the upgrade keeps every field but the registrations.
-  have epochEq : (getCurrentEpoch (removeUnfinalizedRegistrations pre)).toNat =
+  have epochEq : (getCurrentEpoch (removeUnfinalizedPqRegistrations pre)).toNat =
       (getCurrentEpoch pre).toNat := rfl
-  have balanceEq : balanceSum (removeUnfinalizedRegistrations pre) = balanceSum pre := rfl
+  have balanceEq : balanceSum (removeUnfinalizedPqRegistrations pre) = balanceSum pre := rfl
   obtain ⟨size, reads, balances⟩ := upgradeToPq_reads ok merge
   obtain ⟨pending, scores, roots, summaries, deposit, consolidationChurn, consolidations,
     queueSize, slashings⟩ := upgradeToPq_carried ok
-  have positions := removeUnfinalizedRegistrations_positions merge
+  have positions := removeUnfinalizedPqRegistrations_positions merge
   have pendingSum : pendingDepositSum post ≤ pendingDepositSum pre := by
     rw [pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
       pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
@@ -1157,7 +1157,7 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
       subst merge
       exact Nat.le_refl _
     -- The filter of the upgrade keeps the balances.
-    have balanceEq : balanceSum (removeUnfinalizedRegistrations state) = balanceSum state := rfl
+    have balanceEq : balanceSum (removeUnfinalizedPqRegistrations state) = balanceSum state := rfl
     refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),

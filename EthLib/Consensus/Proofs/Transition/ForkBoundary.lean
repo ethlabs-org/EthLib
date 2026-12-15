@@ -261,12 +261,12 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
         pre.nextWithdrawalValidatorIndex (by decide) ∧
       after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
       (after.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
-      ∃ merged, removeUnfinalizedRegistrations pre = merged ∧
+      ∃ merged, removeUnfinalizedPqRegistrations pre = merged ∧
         (after.pendingPartialWithdrawals (by decide)).data =
           (merged.pendingPartialWithdrawals (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
   subst midPost
-  have shape := removeUnfinalizedRegistrations_shape merge
+  have shape := removeUnfinalizedPqRegistrations_shape merge
   obtain ⟨_, _, _, _, _, _, rfl⟩ := shape
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
@@ -314,7 +314,7 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
   have assigned := upgradeToPq_validators computed merge
   obtain ⟨size, each⟩ := computeValidators_spec assigned
   have kept := computeValidators_kept assigned
-  have positions := removeUnfinalizedRegistrations_positions merge
+  have positions := removeUnfinalizedPqRegistrations_positions merge
   refine ⟨size.trans positions.1, fun i inPre inAfter => ?_⟩
   have inMerged : i < merged.validators.data.size := positions.1 ▸ inPre
   obtain ⟨w, found, keep⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inPre)
@@ -337,7 +337,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
     previousFlags, currentFlags, sweep, builderSweep, builders, merged, merge, partials⟩ :=
     upgradeToPq_kept computed
-  have positions := removeUnfinalizedRegistrations_positions merge
+  have positions := removeUnfinalizedPqRegistrations_positions merge
   exact {
     forward := by decide
     slot := slot
@@ -405,7 +405,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     partialWithdrawalsInside := fun holds _ entry member => by
       rw [partials] at member
       rw [size]
-      rcases (removeUnfinalizedRegistrations_queues merge).1 entry member with kept | inside
+      rcases (removeUnfinalizedPqRegistrations_queues merge).1 entry member with kept | inside
       · exact holds (by decide) entry kept
       · exact inside
     registryIndexable := fun holds => by

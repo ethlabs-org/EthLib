@@ -1028,11 +1028,11 @@ private theorem departs_upgradePq {pre : BeaconState preset .hegota} {g : Fork}
 
 From pq-orbit dcf80de99 the filter changes no validator. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) {y p : Nat}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
-  have positions := removeUnfinalizedRegistrations_positions ok
-  have exits := removeUnfinalizedRegistrations_exits ok
+  have positions := removeUnfinalizedPqRegistrations_positions ok
+  have exits := removeUnfinalizedPqRegistrations_exits ok
   unfold departs isActiveAt
   cases found : pre.validators.data[p]? with
   | none =>
@@ -1077,12 +1077,12 @@ private theorem departedSince_upgradePq {pre : BeaconState preset .hegota} {g : 
 
 /-- The filter before the upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_merge {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged)
+    (ok : removeUnfinalizedPqRegistrations pre = merged)
     (first : Nat) :
     departedSince merged first = departedSince pre first := by
   have epoch : getCurrentEpoch merged = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, (removeUnfinalizedRegistrations_frame ok).1]
-  have size := (removeUnfinalizedRegistrations_positions ok).1
+    simp only [getCurrentEpoch, (removeUnfinalizedPqRegistrations_frame ok).1]
+  have size := (removeUnfinalizedPqRegistrations_positions ok).1
   unfold departedSince
   rw [epoch]
   congr 1
@@ -1116,7 +1116,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           upgradeNext_validators_of_pq stepOk (Nat.le_of_not_lt early)
         rw [← count]
         exact (departedSince_upgradePq assigned
-          (slotNext.trans (removeUnfinalizedRegistrations_frame merge).1.symm) first).trans
+          (slotNext.trans (removeUnfinalizedPqRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge first))
     ⟨rfl, rfl⟩ computed).1
 
