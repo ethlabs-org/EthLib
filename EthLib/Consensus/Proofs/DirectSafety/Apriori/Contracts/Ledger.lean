@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Contracts.FirstDrop
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+public import EthLib.Consensus.Proofs.Transition.UpgradeActiveExit
 import Batteries.Data.UInt
 
 /-!
@@ -807,32 +808,26 @@ theorem stopped_charges_le_run {x y : ForkedBeaconState preset}
       (fun c => if c.epoch ≤ cutoff then c.amount else 0)]
     exact Base.sum_map_ite_eq_sum_filter _ _ tail.departureCharges
   exact bound.trans_eq sums
+/-- The charged exit is the endpoint's, when each charge of `i` on the run ends at its epoch.
+
+`Run.chargesExact_of_noCrossing` gives `exact` for a run that does not cross into PQ.
+
+`Run.chargesExact_of_active` gives it for a validator active at a PQ state of the run. -/
 theorem Stop.charge_endpoint {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
-    {c : DepartureCharge} (selected : stop.charge = some c)
-    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
+    {c : DepartureCharge} (selected : stop.charge = some c) (exact : tail.ChargesExact i) :
     ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch := by
   have actual := stop.selected
   rw [selected] at actual
-  obtain ⟨next, step, rest, _, _, v, w, _, found, _, assigned, epoch⟩ := actual.2.2.2
-  -- A run that does not cross into PQ keeps each assigned exit.
-  --
-  -- So the charged exit is the endpoint's.
-  have life : RegistryLifecycle next.state y.state := by
-    rcases noCrossing with before | pq
-    · exact rest.registryLifecycle before
-    · exact rest.registryLifecycle_of_pq (Nat.le_trans pq (Nat.le_trans
-        (fork_le_of_chainSteps stop.pre.chainSteps) step.chainStep.fork_le))
-  obtain ⟨last, lastFound, kept⟩ := life.validators i w found
-  exact ⟨last, lastFound, by rw [kept.exitEpoch assigned]; exact epoch⟩
+  exact exact c actual.1 actual.2.1
 theorem Stop.charge_cutoff {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
     {c : DepartureCharge} (selected : stop.charge = some c) (cutoff : Nat)
     (endpoint : ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat ≤ cutoff)
-    -- The run does not cross into PQ, where the upgrade can lower an assigned exit.
-    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
+    -- The upgrade to PQ lowers no exit of `i` that the run charged.
+    (exact : tail.ChargesExact i) :
     c.epoch ≤ cutoff := by
-  obtain ⟨w, found, epoch⟩ := stop.charge_endpoint selected noCrossing
+  obtain ⟨w, found, epoch⟩ := stop.charge_endpoint selected exact
   obtain ⟨v, read, before⟩ := endpoint
   have same := Option.some.inj (found.symm.trans read)
   subst v
@@ -864,15 +859,15 @@ theorem Stop.inactive_charge_cutoff {x y : ForkedBeaconState preset}
       isActiveValidator v (getCurrentEpoch x.state) = true)
     (inactive : (y.state.validators.data[i]?).any
       (fun w => isActiveValidator w (getCurrentEpoch y.state)) = false)
-    -- The run does not cross into PQ, where the upgrade can lower an assigned exit.
-    (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
+    -- The upgrade to PQ lowers no exit of `i` that the run charged.
+    (exact : tail.ChargesExact i) :
     c.epoch ≤ (getCurrentEpoch y.state).toNat := by
   obtain ⟨v, before, active⟩ := initial
-  obtain ⟨w, found, _⟩ := stop.charge_endpoint selected noCrossing
+  obtain ⟨w, found, _⟩ := stop.charge_endpoint selected exact
   have noActive : isActiveValidator w (getCurrentEpoch y.state) = false := by
     simpa only [found, Option.any_some] using inactive
   exact stop.charge_cutoff selected _ ⟨w, found,
-    initial_active_exit_cutoff tail before active found noActive⟩ noCrossing
+    initial_active_exit_cutoff tail before active found noActive⟩ exact
 theorem stopped_partial_occurrences {g x y : ForkedBeaconState preset}
     (shared : Run config checks g x) (genesis : Genesis config checks g)
     (tail : Run config checks x y) (early : y.fork < .glamsterdam)

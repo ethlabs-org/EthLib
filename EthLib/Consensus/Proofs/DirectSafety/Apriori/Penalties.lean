@@ -1865,7 +1865,7 @@ private theorem anchor_floor_core {g x r : ForkedBeaconState preset} {high : Nat
         omega
       obtain ⟨c, chosen, amount⟩ := (stops i).charge_of_new_exit found foundR unset assigned
       have cutoff := (stops i).charge_cutoff chosen (high + 1) ⟨w, foundR, by omega⟩
-        (.inl (Nat.lt_trans early (by decide)))
+        (Run.chargesExact_of_noCrossing _ (.inl (Nat.lt_trans early (by decide))) i)
       have actual := (stops i).selected
       rw [chosen] at actual
       obtain ⟨-, -, -, -, -, -, -, -, vs, -, atStop, -, unsetStop, -, -⟩ := actual

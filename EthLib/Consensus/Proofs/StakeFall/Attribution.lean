@@ -370,9 +370,17 @@ noncomputable def bookedPrice {x y : ForkedBeaconState preset} (run : Run config
 
 /-- A run books the exit of position `i` at its price, or books none and prices it at its start.
 
-A booking is a departure charge of the run, whose epoch is the exit at the run's end. -/
+A booking is a departure charge of the run, whose epoch is the exit at the run's end.
+
+That needs each charge of `i` to end at its epoch (`exact`).
+
+It holds from PQ (`Run.chargesExact_of_noCrossing`).
+
+Across the upgrade it holds for a validator active at a PQ state (`Run.chargesExact_of_active`).
+
+So an exit booked before the upgrade is priced exactly for such a validator. -/
 theorem bookedPrice_spec {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (pq : .pq ≤ x.fork) (i : Nat) :
+    (i : Nat) (exact : run.ChargesExact i) :
     (∃ c ∈ run.departureCharges, c.index = i ∧ c.amount = bookedPrice run i ∧
       ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch) ∨
     ((∀ c ∈ run.departureCharges, c.index ≠ i) ∧ bookedPrice run i = effectiveAt x i) := by
@@ -385,13 +393,13 @@ theorem bookedPrice_spec {x y : ForkedBeaconState preset} (run : Run config chec
     exact .inr ⟨selected.2, rfl⟩
   | some c =>
     rw [chosen] at selected
-    exact .inl ⟨c, selected.1, selected.2.1, rfl, stop.charge_endpoint chosen (.inr pq)⟩
+    exact .inl ⟨c, selected.1, selected.2.1, rfl, stop.charge_endpoint chosen exact⟩
 
-/-- From PQ, a run with no booking for a validator assigns no exit to it.
+/-- A run with no booking for a validator assigns no exit to it, at every fork.
 
 So a validator of the run's first state with an exit at its end had that exit assigned there. -/
 theorem exit_assigned_of_unbooked {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (pq : .pq ≤ x.fork) {i : Nat} (unbooked : ∀ c ∈ run.departureCharges, c.index ≠ i)
+    {i : Nat} (unbooked : ∀ c ∈ run.departureCharges, c.index ≠ i)
     {v w : Validator} (initial : x.state.validators.data[i]? = some v)
     (final : y.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
@@ -402,7 +410,7 @@ theorem exit_assigned_of_unbooked {x y : ForkedBeaconState preset} (run : Run co
     exact assigned
   | @snoc middle last pre step ih =>
     intro unset
-    obtain ⟨u, atMiddle, -⟩ := (pre.registryLifecycle_of_pq pq).validators i v initial
+    obtain ⟨u, atMiddle, -⟩ := pre.registryLifecycleTo.validators i v initial
     have earlier : ∀ c ∈ pre.departureCharges, c.index ≠ i := fun c member =>
       unbooked c (List.mem_append_left _ member)
     by_cases middleUnset : u.exitEpoch = FAR_FUTURE_EPOCH
@@ -445,11 +453,41 @@ theorem leaver_exit {R y : ForkedBeaconState preset} (run : Run config checks R 
   · exact absurd (activation ▸ UInt64.le_trans isActive.1 epochs) notYet
   · exact ⟨w, foundY, UInt64.not_lt.mp exited⟩
 
+/-- Each leaver's exit is booked exactly, also on a run that starts before the upgrade to PQ.
+
+A leaver is active at the PQ state `R`, so the upgrade lowered none of its charged exits.
+
+So a booking before the upgrade is the validator's actual exit (`Run.chargesExact_of_active`). -/
+theorem bookedPrice_spec_of_leaver {g x m R y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x m)
+    (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
+    (pq : .pq ≤ R.fork) {i : Nat} (leaves : i ∈ leavers R y) :
+    (∃ c ∈ ((tail.snoc (.slot entry)).append seg).departureCharges, c.index = i ∧
+      c.amount = bookedPrice ((tail.snoc (.slot entry)).append seg) i ∧
+      ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch) ∨
+    ((∀ c ∈ ((tail.snoc (.slot entry)).append seg).departureCharges, c.index ≠ i) ∧
+      bookedPrice ((tail.snoc (.slot entry)).append seg) i = effectiveAt x i) := by
+  have activeR := (Finset.mem_filter.mp leaves).2.1
+  have active : ∃ u, R.state.validators.data[i]? = some u ∧
+      isActiveValidator u (getCurrentEpoch R.state) = true := by
+    unfold activeAt at activeR
+    cases found : R.state.validators.data[i]? with
+    | none => simp [found] at activeR
+    | some u => exact ⟨u, rfl, by simpa [found] using activeR⟩
+  have reached := ((history.append tail).snoc (.slot entry)).pqForkEpoch_le genesis pq
+  exact bookedPrice_spec _ i
+    ((tail.snoc (.slot entry)).chargesExact_of_active seg pq reached active)
+
 /-- From PQ, every fall in the raw sum of active effective stake over one epoch is attributed.
 
 The epoch starts at `R`, which a PQ slot enters, and runs to a state `y` of the next epoch.
 
 The run from the first state `x` to `y` books each exit (`bookedPrice`).
+
+The state `x` may come before the upgrade to PQ: only `m`, the input of the entering slot, is PQ.
+
+A leaver's booking before the upgrade is then its exact exit (`bookedPrice_spec_of_leaver`).
 
 The drop is at most five amounts:
 
@@ -470,7 +508,7 @@ theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x m)
     (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
-    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (pq : .pq ≤ m.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
     (crossing : getCurrentEpoch m.state < getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     (within : y.state.RegistryWithinLimit)
@@ -483,7 +521,7 @@ theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
       (∑ i ∈ stayers R y, penalties i events) + (∑ i ∈ stayers R y, partials i events) +
       (preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) *
         (fallers R y).card := by
-  have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have forkM : .pq ≤ m.fork := pq
   have forkR : .pq ≤ R.fork := Nat.le_trans forkM (Step.slot entry).chainStep.fork_le
   have hysteresis := hysteresis_of_pq_boundary entry forkM bands crossing
   have historyR : Run config checks g R := (history.append tail).snoc (.slot entry)
@@ -628,7 +666,7 @@ theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x m)
     (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
-    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (pq : .pq ≤ m.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
     (crossing : getCurrentEpoch m.state < getCurrentEpoch R.state)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
     (within : y.state.RegistryWithinLimit)
