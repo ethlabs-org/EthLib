@@ -466,7 +466,7 @@ theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
       (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
       w.exitEpoch.toNat ≤ (getCurrentEpoch u).toNat) :
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
-      Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+      Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         ((getCurrentEpoch u).toNat -
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) :=
