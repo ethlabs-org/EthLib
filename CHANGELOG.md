@@ -27,6 +27,15 @@ pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
 - Changed, stronger: `StakeFall.activeStakeSum_fall_attributed` and `activeStake_fall_attributed` take `pq : .pq ≤ m.fork` in place of `pq : .pq ≤ x.fork`; `exit_assigned_of_unbooked` drops `pq : .pq ≤ x.fork`.
 - Still under `noCrossing`: a validator whose exit was booked before the upgrade after `PQ_FORK_EPOCH` and which the upgrade lowers; the control shows the lowering.
 
+### A ranked core update is ordered
+
+pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
+
+- New: `computeCoreIndicesFrom_ranked` and `mem_nonExiting_of_far` (`Proofs/CoreRankedUpdate.lean`): the ranked branch of `computeCoreIndicesFrom`, each list pinned to its computation (read by pq-orbit-swarm task 411).
+- New: `coreRetained` and `coreTarget` (`Proofs/CoreDisplacementOrder.lean`): the spec's retained core and target.
+- New: `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_admitted_facts`, `coreUpdate_core_between`, `coreUpdate_retained_mem_target_of_short`, `coreUpdate_stake_retained_le` and `coreUpdate_core_eq_target` (same file): no target incumbent is displaced, every admitted entrant outranks every displaced member, the new core weighs at least the retained core in the input state, and the fixpoint.
+- New control: `review/pq-ring/PqRing/CoreDisplacementOrderControl.lean`.
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
