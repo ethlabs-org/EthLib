@@ -228,8 +228,9 @@ def core_charge(depth, opening=None, churn=None):
     """
     `pinCoreCharge config preset depth 0` on mainnet, in ETH.
 
-    `opening` and `churn` default to `OPENING` and `CORE_CHURN`; the task 324 check passes the rule
-    before pq-orbit 5f07d0fe8, 8,192 and 512 ETH.
+    `opening` and `churn` default to `OPENING` and `CORE_CHURN`.
+
+    The task 324 check passes the rule before pq-orbit 5f07d0fe8: 8,192 and 512 ETH.
     """
     opening = OPENING if opening is None else opening
     churn = CORE_CHURN if churn is None else churn
