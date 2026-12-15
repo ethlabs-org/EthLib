@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The credentials and thresholds that the upgrade to PQ writes (pq-orbit-swarm task 386, items 2 and 3)
+
+- **New** (`Proofs/Transition/MassConsolidation/UpgradeFrames.lean`): `processValidatorPqRegistrations_position`, `processValidatorPqRegistrations_registered`, `keepsEth1Credentials_of_outOfRange`, `upgradeCredentials_positions`, `upgradeCredentials_registered`, `upgradeToPq_position` and `upgradeToPq_unkeyed`.
+  A validator with no returned threshold keeps its credentials whole and gets `MAX_EFFECTIVE_BALANCE_ELECTRA`; a registered one ends as the first loop leaves it, with its threshold raised to its effective balance when compounding.
+- **Statement change:** `RegistrationWrite` and `Ranked.mergeConsolidationRegistrations_credentials` keep bytes 1 to 31 of the credentials, where they kept bytes 3 to 31.
+  `upgradePqValidator_credentials` (`MassConsolidation/Withdrawals.lean`) is public.
+
 ### The cap of a PQ compounding validator is its sweep threshold (pq-orbit-swarm task 395, stage 2)
 
 **BREAKING CHANGE:** from PQ `withdrawalMaxEffectiveBalance` reads the `sweepThreshold` field of a compounding validator. At PQ a compounding key uses `sweep_threshold`; every other key uses `MIN_ACTIVATION_BALANCE`. Earlier forks are unchanged (`get_max_effective_balance` at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b, beacon-chain.md:1265–1273; 1267–1275 at 93750f5a1).

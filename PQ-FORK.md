@@ -52,6 +52,17 @@ The three regenerated slashing-limit block cases run separately, under `pq-slash
 - The 19 fork cases that waited for the PTC redraw or for the consolidation design's Heze state now run, and agree.
 - Every other family runs in full, and no case is regenerated from the code.
 
+## The upgrade's credential and threshold frames (pq-orbit-swarm task 386)
+
+**Status: items 2 and 3; the excess bound of item 1 waits for a ruling on task 386.**
+
+At 60f972c2b the upgrade writes `sweep_threshold` only in `compute_validators` (fork.md :303–305): the map of `process_validator_pq_registrations`, else `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+- `upgradeToPq_unkeyed`: a validator with no returned threshold keeps its credentials whole, so bytes 1 and 2 stay as they were and are read for no cap, and its threshold is the default.
+  This covers unregistered `0x02` validators and `0x01` validators, registered at the minimum or unregistered.
+- `processValidatorPqRegistrations_registered`: with distinct owners, a registered `0x01` validator whose resolved threshold is `MIN_ACTIVATION_BALANCE` keeps `0x01` and gets no threshold. Any other registered validator turns `0x01` into `0x02`, and a compounding one gets its threshold raised to the effective balance the pass leaves.
+- `keepsEth1Credentials_of_outOfRange`: an out-of-range threshold falls back to the Heze maximum read before the switch, so a `0x01` validator falls back to 32 ETH and stays `0x01`.
+- The pass keeps bytes 1 to 31 of every credential; 382b stated bytes 3 to 31.
+
 ## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
 
 The predeploy contract of validator PQ registrations returns a 190-byte record, and the SSZ encoding of `ValidatorPQRegistrationRequest` must be that record.

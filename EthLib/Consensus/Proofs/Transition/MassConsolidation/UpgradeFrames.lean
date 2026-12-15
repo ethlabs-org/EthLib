@@ -534,4 +534,31 @@ theorem upgradeToPq_position {config : Config} {pre : BeaconState preset .hegota
       upgradePqValidator_credentials step, found]
   · rw [out, upgradeSweepThreshold_sweepThreshold]
 
+/-- **An unkeyed validator after the upgrade** (fork.md :303–305 at 60f972c2b).
+
+A validator to which the registration pass returns no threshold keeps its credentials whole.
+
+So bytes 1 and 2 stay as they were, and no cap is read from them.
+
+Its sweep threshold is the default, `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem upgradeToPq_unkeyed {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {v : Validator} (found : pre.validators.data[i]? = some v)
+    (unkeyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i]? = none) :
+    ∃ w, post.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = v.withdrawalCredentials ∧
+      w.sweepThreshold = preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
+  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+    unfold registrationThresholds
+    rw [pass]
+  -- The removal of unfinalized registrations keeps the validators.
+  obtain ⟨u, uFound, kept, -⟩ := processValidatorPqRegistrations_position pass
+    (i := i) (v := v) found
+  rw [named] at unkeyed
+  obtain ⟨w, wFound, wCreds, wThreshold⟩ := upgradeToPq_position ok merge uFound
+  refine ⟨w, wFound, wCreds.trans (kept unkeyed), ?_⟩
+  rw [wThreshold, named, Std.TreeMap.getD_eq_getD_getElem?, unkeyed, Option.getD_none]
+
 end EthLib.Consensus.MassConsolidation.Ranked
