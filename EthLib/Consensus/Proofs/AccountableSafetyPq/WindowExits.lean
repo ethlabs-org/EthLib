@@ -3685,4 +3685,101 @@ theorem Run.windowExitsPartials_le_of_two {g : ForkedBeaconState preset} {fork :
   unfold Models.stake
   exact (Finset.sum_union apart).symm
 
+/-- **A boundary key of `y` that `x` did not hold was admitted early, then booked or popped.**
+
+Take a recent key of `y` outside its reference keys, and no recent or next key of `x`.
+
+Its position is in `y`'s previous core.
+
+So an update `i` of the tail's ledger with `i + 1 < long.length` admitted it.
+
+That is `previousCore_admitted_early`.
+
+Then task 473 gives its booking, held after the update, or a later update popped it. -/
+theorem boundaryAdmitted_cases (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    {churn : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn long) {k : BLSPubkey}
+    (boundary : k ∈ recentRefKeys y \ refKeys y) (fresh : k ∉ recentRefKeys x ∪ nextRefKeys x) :
+    (∃ v i, ∃ hi : i < long.length,
+      v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+      ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+      (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+        (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+        charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+      ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+        (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+        pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+          w'.exitEpoch = FAR_FUTURE_EPOCH →
+          (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+            wy.pubkey ∈ heldRefKeys ms) ∨
+      ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+        ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k := by
+  classical
+  obtain ⟨inRecent, notRef⟩ := Finset.mem_sdiff.mp boundary
+  have unslashed : ¬ SlashedAt y k := by
+    unfold recentRefKeys at inRecent
+    exact (Finset.mem_filter.mp inRecent).2
+  have sets : AttestingSetsWellFormed x := Run.attestingSetsWellFormed window.seedRoom
+    shared (.of_lt (by rw [genesis.phase0]; decide) _)
+  -- The key is not a current key of `y`, so it is a previous one.
+  have inPrevious : k ∈ keysAt y (justificationVoters y (getPreviousEpoch y)) := by
+    unfold recentRefKeys at inRecent
+    rcases Finset.mem_union.mp (Finset.mem_filter.mp inRecent).1 with current | previous
+    · exact absurd (by unfold refKeys; exact Finset.mem_filter.mpr ⟨current, unslashed⟩) notRef
+    · exact previous
+  obtain ⟨v, inCore, wy, read, key⟩ := mem_keysAt_justificationVoters pq inPrevious
+  -- `x` holds no position of the key, else the key would be one of `x`'s.
+  have notHeld : v ∉ heldCores pq x := fun held => by
+    obtain ⟨old, found⟩ := heldCores_registered sets.inRange held
+    obtain ⟨current, readY, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+    rw [read] at readY
+    cases readY
+    have oldKey : old.pubkey = k := sameKey.symm.trans key
+    have unslashedX : ¬ SlashedAt x old.pubkey := fun slashed =>
+      unslashed (slashedAt_forward tail (.of_pq_le pq) (oldKey ▸ slashed))
+    exact fresh (oldKey ▸ heldCores_key_mem window pq sets held found unslashedX)
+  -- `y` is in a later epoch: `x`'s own epoch keeps its previous core, which `x` holds.
+  have later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat := by
+    by_contra notLater
+    have same : getCurrentEpoch y = getCurrentEpoch x := UInt64.toNat_inj.mp (by
+      have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+      change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch y).toNat at this
+      omega)
+    obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq tail
+    cases eq
+    have apart : RingApart x y (getPreviousEpoch y) := fun c low high => by
+      rw [same] at high
+      exact absurd (UInt64.lt_of_le_of_lt low high) (UInt64.lt_irrefl _)
+    rw [heldCore_congr (kept.attesting pq _ apart)] at inCore
+    have previousEq : getPreviousEpoch y = getPreviousEpoch x := by
+      unfold getPreviousEpoch
+      rw [same]
+    rw [previousEq] at inCore
+    exact notHeld (heldCore_previous_subset pq x inCore)
+  obtain ⟨i, hi, early, entered⟩ :=
+    previousCore_admitted_early window caps genesis pq shared tail later ledgerTail inCore notHeld
+  rcases admitted_booked_or_popped window twoSlots genesis pq shared tail ledgerTail hi early
+      entered read (key ▸ notRef) (key ▸ unslashed) with
+    ⟨charge, charged, index, low, high, heldAfter⟩ | ⟨j, hj, -, popped⟩
+  · exact .inl ⟨v, i, hi, entered, wy, read, key, ⟨charge, charged, index, low, high⟩,
+      heldAfter⟩
+  · -- The popped member holds the key at its update, which the run after the update keeps.
+    refine .inr ⟨long[j], List.getElem_mem hj, v, popped, ?_⟩
+    have inP := popped
+    unfold updatePopped at inP
+    obtain ⟨-, validator, atU, -⟩ := Finset.mem_filter.mp inP
+    obtain ⟨mid, onRun, -, -⟩ := ledgerTail.onRun j hj
+    obtain ⟨n, validatorsEq, -, -, -, post, -⟩ := Run.UpdateAt.written pq onRun
+    have atN : n.validators.data[v.toNat]? = some validator := by rw [validatorsEq]; exact atU
+    obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_pq_le pq)).1 atN
+    rw [read] at readY
+    cases readY
+    exact ⟨validator, atU, keyY.symm.trans key⟩
+
 end EthLib.Consensus.DirectSafety
