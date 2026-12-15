@@ -956,4 +956,59 @@ theorem riseWeightB_pos {pq : .pq ≤ fork} {counted : BeaconState preset fork}
     · simp [early, credit] at pos
   · exact .inr rfl
 
+/-- **A key that a later update of a branch credits is active after the update's epoch.**
+
+A credited key is in the update's read core, as a displaced key is. -/
+theorem active_later_of_credited (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    {v : ValidatorIndex} {E : ℕ} (credited : follows (creditedAt pq) updates v E = true) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt last t v.toNat = true := by
+  have lengthEq := branch.length_eq
+  have lastBound := getCurrentEpoch_succ_lt_farFuture twoSlots last
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  obtain ⟨x, member, hx⟩ := List.any_eq_true.mp credited
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+  obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+  have epochJ := branch.epoch_eq j h
+  have read := (Finset.mem_filter.mp hx.1).1
+  have span : (getCurrentEpoch split).toNat + j + 2 ≤ (getCurrentEpoch last).toNat := by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; omega
+  let t : Epoch := UInt64.ofNat ((getCurrentEpoch split).toNat + (j + 1))
+  have tNat : t.toNat = (getCurrentEpoch split).toNat + (j + 1) := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  exact ⟨t, by omega, branch.active_of_read window genesis pre j h read t (by omega)⟩
+
+/-- **A key with a positive rise weight on A at an end is active there, or was idle before it.**
+
+Its weight comes from the call's voters, in its current core, or from a later credit on A.
+
+Either way it is active at the call's state in an epoch from `E` on. -/
+theorem active_or_idle_of_riseWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) (holds : Invariant z)
+    (toPulled : Run config checks ⟨.pq, z⟩ ⟨.pq, pulled⟩) {voters : Finset ValidatorIndex}
+    (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled)) {v : ValidatorIndex}
+    (pos : 0 < riseWeightA pq pulled voters updates v (getCurrentEpoch z).toNat) :
+    isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+  obtain ⟨t, from_, later⟩ : ∃ t : Epoch, (getCurrentEpoch z).toNat ≤ t.toNat ∧
+      isActiveAt pulled t v.toNat = true := by
+    rcases riseWeightA_pos pos with ⟨early, voter⟩ | credited
+    · exact ⟨_, Nat.le_of_lt early, PinBranchDrift.active_of_coreSetAt pq wf (voting voter)⟩
+    · exact active_later_of_credited window twoSlots genesis pre branch credited
+  cases prev : isActiveAt z (getPreviousEpoch z) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds toPulled (Nat.le_refl _) prev later
+      (UInt64.le_iff_toNat_le.mpr from_))
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
