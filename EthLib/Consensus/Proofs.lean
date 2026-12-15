@@ -144,6 +144,7 @@ public import EthLib.Consensus.Proofs.DepositRandomOracle
 public import EthLib.Consensus.Proofs.DepositRandomOracleAccepted
 public import EthLib.Consensus.Proofs.DepositTree
 public import EthLib.Consensus.Proofs.ForkChoice.AncestorRoots
+public import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
 public import EthLib.Consensus.Proofs.ForkChoice.AttestationScores
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.ForkChoice.StoreRuns
@@ -402,6 +403,7 @@ public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
 public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
+public import EthLib.Consensus.Proofs.Transition.RegistryGrowth
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
 public import EthLib.Consensus.Proofs.Transition.Requests

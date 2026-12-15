@@ -16,6 +16,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderPayments
 public import EthLib.Consensus.Proofs.Transition.Trace
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.ForkChoice.AnchorRegistryRoomRun
 
 /-!
 # The runs behind the quorum drift of a fast-confirmation call
@@ -722,6 +723,66 @@ theorem Execution.quorumDriftWithin
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
 
+/-- A form that derives the anchor's registry room from the run from genesis.
+
+It is `quorumDriftWithin`, with `room` replaced.
+
+The genesis registry plus the run's growth up to the horizon fits the limit.
+
+That is `AnchorRegistryRoom.of_genesis`. -/
+theorem Execution.quorumDriftWithin_of_genesisRoom
+    -- The bound needs BLS checks, because the spec pulls the head state up with them.
+    {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
+      genesisTimeMs) J}
+    {anchor : Store preset fork} {g : ForkedBeaconState preset} {horizon : Epoch} {limit : ℕ}
+    -- The anchor store comes from a successful read of the fork-choice store of the anchor.
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    -- Every honest participant starts at the anchor store.
+    --
+    -- The anchor block is at the anchor state's slot.
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    -- Slots last a positive time.
+    --
+    -- An epoch has at least one slot.
+    (slots : 0 < config.SLOT_DURATION_MS) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    -- The anchor state is reached by a run with BLS checks from a genesis built from deposits.
+    (genesis : Genesis config .bls g) (history : Run config .bls g ⟨fork, anchorState⟩)
+    -- The genesis registry plus the run's growth up to the horizon fits the limit.
+    (roomFits : g.state.validators.data.size +
+        preset.MAX_DEPOSITS.toNat *
+          (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+      preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    -- An assumption on the run: its fork is Altair or later.
+    --
+    -- The bounds read the epoch transition from Altair on.
+    (altair : .altair ≤ fork)
+    -- The anchor is before PQ; `Execution.quorumDriftWithin_of_pq` covers PQ.
+    (early : fork < .pq)
+    -- An assumption on the run: the stores stay before the next fork through the horizon.
+    --
+    -- It keeps every run inside one fork, and says nothing about a run that crosses a fork.
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    -- An assumption on the run: every honest store's current epoch stays within the horizon.
+    --
+    -- It ties the horizon to the time bound, and says nothing about stores past it.
+    (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    -- The seed lookahead covers at least one epoch.
+    --
+    -- So activity in the next epoch is fixed in the current.
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    -- The preset keeps the bands of hysteresis.
+    (bands : preset.IncrementWithinUpwardBand)
+    -- The withdrawal delay is at least one epoch.
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    -- The caps are ordered, and the activation balance is at most the largest before Electra.
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset) :
+    QuorumDriftWithin (e := e) horizon limit :=
+  Execution.quorumDriftWithin (room := fun _ => AnchorRegistryRoom.of_genesis genesis history
+    positive roomFits) anchored start anchorSlot slots positive genesis history altair early
+    forkWindow bounded maxLookahead bands withdrawDelay caps activation
+
 /-! ## The drift from PQ -/
 
 /-- A call's target is at or after the anchor state's epoch.
@@ -808,6 +869,47 @@ theorem Execution.quorumDriftWithin_of_pq
     withdrawDelay caps maxLookahead window twoSlots fits delays banded single counted queue
     (middleEpoch.trans boundaryEpoch.symm) (pulledEpoch.trans boundaryEpoch.symm) later near
     voting totalOk pulledTotalOk
+
+/-- A form that derives the anchor's registry room from the run from genesis.
+
+It is `quorumDriftWithin_of_pq`, with `room` replaced.
+
+The genesis registry plus the run's growth up to the horizon fits the limit.
+
+That is `AnchorRegistryRoom.of_genesis`. -/
+theorem Execution.quorumDriftWithin_of_pq_of_genesisRoom
+    {e : Execution (honestForkChoice config .bls sources anchorState anchorBlock assignment
+      genesisTimeMs) J}
+    {anchor : Store preset fork} {g : ForkedBeaconState preset} {horizon : Epoch} {limit : ℕ}
+    (pq : .pq ≤ fork)
+    (anchored : getForkchoiceStore config anchorState anchorBlock = .ok anchor)
+    (start : ∀ w ∈ J, e.start w = anchor) (anchorSlot : anchorBlock.slot = anchorState.slot)
+    (slots : 0 < config.SLOT_DURATION_MS) (positive : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    (genesis : Genesis config .bls g) (history : Run config .bls g ⟨fork, anchorState⟩)
+    -- The genesis registry plus the run's growth up to the horizon fits the limit.
+    (roomFits : g.state.validators.data.size +
+        preset.MAX_DEPOSITS.toNat *
+          (((getCurrentEpoch anchorState).toNat + 1) * preset.SLOTS_PER_EPOCH.toNat) +
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+          max horizon.toNat (getCurrentEpoch anchorState).toNat ≤
+      preset.VALIDATOR_REGISTRY_LIMIT.toNat)
+    -- The anchor's epoch is after the PQ fork epoch.
+    (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+    (forkWindow : ∀ next ∈ config.nextFork fork, horizon.toNat < next.2.toNat)
+    (bounded : HonestStoreEpochsBounded (e := e) horizon limit)
+    (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
+    -- The withdrawability delays fit the upgrade to PQ.
+    (delays : config.UpgradeDelayFits) :
+    QuorumDriftWithin (e := e) horizon limit :=
+  Execution.quorumDriftWithin_of_pq (room := AnchorRegistryRoom.of_genesis genesis history positive
+    roomFits) pq anchored start anchorSlot slots positive genesis history upgraded forkWindow
+    bounded maxLookahead bands withdrawDelay caps activation window twoSlots fits delays
 
 /-! ## The run from a call's source to a near receiver's justified state -/
 
