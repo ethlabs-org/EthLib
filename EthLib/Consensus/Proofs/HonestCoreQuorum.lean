@@ -465,6 +465,40 @@ theorem quorum_next_epoch {checks : SignatureChecks} (lookahead : preset.MIN_SEE
   have := Nat.mul_le_mul_right M count
   omega
 
+/-- Within one epoch a run from `x` holds at most `x`'s core-entry carry.
+
+It runs no attesting-set update, so the core ledger's admitted bound reads only the carries. -/
+theorem Run.coreEntryBalance_le_of_same_epoch {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {x mid : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, mid⟩)
+    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    (same : getCurrentEpoch mid = getCurrentEpoch x) :
+    (mid.coreEntryBalance pq).toNat ≤ (x.coreEntryBalance pq).toNat := by
+  obtain ⟨updates, ledger⟩ := Models.Network.Run.coreLedger (churn := 2 ^ 64) lookahead three pq
+    run sized nodup (fun _ _ limit _ => Nat.le_of_lt limit.toNat_lt)
+  have empty : updates = [] := by
+    have := ledger.length
+    rw [same] at this
+    exact List.eq_nil_of_length_eq_zero (by omega)
+  have := ledger.admitted
+  subst empty
+  simpa [Models.Network.coreAdmittedSum, Models.Network.coreDepartedSlashedSum,
+    Models.Network.coreDepartedUnslashedSum] using this
+
+/-- The update input of a run's update holds the carry of the state its slot starts from.
+
+The slot caching and the epoch stages before the update keep the carry. -/
+theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.coreEntryBalance_eq
+    {first last : ForkedBeaconState preset}
+    {run : Run config checks first last} {mid update : BeaconState preset fork}
+    (input : Models.Network.Run.UpdateAt run mid update) :
+    update.coreEntryBalance = mid.coreEntryBalance := by
+  obtain ⟨slotRun, -, -, -, -, -, head, -⟩ := input
+  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
+  have cachedBank : slotRun.cached.coreEntryBalance = mid.coreEntryBalance := by rw [cachedEq]
+  exact (coreKept_epochTrace (by decide) head).trans cachedBank
+
 /-- **The core of `e + 2` is the one the run's first update writes.**
 
 Take a PQ run from `x` in epoch `e` to `t` in epoch `e + 2`.
@@ -473,7 +507,9 @@ The run's first attesting-set update runs at `e` and reads `x`'s core of `e + 1`
 
 The core that `t` holds for `e + 2` is the one it writes.
 
-The run splits at its slot step, and the state after it has the update input's validators. -/
+The run splits at its slot step, and the state after it has the update input's validators.
+
+The update input holds at most `x`'s core-entry carry. -/
 theorem Run.core_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {x t : BeaconState preset fork}
     (run : Run config checks ⟨fork, x⟩ ⟨fork, t⟩)
@@ -488,7 +524,8 @@ theorem Run.core_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_S
         Models.Network.updateWritten config pq update ∧
       after.validators = update.validators ∧
       (getCurrentEpoch after).toNat = (getCurrentEpoch x).toNat + 1 ∧
-      Nonempty (Run config checks ⟨fork, after⟩ ⟨fork, t⟩) := by
+      Nonempty (Run config checks ⟨fork, after⟩ ⟨fork, t⟩) ∧
+      (update.coreEntryBalance pq).toNat ≤ (x.coreEntryBalance pq).toNat := by
   -- Only the ledger's shape is read, so any churn bound serves.
   obtain ⟨updates, ledger⟩ := Models.Network.Run.coreLedger (churn := 2 ^ 64) lookahead three pq
     run sized nodup (fun _ _ limit _ => Nat.le_of_lt limit.toNat_lt)
@@ -496,7 +533,7 @@ theorem Run.core_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_S
     have := ledger.length
     omega
   have inside : 0 < updates.length := by omega
-  obtain ⟨mid, input, -, -⟩ := ledger.onRun 0 inside
+  obtain ⟨mid, input, midEpoch, ⟨toMid⟩⟩ := ledger.onRun 0 inside
   have epochZero := ledger.epochAt 0 inside
   have readZero := ledger.readAt 0 inside
   obtain ⟨after, -, -, post, -, same, moved, written⟩ := input.heldCore_after (pq := pq)
@@ -507,8 +544,12 @@ theorem Run.core_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_S
   have carried := heldCore_of_run_next lookahead three post pq pq moved fits (by
     change (getCurrentEpoch t).toNat ≤ _
     omega)
+  have carry : (updates[0].coreEntryBalance pq).toNat ≤ (x.coreEntryBalance pq).toNat := by
+    rw [input.coreEntryBalance_eq]
+    exact Run.coreEntryBalance_le_of_same_epoch lookahead three pq toMid sized nodup
+      (midEpoch.trans updateEpoch)
   refine ⟨mid, updates[0], after, input, updateEpoch, ?_, carried.trans written, same, moved,
-    ⟨post⟩⟩
+    ⟨post⟩, carry⟩
   rw [readZero]
   rfl
 
@@ -519,6 +560,8 @@ Take a PQ run from `x` in epoch `e` to `t` in epoch `e + 2`.
 The core that `t` reads is the one the run's update at `e` writes (`Run.core_two_epochs`).
 
 `atUpdate` asks the update's margin, with slack `2R + 3F + 3NM`, at that update's input.
+
+Its carry term reads `x`'s carry, which bounds the update input's.
 
 It may assume that the update reads `x`'s core of `e + 1`.
 
@@ -543,7 +586,7 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
           isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
       ∃ churn, getCoreEntryChurnLimit config update = .ok churn ∧
         2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-            2 * ((update.coreEntryBalance pq).toNat + churn.toNat) +
+            2 * ((x.coreEntryBalance pq).toNat + churn.toNat) +
             (2 * R + 3 * F + 3 * (N * M)) ≤
           3 * stake (effectiveBalanceNat update)
             (honest.filter (· ∈ Models.Network.updateRead pq update)))
@@ -560,9 +603,14 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
         (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
     := by
   classical
-  obtain ⟨mid, update, after, input, updateEpoch, readEq, coreEq, same, -, ⟨post⟩⟩ :=
+  obtain ⟨mid, update, after, input, updateEpoch, readEq, coreEq, same, -, ⟨post⟩, carry⟩ :=
     Run.core_two_epochs lookahead three pq run sized nodup two
-  obtain ⟨active, churn, churnOk, margin⟩ := atUpdate mid update input updateEpoch readEq
+  obtain ⟨active, churn, churnOk, marginX⟩ := atUpdate mid update input updateEpoch readEq
+  have margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
+      2 * ((update.coreEntryBalance pq).toNat + churn.toNat) + (2 * R + 3 * F + 3 * (N * M)) ≤
+      3 * stake (effectiveBalanceNat update)
+        (honest.filter (· ∈ Models.Network.updateRead pq update)) := by
+    omega
   obtain ⟨-, next, -, -, -, -, -, updated⟩ := input
   have edge : processAttestingSetUpdate config update pq = .ok next := by
     have := EpochStage.action_cases.mp updated
@@ -604,7 +652,9 @@ The conclusion is the premise `quorum` of `plausible_liveness_pq`, for every suc
 
 `atNext` is the margin at `x` for the core of `e + 1`.
 
-`atUpdate` is the margin at the input of each run's update at `e`, with slack `2R + 3F + 3NM`. -/
+`atUpdate` is the margin at the input of each run's update at `e`, with slack `2R + 3F + 3NM`.
+
+Its carry term reads `x`'s carry. -/
 theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {x : BeaconState preset .pq}
     (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
@@ -640,7 +690,7 @@ theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
           isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
       ∃ churn, getCoreEntryChurnLimit config update = .ok churn ∧
         2 * stake (effectiveBalanceNat update) (Models.Network.updateRead (by decide) update) +
-            2 * ((update.coreEntryBalance (by decide)).toNat + churn.toNat) +
+            2 * ((x.coreEntryBalance (by decide)).toNat + churn.toNat) +
             (2 * R + 3 * F + 3 * (N * M)) ≤
           3 * stake (effectiveBalanceNat update)
             (honest.filter (· ∈ Models.Network.updateRead (by decide) update))) :
@@ -671,39 +721,5 @@ theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       (atUpdate t run) (fun s reached => rises s t reached attestingSet read)
       (fun s reached => falls s t reached attestingSet read) (bounded t ⟨run⟩)
       (count t committees committeesOk)
-
-/-- Within one epoch a run from `x` holds at most `x`'s core-entry carry.
-
-It runs no attesting-set update, so the core ledger's admitted bound reads only the carries. -/
-theorem Run.coreEntryBalance_le_of_same_epoch {checks : SignatureChecks}
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
-    (pq : .pq ≤ fork) {x mid : BeaconState preset fork}
-    (run : Run config checks ⟨fork, x⟩ ⟨fork, mid⟩)
-    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
-    (same : getCurrentEpoch mid = getCurrentEpoch x) :
-    (mid.coreEntryBalance pq).toNat ≤ (x.coreEntryBalance pq).toNat := by
-  obtain ⟨updates, ledger⟩ := Models.Network.Run.coreLedger (churn := 2 ^ 64) lookahead three pq
-    run sized nodup (fun _ _ limit _ => Nat.le_of_lt limit.toNat_lt)
-  have empty : updates = [] := by
-    have := ledger.length
-    rw [same] at this
-    exact List.eq_nil_of_length_eq_zero (by omega)
-  have := ledger.admitted
-  subst empty
-  simpa [Models.Network.coreAdmittedSum, Models.Network.coreDepartedSlashedSum,
-    Models.Network.coreDepartedUnslashedSum] using this
-
-/-- The update input of a run's update holds the carry of the state its slot starts from.
-
-The slot caching and the epoch stages before the update keep the carry. -/
-theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.coreEntryBalance_eq
-    {first last : ForkedBeaconState preset}
-    {run : Run config checks first last} {mid update : BeaconState preset fork}
-    (input : Models.Network.Run.UpdateAt run mid update) :
-    update.coreEntryBalance = mid.coreEntryBalance := by
-  obtain ⟨slotRun, -, -, -, -, -, head, -⟩ := input
-  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
-  have cachedBank : slotRun.cached.coreEntryBalance = mid.coreEntryBalance := by rw [cachedEq]
-  exact (coreKept_epochTrace (by decide) head).trans cachedBank
 
 end EthLib.Consensus
