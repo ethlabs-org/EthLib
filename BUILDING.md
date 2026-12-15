@@ -257,6 +257,18 @@ To measure files on your machine, build their imports first, then run:
 uv run --no-project --python 3.12 python scripts/check_memory.py <file>...
 ```
 
+## Kernel controls
+
+`lake build KernelControls` builds the controls under `review/kernel-controls`, which run a whole PQ transition step by `decide +kernel`.
+They are not in the `PqRing` glob, no default target imports them, and CI does not build them: one needs more memory than a 16 GB runner has.
+
+| Control | What it checks | Wall time | Peak memory |
+|---|---|---|---|
+| `EpochCrossingControl.crosses` | one slot across an epoch boundary of an eight-validator minimal PQ state | 1 min 56 s | 22.9 GiB in one process |
+
+The figures are from one run on a server at pq-ring 9adabedaa, under `/usr/bin/time -v`, with the library already built.
+A gate that checks these controls runs `lake build KernelControls` alone, after the other targets, with at least 30 GiB of memory.
+
 ## API documentation
 
 [doc-gen4](https://github.com/leanprover/doc-gen4) renders the doc comments of the specification as HTML, one page per module.

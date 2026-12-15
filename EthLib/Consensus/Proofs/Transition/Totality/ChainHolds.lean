@@ -1875,6 +1875,8 @@ That reward is `64 * 10^6` Gwei: 1000 increments at the rate of the 10^12 Gwei c
 
 The third is the set's seats, 10,240 times the `min 2048` orbit.
 
+At mainnet's 1,024-seat orbit those candidates give a scale of 20,480, which meets this bound.
+
 Nothing bounds `slack` from below.
 
 Every witness with at least those bounds fails the arithmetic of `PqIssuanceFits`.
@@ -1925,7 +1927,7 @@ theorem PqEpochSupplyOpenAt.counterexample_mainnet :
       orbitIssuanceRootSlack Preset.mainnet scale (2 ^ 57) slack (10 ^ 12) := by
     unfold orbitIssuanceRootSlack
     rw [increment, factor, maxBudget, budgetRoot, root]
-    -- The seats bound the scale at 10,240, the candidate count over the 2048 seats of the orbit.
+    -- The seats bound the scale at 10,240, the candidates over 2048 seats; 1,024 seats give 20,480.
     have scaleRoom : 10240 ≤ scale := by omega
     have inner : 21259003584 ≤
         (64 * (379625062 + 2) + (slack + 10 ^ 9 - 1) / 10 ^ 9 * (64000000000 / 10 ^ 6)) *

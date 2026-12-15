@@ -1,7 +1,8 @@
 """Price task 322's bridge change and report task 324's separate branch weights."""
 
 # `python3 matrix.py > matrix.md` writes the committed output.
-# On the capped ring of pq-orbit c49bb00df: `PIN_CAP=2048 python3 matrix.py > matrix_electra.md`.
+# On the capped ring of pq-orbit c49bb00df, at the sizes of pq-orbit fb56b74f1:
+# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 matrix.py > matrix_electra.md`.
 
 import importlib.util
 from itertools import product
@@ -63,6 +64,7 @@ def check_weights():
 def main():
     """Write every original row, both depths and shares, with signs in the margins."""
     model = baseline()
+    model.require("matrix.py", [{}, model.CAPPED_ENV], [()])
     check_weights()
     bridge_before = 3 * 8 * 1984 * model.GWEI
     bridge_after = 5 * 8 * (1984 * model.GWEI + model.INC - 1)
@@ -81,7 +83,13 @@ def main():
     print("Rounding costs 39.999999960 ETH, once per key, on top of the coefficient change.")
     print("Reserve cutoff: E. Bridge and separator cutoff: E+1. Trace entries are due at E.")
     print("The separator is unchanged at 98304 ETH. Neither depth-2 charge is removed here.")
-    print("The 512-compounding reserve remains a lower bound; all its margins are negative.\n")
+    # The committed 8,192 ETH output is at the former sizes, 6,144 and 2,048.
+    historical = (model.CAP, model.CORE, model.SEATS) == (8192, 6144, 2048)
+    if historical:
+        print("The 512-compounding reserve remains a lower bound; all its margins are negative.\n")
+    else:
+        print("The 512-compounding reserve remains a lower bound.")
+        print("So a positive margin on its rows is not a confirmation.\n")
     print(
         "| Row | Depth | Before 80% | After 80% | Before 90% | After 90% |"
         " Projected 80% | Projected 90% |"
@@ -95,7 +103,7 @@ def main():
         gain, loss = gain_loss(model, groups, churn, joining)
         # The landed totals are at the 8,192 ETH cap; `PIN_CAP` reprices them.
         expected = model.quorum_reserve(groups, churn, joining)
-        assert model.CAP != 8192 or expected == landed
+        assert not historical or expected == landed
         for trace in (False, True):
             for depth in (4, 2):
                 before = model.allowance(expected, depth, trace)
@@ -129,7 +137,7 @@ def main():
                     (90, values[3]),
                 ):
                     signs.setdefault(label, set()).add((depth, share, cell > 0))
-    if model.CAP == 8192:
+    if historical:
         print(
             "\nIn the before/after columns, threshold confirms in all cells; free seat confirms"
             " except"
@@ -151,6 +159,9 @@ def main():
                 verdict = "confirms in no cell"
             else:
                 verdict = "confirms at " + ", ".join(f"d{d} / {p}%" for d, p in passing)
+            if label.startswith("512 compounding") and passing:
+                cells = ", ".join(f"d{d} / {p}%" for d, p in passing)
+                verdict = f"positive at {cells}; not a confirmation, its reserve is a lower bound"
             print(f"- {label}: {verdict}.")
         print("Non-partial repricing remains OPEN in BridgeFits.")
     print("These five registries do not establish a free-seat claim at mainnet registry size.")

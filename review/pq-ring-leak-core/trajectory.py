@@ -13,6 +13,12 @@
 # The flag penalties are left out unless asked for, so the first column is an upper estimate.
 
 import math
+import os
+import sys
+
+# It reads no parameter: it accepts no argument and no `PIN_` variable.
+if any(name.startswith("PIN_") for name in os.environ) or sys.argv[1:]:
+    sys.exit("trajectory.py accepts no argument and no PIN_ variable")
 
 GWEI = 10**9
 INCREMENT = GWEI

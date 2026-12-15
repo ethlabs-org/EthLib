@@ -16,7 +16,18 @@ Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck 
 - Changed: `AttestingSet.members`, `sortedSet`, `activationQueue`, the entrant, core, rank and orbit sorts of the attesting sets, and the two payload attestation sorts call `Base.mergeSort`.
   A proof that unfolded one of them reaches Lean core's sort through `AttestingSet.members_eq_mergeSort`, `sortedSet_eq`, `activationQueue_eq` or `Base.mergeSort_eq`.
 - Changed: the proofs of `AttesterActivityControl` and `EntryCreditControl` read the sort through `AttestingSet.members_eq_mergeSort` and `Base.mergeSort_eq`.
-- New control (`review/pq-ring/PqRing/EpochCrossingControl.lean`): `crosses`, one slot across an epoch boundary of an eight-validator PQ state, by `decide +kernel`.
+- New control (`review/kernel-controls/KernelControls/EpochCrossingControl.lean`, target `KernelControls`): `crosses`, one slot across an epoch boundary of an eight-validator PQ state, by `decide +kernel`.
+  It took 1 min 56 s and peaked at 22.9 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
+- No existing statement changes.
+
+### The honest core quorum for light cores
+
+pq-orbit-swarm task 458 adds `Proofs/HonestCoreQuorumLight.lean`.
+
+- New: `quorum_of_genesis_top`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the last slot's excluded core stake read from the weights at `x` in place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA`; it charges less than `quorum_of_genesis` only when the `N` heaviest members are light. It takes a per-subset rise premise `subsetRises`. `quorum_of_genesis` is unchanged.
+- New: `quorum_next_epoch_top`, `quorum_two_epochs_top`, `quorum_of_margin_excluded`, `stake_read_inter_le`, `updateWritten_admitted_le`, `topStake`, `stake_le_topStake`, `topStake_le_mul`, `rise_of_subsetRise`.
+- New: `updateWritten_cases` and `Run.UpdateAt.active_of_x` (`Proofs/HonestCoreQuorum.lean`), now used by the proofs of `updateWritten_honestQuorum` and `quorum_of_x`, whose statements do not change.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean`): `light_core_mainnet` and `mixed_core_mainnet` at the sizes of `Config.mainnet` (7,168 / 1,024), and `light_core_6144` at the former sizes.
 - No existing statement changes.
 
 ### PQ known answers at 160-bit leanXMSS

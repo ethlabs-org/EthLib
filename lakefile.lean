@@ -186,6 +186,20 @@ lean_lib «PqRing» where
   globs := #[.submodules `PqRing]
   allowNonModules := true
 
+/-- Controls that run a whole PQ transition step in the kernel, too heavy for the `PqRing` glob.
+
+No default target imports it, and CI does not build it.
+
+`lake build KernelControls` builds every file under `review/kernel-controls/KernelControls`.
+
+`EpochCrossingControl` alone takes about 2 minutes and 23 GiB in one process.
+
+So run it alone with 30 GiB of memory, as [BUILDING.md](BUILDING.md#kernel-controls) says. -/
+lean_lib «KernelControls» where
+  srcDir := "review/kernel-controls"
+  globs := #[.submodules `KernelControls]
+  allowNonModules := true
+
 /-- Writes the binding contract from the Lean docstrings and error codes.
 
 Run it after `lake build Exports` with `lake exe gen-bindings`.
