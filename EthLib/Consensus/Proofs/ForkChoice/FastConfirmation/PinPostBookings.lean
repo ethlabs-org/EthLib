@@ -1,13 +1,11 @@
 module
 
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ExitReserveBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJustifiedPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
-import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
-import EthLib.Consensus.Proofs.Transition.FfgStake
 
 /-!
 # The bookings that a branch makes after the split
@@ -16,7 +14,7 @@ A key with no exit at the split may get one on a branch, and land before the bra
 
 The run's departure queues price each such exit at its booking.
 
-From PQ each churn reads at most `pinCoreTotal`, and `PinInheritedCarries` bounds each carry.
+From PQ each churn reads at most `pinCoreTotal`, and `Run.pinCarries_within` bounds each carry.
 
 So the bookings that land in a window fit its churns and one overshoot per queue.
 -/
@@ -29,53 +27,6 @@ open Base Uint64 Models DirectSafety
 
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
-/-- From PQ, a total active balance of a state reached from genesis is at most `pinCoreTotal`.
-
-The total reads the attesting set, of at most `CORE_SIZE + ORBIT_SIZE` members at the PQ cap. -/
-theorem pinCoreTotal_bounds {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset)
-    (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
-    (pq : .pq ≤ x.fork) (run : Run config checks g x) {total : Gwei}
-    (ok : getTotalActiveBalance x.state = .ok total) :
-    total.toNat ≤ (pinCoreTotal config preset).toNat := by
-  obtain ⟨f, s⟩ := x
-  change Fork.pq ≤ f at pq
-  obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp ok
-  simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at checked
-  obtain ⟨attestingSet, readOk, rfl⟩ := checked
-  obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
-  -- The set has at most `CORE_SIZE + ORBIT_SIZE` members.
-  have sized := run.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide)
-  have count : attestingSet.members.toFinset.card ≤
-      config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat := by
-    have length : attestingSet.members.length =
-        attestingSet.core.data.size + attestingSet.orbit.data.size := by
-      simp [AttestingSet.members, List.length_mergeSort]
-    have := sized pq _ _ readOk
-    have := List.toFinset_card_le attestingSet.members
-    omega
-  -- Each member weighs at most the PQ cap.
-  have capped : ∀ index, balanceAt s index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-    intro index
-    unfold balanceAt
-    cases found : s.validators.data[index]? with
-    | none => simp
-    | some validator =>
-      have bound := UInt64.le_iff_toNat_le.mp
-        (run.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
-      simpa [capMaxAt_of_pq pq] using bound
-  have weight : stake (fun index => balanceAt s index.toNat) attestingSet.members.toFinset ≤
-      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-    (Finset.sum_le_card_nsmul _ _ _ fun index _ => capped index.toNat).trans
-      (Nat.mul_le_mul_right _ count)
-  have small := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt
-  have fitsWord := lt_of_le_of_lt fits (by norm_num : 2 * 10 ^ 17 < 2 ^ 64)
-  rw [totalEq, pinCoreTotal, UInt64.toNat_ofNat_of_lt' (Nat.max_lt.mpr ⟨small, fitsWord⟩)]
-  exact max_le_max (Nat.le_refl _) weight
-
 /-- **The bookings after the split land within the window's churns.**
 
 Take keys with no exit at a PQ split, each of which gets one on a run to `last`.
@@ -84,18 +35,22 @@ Each exit lands after the split's epoch plus the seed lookahead, and by `last`'s
 
 Then the amounts their bookings charge fit two PQ caps and a churn per epoch past that lookahead.
 
+They also fit, once, what the queues of the finalized state `fin` carry above the PQ churns.
+
 Each booking is a departure charge on the run, `PinPostBooked`.
 
 The run's queue calls trace both queues from the split (`Run.departureCallTraces_seatsLowered`).
+
+The split's carries fit a churn and their part of `pinCarryExcess fin` (`Run.pinCarries_within`).
 
 An exit outside the queues would be at the PQ fork epoch, at or before the split's. -/
 theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
-    (carries : PinInheritedCarries (fork := fork) config checks g) (pq : .pq ≤ fork)
-    {split last : BeaconState preset fork}
-    (toSplit : Run config checks g ⟨fork, split⟩)
+    (pq : .pq ≤ fork) {fin split last : BeaconState preset fork}
+    (toFin : Run config checks g ⟨fork, fin⟩)
+    (finToSplit : Run config checks ⟨fork, fin⟩ ⟨fork, split⟩)
     (toLast : Run config checks ⟨fork, split⟩ ⟨fork, last⟩) (post : Finset ValidatorIndex)
     (fresh : ∀ v ∈ post, ∃ old w, split.validators.data[v.toNat]? = some old ∧
       old.exitEpoch = FAR_FUTURE_EPOCH ∧ last.validators.data[v.toNat]? = some w ∧
@@ -106,8 +61,10 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         ((getCurrentEpoch last).toNat -
             ((getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
-          (pinExitChurn config preset + pinConsolidationChurn config preset) := by
+          (pinExitChurn config preset + pinConsolidationChurn config preset) +
+        pinCarryExcess (config := config) fin := by
   classical
+  let toSplit := toFin.append finToSplit
   set c := (getCurrentEpoch split).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
   set H := (getCurrentEpoch last).toNat
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -177,13 +134,14 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
   -- The calls of one queue fit its churn over the window and one overshoot.
   have queueSum (xs : List (IndexedDepartureCall preset config)) {e0 e1 : Epoch} {a0 l1 : Gwei}
       (trace : DepartureQueueTrace e0 a0 (xs.map (·.call)) e1 l1) (cap : ℕ)
-      (rates : ∀ x ∈ xs, x.call.rate.toNat ≤ cap) (carry : c < e0.toNat → a0.toNat ≤ cap)
+      (rates : ∀ x ∈ xs, x.call.rate.toNat ≤ cap) (X : ℕ)
+      (carry : c < e0.toNat → a0.toNat ≤ cap + X)
       (S : Finset ValidatorIndex) (sub : S ⊆ post) (inXs : ∀ v ∈ S, call v ∈ xs) :
-      ∑ v ∈ S, (call v).call.amount.toNat ≤ M + (H - c) * cap := by
+      ∑ v ∈ S, (call v).call.amount.toNat ≤ M + (H - c) * cap + X := by
     rw [← Finset.sum_image (f := fun x : IndexedDepartureCall preset config =>
       x.call.amount.toNat) (fun a inA b inB same => injective a (sub inA) b (sub inB) same)]
-    have bound := trace_window_selected_le (·.call) xs trace (fun x => decide (x ∈ S.image call))
-      c H cap M rates
+    have bound := trace_window_selected_carry_le (·.call) xs trace
+      (fun x => decide (x ∈ S.image call)) c H cap M X rates
       (fun x _ chosen => by
         obtain ⟨v, inS, rfl⟩ := Finset.mem_image.mp (of_decide_eq_true chosen)
         exact callAmount v (sub inS))
@@ -195,17 +153,18 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
     refine List.mem_filter.mpr ⟨inXs v inS, ?_⟩
     simp only [member, decide_true, Bool.true_and, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨callAfter v (sub inS), callWithin v (sub inS)⟩
-  -- The split's carries, where they count, fit one churn.
-  obtain ⟨exitCarry, consolidationCarry⟩ := carries pq split ⟨toSplit⟩
+  -- The split's carries, where they count, fit one churn and their part of the inherited carry.
+  obtain ⟨exitCarry, consolidationCarry⟩ :=
+    Run.pinCarries_within genesis caps order fits pq toFin finToSplit
   let inExit := fun v => call v ∈ exitsBefore
   have two : ∑ v ∈ post, (call v).call.amount.toNat =
       ∑ v ∈ post.filter inExit, (call v).call.amount.toNat +
         ∑ v ∈ post.filter (fun v => ¬ inExit v), (call v).call.amount.toNat :=
     (Finset.sum_filter_add_sum_filter_not post inExit _).symm
-  have exitPart := queueSum exitsBefore exitTrace _ exitRates
+  have exitPart := queueSum exitsBefore exitTrace _ exitRates _
     (fun late => exitCarry (by simp only [c] at late; omega)) (post.filter inExit)
     (Finset.filter_subset _ _) (fun v member => (Finset.mem_filter.mp member).2)
-  have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates
+  have consolidationPart := queueSum consolidations consolidationTrace _ consolidationRates _
     (fun late => consolidationCarry (by simp only [c] at late; omega))
     (post.filter fun v => ¬ inExit v) (Finset.filter_subset _ _)
     (fun v member => by
@@ -215,7 +174,8 @@ theorem Run.pinPostBookings_le {g : ForkedBeaconState preset} (genesis : Genesis
       · exact inConsolidations)
   unfold stake
   simp only [exitCapAt, consolidationCapAt] at exitPart consolidationPart
-  simp only [pinExitChurn, pinConsolidationChurn]
+  simp only [pinCarryExcess, queueCarryExcess] at exitPart consolidationPart ⊢
+  simp only [pinExitChurn, pinConsolidationChurn] at exitPart consolidationPart ⊢
   rw [Nat.mul_add]
   omega
 

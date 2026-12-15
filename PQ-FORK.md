@@ -40,7 +40,7 @@ No run from genesis reaches PQ under them: `upgradeDue` (`Transition/ForkBoundar
 `ScheduledConfigControl.mainnet_never_upgraded` and `minimal_never_upgraded` show the weaker fact that no epoch is strictly past the disabled default.
 A theorem stated for them with a PQ state reached from genesis, or with `PQ_FORK_EPOCH < getCurrentEpoch state`, had premises nothing satisfies.
 
-Status: the four fast-confirmation forms still take `PinUpgradeCarries` (pq-orbit-swarm task 437), so they are not usable at ordinary churn until task 437 lands; `voterLossIn_le_capacity_mainnet` does not take it.
+Status: since pq-orbit-swarm task 437 the four fast-confirmation forms no longer take `PinUpgradeCarries`; the reserve charges the inherited carry instead, and their remaining premises are still not yet witnessed (task 437's entry). `voterLossIn_le_capacity_mainnet` never took it.
 
 ### The family
 
@@ -203,8 +203,48 @@ Each of these entries is a staker's balance. In plain words:
      - `upgradeToPq_source_threshold` is a field equation, and `threshold_control` is an arithmetic control on already-exiting records. They run no upgrade, queue or sweep, and `passPendingConsolidations_moves_zero` assumes a zero balance.
      - **Proposed fix (a):** `compute_validators` would keep a pending source's booked withdrawable epoch and still lower its exit. Its rationale, the redirection above, is contradicted. The decision stays with the owners.
 4. **A pending consolidation whose target the upgrade exits still moves.** The pass reads nothing of the target but its balance, so the target's exit does not block the credit (`passPendingConsolidations_moves`). The moved stake is credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance.
+## From PQ the deposit of an excess balance carries 96 zero bytes (pq-orbit-swarm task 435)
+
+From PQ, `queue_excess_active_balance` writes `Bytes96()`, 96 zero bytes, as the signature of the pending deposit (beacon-chain.md:1611–1627 at c9ff9d9a8).
+The text came in at 61d4f90e9 with the deposit key in request form, and is the same at the pin ab9d310cc.
+EthLib took the key but kept the Electra signature, so its state root after such a switch differed from the spec's. This is a fix to match the spec.
+
+| Fork | Signature of the excess deposit, old | New |
+|---|---|---|
+| Electra to Heze | `G2_POINT_AT_INFINITY` (0xc0, then 95 zero bytes) | Unchanged |
+| PQ | `G2_POINT_AT_INFINITY` | 96 zero bytes |
+
+`excessDepositSignature fork` gives both, and `queueExcessActiveBalance` and its run structure `QueueExcessActiveBalanceRun` read it.
+
+### Known answer
+
+`consolidation_request/switch_to_compounding_with_excess` is the spec's own test at PQ: a 0x01 validator with 1 ETH above `MIN_ACTIVATION_BALANCE` switches to compounding.
+The post-state holds one pending deposit of 1 ETH at slot 0 with 96 zero bytes.
+Its root is `5459f5df…`; with the point at infinity in place of the zero bytes it would be `69531016…`.
+Before the fix, `lake exe known-answers` reports this case, and only it, as disagreeing in `pq-reftests` (74 cases, 1 disagree, on the base 468953003).
+
+### The other writers
+
+Every other place where PQ writes or checks a signature that an earlier fork filled with a BLS placeholder:
+
+- `process_deposit_request` copies the request's signature into the pending deposit, and `compute_pending_deposits` at the upgrade copies each deposit's signature.
+  Neither writes a placeholder, and EthLib copies both.
+- Electra's `queue_pre_activation` at the Electra upgrade writes `G2_POINT_AT_INFINITY`; it runs only before PQ, and EthLib's `queuePreActivation` keeps it.
+- The builder side writes no signature into the state.
+  `process_builder_deposit_request` ignores the request's signature, and `add_builder_to_registry` writes a `Builder`, which has no signature field.
+  The payment writers carry none either: `process_execution_payload_bid` writes a `BuilderPendingPayment`, and the parent payload's settlement and the upgrade's `compute_builder_pending_withdrawals` and `compute_builder_pending_payments` write `BuilderPendingWithdrawal` and `BuilderPendingPayment` values without one.
+- A self-build bid must carry `XMSSSignature()` from PQ, in place of Gloas's `G2_POINT_AT_INFINITY`; `SignedExecutionPayloadBid.signatureEmpty` and `getSelfBuiltExecutionPayloadBid` already split on PQ.
+- The honest block template and the payload attestation messages that fork choice builds from a block use zero bytes at every fork, as the spec does.
+- PQ has no sync aggregate, so the point at infinity of an empty one does not arise.
+
+### What reads the signature
+
+`compute_deposit_vrf_root` reads `deposit.signature[:36]` only for a deposit that creates a validator. An excess deposit names a validator that exists, so the change reaches only the state root.
+No landed theorem concludes anything about the signature of this deposit; `QueueExcessActiveBalanceRun.pendingOk` states it, and `depositsKept_queueExcessActiveBalance` restates its deposit in the proof.
 
 ## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 `Proofs/CoreEntryProgress.lean` proves that core entry admits within a bounded number of updates once an entrant waits, for `compute_core_indices_and_update_churn` at 5f07d0fe8.
 Its rule is unchanged at pq-orbit e8d281ddb.
@@ -280,8 +320,10 @@ For a theorem about the upgrade step itself, that is the Heze state the upgrade 
 A control that checks arithmetic, evaluates a definition, refutes an old statement or runs as compiled code witnesses nothing here.
 Where a witness meets a premise only because it is trivially true, the line says so: that shows the premises are consistent, not that the theorem is used.
 Until a headline is witnessed, it is not cited as coverage.
-Some premises are known to fail on every reachable state.
-The headlines that take them are pending three fix tasks: pq-orbit-swarm task 434 (BLS keys at PQ), pq-orbit-swarm task 436 (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH` in `Config.mainnet` and `Config.minimal`) and pq-orbit-swarm task 437 (`PinUpgradeCarries` at ordinary churn).
+Some premises were found to fail on every reachable state, and three fix tasks address them.
+pq-orbit-swarm task 434 (BLS keys at PQ) has landed its part 1, the restated premise; its witness is part 2.
+pq-orbit-swarm task 436 (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH` in `Config.mainnet` and `Config.minimal`) has landed: the concrete forms take any member of `Config.ScheduledFrom`.
+pq-orbit-swarm task 437 (`PinUpgradeCarries` at ordinary churn) has landed: the premise is removed and charged as `pinCarryExcess`.
 
 The one witness so far is `BoundaryControl.upgradeToPq_heze_ok` (`review/pq-ring/PqRing/BoundaryControl.lean`).
 It proves that the upgrade succeeds from `heze`, a constructed Heze state at slot 80 (epoch 10) on the minimal preset, with eight registered validators at the cap.
@@ -293,14 +335,14 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 |---|---|---|
 | [Deposits from PQ](#from-pq-a-deposit-is-credited-or-lost-in-one-of-four-cases-pq-orbit-swarm-task-420) (pq-orbit-swarm task 420) | `upgradeToPq_depositLedger` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`; its one premise is a successful upgrade, and with no pending deposit the ledger's sums are empty: consistency, not use |
 | | `processDepositRequest_pq_cases`, `applyPendingDeposit_pq_outcome`, `processPendingDeposits_pq_ledger` | not yet witnessed |
-| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; vacuous on reachable states until pq-orbit-swarm task 434 (`ProposalConditions.registered` asks for BLS keys) |
-| The honest-block chain | `exists_honestBlock_gathersVotesPq`, `exists_signed_of_processBlock`, `applySignedBlock_of_processBlock_pq` | not yet witnessed; `exists_honestBlock_gathersVotesPq` is vacuous from PQ until pq-orbit-swarm task 434. `pqBlockSignature_ignores_bls` checks a frame at an arbitrary PQ state, not these premises |
+| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2 |
+| The honest-block chain | `exists_honestBlock_gathersVotesPq`, `exists_signed_of_processBlock`, `applySignedBlock_of_processBlock_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2. `pqBlockSignature_ignores_bls` checks a frame at an arbitrary PQ state, not these premises |
 | [Core vote reads](#justification-and-fork-choice-weights-read-only-their-cores-votes-pq-orbit-ff59f2288-pq-orbit-swarm-task-412) (pq-orbit-swarm task 412) | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff`, `getCoreTargetBalance_withParticipation`, `Store.getAttestationScore_withVotes` and the other reads of its table | not yet witnessed |
 | [Drift-weighted core churn](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396) (pq-orbit-swarm task 396) | `walkCoreEntrants_spec`, `computeCoreIndicesFrom_spec`, `PinBridge.native_credits_le_removed` | not yet witnessed; `pinCoreCharge_mainnet_control` checks the pin rows' arithmetic only |
 | [Ranked core update](#a-ranked-core-update-is-ordered-pq-orbit-swarm-task-410) (pq-orbit-swarm task 410) | `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_stake_retained_le`, `coreUpdate_core_eq_target` | not yet witnessed; Its control runs the real update as compiled code, and its kernel checks are of a list model |
-| [Fast confirmation](#fast-confirmation-safety-has-a-pq-headline-and-each-open-premise-has-a-name) | `Execution.confirmedWalk_end_on_honest_heads_pq` | not yet witnessed; `PinUpgradeCarries` is false at ordinary churn until pq-orbit-swarm task 437 |
-| | `_pq_mainnet`, `_pq_minimal` and their `_of_windowsRead` forms | not yet witnessed; vacuous until pq-orbit-swarm task 436, and they inherit pq-orbit-swarm task 437 |
-| [Direct accountable safety](#direct-accountable-safety-bounds-core-stake-at-pq) | `accountableDriftBoundPq_of_laws`, `accountable_safety_signed`, `accountable_safety_signed_third`, `StakeMovement.stake_le_add_referenceLoss` | not yet witnessed; the guard of `CoreMembershipLaw` reads `PinUpgradeCarries` (pq-orbit-swarm task 437) |
+| [Fast confirmation](#fast-confirmation-safety-has-a-pq-headline-and-each-open-premise-has-a-name) | `Execution.confirmedWalk_end_on_honest_heads_pq` | not yet witnessed; pq-orbit-swarm task 437 removed `PinUpgradeCarries`, which was false at ordinary churn, and the reserve charges `pinCarryExcess` |
+| | `_pq_mainnet`, `_pq_minimal` and their `_of_windowsRead` forms | not yet witnessed; restated over `Config.ScheduledFrom` (pq-orbit-swarm task 436); they no longer take `PinUpgradeCarries` (pq-orbit-swarm task 437) |
+| [Direct accountable safety](#direct-accountable-safety-bounds-core-stake-at-pq) | `accountableDriftBoundPq_of_laws`, `accountable_safety_signed`, `accountable_safety_signed_third`, `StakeMovement.stake_le_add_referenceLoss` | not yet witnessed; `CoreMembershipLaw` no longer reads `PinUpgradeCarries` and charges `5 * pinCarryExcess x.state` (pq-orbit-swarm task 437) |
 | [The upgrade's success](#the-upgrade-applies-only-finalized-registrations) | `upgradeToPq_exists_ok_of_lookahead` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`, at the state above |
 | | `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws`, `upgradeToPq_exists_ok_of_context`, `upgradeNext_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok` and their mainnet forms | not yet witnessed |
 | [The supply step](#the-pq-run-supply-bound-is-open) | `processEpoch_supply_le_pq`, `PqEpochSupplyOpenAt` | not yet witnessed; `PqEpochSupplyOpenAt.counterexample_mainnet` shows that the issuance arithmetic fails at the bounds it takes, an obstruction, not a witness |
@@ -326,6 +368,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Ring keys K0 to K2](#ring-k0-reads-a-ghost-legacy-set) | `legacy_not_active`, `KChain.legacy_not_active` | not yet witnessed |
 | [Ring accountable safety](#ring-accountable-safety-counts-the-core-only) | `accountable_safety_next`, `accountable_safety_next_of_indexable` | not yet witnessed |
 | [Split core exits](#the-split-cores-scheduled-exits) | `Run.splitCore_exitWeights_le`, `pinExitEnvelopeLaw_of_run` | not yet witnessed |
+| [Core entry progress](#core-entry-makes-aggregate-progress-while-an-entrant-waits-pq-orbit-swarm-task-411) (pq-orbit-swarm task 411) | `RankedWithEntrant.stall`, `Run.carry_of_stalls`, `Run.admits_of_stalls` | not yet witnessed |
+| | `Run.admits_mainnet`, `Run.admits_minimal` | not yet witnessed; restated over `Config.ScheduledFrom` (pq-orbit-swarm task 436) |
 | [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438 |
@@ -426,7 +470,7 @@ Old → new: no existing statement changes.
 
 ## From PQ an inactivity leak restores two thirds of a frozen core (pq-orbit c9ff9d9a8, pq-orbit-swarm task 430)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review (GPT-6.3) findings addressed.**
 **Premises:** not yet witnessed; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438.
 From PQ, justification compares the core's target votes with the core's stake, and in a leak the core admits no one.
 `twoThirds_of_coreTarget_leakRun` (`Proofs/Transition/InactivityLeakCore.lean`) is the recovery statement.
@@ -624,7 +668,7 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
 
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
-**Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 434 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+**Premises:** not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.
 - **Statement:** a run from a genesis state reaches a PQ state `x` in an epoch `e` past the first. Then an honest run from `x` reaches a state that finalizes `e + 1`, above the justified epoch at `x`. Its votes are honest, and no honest validator becomes slashable. Or an honest run from `x` reaches a state where the honest vote data of two slots collide under `hash_tree_root`, as in `exists_honestBlock_gathersVotesPq`.
@@ -2486,7 +2530,7 @@ These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin
 
 ## Fast confirmation safety has a PQ headline, and each open premise has a name
 
-**Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 436 and task 437 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+**Premises:** not yet witnessed; pq-orbit-swarm task 436 and pq-orbit-swarm task 437 have landed, so neither the infinite PQ fork epoch nor `PinUpgradeCarries` remains a premise ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: cross-family review pending.**
 `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
@@ -2606,7 +2650,7 @@ The premises that were gated on a fork are stated without the gate.
 | `transport : PinEndsTransport (e := e) g limit` | each branch end's kept rise, without the due stake before the call's epoch, and its falls are at most the call's | open; [new](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow) | P-balance 4a (task 349) |
 | `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (40), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge`, the deep allowance `pinDeepAllowance` and five times the repricing of the counted branch's bookings after the split | open; owned by the task 324 family, which must also cover the repricing term ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise), [repricing](#the-deep-pin-reaches-depth-40-under-the-queue-law)) | L8(v) (tasks 198, 338) |
 | `order : ExitChurnOrder config` | the churn quotients and floors are ordered as the exit reserve bound reads them | generic headlines only; `ExitChurnOrder.mainnet` and `.minimal` discharge it | L8(v) (task 338) |
-| `carries : PinUpgradeCarries config .bls g` | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | open; narrowed from `PinInheritedCarries` at every split, which the queues' drain law derives from it ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)) | L8(v) (tasks 338, 339) |
+| ~~`carries : PinUpgradeCarries config .bls g`~~ | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | no longer a premise: false at ordinary churn, so the deep reserve [charges the carry instead](#the-carries-that-pq-inherits-are-charged-not-assumed) (`pinCarryExcess fin`) | L8(v) (tasks 338, 339, 437) |
 | ~~`callerWindows : CallerEpochWindowsRead (e := e) limit`~~ | each caller's window of an epoch reads and covers the epoch's active validators | no longer a premise: [proved](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches) by `Execution.callerEpochWindowsRead_of_run` | L2 |
 | `heldAdvance : HeldHeadAdvanceInputs (e := e) start step limits budget epochs lastEpoch horizon limit` | held honest states advance through the epochs up to the horizon; in the `heldAdvance` headlines it replaces `windowsRead`, which [follows from it](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance), and `counts`, which also [follows from it](#the-callers-near-window-counts-are-proved-from-the-held-head-advance); the `_of_windowsRead` forms keep `windowsRead` and `counts` | [open fields](#a-held-head-advances-through-an-epoch-that-no-block-ran-given-a-candidate-floor) | L3, L4, L12, L13 |
 | ~~`voterTotals : CheckpointVoterTotalsRead (e := e) limit`~~ | each honest store reads the fork-choice voters of its justified state, and their total | no longer a premise, in the `heldAdvance` headlines and the `_of_windowsRead` forms: [proved](#checkpointvotertotalsread-is-proved-from-the-run) by `Execution.checkpointVoterTotalsRead` | L5 |
@@ -2752,7 +2796,7 @@ new: theorem Execution.confirmedWalk_end_on_honest_heads_pq … (pq : .pq ≤ fo
 
 The `_of_windowsRead` forms of the three headlines, which keep `windowsRead` and `counts` (leaves L3 and L4), change the same way.
 
-The mainnet and minimal configurations set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), so no anchor satisfies `upgraded` and `…_pq_mainnet` and `…_pq_minimal` are vacuous there, as they were before.
+Since pq-orbit-swarm task 436, `…_pq_mainnet` and `…_pq_minimal` take any configuration of the family of `Config.mainnet` or `Config.minimal` (`Config.ScheduledFrom`), whose fork epochs are finite and ordered, so an anchor after the upgrade can satisfy `upgraded`.
 
 `quorumDrift_le_quorumReserve_of_pq` (`FastConfirmation/QuorumDriftBound.lean`) is the per-call bound, with the core's balance as the total.
 In the call's epoch the counting state reads the call's core and its effective balances, so the totals and stakes agree.
@@ -3181,32 +3225,86 @@ No definition changes: `pinDeepGuard`, `pinDeepFalls`, `pinDeepEnds` and `pinDee
 These bounds are statements about prices and membership bits; tying them to reached runs is the producer's work for `PinDeepBalanceDriftWithin`.
 [The deep pin reaches depth 40](#the-deep-pin-reaches-depth-40-under-the-queue-law) sets `pinDeepFalls` to the ruled charge.
 
-### OPEN: `PinUpgradeCarries`, the departure queues' carries at the first PQ state
+### The carries that PQ inherits are charged, not assumed
 
-**Status: statement change, pq-orbit-swarm task 339; it narrows task 338's `PinInheritedCarries`; cross-family review pending.**
-From PQ a departure queue drains its carry to one churn at `pinCoreTotal` once a booking moves its epoch.
-So the headline needs the carry bound only at the first PQ state, which inherits the Heze queues.
+**Status: statement change, pq-orbit-swarm task 437; it removes task 339's `PinUpgradeCarries`; cross-family review (GPT) findings addressed.**
+**Premises not yet witnessed** (task 438): each restated reader below keeps its other premises, which no reached run witnesses yet.
+
+`PinUpgradeCarries` asked each departure queue at the first PQ state `p` to carry at most one churn at `pinCoreTotal`, whenever a booking at `p` would read it.
+That bound is not justified by ordinary churn: the queue arithmetic below separates the two cases, though it is not a replayed run, and the unscheduled `Config.mainnet` meets the old crossing implications only vacuously.
+
+- **Counterexample** (queue arithmetic, not a replayed run; `PinCarriesDrain.lean`).
+  Take the mainnet preset with PQ at epoch 12, and 34.8M ETH active in 32 ETH validators.
+  Heze's exit churn there is 1,062 ETH and its consolidation churn 531 ETH (`upgradeCarry_counterexample_churns`); from PQ the caps are 512 ETH and 256 ETH, which bound the actual PQ rates from above.
+  In the last Heze epoch one attester slashing books 34 exits, which land from epoch 16: 33 use 1,056 ETH and leave 6 ETH, and the 34th moves the queue to epoch 17 and leaves 6 + 1,062 − 32 = 1,036 ETH (`upgradeCarry_counterexample_queue`, by `rfl` on `churnQueue`).
+  The upgrade copies both queue fields, and 17 ≥ 12 + 1 + `MAX_SEED_LOOKAHEAD`, so the premise read that queue and asked for 1,036 ≤ 512 ETH (`upgradeCarry_counterexample_guard`).
+  The consolidations line, with a 2,048 ETH cap, fails the same way: at 68,190,208 ETH the churn is 2,081 ETH, 65 exits of 32 ETH leave 1 ETH, and the 66th leaves 2,050 ETH (`upgradeCarry_counterexample_highCap`).
+- **What runs give at the crossing** (`Run.upgradeCarries_le`, `ExitReserveBound.lean`). With `T` bounding the total of every state from Electra to the last state before PQ, each queue at `p` carries at most its churn at `T` (`exitCapAt T`, `consolidationCapAt T`): one epoch of the largest churn read before PQ.
+  The Electra upgrade opens each queue at its churn (`crossing_queueCarry`); a booking that moves the epoch leaves less than its own rate, one that keeps it spends; the upgrade to PQ copies the fields.
+  The bound is the largest churn read, not the churn the last Heze state reads: stake can fall after the booking that set the carry.
+  So the carry above the PQ churns is at most `(exitCapAt T − cE) + (consolidationCapAt T − cC)` for any caps `cE`, `cC` (`Run.upgradeCarryExcess_le`, parametric in the caps for the consolidations line).
+  Nothing from genesis bounds `T`, since deposits are unbounded, so the theorem takes `T`.
+  **Scoped gap.** The bound assumes the last state before PQ is at Electra or later. So a single step that crosses Electra and PQ together (equal fork epochs) is not covered: there the Electra seed is read at a state inside the upgrade that is not on the run, and `T` on the run's totals does not reach it.
+  No reader depends on `Run.upgradeCarries_le`; each reads the carry term at a state. A follow-up task covers the gap.
+- **The term, read at a state.** `exitCarryExcess`, `consolidationCarryExcess` and `queueCarryExcess cE cC s` (`QuorumReserve.lean`) read each queue's carry above its cap, counted only while the queue's epoch is at or past `epoch(s) + 1 + MAX_SEED_LOOKAHEAD`; `pinCarryExcess s` takes the PQ churns at `pinCoreTotal`.
+  From a PQ state `fin` that a run from genesis reaches, every later split's guarded carry fits a churn and that queue's part of `pinCarryExcess fin` (`Run.pinCarries_within`): a queue whose epoch moved fits a churn (`Run.pinCarries_drain`), and one that kept it carries no more than at `fin`, where the same guard holds.
+  No premise is needed, so `PinUpgradeCarries`, `PinInheritedCarries`, `PinInheritedCarries.of_upgrade` and `PinUpgradeCarries.of_inherited` are deleted.
+- **It counts once per queue, not once per epoch** (`trace_window_selected_carry_le`, `ExitReserveBound.lean`). A queue's carry is the allowance left in its open epoch; the next bookings spend it first, whether or not they move the epoch, and each epoch they move to holds at most a churn. So in a window sum a starting carry of `cap + X` adds `X` once.
+- **It is zero past the queue epochs** (`pinCarryExcess_eq_zero_of_moved`, `queueCarryExcess_eq_zero_of_past`): once both queues moved under PQ, or both open before a booking at the state would land, the term is 0. In the counterexample the exit part is 524 ETH at the crossing, which is the whole term there since the consolidation part is zero (`upgradeCarry_counterexample_excess`): at epoch 12 a booking lands at 17, so queue 17 counts; from epoch 13 a booking lands at 18, past it, and the term is 0.
+- **Mainnet figures.** At most 825 ETH at T = 34.8M ETH, 550 ETH for exits and 275 ETH for consolidations (`upgradeCarryExcess_mainnet`); 524 ETH at the counterexample; 0 past the queue epochs.
+- **A spec option, not assumed.** `upgrade_to_pq` could clamp each carried balance to the PQ churn of the upgraded state. That is the spec owners' question; nothing here assumes it, and with it the term would be 0 at every state.
+
+**The restated readers, old → new.**
 
 ```text
-old: (carries : PinInheritedCarries config .bls g)  -- at every PQ split S that a run from genesis reaches
-new: (carries : PinUpgradeCarries config .bls g)    -- at the first PQ state p only; OPEN
-     PinInheritedCarries.of_upgrade genesis caps order fits : PinUpgradeCarries → PinInheritedCarries
-     PinUpgradeCarries.of_inherited : PinInheritedCarries (fork := .pq) → PinUpgradeCarries
+PinRunExitLaw:
+  old: stake booked post ≤ pinPostEnvelope config preset (pinDepth pulled fin)
+  new: stake booked post ≤ pinPostEnvelope config preset (pinDepth pulled fin) (pinCarryExcess fin)
+pinPostEnvelope config preset depth carry := if depth ≤ MAX_SEED_LOOKAHEAD + 1 then 0
+  else pinExitEnvelope config preset (depth - (MAX_SEED_LOOKAHEAD + 1)) + carry
+pinRunExitLaw_of_run:
+  old: … lookahead slots (carries : PinInheritedCarries config checks g)
+  new: … lookahead slots
+Run.pinPostBookings_le:
+  old: (carries : PinInheritedCarries …) pq (toSplit : Run g split) … ≤ 2·M + epochs · churns
+  new: pq (toFin : Run g fin) (finToSplit : Run fin split) … ≤ 2·M + epochs · churns + pinCarryExcess fin
+pinDeepCoreCharge config preset depth cohort carry:
+  old: 6·b + 9·cohort + 5 · pinPostEnvelope depth
+  new: 6·b + 9·cohort + 5 · pinPostEnvelope depth carry
+pinCoreReserve state fin (past depth 4, up to pinDeepLimit):
+  old: pinDeepCoreCharge … (pinDepth state fin) (pinCohort state fin) + pinTurnover
+  new: pinDeepCoreCharge … (pinDepth state fin) (pinCohort state fin) (pinCarryExcess fin) + pinTurnover
+confirmedWalk_end_on_honest_heads_pq (and _of_windowsRead, _mainnet, _mainnet_of_windowsRead,
+  _minimal, _minimal_of_windowsRead):
+  old: … (order : ExitChurnOrder config) (carries : PinUpgradeCarries config .bls g) …
+  new: … (order : ExitChurnOrder config) …   -- the reserve charges the carry
+CoreMembershipLaw:
+  old: … → PinUpgradeCarries config checks g → … → drift ≤ budget + opening + 3·refills + 3·rises
+  new: … → drift ≤ budget + opening + 3·refills + 3·rises + 5 · pinCarryExcess x.state
+AccountableDriftBoundPq:
+  old: … → PinUpgradeCarries config checks g → … ≤ 3·acc + 2·coreDrift + 2·opening + 6·refills + 6·rises
+  new: … ≤ 3·acc + 2·coreDrift + 2·opening + 6·refills + 6·rises + 10 · pinCarryExcess x.state
+derivedDrift_le_coreDrift: drops `carries`, adds 5 · pinCarryExcess x.state
 ```
 
-`PinUpgradeCarries` (`FastConfirmation/PinCarriesDrain.lean`) says: at the PQ state `p` that a step from a state before PQ reaches, each departure queue whose next epoch is at least `epoch(p) + 1 + MAX_SEED_LOOKAHEAD` carries at most one epoch's churn at `pinCoreTotal`.
-On mainnet that is 2,048 ETH for the exit queue (`pinExitChurn_mainnet`) and 1,024 ETH for the consolidation queue (`pinConsolidationChurn_mainnet`).
-PQ is the last fork, so `p` is one of the old premise's splits, and the old premise implies the new one (`PinUpgradeCarries.of_inherited`, unconditionally; `PinBranchDrift.eq_pq_of_le` proves terminality by cases on `Fork`). Under the headline's hypotheses `PinInheritedCarries.of_upgrade` gives the converse, with no horizon assumption, so the two obligations are equivalent there: the new one asks the caller to check fewer states, not to cover more runs.
-`PinInheritedCarries` stays as the statement that `pinRunExitLaw_of_run` and `Run.pinPostBookings_le` read; the headline now derives it.
+The weight 5 in `CoreMembershipLaw` is the departure weight of the rule before 5f07d0fe8, which this base's budget still reads; the carry is extra bookings.
+At the counterexample's 524 ETH that is 2,620 ETH in the membership budget and 5,240 ETH in the drift bound.
+Each law bounds its own window and adds the term once, as an expanded addend; no reader adds another copy, and `coreDrift` does not hold it.
+Per queue the window sum adds that queue's own part (`exitCarryExcess`, `consolidationCarryExcess`), so the two parts sum to `pinCarryExcess` once, not twice.
+pq-orbit-swarm task 374's restated budget moves it to 2, and the drift bound's weight to 4 (1,048 and 2,096 ETH at 524 ETH), with its own old → new entry; orbit-77 agreed the term on task 374.
+
+**The deep guard at the crossing.** On mainnet's capped Threshold row (`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table) the 80% margin is 0.4 × 6,144 × 2,048 = 5,033,164.8 ETH.
+At the crossing, with T = 34.8M ETH, the deep charge adds at most 5 × 825 = 4,125 ETH, 0.08196 percentage points of that margin.
+At depth 40 the parts reserve rises from 1,825,959.509 to 1,830,084.509 ETH (36.28% to 36.36%), leaving 3,203,080.291 ETH.
+The row grows by 46,768.87904256 ETH per depth, so depth 108 still has 22,796.516 ETH spare and 109 falls short by 23,972.363 ETH: the priced cutoff stays 108, and the guard stays 40.
+Past the queue epochs the term is 0 and the row is unchanged.
+These figures are arithmetic on the table, not a rerun of `deep_pin2.py`; the 8,192 ETH cap rows of `deep_pin2.md` are historical.
 
 - **The drain law, proved from PQ with no carry premise** (`Run.pinCarries_drain`). Along a run from a PQ state `x` to `y`, a queue whose epoch the run moved carries at most one churn at `pinCoreTotal` at `y`, and a queue whose epoch it kept carries at most what it carried at `x`.
-  It reads the PQ trace of both queues (`Run.departureCallTraces_seatsLowered`), whose rates are at most the churns at `pinCoreTotal` (`pinCoreTotal_bounds`).
-  Each booking either opens or moves the epoch, and leaves at most its own churn, or keeps the epoch and spends from the carry (`DepartureQueueTrace.left_le_of_moved`, `left_le_of_kept` and `start_le_end`, new in `DepartureQueue/Trace.lean`).
-- **The horizon, with no carry premise** (`Run.pinCarries_past_horizon`; it still takes the run and parameter hypotheses `Genesis`, `CapOrder`, `ExitChurnOrder` and the stake fit). At a split `S` with `epoch(S) + 1 + MAX_SEED_LOOKAHEAD` past `p`'s queue epoch, `PinInheritedCarries`' bound holds for that queue outright: a booking at `S` that does not open a later epoch finds the queue moved past `p`'s.
-  If `S`'s queue still has `p`'s epoch, `PinInheritedCarries` binds only if a booking at `S` would not open a later epoch, so `epoch(S) + 1 + MAX_SEED_LOOKAHEAD ≤ epoch at p`. Only those splits read the premise, and only through `p`'s carry.
+  It reads the PQ trace of both queues (`Run.departureCallTraces_seatsLowered`), whose rates are at most the churns at `pinCoreTotal` (`pinCoreTotal_bounds`, now in `PinCarriesDrain.lean`).
+- **The horizon** (`Run.pinCarries_past_horizon`): at a split whose booking would land past a PQ state's queue epoch, that queue's carry fits one churn at `pinCoreTotal`.
 - **No constant caps either queue at `p`.** From Gloas the exit churn is `max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, T / CHURN_LIMIT_QUOTIENT_GLOAS)` (`get_exit_churn_limit`, EIP-8061; `getExitChurnLimit`) and the consolidation churn `T / CONSOLIDATION_CHURN_LIMIT_QUOTIENT` (`get_consolidation_churn_limit`; `getConsolidationChurnLimit`), both with no `MAX_PER_EPOCH_*` cap. `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` caps only the Electra exit churn, and `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` only activations. The Gloas and Heze upgrades carry both queues, so a Heze booking can set `p`'s carry.
   `pinGloasExitChurn_past` and `pinGloasConsolidationChurn_past` (`decide`) restate the two formulas (`Churn.lean`:80–82 and :101–102) and evaluate them on mainnet one increment past the bounds: 2,049 ETH at a total of 67,141,632 ETH and 1,025 ETH at 67,174,400 ETH. So neither queue is discharged at `p`.
-- **Why it is still open.** `p` carries the Heze queues unchanged (`upgradeToPq`, spec 1747ff569). Its carry is at most the churn of the Heze booking that last opened or moved the epoch, read at a Heze total, and nothing from PQ bounds a Heze total. For the same reason nothing bounds the horizon, `p`'s queue epoch less `PQ_FORK_EPOCH`. This is the gap of task 192's `InheritedExitsWithin`.
 - **Measured on mainnet** (`review/pq-ring-carries-drain/drain.py`, task 322's state at slot 15,856,211, epoch 495,506, state root `0xcf7040b4…f578`; the task322-provenance `validators.json.gz` decompresses to SHA-256 `f969023a…ce4b`). The observed assignment tails are 5,802 epochs (exits) and 1,399 epochs (consolidations) past that epoch. They come from validator exit epochs and a later list of consolidation sources, not from the two queue epoch fields. With `MAX_SEED_LOOKAHEAD = 4`, the strict test `opens > queue epoch` would first hold 5,798 and 1,395 epochs ahead for those tails. They do not show that the queues drained or that the carries fit.
   At the measured total of 44,293,059 ETH, a booking that opened or moved its queue epoch would leave a carry within the bound: its Gloas churns would be 1,351 ETH and 675 ETH, below 2,048 ETH and 1,024 ETH. The snapshot does not measure either inherited carry. An earlier booking may have set a larger carry, which a later booking that keeps the epoch preserves (`pinDrain_kept_carry`), and since every upgrade copies the fields, that booking can predate Heze. Today's Fulu queues book at Electra churns, 256 ETH and 419 ETH. The Gloas exit churn exceeds 2,048 ETH starting at a total of 67,141,632 ETH. These are measurements of a served state, not a PQ run.
 
@@ -3225,7 +3323,7 @@ The queue law charges them at their booked prices, and the guard rises from 5 to
     A pending-deposit pass that stops at the churn carries the carry plus one deposit churn, less what it processed (`processPendingDeposits`, `EpochPending.lean`). A deposit larger than the available churn stalls the queue, and the carry then grows by one churn per epoch until that deposit fits. So it is bounded only by the largest pending deposit.
     Charged once per branch at the rise weights, it costs `(3 + 6) · carry`.
     The steady Threshold baseline at d40 assumes zero carry, so the cost there is 0; the measured carry at the priced slot is below. A carry of one mainnet churn, 256 ETH, would cost 2,304 ETH, 0.05% of that row's 80% margin.
-- `PinUpgradeCarries`, the queues' carries at the first PQ state; the drain law from PQ derives the carries at each split from it (task 339).
+- ~~`PinUpgradeCarries`~~: no longer owed; the deep reserve charges the inherited carry, `pinCarryExcess fin` (task 437).
 
 **`pinDeepGuard` and `pinDeepLimit`** (`QuorumReserve.lean`).
 
@@ -3287,7 +3385,7 @@ new: ∃ post ⊆ departed, ∃ booked,
 
 `PinPostBooked` (new) says that each key of `post` has a departure charge on a run from the split to `last`, with amount `booked v`: its effective balance before the booking step.
 `pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`) proves it at every depth.
-The bookings' bound, `Run.pinPostBookings_le`, has no depth cap, but it is independent of depth only under `PinInheritedCarries`, the departure carries that the split inherits; the headline derives them from `PinUpgradeCarries` (task 339).
+The bookings' bound, `Run.pinPostBookings_le`, has no depth cap; it adds, once, what the finalized state's queues carry above the PQ churns, `pinCarryExcess fin` (task 437), which no premise bounds.
 The exported `PinRunExitLaw` keeps its guard antecedent `pinDepth pulled fin ≤ pinDeepLimit preset`, which its proof does not use.
 Task 324's family owes the rest of the deep balance side: the booking repricing, the deposit carry at the split and the price-path composition.
 - A key with an exit at the split keeps it on both branches, so the pulled cohort holds it, at a price at most its pulled cap.
@@ -3301,6 +3399,7 @@ old: pinRunExitLaw_of_run genesis caps lookahead (seed : 3 ≤ MAX_SEED_LOOKAHEA
 new: pinRunExitLaw_of_run genesis caps (order : ExitChurnOrder config)
        (fits : (CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ ≤ 2 * 10^17) lookahead slots
        (carries : PinInheritedCarries config checks g)
+task 437: (carries) dropped; the envelope adds pinCarryExcess fin
 ```
 
 **`pinCoreTotal`** reads at least one increment, as `get_total_active_balance` does, so every PQ total is at most it (`pinCoreTotal_bounds`, new).
@@ -3371,7 +3470,7 @@ pinSlashWindow preset d := max (min 5 (MAX_SEED_LOOKAHEAD + 1)) d   -- new
   - *The form kept:* an existential witness, a call at the same split within the guard (runs `fin → split → pulled`, `4 < pinDepth pulled fin ≤ pinDeepLimit preset`), with window `pinSlashWindow preset d`, at most 39 epochs at depth 40. A call at depth 4 or less never witnesses it, so it keeps its pre-PR window on every preset.
 - No headline reads `pinDeepLimit` for this window; the six headlines pass the disjunct through unchanged.
 
-**The confirmation theorems.** The six `confirmedWalk_end_on_honest_heads_pq*` theorems (`FastConfirmationSafety.lean`) take `carries : PinUpgradeCarries config .bls g` (task 339; task 338 took `PinInheritedCarries`); the two generic ones also take `order : ExitChurnOrder config`, which the mainnet and minimal ones supply (`ExitChurnOrder.mainnet`, `ExitChurnOrder.minimal`).
+**The confirmation theorems.** The six `confirmedWalk_end_on_honest_heads_pq*` theorems (`FastConfirmationSafety.lean`) took `carries : PinUpgradeCarries config .bls g` (task 339; task 338 took `PinInheritedCarries`); task 437 drops it, and the reserve charges `pinCarryExcess fin`. The two generic ones also take `order : ExitChurnOrder config`, which the mainnet and minimal ones supply (`ExitChurnOrder.mainnet`, `ExitChurnOrder.minimal`).
 
 ### The deep allowance reads the pin's reserve parts
 
@@ -3474,7 +3573,7 @@ The producer, part 2, proves `PinDeepBalanceDriftWithin`'s inequality from the r
 ### OPEN: the PQ pin confirms nothing past depth 40
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
-Healthy finality is depth 4; depths 5 to 40 are covered under `PinDeepBalanceDriftWithin` and `PinUpgradeCarries`.
+Healthy finality is depth 4; depths 5 to 40 are covered under `PinDeepBalanceDriftWithin`, with the inherited carry charged (task 437).
 On mainnet the Threshold row stops confirming at 41 at 80% participation (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`), so a higher guard confirms nothing more there.
 
 ### The core chain from a split state bounds admissions and displacements at every depth
@@ -7312,7 +7411,7 @@ This summary repeats, in short, what the entries below record; each item links t
 | `covered` (block credits) | bounds the leavers of a boundary; read by the band row's `leavers` ([entry](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits)) | open; pending row (discharge (a1) by `Run.leaverStake_le`, which keeps the block credit constant and carries the leavers' gains as a separate run sum) | pending |
 | `attestingTotal` | at most `2^14 · 2048` ETH of attesting balance; booked part at most 2,560 ETH per epoch | discharged by `RecordsWellFormed.counted`, through `getTotalActiveBalance_le_of_wellFormed`; pending row `work/caspar/pq-unit3-seating` | comes with the `seating_le` review |
 | `chained = false` (no chained consolidations) | a behaviour premise, not a protocol fact: no booking whose source has a consolidation pending into it ([entry](#the-reserve-potential-pays-the-reserve-issuance-of-a-run)) | open by design; the main bound (`chained = true`) does without it | proposed corollary |
-| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `PinBalanceDriftWithin` (which also pays the ledger bridge), `PinDeepBalanceDriftWithin` (the same past depth 4 up to `pinDeepLimit`, [entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise)), `PinUpgradeCarries` (the queues' carries at the first PQ state, [entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)) and the open fields of `HeldHeadAdvanceInputs` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `ReceiverCommitteeWindowsRead` ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)) and `NearWindowCounts` ([L4](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)) follow from `HeldHeadAdvanceInputs`, and the `_of_windowsRead` forms keep both as premises; `QuorumDriftWithin` follows from the run, given the anchor premise `upgraded` and `delays` ([entry](#quorumdriftwithin-has-a-producer-from-pq)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)), and so is `CheckpointVoterTotalsRead` ([entry](#checkpointvotertotalsread-is-proved-from-the-run)); `PinCoreLedgerLaw` is proved ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)), and so is `PinExitEnvelopeLaw` ([entry](#the-split-cores-scheduled-exits)) | open; the balance side of leaf L8 (`PinBalanceDriftWithin`, `PinDeepBalanceDriftWithin`), `PinUpgradeCarries`, and the open fields of `HeldHeadAdvanceInputs` | cross-family review pending |
+| **The open premises of the PQ fast-confirmation headline** (`Execution.confirmedWalk_end_on_honest_heads_pq`) | `PinBalanceDriftWithin` (which also pays the ledger bridge), `PinDeepBalanceDriftWithin` (the same past depth 4 up to `pinDeepLimit`, [entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise)) and the open fields of `HeldHeadAdvanceInputs` are named premises that no theorem derives from PQ ([entry](#the-premises-of-the-pq-headline)); `ReceiverCommitteeWindowsRead` ([L3](#the-receivers-committee-window-read-is-proved-from-the-held-head-advance)) and `NearWindowCounts` ([L4](#the-callers-near-window-counts-are-proved-from-the-held-head-advance)) follow from `HeldHeadAdvanceInputs`, and the `_of_windowsRead` forms keep both as premises; `QuorumDriftWithin` follows from the run, given the anchor premise `upgraded` and `delays` ([entry](#quorumdriftwithin-has-a-producer-from-pq)); `CheckpointStakeCeiling` follows from the run ([entry](#checkpointstakeceiling-follows-from-the-run-from-pq)), and `CheckpointHeadWeightCeiling` from `CheckpointStakeCeiling` ([entry](#checkpointheadweightceiling-follows-from-the-stake-ceiling-from-pq)); `CallerEpochWindowsRead` is proved ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)), and so is `CheckpointVoterTotalsRead` ([entry](#checkpointvotertotalsread-is-proved-from-the-run)); `PinCoreLedgerLaw` is proved ([entry](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge)), and so is `PinExitEnvelopeLaw` ([entry](#the-split-cores-scheduled-exits)) | open; the balance side of leaf L8 (`PinBalanceDriftWithin`, `PinDeepBalanceDriftWithin`) and the open fields of `HeldHeadAdvanceInputs` | cross-family review pending |
 | **`CallerEpochWindowsRead`: proved from PQ on a narrowed form** (`StepCtx.callerWindows`, [entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)) | From PQ the caller reads the complete epoch at the start of the next epoch and covers every active validator listed by its head state, for windows that start at or after the anchor block's slot. At a PQ anchor after epoch zero, if the caller's head, head state and current-slot reads succeed at its initial boundary, the preceding epoch's window cannot read (a checked Lean control). Below the anchor's slot the ancestor walk throws, and the anchor is the only head that the anchor store returns. So the read of any window that ends below the anchor fails. A reversed window would force an empty active set ([`CallerEpochWindowsRead.active_eq_nil_of_reversed`](https://github.com/ethlabs-org/EthLib/blob/a41ecc84b53a62038cdb3feca946dbe39f8b30a8/EthLib/Consensus/Proofs/ForkChoice/FastConfirmation/HistoricalCoverage.lean#L600-L620)). An ordered prefix also need not cover the epoch. With 32 attesters and one committee in each of 32 slots, the first slot holds one attester. | Vacuous before PQ. From PQ, `Execution.callerEpochWindowsRead_of_run` proves the read and the coverage when the head descends from a block of the window's epoch; without that block the read can fail ([entry](#callerepochwindowsread-is-proved-for-windows-that-the-heads-chain-reaches)). | cross-family review ACCEPT-WITH-CHANGE (GPT), changes applied |
 | **PQ run rewards fit: proved for the mainnet chain** (`PqRunInputs.fit`, `PqEpochOpen.fit`) | The generic PQ reader takes `RewardsFitRoot` with zero slack. At the 8192 ETH cap and `2^57` Gwei budget, the target flag bounds all three numerators by `5,174,854,504,415,232 < 2^64`. | `rewardsFitRoot_pqChainMainnet` proves the fit at the chain's starting score of zero; the horizon bounds later scores. Other epoch-end assumptions remain. | record not public; upheld by item 22 of the cross-family verdicts on pq-orbit-swarm task 367 |
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | cross-family review ACCEPT-WITH-CHANGE (record not public; upheld by item 23 of the cross-family verdicts on pq-orbit-swarm task 367); the supply half on chains is reviewed at `c64d57ac7`; one finding (pq-orbit-swarm task 127), fixed in its entry |
@@ -8808,6 +8907,43 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
   - `processEpoch_registryCut` lists `.seats` after `.pendingConsolidations`.
 - `processEpoch_trace`, `processEpoch_cut`, `processEpoch_eq_run` and `action_cases` keep their statements.
 - Ruled; historical: the seat pass was retired with the ring, and `EpochStage` has no `.seats` stage (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
+
+## Ring: a Heze registration across the upgrade (RegistrationsKept)
+
+**What breaks ([r2180](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729601195)).** "A registration kept before PQ stays kept across the upgrade" now holds only for a registration written by the finalized slot whose key is not derived.
+H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late or registered a derived key. Never-registered validators exit at the upgrade too.
+No charge and no finality premise covers it, by r2180.
+The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise.
+
+`PqRing.RegistrationsKeptHeze` is the port of `work/pari/pq-ring-regkept-port2` (2cbf36598) onto the key model, with the form of [#14/7729397791](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729397791) as ruled in r2180. Cross-family review r2183 (a5f9): documentation changes only.
+
+- **`RegisteredAt` reads Heze only.** Before: `∃ heze : .hegota ≤ fork, …`. After: `∃ during : .hegota ≤ fork ∧ fork < .pq, …`. The key model types the registration list `During .hegota .pq`, so the PQ state has none; before PQ the meaning is unchanged, and `Held`, `lostRegistrations`, H1, H2 and the ejection rows keep their statements.
+- **`upgradeToPq_validatorPqRegistrations` is removed:** the upgrade no longer copies a list. `upgradeToPq_keyOf` and `upgradeToPq_exited` (`PqRing.Upgrade`) read the upgrade instead.
+- **H3, `registration_crossing`.** Before: `(upgraded : upgradeToPq config pre = .ok t) (segment : KChain t z) (registered : RegisteredAt x i) : (keyOf z i).isSome ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre)`. With record keys its first arm holds for every index of the registry, so the statement said nothing.
+  After: `(segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)` and the conclusion `(¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨ i ∈ lostRegistrations x pre ∨ i ∉ active(pre) ∨ (RegisteredAt pre i ∧ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i ∧ (lateWrite pre i ∨ derivedKeyRegistered pre i))`.
+  `lateWrite pre i`: a registration of `i` at `pre` has `slot > finalized.epoch × SLOTS_PER_EPOCH`. `derivedKeyRegistered pre i`: a registration of `i` names the derived key of a validator of `pre`, which `get_validator_pq_registrations` filters out. At least one of the two causes follows from the definitions alone (`lateWrite_or_derived_of_upgradeLegacy`).
+- **Control, `lateWriteControl`.** A constructed mainnet Heze state at slot 1 with one registration, of index 0, written at slot 1, one past the finalized slot 0: the index is registered, its write is late, `getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) = #[]`, and the index is in `L₀`.
+  It checks the upgrade's filters only, as r2180 asks; it is not a run from genesis, and the upgrade itself fails on it, because every index is in `L₀` and no proposer candidate is left.
+  **H3 premises not yet witnessed.** The cross-family review found a state on which the upgrade succeeds and only the fourth arm holds (the 357-key control with index 0's registration at slot 1), checked by `#eval`, not in the kernel.
+  The witness is pq-orbit-swarm task 446: a kernel-checked successful upgrade where only arm 4 holds, using `KChain.refl`.
+- **Scope: H3 starts from EthLib's `upgradeToPq` output, not the ring's `upgradeToPqRing`.** Both use the same registration filters and key assignment, but the ring's upgrade overwrites the validator array and sets up the ring sets and lookahead, so the output states differ. A later ring reader can reuse the proof, parameterized by the key equation; no theorem is renamed or added for it.
+- **Proof drift, no statement change:** registration removal is a swap-remove (`mem_swapRemoveRegistration`), so the ejection control threads that no two registrations share an index (`RegsNodup`, private); `RegisteredValidatorsEligible` is read through `.eligible` (r1078); the PQ term of `Run.exitReserveWithin_le` is `0` before PQ.
+
+### A lost Heze registration is bounded at the upgrade's state with an exact ejection term
+
+`RegistrationsKeptHeze` bounds the stake of registrations lost before the upgrade (r595, r687, r688).
+At the last Heze run state `s`, `Run.lostStake_le` reads `Run.exitReserveWithin_le` with r489's excess `R`.
+At the state `pre` the upgrade reads, `Run.lostStake_pre_le` adds three exact terms weighed at `pre`.
+They are the rise of the keys lost at `s`, the keys deleted on the last Heze slot, and the keys that became active on it.
+One exit churn does not bound registration loss in a constructed Heze registry pass.
+The registry ejects every active key at or below `EJECTION_BALANCE` in one epoch, with no limit.
+`ejectedControl` is a registry-pass witness on a constructed mainnet Heze state, not an `advanceSlot` or a run from genesis (r696).
+The state holds 357 distinct registered active validator indices at `EJECTION_BALANCE`, with no exit and no key lost at it, so `E = 0`; `R = 0`.
+`processRegistryUpdates` succeeds on it, and each key ends active, unregistered and at 16 ETH: it is in `ejected` and in `lostRegistrations`.
+Their stake, 5712 ETH, exceeds `exitReserveBoundWithin` over one epoch at `T` = 35.2M ETH, 5707 ETH; `T` bounds the state's total of 5712 ETH.
+The 5707 ETH includes the consolidation churn, so it is an upper bound on r595's one-exit-churn right-hand side, not its exact value.
+`ejectedArithmetic` checks the same comparison on its own.
+`Run.ejectedStake_le` bounds the deleted keys by `EJECTION_BALANCE + R` each, with `R` the rise from the tested effective balance.
 
 ## Ring: K0 reads a ghost legacy set
 
@@ -10737,7 +10873,7 @@ The change adapts the historical control to the current carrier and changes only
 
 ## Direct accountable safety bounds core stake at PQ
 
-**Premises:** not yet witnessed; the guard of `CoreMembershipLaw` reads `PinUpgradeCarries`, which pq-orbit-swarm task 437 restates ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+**Premises:** not yet witnessed; `CoreMembershipLaw` no longer reads `PinUpgradeCarries` and charges `pinCarryExcess` (pq-orbit-swarm task 437) ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
@@ -10779,7 +10915,7 @@ openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
 - **Premises.** They are those of the pre-Gloas form, less the withdrawal-delay, `SLOTS_PER_EPOCH` and `MaxEffectiveBalancesAligned` premises, which no proof here needs.
   - `a.fork < .glamsterdam` and `b.fork < .glamsterdam` become `PqInSharedPrefix x`.
   - The form adds `RingWindow preset`; `PqInSharedPrefix x` (`Settled.lean`) gives the PQ gate.
-  - For the membership law it adds `ExitChurnOrder config` (`ExitReserveBound.lean`), `RingStakeFits config preset` and `PinUpgradeCarries config checks g` (`PinCarriesDrain.lean`), as the fast confirmation headline does.
+  - For the membership law it adds `ExitChurnOrder config` (`ExitReserveBound.lean`) and `RingStakeFits config preset`. Task 437 removed `PinUpgradeCarries`: the membership budget adds `5 * pinCarryExcess x.state`, and the bound `10 * pinCarryExcess x.state` ([entry](#the-carries-that-pq-inherits-are-charged-not-assumed)).
   - `RingStakeFits` states once that a full core and orbit at the PQ cap fit `2 * 10^17` Gwei. `RingStakeFits.mainnet` and `RingStakeFits.minimal` prove it.
   - `CapOrder preset` is carried for `Run.coreLedger_of_genesis`. `CapOrder.mainnet` and `.minimal`, `RingWindow.mainnet` and `.minimal`, and `ExitChurnOrder.mainnet` and `.minimal` give the others.
   - The membership law also takes `¬ LegacyKeyCollision shared.legacyKeys`, which the bound supplies from its own last alternative.
@@ -10811,7 +10947,7 @@ openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
   - Under freed-seats-only funding the credit would pay only for the refill of the freed seat, so the rise would count once instead of three times.
 - **Open, leaf 2 (pq-orbit-swarm task 380): `CoreMembershipLaw`**, from the core ledger and the exit law past depth 40. It owes:
   - the boundary fold of the tail's own updates;
-  - a per-landing-epoch exit bound past depth 40, which reads the carried exit churn state (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577) through `PinUpgradeCarries`;
+  - a per-landing-epoch exit bound past depth 40, which reads the carried exit churn state (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577) through `pinCarryExcess x.state` (task 437);
   - the weight-3 bound on slashed departures;
   - that `windowQueuedCoreExitStake x high` pays the exits booked before `x` that land in the window, including their rise from booking balance to `x`. It prices them at `x`, so the rise after `x` that funds displacements is in the observed departure rise.
 - **Open, leaf 3 (pq-orbit-swarm task 381): `CoreBalanceLaw`**, at any depth, after pq-orbit-swarm task 350. Its budget `balance` is a parameter until then.

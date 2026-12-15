@@ -21,6 +21,22 @@ From PQ their trusted set is the core and the orbit, and with the core as the ju
   The PQ forms are `twoThirds_of_coreBalance_le`, `twoThirds_of_leakRun_core` and `twoThirds_of_coreTarget_leakRun`.
 - New: `orbitVoters_mainnet`, the decided control: the whole orbit and 3,414 core seats hold two thirds of 8,192 equal seats, while 3,414 is below two thirds of the 6,144 core seats.
 
+### The carries that PQ inherits are charged, not assumed
+
+pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it is removed, and each reader charges the inherited carry as a term read at a state.
+
+- Removed: `PinUpgradeCarries`, `PinInheritedCarries`, `PinInheritedCarries.of_upgrade` and `PinUpgradeCarries.of_inherited`.
+  At 34.8M ETH active a Heze booking can leave 1,036 ETH at the crossing against PQ's 512 ETH (`upgradeCarry_counterexample_queue`).
+- New (`QuorumReserve.lean`): `exitCarryExcess`, `consolidationCarryExcess`, `queueCarryExcess` and `pinCarryExcess`, what a state's queues carry above two caps where the carry still counts; `pinExitChurn` and `pinConsolidationChurn` move there from `PinInheritedCarries.lean`.
+- New: `Run.pinCarries_within`, `pinCarryExcess_eq_zero_of_moved`, `queueCarryExcess_eq_zero_of_past` and `Run.upgradeCarryExcess_le` (`PinCarriesDrain.lean`); `Run.upgradeCarries_le`, `DepartureQueueTrace.left_le_cap` and `trace_window_selected_carry_le` (`ExitReserveBound.lean`). `pinCoreTotal_bounds` moves to `PinCarriesDrain.lean`.
+- New controls: `upgradeCarry_counterexample_churns`, `upgradeCarry_counterexample_queue`, `upgradeCarry_counterexample_guard`, `upgradeCarry_counterexample_excess`, `upgradeCarryExcess_mainnet` and `upgradeCarry_counterexample_highCap`.
+- Changed: `pinPostEnvelope config preset depth carry` and `pinDeepCoreCharge config preset depth cohort carry` take the carry; `pinCoreReserve` passes `pinCarryExcess finalizedState`.
+- Changed: `PinRunExitLaw` bounds the bookings by `pinPostEnvelope … (pinCarryExcess fin)`; `pinRunExitLaw_of_run` drops `carries`; `Run.pinPostBookings_le` drops `carries`, takes `toFin` and `finToSplit`, and adds `pinCarryExcess fin`.
+- Changed: the six `Execution.confirmedWalk_end_on_honest_heads_pq*` theorems drop `carries`.
+- Changed: `CoreMembershipLaw` drops `PinUpgradeCarries` and adds `5 * pinCarryExcess x.state` to the budget; `AccountableDriftBoundPq` drops it and adds `10 * pinCarryExcess x.state`; `derivedDrift_le_coreDrift` drops `carries` and adds `5 * pinCarryExcess x.state`.
+  Task 374's restated budget moves the weight 5 to 2.
+- On mainnet the term is at most 825 ETH when every covered pre-PQ total is at most 34.8M ETH, 524 ETH at the counterexample (its exit part; the consolidation part is zero there), and 0 once the queues moved under PQ.
+
 ### A departure charge is exact across the upgrade for a validator active after it
 
 pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
@@ -95,6 +111,16 @@ pq-orbit-swarm task 428 adds `Proofs/Transition/SlashingAssessment.lean`, `Proof
 - **New:** `upgradeToPq_exits` (`Proofs/Transition/UpgradeExitsPq.lean`) states the partition into keyed and other validators and builders, conservation, the carried churn, and the active stake after the upgrade.
 - **New:** `upgradedValidator`, `upgradeKeyed`, `upgradeToPq_partition`, `upgradeToPq_builder_partition`, `upgradeToPq_conserved`, `upgradeToPq_exited_unregistered`, `upgradeToPq_activeStake` and `upgradePqData_eq_none`.
 - **New:** the fate of a carried entry of an exited validator: `isEligibleForPartialWithdrawals_of_exiting`, `upgradeToPq_topUp_status`, `upgradeToPq_source_withdrawable`, `passPendingConsolidations_moves`, `passPendingConsolidations_blocked`, `isFullyWithdrawableValidator_of_withdrawable`, `getPendingPartialWithdrawals_loop_exiting`, `depositTargetStatus_of_exiting`, `upgradeToPq_source_threshold`, `upgradeToPq_source_below_threshold`, `passPendingConsolidations_moves_zero`, `Run.pendingSource_unkeyed`, `upgradeToPq_sources_ordered` and the arithmetic control `threshold_control`. `PQ-FORK.md` states the four outcomes, and records the refuted queue-blocking finding.
+### From PQ the deposit of an excess balance carries 96 zero bytes
+
+pq-orbit-swarm task 435: a fix that makes EthLib match `queue_excess_active_balance` at pq-orbit c9ff9d9a8, unchanged since 61d4f90e9.
+
+- Fixed: `queueExcessActiveBalance` writes `excessDepositSignature fork` as the signature of the pending deposit.
+  Old: `G2_POINT_AT_INFINITY` at every fork from Electra. New: `G2_POINT_AT_INFINITY` before PQ, and 96 zero bytes from PQ.
+  From PQ a switch to compounding of a validator above `MIN_ACTIVATION_BALANCE` now gives the spec's post-state; the amount, key and slot do not change.
+- New: `excessDepositSignature` (`Mutators.lean`).
+- Changed: the field `QueueExcessActiveBalanceRun.pendingOk` states the deposit with `excessDepositSignature fork` in place of `G2_POINT_AT_INFINITY`. No other landed theorem states the signature of that deposit.
+- New known answer: `consolidation_request/switch_to_compounding_with_excess` in `tests/consensus/pq`, from pq-orbit c9ff9d9a8.
 
 ### The upgrade's finality filter takes the specification's name
 

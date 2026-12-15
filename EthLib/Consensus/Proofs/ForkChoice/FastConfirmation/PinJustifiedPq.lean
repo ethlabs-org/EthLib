@@ -330,6 +330,8 @@ The cohort charge pays all but the bookings after the split, at `pinPrice`.
 
 Those bookings, `post`, fit `pinPostEnvelope` at their booked prices; the call's branch has none.
 
+That envelope adds, once, what `fin`'s queues carry above the PQ churns, `pinCarryExcess fin`.
+
 No key of `post` is in the call's near-exit cohort: the cohort charge pays those.
 
 `pinRunExitLaw_of_run` (`CoreExitEnvelope.lean`) proves it. -/
@@ -347,7 +349,9 @@ def PinRunExitLaw (config : Config) (checks : SignatureChecks) (g : ForkedBeacon
       ∃ post ⊆ departed, ∃ booked : ValidatorIndex → ℕ,
         PinPostBooked config checks toLast post booked ∧
         (∀ v ∈ post, pinCohortMember pulled fin v.toNat = false) ∧ (last = pulled → post = ∅) ∧
-        stake booked post ≤ pinPostEnvelope config preset (pinDepth pulled fin) ∧
+        stake booked post ≤
+          pinPostEnvelope config preset (pinDepth pulled fin)
+            (pinCarryExcess (config := config) fin) ∧
         stake (pinPrice split pulled fin) (departed \ post) ≤ pinCohort pulled fin
 
 /-- The ledger bridge past depth 4, from the event prices of the two ledgers to the pin's prices.
@@ -1049,7 +1053,7 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
   --
   -- The law's cohort bound `cohortLeB` charges the rest, so no stake leaves the bound.
   have depLeB : stake (pinPrice split pulled fin) depB ≤ pinCohort pulled fin +
-      pinPostEnvelope config preset (pinDepth pulled fin) +
+      pinPostEnvelope config preset (pinDepth pulled fin) (pinCarryExcess (config := config) fin) +
       (stake (pinPrice split pulled fin) postB - stake bookedB postB) := by
     have parts := stake_union_le (w := pinPrice split pulled fin) (depB \ postB) postB
     rw [Finset.sdiff_union_of_subset postSub] at parts
@@ -1143,9 +1147,11 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
           coreSetAt pulled pq (getCurrentEpoch pulled)) := rfl
   -- The reserve past depth 4 holds the deep allowance, the deep charge and the call's turnover.
   have reserveEq := pinReserve_of_deep pq config deep guarded anc
-  have chargeEq : pinDeepCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin) =
+  have chargeEq : pinDeepCoreCharge config preset (pinDepth pulled fin) (pinCohort pulled fin)
+        (pinCarryExcess (config := config) fin) =
       6 * budget + 9 * pinCohort pulled fin +
-        5 * pinPostEnvelope config preset (pinDepth pulled fin) :=
+        5 * pinPostEnvelope config preset (pinDepth pulled fin)
+          (pinCarryExcess (config := config) fin) :=
     rfl
   have totalC := stake_core_le_total pq totalOk
   have totalP := stake_core_le_total pq pulledTotalOk
