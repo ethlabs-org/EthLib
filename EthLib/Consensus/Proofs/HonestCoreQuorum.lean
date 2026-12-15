@@ -725,4 +725,78 @@ theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       (fun s reached => falls s t reached attestingSet read) (bounded t ⟨run⟩)
       (count t committees committeesOk)
 
+/-- **The update margin from a margin at `x`.**
+
+Take a run's update at `x`'s epoch that reads `x`'s core of `e + 1`.
+
+The state after its slot is at `e + 1`, has the update input's balances, and holds that core.
+
+So the core's rise `R` and the honest fall `F` from `x` to it move the margin from `x` to the input.
+
+The slack grows by `2R + 3F`. -/
+theorem updateMargin_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) {x : BeaconState preset .pq}
+    {last : ForkedBeaconState preset} {run : Run config .bls ⟨.pq, x⟩ last}
+    {mid update : BeaconState preset .pq} (input : Models.Network.Run.UpdateAt run mid update)
+    (updateEpoch : getCurrentEpoch update = getCurrentEpoch x)
+    (readEq : Models.Network.updateRead (by decide) update =
+      Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1))
+    (honest : Finset ValidatorIndex) {R F S : Nat}
+    (rises : ∀ (s t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, t⟩) →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+        stake (fun v => balanceAt t v.toNat) attestingSet.core.data.toList.toFinset ≤
+          stake (fun v => balanceAt s v.toNat) attestingSet.core.data.toList.toFinset + R)
+    (falls : ∀ (s t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, t⟩) →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+        stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+          stake (fun v => balanceAt t v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) + (2 * R + 3 * F) + S ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    2 * stake (effectiveBalanceNat update) (Models.Network.updateRead (by decide) update) + S ≤
+      3 * stake (effectiveBalanceNat update)
+        (honest.filter (· ∈ Models.Network.updateRead (by decide) update)) := by
+  classical
+  obtain ⟨after, computed, pre, -, -, same, moved, -⟩ := input.heldCore_after (pq := Nat.le_refl _)
+  have toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩ := pre.snoc (Step.slot computed)
+  rw [updateEpoch] at moved
+  -- `after` is at `e + 1`, and reads `x`'s core of `e + 1` as its own.
+  have epochAfter : getCurrentEpoch x + 1 = getCurrentEpoch after := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, UInt64.toNat_one,
+      Nat.mod_eq_of_lt (moved ▸ (getCurrentEpoch after).toNat_lt)]
+    omega)
+  have sameSet := Models.Network.Run.getAttestingSet_next (e := getCurrentEpoch after) lookahead
+    three toAfter (Nat.le_refl _) (Nat.le_refl _) moved (Nat.le_succ_of_le (Nat.le_of_eq moved))
+  cases readX : getAttestingSet x (by decide) (getCurrentEpoch after) with
+  | error _ =>
+    -- The core read is empty, so the margin holds at the input with nothing to weigh.
+    have empty : Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1) = ∅ := by
+      unfold Models.Network.heldCore
+      rw [epochAfter, readX]
+    rw [readEq, empty] at ⊢
+    rw [empty] at margin
+    simp only [Finset.notMem_empty, Finset.filter_false, stake_empty] at margin ⊢
+    omega
+  | ok attestingSet =>
+    have readAfter : getAttestingSet after (by decide) (getCurrentEpoch after) = .ok attestingSet :=
+      sameSet.trans readX
+    have core : Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1) =
+        attestingSet.core.data.toList.toFinset := by
+      rw [epochAfter]
+      exact Models.Network.heldCore_of_ok readX
+    have filterEq : honest.filter (· ∈ attestingSet.core.data.toList.toFinset) =
+        honest.filter (· ∈ attestingSet.core.data) := by
+      ext v
+      simp
+    rw [readEq, core, filterEq]
+    rw [core, filterEq] at margin
+    have rise := rises x after ⟨toAfter⟩ attestingSet readAfter
+    have fall := falls x after ⟨toAfter⟩ attestingSet readAfter
+    rw [← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same),
+      ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)]
+    omega
+
 end EthLib.Consensus
