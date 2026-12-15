@@ -4,6 +4,9 @@ public import EthLib.Consensus.Proofs.DirectSafety.Safety
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.Totality.Bound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinCarriesDrain
+public import EthLib.Consensus.Proofs.StakeFall.Window
+public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
+import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
 # Direct accountable safety at PQ with an a priori core drift
@@ -400,15 +403,122 @@ def CoreMembershipLaw : Prop := ∀ {g x u : ForkedBeaconState preset}
       coreMembershipBudget (config := config) x high + openingRotation x + 3 * refillsAt x u +
         3 * derivedDepartureRise high tail + 5 * pinCarryExcess (config := config) x.state
 
-/-- An open law on every prefix of a tail from PQ: the balance drift fits `balance x high`.
+/-! ## The balance charges observed at `x` and on a tail -/
 
-Its premises are the run's genesis, the cap order, the ring window and the upgrade in the prefix. -/
+/-- The first position of the registry that holds a key. -/
+def keyPosition {fork : Fork} (s : BeaconState preset fork) (k : BLSPubkey) : Nat :=
+  s.validators.data.toList.findIdx (·.pubkey == k)
+
+/-- How far the effective balance at a position lies above its balance and the downward band. -/
+def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  effectiveAt s i - (actualBalanceAt s i + preset.downwardBand)
+
+/-- How far the balance at a position below its cap lies above its effective balance and the band.
+
+At its cap the position's rise is bounded by its cap's rise, so it counts zero there. -/
+def openingSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  if effectiveAt s i < StakeFall.capAt s i then
+    actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
+  else 0
+
+/-- The opening deficit of `x`: each reference key's deficit at its first position. -/
+noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
+  ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
+
+/-- The opening surplus of `x`: each held key's surplus at its first position. -/
+noncomputable def openingSurplus (x : ForkedBeaconState preset) : Nat :=
+  ∑ k ∈ heldRefKeys x.state, openingSurplusAt x (keyPosition x.state k)
+
+/-- The events of a tail's balance replay to epoch `high + 1`, or none if it fails. -/
+noncomputable def tailEvents {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (high : Nat) : List (BalanceEvent preset) :=
+  ((tail.balanceEvents high).toOption).getD []
+
+/-- The charges of the falls: each reference key's penalties and partials at its first position. -/
+noncomputable def fallChargesAt (x : ForkedBeaconState preset)
+    (events : List (BalanceEvent preset)) : Nat :=
+  ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
+    StakeFall.partials (keyPosition x.state k) events)
+
+/-- The charges of the rises of the keys `S` held at `u`, each at its first position at `u`.
+
+Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise. -/
+noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
+    (events : List (BalanceEvent preset)) : Nat :=
+  ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
+    openingSurplusAt x (keyPosition u.state k) +
+      (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k)))
+
+/-- The balance charges a tail observes, at the weights of `coreBalanceDrift`.
+
+The falls of `x`'s reference keys count twice, and the rises of the recent voters at its end once.
+
+The rises of its boundary keys count twice more. -/
+noncomputable def balanceChargesAt {x u : ForkedBeaconState preset}
+    (tail : Run config checks x u) (high : Nat) : Nat :=
+  2 * fallChargesAt x (tailEvents tail high) +
+    riseChargesAt x u (recentRefKeys u.state) (tailEvents tail high) +
+    2 * riseChargesAt x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
+
+/-- The largest balance charges that a tail observes, up to epoch `high + 1`. -/
+noncomputable def derivedBalanceCharges {x : ForkedBeaconState preset} (high : Nat) :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => balanceChargesAt (Run.nil : Run config checks x x) high
+  | y, .snoc pre step =>
+    if (getCurrentEpoch y.state).toNat ≤ high + 1 then
+      max (derivedBalanceCharges high pre) (balanceChargesAt (pre.snoc step) high)
+    else derivedBalanceCharges high pre
+
+/-- The balance charges at an in-horizon end of a tail are at most the tail's observed charges. -/
+theorem balanceChargesAt_le_derived {x y : ForkedBeaconState preset} (high : Nat)
+    (tail : Run config checks x y) (within : (getCurrentEpoch y.state).toNat ≤ high + 1) :
+    balanceChargesAt tail high ≤ derivedBalanceCharges high tail := by
+  cases tail with
+  | nil => exact le_rfl
+  | snoc pre step =>
+    simp only [derivedBalanceCharges, within, ite_true]
+    exact le_max_right _ _
+
+/-- A step keeps or raises the observed balance charges. -/
+theorem derivedBalanceCharges_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
+    (pre : Run config checks x m) (step : Step config checks m n) :
+    derivedBalanceCharges high pre ≤ derivedBalanceCharges high (pre.snoc step) := by
+  simp only [derivedBalanceCharges]
+  split
+  · exact le_max_left _ _
+  · exact le_rfl
+
+/-- The balance budget observed at `x`.
+
+It is the window term of each reference key and its opening deficit, at the fall weight 2. -/
+noncomputable def coreBalanceBudget (x : ForkedBeaconState preset) (_high : Nat) : Nat :=
+  2 * (StakeFall.windowTerm preset * (refKeys x.state).card + openingDeficit x)
+
+/-- The law on every prefix of a tail from PQ (pq-orbit-swarm task 381).
+
+The balance drift fits `balance x high` and the balance charges the tail observes.
+
+Its premises are the run's genesis, the cap order, the ring window and the band.
+
+They also take the upgrade's delays, a withdrawal delay of one epoch or more, two slots an epoch.
+
+The registry has room up to the horizon, and the upgrade is in the prefix.
+
+`¬ LegacyKeyCollision` is a random-oracle (hash) premise, not a chain fact.
+
+Two keys of the run that derive one legacy key at the upgrade are a SHAKE256 collision.
+
+The charges stay observed until pq-orbit-swarm task 459 prices them a priori. -/
 def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x u : ForkedBeaconState preset}
-  (_shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
+  (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
-  PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
-    coreBalanceDrift tail ≤ balance x high
+  preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
+  1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
+  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  (getCurrentEpoch u.state).toNat ≤ high + 1 →
+    coreBalanceDrift tail ≤ balance x high + balanceChargesAt tail high
 
 /-- The a priori core drift of a window: the membership budget and a balance budget. -/
 noncomputable def coreDrift (balance : ForkedBeaconState preset → Nat → Nat)
@@ -417,11 +527,13 @@ noncomputable def coreDrift (balance : ForkedBeaconState preset → Nat → Nat)
 
 /-- The a priori accountable-safety statement from PQ, for a balance budget.
 
-The unslashed core stake at `x` is at most three times the accountable stake, plus five terms.
+The unslashed core stake at `x` is at most three times the accountable stake, plus six terms.
 
 They are the core drift, and the observed opening rotation, refills and departure rises.
 
-The fifth is what `x`'s queues carry above the PQ churns, at twice the membership weight 5. -/
+The fifth is what `x`'s queues carry above the PQ churns, at twice the membership weight 5.
+
+The sixth is the balance charges each tail observes, until pq-orbit-swarm task 459 prices them. -/
 def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
   -- Two runs extend a common run from a genesis state `g` to `x`.
@@ -432,6 +544,11 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
   CapOrder preset → RingWindow preset →
   -- The departure queues obey their churn order, and the stake fits.
   ExitChurnOrder config → RingStakeFits config preset →
+  -- The band, the withdrawal delays and two slots an epoch, as every concrete form discharges.
+  preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
+  1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  -- The registry at `x` has room up to one epoch past the finalized epoch of `b`.
+  AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1) →
   -- The upgrade to PQ is in the shared prefix.
   PqInSharedPrefix x →
   -- `x` is at most one epoch past the finalized epoch of `b`.
@@ -457,7 +574,10 @@ def AccountableDriftBoundPq (balance : ForkedBeaconState preset → Nat → Nat)
           6 * max (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat left)
             (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat right) +
           -- What `x`'s queues carry above the PQ churns, once on each tail.
-          10 * pinCarryExcess (config := config) x.state ∨
+          10 * pinCarryExcess (config := config) x.state +
+          -- The balance charges each tail observes, until task 459 prices them a priori.
+          2 * max (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
+            (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right) ∨
       -- Otherwise the hash objects of the two runs contain hash evidence.
       HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
     -- Or two keys of the prefix derive one legacy key at the upgrade to PQ.
@@ -471,26 +591,33 @@ theorem derivedDrift_le_coreDrift {balance : ForkedBeaconState preset → Nat �
     (tail : Run config checks x y) (high : Nat)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
     (keys : ¬ LegacyKeyCollision shared.legacyKeys)
     (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
     derivedDrift high tail ≤
       coreDrift (config := config) balance x high + openingRotation x +
         3 * derivedRefills high tail + 3 * derivedDepartureRise high tail +
-        5 * pinCarryExcess (config := config) x.state := by
+        5 * pinCarryExcess (config := config) x.state + derivedBalanceCharges high tail := by
   refine derivedDrift_le_of_prefixes high start
     (fun pre => coreDrift (config := config) balance x high + openingRotation x +
       3 * derivedRefills high pre + 3 * derivedDepartureRise high pre +
-      5 * pinCarryExcess (config := config) x.state)
-    (fun pre step _ => Nat.add_le_add_right (Nat.add_le_add
+      5 * pinCarryExcess (config := config) x.state + derivedBalanceCharges high pre)
+    (fun pre step _ => Nat.add_le_add (Nat.add_le_add_right (Nat.add_le_add
       (Nat.add_le_add_left (Nat.mul_le_mul_left 3 (derivedRefills_le_snoc high pre step)) _)
       (Nat.mul_le_mul_left 3 (derivedDepartureRise_le_snoc high pre step))) _)
+      (derivedBalanceCharges_le_snoc high pre step))
     (fun pre _ within => ?_) tail
   -- Each prefix splits into its membership and balance parts, and each fits its law.
   have split := stateDrift_le_coreMembershipDrift_add pre
   have member :=
     membership shared pre high genesis caps ring order fits keys upgraded within
-  have balanced := balances shared pre high genesis caps ring upgraded within
+  have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
+    horizon room inHorizon keys upgraded within
   have refills := refillsAt_le_derivedRefills high pre within
+  have charged := balanceChargesAt_le_derived high pre within
   unfold coreDrift
   omega
 
@@ -499,19 +626,33 @@ theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → 
     (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks))
     (balances : CoreBalanceLaw (config := config) (checks := checks) balance) :
     AccountableDriftBoundPq (config := config) (checks := checks) balance := by
-  intro g x a b shared left right parameters genesis caps window order fits upgraded start
-    enoughA enoughB ordered conflict
+  intro g x a b shared left right parameters genesis caps window order fits bands delays
+    withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict
   -- A collision of the prefix's legacy keys is the bound's last alternative.
   by_cases keys : LegacyKeyCollision shared.legacyKeys
   · exact .inr keys
   rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
     enoughB ordered conflict with evidence | collision
   · rcases evidence with bound | hashes
-    · -- Each tail's observed drift fits the core drift, the opening, its refills and its rises.
+    · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
+      have finLe := UInt64.le_iff_toNat_le.mp
+        ((shared.append right).finalized_le_currentEpoch genesis.invariant)
+      have notFar := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have inHorizon : b.state.finalizedCheckpoint.epoch.toNat + 1 ≤
+          (b.state.finalizedCheckpoint.epoch + 1).toNat := by
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      -- Each tail's observed drift fits the core drift, the opening, its refills and its rises.
       have onLeft := derivedDrift_le_coreDrift membership balances shared left _ genesis caps
-        window order fits keys upgraded start
+        window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
       have onRight := derivedDrift_le_coreDrift membership balances shared right _ genesis caps
-        window order fits keys upgraded start
+        window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded start
+      have chargesLe := le_max_left
+        (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right)
+      have chargesRe := le_max_right
+        (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right)
       have refillsLe := le_max_left (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
         (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right)
       have refillsRe := le_max_right (derivedRefills b.state.finalizedCheckpoint.epoch.toNat left)
@@ -530,7 +671,9 @@ theorem accountableDriftBoundPq_of_laws {balance : ForkedBeaconState preset → 
               (derivedRefills b.state.finalizedCheckpoint.epoch.toNat right) +
             3 * max (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat left)
               (derivedDepartureRise b.state.finalizedCheckpoint.epoch.toNat right) +
-            5 * pinCarryExcess (config := config) x.state :=
+            5 * pinCarryExcess (config := config) x.state +
+            max (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat left)
+              (derivedBalanceCharges b.state.finalizedCheckpoint.epoch.toNat right) :=
         max_le (by omega) (by omega)
       exact .inl (.inl (by omega))
     · exact .inl (.inr hashes)
