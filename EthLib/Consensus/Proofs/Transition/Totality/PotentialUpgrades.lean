@@ -975,7 +975,7 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
       ∀ (heze : .hegota ≤ state.fork) (before : state.fork < .pq),
         RegisteredValidatorsEligible.Eligible state.state ⟨heze, before⟩)
     (fun {pre post} ⟨held, unslashed, bound, eligible⟩ stepOk => by
-      refine ⟨upgradeNext_shaped caps (fun _ => eligible) stepOk held,
+      refine ⟨upgradeNext_shaped caps stepOk held,
         upgradeNext_registeredUnslashed stepOk, Nat.le_trans ?_ bound,
         fun heze before => (upgradeNext_registeredEligible stepOk heze before).eligible⟩
       have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch

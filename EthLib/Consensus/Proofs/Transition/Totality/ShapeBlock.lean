@@ -672,8 +672,7 @@ private theorem advanceSlotsAcross_shaped
       (fun _ ok => fun heze before => upgradeNext_registeredEligible ok heze before)
       advancedHeld upgraded
     exact advanceSlotsAcross_shaped caps rest
-      (processUpgrades_shaped (forked := ⟨forked.fork, advanced⟩) caps
-        (fun heze before => (advancedHeld heze before).eligible) upgraded
+      (processUpgrades_shaped (forked := ⟨forked.fork, advanced⟩) caps upgraded
         (advanceSlot_shaped advancedOk shaped)) nextHeld
 
 /-- A block that the transition accepts keeps the shape, from a state of an earlier fork or not.

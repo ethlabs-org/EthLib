@@ -44,9 +44,7 @@ theorem upgradeNext_fork {pre : ForkedBeaconState preset}
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed <;>
-    first
-      | (obtain ⟨_, -, rfl⟩ := computed; rfl)
-      | (subst computed; rfl)
+    (obtain ⟨_, -, rfl⟩ := computed; rfl)
 
 /-- An upgrade moves the state to a consensus fork. -/
 theorem upgradeNext_consensus {pre : ForkedBeaconState preset}
@@ -57,9 +55,7 @@ theorem upgradeNext_consensus {pre : ForkedBeaconState preset}
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  all_goals first
-    | (obtain ⟨_, _, rfl⟩ := computed; rfl)
-    | (subst computed; rfl)
+  all_goals (obtain ⟨_, _, rfl⟩ := computed; rfl)
 
 /-- With no upgrade due, the state stays as it is. -/
 theorem processUpgrades_of_not_due {forked : ForkedBeaconState preset}
@@ -238,7 +234,7 @@ private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch}
   · simp [slashed, bind, Except.bind] at ok
     subst ok
     simp only [UInt64.min_def]
-    split <;> simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
+    split <;> simp_all only [UInt64.le_iff_toNat_le, Nat.not_le]; omega
 
 /-- A successful upgrade to PQ keeps the fields of the state that an upgrade frame reads.
 
@@ -440,7 +436,7 @@ theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
   case altair | bellatrix | shapella =>
     simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    refine upgradeFrame_carryFields state ?_ ?_ <;> (dsimp only; decide)
+    refine upgradeFrame_carryFields state ?_ ?_; (dsimp only; decide)
   case dencun =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed

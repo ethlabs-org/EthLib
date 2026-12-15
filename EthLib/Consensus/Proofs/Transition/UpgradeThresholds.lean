@@ -307,6 +307,96 @@ theorem processValidatorPqRegistrations_sweepThresholdsFloored
   · obtain ⟨-, raw, u, tOk⟩ := good j t found
     exact le_registrationThreshold ordered tOk
 
+/-! ## The bound of the thresholds of the registration pass -/
+
+/-- Each effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+private def EffectiveBounded (b : BeaconState preset .hegota) : Prop :=
+  ∀ v ∈ b.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
+
+/-- A write of one validator within the PQ maximum keeps `EffectiveBounded`. -/
+private theorem EffectiveBounded.put {b : BeaconState preset .hegota} {k : Nat}
+    {inside : k < b.validators.data.size} {w : Validator} (held : EffectiveBounded b)
+    (good : w.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
+    EffectiveBounded (b.putValidator k inside w) := by
+  intro u member
+  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set member with old | rfl
+  · exact held u old
+  · exact good
+
+private theorem max_bounded {a b : Gwei} (one : a ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (two : b ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) : max a b ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  rw [UInt64.max_def]
+  split
+  · exact two
+  · exact one
+
+/-- **The thresholds that `process_validator_pq_registrations` returns are bounded.**
+
+Each is at most `MAX_EFFECTIVE_BALANCE_PQ` (fork.md :162–203 at 60f972c2b).
+
+The Heze effective balances must be at most it too.
+
+A registered threshold is, and the raise keeps the larger of it and such an effective balance. -/
+theorem processValidatorPqRegistrations_sweepThresholdsBounded (caps : CapOrder preset)
+    {pre merged : BeaconState preset .hegota} {out : Std.TreeMap Nat Gwei}
+    (effective : ∀ v ∈ pre.validators.data,
+      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (ok : processValidatorPqRegistrations pre = .ok (merged, out)) :
+    ∀ (i : Nat) (t : Gwei), out[i]? = some t → t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, fold⟩ :=
+    processValidatorPqRegistrations_ok ok
+  obtain ⟨credsBounded, -, good⟩ := upgradeCredentials_invariant (targets := []) EffectiveBounded
+    (fun _ _ _ _ _ _ held vOk set written => by
+      obtain ⟨-, eb, -⟩ := written
+      obtain ⟨inside, rfl⟩ := setValidator_ok set
+      have old := held _ (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp vOk))
+      refine held.put ?_
+      rcases eb with same | ⟨m, mLe, -, (⟨-, capped⟩ | ⟨-, bal, -, target⟩)⟩
+      · rw [same]; exact old
+      · rw [capped]; exact UInt64.le_trans Std.min_le_left old
+      · rw [target]; exact UInt64.le_trans Std.min_le_right (mLe ⟨caps.compounding, caps.pq⟩))
+    effective credsOk
+  have firstBounded : EffectiveBounded first :=
+    (applyUpgradeConsolidations_invariant EffectiveBounded
+      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
+        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+        obtain ⟨_, rfl⟩ := setBalance_ok zero
+        obtain ⟨_, rfl⟩ := setValidator_ok set
+        exact EffectiveBounded.put (b := (_ : BeaconState preset .hegota).putBalance _ _ _) held
+          UInt64.zero_le)
+      credsBounded firstFold).1
+  -- The first loop records bounded thresholds.
+  have recorded : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →
+      t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+    intro j t found
+    obtain ⟨-, raw, u, tOk⟩ := good j t found
+    exact registrationThreshold_le ⟨caps.compounding, caps.pq⟩ tOk
+  unfold raiseThresholds at fold
+  refine (foldlM_ok_invariant_of_mem (xs := thresholds.toList)
+    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei => EffectiveBounded st.1 ∧
+      ∀ (j : Nat) (t : Gwei), st.2[j]? = some t → t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    ?_ ⟨firstBounded, recorded⟩ fold).2
+  rintro ⟨b, th⟩ ⟨i, t⟩ ⟨b', th'⟩ member ⟨held, inRange⟩ written
+  have tLe := recorded i t (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member)
+  -- The pass records the larger of `t` and a bounded effective balance.
+  have insert {x : Gwei} (xLe : x ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
+      ∀ (j : Nat) (u : Gwei), (th.insert i x)[j]? = some u →
+        u ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+    intro j u found
+    rw [Std.TreeMap.getElem?_insert] at found
+    split at found
+    · rw [Option.some.inj found] at xLe
+      exact xLe
+    · exact inRange j u found
+  obtain ⟨v, vOk, ⟨-, rfl, rfl⟩ | ⟨-, bal, -, set, rfl⟩⟩ := raiseThresholdStep_ok written
+  · have vLe := held v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp vOk))
+    exact ⟨held, insert (max_bounded tLe vLe)⟩
+  · have target : min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT)
+        preset.MAX_EFFECTIVE_BALANCE_PQ ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := Std.min_le_right
+    obtain ⟨_, rfl⟩ := setValidator_ok set
+    exact ⟨held.put target, insert (max_bounded tLe target)⟩
+
 /-! ## The thresholds that the upgrade writes -/
 
 /-- `compute_validators` gives each validator a threshold with a property its map's thresholds have.
@@ -363,6 +453,35 @@ theorem upgradeToPq_sweepThresholdsAligned {config : Config}
   intro _ validator member
   exact computeValidators_sweepThreshold (property := fun t =>
       t % preset.EFFECTIVE_BALANCE_INCREMENT = 0) aligned.2.2.1 below
+    (upgradeToPqMerged_validators upgraded) validator member
+
+/-- The upgrade to PQ gives each validator a sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances of the Heze state must be within their bounds. -/
+theorem upgradeToPq_sweepThresholdsBounded {config : Config} (caps : CapOrder preset)
+    {pre : BeaconState preset .hegota}
+    (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ capBoundAt preset .hegota v)
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    SweepThresholdsBounded post := by
+  obtain ⟨merged, _, mergeOk, upgraded, rfl⟩ := upgradeToPq_merged ok
+  obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
+  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+    unfold registrationThresholds
+    rw [pass]
+  rw [named] at upgraded
+  -- At Heze every bound is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  have electra : capMaxAt preset .hegota ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+    have notPq : ¬Fork.pq ≤ Fork.hegota := by decide
+    have pectra : Fork.pectra ≤ Fork.hegota := by decide
+    simp only [capMaxAt, notPq, pectra, ↓reduceIte]
+    exact caps.pq
+  have below := processValidatorPqRegistrations_sweepThresholdsBounded
+    (pre := removeUnfinalizedRegistrations pre) caps (fun v member =>
+      UInt64.le_trans (capped v member)
+        (UInt64.le_trans (capBoundAt_le_capMaxAt_of_lt_pq caps (by decide) v) electra)) pass
+  intro _ validator member
+  exact computeValidators_sweepThreshold (property := fun t =>
+      t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) caps.pq below
     (upgradeToPqMerged_validators upgraded) validator member
 
 end EthLib.Consensus

@@ -567,14 +567,9 @@ That one must be at most the largest one for compounding credentials. -/
 theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (caps : CapOrder preset)
-    -- At the PQ upgrade every registration names a validator with execution credentials.
-    --
-    -- It names one with no assigned exit (spec 50179bbb9).
-    (registered : post.val.fork = .pq → ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
-      RegisteredValidatorsEligible.Eligible pre.state ⟨heze, before⟩)
     (computed : upgradeNext config checks pre = .ok post) (shaped : Shaped pre.state) :
     Shaped post.val.state := by
-  have capped := upgradeNext_capped caps registered computed shaped.capped
+  have capped := upgradeNext_capped caps computed shaped.capped
   have matched := (upgradeFrame_upgradeNext computed).balancesMatch shaped.balancesMatch
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
@@ -652,22 +647,12 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     rw [source]
     exact ⟨inside.1, target.elim (· ▸ inside.2) id⟩
 
-/-- The upgrades due at a slot keep the shape of the state, under the same conditions.
-
-At Heze every registration must name a validator with execution credentials and no exit.
-
-The upgrade to Heze writes none. -/
+/-- The upgrades due at a slot keep the shape of the state, under the same conditions. -/
 theorem processUpgrades_shaped {forked upgraded : ForkedBeaconState preset}
     (caps : CapOrder preset)
-    (registered : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
-      RegisteredValidatorsEligible.Eligible forked.state ⟨heze, before⟩)
     (computed : processUpgrades config checks forked = .ok upgraded)
     (shaped : Shaped forked.state) : Shaped upgraded.state :=
-  (processUpgrades_induction (property := fun forked => Shaped forked.state ∧
-      ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
-        RegisteredValidatorsEligible.Eligible forked.state ⟨heze, before⟩)
-    (fun ⟨held, eligible⟩ ok => ⟨upgradeNext_shaped caps (fun _ => eligible) ok held,
-      fun heze before => (upgradeNext_registeredEligible ok heze before).eligible⟩)
-    ⟨shaped, registered⟩ computed).1
+  processUpgrades_induction (property := fun forked => Shaped forked.state)
+    (fun held ok => upgradeNext_shaped caps ok held) shaped computed
 
 end EthLib.Consensus

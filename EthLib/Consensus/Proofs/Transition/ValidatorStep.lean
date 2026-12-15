@@ -1570,10 +1570,17 @@ structure CapStep (config : Config) {f h : Fork} (s : BeaconState preset f)
     SweepThresholdsFloored s → LiveCapped s → LiveCapped t
   -- From PQ, every sweep threshold stays at least `MIN_ACTIVATION_BALANCE`.
   floored : CapOrder preset → SweepThresholdsFloored s → SweepThresholdsFloored t
+  -- From PQ, every sweep threshold stays at most `MAX_EFFECTIVE_BALANCE_PQ`.
+  --
+  -- The upgrade to PQ raises a threshold to an effective balance, which must be within its bound.
+  bounded : CapOrder preset →
+    (∀ v ∈ s.validators.data, v.effectiveBalance ≤ capBoundAt preset f v) →
+    SweepThresholdsBounded s → SweepThresholdsBounded t
 
 theorem CapStep.refl {f : Fork} (s : BeaconState preset f) : CapStep config s s := by
   refine ⟨id, fun _ v found => ⟨v, found, UInt64.le_refl _⟩, UInt64.le_refl _,
-    Nat.le_refl _, fun _ => id, fun _ => id, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => id, fun _ => id⟩
+    Nat.le_refl _, fun _ => id, fun _ => id, ?_, ?_, ?_, ?_, ?_, fun _ _ _ _ => id, fun _ => id,
+    fun _ _ => id⟩
   · intro _ i v w before after _ flag _
     obtain rfl := Option.some.inj (before.symm.trans after)
     exact ⟨flag, rfl, rfl⟩
@@ -1664,6 +1671,7 @@ theorem CapStep.trans {f h k : Fork} {s : BeaconState preset f}
     two.live aligned caps (one.capped capped) (one.floored caps floored)
       (one.live aligned caps capped floored held)
   floored caps := two.floored caps ∘ one.floored caps
+  bounded caps capped := two.bounded caps (one.capped capped) ∘ one.bounded caps capped
 
 theorem CapStep.data {f : Fork} {s t : BeaconState preset f}
     (same : t.validators.data = s.validators.data := by rfl)
@@ -1709,6 +1717,8 @@ theorem CapStep.data {f : Fork} {s t : BeaconState preset f}
     refine held pq v (same ▸ member) (live.imp_right fun later => ?_)
     rwa [getCurrentEpoch, slot] at later
   · intro _ held pq v member
+    exact held pq v (same ▸ member)
+  · intro _ _ held pq v member
     exact held pq v (same ▸ member)
 
 private structure CapStepR (config : Config) {f h : Fork} (s : BeaconState preset f)
@@ -1833,7 +1843,8 @@ private theorem CapStep.setValidatorAtOf {f : Fork} {s t : BeaconState preset f}
     frozen := ?_
     unqueued := ?_
     live := ?live
-    floored := ?floored }
+    floored := ?floored
+    bounded := ?bounded }
   case live =>
     intro _ _ _ floor held pq u member live
     have before := mem_of_getValidatorAt found
@@ -1849,6 +1860,15 @@ private theorem CapStep.setValidatorAtOf {f : Fork} {s t : BeaconState preset f}
       · exact within pq
   case floored =>
     intro _ held pq u member
+    have before := mem_of_getValidatorAt found
+    obtain ⟨inside, rfl⟩ := setValidatorAt_ok ok
+    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
+    rcases Array.mem_or_eq_of_mem_set (w := inside) member with old | rfl
+    · exact held pq u old
+    · rw [threshold]
+      exact held pq v before
+  case bounded =>
+    intro _ _ held pq u member
     have before := mem_of_getValidatorAt found
     obtain ⟨inside, rfl⟩ := setValidatorAt_ok ok
     simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
@@ -2555,7 +2575,8 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
     frozen := ?_
     unqueued := ?_
     live := ?live
-    floored := ?floored }
+    floored := ?floored
+    bounded := ?bounded }
   case live =>
     -- A new validator starts within its own cap.
     intro _ _ _ _ held pq v member alive
@@ -2565,6 +2586,16 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
       exact held pq v old alive
     · unfold getValidatorFromDeposit
       exact UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; exact Nat.min_le_right _ _)
+  case bounded =>
+    -- From PQ a new validator takes the sweep threshold `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+    intro caps _ held pq v member
+    rw [data, Array.mem_push] at member
+    rcases member with old | rfl
+    · exact held pq v old
+    · show (if .pq ≤ f then preset.MAX_EFFECTIVE_BALANCE_ELECTRA else 0) ≤
+        preset.MAX_EFFECTIVE_BALANCE_PQ
+      simp only [pq, ↓reduceIte]
+      exact caps.pq
   case floored =>
     -- From PQ a new validator takes the sweep threshold `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     intro caps held pq v member
@@ -2573,7 +2604,7 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
     · exact held pq v old
     · show preset.MIN_ACTIVATION_BALANCE ≤
         (if .pq ≤ f then preset.MAX_EFFECTIVE_BALANCE_ELECTRA else 0)
-      rw [if_pos pq]
+      simp only [pq, ↓reduceIte]
       exact caps.compounding
   · intro capped v member
     rw [data, Array.mem_push] at member
@@ -2872,8 +2903,8 @@ private theorem CapStep.registryEntry {f : Fork} {s t : BeaconState preset f}
   obtain ⟨epoch, same, records, threshold⟩ := preserved
   have cap : withdrawalMaxEffectiveBalance preset f queued =
       withdrawalMaxEffectiveBalance preset f v := by
-    simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
-      hasCompoundingWithdrawalCredential, same.2, threshold]
+    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+    rw [same.2, threshold]
   have first := CapStep.setValidatorAt (config := config) found
     (by rw [cap]; exact UInt64.le_refl _)
     (by rw [same.1, capBoundAt_congr cap (compounding_eq_of_credentials same.2)]; exact id) set
@@ -4043,7 +4074,8 @@ private theorem CapStepR.block {f : Fork} {s t : BeaconState preset f}
         exact assigned
       live := fun _ _ _ _ held pq v member alive =>
         held pq v (data ▸ member) (by rwa [getCurrentEpoch, frame.slot] at alive)
-      floored := fun _ held pq v member => held pq v (data ▸ member) }
+      floored := fun _ held pq v member => held pq v (data ▸ member)
+      bounded := fun _ _ held pq v member => held pq v (data ▸ member) }
     intro i v w before after
     rw [data, before, Option.some.injEq] at after
     subst w
@@ -4387,27 +4419,27 @@ private theorem CapStep.effective {f : Fork} {s t : BeaconState preset f}
     (ok : processEffectiveBalanceUpdates s = .ok t) :
     CapStepR config s t ∧
       (preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (∀ c, PartialsAt c s → PartialsAt c t) ∧
       (∀ (candidate : Nat → Bool) j, preKeyCharge candidate t j ≤ preKeyCharge candidate s j) ∧
       (preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         ScheduledFree s ((getCurrentEpoch s).toNat + 1) →
           ScheduledFree t ((getCurrentEpoch s).toNat + 1)) := by
   have result := processEffectiveBalanceUpdates_induction (fun t => CapStepR config s t ∧
     (preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-      (∀ {h : Fork} (v : Validator),
-        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+      (∀ v : Validator,
+        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
       UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
     (∀ c, PartialsAt c s → PartialsAt c t) ∧
     (∀ (candidate : Nat → Bool) j, preKeyCharge candidate t j ≤ preKeyCharge candidate s j) ∧
     t.slot = s.slot ∧
     (preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-      (∀ {h : Fork} (v : Validator),
-        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+      (∀ v : Validator,
+        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
       ScheduledFree s ((getCurrentEpoch s).toNat + 1) →
         ScheduledFree t ((getCurrentEpoch s).toNat + 1))) ?_
     ⟨CapStepR.refl s, fun _ _ => id, fun _ => id, fun _ _ => Nat.le_refl _, rfl, fun _ _ => id⟩ ok
@@ -4759,8 +4791,8 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         BalancesMatch s → AssignedTargets s →
         UnassignedEligibleBalance s → UnassignedEligibleBalance a) →
       Q (k :: rest) a → Q rest b)
@@ -4769,8 +4801,8 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         BalancesMatch s → AssignedTargets s →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧ Q [] t := by
   let R := fun (a b : BeaconState preset f) => CapStepR config a b ∧
@@ -4779,8 +4811,8 @@ private theorem CapStep.epoch_of {f : Fork} {s t : BeaconState preset f}
     (f < .glamsterdam →
       preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
       preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-      (∀ {h : Fork} (v : Validator),
-        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+      (∀ v : Validator,
+        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
       BalancesMatch a → AssignedTargets a →
       UnassignedEligibleBalance a → UnassignedEligibleBalance b)
   have refl (a) : R a a := ⟨CapStepR.refl a, id, fun _ _ => id, fun _ _ _ _ _ _ => id⟩
@@ -4836,15 +4868,15 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         BalancesMatch s → AssignedTargets s →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (f < .glamsterdam → Invariant s → getCurrentEpoch s < FAR_FUTURE_EPOCH →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         MaxEffectiveBalancesAligned preset →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         TargetsAt True s → UnassignedEligibleBalance s → ScheduledFree s →
           ScheduledFree t ((getCurrentEpoch s).toNat + 1)) := by
   classical
@@ -4854,8 +4886,8 @@ private theorem CapStepR.epoch {f : Fork} {s t : BeaconState preset f}
     (f < .glamsterdam → Invariant s → getCurrentEpoch s < FAR_FUTURE_EPOCH →
       preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
       MaxEffectiveBalancesAligned preset →
-      (∀ {h : Fork} (v : Validator),
-        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+      (∀ v : Validator,
+        preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
       TargetsAt True s → UnassignedEligibleBalance s → ScheduledFree s →
         a.finalizedCheckpoint.epoch ≤ getCurrentEpoch s ∧
         ScheduledFree a ((getCurrentEpoch s).toNat +
@@ -4960,15 +4992,15 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         BalancesMatch s → AssignedTargets s →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (f < .glamsterdam → Invariant s → getCurrentEpoch s < FAR_FUTURE_EPOCH →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         MaxEffectiveBalancesAligned preset →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         TargetsAt True s → UnassignedEligibleBalance s → ScheduledFree s →
           ScheduledFree t) := by
   have later := (runKept_advanceSlot ok).later
@@ -4997,7 +5029,8 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
       targetsAt := ?_
       capRises := step.capRises
       live := ?_
-      floored := step.floored }, ?_, ?_, ?_⟩
+      floored := step.floored
+      bounded := step.bounded }, ?_, ?_, ?_⟩
     · -- A later epoch leaves fewer validators that have not exited.
       intro aligned caps capped floor held pq v member alive
       refine step.live aligned caps capped floor held pq v member (alive.imp_right fun lt => ?_)
@@ -5039,7 +5072,8 @@ private theorem CapStepR.slot {f : Fork} {s t : BeaconState preset f}
       capRises := fun _ _ _ _ v found => ⟨v, found, UInt64.le_refl _⟩
       live := fun _ _ _ _ held pq v member alive =>
         held pq v member (alive.imp_right (UInt64.lt_of_le_of_lt later))
-      floored := fun _ => id },
+      floored := fun _ => id
+      bounded := fun _ _ => id },
       fun _ _ held => held.transfer (.of_data rfl) later (fun _ _ => id),
       fun _ _ _ _ _ _ held => held.transfer rfl
         (fun _ _ b _ _ read low => ⟨b, read, low⟩),
@@ -5106,6 +5140,7 @@ private theorem CapStep.carry {f h : Fork} {s : BeaconState preset f}
     subst w
     exact assigned
   floored _ held reached v member := held (fromPq reached) v (same ▸ member)
+  bounded _ _ held reached v member := held (fromPq reached) v (same ▸ member)
   live _ _ _ _ held reached v member alive := by
     have early := fromPq reached
     have epoch : getCurrentEpoch t = getCurrentEpoch s := by rw [getCurrentEpoch, slot]; rfl
@@ -5146,7 +5181,8 @@ private theorem CapStep.preActivation {f : Fork} {s t : BeaconState preset f}
       frozen := changed.frozen
       unqueued := changed.unqueued
       live := changed.live
-      floored := changed.floored }
+      floored := changed.floored
+      bounded := changed.bounded }
   · intro held
     obtain ⟨_, rfl⟩ := setValidator_ok validator
     intro j w located pending
@@ -5500,7 +5536,8 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
     exact mergeCap_source held far inc zero sourceRead set
   -- The third loop writes only effective balances.
   exact raiseThresholds_effective (MergeCapAt Q (getCurrentEpoch pre) pre)
-    (fun _ _ _ _ _ held vOk set => held.set (getValidator_eq_ok_iff.mp vOk)
+    (fun b i v e b' held vOk set => held.set (getValidator_eq_ok_iff.mp vOk)
+      (w := { v with effectiveBalance := e })
       (fun _ _ kept => ⟨kept.1, kept.2.1, kept.2.2.1, kept.2.2.2⟩) set) one secondFold
 
 /-- Compounding credentials are not `0x01`, so their upgrade keeps them. -/
@@ -5544,20 +5581,22 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
     obtain ⟨⟨r, -, named⟩, -⟩ := good j u recorded
     exact named ▸ r.validatorIndex.toNat_lt
   -- The first loop: a recorded position is compounding, and any other stays as it was.
-  have loopA : ∀ j u, pre.validators.data[j]? = some u →
+  have loopA : ∀ (j : Nat) (u : Validator), pre.validators.data[j]? = some u →
       ∃ x, creds.validators.data[j]? = some x ∧
         (((∃ t, thresholds[j]? = some t) ∧ hasCompoundingWithdrawalCredential x = true) ∨
           (thresholds[j]? = none ∧ x = u)) := by
     unfold upgradeCredentials at credsOk
     rw [← Array.foldlM_toList] at credsOk
     refine foldlM_ok_invariant (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      ∀ j u, pre.validators.data[j]? = some u → ∃ x, st.1.validators.data[j]? = some x ∧
+      ∀ (j : Nat) (u : Validator), pre.validators.data[j]? = some u →
+        ∃ x, st.1.validators.data[j]? = some x ∧
         (((∃ t, st.2[j]? = some t) ∧ hasCompoundingWithdrawalCredential x = true) ∨
-          (st.2[j]? = none ∧ x = u))) ?_
-      (fun j u found => ⟨u, found, .inr ⟨by simp, rfl⟩⟩) credsOk
+          (st.2[j]? = none ∧ x = u))) ?_ ?_ credsOk
+    swap
+    · exact fun j u found => ⟨u, found, .inr ⟨by simp, rfl⟩⟩
     rintro ⟨b, th⟩ r ⟨b', th'⟩ held written j u found
     obtain ⟨x, there, cases⟩ := held j u found
-    obtain ⟨w, t, wOk, -, ⟨-, -, rfl, rfl⟩ | ⟨-, switched, kept, rfl⟩⟩ :=
+    obtain ⟨w, t, wOk, -, ⟨-, -, rfl, rfl⟩ | ⟨-, switched, kept, thEq⟩⟩ :=
       upgradeCredentialsStep_ok written
     · exact ⟨x, there, cases⟩
     have read := getValidator_eq_ok_iff.mp wOk
@@ -5572,11 +5611,12 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
         exact ⟨by rw [same]; exact read, fun _ _ => rfl⟩
       · obtain ⟨inside, rfl⟩ := setValidator_ok (switched eth1)
         exact ⟨by simp [BeaconState.putValidator], fun k other => by
-          simp [BeaconState.putValidator, Array.getElem?_set, Ne.symm other]⟩
+          simp [BeaconState.putValidator, Ne.symm other]⟩
     by_cases here : j = r.validatorIndex.toNat
     · subst here
       obtain rfl := Option.some.inj (there.symm.trans read)
       refine ⟨_, writes.1, ?_⟩
+      subst thEq
       split
       · rename_i compounding
         exact .inl ⟨⟨t, Std.TreeMap.getElem?_insert_self⟩, compounding⟩
@@ -5591,21 +5631,22 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
           · exact absurd (upgradeCompoundingCredentials_compounding eth1) plain
     · refine ⟨x, by rw [writes.2 j here]; exact there, ?_⟩
       have other : th'[j]? = th[j]? := by
+        rw [thEq]
         split
         · rw [Std.TreeMap.getElem?_insert]
           split
           · rename_i equal
-            exact absurd (by simpa using equal).symm here
+            exact absurd (by simpa using equal : r.validatorIndex.toNat = j).symm here
           · rfl
         · rfl
       rw [other]
       exact cases
   -- The second loop keeps every credential and lowers only a source's effective balance.
-  have loopB : ∀ j u, creds.validators.data[j]? = some u →
+  have loopB : ∀ (j : Nat) (u : Validator), creds.validators.data[j]? = some u →
       ∃ x, first.validators.data[j]? = some x ∧
         x.withdrawalCredentials = u.withdrawalCredentials ∧
         x.effectiveBalance ≤ u.effectiveBalance := by
-    refine (applyUpgradeConsolidations_invariant (fun b => ∀ j u,
+    refine (applyUpgradeConsolidations_invariant (fun b => ∀ (j : Nat) (u : Validator),
       creds.validators.data[j]? = some u → ∃ x, b.validators.data[j]? = some x ∧
         x.withdrawalCredentials = u.withdrawalCredentials ∧
         x.effectiveBalance ≤ u.effectiveBalance) ?_
@@ -5615,20 +5656,24 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
     obtain ⟨_, rfl⟩ := setBalance_ok zero
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     obtain ⟨x, there, sameCreds, low⟩ := held j u found
-    have svRead := getValidator_eq_ok_iff.mp svOk
+    have svRead : b.validators.data[source.toNat]? = some sv := getValidator_eq_ok_iff.mp svOk
     by_cases here : source.toNat = j
     · subst here
-      obtain rfl := Option.some.inj (svRead.symm.trans there)
-      exact ⟨_, by simp [BeaconState.putValidator], sameCreds, UInt64.zero_le⟩
-    · exact ⟨x, by simpa [BeaconState.putValidator, Array.getElem?_set, here] using there,
-        sameCreds, low⟩
+      have same : sv = x := Option.some.inj (svRead.symm.trans there)
+      refine ⟨{ sv with
+          effectiveBalance := 0, exitEpoch := getCurrentEpoch creds,
+          withdrawableEpoch := getCurrentEpoch creds },
+        by simp [BeaconState.putValidator], by simpa only [same] using sameCreds,
+        UInt64.zero_le⟩
+    · exact ⟨x, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
+        here] using there, sameCreds, low⟩
   unfold raiseThresholds at fold
   -- The third loop keeps every credential, and writes only recorded positions.
-  have loopC : ∀ j u, first.validators.data[j]? = some u →
+  have loopC : ∀ (j : Nat) (u : Validator), first.validators.data[j]? = some u →
       ∃ x, merged.validators.data[j]? = some x ∧
         x.withdrawalCredentials = u.withdrawalCredentials ∧ (thresholds[j]? = none → x = u) := by
     refine foldlM_ok_invariant_of_mem (xs := thresholds.toList)
-      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei => ∀ j u,
+      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei => ∀ (j : Nat) (u : Validator),
         first.validators.data[j]? = some u → ∃ x, st.1.validators.data[j]? = some x ∧
           x.withdrawalCredentials = u.withdrawalCredentials ∧ (thresholds[j]? = none → x = u))
       ?_ (fun j u found => ⟨u, found, rfl, fun _ => rfl⟩) fold
@@ -5640,22 +5685,27 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     have fits : i0.toUInt64.toNat = i0 := by
       rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (small i0 t0 recorded)]
+    have mod : i0 % 18446744073709551616 = i0 := Nat.mod_eq_of_lt (small i0 t0 recorded)
     by_cases here : i0 = j
     · subst here
       have read := getValidator_eq_ok_iff.mp vOk
       rw [fits] at read
-      obtain rfl := Option.some.inj (read.symm.trans there)
-      refine ⟨_, by simp [BeaconState.putValidator, fits], sameCreds, fun none => ?_⟩
+      have same : v = x := Option.some.inj (read.symm.trans there)
+      refine ⟨{ v with
+          effectiveBalance :=
+            min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ },
+        by simp [BeaconState.putValidator, fits], by simpa only [same] using sameCreds,
+        fun none => ?_⟩
       rw [none] at recorded
       cases recorded
     · refine ⟨x, ?_, sameCreds, untouched⟩
       have other : i0.toUInt64.toNat ≠ j := by rw [fits]; exact here
-      simpa [BeaconState.putValidator, Array.getElem?_set, other] using there
+      simpa [BeaconState.putValidator, Array.getElem?_set, other, mod, here] using there
   -- The third loop inserts only at recorded positions, and keeps each of them.
-  have keys : ∀ j, (∃ t, out[j]? = some t) ↔ ∃ t, thresholds[j]? = some t := by
+  have keys : ∀ j : Nat, (∃ t : Gwei, out[j]? = some t) ↔ ∃ t, thresholds[j]? = some t := by
     have both := foldlM_ok_invariant_of_mem (xs := thresholds.toList)
       (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-        ∀ j, (∃ t, st.2[j]? = some t) ↔ ∃ t, thresholds[j]? = some t)
+        ∀ j : Nat, (∃ t : Gwei, st.2[j]? = some t) ↔ ∃ t, thresholds[j]? = some t)
       (fun st (e : Nat × Gwei) st' member held step => by
         obtain ⟨b, th⟩ := st
         obtain ⟨b', th'⟩ := st'
@@ -5775,7 +5825,7 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota} {post : Beacon
       unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
       rw [compW, tW]
       cases hasCompoundingWithdrawalCredential v <;>
-        simp [pq, pectra, notPq, pectraHeze]
+        simp [pectra, notPq, pectraHeze]
     refine ⟨fun bounded => ?_, ?_, ?_⟩
     · rw [cap, effectiveW]
       exact UInt64.le_trans low bounded
@@ -5888,7 +5938,8 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     frozen := ?_
     unqueued := ?_
     live := ?live
-    floored := ?floored }
+    floored := ?floored
+    bounded := ?bounded }
   case live =>
     -- Each validator is within its own cap after the upgrade.
     intro _ _ capped _ _ _ w member _
@@ -5903,6 +5954,10 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     have insideOld : i < pre.validators.data.size := sizePre ▸ inside
     exact (upgradeToPq_at caps ok (Array.getElem?_eq_getElem insideOld)
       (Array.getElem?_eq_getElem inside)).2.2
+  case bounded =>
+    -- Every threshold the upgrade writes is at most `MAX_EFFECTIVE_BALANCE_PQ`.
+    intro _ capped _
+    exact upgradeToPq_sweepThresholdsBounded caps capped ok
   · exact capped_upgradeToPq caps ok
   · intro i v found
     have inside : i < post.validators.data.size := sizePre ▸ (Array.getElem?_eq_some_iff.mp found).1
@@ -6351,27 +6406,31 @@ private theorem CapStepR.run_all {s t : ForkedBeaconState preset}
         (CapStep.upgrades caps
           (fun pq => (RegAt.run pre (registered pq)).advanceSlot slotOk) upgrades).1
 
-/-- A validator's withdrawal cap is at least the maximum effective balance before Electra. -/
+/-- A validator's withdrawal cap is at least the maximum effective balance before Electra.
+
+From PQ its sweep threshold must be at least `MIN_ACTIVATION_BALANCE`. -/
 theorem minimum_cap
     (caps : CapOrder preset)
-    {h : Fork} (v : Validator) :
+    {h : Fork} (v : Validator)
+    (floor : .pq ≤ h → preset.MIN_ACTIVATION_BALANCE ≤ v.sweepThreshold) :
     preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   rw [UInt64.le_iff_toNat_le]
   split
-  -- From PQ a stored cap in range is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-  · dsimp only
-    split
-    · rename_i within
-      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-      simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-      omega
-    · omega
+  · rename_i both
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at both
+    have floored := UInt64.le_iff_toNat_le.mp (floor both.1)
+    omega
   · split
     · split <;> omega
     · exact Nat.le_refl _
+
+/-- Before PQ a validator's withdrawal cap is at least the maximum effective balance. -/
+theorem minimum_cap_of_lt_pq (caps : CapOrder preset) {h : Fork} (early : h < .pq)
+    (v : Validator) : preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v :=
+  minimum_cap caps v fun pq => absurd pq (Nat.not_le_of_lt early)
 
 private theorem genesis_assigned_queues {g : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) :
@@ -6456,7 +6515,9 @@ private theorem CapStep.run_of {g s t : ForkedBeaconState preset}
             (Nat.lt_of_le_of_lt upStep.forks (Nat.lt_trans early (by decide)))
             (slotStep.capped capped))
           (slotFunded (Nat.lt_of_le_of_lt upStep.forks early) caps.activation aligned.1
-            (minimum_cap caps) valid.balancesMatch targets held)
+            (minimum_cap_of_lt_pq caps
+              (Nat.lt_of_le_of_lt upStep.forks (Nat.lt_trans early (by decide))))
+            valid.balancesMatch targets held)
 
 private theorem CapStepR.run {s t : ForkedBeaconState preset}
     (run : Run config checks s t)
@@ -6523,7 +6584,8 @@ private theorem run_scheduled_walk {g x : ForkedBeaconState preset}
             (Nat.lt_of_le_of_lt upgrade.1.forks (Nat.lt_trans before (by decide)))
             (slot.1.capped capped))
           (slot.2.2.2 (Nat.lt_of_le_of_lt last.forks before) valid finiteA caps.activation aligned
-            (minimum_cap caps)
+            (minimum_cap_of_lt_pq caps
+              (Nat.lt_of_le_of_lt upgrade.1.forks (Nat.lt_trans before (by decide))))
             (first.targetsAt (Nat.lt_of_le_of_lt last.forks before) True targets)
             (funded genesis aligned finiteA) (held finiteA))) early
   exact ⟨whole.1.2.2.2 genesis aligned finite, whole.2 finite⟩
@@ -6626,8 +6688,8 @@ private theorem preKeyCharge_epoch {f : Fork} {s t : BeaconState preset f}
     (electra : .pectra ≤ f) (early : f < .glamsterdam)
     (activation : preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE)
     (aligned : MaxEffectiveBalancesAligned preset)
-    (minimum : ∀ {h : Fork} (v : Validator),
-      preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v)
+    (minimum : ∀ v : Validator,
+      preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v)
     (valid : Invariant s) (ordered : ActivationExitOrder s) (targets : AssignedTargets s)
     (held : UnassignedEligibleBalance s) (finite : getCurrentEpoch s < FAR_FUTURE_EPOCH)
     (candidate : Nat → Bool)
@@ -6913,7 +6975,7 @@ theorem preKeyCharge_run {g x u : ForkedBeaconState preset}
             obtain ⟨_, rfl⟩ := processSlot_ok cacheOk
             exact targets
           have epoch := preKeyCharge_epoch previous.1 earlyA caps.activation aligned
-            (minimum_cap caps) cacheValid
+            (minimum_cap_of_lt_pq caps (Nat.lt_trans earlyA (by decide))) cacheValid
             (by simpa only [ActivationExitOrder, validators] using
               activationExitOrder_of_lt_pq (Nat.lt_trans earlyA (by decide)) ordered)
             cacheTargets
@@ -7080,15 +7142,15 @@ theorem CapStep.epoch {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         BalancesMatch s → AssignedTargets s →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (Invariant s → getCurrentEpoch s < FAR_FUTURE_EPOCH →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         MaxEffectiveBalancesAligned preset →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         AssignedTargets s → UnassignedEligibleBalance s → ScheduledEligibleBalance s →
           ScheduledEligibleBalance t ((getCurrentEpoch s).toNat + 1)) := by
   obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.epoch ok
@@ -7103,15 +7165,15 @@ theorem CapStep.slot {f : Fork} {s t : BeaconState preset f}
       (f < .glamsterdam →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         BalancesMatch s → AssignedTargets s →
         UnassignedEligibleBalance s → UnassignedEligibleBalance t) ∧
       (Invariant s → getCurrentEpoch s < FAR_FUTURE_EPOCH →
         preset.MAX_EFFECTIVE_BALANCE ≤ preset.MIN_ACTIVATION_BALANCE →
         MaxEffectiveBalancesAligned preset →
-        (∀ {h : Fork} (v : Validator),
-          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset h v) →
+        (∀ v : Validator,
+          preset.MAX_EFFECTIVE_BALANCE ≤ withdrawalMaxEffectiveBalance preset f v) →
         AssignedTargets s → UnassignedEligibleBalance s → ScheduledEligibleBalance s →
           ScheduledEligibleBalance t) := by
   obtain ⟨step, partials, funded, scheduled⟩ := CapStepR.slot ok
@@ -7227,49 +7289,56 @@ theorem CapStep.processBlock {f : Fork} {s t : BeaconState preset f}
 
 /-- A block lowers no validator's own cap.
 
-From PQ a switch to compounding credentials raises the stored maximum to the PQ maximum.
+From PQ a switch to compounding credentials raises the cap to the validator's sweep threshold.
 
-A conversion moves a validator from the activation balance to at least that. -/
+So from PQ every sweep threshold must be at least `MIN_ACTIVATION_BALANCE`, the cap it leaves. -/
 theorem withdrawalMaxEffectiveBalance_processBlock {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
+    (floored : SweepThresholdsFloored s)
     (ok : processBlock config checks engine s block = .ok t) (i : Nat) (v : Validator)
     (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
-  (CapStepR.block caps ok).1.capRises (Nat.le_refl _) i v found
+  (CapStepR.block caps ok).1.capRises (Nat.le_refl _) caps floored i v found
 
 /-- From Gloas, the payload of the parent lowers no validator's own cap. -/
 theorem withdrawalMaxEffectiveBalance_processParentExecutionPayload {f : Fork}
     {s t : BeaconState preset f} {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
-    (caps : CapOrder preset)
+    (caps : CapOrder preset) (floored : SweepThresholdsFloored s)
     (ok : processParentExecutionPayload config checks s gloas body = .ok t) (i : Nat)
     (v : Validator) (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w := by
-  let Rises (a b : BeaconState preset f) : Prop := ∀ (i : Nat) (v : Validator),
-    a.validators.data[i]? = some v → ∃ w, b.validators.data[i]? = some w ∧
-      withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w
-  refine processParentExecutionPayload_step_of Rises
-    (fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩)
-    (fun one two i v found => by
-      obtain ⟨w, atW, le⟩ := one i v found
-      obtain ⟨x, atX, le'⟩ := two i w atW
-      exact ⟨x, atX, UInt64.le_trans le le'⟩)
-    (fun _ validators _ v found => ⟨v, by rw [validators]; exact found, UInt64.le_refl _⟩)
-    (fun ok => (CapStepR.withdrawalRequest ok).1.capRises (Nat.le_refl _))
-    (fun ok => (CapStepR.consolidationRequest caps ok).1.capRises (Nat.le_refl _))
+  let Rises (a b : BeaconState preset f) : Prop :=
+    (SweepThresholdsFloored a → SweepThresholdsFloored b) ∧
+      (SweepThresholdsFloored a → ∀ (i : Nat) (v : Validator),
+        a.validators.data[i]? = some v → ∃ w, b.validators.data[i]? = some w ∧
+          withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w)
+  have ofStep {a b : BeaconState preset f} (step : CapStepR config a b) : Rises a b :=
+    ⟨step.floored caps, step.capRises (Nat.le_refl _) caps⟩
+  refine (processParentExecutionPayload_step_of Rises
+    (fun _ => ⟨id, fun _ _ v found => ⟨v, found, UInt64.le_refl _⟩⟩)
+    (fun one two => ⟨two.1 ∘ one.1, fun held i v found => by
+      obtain ⟨w, atW, le⟩ := one.2 held i v found
+      obtain ⟨x, atX, le'⟩ := two.2 (one.1 held) i w atW
+      exact ⟨x, atX, UInt64.le_trans le le'⟩⟩)
+    (fun _ validators => ⟨fun held pq w member => held pq w (by rw [← validators]; exact member),
+      fun _ _ v found => ⟨v, by rw [validators]; exact found, UInt64.le_refl _⟩⟩)
+    (fun ok => ofStep (CapStepR.withdrawalRequest ok).1)
+    (fun ok => ofStep (CapStepR.consolidationRequest caps ok).1)
     (fun ok => by
       rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
-      · exact fun _ v found => ⟨v, found, UInt64.le_refl _⟩
-      · exact (CapStepR.exit exited).1.capRises (Nat.le_refl _)) ok i v found
+      · exact ofStep (CapStepR.refl _)
+      · exact ofStep (CapStepR.exit exited).1) ok).2 floored i v found
 
 /-- A slot, with its epoch transition when it ends an epoch, lowers no validator's own cap. -/
 theorem withdrawalMaxEffectiveBalance_advanceSlot {f : Fork} {s t : BeaconState preset f}
+    (caps : CapOrder preset) (floored : SweepThresholdsFloored s)
     (ok : advanceSlot config checks s = .ok t) (i : Nat) (v : Validator)
     (found : s.validators.data[i]? = some v) :
     ∃ w, t.validators.data[i]? = some w ∧
       withdrawalMaxEffectiveBalance preset f v ≤ withdrawalMaxEffectiveBalance preset f w :=
-  (CapStepR.slot ok).1.capRises (Nat.le_refl _) i v found
+  (CapStepR.slot ok).1.capRises (Nat.le_refl _) caps floored i v found
 
 /-- A slot, with its epoch transition when it ends an epoch, is a cap step. -/
 theorem CapStep.advanceSlot {f : Fork} {s t : BeaconState preset f}

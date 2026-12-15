@@ -257,7 +257,7 @@ private theorem effectiveWithin_heze (caps : CapOrder preset)
     have pectra : Fork.pectra ≤ Fork.hegota := by decide
     simp only [capMaxAt, notPq, pectra, ↓reduceIte]
   refine ⟨holds.aligned aligned v member, UInt64.le_trans (capped v member) ?_⟩
-  refine UInt64.le_trans (capBoundAt_le_capMaxAt caps .hegota v) ?_
+  refine UInt64.le_trans (capBoundAt_le_capMaxAt_of_lt_pq caps (by decide) v) ?_
   rw [electra]
   exact caps.pq
 
