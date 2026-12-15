@@ -456,4 +456,51 @@ theorem quorum_next_epoch {checks : SignatureChecks} (lookahead : preset.MIN_SEE
   have := Nat.mul_le_mul_right M count
   omega
 
+/-- **The core of `e + 2` is the one the run's first update writes.**
+
+Take a PQ run from `x` in epoch `e` to `t` in epoch `e + 2`.
+
+The run's first attesting-set update runs at `e` and reads `x`'s core of `e + 1`.
+
+The core that `t` holds for `e + 2` is the one it writes.
+
+The run splits at its slot step, and the state after it has the update input's validators. -/
+theorem Run.core_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {x t : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, t⟩)
+    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    (two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2) :
+    ∃ (mid update after : BeaconState preset fork),
+      Models.Network.Run.UpdateAt run mid update ∧
+      getCurrentEpoch update = getCurrentEpoch x ∧
+      Models.Network.updateRead pq update =
+        Models.Network.heldCore pq x (getCurrentEpoch x + 1) ∧
+      Models.Network.heldCore pq t (getCurrentEpoch x + 2) =
+        Models.Network.updateWritten config pq update ∧
+      after.validators = update.validators ∧
+      (getCurrentEpoch after).toNat = (getCurrentEpoch x).toNat + 1 ∧
+      Nonempty (Run config checks ⟨fork, after⟩ ⟨fork, t⟩) := by
+  -- Only the ledger's shape is read, so any churn bound serves.
+  obtain ⟨updates, ledger⟩ := Models.Network.Run.coreLedger (churn := 2 ^ 64) lookahead three pq
+    run sized nodup (fun _ _ limit _ => Nat.le_of_lt limit.toNat_lt)
+  have length : updates.length = 2 := by
+    have := ledger.length
+    omega
+  have inside : 0 < updates.length := by omega
+  obtain ⟨mid, input, -, -⟩ := ledger.onRun 0 inside
+  have epochZero := ledger.epochAt 0 inside
+  have readZero := ledger.readAt 0 inside
+  obtain ⟨after, -, -, post, -, same, moved, written⟩ := input.heldCore_after (pq := pq)
+  have updateEpoch : getCurrentEpoch updates[0] = getCurrentEpoch x :=
+    UInt64.toNat_inj.mp (by omega)
+  rw [updateEpoch] at written moved
+  have fits : (getCurrentEpoch x).toNat + 2 < 2 ^ 64 := two ▸ (getCurrentEpoch t).toNat_lt
+  have carried := heldCore_of_run_next lookahead three post pq pq moved fits (by
+    change (getCurrentEpoch t).toNat ≤ _
+    omega)
+  refine ⟨mid, updates[0], after, input, updateEpoch, ?_, carried.trans written, same, moved,
+    ⟨post⟩⟩
+  rw [readZero]
+  rfl
+
 end EthLib.Consensus
