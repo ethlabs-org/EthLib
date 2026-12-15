@@ -253,6 +253,8 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
   - A run that shows either would finalize a Heze epoch with BLS-signed blocks from genesis, and its VRF root, a tree of 2^32 leaves, is beyond kernel evaluation. That witness is estimated at well over 10,000 lines and is not required.
   - `Run`'s genesis is built by `initializeBeaconStateFromEth1` and is at Phase 0 (`Genesis.phase0`), so no run starts at a PQ genesis.
   - A witness on a state upgraded from a constructed Heze state is open as the second part of this task.
+- **The witness, in progress (part 2):** `review/pq-ring/PqRing/HonestKeysWitness.lean` takes `BoundaryControl.heze` with eight finalized registrations, each of the XMSS key of a held seed and of the VRF root of another seed, both left as unevaluated terms. It proves that the upgrade succeeds and, at the upgraded state, every field of `ProposalConditions` and `PqProposalConditions` except `complete`, with gap 0 and an honest set of the eight. What it shows is consistency at an upgraded state; reachability from a pre-PQ genesis is argued above, not proved. `Run`'s genesis is Phase 0 only (`Genesis.phase0`), so no PQ-genesis path exists.
+  - For `complete`, the state after the witness's one honest block is sized (`sized_after_block`). The witness bounds the twelve progressive lists directly for that block: the parent payload, the withdrawals and the orbit check keep the state, the header, the bid and RANDAO write other fields, and each attestation sets flags in place. It does not establish `ChainHolds` at the upgraded state, and its frames make no claim about `processBlock` in general.
 
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 

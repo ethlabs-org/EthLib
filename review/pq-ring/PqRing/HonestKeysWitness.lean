@@ -777,4 +777,164 @@ theorem counts_processAttestation {s t : BeaconState Preset.minimal .pq}
       by simpa [BeaconState.putBalance, keeps] using c3, by simpa [BeaconState.putBalance] using c4,
       c5, c6, c7, c8, c9, c10, c11, c12⟩
 
+/-! ## The honest block of the witness -/
+
+/-- No execution request: every list empty. -/
+def noRequests : ExecutionRequests Preset.minimal .pq where
+  deposits := ⟨#[], fun h => absurd h (by decide)⟩
+  withdrawals := ⟨#[], Nat.zero_le _⟩
+  consolidations := ⟨#[], Nat.zero_le _⟩
+  builderDeposits := fun _ => ⟨#[], by simp⟩
+  builderExits := fun _ => ⟨#[], by simp⟩
+  validatorPqRegistrations := fun _ => ⟨#[], by simp⟩
+  builderPqRegistrations := fun _ => ⟨#[], by simp⟩
+  voluntaryExits := fun _ => ⟨#[], by simp⟩
+  validatorPreregistrations := fun _ => ⟨#[], by simp⟩
+  builderPreregistrations := fun _ => ⟨#[], by simp⟩
+
+/-- The self-built bid of the proposer at a state: no value, on the latest block hash. -/
+def selfBid (x : BeaconState Preset.minimal .pq) (parentRoot mix : Bytes32) :
+    SignedExecutionPayloadBid Preset.minimal .pq where
+  message :=
+    { parentBlockHash := x.latestBlockHash (by decide)
+      parentBlockRoot := parentRoot
+      blockHash := (x.latestBlockHash (by decide)).set 0 ((x.latestBlockHash (by decide))[0] + 1)
+      prevRandao := mix
+      feeRecipient := Vector.replicate 20 0
+      gasLimit := 0
+      builderIndex := BUILDER_INDEX_SELF_BUILD
+      slot := x.slot
+      value := 0
+      executionPayment := 0
+      blobKzgCommitments := ⟨#[], Nat.zero_le _⟩
+      executionRequestsRoot := Vector.replicate 32 0 }
+  signature := fun h => absurd h (by decide)
+  xmssSignature := fun _ => Vector.replicate _ 0
+
+/-- The honest body that carries a list of attestations. -/
+def honestBody (x : BeaconState Preset.minimal .pq) (seed : Bytes32) (parentRoot mix : Bytes32)
+    (attestations : List (Attestation Preset.minimal .pq))
+    (fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat) :
+    BeaconBlockBody Preset.minimal .pq where
+  randaoReveal := fun h => absurd h (by decide)
+  vrfReveal := fun _ => computeVrfProof seed x.slot
+  graffiti := Vector.replicate 32 0
+  eth1Data := fun h => absurd h (by decide)
+  proposerSlashings := ⟨#[], Nat.zero_le _⟩
+  attesterSlashings := ⟨#[], Nat.zero_le _⟩
+  attestations := ⟨attestations.toArray, by simpa using fits⟩
+  deposits := fun h => absurd h (by decide)
+  voluntaryExits := fun h => absurd h (by decide)
+  syncAggregate := fun h => absurd h.2 (by decide)
+  executionPayload := fun h => absurd h.2 (by decide)
+  blsToExecutionChanges := fun h => absurd h.2 (by decide)
+  blobKzgCommitments := fun h => absurd h.2 (by decide)
+  executionRequests := fun h => absurd h.2 (by decide)
+  signedExecutionPayloadBid := fun _ => selfBid x parentRoot mix
+  payloadAttestations := fun h => absurd h.2 (by decide)
+  parentExecutionRequests := fun _ => noRequests
+
+
+/-- The parent of the upgraded state has no payload: its latest block hash is not its bid's. -/
+theorem parent_empty {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    x.latestBlockHash (by decide) ≠ (x.latestExecutionPayloadBid (by decide)).blockHash := by
+  have hash : heze.latestBlockHash (by decide) = Vector.replicate 32 9 := rfl
+  have bidHash : (heze.latestExecutionPayloadBid (by decide)).blockHash = Vector.replicate 32 1 :=
+    rfl
+  rw [(upgradeToPq_hashAndDeposits ok).1,
+    (upgradeToPq_builderFields (merged := removeUnfinalizedPqRegistrations heze) ok rfl).2.2.2.2.2,
+    hash]
+  show Vector.replicate 32 9 ≠ (heze.latestExecutionPayloadBid (by decide)).blockHash
+  rw [bidHash]
+  decide
+
+/-- **The state after the honest block of the witness is sized.**
+
+Each step keeps or lowers the count of each progressive list, from the counts of the upgraded
+state. The frames are for this block only. -/
+theorem sized_after_block {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
+    {attestations : List (Attestation Preset.minimal .pq)}
+    {fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat}
+    {block : BeaconBlock Preset.minimal .pq}
+    (body : block.body = honestBody x seed parentRoot mix attestations fits)
+    {engine : ExecutionEngine Preset.minimal .pq} {after : BeaconState Preset.minimal .pq}
+    (processed : processBlock BoundaryControl.config .bls engine x block = .ok after) :
+    Serialization.Ssz.SszType.Sized after := by
+  have empty := parent_empty ok
+  refine sized_of_counts ?_
+  simp only [processBlock, show Fork.altair ≤ Fork.pq by decide, ↓reduceDIte, processBlockAltair,
+    bind_ok_iff] at processed
+  obtain ⟨input, before, operated, operatedOk, final⟩ := processed
+  simp only [show ¬Fork.pq < Fork.pq by decide, ↓reduceDIte, pure, Except.pure,
+    Except.ok.injEq] at final
+  subst final
+  -- The steps before the operations.
+  simp only [stateBeforeOperations, show Fork.glamsterdam ≤ Fork.pq by decide,
+    show Fork.bellatrix ≤ Fork.pq by decide, show ¬Fork.pq < Fork.hegota by decide, ↓reduceDIte,
+    bind_ok_iff, pure, Except.pure] at before
+  obtain ⟨parented, parentedOk, headed, headedOk, executed, executedOk, randaoed, randaoOk,
+    same⟩ := before
+  obtain rfl := Except.ok.inj same
+  -- The parent payload: the bid builds on the latest block hash, which is not the parent bid's.
+  have parentSame : x = parented := by
+    unfold processParentExecutionPayload at parentedOk
+    rw [body] at parentedOk
+    simp only [honestBody, selfBid, ne_eq, empty, not_false_eq_true, ↓reduceIte, bind_ok_iff,
+      pure, Except.pure, Except.ok.injEq] at parentedOk
+    obtain ⟨_, -, same⟩ := parentedOk
+    exact same
+  subst parentSame
+  -- The header: only the latest block header changes.
+  obtain ⟨_, -, rfl⟩ := processBlockHeader_eq headedOk
+  -- The withdrawals: the parent is not full, so they change nothing; the bid writes two fields.
+  simp only [processBlockExecution, show Fork.glamsterdam ≤ Fork.pq by decide, ↓reduceDIte,
+    bind_ok_iff] at executedOk
+  obtain ⟨withdrawn, withdrawnOk, bidOk⟩ := executedOk
+  unfold processWithdrawals at withdrawnOk
+  split at withdrawnOk
+  case isFalse notGloas => exact absurd (show Fork.glamsterdam ≤ Fork.pq by decide) notGloas
+  have notFull : (x.latestBlockHash (by decide) ==
+      (x.latestExecutionPayloadBid (by decide)).blockHash) = false := by
+    simpa only [beq_eq_false_iff_ne] using empty
+  simp only [isParentBlockFull, notFull, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
+    Except.ok.injEq] at withdrawnOk
+  subst withdrawnOk
+  obtain ⟨payments, rfl⟩ := processExecutionPayloadBid_eq bidOk
+  -- RANDAO: only the mixes change.
+  obtain ⟨run, rfl⟩ := processRandao_eq randaoOk
+  -- Up to here every step kept every list, so the counts are those of the upgraded state.
+  have start : Counts run.result := by
+    have counted := counts_after ok
+    exact counted
+  -- The operations: no slashing, then the attestations, then the orbit check.
+  generalize run.result = input at start operatedOk
+  unfold processOperations processOperationsGloas at operatedOk
+  simp only [show Fork.glamsterdam ≤ Fork.pq by decide, show Fork.pq ≤ Fork.pq by decide,
+    ↓reduceDIte, ↓reduceIte, show ¬Fork.pq < Fork.pq by decide, bind_ok_iff] at operatedOk
+  obtain ⟨-, -, slashed, slashedOk, attested, attestedOk, attestationsDone, attestationsOk,
+    done⟩ := operatedOk
+  rw [body] at slashedOk attestedOk attestationsOk
+  have noProposer : (honestBody x seed parentRoot mix attestations fits).proposerSlashings.data =
+      #[] := rfl
+  have noAttester : (honestBody x seed parentRoot mix attestations fits).attesterSlashings.data =
+      #[] := rfl
+  have listed : (honestBody x seed parentRoot mix attestations fits).attestations.data =
+      attestations.toArray := rfl
+  rw [noProposer, Array.foldlM_empty] at slashedOk
+  rw [noAttester, Array.foldlM_empty] at attestedOk
+  rw [listed] at attestationsOk
+  obtain rfl := Except.ok.inj slashedOk
+  obtain rfl := Except.ok.inj attestedOk
+  have counted : Counts attestationsDone := by
+    rw [List.foldlM_toArray] at attestationsOk
+    exact foldlM_ok_invariant Counts (fun _ _ _ held step => counts_processAttestation step held)
+      start attestationsOk
+  obtain ⟨_, -, finalOk⟩ := done
+  obtain ⟨_, checked, rest⟩ := finalOk
+  simp only [pure, Except.pure, Except.ok.injEq] at rest
+  subst rest
+  exact counted
+
 end EthLib.Consensus.HonestKeysWitness
