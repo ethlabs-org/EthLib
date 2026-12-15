@@ -368,4 +368,45 @@ theorem Run.sweepThresholdsWithin {g x : ForkedBeaconState preset} (run : Run co
     SweepThresholdsWithin x.state := by
   exact run.forkedSweepThresholdsWithin caps aligned genesis pq
 
+/-! ## No step lowers a threshold from PQ -/
+
+/-- From PQ, no step lowers a validator's sweep threshold (pq-orbit-swarm task 398).
+
+Each position of the first state holds a validator at every later state, with the same threshold.
+
+Nothing after the upgrade writes the threshold, and a new validator takes a new position. -/
+def ThresholdRises (preset : Preset) (config : Config) (checks : SignatureChecks) : Prop :=
+  ∀ {x y : ForkedBeaconState preset}, Run config checks x y → .pq ≤ x.fork →
+    ∀ (i : Nat) (v : Validator), x.state.validators.data[i]? = some v →
+      ∃ w, y.state.validators.data[i]? = some w ∧ v.sweepThreshold ≤ w.sweepThreshold
+
+/-- From PQ a step keeps the key fields of the registry as a prefix.
+
+A block keeps them, and so does a slot, after which no upgrade is due. -/
+private theorem Step.keyFields_prefix_of_pq {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) (pq : .pq ≤ x.fork) :
+    validatorKeyFields x.state <+: validatorKeyFields y.state := by
+  cases step with
+  | block engine signed _ ok =>
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    exact (frame_processBlock run.processedOk).keyFieldsPrefix
+  | slot computed =>
+    obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
+    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) pq upgraded
+    exact keyFields_advanceSlot advancedOk
+
+/-- No step lowers a threshold from PQ: every step keeps it. -/
+theorem thresholdRises : ThresholdRises preset config checks := by
+  intro x y run pq
+  suffices kept : validatorKeyFields x.state <+: validatorKeyFields y.state by
+    intro i v found
+    obtain ⟨w, read, same⟩ := validators_getElem?_of_validatorKeyFields_prefix kept found
+    simp only [Validator.keyFields, Prod.mk.injEq] at same
+    exact ⟨w, read, UInt64.le_of_eq same.2.2.2.symm⟩
+  induction run with
+  | nil => exact List.prefix_refl _
+  | snoc pre step ih =>
+    exact ih.trans
+      (step.keyFields_prefix_of_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)))
+
 end EthLib.Consensus
