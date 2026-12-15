@@ -7,6 +7,27 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The window floor holds for a validator that cannot withdraw yet
+
+pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, where it is no longer active, so the floor lemmas now need only that it cannot withdraw in full.
+
+- New: `run_floor_of_withdrawable` and `unwithdrawn_after` (`StakeFall/Attribution.lean`), `block_floor_of_withdrawable` and `boundary_floor_of_withdrawable` (`StakeFall/Floor.lean`), `processParentExecutionPayload_floor_of_later` (`Transition/EffectiveFall.lean`), and `livesStep_processOperations` (`Transition/BranchLedger.lean`).
+  Old hypothesis at the window's end: the validator exits after the epoch. New: it cannot withdraw in full in the epoch, and if it is slashed there it also exits after the epoch.
+- Unchanged statements: `run_floor`, `block_floor`, `boundary_floor`, `boundary_fall` and `processParentExecutionPayload_floor` keep their statements, now as corollaries.
+
+### The core balance law from PQ, with observed tail charges
+
+pq-orbit-swarm task 381 proves leaf 3 of the a priori bound at PQ in `AccountableSafetyPq/CoreBalance.lean`.
+
+- New: `coreBalanceLaw : CoreBalanceLaw coreBalanceBudget`, and `accountableDriftBoundPq_of_membership`, which gives `AccountableDriftBoundPq coreBalanceBudget` from `CoreMembershipLaw` alone.
+- New in `DriftBoundPq.lean`: `keyPosition`, `openingDeficitAt`, `openingSurplusAt`, `openingDeficit`, `openingSurplus`, `tailEvents`, `fallChargesAt`, `riseChargesAt`, `balanceChargesAt`, `derivedBalanceCharges`, `coreBalanceBudget`, `balanceChargesAt_le_derived` and `derivedBalanceCharges_le_snoc`.
+- In `riseChargesAt`, a key's cap rise counts at most its effective balance at the tail's end, so a key absent at `x` does not pay its whole cap.
+- Changed: `CoreBalanceLaw balance` now bounds the drift by `balance x high + balanceChargesAt tail high`, the charges the tail observes. It adds the premises `preset.IncrementWithinUpwardBand`, `config.UpgradeDelayFits`, `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, `2 ≤ SLOTS_PER_EPOCH` and `AnchorRegistryRoom` up to the horizon.
+- Changed: `AccountableDriftBoundPq` adds the same premises, with the room at `fin(b) + 1`, and the term `2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`. `derivedDrift_le_coreDrift` and `accountableDriftBoundPq_of_laws` change with it.
+  The charges stay observed until pq-orbit-swarm task 459 prices them a priori.
+- New lemmas outside the file: `Run.previousSet_empty_of_genesis` (`Transition/FfgSlackActive.lean`), and `run_validators_size_le_of_gloas` (`ForkChoice/BlockRuns.lean`) is now public.
+- New controls: `mid_epoch`, `bands_fail` and `surplus_eq` (`review/pq-ring/PqRing/OpeningSurplusControl.lean`), and `weighted` and `three_keys` (`review/pq-ring/PqRing/BalanceWeightsControl.lean`).
+
 ### The transition sorts with a merge sort the kernel reduces
 
 pq-orbit-swarm task 443 adds `Base/Sort.lean`.

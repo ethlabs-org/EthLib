@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Contracts.Ledger
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
 import Batteries.Data.UInt
+import EthLib.Consensus.Proofs.Transition.RegistryKept
 
 /-!
 # Proofs: from PQ, every fall in active stake is booked churn, a penalty, a rise or rounding
@@ -71,6 +72,50 @@ theorem exit_after {s y : ForkedBeaconState preset} (run : Run config checks s y
   · rw [← life.exitEpoch far]
     exact after
 
+/-- From PQ, a validator that cannot withdraw in full at a later state could not at any earlier one.
+
+If it is slashed at the later state, it also exits after that state's epoch, at every earlier one.
+
+The withdrawable epoch of an assigned exit rises only for a slashed validator. -/
+theorem unwithdrawn_after {s y : ForkedBeaconState preset} (run : Run config checks s y)
+    (pq : .pq ≤ s.fork) (ordered : ExitsOrdered s.state) {i : Nat}
+    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch))
+    {w : Validator} (found : s.state.validators.data[i]? = some w) :
+    getCurrentEpoch y.state < w.withdrawableEpoch ∧
+      (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch) := by
+  have kept := run.registryKept_of_sides (.inr pq)
+  obtain ⟨later, laterFound, life⟩ := kept.life.validators i w found
+  obtain ⟨wdY, exitY⟩ := unwithdrawn later laterFound
+  have order := ordered w (Array.mem_of_getElem? found)
+  -- Every epoch is at most the far future.
+  have farLe : ∀ e : Epoch, getCurrentEpoch y.state < e → getCurrentEpoch y.state <
+      FAR_FUTURE_EPOCH := fun e lt => UInt64.lt_of_lt_of_le lt (UInt64.le_iff_toNat_le.mpr (by
+        have bound := e.toNat_lt
+        change _ ≤ 18446744073709551615
+        omega))
+  by_cases far : w.exitEpoch = FAR_FUTURE_EPOCH
+  · -- An unassigned exit: both epochs are at the far future.
+    have exitFar : getCurrentEpoch y.state < w.exitEpoch := by
+      rw [far]; exact farLe _ wdY
+    exact ⟨UInt64.lt_of_lt_of_le exitFar order, fun _ => exitFar⟩
+  · have exitSame := life.exitEpoch far
+    -- A slash at `s` persists to `y`, where the record exits after the epoch.
+    have exitOfSlashed : w.slashed = true → getCurrentEpoch y.state < w.exitEpoch := fun flag => by
+      obtain ⟨w', read', marked⟩ := kept.slashed i w found flag
+      rw [laterFound, Option.some.injEq] at read'
+      subst read'
+      rw [← exitSame]; exact exitY marked
+    refine ⟨?_, exitOfSlashed⟩
+    obtain ⟨-, moved⟩ := kept.withdrawable i w later found laterFound far
+    rcases moved with slashed | same
+    · -- Only a slashing raises the withdrawable epoch; the record then exits after the epoch.
+      have exitLater := exitY slashed
+      rw [exitSame] at exitLater
+      exact UInt64.lt_of_lt_of_le exitLater order
+    · rw [← same]; exact wdY
+
 /-- A slot that ends an epoch starts the next one, so its epoch is not the one before. -/
 theorem not_boundary_of_same_epoch {slot next : Slot} (sum : next.toNat = slot.toNat + 1)
     (boundary : next % preset.SLOTS_PER_EPOCH = 0)
@@ -105,23 +150,17 @@ def capAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
   ((s.state.validators.data[i]?).map
     fun v => (withdrawalMaxEffectiveBalance preset s.fork v).toNat).getD 0
 
-/-- From PQ, along a run, the floor of a validator falls only by what the steps charge.
+/-- `run_floor` for a validator that cannot withdraw in full at `y`, exited or not.
 
-The floor is the smaller of its balance at the run's start `R` and an amount `L` within its cap.
-
-The run may cross any number of epochs; its events must cover every step.
-
-It must exit after the epoch of a later state `y`, whose registry is within its limit.
-
-The sweep pays only above the cap, and a switch to compounding leaves the activation balance.
-
-That is the old cap, and caps only rise, so neither lowers the floor. -/
-theorem run_floor {g R z y : ForkedBeaconState preset}
+If it is slashed at `y`, it must also exit after the epoch of `y`. -/
+theorem run_floor_of_withdrawable {g R z y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
     (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
     {i : Nat} (inside : i < R.state.validators.data.size)
-    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch)
+    (unwithdrawn : ∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch))
     {L : Nat} (limit : L ≤ capAt R i) {high : Nat}
     (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
@@ -167,7 +206,8 @@ theorem run_floor {g R z y : ForkedBeaconState preset}
         min (actualBalanceAt R i) L ≤ min (actualBalanceAt m i) L + charged i earlier := by
       have := Nat.min_le_right (actualBalanceAt R i) L
       omega
-    have exitVal := exit_after ((Run.nil.snoc step).append after) forkM stays found
+    have unwVal := unwithdrawn_after ((Run.nil.snoc step).append after) forkM holds.exitsOrdered
+      unwithdrawn found
     cases step with
     | block engine signed due ok =>
       rename_i f s t
@@ -179,24 +219,27 @@ theorem run_floor {g R z y : ForkedBeaconState preset}
       have processed := blockRun.processedOk
       have blockReplay := Step.balanceEvents_block_gloas gloas addedOk
       have later : getCurrentEpoch s < val.withdrawableEpoch :=
-        UInt64.lt_of_lt_of_le (UInt64.lt_of_le_of_lt epochY exitVal)
-          (holds.exitsOrdered val (Array.mem_of_getElem? found))
+        UInt64.lt_of_le_of_lt epochY unwVal.1
       -- The block reads the validator at its index, which fits 64 bits.
       have small : (UInt64.ofNat i).toNat = i :=
         UInt64.toNat_ofNat_of_lt' (Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_le inside grows)
           holds.registryIndexable)
-      have exiting : ∀ w, blockRun.result.validators.data[(UInt64.ofNat i).toNat]? = some w →
-          getCurrentEpoch s < w.exitEpoch := by
+      have unwithdrawnT : ∀ w, blockRun.result.validators.data[(UInt64.ofNat i).toNat]? = some w →
+          getCurrentEpoch s < w.withdrawableEpoch ∧
+            (w.slashed = true → getCurrentEpoch s < w.exitEpoch) := by
         intro w read
         rw [small] at read
         have afterFork : .pq ≤ (⟨f, blockRun.result⟩ : ForkedBeaconState preset).fork := fork
-        exact UInt64.lt_of_le_of_lt epochY (exit_after after afterFork stays read)
+        have orderedT :=
+          ((reach.snoc (.block engine signed due ok)).invariant genesis.invariant).exitsOrdered
+        obtain ⟨wd, ex⟩ := unwithdrawn_after after afterFork orderedT unwithdrawn read
+        exact ⟨UInt64.lt_of_le_of_lt epochY wd, fun flag => UInt64.lt_of_le_of_lt epochY (ex flag)⟩
       have blockWithin : blockRun.result.RegistryWithinLimit :=
         Nat.le_trans (registryGrows_of_chainSteps after.chainSteps) within
       have foundV : s.validators.data[(UInt64.ofNat i).toNat]? = some val := by
         rw [small]; exact found
-      have block := block_floor fork caps blockWithin holds.exitsOrdered processed blockReplay
-        foundV later capped L limitM exiting
+      have block := block_floor_of_withdrawable fork caps blockWithin holds.exitsOrdered processed
+        blockReplay foundV later capped L limitM unwithdrawnT
       rw [small] at block
       change min (actualBalanceAt ⟨f, s⟩ i) L ≤
         actualBalanceAt ⟨f, blockRun.result⟩ i + charged i added at block
@@ -224,14 +267,40 @@ theorem run_floor {g R z y : ForkedBeaconState preset}
           simp only [getCurrentEpoch_toNat, slotEq]
           exact next_of_boundary sum boundary
         have holdsX := (reach.snoc (.slot ok)).invariant genesis.invariant
-        have staysX : ∀ w, advanced.validators.data[i]? = some w →
-            getCurrentEpoch advanced < w.exitEpoch := fun w read =>
+        have unwX : ∀ w, advanced.validators.data[i]? = some w →
+            getCurrentEpoch advanced < w.withdrawableEpoch := fun w read =>
           UInt64.lt_of_le_of_lt (currentEpoch_le_of_chainSteps after.chainSteps)
-            (exit_after after forkM stays read)
-        have step := boundary_floor ok forkM nextEpoch addedOk
+            (unwithdrawn_after after forkM holdsX.exitsOrdered unwithdrawn read).1
+        have step := boundary_floor_of_withdrawable ok forkM nextEpoch addedOk
           (reach.effectiveBalance_le_capBoundAt genesis caps) holdsX.exitsOrdered
-          holdsX.balancesMatch found staysX
+          holdsX.balancesMatch found unwX
         omega
+
+/-- From PQ, along a run, the floor of a validator falls only by what the steps charge.
+
+The floor is the smaller of its balance at the run's start `R` and an amount `L` within its cap.
+
+The run may cross any number of epochs; its events must cover every step.
+
+It must exit after the epoch of a later state `y`, whose registry is within its limit.
+
+The sweep pays only above the cap, and a switch to compounding leaves the activation balance.
+
+That is the old cap, and caps only rise, so neither lowers the floor. -/
+theorem run_floor {g R z y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (pre : Run config checks R z) (after : Run config checks z y)
+    (pq : .pq ≤ R.fork) (caps : CapOrder preset) (within : y.state.RegistryWithinLimit)
+    {i : Nat} (inside : i < R.state.validators.data.size)
+    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch)
+    {L : Nat} (limit : L ≤ capAt R i) {high : Nat}
+    (cover : (getCurrentEpoch z.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : pre.balanceEvents high = .ok events) :
+    min (actualBalanceAt R i) L ≤ actualBalanceAt z i + charged i events := by
+  have orderedY := ((history.append (pre.append after)).invariant genesis.invariant).exitsOrdered
+  exact run_floor_of_withdrawable genesis history pre after pq caps within inside
+    (fun w read => ⟨UInt64.lt_of_lt_of_le (stays w read)
+      (orderedY w (Array.mem_of_getElem? read)), fun _ => stays w read⟩) limit cover replayed
 
 /-- At the first state of an epoch entered by a PQ slot, effective balances are within their bands.
 -/
