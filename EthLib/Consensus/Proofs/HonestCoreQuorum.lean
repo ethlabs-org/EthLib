@@ -672,4 +672,38 @@ theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       (fun s reached => falls s t reached attestingSet read) (bounded t ⟨run⟩)
       (count t committees committeesOk)
 
+/-- Within one epoch a run from `x` holds at most `x`'s core-entry carry.
+
+It runs no attesting-set update, so the core ledger's admitted bound reads only the carries. -/
+theorem Run.coreEntryBalance_le_of_same_epoch {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    (pq : .pq ≤ fork) {x mid : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, mid⟩)
+    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    (same : getCurrentEpoch mid = getCurrentEpoch x) :
+    (mid.coreEntryBalance pq).toNat ≤ (x.coreEntryBalance pq).toNat := by
+  obtain ⟨updates, ledger⟩ := Models.Network.Run.coreLedger (churn := 2 ^ 64) lookahead three pq
+    run sized nodup (fun _ _ limit _ => Nat.le_of_lt limit.toNat_lt)
+  have empty : updates = [] := by
+    have := ledger.length
+    rw [same] at this
+    exact List.eq_nil_of_length_eq_zero (by omega)
+  have := ledger.admitted
+  subst empty
+  simpa [Models.Network.coreAdmittedSum, Models.Network.coreDepartedSlashedSum,
+    Models.Network.coreDepartedUnslashedSum] using this
+
+/-- The update input of a run's update holds the carry of the state its slot starts from.
+
+The slot caching and the epoch stages before the update keep the carry. -/
+theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.coreEntryBalance_eq
+    {first last : ForkedBeaconState preset}
+    {run : Run config checks first last} {mid update : BeaconState preset fork}
+    (input : Models.Network.Run.UpdateAt run mid update) :
+    update.coreEntryBalance = mid.coreEntryBalance := by
+  obtain ⟨slotRun, -, -, -, -, -, head, -⟩ := input
+  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
+  have cachedBank : slotRun.cached.coreEntryBalance = mid.coreEntryBalance := by rw [cachedEq]
+  exact (coreKept_epochTrace (by decide) head).trans cachedBank
+
 end EthLib.Consensus
