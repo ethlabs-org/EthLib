@@ -34,13 +34,17 @@ It fails on an index of `2^64` or more, or on an overflow of the churn of consol
 
 EthLib looks a key up in the whole 48-byte field (`findValidatorByPubkey`).
 
-The pin looks up `XMSSPubkey(pubkey[12:])` among the XMSS keys, `validator_pubkeys.index`.
+The current rule looks up `XMSSPubkey(pubkey[8:])`, the last 40 bytes, among the XMSS keys.
+
+It does so with `validator_pubkeys.index` (upstream-ready 3cfe84014, beacon-chain.md:2830).
 
 `findValidatorByXmssPubkey` is that lookup.
 
+At pin d6491af02 the lookup was `XMSSPubkey(pubkey[12:])`, the last 36 bytes.
+
 On a registry in request form the two agree for a key that is not legacy.
 
-A legacy key can still resolve in the pin's lookup, by its last 36 bytes.
+A legacy key can still resolve in that lookup, by its last 40 bytes.
 
 The guard returns first all the same.
 
@@ -113,7 +117,7 @@ theorem findValidatorByPubkey_requestPubkey (pq : .pq ≤ fork) (keys : Validato
 
 /-- From PQ, on a registry in request form, a key that is not legacy is looked up as the pin does.
 
-The pin looks up `XMSSPubkey(pubkey[12:])` among the XMSS keys. -/
+The rule looks up `XMSSPubkey(pubkey[8:])` among the XMSS keys, at upstream-ready 3cfe84014. -/
 theorem findValidatorByPubkey_eq_xmss (pq : .pq ≤ fork) (keys : ValidatorsKeysAt state)
     {pubkey : BLSPubkey} (current : isLegacyPubkey pubkey.bytes = false) :
     findValidatorByPubkey state pubkey =
@@ -266,7 +270,7 @@ theorem processVoluntaryExitRequest_unchanged_of_exiting {pq : .pq ≤ fork}
 
 /-! ## The request rules, with the pin's lookup
 
-From PQ the rules look a key up among the XMSS keys, by its last 36 bytes.
+From PQ the rules look a key up among the XMSS keys, by its last 40 bytes.
 
 The registry must be in request form (`ValidatorsKeysAt`).
 

@@ -41,7 +41,11 @@ Both keys are those of validators, and the source has not started to exit.
 
 The source has execution credentials, `0x01` or `0x02`, whose address sent the request.
 
-A source that names itself takes data whose first 36 bytes no other self-registration holds.
+A source that names itself takes data whose first 40 bytes no other self-registration holds.
+
+Those 40 bytes are its XMSS key, as at upstream-ready 3cfe84014 (heze/beacon-chain.md:671).
+
+At 233021b4f and fe6624861 the data was 72 bytes, and the check read its first 36.
 
 A consolidation entry holds zeroed data, so that check skips it.
 

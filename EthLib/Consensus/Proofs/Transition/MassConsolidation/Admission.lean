@@ -34,7 +34,7 @@ variable {preset : Preset} {fork : Fork}
 
 /-- Whether the stored registrations admit a request of `source` that names `target`.
 
-A self-registration needs data whose first 36 bytes no other self-registration holds.
+A self-registration needs data whose first 40 bytes, its key, no other self-registration holds.
 
 A consolidation needs zero data and threshold, and a target self-entry. -/
 def admits (entries : Array ValidatorPQRegistration)

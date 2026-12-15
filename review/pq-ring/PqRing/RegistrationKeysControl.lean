@@ -11,7 +11,9 @@ The old form had the key of every validator registration distinct, consolidation
 
 The current form reads the keys through `validatorPqKeys`, which skips consolidation entries.
 
-The key of a registration is `pqKey`, the first 36 bytes of its 72 bytes of PQ data.
+The key of a registration is `pqKey`, the first 40 bytes of its 80 bytes of PQ data.
+
+That is the width at upstream-ready 3cfe84014; at 89dee62f9 it was the first 36 of 72.
 
 The state `heze` is a constructed minimal Heze state at slot 80, not a run from genesis.
 
