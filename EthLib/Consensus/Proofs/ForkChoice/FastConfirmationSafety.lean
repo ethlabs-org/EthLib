@@ -786,9 +786,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.mainnet windowVoterStakeFits_mainnet
-    ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots absent unslashed
+    ⟨Config.headWeightsFit_mainnet.1, Config.headWeightsFit_mainnet.2⟩ forkWindow room bounded roots
+    absent unslashed
     checkpointStakeFits_mainnet
-    scoreFits enough terminal transport deepBalance ⟨ExitChurnOrder.mainnet.1, ExitChurnOrder.mainnet.2, ExitChurnOrder.mainnet.3,
+    scoreFits enough terminal transport deepBalance
+    ⟨ExitChurnOrder.mainnet.1, ExitChurnOrder.mainnet.2, ExitChurnOrder.mainnet.3,
       ExitChurnOrder.mainnet.4, ExitChurnOrder.mainnet.5⟩ carries byzantine
     included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
@@ -921,8 +923,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_mainnet [DecidablePred (�
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded pre genesis
-    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
+  Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead scheduled pq upgraded pre
+    genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
+    slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal transport deepBalance carries byzantine included
@@ -1089,9 +1092,11 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead
     votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned increment
     band delay (by dsimp only [Config.withForkEpochs]; decide)
     caps activation RingWindow.minimal windowVoterStakeFits_minimal
-    ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots absent unslashed
+    ⟨Config.headWeightsFit_minimal.1, Config.headWeightsFit_minimal.2⟩ forkWindow room bounded roots
+    absent unslashed
     checkpointStakeFits_minimal
-    scoreFits enough terminal transport deepBalance ⟨ExitChurnOrder.minimal.1, ExitChurnOrder.minimal.2, ExitChurnOrder.minimal.3,
+    scoreFits enough terminal transport deepBalance
+    ⟨ExitChurnOrder.minimal.1, ExitChurnOrder.minimal.2, ExitChurnOrder.minimal.3,
       ExitChurnOrder.minimal.4, ExitChurnOrder.minimal.5⟩ carries byzantine
     included windowsRead
     reference caller counts confirmationEpoch anchorEpochBefore upToDate atSlots calls obligations
@@ -1224,8 +1229,9 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_minimal [DecidablePred (�
     PinDeepCoreSlashed (e := e) g limit u events i ∨
     -- Otherwise two keys of the run to the anchor derive one legacy key at the upgrade to PQ.
     LegacyKeyCollision pre.legacyKeys :=
-  Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded pre genesis
-    anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync slots fits
+  Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead scheduled pq upgraded pre
+    genesis anchorGenesis anchored anchorSlot anchorBoundary initial anchorHeader anchorZero sync
+    slots fits
     admitted votes prompt windows fit minLookahead exitWindow ring long parameters half maxAligned
     increment band delay caps activation forkWindow room bounded roots absent
     unslashed scoreFits enough terminal transport deepBalance carries byzantine included
