@@ -75,6 +75,7 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
   ```
 - **Carry bound:** task 396's `CoreEntryWithin` and its readers read `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, the bound `B = MAX_EFFECTIVE_BALANCE_ELECTRA` of `computeCoreIndicesFrom_bounds`.
 - **Pin rows:** the review scripts take the cap as `PIN_CAP`, and the rows on the 2,048 ETH ring are committed next to the 8,192 ETH ones; PQ-FORK gives them. Every Threshold row stays positive.
+- **Kernel vectors (test change caused by c49bb00df):** `tests/kernel/KernelVectors/CapBound.lean` read the PQ cap from the stored count. `capBound_pq_reading_holds` (a key storing 8,192 ETH, at 8,192 ETH, meets the PQ cap) becomes `capBound_pq_reading_fails`: it exceeds the PQ cap of 2,048 ETH. `capBound_pq_electra_holds` is new: the same key at 2,048 ETH meets it. `capBound_eq_cap_pq_cases` now states the value: 2,048 ETH for every stored count, where a stored 8,192 ETH read 8,192 ETH before.
 - **Known answers:** every kept PQ case outside `epoch_processing/attesting_set_update` is regenerated at pq-orbit 3ae1fd487, each by a test that passes there; the 14 `attesting_set_update` cases come from pq-orbit 8474b4377, which carries both c49bb00df and the drift-weighted core churn, and match task 396's bytes. `effective_balance_updates/stored_cap_below_effective_balance` is removed with its test. The README lists the tests.
 
 ### The readers drop the empty merge terms
