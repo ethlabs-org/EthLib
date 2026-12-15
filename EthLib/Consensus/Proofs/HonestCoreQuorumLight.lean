@@ -128,4 +128,56 @@ theorem updateWritten_admitted_le {update after : BeaconState preset fork} {pq :
   · have := churnLe churn churnOk
     omega
 
+/-- **The quorum premise at the end of `e + 1`, with the excluded stake read at `x`.**
+
+This is `quorum_next_epoch` with `top_x(C, N) + R` in place of `N · M`.
+
+`C` is the core of `e + 1` that `x` holds, and `subsetRise` bounds the rise of each subset of it. -/
+theorem quorum_next_epoch_top {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    {x t : BeaconState preset .pq} (run : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    (next : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 1)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F N : Nat}
+    (subsetRise : ∀ S ⊆ attestingSet.core.data.toList.toFinset,
+      stake (fun v => balanceAt t v.toNat) S ≤ stake (fun v => balanceAt x v.toNat) S + R)
+    (fall : stake (fun v => balanceAt x v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+      stake (fun v => balanceAt t v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (count : (committees.flatMap Array.toList).toFinset.card ≤ N)
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch t)) + 2 * R + 3 * F +
+        3 * (topStake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch t)) N + R) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch t)))) :
+    2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+      3 * stake (fun index => balanceAt t index.toNat)
+        (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
+    := by
+  classical
+  have held : Models.Network.heldCore (by decide) x (getCurrentEpoch t) =
+      attestingSet.core.data.toList.toFinset := by
+    have same := Models.Network.Run.getAttestingSet_next (e := getCurrentEpoch t) lookahead three
+      run (Nat.le_refl _) (Nat.le_refl _) next (Nat.le_trans (Nat.le_of_eq next) (Nat.le_succ _))
+    unfold Models.Network.heldCore
+    rw [← same, read]
+  have filterEq : honest.filter (· ∈ attestingSet.core.data.toList.toFinset) =
+      honest.filter (· ∈ attestingSet.core.data) := by
+    ext v
+    simp
+  rw [held, filterEq] at margin
+  set C := attestingSet.core.data.toList.toFinset
+  set T := (committees.flatMap Array.toList).toFinset
+  have excluded : stake (fun v => balanceAt t v.toNat) (C ∩ T) ≤
+      topStake (fun v => balanceAt x v.toNat) C N + R := by
+    have rise := subsetRise (C ∩ T) Finset.inter_subset_left
+    have top := stake_le_topStake (w := fun v => balanceAt x v.toNat) (C := C)
+      Finset.inter_subset_left ((Finset.card_le_card Finset.inter_subset_right).trans count)
+    omega
+  have sub : honest.filter (· ∈ attestingSet.core.data) ⊆ C := by
+    intro v member
+    simpa [C] using (Finset.mem_filter.mp member).2
+  exact quorum_of_margin_excluded sub (rise_of_subsetRise subsetRise) fall excluded margin
+
 end EthLib.Consensus
