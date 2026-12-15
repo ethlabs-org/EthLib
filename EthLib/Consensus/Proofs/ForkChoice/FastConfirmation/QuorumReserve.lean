@@ -1861,6 +1861,12 @@ theorem pinDueReach_churn_caps :
 
 Eight keys with an 8,192 ETH cap, at depth 4 on mainnet, with no carry and no landing.
 
+The trace is historical: PQ now keeps Electra's 2,048 ETH cap.
+
+At that cap the cap-only term `9 * 8 * 2048` would be 147,456 ETH.
+
+The arithmetic below is unchanged.
+
 The reward rise per end is the light-orbit free seat's, 1,048.310854172 ETH.
 
 Each wrong reading below gives another value. -/

@@ -29,9 +29,9 @@ The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are n
 | Row | Parts form (in force) | Former interim form |
 |---|---:|---:|
 | Threshold | 108 | 107 |
-| Quiet | 4 | 4 |
-| 512 compounding | 4 | 4 |
-| Both orbits of 2,048 ETH | 4 | 4 |
+| Quiet | none from 5 | none from 5 |
+| 512 compounding | none from 5 | none from 5 |
+| Both orbits of 2,048 ETH | none from 5 | none from 5 |
 | Free seat | 13 | 10 |
 
 A check row with falls, not a steady row: the Threshold row with each key's balance 1 ETH below its effective balance. Its falls per end are F = 12,288.000000000 ETH.

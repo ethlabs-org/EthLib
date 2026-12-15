@@ -136,12 +136,21 @@ def total(depth, allowance, surcharge, row=0):
 
 
 def last_depth(allowance, surcharge, margin, row=0):
-    """The deepest depth at which a row's reserve is below the margin."""
+    """
+    The deepest depth from 5 at which a row's reserve is below the margin, or 4 if none.
+
+    Depth 4 is not tested here; `pin_allowance.py` prices it.
+    """
     last = 4
     for depth in range(5, 257):
         if total(depth, allowance, surcharge, row) < margin:
             last = depth
     return last
+
+
+def shown(depth):
+    """A deepest depth as printed; at another cap than 8,192 ETH, 4 reads as none from 5."""
+    return "none from 5" if depth == 4 and PA.CAP != 8192 else str(depth)
 
 
 def row_margin(row):
@@ -179,10 +188,10 @@ def main():
         "",
         "| Form | With the rise charged | Without it |",
         "|---|---:|---:|",
-        f"| Parts | {last_depth(parts_allowance, True, margin)} |"
-        f" {last_depth(parts_allowance, False, margin)} |",
-        f"| Former interim | {last_depth(interim_allowance, True, margin)} |"
-        f" {last_depth(interim_allowance, False, margin)} |",
+        f"| Parts | {shown(last_depth(parts_allowance, True, margin))} |"
+        f" {shown(last_depth(parts_allowance, False, margin))} |",
+        f"| Former interim | {shown(last_depth(interim_allowance, True, margin))} |"
+        f" {shown(last_depth(interim_allowance, False, margin))} |",
         "",
         "The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are not 0."
         " The deepest depth below each row's 80% margin, with every charge:",
@@ -192,8 +201,8 @@ def main():
     ]
     for row, entry in enumerate(PA.ROWS):
         out.append(
-            f"| {entry[0]} | {last_depth(parts_allowance, True, row_margin(row), row)} |"
-            f" {last_depth(interim_allowance, True, row_margin(row), row)} |"
+            f"| {entry[0]} | {shown(last_depth(parts_allowance, True, row_margin(row), row))} |"
+            f" {shown(last_depth(interim_allowance, True, row_margin(row), row))} |"
         )
     # A check row with falls: the Threshold row with each key 1 ETH below its effective balance.
     falling = [PA.group(6144, 2048, 2047 * GWEI, PA.CAP)]

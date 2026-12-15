@@ -529,7 +529,7 @@ theorem Preset.penalties_lt_of_le_epochLimitBeforeAltair {preset : Preset} {epoc
 
 /-- On mainnet, the limit before Altair is at least `2 * 10^6` epochs, about 24 years.
 
-It reads the largest cap of every fork, the 8192 ETH of PQ. -/
+It reads 8192 ETH, at least the cap of every fork; PQ keeps Electra's 2048 ETH. -/
 theorem Preset.epochLimitBeforeAltair_mainnet :
     2000000 ≤ Preset.mainnet.epochLimitBeforeAltair := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=

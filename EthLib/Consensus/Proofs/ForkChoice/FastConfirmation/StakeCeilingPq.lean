@@ -11,7 +11,9 @@ import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 Each such state follows from genesis by a run, which keeps its attesting sets and balances sized.
 
-On mainnet and minimal the bound is `8192 * 8192 * 10^9` Gwei, below `2 * 10^17`.
+On mainnet the bound is 8192 seats at Electra's 2048 ETH cap, `8192 * 2048 * 10^9` Gwei.
+
+On mainnet and minimal it is below `2 * 10^17`.
 -/
 
 @[expose] public section

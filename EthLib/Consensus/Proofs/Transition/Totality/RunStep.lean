@@ -359,7 +359,7 @@ end Facts
 /-- From PQ, what the epoch of a run reads beyond the conditions of the run.
 
 - The mainnet flag numerator uses the registry budget to bound previous participants.
-  The cached 13 ETH floor bounds the rate at the 8192 ETH cap (`cf229747e`).
+  The cached 13 ETH floor bounds the rate at an 8192 ETH cap (`cf229747e`), above PQ's 2048 ETH.
   The run also requires the score horizon and the ceiling after the rewards.
 - The supply room with the orbit's issuance bound.
 - The PQ inputs of the epoch that the run does not give.

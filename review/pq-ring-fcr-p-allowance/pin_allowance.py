@@ -159,6 +159,12 @@ def gain_loss(
     return gain, loss
 
 
+def churn_gloas(attesting):
+    """`depositChurnLimit` from Gloas on mainnet, at an attesting total in Gwei."""
+    churn = min(256 * GWEI, max(128 * GWEI, attesting // 32768))
+    return churn - churn % INC
+
+
 N = 1_062_500
 # Name, groups, deposit churn, `coreJoining`, C0 and the call's turnover in ETH.
 ROWS = [
@@ -196,7 +202,8 @@ ROWS = [
     (
         f"Both orbits of {CAP:,} ETH",
         [group(4096, CAP, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
-        256 * GWEI,
+        # The deposit churn reads the current set: the core and one orbit of 2,048 keys.
+        churn_gloas((6144 * 32 + 2048 * CAP) * GWEI),
         0,
         196_608,
         0,
@@ -270,12 +277,6 @@ def eth(gwei):
     sign = "−" if gwei < 0 else ""
     whole, frac = divmod(abs(int(gwei)), GWEI)
     return f"{sign}{whole:,}.{frac:09d}"
-
-
-def churn_gloas(attesting):
-    """`depositChurnLimit` from Gloas on mainnet, at an attesting total in Gwei."""
-    churn = min(256 * GWEI, max(128 * GWEI, attesting // 32768))
-    return churn - churn % INC
 
 
 def free_seat_layout(balance, orbits):

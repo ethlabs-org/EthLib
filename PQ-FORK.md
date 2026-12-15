@@ -22,7 +22,8 @@ At `pq-orbit` [c49bb00df](https://github.com/ethlabs-org/consensus-specs/commit/
 - `coreRank` takes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`.
   The old rule `updateCore`, which the review model reads, banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
   `computeCoreIndicesFrom`, task 396's rule, has no leak line: its carry is unchanged during a leak.
-  Task 396's carry bound `CoreEntryWithin` takes `B = MAX_EFFECTIVE_BALANCE_ELECTRA`, so the carry stays below `3 · MAX_EFFECTIVE_BALANCE_ELECTRA`, 6,144 ETH on mainnet.
+  Task 396's carry bound `CoreEntryWithin` takes `B = MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH on mainnet: the carry is below `3B` = 6,144 ETH, or 0, a disjunct that matters only for a preset whose cap is 0.
+  In the live leak branch the carry is unchanged.
 
 ### What holds outright, since no cap rises at the PQ upgrade
 
@@ -32,11 +33,12 @@ So the upgrade keeps every validator's cap, and each statement below holds with 
 - **The bands of hysteresis cross the PQ upgrade whole.**
   `Hysteresis.upgrade` drops `pqCap` and `bands` and gives `Hysteresis`, not `HysteresisUnraised`.
   `bands` served only the merge-target case of the private `banded_upgradeToPq`, which had no instance after task 391 and which task 393 stripped.
+  So the proof no longer reads it; equal caps do not imply `bands`.
   `hysteresis_of_run_slot` drops `unraised`, and `updateHysteresisAt_of_run_slot` gives `UpdateHysteresisAt` at every position.
   `capRaised`, `HysteresisUnraised` and `hysteresisUnraised_of_run_slot` are removed; the readers in QuorumDrift, PinBranchDrift, PinJointEnds and PinDriftBound/PreviousEpochRise lose the argument that refuted a raised cap.
 - **`CapOrder` keeps `activation` and `compounding`.** `pq` (Electra's cap at most the PQ cap) and `pqStored` (the PQ cap fits two bytes in whole increments) existed only for the stored cap.
 - **`MaxEffectiveBalancesAligned` has three conjuncts.** The fourth aligned `MAX_EFFECTIVE_BALANCE_PQ`.
-- **`capBoundAt` is the cap at every fork** (`capBoundAt_eq_withdrawalMaxEffectiveBalance`), now by one unfolding.
+- **`capBoundAt` is the cap at every fork** (`capBoundAt_eq_withdrawalMaxEffectiveBalance`): from PQ the compounding branch is the maximum of the cap and `MAX_EFFECTIVE_BALANCE_ELECTRA`, which is the cap.
 - **The draws are the same on both sides of PQ.** `proposerDraw_of_pectra`, `proposerDraw_eq_of_electra_iff` and `computeBalanceWeightedSelection_eq_of_eq` drop the premise that their forks are on the same side of PQ.
 - **`capMaxAt` is Electra's cap from Electra,** so the reward, horizon and ceiling bounds that held before PQ hold at every fork: `rewardsFit_mainnet`, `rewardsCeiling_mainnet`, `Preset.horizon_mainnet` and their minimal forms drop `early`.
   Their PQ twins, with the smaller budget of 2^55 Gwei and the shorter horizon of 562,949 epochs, are removed.
@@ -63,14 +65,15 @@ Each new figure has its own `decide` proof; every one that read the cap is four 
 | `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei |
 | `blockChargeCapped_mainnet` | 512 epochs | 128 epochs |
 | `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs |
-| carry `core_entry_balance` (`CoreEntryWithin`) | below 3 · 8,192 ETH | below 3 · 2,048 ETH |
+| carry `core_entry_balance` (`CoreEntryWithin`), or 0 | below 3 · 8,192 ETH | below 3 · 2,048 ETH |
 
 ### The pin rows on the capped ring: every Threshold row confirms
 
-Task 396 landed first, so this port sets its carry bound at `B = 3 · MAX_EFFECTIVE_BALANCE_ELECTRA` and reprices the pin rows.
+Task 396 landed first, so this port instantiates its carry bound at `B = MAX_EFFECTIVE_BALANCE_ELECTRA`, so that the carry is below `3B` = 6,144 ETH or 0, and reprices the pin rows.
 Its leak line is gone with its rule: during a leak with a non-empty core the carry is unchanged.
 On the capped ring the opening bank is `o = 3 · 2,048 = 6,144` ETH, and the core entry churn is `c = 512` ETH, the exit churn of 16,777,216 ETH.
 The rows come from task 396's scripts with the cap as a parameter: `PIN_CAP=2048` sets the cap, the opening bank, the churns, the free seat's key, the heavy orbit members and the joiner.
+On the two-heavy-orbits row the deposit churn reads the current set, the core and one orbit of 2,048 keys: 4,390,912 ETH gives 134 ETH, where the 8,192 ETH row keeps 256 ETH.
 The outputs sit next to the 8,192 ETH ones, as `pin_allowance_electra.md`, `matrix_electra.md`, `joint_electra.md` and `deep_pin2_electra.md`.
 Without `PIN_CAP` each script writes its committed 8,192 ETH output byte for byte.
 
@@ -86,7 +89,7 @@ Without `PIN_CAP` each script writes its committed 8,192 ETH output byte for byt
 
 The Threshold row is 6,144 keys at 2,048 ETH, so only its cap and the reserve terms move: the core charge at depth 4 falls from 364,544 to 91,136 ETH.
 
-**The free seat confirms again, on every row priced.**
+**The free seat's steady rows confirm again.**
 
 | Row, depth 4, 80% | 8,192 ETH cap, from 5f07d0fe8 | 2,048 ETH cap |
 |---|---:|---:|
@@ -95,14 +98,16 @@ The Threshold row is 6,144 keys at 2,048 ETH, so only its cap and the reserve te
 | Free seat, 34.8M ETH active, `+ 5·F + 6·R` | −265,824.847 ETH | +93,647.903 ETH |
 | The same, whistleblower reward 0 | −104,424.746 ETH | +255,019.504 ETH |
 | The same, reward 0, a cap-sized key at E+1 | −210,920.746 ETH | +228,395.504 ETH |
-| Free seat, deepest confirming depth (`deep_pin2.py`) | 4 | 13 |
+| Free seat, deepest confirming depth from 5 (`deep_pin2.py`) | none | 13 |
 
 The free seat's key now holds 2,048 ETH, not 8,192, so these rows price a different seat, the one the capped ring allows.
-The eight-key partial-due trace on the light-orbit seat stays negative at depth 4 and 80% (−74,724.303 ETH) and positive at 90% and at depth 2.
-The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were.
+These are steady rows: the eight-key partial-due trace on the light-orbit seat (`joint.py`) stays negative at depth 4 and 80% (−74,724.303 ETH), and positive at 90% and at depth 2.
+In `matrix_electra.md` the free seat with the overlay trace confirms in every before/after cell.
+The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were; the steady quiet and both-orbits rows confirm at depth 2 and 90% only, and 512 compounding in no cell (`matrix_electra.md`).
 
-- **The stress core confirms at depth 0, not at depth 4.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH.
+- **The stress core's charge fits the margin at depth 0, not at depth 4.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH.
   The core charge is 59,392 ETH at depth 0 and 91,136 ETH at depth 4; at 8,192 ETH it was 237,568 ETH at depth 0.
+  The charge alone does not establish confirmation: the call's other reserve terms come on top.
   `pinCoreCharge_mainnet_stress` states both sides.
 - `pinDeepLimit` stays 40: the charge is sound up to it, and raising it to the Threshold row's 108 is a choice for the owners, not a port.
 
@@ -119,8 +124,12 @@ The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as the
 
 ### Known answers
 
-The draws change every PQ proposer lookahead and payload timeliness committee, so every kept PQ case is regenerated from pyspec at `3ae1fd48777b1adaa6f71089de0563cf399a6127`, which carries c49bb00df.
-`tests/consensus/pq/README.md` gives the commands and the test IDs, all of which pass there.
+The new draw threshold can change any PQ proposer lookahead and payload timeliness committee, so the kept PQ cases come from two generation pins, each from tests that pass there:
+
+- every case outside `epoch_processing/attesting_set_update` from pyspec at `3ae1fd48777b1adaa6f71089de0563cf399a6127`, which carries c49bb00df;
+- the 14 `attesting_set_update` cases from `8474b4377e38dbdbff3064bfce86d9ce35723420`, which carries c49bb00df and 5f07d0fe8; they are task 396's, byte for byte as on `work/fradamt/pq-ring` 50670bd09.
+
+`tests/consensus/pq/README.md` gives the commands and the test IDs.
 `effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
