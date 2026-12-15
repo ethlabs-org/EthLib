@@ -1120,6 +1120,8 @@ def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
 
 From pq-orbit 5f07d0fe8 PQ `get_core_entry_churn_limit` is the exit churn of the total.
 
+This bound does not round to an increment, so it is at least that churn, not always equal.
+
 It is the formula of `coreEntryChurnCap`. -/
 def pinCoreChurn (config : Config) (preset : Preset) : ℕ :=
   max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat

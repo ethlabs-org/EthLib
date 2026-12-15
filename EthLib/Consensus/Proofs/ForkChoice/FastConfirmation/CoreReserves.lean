@@ -156,6 +156,8 @@ That is the larger of `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` and a share of the tot
 
 The share divides by `CHURN_LIMIT_QUOTIENT_GLOAS`, and rounds down to an increment.
 
+This cap does not round, so it is an upper bound on that churn, not always equal to it.
+
 The total reads the attesting set of the current epoch, and is at least one increment. -/
 abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
   max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
