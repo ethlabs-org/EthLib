@@ -716,7 +716,7 @@ theorem processEpoch_inflowPotential (pq : .pq ≤ fork) {c t : BeaconState pres
         have kept := (processRegistryUpdates_kept computed).1
         have registry := edge.registryKept
         intro i v found exited
-        obtain ⟨w, wFound, key, effective, credentials, flag⟩ := kept i v found
+        obtain ⟨w, wFound, key, effective, credentials, flag, -⟩ := kept i v found
         obtain ⟨w', wFound', life⟩ := registry.life.validators i v found
         obtain rfl := Option.some.inj (wFound.symm.trans wFound')
         obtain ⟨later, same⟩ := registry.withdrawable i v w found wFound exited
