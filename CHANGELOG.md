@@ -15,6 +15,17 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### The honest core quorum of plausible liveness from one margin
+
+pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.
+
+- New: `quorum_of_x` and `quorum_of_genesis`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the core's rise `R` and the honest fall `F` between states reached from `x`, by `e + 2`, as open premises.
+- New: `quorum_of_margins`, `quorum_next_epoch`, `quorum_two_epochs`, `quorum_of_margin`, `updateMargin_of_x`, `Run.core_two_epochs`, `heldCore_of_run_next`, `Run.UpdateAt.honestQuorum`, `Run.UpdateAt.heldCore_after`, `Run.UpdateAt.within`, `Run.UpdateAt.coreEntryBalance_eq`, `Run.coreEntryBalance_le_of_same_epoch`.
+- New: `computeCoreIndicesFrom_honestQuorum` and `updateWritten_honestQuorum`: one core update keeps the honest two thirds given twice its budget, with a slack.
+- New: `stake_le_sdiff_add_card`, `stake_balanceAt_of_validators`, `committees_card_le_slotCommitteeMembers`, `committees_card_le_of_sized`, `count_of_run`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumControl.lean`): `last_slot_term_needed` and `honestCoreMargin_mainnet`.
+- No existing statement changes.
+
 ### The crossing carry bounds hold on every successful run
 
 pq-orbit-swarm task 449 adds `Run.upgradeCarries_le_of_run` and `Run.upgradeCarries_le_of_separated` (`ExitReserveBound.lean`), and `Run.upgradeCarryExcess_le_of_run` and `Run.upgradeCarryExcess_le_of_separated` (`PinCarriesDrain.lean`).
