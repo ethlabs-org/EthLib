@@ -816,4 +816,184 @@ theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch
   rw [Nat.cast_add]
   linarith
 
+/-! ## The per-end weights of a deep branch, on reached memberships -/
+
+/-- **A's rise weight at an end of epoch `E` is within `riseA_at`'s bound.**
+
+Its drift weight counts before the call's epoch, and its credit weight `3` while a credit
+follows. -/
+theorem deepRiseA_le (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) {split pulled : BeaconState preset .pq}
+    (toG : Run config checks g ⟨.pq, split⟩) (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (pq : .pq ≤ Fork.pq) {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (voters : Finset ValidatorIndex)
+    (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled)) (v : ValidatorIndex)
+    (clean : (slashedFlagAt pulled v.toNat).getD false = false) (d E : ℕ)
+    (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
+    (low : (getCurrentEpoch split).toNat ≤ E) :
+    (if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+        (3 : ℕ) * PinJoint.bit (follows (creditedAt pq) updates v E) ≤
+      ((2 + PinDeepGeneric.riseExtraA d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) := by
+  set e := E - (getCurrentEpoch split).toNat
+  have inCur : (!decide (v ∈ voters) ||
+      decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled))) = true := by
+    by_cases h : v ∈ voters
+    · simp [h, voting h]
+    · simp [h]
+  cases credited : follows (creditedAt pq) updates v E
+  · -- No credit follows: only the drift weight, at most `2`.
+    have bound := PinDeepGeneric.riseA_at d e
+      (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)))
+      (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)))
+      (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) (decide (v ∈ voters))
+      false false inCur rfl rfl rfl (by simp)
+    simp only [PinJoint.bit, Bool.false_eq_true, ↓reduceIte, mul_zero, add_zero] at bound ⊢
+    push_cast at bound ⊢
+    split
+    · exact bound
+    · have : (0 : ℤ) ≤ (PinDeepGeneric.riseExtraA d e : ℤ) := Int.natCast_nonneg _
+      omega
+  · obtain ⟨notCur, notNext, prev⟩ :=
+      creditedA_facts window twoSlots genesis toG runA pq branch v clean E credited
+    have placedE := follows_placed branch (creditedAt pq) v E credited
+    have voterOut : v ∉ voters := fun h => notCur (voting h)
+    rcases prev with inPrev | ⟨notPrev, early⟩
+    · have bound := PinDeepGeneric.riseA_at d e true false false false true true rfl rfl rfl rfl
+        (by simp)
+      simp only [PinJoint.bit, ↓reduceIte] at bound ⊢
+      simp only [PinJointRun.wA, inPrev, notCur, notNext, voterOut, decide_true, decide_false,
+        show E < (getCurrentEpoch pulled).toNat by omega, ↓reduceIte]
+      push_cast at bound ⊢
+      linarith
+    · have bound := PinDeepGeneric.riseA_at d e false false false false true false rfl rfl rfl rfl
+        (fun _ => by omega)
+      simp only [PinJoint.bit, ↓reduceIte] at bound ⊢
+      simp only [PinJointRun.wA, notPrev, notCur, notNext, voterOut, decide_false,
+        show E < (getCurrentEpoch pulled).toNat by omega, ↓reduceIte]
+      push_cast at bound ⊢
+      linarith
+
+/-- **A's fall weight at an end of epoch `E` is within `fallA_at`'s bound.**
+
+Its drift weight's negation counts before the call's epoch, and the admission weight `2` and the
+displacement weight `1` while such an event follows. -/
+theorem deepFallA_le {split pulled : BeaconState preset .pq} (pq : .pq ≤ Fork.pq)
+    {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (voters : Finset ValidatorIndex)
+    (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled)) (v : ValidatorIndex)
+    (d E : ℕ) (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
+    (low : (getCurrentEpoch split).toNat ≤ E) :
+    -(if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+        (2 : ℕ) * PinJoint.bit
+          (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+        (1 : ℕ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E) ≤
+      ((4 + PinDeepGeneric.fallExtraA d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) := by
+  set e := E - (getCurrentEpoch split).toNat
+  set b1 := follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E
+  set b2 := follows (updateDisplaced config pq) updates v E
+  have inCur : (!decide (v ∈ voters) ||
+      decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled))) = true := by
+    by_cases h : v ∈ voters
+    · simp [h, voting h]
+    · simp [h]
+  have bound := PinDeepGeneric.fallA_at d e
+    (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)))
+    (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)))
+    (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) (decide (v ∈ voters))
+    (b1 || b2) inCur (fun h => by
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · have := follows_placed branch _ v E h; omega
+      · have := follows_placed branch _ v E h; omega)
+  have extra : (0 : ℤ) ≤ (PinDeepGeneric.fallExtraA d e : ℤ) := Int.natCast_nonneg _
+  by_cases lt : E < (getCurrentEpoch pulled).toNat
+  · simp only [lt, ↓reduceIte]
+    simp only [PinJointRun.wA]
+    cases h1 : b1 <;> cases h2 : b2 <;> simp only [h1, h2, PinJoint.bit, Bool.or_self,
+      Bool.or_true, Bool.true_or, Bool.false_eq_true, ↓reduceIte] at bound ⊢ <;>
+      push_cast at bound ⊢ <;> linarith
+  · have f1 : b1 = false := by
+      cases h : b1
+      · rfl
+      · have := follows_placed branch _ v E h; omega
+    have f2 : b2 = false := by
+      cases h : b2
+      · rfl
+      · have := follows_placed branch _ v E h; omega
+    simp only [lt, ↓reduceIte, f1, f2, PinJoint.bit, Bool.false_eq_true]
+    push_cast
+    linarith
+
+/-- **B's rise weight at an end of epoch `E` is within `riseB_at`'s bound.** -/
+theorem deepRiseB_le {split pulled counted : BeaconState preset .pq} (pq : .pq ≤ Fork.pq)
+    {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (voters : Finset ValidatorIndex) (v : ValidatorIndex) (d E : ℕ)
+    (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
+    (low : (getCurrentEpoch split).toNat ≤ E) :
+    (if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+        (3 : ℕ) * PinJoint.bit (follows (creditedAt pq) updates v E) ≤
+      ((3 + PinDeepGeneric.riseExtraB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) := by
+  set e := E - (getCurrentEpoch split).toNat
+  set cr := follows (creditedAt pq) updates v E
+  have extra : (0 : ℤ) ≤ (PinDeepGeneric.riseExtraB d e : ℤ) := Int.natCast_nonneg _
+  have bound := PinDeepGeneric.riseB_at d e (decide (v ∈ quorumVoters counted \ voters))
+    (decide (v ∈ coreSetAt counted pq (getCurrentEpoch counted))) cr
+    (fun h => by have := follows_placed branch _ v E h; omega)
+  by_cases lt : E < (getCurrentEpoch counted).toNat
+  · simp only [lt, ↓reduceIte, PinJointRun.wB]
+    push_cast at bound ⊢
+    linarith
+  · have f : cr = false := by
+      cases h : cr
+      · rfl
+      · have := follows_placed branch _ v E h; omega
+    simp only [lt, ↓reduceIte, f, PinJoint.bit, Bool.false_eq_true]
+    push_cast
+    linarith
+
+/-- **B's fall weight at an end of epoch `E` is within `fallB_at`'s bound.**
+
+B's admission weight is `1` and its displacement weight `2`. -/
+theorem deepFallB_le {split pulled counted : BeaconState preset .pq} (pq : .pq ≤ Fork.pq)
+    {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (voters : Finset ValidatorIndex) (v : ValidatorIndex) (d E : ℕ)
+    (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
+    (low : (getCurrentEpoch split).toNat ≤ E) :
+    -(if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+        (1 : ℕ) * PinJoint.bit
+          (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+        (2 : ℕ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E) ≤
+      ((2 + PinDeepGeneric.fallExtraB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) := by
+  set e := E - (getCurrentEpoch split).toNat
+  set b1 := follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E
+  set b2 := follows (updateDisplaced config pq) updates v E
+  have extra : (0 : ℤ) ≤ (PinDeepGeneric.fallExtraB d e : ℤ) := Int.natCast_nonneg _
+  have bound := PinDeepGeneric.fallB_at d e (decide (v ∈ quorumVoters counted \ voters))
+    (decide (v ∈ coreSetAt counted pq (getCurrentEpoch counted))) (b1 || b2) (fun h => by
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · have := follows_placed branch _ v E h; omega
+      · have := follows_placed branch _ v E h; omega)
+  by_cases lt : E < (getCurrentEpoch counted).toNat
+  · simp only [lt, ↓reduceIte, PinJointRun.wB]
+    cases h1 : b1 <;> cases h2 : b2 <;> simp only [h1, h2, PinJoint.bit, Bool.or_self,
+      Bool.or_true, Bool.true_or, Bool.false_eq_true, ↓reduceIte] at bound ⊢ <;>
+      push_cast at bound ⊢ <;> linarith
+  · have f1 : b1 = false := by
+      cases h : b1
+      · rfl
+      · have := follows_placed branch _ v E h; omega
+    have f2 : b2 = false := by
+      cases h : b2
+      · rfl
+      · have := follows_placed branch _ v E h; omega
+    simp only [lt, ↓reduceIte, f1, f2, PinJoint.bit, Bool.false_eq_true]
+    push_cast
+    linarith
+
 end EthLib.Consensus.Models.Network.PinDeepKeyPath
