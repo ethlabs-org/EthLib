@@ -1136,4 +1136,45 @@ theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .he
   rw [excess, cap, ← kept, ← effective]
   omega
 
+/-! ## The exact exit of a source that keeps a remainder -/
+
+/-- **A source that keeps a remainder exits at the upgrade epoch `F`** (b2ac52cef).
+
+It has no surviving self-registration, so `compute_validators` exits it at `min(old, F)`.
+
+The merge applied its transfer, so it was active at `F` (`appliedTransfers_active`).
+
+So its old exit is after `F`, and the minimum is `F`; the caller adds no activity premise.
+
+A slashed one keeps its withdrawable epoch, and an unslashed one gets `min(old, F + delay)`. -/
+theorem upgradeToPq_epochs_of_partial {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {t : ValidatorIndex × ValidatorIndex × Gwei}
+    (applied : t ∈ appliedTransfers (removeUnfinalizedRegistrations pre))
+    (unregistered : registeredAt pre t.1.toNat = false)
+    (kept : movedAt pre t.1.toNat = false) :
+    ∃ v w, pre.validators.data[t.1.toNat]? = some v ∧
+      post.validators.data[t.1.toNat]? = some w ∧ w.exitEpoch = getCurrentEpoch pre ∧
+      (v.slashed = true → w.withdrawableEpoch = v.withdrawableEpoch) ∧
+      (v.slashed = false → w.withdrawableEpoch.toNat = min v.withdrawableEpoch.toNat
+        ((getCurrentEpoch pre).toNat +
+          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)) := by
+  have inRange : t.1.toNat < pre.validators.data.size :=
+    appliedTransfers_source_lt (pre := removeUnfinalizedRegistrations pre) applied
+  obtain ⟨w, found, exit, withdrawable⟩ :=
+    upgradeToPq_epochs_of_unregistered ok inRange unregistered kept
+  -- The merge checked the source active at `F`, so its old exit is after `F`.
+  have active := appliedTransfers_active applied
+  have after : (getCurrentEpoch pre).toNat < pre.validators.data[t.1.toNat].exitEpoch.toNat := by
+    simp only [activeAt, Array.getElem?_eq_getElem inRange, Option.any_some] at active
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    exact UInt64.lt_iff_toNat_lt.mp active.2
+  refine ⟨_, w, Array.getElem?_eq_getElem inRange, found, ?_, fun slashed => ?_, fun slashed => ?_⟩
+  · apply UInt64.toNat_inj.mp
+    rw [exit]
+    omega
+  · simp only [slashed, ↓reduceIte] at withdrawable
+    exact UInt64.toNat_inj.mp withdrawable
+  · simpa [slashed] using withdrawable
+
 end EthLib.Consensus.MassConsolidation.Ranked
