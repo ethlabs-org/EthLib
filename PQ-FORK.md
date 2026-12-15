@@ -10,7 +10,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The weak subjectivity safety theorems hold before PQ only (pq-orbit-swarm task 444)
 
-**Status: proved; cross-family review pending.**
+**Status: proved; cross-family review done.**
 `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Proofs/Transition/WeakSubjectivitySafety.lean`) now take `fork < .pq` on the anchor state.
 Old: `(electra : .pectra ≤ fork)`. New: `(electra : .pectra ≤ fork) (_beforePq : fork < .pq)`; no reader outside that file calls either, and `_of_windows` passes the premise on.
 The reason: their trusted set is `getActiveValidatorIndices`, which from PQ is the core and the orbit, while the spec justifies with two thirds of the core, so the justifying set `V c` has to be a core.
