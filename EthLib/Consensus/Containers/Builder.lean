@@ -43,7 +43,7 @@ structure Builder where
   /-- The epoch from which the builder can withdraw its balance. -/
   withdrawableEpoch : Epoch
   /-- From PQ: the XMSS public key of the builder. -/
-  xmssPubkey : Vector UInt8 36
+  xmssPubkey : XMSSPubkey
   deriving DecidableEq, Repr
 
 namespace Builder

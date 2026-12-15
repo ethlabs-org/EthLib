@@ -21,6 +21,12 @@ namespace EthLib.Consensus
 
 open Base
 
+/-- PQ `XMSSPubkey`: a leanXMSS public key. -/
+abbrev XMSSPubkey := Vector UInt8 36
+
+/-- PQ `VRFRoot`: the root of a validator's VRF tree. -/
+abbrev VRFRoot := Vector UInt8 36
+
 /-- PQ `XMSS_DEPOSIT_PREFIX`: 12 zero bytes, which start no compressed BLS public key. -/
 def XMSS_DEPOSIT_PREFIX : Vector UInt8 12 := Vector.replicate 12 0
 
@@ -35,11 +41,11 @@ def LEGACY_VRF_ROOT_DOMAIN : UInt8 := 1
 def LEGACY_DEPOSIT_PUBKEY_DOMAIN : UInt8 := 2
 
 /-- PQ `shake256`: the first 36 bytes of the SHAKE256 output. -/
-def shake256Bytes36 (data : ByteArray) : Vector UInt8 36 :=
+def shake256Bytes36 (data : ByteArray) : XMSSPubkey :=
   Cryptography.Hash.Keccak.shake256 data 36
 
 /-- `Bytes48(XMSS_DEPOSIT_PREFIX + pubkey)`: the 48-byte form that requests name an XMSS key by. -/
-def requestPubkey (key : Vector UInt8 36) : Cryptography.Bls.BLSPubkey :=
+def requestPubkey (key : XMSSPubkey) : Cryptography.Bls.BLSPubkey :=
   ⟨XMSS_DEPOSIT_PREFIX ++ key⟩
 
 /-- PQ `is_legacy_pubkey`: the first 12 bytes of the key field are not the XMSS prefix. -/
@@ -48,22 +54,22 @@ def isLegacyPubkey (key : Vector UInt8 48) : Bool :=
   key.extract 0 12 != XMSS_DEPOSIT_PREFIX
 
 /-- `XMSSPubkey(pubkey[12:])`: the last 36 bytes of a key field, whatever its first 12 are. -/
-def requestXmssPubkey (key : Vector UInt8 48) : Vector UInt8 36 :=
+def requestXmssPubkey (key : Vector UInt8 48) : XMSSPubkey :=
   key.extract 12 48
 
 /-- PQ `compute_legacy_xmss_pubkey`: the XMSS key derived from a BLS key. -/
-def computeLegacyXmssPubkey (key : Vector UInt8 48) : Vector UInt8 36 :=
+def computeLegacyXmssPubkey (key : Vector UInt8 48) : XMSSPubkey :=
   -- SHAKE256 of the 48 key bytes followed by the domain byte 0x00.
   shake256Bytes36 ((packBytes key).push LEGACY_XMSS_PUBKEY_DOMAIN)
 
 /-- PQ `compute_legacy_vrf_root`: the VRF root derived from a BLS key. -/
-def computeLegacyVrfRoot (key : Vector UInt8 48) : Vector UInt8 36 :=
+def computeLegacyVrfRoot (key : Vector UInt8 48) : VRFRoot :=
   -- SHAKE256 of the 48 key bytes followed by the domain byte 0x01.
   shake256Bytes36 ((packBytes key).push LEGACY_VRF_ROOT_DOMAIN)
 
 /-- PQ `compute_deposit_pubkey`: the XMSS key that a builder deposit naming the key field is for.
 -/
-def computeDepositPubkey (key : Vector UInt8 48) : Vector UInt8 36 :=
+def computeDepositPubkey (key : Vector UInt8 48) : XMSSPubkey :=
   if isLegacyPubkey key then computeLegacyXmssPubkey key else requestXmssPubkey key
 
 /-- PQ `compute_validator_deposit_pubkey`, at 9b46ad6ce: the XMSS key of a validator deposit.
@@ -78,7 +84,7 @@ Which validator holds a given XMSS key is a separate question that the hash does
 
 An XMSS key named in request form is read back, whatever the credentials. -/
 def computeValidatorDepositPubkey (key : Vector UInt8 48) (withdrawalCredentials : Bytes32) :
-    Vector UInt8 36 :=
+    XMSSPubkey :=
   -- SHAKE256 of the 48 key bytes, the 32 credential bytes and the domain byte 0x02.
   if isLegacyPubkey key then
     shake256Bytes36 ((packBytes (key ++ withdrawalCredentials)).push LEGACY_DEPOSIT_PUBKEY_DOMAIN)
@@ -92,7 +98,7 @@ Otherwise the root is the first 36 bytes of the signature field.
 
 A PQ deposit does not sign with that field. -/
 def computeDepositVrfRoot (key : Vector UInt8 48) (signature : Vector UInt8 96) :
-    Vector UInt8 36 :=
+    VRFRoot :=
   if isLegacyPubkey key then computeLegacyVrfRoot key else signature.extract 0 36
 
 /-- The 48-byte key by which a builder deposit names its builder.

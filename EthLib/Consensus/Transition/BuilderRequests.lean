@@ -90,7 +90,7 @@ A chosen position of `2^64` or more is an overflow.
 From PQ the builder also holds its XMSS key, which the PQ layout stores; before PQ the zero key. -/
 def addBuilderToRegistry (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
     (pubkey : BLSPubkey) (version : UInt8) (executionAddress : ExecutionAddress) (amount : Gwei)
-    (slot : Slot) (xmssPubkey : Vector UInt8 36 := Validator.zeroKey) :
+    (slot : Slot) (xmssPubkey : XMSSPubkey := Validator.zeroKey) :
     Except TransitionError (BeaconState preset fork) := do
   -- Its deposit epoch is the epoch of the slot, and its withdrawable epoch `FAR_FUTURE_EPOCH`.
   let builder : Builder :=

@@ -38,7 +38,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 /-! ## (a) and (b): the deposit requests -/
 
 /-- The VRF root that a deposit request supplies: the first 36 bytes of its signature. -/
-def requestVrfRoot (request : DepositRequest) : Vector UInt8 36 :=
+def requestVrfRoot (request : DepositRequest) : VRFRoot :=
   Vector.ofFn fun i : Fin 36 => request.signature[i.val]
 
 /-- The deposit that a request appends to the queue, at the slot of the state. -/

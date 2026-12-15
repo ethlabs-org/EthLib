@@ -37,7 +37,7 @@ theorem compress_head_ne_zero (p : G1) : (G1.compress p)[0] ≠ 0 := by
       exact (by decide : ∀ b : UInt8, b ||| 128 ≠ 0) _
 
 /-- No BLS public key is the request form of an XMSS key. -/
-theorem skToPk_ne_requestPubkey (sk : Signatures.SecretKey) (key : Vector UInt8 36) :
+theorem skToPk_ne_requestPubkey (sk : Signatures.SecretKey) (key : XMSSPubkey) :
     Signatures.skToPk sk ≠ requestPubkey key := by
   intro same
   have head := congrArg (fun pubkey : BLSPubkey => pubkey.bytes[0]) same

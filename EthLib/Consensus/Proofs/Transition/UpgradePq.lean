@@ -75,7 +75,7 @@ theorem firstKeyPositions_getElem? (validators : Array Validator)
 It is the first index whose validator holds the key of the deposit.
 
 A deposit for no validator stays if it names a legacy key, and goes otherwise. -/
-theorem computePendingDepositsWith_eq_scan (data : Std.TreeMap Nat (Vector UInt8 72))
+theorem computePendingDepositsWith_eq_scan (data : Std.TreeMap Nat (PQData))
     (pre : BeaconState preset .hegota) :
     computePendingDepositsWith data pre =
       (pre.pendingDeposits (by decide)).data.filterMap fun deposit =>
@@ -100,7 +100,7 @@ def keptAtPqUpgrade (pre : BeaconState preset .hegota) (deposit : PendingDeposit
 /-- The upgrade keeps, in order, the deposits that `keptAtPqUpgrade` selects.
 
 Each keeps its credentials, amount, signature and slot; only its key may change. -/
-theorem computePendingDepositsWith_kept (data : Std.TreeMap Nat (Vector UInt8 72))
+theorem computePendingDepositsWith_kept (data : Std.TreeMap Nat (PQData))
     (pre : BeaconState preset .hegota) :
     (computePendingDepositsWith data pre).toList.map
         (fun d => (d.withdrawalCredentials, d.amount, d.signature, d.slot)) =
@@ -134,7 +134,7 @@ theorem upgradePqDataMap_getElem? (pre : BeaconState preset .hegota) (index : Na
   unfold upgradePqDataMap upgradePqData
   rw [Array.findRev?_eq_find?_reverse, ← Array.find?_toList, Array.toList_reverse]
   -- Each insertion overwrites the data of its index, so the last registration of it is read.
-  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72)),
+  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (PQData)),
       (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m)[index]? =
         ((l.reverse.find? (·.validatorIndex.toNat == index)).map (·.pqData)).or m[index]? by
     simpa [← Array.foldl_toList] using step (getValidatorPqRegistrations pre).toList {}
@@ -156,7 +156,7 @@ theorem upgradePqDataMap_contains (pre : BeaconState preset .hegota) (index : Na
   unfold upgradePqDataMap pqRegisteredIndices
   rw [← Array.foldl_toList, ← Array.foldl_toList]
   -- Both folds insert the same indices, so they agree on every index from equal starts.
-  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72))
+  suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (PQData))
       (s : Std.TreeSet Nat), (∀ k, m.contains k = s.contains k) →
       (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m).contains index =
         (l.foldl (fun keys r => keys.insert r.validatorIndex.toNat) s).contains index by
@@ -194,43 +194,43 @@ theorem computeValidators_spec {pre : BeaconState preset .hegota} {out : Array V
       by simpa [upgradePqDataMap_getElem?] using (Except.ok.inj atIndex).symm⟩
 
 /-- The keys are the only fields that `upgradePqKeys` writes. -/
-@[simp] theorem upgradePqKeys_withdrawalCredentials (data : Option (Vector UInt8 72))
+@[simp] theorem upgradePqKeys_withdrawalCredentials (data : Option (PQData))
     (v : Validator) : (upgradePqKeys data v).withdrawalCredentials = v.withdrawalCredentials := by
   rfl
 
 @[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
-theorem upgradePqKeys_effectiveBalance (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_effectiveBalance (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).effectiveBalance = v.effectiveBalance := by
   rfl
 
 @[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
-theorem upgradePqKeys_slashed (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_slashed (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).slashed = v.slashed := by
   rfl
 
 @[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
-theorem upgradePqKeys_activationEligibilityEpoch (data : Option (Vector UInt8 72))
+theorem upgradePqKeys_activationEligibilityEpoch (data : Option (PQData))
     (v : Validator) :
     (upgradePqKeys data v).activationEligibilityEpoch = v.activationEligibilityEpoch := by
   rfl
 
 @[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
-theorem upgradePqKeys_activationEpoch (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_activationEpoch (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).activationEpoch = v.activationEpoch := by
   rfl
 
 @[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
-theorem upgradePqKeys_exitEpoch (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_exitEpoch (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).exitEpoch = v.exitEpoch := by
   rfl
 
 @[simp, inherit_doc upgradePqKeys_withdrawalCredentials]
-theorem upgradePqKeys_withdrawableEpoch (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_withdrawableEpoch (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).withdrawableEpoch = v.withdrawableEpoch := by
   rfl
 
 /-- The 48-byte key field after the upgrade is the request form of the XMSS key. -/
-@[simp] theorem upgradePqKeys_pubkey (data : Option (Vector UInt8 72)) (v : Validator) :
+@[simp] theorem upgradePqKeys_pubkey (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).pubkey = requestPubkey (upgradePqKeys data v).xmssPubkey := by
   rfl
 
@@ -298,7 +298,7 @@ theorem computeValidators_eq {pre : BeaconState preset .hegota} {out : Array Val
 
 /-- Placing the keys commutes with the epoch assignment, which reads no key. -/
 theorem upgradePqValidator_upgradePqKeys {epoch delay : Epoch} {registered : Bool}
-    {v w : Validator} (data : Option (Vector UInt8 72))
+    {v w : Validator} (data : Option (PQData))
     (ok : upgradePqValidator epoch delay registered v = .ok w) :
     upgradePqValidator epoch delay registered (upgradePqKeys data v) =
       .ok (upgradePqKeys data w) := by

@@ -54,14 +54,14 @@ theorem LegacyKeyCollision.mono {keys more : List BLSPubkey} (sub : keys ⊆ mor
   exact ⟨one, sub oneIn, other, sub otherIn, differ, same⟩
 
 /-- The request form names one XMSS key. -/
-theorem requestPubkey_injective {a b : Vector UInt8 36} (same : requestPubkey a = requestPubkey b) :
+theorem requestPubkey_injective {a b : XMSSPubkey} (same : requestPubkey a = requestPubkey b) :
     a = b := by
   have bytes := congrArg (fun key : BLSPubkey => key.bytes.toList) same
   simp only [requestPubkey, Vector.toList_append] at bytes
   exact Vector.toList_inj.mp (List.append_cancel_left bytes)
 
 /-- The request form of an XMSS key is not legacy: its first 12 bytes are the XMSS prefix. -/
-theorem isLegacyPubkey_requestPubkey (key : Vector UInt8 36) :
+theorem isLegacyPubkey_requestPubkey (key : XMSSPubkey) :
     isLegacyPubkey (requestPubkey key).bytes = false := by
   have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
   have front : (requestPubkey key).bytes.extract 0 12 = XMSS_DEPOSIT_PREFIX := by
@@ -71,7 +71,7 @@ theorem isLegacyPubkey_requestPubkey (key : Vector UInt8 36) :
   simp only [isLegacyPubkey, front, bne_self_eq_false]
 
 /-- The last 36 bytes of the request form are the XMSS key. -/
-theorem requestXmssPubkey_requestPubkey (key : Vector UInt8 36) :
+theorem requestXmssPubkey_requestPubkey (key : XMSSPubkey) :
     requestXmssPubkey (requestPubkey key).bytes = key := by
   have prefixLength : XMSS_DEPOSIT_PREFIX.toList.length = 12 := by simp
   apply Vector.toList_inj.mp
@@ -81,7 +81,7 @@ theorem requestXmssPubkey_requestPubkey (key : Vector UInt8 36) :
 /-- `compute_deposit_pubkey` reads the XMSS key back from its request form.
 
 The request form starts with the XMSS prefix, so it is not legacy. -/
-theorem computeDepositPubkey_requestPubkey (key : Vector UInt8 36) :
+theorem computeDepositPubkey_requestPubkey (key : XMSSPubkey) :
     computeDepositPubkey (requestPubkey key).bytes = key := by
   simp only [computeDepositPubkey, isLegacyPubkey_requestPubkey, Bool.false_eq_true, ↓reduceIte,
     requestXmssPubkey_requestPubkey]
@@ -89,7 +89,7 @@ theorem computeDepositPubkey_requestPubkey (key : Vector UInt8 36) :
 /-- `compute_validator_deposit_pubkey` reads the XMSS key back from its request form.
 
 It ignores the withdrawal credentials, since the request form is not legacy. -/
-theorem computeValidatorDepositPubkey_requestPubkey (key : Vector UInt8 36)
+theorem computeValidatorDepositPubkey_requestPubkey (key : XMSSPubkey)
     (withdrawalCredentials : Bytes32) :
     computeValidatorDepositPubkey (requestPubkey key).bytes withdrawalCredentials = key := by
   simp only [computeValidatorDepositPubkey, isLegacyPubkey_requestPubkey, Bool.false_eq_true,
@@ -110,7 +110,7 @@ private theorem eq_of_nodup_map {α β : Type} {f : α → β} :
     · exact eq_of_nodup_map distinct.2 restA restB same
 
 /-- The XMSS key that `upgradePqKeys` writes: that of the PQ data, or the derived one. -/
-theorem upgradePqKeys_xmssPubkey (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_xmssPubkey (data : Option (PQData)) (v : Validator) :
     (upgradePqKeys data v).xmssPubkey =
       match data with
       | some data => pqKey data
@@ -128,7 +128,7 @@ theorem upgradePqValidator_pubkey {v w : Validator} {epoch delay : Epoch} {regis
 
 The key of a kept registration is the derived key of no validator of the state. -/
 theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
-    {data : Vector UInt8 72} (found : upgradePqData pre index = some data) :
+    {data : PQData} (found : upgradePqData pre index = some data) :
     ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data.toList,
       r.validatorIndex.toNat = index ∧ r.pqData = data ∧
         ∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey data := by

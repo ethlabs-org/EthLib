@@ -60,6 +60,9 @@ instance : SszType Checkpoint :=
   .container ["epoch", "root"] (fun c => (c.epoch, c.root))
     (fun (epoch, root) => ⟨epoch, root⟩)
 
+/-- PQ data of a validator registration: an XMSS public key, then a VRF root. -/
+abbrev PQData := Vector UInt8 72
+
 /-- A validator; the fork picks its layout, and the fields that layout omits are fixed. -/
 structure Validator where
   /-- Before PQ: the BLS public key that signs for the validator.
@@ -81,15 +84,15 @@ structure Validator where
   /-- The epoch from which the balance can be withdrawn. -/
   withdrawableEpoch : Epoch
   /-- From PQ: the XMSS public key that signs for the validator. -/
-  xmssPubkey : Vector UInt8 36
+  xmssPubkey : XMSSPubkey
   /-- From PQ: the root of a Merkle tree with one leaf per slot, each committing to a secret. -/
-  vrfRoot : Vector UInt8 36
+  vrfRoot : VRFRoot
   deriving DecidableEq, Repr
 
 namespace Validator
 
 /-- The zero XMSS key or VRF root, which the layout before PQ reads back. -/
-def zeroKey : Vector UInt8 36 := Vector.replicate 36 0
+def zeroKey : XMSSPubkey := Vector.replicate 36 0
 
 /-- Before PQ: the eight fields of Phase 0, with the BLS key; the PQ fields read back as zero. -/
 @[instance_reducible] def sszPhase0 : SszType Validator :=

@@ -74,7 +74,7 @@ def committee : SyncCommittee Preset.minimal :=
   ⟨Vector.replicate _ ⟨Vector.replicate 48 3⟩, ⟨Vector.replicate 48 3⟩⟩
 
 /-- PQ data of 72 equal bytes. -/
-def pqData (byte : UInt8) : Vector UInt8 72 := Vector.replicate 72 byte
+def pqData (byte : UInt8) : PQData := Vector.replicate 72 byte
 
 /-- A registration at slot 0 with the PQ data of one byte. -/
 def register (index : ValidatorIndex) (byte : UInt8) : ValidatorPQRegistration :=
