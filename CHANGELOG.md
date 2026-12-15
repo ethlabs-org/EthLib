@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ slot and block compare vectors through their lists
+
+pq-orbit-swarm task 469 adds `Base/ListEq.lean`.
+Lean core compares vectors through `Array.isEqv`, which recurses well-foundedly, so the kernel took over 8 GiB to compare the 2,264 zero bytes of a PQ self-built bid's signature.
+
+- New: `Base.vectorBEq` and `Base.vectorDecEq`, which compare through `toList`, with `Base.vectorBEq_eq_beq`, `Base.vectorBEq_iff_eq` and `Base.decide_vectorDecEq` (`Base/Proofs/ListEq.lean`).
+- New: `checkpointBEq` and `checkpointDecEq` (`Participation.lean`), with `checkpointBEq_eq_beq` and `decide_checkpointDecEq`.
+- Changed: the vector comparisons of `processSlot`, `processBlockHeader`, `processParentExecutionPayload`, `isParentBlockFull`, `SignedExecutionPayloadBid.signatureEmpty`, `checkExecutionPayloadBid`, `isValidVrfProof`, `isAttestationSameSlot` and `getAttestationParticipationFlagIndices` go through them.
+  A comparison written `a = b` keeps its proposition and decides it through `Base.vectorDecEq`.
+- New control (`review/kernel-controls/KernelControls/SelfBuildBidControl.lean`): `selfBuilt_signatureEmpty` and `signed_not_empty`, by `decide +kernel`.
+- No existing statement changes.
+
 ### The honest core quorum premises on minimal
 
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.

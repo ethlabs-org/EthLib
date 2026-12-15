@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Proofs.ListEq
 public import EthLib.Consensus.HonestBuilder
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Proofs.Containers.Block
@@ -92,6 +93,7 @@ theorem checkBidBuilder_of_getSelfBuiltExecutionPayloadBid {config : Config}
   obtain ⟨made, signature, xmss⟩ := getSelfBuiltExecutionPayloadBid_eq_ok_iff.mp built
   obtain ⟨-, -, -, -, -, -, -, builder, -, value, -⟩ := getExecutionPayloadBid_eq_ok_iff.mp made
   simp [checkBidBuilder, SignedExecutionPayloadBid.signatureEmpty, builder, value, signature,
+    Base.vectorBEq_eq_beq,
     xmss, ensure]
 
 /-- An envelope is built exactly when it reveals the payload and the requests.

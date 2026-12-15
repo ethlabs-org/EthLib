@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Proofs.ListEq
 public import EthLib.Consensus.HonestVrf
 public import EthLib.Cryptography.Proofs.Merkle.Completeness
 
@@ -60,7 +61,7 @@ theorem isValidVrfProof_computeVrfProof (vrfSeed : Bytes32) {slot : Slot}
   have climbed := climb_path vrfNodeHash (vrfLeaves vrfSeed) VRF_TREE_DEPTH.toNat slot.toNat
   rw [vrfLeaves_toNat, Nat.div_eq_of_lt inTree] at climbed
   unfold isValidVrfProof
-  rw [secret, branch]
+  rw [secret, branch, Base.vectorBEq_eq_beq]
   exact beq_iff_eq.mpr climbed
 
 /-- A node at height 0 is the leaf of the secret at its index. -/

@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Proofs.ListEq
 public import EthLib.Base.Except
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Consensus.Proofs.Builders
@@ -746,7 +747,8 @@ private theorem withdrawals_of_prepareExecutionPayloadGloas
   · have hash := applyParentExecutionPayload_latestBlockHash applied
     have bid := applyParentExecutionPayload_latestExecutionPayloadBid applied
     have full : isParentBlockFull header gloas = true := by
-      simp only [isParentBlockFull, hashKept, bidKept, hash, bid, beq_self_eq_true]
+      simp only [isParentBlockFull, hashKept, bidKept, hash, bid, Base.vectorBEq_eq_beq,
+        beq_self_eq_true]
     obtain ⟨recorded, recordedOk, _, recordedData⟩ :=
       processWithdrawals_recorded gloas full withdrawn
     rw [stored, getExpectedWithdrawals_latestBlockHeader, found, Except.ok.injEq] at recordedOk
@@ -754,7 +756,8 @@ private theorem withdrawals_of_prepareExecutionPayloadGloas
     exact ⟨(congrFun kept.latestBlockHash gloas).trans ((congrFun hashKept gloas).trans hash),
       recordedData⟩
   · have empty : isParentBlockFull header gloas = false := by
-      simp only [isParentBlockFull, hashKept, bidKept, linked, beq_eq_false_iff_ne, ne_eq]
+      simp only [isParentBlockFull, hashKept, bidKept, linked, Base.vectorBEq_eq_beq,
+        beq_eq_false_iff_ne, ne_eq]
       exact fun same => distinct same.symm
     rw [processWithdrawals_of_parentEmpty payload gloas empty, Except.ok.injEq] at withdrawn
     subst withdrawn
