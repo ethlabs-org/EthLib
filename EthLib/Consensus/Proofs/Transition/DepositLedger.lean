@@ -562,11 +562,11 @@ With `n = q / M` and `M > 0`, it is at position `q % M`, within the next pass's 
 
 This is a position, not processing in a given epoch.
 
-The next pass reads it only if the deposits ahead stay postponed.
+If the remaining prefix is still postponed, the pass reduces to the target and its tail.
 
-That pass then reads them, then it (`passPendingDeposits_skipPostponed`).
+`passPendingDeposits_skipPostponed` gives that reduction.
 
-It also needs no stop for finality, for the bridge deposits before Fulu, or for the churn. -/
+Processing still depends on the stop checks: finality, the bridge before Fulu, and the churn. -/
 theorem processPendingDeposits_postponedDelay {electra : .pectra ≤ fork}
     (states mids : Nat → BeaconState preset fork) (passes : Nat)
     (computed : ∀ j < passes,
