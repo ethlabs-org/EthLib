@@ -3244,8 +3244,15 @@ That bound is not justified by ordinary churn: the queue arithmetic below separa
   The bound is the largest churn read, not the churn the last Heze state reads: stake can fall after the booking that set the carry.
   So the carry above the PQ churns is at most `(exitCapAt T − cE) + (consolidationCapAt T − cC)` for any caps `cE`, `cC` (`Run.upgradeCarryExcess_le`, parametric in the caps for the consolidations line).
   Nothing from genesis bounds `T`, since deposits are unbounded, so the theorem takes `T`.
-  **Scoped gap.** The bound assumes the last state before PQ is at Electra or later. So a single step that crosses Electra and PQ together (equal fork epochs) is not covered: there the Electra seed is read at a state inside the upgrade that is not on the run, and `T` on the run's totals does not reach it.
-  No reader depends on `Run.upgradeCarries_le`; each reads the carry term at a state. A follow-up task covers the gap.
+  **No gap on a successful run** (pq-orbit-swarm task 449). The bounds take `electra : .pectra ≤ x.fork`, a last state before PQ at Electra or later, and every successful step into PQ meets it.
+  A slot runs its upgrades with no block between them.
+  From a fork before Heze, upgrades that reach PQ pass through the upgrade to Heze, which leaves no validator registration, so the upgrade to PQ has no registered candidate and fails (`processUpgrades_not_pq_of_lt`, `EffectiveFall.lean`, as for the merge term above).
+  So a step that reaches PQ from before PQ starts at Heze (`Step.hegota_le_of_pq`), with no premise on the schedule.
+  `Run.upgradeCarries_le_of_run` and `Run.upgradeCarryExcess_le_of_run` state the bounds with no `electra` and no schedule premise; `Run.upgradeCarries_le_of_separated` and `Run.upgradeCarryExcess_le_of_separated` derive `electra` from `ForkEpochsSeparated` and two slots an epoch instead (`twoSlots_mainnet`, `twoSlots_minimal`).
+  An attempted slot that would run the Electra and PQ upgrades together, as equal fork epochs schedule, fails at the upgrade to PQ, so it is no step of a run and the gap from task 437 is closed.
+  The figures for such a slot are hypothetical arithmetic, not a reachable `p`: at a 34M ETH total the mainnet Electra upgrade would split a 518 ETH balance churn into 256 ETH for exits and 262 ETH for consolidations, against caps of 128 ETH and 0 ETH at `T` = 0 and 1,037 ETH and 518 ETH at `T` = 34M ETH.
+  Before Electra such a run has no state that `totals` reads, so any `T`, 0 included, would meet it, and 256 ETH and 262 ETH exceed both caps at 0.
+  No reader depends on `Run.upgradeCarries_le`, `Run.upgradeCarryExcess_le` or their other forms; each reads the carry term at a state.
 - **The term, read at a state.** `exitCarryExcess`, `consolidationCarryExcess` and `queueCarryExcess cE cC s` (`QuorumReserve.lean`) read each queue's carry above its cap, counted only while the queue's epoch is at or past `epoch(s) + 1 + MAX_SEED_LOOKAHEAD`; `pinCarryExcess s` takes the PQ churns at `pinCoreTotal`.
   From a PQ state `fin` that a run from genesis reaches, every later split's guarded carry fits a churn and that queue's part of `pinCarryExcess fin` (`Run.pinCarries_within`): a queue whose epoch moved fits a churn (`Run.pinCarries_drain`), and one that kept it carries no more than at `fin`, where the same guard holds.
   No premise is needed, so `PinUpgradeCarries`, `PinInheritedCarries`, `PinInheritedCarries.of_upgrade` and `PinUpgradeCarries.of_inherited` are deleted.

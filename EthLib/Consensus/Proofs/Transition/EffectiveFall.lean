@@ -731,7 +731,7 @@ private theorem processUpgrades_not_pq_of_empty {x t : ForkedBeaconState preset}
 /-- Upgrades from before Heze never reach PQ in one slot.
 
 They pass through the upgrade to Heze, which starts with no registration. -/
-private theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
+theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (early : s.fork < .hegota) : t.fork < .pq := by
   fun_induction processUpgrades config checks s generalizing t with
   | case1 s due ih =>
@@ -750,6 +750,21 @@ private theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
   | case2 s notDue =>
     cases ok
     exact Nat.lt_trans early (by decide)
+
+/-- A step that reaches PQ from before PQ starts at Heze.
+
+From an earlier fork its upgrades run the upgrade to Heze first, which leaves no registration.
+
+The upgrade to PQ then has no candidate and fails (`processUpgrades_not_pq_of_lt`). -/
+theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step config checks u w)
+    (early : u.fork < .pq) (pq : .pq ≤ w.fork) : .hegota ≤ u.fork := by
+  cases step with
+  | block engine signed due ok => exact absurd pq (Nat.not_le_of_lt early)
+  | slot ok =>
+    obtain ⟨advanced, _, upgrades⟩ := bind_ok_iff.mp ok
+    refine Nat.le_of_not_lt fun before => ?_
+    exact absurd pq (Nat.not_le_of_lt
+      (processUpgrades_not_pq_of_lt (s := ⟨u.fork, advanced⟩) upgrades before))
 
 /-- From Heze, the upgrades of a slot keep every effective balance. -/
 theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
