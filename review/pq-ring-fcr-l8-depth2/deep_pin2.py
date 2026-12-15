@@ -2,8 +2,8 @@
 
 # `python3 deep_pin2.py > deep_pin2.md` writes the committed output.
 # Its first section is the capped ring of pq-orbit c49bb00df, at the environment's sizes.
-# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 deep_pin2.py > deep_pin2_electra.md`
-# reprices the shared rows on it too, at the sizes of pq-orbit fb56b74f1.
+# The capped environment, at the sizes of pq-orbit fb56b74f1, reprices the shared rows too:
+# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 deep_pin2.py > deep_pin2_electra.md`.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
 # The rows are stress rows, not reached states.

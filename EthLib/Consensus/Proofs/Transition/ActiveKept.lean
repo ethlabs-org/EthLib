@@ -2027,7 +2027,8 @@ theorem initiateValidatorExit_exitEpoch_first {state after : BeaconState preset 
 The consolidation churn spends from the current epoch plus one plus the seed lookahead. -/
 theorem queueConsolidation_exitEpoch_first {state after : BeaconState preset fork}
     {electra : .pectra ≤ fork} {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
-    (computed : queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
     ∃ exited, after.validators.data[sourceIndex.toNat]? = some exited ∧
       (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
         exited.exitEpoch.toNat := by
