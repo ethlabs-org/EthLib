@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListEq
 public import EthLib.Consensus.Mutators
 
 /-!
@@ -155,7 +156,10 @@ def isAttestationSameSlot (state : BeaconState preset fork) (data : AttestationD
   -- Otherwise its block root is the root at its slot `s`, and not the root at `s - 1`.
   let slotRoot ← getBlockRootAtSlot state data.slot
   let previousRoot ← getBlockRootAtSlot state (data.slot - 1)
-  return data.beaconBlockRoot == slotRoot && data.beaconBlockRoot != previousRoot
+  --
+  -- The roots are compared through their lists, which the kernel reduces cheaply.
+  return Base.vectorBEq data.beaconBlockRoot slotRoot &&
+    !Base.vectorBEq data.beaconBlockRoot previousRoot
 
 /-- From Gloas: whether the payload vote of an attestation matches the chain. -/
 def payloadMatches (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
@@ -173,6 +177,17 @@ def payloadMatches (state : BeaconState preset fork) (gloas : .glamsterdam ≤ f
     | throw (.bitOutOfRange position)
   return data.index == if available then 1 else 0
 
+/-- The Boolean equality of two checkpoints, with the roots compared through their lists. -/
+def checkpointBEq (c d : Checkpoint) : Bool :=
+  c.epoch == d.epoch && Base.vectorBEq c.root d.root
+
+/-- Whether two checkpoints are equal, with the roots decided through their lists. -/
+def checkpointDecEq (c d : Checkpoint) : Decidable (c = d) :=
+  decidable_of_iff (c.epoch = d.epoch ∧ c.root.toList = d.root.toList) <| by
+    cases c
+    cases d
+    simp [Vector.toList_inj]
+
 /-- From Altair: the flags that an attestation earns, from the source, target and head it votes for.
 
 A wrong source is an error, and so is a nonzero index for a vote at its own slot from Gloas. -/
@@ -183,10 +198,12 @@ def getAttestationParticipationFlagIndices (state : BeaconState preset fork)
   let justified := if data.target.epoch = getCurrentEpoch state then
     state.currentJustifiedCheckpoint else state.previousJustifiedCheckpoint
   -- The source matches when it is that checkpoint.
-  let matchingSource := data.source == justified
+  --
+  -- Checkpoints and roots are compared through their lists, which the kernel reduces cheaply.
+  let matchingSource := checkpointBEq data.source justified
   -- The target matches when the source does and its root is the block root at its first slot.
   let matchingTarget :=
-    matchingSource && data.target.root == (← getBlockRoot state data.target.epoch)
+    matchingSource && Base.vectorBEq data.target.root (← getBlockRoot state data.target.epoch)
   -- From Gloas, the payload vote matches, read at the slot of the parent block.
   let payload ← (if gloas : .glamsterdam ≤ fork then payloadMatches state gloas data parentSlot
     else pure true)
@@ -194,8 +211,10 @@ def getAttestationParticipationFlagIndices (state : BeaconState preset fork)
   --
   -- From Gloas the payload vote must match too.
   let matchingHead :=
-    matchingTarget && data.beaconBlockRoot == (← getBlockRootAtSlot state data.slot) && payload
+    matchingTarget && Base.vectorBEq data.beaconBlockRoot (← getBlockRootAtSlot state data.slot) &&
+      payload
   -- The source must match.
+  have := checkpointDecEq data.source justified
   if data.source = justified then
     -- A timely source: an inclusion delay of at most `isqrt(SLOTS_PER_EPOCH)`.
     return (if inclusionDelay ≤ integerSquareroot preset.SLOTS_PER_EPOCH then

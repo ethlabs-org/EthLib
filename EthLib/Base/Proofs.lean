@@ -32,9 +32,11 @@ public import EthLib.Base.Proofs.Json.Escape
 public import EthLib.Base.Proofs.Json.Number
 public import EthLib.Base.Proofs.Json.Text
 public import EthLib.Base.Proofs.List
+public import EthLib.Base.Proofs.ListEq
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Base.Proofs.Nat
 public import EthLib.Base.Proofs.Pow
+public import EthLib.Base.Proofs.Sort
 public import EthLib.Base.Proofs.Toolchain.ArrayBinSearch
 public import EthLib.Base.Proofs.Toolchain.JsonBasic
 public import EthLib.Base.Proofs.Toolchain.ListControl

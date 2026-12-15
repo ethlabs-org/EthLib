@@ -7,11 +7,30 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The balance charge weights on one real crossing
+
+pq-orbit-swarm task 466 adds controls only; no statement changes.
+
+- New control (`review/pq-ring/PqRing/BalanceWeightsWitness.lean`): `WeightsWitnessed`, which shows positive fall and credit charges on one real crossing; effective balances unchanged, and `witness_of_check`, which derives it from `check = true`.
+- New kernel control (`review/kernel-controls/KernelControls/BalanceWeightsWitnessControl.lean`): `check_true` and `witness`. Its measured peak is in BUILDING.md; build it alone with at least 30 GiB.
+### The PQ slot and block compare vectors through their lists
+
+pq-orbit-swarm task 469 adds `Base/ListEq.lean`.
+Lean core compares vectors through `Array.isEqv`, which recurses well-foundedly, so the kernel took over 8 GiB to compare the 2,264 zero bytes of a PQ self-built bid's signature.
+
+- New: `Base.vectorBEq` and `Base.vectorDecEq`, which compare through `toList`, with `Base.vectorBEq_eq_beq`, `Base.vectorBEq_iff_eq` and `Base.decide_vectorDecEq` (`Base/Proofs/ListEq.lean`).
+- New: `checkpointBEq` and `checkpointDecEq` (`Participation.lean`), with `checkpointBEq_eq_beq` and `decide_checkpointDecEq`.
+- Changed: the vector comparisons of `processSlot`, `processBlockHeader`, `processParentExecutionPayload`, `isParentBlockFull`, `SignedExecutionPayloadBid.signatureEmpty`, `checkExecutionPayloadBid`, `isValidVrfProof`, `isAttestationSameSlot` and `getAttestationParticipationFlagIndices` go through them.
+  A comparison written `a = b` keeps its proposition and decides it through `Base.vectorDecEq`.
+- New control (`review/kernel-controls/KernelControls/SelfBuildBidControl.lean`): `selfBuilt_signatureEmpty` and `signed_not_empty`, by `decide +kernel`.
+- No existing statement changes.
+
 ### The honest core quorum premises on minimal
 
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
 
 - New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and, as arithmetic with one dishonest member, zero carry and `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light meets them in the same arithmetic.
+- New consistency witness under `review/kernel-controls/KernelControls/`: `QuorumWitnessSetup` (a two-constant change of minimal and a constructed Heze state), `QuorumWitnessStates` (24 written states), `QuorumWitnessRun` (the run's steps by compiled evaluation, not kernel-checked) and `QuorumWitnessChecks` (kernel-checked: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed). They use the shared `KernelControls.StatePrinter`. The three headlines stay premises not yet witnessed.
 - No existing statement changes.
 
 ### The window floor holds for a validator that cannot withdraw yet

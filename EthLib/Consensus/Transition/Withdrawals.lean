@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListEq
 public import EthLib.Consensus.Credentials
 public import EthLib.Consensus.Transition.BuilderRequests
 
@@ -468,8 +469,8 @@ def updateNextWithdrawalBuilderIndex (state : BeaconState preset fork)
 
 The latest payload then has the block hash of the latest bid. -/
 def isParentBlockFull (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork) : Bool :=
-  -- The latest block hash is the block hash of the latest bid.
-  state.latestBlockHash gloas == (state.latestExecutionPayloadBid gloas).blockHash
+  -- The latest block hash is the block hash of the latest bid, compared through their lists.
+  Base.vectorBEq (state.latestBlockHash gloas) (state.latestExecutionPayloadBid gloas).blockHash
 
 /-- The state after the withdrawals that the state expects, once they are known. -/
 def applyExpectedWithdrawals (state : BeaconState preset fork) (capella : .shapella ≤ fork)
