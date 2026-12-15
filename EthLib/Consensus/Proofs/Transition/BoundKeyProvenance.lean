@@ -621,7 +621,7 @@ theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   have bound : validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials =
-      requestPubkey (shake256Bytes36 ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+      requestPubkey (shake256Bytes40 ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
         LEGACY_DEPOSIT_PUBKEY_DOMAIN)) := by
     have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
     simp only [validatorDepositRecordPubkey, pq, ↓reduceIte, computeValidatorDepositPubkey,

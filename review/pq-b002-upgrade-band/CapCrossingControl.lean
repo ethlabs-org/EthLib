@@ -62,19 +62,19 @@ def storing (low high : UInt8) : Bytes32 :=
 /-- A compounding validator storing 8192 ETH, at effective balance 2048 ETH. -/
 def raised : Validator :=
   ⟨⟨Vector.replicate 48 1⟩, storing 0 32, 2048000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Vector.replicate 36 0, Vector.replicate 36 0⟩
+    FAR_FUTURE_EPOCH, Vector.replicate 40 0, Vector.replicate 40 0⟩
 
 /-- A compounding validator storing 100 ETH, at effective balance 1800 ETH. -/
 def fallen : Validator :=
   ⟨⟨Vector.replicate 48 2⟩, storing 100 0, 1800000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Vector.replicate 36 0, Vector.replicate 36 0⟩
+    FAR_FUTURE_EPOCH, Vector.replicate 40 0, Vector.replicate 40 0⟩
 
 /-- A sync committee with one repeated key. -/
 def committee : SyncCommittee Preset.minimal :=
   ⟨Vector.replicate _ ⟨Vector.replicate 48 3⟩, ⟨Vector.replicate 48 3⟩⟩
 
-/-- PQ data of 72 equal bytes. -/
-def pqData (byte : UInt8) : Vector UInt8 72 := Vector.replicate 72 byte
+/-- PQ data of 80 equal bytes. -/
+def pqData (byte : UInt8) : PQData := Vector.replicate 80 byte
 
 /-- A registration at slot 0 with the PQ data of one byte. -/
 def register (index : ValidatorIndex) (byte : UInt8) : ValidatorPQRegistration :=

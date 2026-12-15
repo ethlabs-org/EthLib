@@ -12,6 +12,7 @@ import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
+import EthLib.Consensus.Proofs.Transition.EffectiveFall
 
 /-!
 # A numeric bound on the near exit reserve
@@ -39,13 +40,16 @@ variable {preset : Preset} {config : Config}
 
 /-! ## One queue over a window of epochs -/
 
-/-- A queue trace whose start lies after epoch `c` spends at most a churn per epoch through `H`. -/
+/-- A queue trace whose start lies after epoch `c` spends at most a churn per epoch through `H`.
+
+A carry of `cap + X` at its start adds `X` once. -/
 private theorem trace_window_late {earliest last : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
-    (trace : DepartureQueueTrace earliest available calls last left) (c H cap : Nat)
+    (trace : DepartureQueueTrace earliest available calls last left) (c H cap X : Nat)
     (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap) (late : c < earliest.toNat)
-    (carry : available.toNat ≤ cap) :
-    ((calls.filter fun call => call.epoch.toNat ≤ H).map (·.amount.toNat)).sum ≤ (H - c) * cap := by
+    (carry : available.toNat ≤ cap + X) :
+    ((calls.filter fun call => call.epoch.toNat ≤ H).map (·.amount.toNat)).sum ≤
+      (H - c) * cap + X := by
   have bound := trace_window_envelope_from trace (fun _ => cap) 0 H (fun _ _ => Nat.zero_le _)
     (fun call member _ _ _ _ => rates call member)
   split at bound
@@ -61,17 +65,21 @@ private theorem trace_window_late {earliest last : Epoch} {available left : Gwei
 
 One call, the first to land after `c`, may also overshoot by its amount.
 
-Only the selected calls count, and each of them is at most `M`. -/
-theorem trace_window_selected_le {α : Type} {earliest last : Epoch} {available left : Gwei}
-    (f : α → DepartureQueueCall) (xs : List α)
+Only the selected calls count, and each of them is at most `M`.
+
+A queue that opens after `c` with a carry of `cap + X` adds `X` once, not once per epoch.
+
+Its carry is spent by the next calls, and each epoch they move to holds at most `cap`. -/
+theorem trace_window_selected_carry_le {α : Type} {earliest last : Epoch}
+    {available left : Gwei} (f : α → DepartureQueueCall) (xs : List α)
     (trace : DepartureQueueTrace earliest available (xs.map f) last left)
-    (selected : α → Bool) (c H cap M : Nat)
+    (selected : α → Bool) (c H cap M X : Nat)
     (rates : ∀ x ∈ xs, (f x).rate.toNat ≤ cap)
     (amounts : ∀ x ∈ xs, selected x = true → (f x).amount.toNat ≤ M)
-    -- A queue that opens after `c` carries at most a churn.
-    (carry : c < earliest.toNat → available.toNat ≤ cap) :
+    -- A queue that opens after `c` carries at most a churn and `X`.
+    (carry : c < earliest.toNat → available.toNat ≤ cap + X) :
     ((xs.filter fun x => selected x && c < (f x).epoch.toNat && (f x).epoch.toNat ≤ H).map
-      fun x => (f x).amount.toNat).sum ≤ M + (H - c) * cap := by
+      fun x => (f x).amount.toNat).sum ≤ M + (H - c) * cap + X := by
   induction xs generalizing earliest available with
   | nil => simp
   | cons x rest ih =>
@@ -87,8 +95,8 @@ theorem trace_window_selected_le {α : Type} {earliest last : Epoch} {available 
           simp only [Bool.and_eq_true, decide_eq_true_eq] at chosen
           exact amounts x (by simp) chosen.1.1
         · exact Nat.zero_le _
-      -- It leaves at most a churn in its epoch.
-      have leftLe : (f x).left.toNat ≤ cap := by
+      -- It leaves at most a churn and the carry above it in its epoch.
+      have leftLe : (f x).left.toNat ≤ cap + X := by
         obtain ⟨placed, spent, exact⟩ := churnQueue_spend (f x).computed
         have rate := rates x (by simp)
         rcases exact with same | below
@@ -102,7 +110,7 @@ theorem trace_window_selected_le {α : Type} {earliest last : Epoch} {available 
             omega
         · omega
       -- Every later call lands after `c` too, and fits a churn per epoch.
-      have later := trace_window_late tail c H cap
+      have later := trace_window_late tail c H cap X
         (fun call member => by
           obtain ⟨y, present, rfl⟩ := List.mem_map.mp member
           exact rates y (by simp [present]))
@@ -133,6 +141,23 @@ theorem trace_window_selected_le {α : Type} {earliest last : Epoch} {available 
         (fun after => absurd after landed)
       rw [List.filter_cons, skipped]
       simpa using rest
+
+/-- The calls of a queue trace that land after epoch `c` and by epoch `H` fit `H - c` churns.
+
+One call, the first to land after `c`, may also overshoot by its amount.
+
+Only the selected calls count, and each of them is at most `M`. -/
+theorem trace_window_selected_le {α : Type} {earliest last : Epoch} {available left : Gwei}
+    (f : α → DepartureQueueCall) (xs : List α)
+    (trace : DepartureQueueTrace earliest available (xs.map f) last left)
+    (selected : α → Bool) (c H cap M : Nat)
+    (rates : ∀ x ∈ xs, (f x).rate.toNat ≤ cap)
+    (amounts : ∀ x ∈ xs, selected x = true → (f x).amount.toNat ≤ M)
+    -- A queue that opens after `c` carries at most a churn.
+    (carry : c < earliest.toNat → available.toNat ≤ cap) :
+    ((xs.filter fun x => selected x && c < (f x).epoch.toNat && (f x).epoch.toNat ≤ H).map
+      fun x => (f x).amount.toNat).sum ≤ M + (H - c) * cap :=
+  trace_window_selected_carry_le f xs trace selected c H cap M 0 rates amounts carry
 
 /-! ## The churn of a state within the churn of a larger total -/
 
@@ -1101,9 +1126,7 @@ Every such exit is at most the current epoch, so it is never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ.
 
-A slot that upgrades to both Electra and PQ is cut:
-
-the order of the fork epochs allows it, but no planned network does it.
+A slot that upgrades to both Electra and PQ fails at the upgrade to PQ (`Step.hegota_le_of_pq`).
 
 The further terms:
 - Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch.
@@ -1624,5 +1647,156 @@ theorem Run.exitReserveWithin_le_of_runBounded {g : ForkedBeaconState preset} {f
         else 0) := by
   exact (Run.exitReserveWithin_le_of_runBounded_tight genesis run electra separated order
     conditions bounded R rises epochs finite).trans (Nat.le_add_right _ _)
+
+/-- A queue trace that starts within `cap` and reads rates within `cap` leaves at most `cap`. -/
+theorem _root_.EthLib.Consensus.DirectSafety.DepartureQueueTrace.left_le_cap
+    {earliest epoch : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls epoch left) (cap : ℕ)
+    (rates : ∀ call ∈ calls, call.rate.toNat ≤ cap) (start : available.toNat ≤ cap) :
+    left.toNat ≤ cap := by
+  by_cases moved : earliest.toNat < epoch.toNat
+  · exact trace.left_le_of_moved cap rates moved
+  · exact (trace.left_le_of_kept (Nat.le_of_not_lt moved)).trans start
+
+/-- **The queues that the first PQ state inherits carry at most one epoch of a pre-PQ churn.**
+
+Take a run from genesis to a state `x` from Electra and before PQ, and a step to a PQ state `p`.
+
+`T` bounds the total of every state of the run from Electra on.
+
+Then each queue at `p` carries at most its churn at `T`: the largest churn read before PQ.
+
+The Electra upgrade opens each queue at its churn (`crossing_queueCarry`).
+
+A booking that moves a queue's epoch leaves less than its rate, and one that keeps it spends.
+
+The upgrade to PQ copies both queues. -/
+theorem Run.upgradeCarries_le {g x p : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (toX : Run config checks g x) (electra : .pectra ≤ x.fork) (early : x.fork < .pq)
+    (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
+    (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
+      (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →
+        ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤ T.toNat) :
+    let ep : .pectra ≤ p.fork := Nat.le_trans (by decide) pq
+    (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
+      (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T := by
+  intro ep
+  have gBefore : g.fork < .pectra := Nat.lt_of_lt_of_le genesis.before (by decide)
+  obtain ⟨u, xE, head, crossing, rest, uBefore, xElectra, split⟩ :=
+    split_electra_crossing toX gBefore electra
+  have xEarly : xE.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps) early
+  -- The Electra upgrade opens each queue with at most its churn.
+  have xETotals : ∀ total, getTotalActiveBalance xE.state = .ok total → total.toNat ≤ T.toNat :=
+    totals (head.snoc crossing) rest split xElectra
+  obtain ⟨balance, exit, balanceOk, exitOk, exitCarry, consolidationCarry⟩ :=
+    crossing_queueCarry crossing uBefore xElectra xEarly
+  have exitLe : exit.toNat ≤ balance.toNat := by
+    have read := exitOk
+    simp only [getActivationExitChurnLimit, balanceOk, bind_ok_iff, pure, Except.pure,
+      Except.ok.injEq] at read
+    obtain ⟨_, same, rfl⟩ := read
+    cases same
+    rw [UInt64.toNat_min]
+    exact Nat.min_le_right _ _
+  have exitStart : (xE.state.exitBalanceToConsume xElectra).toNat ≤ exitCapAt config preset T :=
+    exitCarry.trans (exitLe.trans (balanceChurn_le order xETotals balanceOk))
+  have consolidationStart : (xE.state.consolidationBalanceToConsume xElectra).toNat ≤
+      consolidationCapAt config preset T :=
+    consolidationCarry.trans (consolidationShare_le order xETotals balanceOk exitOk)
+  -- Every step of the run from `xE` to `p` reads a state of the run to `x`.
+  have restIn {a b : ForkedBeaconState preset} {s : Step config checks a b}
+      (member : rest.Contains s) : toX.Contains s := by
+    rw [← split]; exact (Run.contains_append _ _ _).mpr (.inr member)
+  have inputs {a b : ForkedBeaconState preset} {s : Step config checks a b}
+      (member : (rest.snoc step).Contains s) :
+      ∃ (pre : Run config checks g a) (post : Run config checks a x), pre.append post = toX ∧
+        .pectra ≤ a.fork := by
+    cases member with
+    | last => exact ⟨toX, .nil, rfl, electra⟩
+    | earlier member =>
+      obtain ⟨pre, post, same⟩ := input_split (restIn member)
+      obtain ⟨preRest, -, -⟩ := rest.contains_split _ member
+      exact ⟨pre, post, same, Nat.le_trans xElectra (fork_le_of_chainSteps preRest.chainSteps)⟩
+  obtain ⟨exitsBefore, exitsAfter, consolidations, -, exitCases, consolidationTrace, exitRates,
+      consolidationRates⟩ :=
+    DirectSafety.Run.departureCallTraces_seatsLowered (rest.snoc step) xElectra
+      (consolidationCapAt config preset T) (exitCapAt config preset T)
+      (fun _ member => by
+        obtain ⟨pre, -, -, -⟩ := inputs member
+        exact (Run.invariant genesis.invariant pre).registryIndexable)
+      (fun _ member _ computed => by
+        obtain ⟨pre, post, same, late⟩ := inputs member
+        exact exitChurnLimit_le_exitCapAt order (totals pre post same late) computed)
+      (fun _ member late _ computed => by
+        obtain ⟨pre, post, same, -⟩ := inputs member
+        exact consolidationChurnLimit_le_capAt order (totals pre post same late) computed)
+  refine ⟨?_, consolidationTrace.left_le_cap _ (fun call member => by
+    obtain ⟨y, inY, rfl⟩ := List.mem_map.mp member
+    exact consolidationRates y inY) consolidationStart⟩
+  -- The run crosses PQ at its last step, so the exit queue is traced through the upgrade.
+  obtain ⟨-, -, pre, post, -, beforeTrace, -, carried, afterTrace⟩ :=
+    exitCases.resolve_left fun ⟨notCrossed, _⟩ => notCrossed ⟨xEarly, pq⟩
+  have rates (called : List (IndexedDepartureCall preset config))
+      (sub : ∀ y ∈ called, y ∈ exitsBefore ++ exitsAfter) :
+      ∀ call ∈ called.map (·.call), call.rate.toNat ≤ exitCapAt config preset T := by
+    intro call member
+    obtain ⟨y, inY, rfl⟩ := List.mem_map.mp member
+    exact exitRates y (sub y inY)
+  have atPre := beforeTrace.left_le_cap _
+    (rates exitsBefore fun y inY => List.mem_append_left _ inY) exitStart
+  exact afterTrace.left_le_cap _ (rates exitsAfter fun y inY => List.mem_append_right _ inY)
+    (by rw [carried]; exact atPre)
+
+/-- **`Run.upgradeCarries_le` without `electra`, when Electra starts before PQ.**
+
+`ForkEpochsSeparated` and two slots an epoch put a reached Electra before PQ.
+
+Then the step that reaches PQ does not reach Electra (`crossing_before_pq`).
+
+So `x` is from Electra. -/
+theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (separated : config.ForkEpochsSeparated) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (toX : Run config checks g x) (early : x.fork < .pq)
+    (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
+    (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
+      (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →
+        ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤ T.toNat) :
+    let ep : .pectra ≤ p.fork := Nat.le_trans (by decide) pq
+    (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
+      (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T := by
+  -- `p` is from Electra, and with two slots an epoch no slot is at the far future epoch.
+  --
+  -- So Electra's epoch is below the far future, and `ForkEpochsSeparated` puts it before PQ.
+  have separate : config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH := by
+    rcases separated.2.1 with lt | far
+    · exact lt
+    · have reached := reachable_electra_epoch (toX.snoc step) genesis
+        (Nat.le_trans (by decide) pq)
+      have below := getCurrentEpoch_succ_lt_farFuture twoSlots p.state
+      rw [far] at reached
+      omega
+  -- A step from before Electra ends before PQ, so `x` is from Electra.
+  have electra : .pectra ≤ x.fork := Nat.le_of_not_lt fun before =>
+    Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (crossing_before_pq step before separate) pq)
+  exact Run.upgradeCarries_le genesis order toX electra early step pq totals
+
+/-- **`Run.upgradeCarries_le` with no `electra` premise and no premise on the schedule.**
+
+A successful step into PQ starts at Heze (`Step.hegota_le_of_pq`), so `x` is from Electra. -/
+theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (toX : Run config checks g x) (early : x.fork < .pq)
+    (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
+    (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
+      (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →
+        ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤ T.toNat) :
+    let ep : .pectra ≤ p.fork := Nat.le_trans (by decide) pq
+    (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
+      (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T :=
+  Run.upgradeCarries_le genesis order toX
+    (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
 
 end Bound

@@ -207,6 +207,45 @@ theorem forkEpochsSeparated_mainnet : mainnet.ForkEpochsSeparated := by decide
 /-- The forks of the minimal configuration start in order, and Electra and Altair never start. -/
 theorem forkEpochsSeparated_minimal : minimal.ForkEpochsSeparated := by decide
 
+/-! ## Configurations that agree with a base except for a finite schedule -/
+
+/-- `base` with the first epochs of its consensus forks, Altair to PQ, replaced. -/
+abbrev withForkEpochs (base : Config)
+    (altair bellatrix capella deneb electra fulu gloas heze pq : Epoch) : Config :=
+  { base with
+    ALTAIR_FORK_EPOCH := altair, BELLATRIX_FORK_EPOCH := bellatrix,
+    CAPELLA_FORK_EPOCH := capella, DENEB_FORK_EPOCH := deneb, ELECTRA_FORK_EPOCH := electra,
+    FULU_FORK_EPOCH := fulu, GLOAS_FORK_EPOCH := gloas, HEZE_FORK_EPOCH := heze,
+    PQ_FORK_EPOCH := pq }
+
+/-- `config` is `base` with a schedule below the sentinel: only the fork epochs differ.
+
+The fork epochs are ordered and PQ's is below `FAR_FUTURE_EPOCH`, so every fork epoch is below it.
+
+A member may still schedule PQ past the last epoch a slot reaches, so PQ need not start.
+
+`Config.mainnet` and `Config.minimal` set PQ at the sentinel. -/
+def ScheduledFrom (config base : Config) : Prop :=
+  config.ForkEpochsOrdered ∧ config.PQ_FORK_EPOCH < FAR_FUTURE_EPOCH ∧
+    ∃ altair bellatrix capella deneb electra fulu gloas heze pq,
+      config = base.withForkEpochs altair bellatrix capella deneb electra fulu gloas heze pq
+
+/-- A member of the family of `base` keeps every field of `base` but the fork epochs.
+
+Any fact about `base` that reads no fork epoch holds for it, through this equation. -/
+theorem ScheduledFrom.eq (scheduled : config.ScheduledFrom base) :
+    ∃ altair bellatrix capella deneb electra fulu gloas heze pq,
+      config = base.withForkEpochs altair bellatrix capella deneb electra fulu gloas heze pq :=
+  scheduled.2.2
+
+/-- In the family every fork epoch, Altair's first, is below the sentinel `FAR_FUTURE_EPOCH`. -/
+theorem ScheduledFrom.altair_lt (scheduled : config.ScheduledFrom base) :
+    config.ALTAIR_FORK_EPOCH < FAR_FUTURE_EPOCH := by
+  obtain ⟨⟨ab, bc, cd, de, ef, fg, gh, hi⟩, finite, -⟩ := scheduled
+  exact UInt64.lt_of_le_of_lt ab (UInt64.lt_of_le_of_lt bc (UInt64.lt_of_le_of_lt cd
+    (UInt64.lt_of_le_of_lt de (UInt64.lt_of_le_of_lt ef (UInt64.lt_of_le_of_lt fg
+      (UInt64.lt_of_le_of_lt gh (UInt64.lt_of_le_of_lt hi finite)))))))
+
 /-- When the forks start in order, a later consensus fork never starts earlier. -/
 theorem activationEpoch_le_of_le (ordered : config.ForkEpochsOrdered) {earlier later : Fork}
     {start finish : Epoch} (first : config.activationEpoch earlier = some start)

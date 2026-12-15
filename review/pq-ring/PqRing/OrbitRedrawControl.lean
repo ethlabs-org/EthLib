@@ -20,7 +20,7 @@ A source attester can leave a later set with no exit.
   It has three validators of 32 ETH, all active, and every RANDAO mix is the same.
   Validator 1 has no exit; validators 0 and 2 have exit epoch 1000.
 - The configuration `small` is the minimal one with `ORBIT_SIZE = 1`.
-  `CORE_SIZE` stays the minimal 6144, and the candidates are `[0, 1, 2]`.
+  `CORE_SIZE` stays the minimal 7168, and the candidates are `[0, 1, 2]`.
 - The core stays empty: validator 1, the only candidate with no exit, is never funded.
   The entry budget of 0.5 ETH is below its 32 ETH (`entrant_unfunded`).
   So each set is an orbit of one validator, drawn from the three candidates.
@@ -48,10 +48,10 @@ A source attester can leave a later set with no exit.
   The epoch-11 update writes tag 13.
   The next scheduled write to that position is tag 16 at the end of epoch 14.
   No run is checked.
-- The same redraw at the minimal and mainnet orbit size, 2048 on both.
+- The same redraw at the minimal and mainnet orbit size, 1024 on both.
   A redraw drops an orbit member only when the candidates outside the core outnumber the orbit.
-  At an orbit of 2048 with three candidates, nothing drops.
-  On mainnet the candidates outside the core of 6144 far exceed 2048.
+  At an orbit of 1024 with three candidates, nothing drops.
+  On mainnet the candidates outside the core of 7168 far exceed 1024.
 -/
 
 namespace EthLib.Consensus.OrbitRedrawControl

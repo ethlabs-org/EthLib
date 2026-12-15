@@ -1623,7 +1623,7 @@ theorem NewCohortCuts.ledger_budget_of_ceiling
     allocation.charged_cohort unique early member
   exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen
     ⟨v, before, active⟩ (by simpa only [after, Option.any_some] using inactive)
-    (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩
+    (tail.chargesExact_of_noCrossing (.inl (Nat.lt_trans early (by decide))) i)).trans endpoint⟩
 theorem NewCohortCuts.slack_penalty_bounds
     {x y : ForkedBeaconState preset} {tail : Run config checks x y}
     {ledger : LedgerCuts tail} (cohort : NewCohortCuts tail high ledger)
