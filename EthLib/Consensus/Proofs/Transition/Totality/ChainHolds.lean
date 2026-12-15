@@ -745,7 +745,8 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   have shaped := holds.shaped
   exact ⟨holds.started, invariant, ⟨shaped.balancesMatch, shaped.participationMatches,
-    shaped.inactivityScoresMatch, shaped.capped, shaped.inside⟩, holds.wellFormed, resolved,
+    shaped.inactivityScoresMatch, shaped.capped, shaped.inside, shaped.bounded⟩, holds.wellFormed,
+    resolved,
     early, voted, blocksLe, bounded,
     ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
     holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring⟩
