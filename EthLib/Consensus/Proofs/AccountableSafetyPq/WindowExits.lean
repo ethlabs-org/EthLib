@@ -277,6 +277,28 @@ theorem coreLedger_joined (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fo
   · obtain ⟨after, ok⟩ := coreLedger_update_ok ledger member
     exact .inr ⟨u, member, admitted, updateEntrant_unexited lookahead ok v admitted⟩
 
+/-- A member of a core that a state holds is in its registry, when its sets read in range. -/
+theorem heldCores_registered {fork : Fork} {pq : .pq ≤ fork} {state : BeaconState preset fork}
+    (inRange : AttestingSetsInRange state) {v : ValidatorIndex} (held : v ∈ heldCores pq state) :
+    ∃ w, state.validators.data[v.toNat]? = some w := by
+  -- Each of the three held cores is a set that the state reads.
+  have of_core : ∀ e, v ∈ heldCore pq state e → ∃ w, state.validators.data[v.toNat]? = some w := by
+    intro e member
+    unfold heldCore at member
+    split at member
+    · rename_i attestingSet read
+      have inMembers : v ∈ attestingSet.members :=
+        (List.mergeSort_perm _ _).symm.subset
+          (List.mem_append_left _ (List.mem_toFinset.mp member))
+      exact ⟨_, Array.getElem?_eq_getElem (inRange pq e attestingSet read v inMembers)⟩
+    · simp at member
+  unfold heldCores at held
+  simp only [Finset.mem_union] at held
+  rcases held with (one | two) | three
+  · exact of_core _ one
+  · exact of_core _ two
+  · exact of_core _ three
+
 /-- **The join side of a ledger, by key.**
 
 A position held at the end of a run from PQ was held at the start, under the same key there.
