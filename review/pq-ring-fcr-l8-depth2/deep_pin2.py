@@ -228,4 +228,5 @@ def main():
 
 
 if __name__ == "__main__":
+    PA.require("deep_pin2.py", [{}, PA.CAPPED_ENV], [()])
     main()

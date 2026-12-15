@@ -28,18 +28,33 @@ INC = GWEI
 UPWARD_BAND = 5 * GWEI // 4
 DOWNWARD_BAND = GWEI // 4
 SLOTS = 32
+# The published `PIN_` environments, matched exactly on the raw variables.
+# No `PIN_` variable gives the historical tables; this one gives the capped `_electra` tables.
+CAPPED_ENV = {"PIN_CAP": "2048", "PIN_CORE": "7168", "PIN_ORBIT": "1024"}
+PINS = {name: value for name, value in os.environ.items() if name.startswith("PIN_")}
+
+
+def require(script, environments, arguments):
+    """Exit with an error, before any output, unless the environment and arguments are published."""
+    if PINS not in environments:
+        sys.exit(f"{script}: unpublished PIN_ environment {PINS}")
+    if tuple(sys.argv[1:]) not in arguments:
+        sys.exit(f"{script}: unpublished arguments {sys.argv[1:]}")
+
+
+# Every reader of this file accepts at most these two environments.
+if PINS not in ({}, CAPPED_ENV):
+    sys.exit(f"unpublished PIN_ environment {PINS}: use none or {CAPPED_ENV}")
 # The core and orbit sizes of the rows, `CORE_SIZE` and `ORBIT_SIZE`.
 # They are 6,144 and 2,048 until pq-orbit fb56b74f1, and 7,168 and 1,024 since.
-# Set `PIN_CORE` and `PIN_ORBIT` to reprice at other sizes.
-CORE = int(os.environ.get("PIN_CORE", 6144))
-SEATS = int(os.environ.get("PIN_ORBIT", 2048))
+CORE = int(PINS.get("PIN_CORE", 6144))
+SEATS = int(PINS.get("PIN_ORBIT", 2048))
 # The rows' registry of 1,062,500 validators.
 N = 1_062_500
 # The orbit factor ⌈C / K⌉ of those rows: 516 at the sizes before fb56b74f1.
 ORBIT = -(-(N - CORE) // SEATS)
 # The largest effective balance on mainnet, in ETH: 8,192 before pq-orbit c49bb00df, 2,048 since.
-# Set `PIN_CAP` to 2048 to reprice every row on the capped ring.
-CAP = int(os.environ.get("PIN_CAP", 8192))
+CAP = int(PINS.get("PIN_CAP", 8192))
 # The exit and consolidation churn per epoch at the largest PQ total, every seat at the cap.
 EXIT_CHURN = (CORE + SEATS) * CAP // 32768
 CONSOLIDATION_CHURN = (CORE + SEATS) * CAP // 65536
@@ -250,18 +265,8 @@ TERMS_WINDOW = 1
 # The opening bank and the core entry churn per epoch on mainnet, in ETH (pq-orbit 5f07d0fe8).
 # The bank is below three PQ caps, and the churn is the exit churn at the largest PQ total.
 # Before 5f07d0fe8 they were 8,192 and 512 ETH (half the consolidation churn).
-# `PIN_OPENING` and `PIN_CORE_CHURN` may restate them, but only at a published parameter set.
-OPENING = int(os.environ.get("PIN_OPENING", 3 * CAP))
-CORE_CHURN = int(os.environ.get("PIN_CORE_CHURN", EXIT_CHURN))
-
-# The published parameter sets: cap, core, orbit, opening bank and core entry churn, in ETH.
-# The historical one is the default; the capped one is `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`.
-# Every other set is refused, so no script that reads this file prints a hybrid table.
-HISTORICAL = (8192, 6144, 2048, 24576, 2048)
-CAPPED = (2048, 7168, 1024, 6144, 512)
-PARAMETERS = (CAP, CORE, SEATS, OPENING, CORE_CHURN)
-if PARAMETERS not in (HISTORICAL, CAPPED):
-    sys.exit(f"unpublished parameters {PARAMETERS}: use none or {CAPPED} for cap to core churn")
+OPENING = 3 * CAP
+CORE_CHURN = EXIT_CHURN
 
 
 def core_charge(depth, opening=None, churn=None):
@@ -818,9 +823,11 @@ if __name__ == "__main__":
         "joining-fin": main_joining_fin,
         "credit-max": main_credit_max,
     }
-    mode = " ".join(sys.argv[1:])
+    # The main table is published in both environments.
     # The modes' outputs are historical, at the 8,192 ETH cap and the sizes 6,144 and 2,048.
-    # Some of their inputs are constants at those values, so the capped set is refused too.
-    if mode in modes and PARAMETERS != HISTORICAL:
-        sys.exit(f"{mode} is historical: run it with no PIN_ variable set")
-    modes.get(mode, main)()
+    # Some of their inputs are constants at those values, so they accept no `PIN_` variable.
+    if PINS:
+        require("pin_allowance.py", [CAPPED_ENV], [()])
+    else:
+        require("pin_allowance.py", [{}], [()] + [(mode,) for mode in modes])
+    modes[sys.argv[1]]() if sys.argv[1:] else main()

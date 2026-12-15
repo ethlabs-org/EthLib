@@ -150,4 +150,5 @@ def main():
 
 
 if __name__ == "__main__":
+    PA.require("joint.py", [{}, PA.CAPPED_ENV], [()])
     main()

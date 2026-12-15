@@ -32,10 +32,10 @@ GWEI = 10**9
 INCREMENT = GWEI
 CAP = 2048 * GWEI
 # `CORE_SIZE`, 6,144 before pq-orbit fb56b74f1 and 7,168 since.
-# It accepts no `PIN_` variable, or exactly `PIN_CORE=7168`, and refuses everything else.
+# It accepts no argument, and no `PIN_` variable or exactly `PIN_CORE=7168`; it refuses the rest.
 PINS = {name: value for name, value in os.environ.items() if name.startswith("PIN_")}
-if PINS not in ({}, {"PIN_CORE": "7168"}):
-    sys.exit("topup.py accepts no PIN_ variable, or exactly PIN_CORE=7168")
+if PINS not in ({}, {"PIN_CORE": "7168"}) or sys.argv[1:]:
+    sys.exit("topup.py accepts no argument, and no PIN_ variable or exactly PIN_CORE=7168")
 CORE = int(PINS.get("PIN_CORE", 6144))
 CHURN = 256 * GWEI
 EPOCH_MINUTES = 6.4

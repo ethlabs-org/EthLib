@@ -64,6 +64,7 @@ def check_weights():
 def main():
     """Write every original row, both depths and shares, with signs in the margins."""
     model = baseline()
+    model.require("matrix.py", [{}, model.CAPPED_ENV], [()])
     check_weights()
     bridge_before = 3 * 8 * 1984 * model.GWEI
     bridge_after = 5 * 8 * (1984 * model.GWEI + model.INC - 1)

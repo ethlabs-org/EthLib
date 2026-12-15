@@ -29,12 +29,14 @@ EPOCH = 495_506
 LOOKAHEAD = 4  # MAX_SEED_LOOKAHEAD, mainnet
 INC = GWEI
 # `pinCoreTotal` on mainnet: every seat of the core and the orbit at the cap.
-# It accepts no `PIN_` variable, or exactly the capped set, and refuses everything else.
+# It takes exactly the two input files, and no `PIN_` variable or exactly the capped set.
+# It refuses everything else.
 PINS = {name: value for name, value in os.environ.items() if name.startswith("PIN_")}
 CAPPED = {"PIN_CAP": "2048", "PIN_CORE": "7168", "PIN_ORBIT": "1024"}
-if PINS not in ({}, CAPPED):
+if PINS not in ({}, CAPPED) or len(sys.argv) != 3:
     sys.exit(
-        "drain.py accepts no PIN_ variable, or exactly PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024"
+        "drain.py takes the two input files, and no PIN_ variable"
+        " or exactly PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024"
     )
 CORE = int(PINS.get("PIN_CORE", 6144))
 SEATS = int(PINS.get("PIN_ORBIT", 2048))
