@@ -79,9 +79,16 @@ The core admits only candidates with no exit assigned (`compute_core_indices_and
 
 ### Controls
 
-The slashing term cannot be dropped: the task 335 trace empties the draws by slashings alone.
-The cheap term cannot be dropped: a booking at price 0 spends no churn, so without the term a run with enough such bookings exceeds the queue budget divided by `p`.
-Both are arguments, not Lean witnesses.
+`review/pq-ring/PqRing/CandidateDecayControl.lean` checks both terms in the kernel, on states at the PQ rules, minimal preset.
+Both start from `p0` of `TargetExitControl`, at epoch 10, whose exit churn is 64 ETH and consolidation churn is 0.
+
+- `cheap_bookings_spend_no_churn`: two open candidates with no effective balance book their exits at epoch 20, and the exit queue stays at epoch 20 with nothing left.
+  Both queue budgets through epoch 20 are 0, and neither validator is slashed, so only the cheap term counts the two.
+- `slashing_drops_within_lookahead`: `slash_validator` removes an open candidate from the candidates of epoch 14, which is `10 + MAX_SEED_LOOKAHEAD`, and books its exit at 21.
+  Both queue budgets through epoch 14 are 0, so only the slashing term counts it.
+
+The controls apply the spec functions to one state each, not a run of blocks.
+The task 335 trace shows, in pyspec, that slashings can also empty the draws.
 
 Old → new: no existing statement changes.
 
