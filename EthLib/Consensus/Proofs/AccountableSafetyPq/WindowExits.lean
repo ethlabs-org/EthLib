@@ -584,6 +584,44 @@ theorem held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
   rw [inactive _ late] at active
   cases active
 
+/-- **Where a core member's departure is booked, it is held under its key, or it was popped.**
+
+Take a member of the source's next core, with no exit and activated at a later state `m`.
+
+It is in `m`'s next core, and its key is a next key of `m` unless that key is slashed.
+
+Or an update of the run to `m` popped it, so its stake is in that update's spend. -/
+theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {source m : BeaconState preset fork}
+    (toSource : Run config checks g ⟨fork, source⟩)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
+    {w : Validator} (read : m.validators.data[v.toNat]? = some w)
+    (unexited : w.exitEpoch = FAR_FUTURE_EPOCH)
+    (activated : w.activationEpoch ≤ getCurrentEpoch m + 1) :
+    (v ∈ heldCore pq m (getCurrentEpoch m + 1) ∧
+        (¬ SlashedAt m w.pubkey → w.pubkey ∈ nextRefKeys m)) ∨
+      ∃ updates, Run.CoreLedger pq run m (coreEntryChurnCap config preset) updates ∧
+        ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+  classical
+  have bound := getCurrentEpoch_succ_lt_farFuture twoSlots m
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have room : (getCurrentEpoch m).toNat + 1 < 2 ^ 64 := by omega
+  -- `m`'s next epoch is before the far future, so the member is active there.
+  have before : getCurrentEpoch m + 1 < FAR_FUTURE_EPOCH := by
+    rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+    exact bound
+  have active := isActiveAt_of_unexited read unexited activated before
+  rcases held_or_popped window caps genesis pq toSource run start room active with
+    held | ⟨updates, ledger, i, h, inRead, notWritten, validator, found, stillActive⟩
+  · exact .inl ⟨held, mem_nextRefKeys_of_held pq held read⟩
+  · refine .inr ⟨updates, ledger, i, h, ?_⟩
+    unfold updatePopped
+    exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
+      validator, found, stillActive⟩
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
