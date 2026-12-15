@@ -981,7 +981,9 @@ private theorem excess_le_increment {bal t M I : UInt64} (hI : I ≠ 0)
 
 /-- **An applied target ends within one increment of its cap** (option (a) of item 1).
 
-Its balance fits the merge limit, `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
+Its balance is at most `MAX_EFFECTIVE_BALANCE_PQ` (b2ac52cef).
+
+The proof reads only the weaker bound `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
 
 Its threshold is at least that balance in whole increments, capped at `MAX_EFFECTIVE_BALANCE_PQ`.
 
@@ -1030,6 +1032,8 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
     rw [upgradeToPq_balances ok merge, kept, firstBal]
     rfl
   -- That balance is at most the cap of the merge loop (b2ac52cef).
+  --
+  -- `excess_le_increment` reads the weaker bound, the cap plus one increment.
   have fits : bal.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     have owners' := ownersDistinct_removeUnfinalizedRegistrations owners

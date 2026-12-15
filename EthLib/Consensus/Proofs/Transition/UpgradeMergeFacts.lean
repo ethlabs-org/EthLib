@@ -354,7 +354,9 @@ theorem upgradePqValidator_exit {v w : Validator} {epoch delay : Epoch}
 
 /-- At the upgrade to PQ, a validator with no exit gets none, or exits at the upgrade epoch.
 
-A consolidation source exits at the upgrade epoch in the merge. -/
+A drained consolidation source exits at the upgrade epoch in the merge (b2ac52cef).
+
+One that keeps a remainder keeps its exit there. -/
 theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     {u w : Validator} (before : pre.validators.data[i]? = some u)

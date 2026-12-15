@@ -15,7 +15,10 @@ The Heze validator registration request follows `work/pq-orbit-upstream-ready` a
 
 **Status: draft. The Lean, the controls and these rows are in place.**
 **The fixtures wait for pq-orbit-swarm task 454.**
-**`PqRing.ReservedCrossingControl` is unverified until the integrator's isolated run passes.**
+**`PqRing.ReservedCrossingControl` is verified by the integrator's isolated run at 9c2d36d46.**
+Its eight transfers each fill the target exactly and drain the source.
+It compiled in 56 s, 2:30.93 with dependencies, at a peak of 9.61 GiB, with no warnings.
+Only docs changed after that head.
 **The rows marked provisional wait for the owners' confirmation.**
 
 From b2ac52cef (fork.md :104–123, :129–138, :186–193) the merge loop moves part of a source.
@@ -78,6 +81,12 @@ From b2ac52cef (fork.md :104–123, :129–138, :186–193) the merge loop moves
 | --- | --- | --- |
 | `applyUpgradeConsolidation`, `applyUpgradeConsolidation_ok` | moves the whole balance and exits the source → takes `amount`; the source's record is `sourceRecord`, and the increment is positive | The partial fill |
 | `applyCappedConsolidation_ok`, `foldlM_applyCappedConsolidation_ok` | skip above `MAX_PQ + INC`, append the pair → skip at `MAX_PQ` or above, move the fill, append the triple | The partial fill |
+| `applyUpgradeConsolidation_slot` | takes the pair → takes the pair and the amount | The partial fill |
+| `processValidatorPqRegistrations_ok`, `mergeConsolidationRegistrations_ok` | the second loop folds `appliedConsolidations` → it folds `appliedTransfers` | The amount stays on the event |
+| `upgradeValidatorRegistrations_moves` | a fold of `applyUpgradeConsolidation` over pairs → over triples | As above |
+| `MassConsolidation.balanceOf_applyUpgradeConsolidation`, `balanceOf_foldlM_applyUpgradeConsolidation` | the balances are `move` of the pair → `transfer` of the event | As above |
+| `appliedConsolidations` | the second loop's pairs → the projection of `appliedTransfers` to pairs | Same value, read through the triples |
+| `MergeKeep.source` | private, over the zeroed record → public, `MergeKeep e v (sourceRecord preset e bal v)` | The source keeps a remainder |
 | `mergeConsolidationRegistrations_invariant` and the transfer invariant | the move step zeroes the source → it raises the target by `amount`, lowers the source by it, and writes `sourceRecord` | The partial fill |
 | `MassConsolidation.balanceOf_mergeConsolidationRegistrations` | the fold of `move` over `appliedConsolidations` → the fold of `transfer` over `(appliedTransfers pre).map transferEvent` | The amount stays on the event |
 | `MassConsolidation.upgradeTransfers_conserved` | the sum over `xs` after the pair fold → after the registration pass, over `xs` that holds every transfer's ends, with distinct owners | Each amount is at most its source's balance |
@@ -99,7 +108,7 @@ From b2ac52cef (fork.md :104–123, :129–138, :186–193) the merge loop moves
 The eight Run wrappers are `Run.processWithdrawalRequest_unchanged_of_moved`, `processConsolidationRequest_unchanged_of_source_moved`, `_of_target_moved`, `processVoluntaryExitRequest_unchanged_of_moved` and their `_xmss_` forms.
 **Premises not yet witnessed** for them (pq-orbit-swarm task 440): no control meets every premise on one post-upgrade state reached by a run.
 
-**Removed:** `appliedConsolidations_eq_cappedSelect`, `mergeLimit`, `mergeLimit_presets`, `inflow`, `foldl_move_apply`, `foldl_move_perm`, `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` and `upgradeTransfers_credit`.
+**Removed:** `appliedConsolidations_eq_cappedSelect`, `MassConsolidation.mergeLimit` (`DirectSafety.mergeLimit` stays), `mergeLimit_presets`, `inflow`, `foldl_move_apply`, `foldl_move_perm`, `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` and `upgradeTransfers_credit`.
 None had a reader outside the merge files.
 
 ### Controls

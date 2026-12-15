@@ -32,7 +32,7 @@ The partial fill, with `T` at 8,191 ETH and `S` at 32.5 ETH, effective balance 3
   Its exit and withdrawable epochs stay at `FAR_FUTURE_EPOCH`.
 - `partial_computed`: `S` has no self-registration, so `compute_validators` exits it at 10.
   It is unslashed with a far withdrawable epoch, so it is withdrawable at `10 + 2^14`.
-  Its balance and effective balance are those of the merge.
+  Its effective balance stays 31 ETH; the check does not read the balance.
 
 The skip at the cap, with `T` at 8,192 ETH and effective balance 64 ETH:
 - `cap_skipped`: the merge applies no transfer.

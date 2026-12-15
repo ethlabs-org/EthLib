@@ -8,13 +8,15 @@ import Mathlib.Data.List.Induction
 
 We follow each initial balance to its destination.
 
-`apply_upgrade_consolidation` moves the entire source balance (fork.md:117–130 at 05eaf56ec).
+`move` moves the entire source balance, as `apply_upgrade_consolidation` did at 05eaf56ec.
+
+From b2ac52cef it moves an amount, which `transfer` below models.
 
 If no target is a source, each balance moves at most once.
 
 The model uses natural numbers.
 
-`MassConsolidation.balanceOf_applyUpgradeConsolidation` proves that a successful transfer is `move`.
+`MassConsolidation.balanceOf_applyUpgradeConsolidation` proves that a transfer is `transfer`.
 -/
 
 @[expose] public section

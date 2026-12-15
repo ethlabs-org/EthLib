@@ -14,16 +14,17 @@ Not yet released.
   Only a source left with nothing exits in the merge.
 - **BREAKING CHANGE, statement change:**
   - `applyUpgradeConsolidation` takes the amount, and `appliedTransfers` lists the applied `(S, T, amount)` triples;
-  - the merge's transfer and invariant statements, `cappedSelect` and its readers, `balanceOf_mergeConsolidationRegistrations`, `upgradeTransfers_conserved`, `upgradeTransfers_perm`, `cappedSelect_target_le` and `upgradeToPq_balance_of_source` restate over transfers;
+  - the merge's transfer and invariant statements, `applyUpgradeConsolidation_slot`, `processValidatorPqRegistrations_ok`, `mergeConsolidationRegistrations_ok`, `upgradeValidatorRegistrations_moves`, `balanceOf_applyUpgradeConsolidation`, `balanceOf_foldlM_applyUpgradeConsolidation`, `cappedSelect` and its readers, `balanceOf_mergeConsolidationRegistrations`, `upgradeTransfers_conserved`, `upgradeTransfers_perm`, `cappedSelect_target_le` and `upgradeToPq_balance_of_source` restate over transfers;
+  - `MergeKeep.source` is public and reads `sourceRecord`;
   - `Hysteresis.upgrade` takes `bands`.
   PQ-FORK lists each, old → new.
 - **BREAKING CHANGE, provisional until the owners confirm:**
   - `movedAt`, `upgradeToPq_epochs_of_moved` and `upgradeToPq_exiting_of_moved` cover only a drained source;
   - `upgradeToPq_exitingAt_of_moved` and the eight Run wrappers of `ExitedRequests.lean` take `registeredAt pre S = false`.
-- **Removed:** `appliedConsolidations_eq_cappedSelect`, `mergeLimit`, `mergeLimit_presets`, `inflow`, `foldl_move_apply`, `foldl_move_perm`, `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` and `upgradeTransfers_credit`.
-- **New:** the transfer accounting (`transfer`, `inflowOf`, `outflowOf` and their laws), `appliedTransfers_eq_cappedSelect`, `mem_appliedTransfers_iff`, `appliedTransfers_active`, `appliedTransfers_source_lt`, `cappedSelect_amount_le`, `mergeConsolidationRegistrations_invariant_fits`, `sourceRecord_effectiveBalance`, `upgradeToPq_exit_of_applied`, `upgradeToPq_epochs_of_partial` and `registeredAt_eq_false_of_source`.
+- **Removed:** `appliedConsolidations_eq_cappedSelect`, `MassConsolidation.mergeLimit`, `mergeLimit_presets`, `inflow`, `foldl_move_apply`, `foldl_move_perm`, `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` and `upgradeTransfers_credit`.
+- **New:** the transfer accounting (`transfer`, `inflowOf`, `outflowOf` and their laws), `Transfer`, `transferEvent`, `sourceRecord`, `mergeCap`, `mergeCap_presets`, `drainedFold`, `drainedAt`, `movedAt_source`, `mem_appliedConsolidations_of_transfer`, `appliedTransfers_sources_terminal`, `upgradeTransfers_balance`, `sourceRecord_kept_witness`, `appliedTransfers_eq_cappedSelect`, `mem_appliedTransfers_iff`, `appliedTransfers_active`, `appliedTransfers_source_lt`, `cappedSelect_amount_le`, `mergeConsolidationRegistrations_invariant_fits`, `sourceRecord_effectiveBalance`, `upgradeToPq_exit_of_applied`, `upgradeToPq_epochs_of_partial` and `registeredAt_eq_false_of_source`.
 - **New control:** `PqRing.PartialFillControl`: the partial fill at both stages, the skip at the cap and the collision; the code before b2ac52cef skips the partial pair.
-- **Unverified:** `PqRing.ReservedCrossingControl` changes one line and needs more memory than the author's machine; it is unverified until the integrator's isolated run passes.
+- **Verified in isolation:** `PqRing.ReservedCrossingControl` changes one line; its eight transfers each fill the target exactly and drain the source. The integrator's run at 9c2d36d46 passed: 56 s, 2:30.93 with dependencies, peak 9.61 GiB, no warnings.
 - **Fixtures:** pending pq-orbit-swarm task 454.
 
 ### Registrations and pending consolidations may overlap (pq-orbit-swarm task 401)

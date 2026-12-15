@@ -9,7 +9,7 @@ import Mathlib.Data.List.Nodup
 /-!
 # The exit and withdrawable epochs of the PQ upgrade
 
-The upgrade exits a moved source at the fork epoch `F` (fork.md:117–130 at d6491af02).
+The upgrade exits a drained source at the fork epoch `F` (fork.md:104–123 at b2ac52cef).
 
 `compute_validators` then caps an unregistered validator's epochs (fork.md:297–334).
 
