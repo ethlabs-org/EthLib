@@ -115,7 +115,7 @@ theorem PqUpgradePreset.minimal : PqUpgradePreset Preset.minimal Config.minimal 
 /-- The index of each registration that the upgrade reads is a registered index. -/
 theorem pqRegisteredIndices_contains {pre : BeaconState preset .hegota}
     {r : ValidatorPQRegistration}
-    (member : r ∈ upgradeValidatorRegistrations pre) :
+    (member : r ∈ getValidatorPqRegistrations pre) :
     (pqRegisteredIndices pre).contains r.validatorIndex.toNat = true := by
   -- A fold of insertions holds its start and the key of each item.
   have grows : ∀ (items : List ValidatorPQRegistration) (start : Std.TreeSet Nat),
@@ -149,7 +149,7 @@ theorem PqUpgradeReady.of_registered {m : BeaconState preset .hegota}
     (witness : ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat, ∃ indices : List Nat,
       indices.Nodup ∧ preset.SLOTS_PER_EPOCH.toNat ≤ indices.length ∧
       ∀ i ∈ indices, ∃ v : Validator, m.validators.data[i]? = some v ∧
-        (∃ r ∈ upgradeValidatorRegistrations m, r.validatorIndex.toNat = i) ∧
+        (∃ r ∈ getValidatorPqRegistrations m, r.validatorIndex.toNat = i) ∧
         v.slashed = false ∧ isActiveValidator v (getCurrentEpoch m + offset.toUInt64) = true) :
     PqUpgradeReady m := by
   intro offset within

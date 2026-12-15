@@ -113,14 +113,15 @@ theorem removeUnfinalizedRegistrations_epoch {pre merged : BeaconState preset .h
   subst ok
   rfl
 
-/-- The filter writes the registrations only. -/
+/-- The filter writes the validator and builder registrations only. -/
 theorem removeUnfinalizedRegistrations_shape {pre merged : BeaconState preset .hegota}
     (ok : removeUnfinalizedRegistrations pre = merged) :
-    ∃ vs bs registrations consolidations withdrawals, merged = { pre with
+    ∃ vs bs registrations builderRegistrations consolidations withdrawals, merged = { pre with
       validators := vs, balances := bs, validatorPqRegistrations := registrations,
+      builderPqRegistrations := builderRegistrations,
       pendingConsolidations := consolidations, pendingPartialWithdrawals := withdrawals } := by
   subst ok
-  exact ⟨pre.validators, pre.balances, _, pre.pendingConsolidations,
+  exact ⟨pre.validators, pre.balances, _, _, pre.pendingConsolidations,
     pre.pendingPartialWithdrawals, rfl⟩
 
 /-- The upgrade to PQ carries the exit and consolidation queues of the Heze state.
@@ -135,7 +136,7 @@ theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset 
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   have carried := upgradeToPqMerged_queues upgraded
-  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
   exact carried
 
 /-- The filter keeps each pending partial withdrawal and pending consolidation. -/
