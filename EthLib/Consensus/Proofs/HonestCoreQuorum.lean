@@ -385,4 +385,21 @@ theorem committees_card_le_slotCommitteeMembers {state : BeaconState preset fork
     rw [List.length_flatMap, Array.size_flatten, ← Array.sum_toList, Array.toList_map]
     simp
 
+/-- **The quorum at a later state, from a margin at an earlier one.**
+
+Take a core `C` and honest members `K`, weighed by `a` at an earlier state and `t` at a later one.
+
+The core rises by at most `R`, and the honest members fall by at most `F`.
+
+Each weight at `t` is at most `M`, and `T` holds the committee members of the last slot.
+
+If `3 a(K) ≥ 2 a(C) + 2R + 3F + 3 |T| M`, the honest members outside `T` hold two thirds at `t`. -/
+theorem quorum_of_margin {a t : ValidatorIndex → Nat} {C K T : Finset ValidatorIndex}
+    {R F M : Nat} (rise : stake t C ≤ stake a C + R) (fall : stake a K ≤ stake t K + F)
+    (bounded : ∀ v, t v ≤ M)
+    (margin : 2 * stake a C + 2 * R + 3 * F + 3 * (T.card * M) ≤ 3 * stake a K) :
+    2 * stake t C ≤ 3 * stake t (K \ T) := by
+  have cut := stake_le_sdiff_add_card bounded K T
+  omega
+
 end EthLib.Consensus
