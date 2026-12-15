@@ -156,17 +156,24 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some pubkey := (field yaml "pubkey").bind hexBytes | return false
       let some message := (field yaml "message").bind hexBytes | return false
       let some signature := (field yaml "signature").bind hexBytes | return false
-      let some output := field yaml "output" | return false
-      -- Inputs of other lengths cannot reach the verifier, so the case fails.
-      if hk : pubkey.size = 36 then
-        if hm : message.size = 36 then
-          if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
-            let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
-              ⟨signature.data, hs⟩
-            return verdict == (output == "true")
-          else return false
-        else return false
-      else return false
+      -- The expected result is exactly `true` or `false`, read as the raw scalar of its line.
+      let scalar := (yaml.splitOn "\n").findSome? fun line =>
+        (line.trimAscii.toString.dropPrefix? "output:").map (·.toString.trimAscii.toString)
+      let some expected := (match scalar with
+        | some "true" => some true
+        | some "false" => some false
+        | _ => none) | return false
+      -- A pubkey or message of another length is not a case of this format, so it fails.
+      let some ⟨pubkey, hk⟩ := (if hk : pubkey.size = 36 then some ⟨pubkey, hk⟩ else none :
+        Option { b : ByteArray // b.size = 36 }) | return false
+      let some ⟨message, hm⟩ := (if hm : message.size = 36 then some ⟨message, hm⟩ else none :
+        Option { b : ByteArray // b.size = 36 }) | return false
+      if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
+        let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
+          ⟨signature.data, hs⟩
+        return verdict == expected
+      -- A signature of another length must fail to decode, and so not verify.
+      else return (Cryptography.Xmss.SingleTree.decodeSignature signature).isNone && !expected
     tally := tally.add case.toString ok
   return tally
 
@@ -292,7 +299,19 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
       encode
   | "epoch_processing" =>
+    -- The exports have no preregistration expiry step, so the fixtures call the rule itself.
+    if handler == "preregistration_expiry" then
+      return encode (Consensus.processPreregistrationExpiry state (by decide))
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
+  | "sanity" =>
+    -- A slots case runs the slots it names, as the export of `processSlots` does.
+    --
+    -- The file holds the count on its first line, then the end-of-document marker.
+    let text ← IO.FS.readFile (case / "slots.yaml")
+    let some slots := ((text.splitOn "\n").headD "").trimAscii.toString.toNat? | return none
+    let some count := (Base.Uint64.ofNatChecked slots).toOption | return none
+    let some target := (Base.Uint64.addChecked state.slot count).toOption | return none
+    return (Consensus.processSlots config .bls state target).toOption.bind encode
   | _ => return none
 
 /-- The Heze state after one operation of a reference test, or none when the operation fails. -/
@@ -314,10 +333,12 @@ A case agrees when the step gives exactly that state, or fails where no state af
 def pqReftests (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let base := root / "tests/consensus/pq/minimal/pq"
-  for runner in ["operations", "epoch_processing", "fork"] do
+  for runner in ["operations", "epoch_processing", "fork", "sanity"] do
     for handler in ← caseDirs (base / runner) do
       -- EthLib's own cases of the same runner have no `pyspec_tests` directory.
       unless ← (handler / "pyspec_tests").pathExists do continue
+      -- The family `pq-slashing-blocks` reads the block cases of `sanity`.
+      if runner == "sanity" && handler.fileName != some "slots" then continue
       for case in ← caseDirs (handler / "pyspec_tests") do
         let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
           else pure ""
@@ -539,9 +560,22 @@ def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
       | .ok after, some post =>
         (Serialization.Ssz.SszType.serialize after).toOption == some post
       | .error (.tooManyOperations count limit), none =>
-        let expectedCount := if case.fileName == some
-          "invalid_attester_slashing_signatures_one_over_limit" then 65 else 66
-        count == expectedCount && limit == 64
+        -- The case's block names the count, and the preset the limit, of the check it fails.
+        --
+        -- As in the spec, the slashing signatures count toward the attestation signatures too.
+        let body := block.message.body
+        let slashings := body.attesterSlashings.data.foldl (fun n slashing =>
+          n + slashing.attestation1.attestingIndices.data.size +
+            slashing.attestation2.attestingIndices.data.size) 0
+        let attestations := body.attestations.data.foldl (fun n attestation =>
+          n + attestation.aggregationBits.bits.count true) 0 + slashings
+        let preset := Consensus.Preset.minimal
+        let attestationLimit := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+        let slashingLimit := preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
+        if attestationLimit < attestations then
+          count == attestations && limit == attestationLimit
+        else
+          slashingLimit < slashings && count == slashings && limit == slashingLimit
       | _, _ => false
     tally := tally.add case.toString agrees
     let .ok stateRoot := Serialization.Ssz.SszType.hashTreeRoot state
