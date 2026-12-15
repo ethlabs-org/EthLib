@@ -63,7 +63,7 @@ theorem minWeight_attained {x : ForkedBeaconState preset} :
 /-- A tail that ends in a later epoch than it starts enters that epoch by a slot.
 
 It splits at that slot: a run to the slot's input, the slot, and a run in the last epoch. -/
-theorem Run.lastEpochEntry {x : ForkedBeaconState preset} :
+theorem _root_.EthLib.Consensus.Run.lastEpochEntry {x : ForkedBeaconState preset} :
     ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
       getCurrentEpoch x.state < getCurrentEpoch y.state →
       ∃ (m R : ForkedBeaconState preset) (pre : Run config checks x m)
@@ -121,5 +121,63 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
   · have up := StakeFall.actualBalanceAt_le_of_hysteresis atY matchedY below
     omega
   · omega
+
+/-! ## The fall of a position from the start of a tail to a later state -/
+
+/-- From PQ, a position falls from `x` to a later state `m` by at most its charged events.
+
+The events are those of the run from `x` to the first state `R` of the epoch of `m`.
+
+That run is a prefix of the run to `m`. The fall is at most the position's penalties and
+partial withdrawals there, the window term, and the deficit `d` at `x`.
+
+The position must be in the registry and active at `R`, whose registry is within its limit.
+
+When `m` is in the epoch of `x`, the run is empty: effective balances do not change in an epoch.
+-/
+theorem position_fall {g x m : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pre : Run config checks x m) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand) {i d : Nat}
+    (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
+    (inside : i < x.state.validators.data.size)
+    -- At the first state of the epoch of `m`, the position is present and active.
+    (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
+      getCurrentEpoch R.state = getCurrentEpoch m.state →
+      i < R.state.validators.data.size ∧ StakeFall.activeAt R i = true ∧
+        R.state.RegistryWithinLimit) :
+    ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R m)
+      (events : List (BalanceEvent preset)),
+      seg.append post = pre ∧
+        seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events ∧
+        effectiveAt x i ≤ effectiveAt m i + StakeFall.penalties i events +
+          StakeFall.partials i events + StakeFall.windowTerm preset + d := by
+  by_cases later : getCurrentEpoch x.state < getCurrentEpoch m.state
+  · obtain ⟨m', R, first, ok, post, split, entered, epochR⟩ := pre.lastEpochEntry later
+    have seg := first.snoc (.slot ok)
+    obtain ⟨events, replayed⟩ :
+        ∃ events, (first.snoc (.slot ok)).balanceEvents (getCurrentEpoch R.state).toNat =
+          .ok events := by
+      obtain ⟨events, replayed, -⟩ := history.balanceEvents_bounded (first.snoc (.slot ok))
+        genesis (getCurrentEpoch R.state).toNat
+      exact ⟨events, replayed⟩
+    have pqM : .pq ≤ m'.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
+    have atR := StakeFall.hysteresis_of_pq_boundary ok pqM bands entered
+    obtain ⟨insideR, activeR, withinR⟩ := entry (first.snoc (.slot ok)) post epochR
+    have fall := window_fall_charged_of_deficit genesis history (first.snoc (.slot ok)) pq caps
+      atX atR withinR replayed inside activeR
+    have kept := post.effectiveKept_of_same_epoch epochR.symm i insideR
+    refine ⟨R, first.snoc (.slot ok), post, events, split, replayed, ?_⟩
+    rw [kept]
+    exact fall
+  · have same : getCurrentEpoch m.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (UInt64.not_lt.mp later) (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have kept := pre.effectiveKept_of_same_epoch same i inside
+    refine ⟨x, .nil, pre, [], Run.nil_append pre, rfl, ?_⟩
+    rw [kept]
+    simp only [StakeFall.penalties, StakeFall.partials, List.map_nil, List.sum_nil]
+    have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) i = effectiveAt x i :=
+      rfl
+    omega
 
 end EthLib.Consensus.DirectSafety
