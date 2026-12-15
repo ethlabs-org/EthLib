@@ -352,4 +352,19 @@ theorem heldCore_of_run_next (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (by change (E + 2).toNat = (getCurrentEpoch after).toNat + 1; omega)
     (by change _ ≤ (getCurrentEpoch after).toNat + 2; omega)]
 
+/-- Removing a set of members costs at most their count times a bound on each weight.
+
+This is the `L` term: the honest core members in the committees of the last slot. -/
+theorem stake_le_sdiff_add_card {w : ValidatorIndex → Nat} {M : Nat} (bounded : ∀ v, w v ≤ M)
+    (S T : Finset ValidatorIndex) : stake w S ≤ stake w (S \ T) + T.card * M := by
+  classical
+  have split : stake w (S \ T) + stake w (S ∩ T) = stake w S := by
+    unfold stake
+    rw [← Finset.sum_union (Finset.disjoint_sdiff_inter S T), Finset.sdiff_union_inter]
+  have inter : stake w (S ∩ T) ≤ T.card * M := by
+    calc stake w (S ∩ T) ≤ stake w T := stake_mono Finset.inter_subset_right
+      _ ≤ ∑ _v ∈ T, M := Finset.sum_le_sum fun v _ => bounded v
+      _ = T.card * M := Finset.sum_const_nat fun _ _ => rfl
+  omega
+
 end EthLib.Consensus
