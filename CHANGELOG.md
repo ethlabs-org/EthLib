@@ -26,11 +26,11 @@ pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8
 
 New, no breaking change (pq-orbit-swarm task 411): `Proofs/CoreEntryProgress.lean`.
 
-- New: `walkCoreEntrants_stall`, `RankedWithEntrant`, `RankedWithEntrant.of_computed`, `RankedWithEntrant.stall` and `RankedWithEntrant.admits`: a ranked core update with a waiting entrant that admits nobody writes the carry read plus the churn, below `3 * B`, or below `B` with an empty retained core; once the budget reaches that cost, it admits.
-- New: `Stalls`, `CarryLinked`, `churnsRead`, `Stalls.carry`, `Stalls.progress`, `Stalls.progress_mainnet` and `Stalls.progress_minimal`: over consecutive stalls the carry is the sum of the churns, and an entrant is admitted once they reach the cost.
-- New: `coreEntry_figures`, `getCoreEntryChurnLimit_ge` and `churnsRead_ge`: the decided counts of updates on mainnet and minimal, and the churn floor.
+- New: `walkCoreEntrants_stall`, `RankedWithEntrant`, `RankedWithEntrant.of_computed`, `RankedWithEntrant.of_candidate`, `RankedWithEntrant.stall` and `RankedWithEntrant.admits`: a ranked core update with a waiting entrant that admits nobody writes the carry read plus the churn, below `3 * B`, or below `B` with an empty retained core; once the budget reaches that cost, it admits.
+- New: `UpdateInput`, `UpdateStalls`, `Run.Stalls`, `epochAt`, `churnsRead`, `Run.carry_of_stalls`, `Run.admits_of_stalls`, `Run.admits_mainnet` and `Run.admits_minimal`: from PQ, over a run whose updates stall, the carry is the first carry plus the churns read, and an entrant is admitted once they reach the cost.
+- New: `coreEntry_figures`, `getCoreEntryChurnLimit_ge` and `churnsRead_ge`: the least counts of updates that reach the cost from zero at the preset floors, and the churn floor.
 - New: `rankedEntrants_ne_nil`: the entrant list is non-empty when the retained core is short and a non-exiting candidate lies outside it.
-- New: `CarryIs`, `Run.carry_of_same_epoch`, `advanceSlot_carry_crossing`, `advanceSlotAcross_of_pq`, `attestingSetUpdate_core` and `Run.carry_link`: along a run from PQ the carry one update writes is the carry the next update reads.
+- New: `CarryIs`, `Run.carry_of_same_epoch`, `advanceSlot_carry_crossing`, `advanceSlotAcross_of_pq`, `coreUpdateEpoch` and `attestingSetUpdate_core`: the carry inside one epoch and across a crossing slot.
 - Changed: `coreEntryBalance_of_tail` (`Proofs/Transition/CoreEntryBound.lean`) is public, with its statement unchanged.
 
 ### From PQ, over any number of epochs, a fall in effective balance is booked
