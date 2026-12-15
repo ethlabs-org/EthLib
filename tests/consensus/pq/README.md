@@ -253,6 +253,31 @@ The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of
 
 ## How the cases were produced
 
+### The consolidation sync pin
+
+The consolidation line syncs pq-ring and moves its pin to `a38bf7c07e61621b96714f1eed20ebba0928e85c` of `work/pq-orbit-upstream-ready` (pq-orbit-swarm task 405).
+Every case whose test exists at `a38bf7c07` was regenerated there from its own test:
+
+- the 76 reference cases that `pq-reftests` and `pq-slashing-blocks` run, which includes the 14 attesting set update cases of the drift-weighted core churn (first generated at `8474b4377e38dbdbff3064bfce86d9ce35723420`) and `fork_drops_unfinalized_builder_registrations` (first generated on `dcf80de991b39b547e913441b86db00fafdf687a` with the change of `ab9d310cc46eaeaf88d643bf84853e96185a856a`), which now has its own test;
+- every case of the generator, from its 27 tests: the attesting set, withdrawal, signature, signing, signature list and block attestation cases, and the registration pass cases.
+
+Each test passed at `a38bf7c07`, and two runs of the generator gave the same bytes.
+59 reference cases and 42 generator cases changed bytes, since the states they hold change at `a38bf7c07`; the others kept them.
+No case was regenerated from the code.
+The three pending fork cases have no test at `a38bf7c07` and keep their bytes from `d6491af02`.
+
+At `a38bf7c07` the test `test_orbit_flag_deltas_scaled_inactivity_not` is in `test/pq/unittests/test_attesting_set.py`, and the reference-test run writes no case for a unit test.
+So besides the yields around the reward step, `test/pq/epoch_processing/test_process_rewards_and_penalties.py` imports that test, and the run writes its case under `rewards_and_penalties`:
+
+```python
+from eth_consensus_specs.test.pq.unittests.test_attesting_set import (  # noqa: F401
+    test_orbit_flag_deltas_scaled_inactivity_not,
+)
+```
+
+The commands below ran in a checkout of `a38bf7c07`.
+Where the sections below name an earlier generation commit for a case that has a test at `a38bf7c07`, that commit is where the case was first generated.
+
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
 Each test also asserts the claim of its cases, so a run that writes them has checked them.
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
@@ -268,7 +293,7 @@ Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `work/pq-orbit-upstream-ready`
-- Generation commit: `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` for every nonpending case whose bytes hold a PQ `Validator`; the three pending fork cases and the cases that hold none keep the pins named below.
+- Generation commit: `a38bf7c07e61621b96714f1eed20ebba0928e85c` for every case whose test exists there; the three pending fork cases keep `d6491af02`, and the Heze cases keep the pins named below.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 ### The sweep threshold field
@@ -301,7 +326,7 @@ Each expected signature of the signing cases is what the specification returned,
 
 ### Commands
 
-In a checkout of `60f972c2b`, link the generator in as a test package, build the specification and run the tests.
+In a checkout of `a38bf7c07`, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
 
 ```bash

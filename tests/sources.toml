@@ -82,12 +82,11 @@ directories = ["tests/consensus/pq"]
 commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
 directories = ["tests/consensus/pq"]
 
-# The roots of PQ attestations whose signature is a list of XMSS signatures.
-# The slashing-limit block cases were generated here, and now come from the PQ sweep threshold
-# field pin below.
+# The roots of PQ attestations whose signature is a list of XMSS signatures, and the slashing-limit
+# block cases, were generated here, and now come from the PQ consolidation sync pin below.
 [repositories."ethlabs-org/consensus-specs (PQ signature lists)"]
 commit = "f66bfa8c918d4c07161b2ca9a254647a3e400092"
-directories = ["tests/consensus/pq"]
+directories = []
 
 # The parent of the PQ signature lists pin, where the signatures are still one byte list.
 # No vector directory comes from this commit: it is the control that the README compares with.
@@ -113,12 +112,11 @@ directories = []
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
 directories = []
 
-# The cases whose bytes hold a PQ `Validator`, regenerated once it gains `sweep_threshold`:
-# the reference cases, the attesting set, withdrawal, signature, signing and block attestation
-# cases, and the slashing-limit block cases (pq-orbit-swarm task 395).
+# The cases whose bytes hold a PQ `Validator` were regenerated here once it gained `sweep_threshold`
+# (pq-orbit-swarm task 395), and now come from the PQ consolidation sync pin below.
 [repositories."ethlabs-org/consensus-specs (PQ sweep threshold field)"]
 commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
-directories = ["tests/consensus/pq"]
+directories = []
 
 # The Heze builder registration cases, from the pin where a builder registration records its slot.
 [repositories."ethlabs-org/consensus-specs (PQ builder registration slot)"]
@@ -127,21 +125,28 @@ directories = ["tests/consensus/pq"]
 
 # The test and patch pin of `fork_drops_unfinalized_builder_registrations`: the upgrade that drops
 # unfinalized builder registrations, as it does validator registrations.
-# The case's bytes are generated on the base below with this commit's change applied.
-# `tests/consensus/pq/README.md` gives the recipe.
+# The case now comes from its own test at the PQ consolidation sync pin below.
 [repositories."ethlabs-org/consensus-specs (PQ builder registration finality, test and patch pin)"]
 commit = "ab9d310cc46eaeaf88d643bf84853e96185a856a"
-directories = ["tests/consensus/pq"]
+directories = []
 
-# The generation base of `fork_drops_unfinalized_builder_registrations`: the upgrade without the
-# consolidation merge, with the change of the pin above applied (README recipe).
+# The earlier generation base of `fork_drops_unfinalized_builder_registrations`.
 [repositories."ethlabs-org/consensus-specs (PQ builder registration finality, generation base)"]
 commit = "dcf80de991b39b547e913441b86db00fafdf687a"
-directories = ["tests/consensus/pq"]
+directories = []
 
-# The attesting-set update cases of the drift-weighted core churn (5f07d0fe8), from its own tests.
+# The attesting-set update cases of the drift-weighted core churn (5f07d0fe8) were generated here,
+# and now come from the PQ consolidation sync pin below.
 [repositories."ethlabs-org/consensus-specs (PQ drift-weighted core churn)"]
 commit = "8474b4377e38dbdbff3064bfce86d9ce35723420"
+directories = []
+
+# The consolidation pin of the sync with pq-ring (pq-orbit-swarm task 405).
+# Every case whose test exists here was regenerated from its own test: the reference cases,
+# and the attesting set, withdrawal, signature, signing, signature list and block attestation
+# cases of the generator. Each test passed, and two generator runs gave the same bytes.
+[repositories."ethlabs-org/consensus-specs (PQ consolidation sync)"]
+commit = "a38bf7c07e61621b96714f1eed20ebba0928e85c"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.
