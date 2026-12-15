@@ -93,6 +93,13 @@ At this line's head `ProposalConditions.registered` still asks for a BLS key at 
 So `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` do not count as reachable coverage for a nonempty honest set.
 Part 1 of pq-orbit-swarm task 434 (pq-ring c2524660c) changes this to the XMSS key, after this sync's pin.
 
+### Coverage caveat: the stock fork schedules
+
+This sync's pin predates pq-orbit-swarm task 436 (pq-ring b6ba3b8fe, `Config.ScheduledFrom`).
+So at this line's head the four preset corollaries of `confirmedWalk_end_on_honest_heads_pq` and `voterLossIn_le_capacity_mainnet` still use the stock schedules, where the PQ fork epoch is never reached, and they do not count as reachable PQ coverage.
+A later sync brings in `Config.ScheduledFrom` together with the consolidation-specific proof changes it needs.
+Witnesses for pq-orbit-swarm tasks 439-441 need concrete ordered fork epochs whose slots fit: a finite fork epoch alone need not be reachable.
+
 ### Premises not yet witnessed: `PinUpgradeCarries` (pq-orbit-swarm task 437)
 
 These results still take `carries : PinUpgradeCarries config .bls g` ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)), directly or through their premises.
