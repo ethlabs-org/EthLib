@@ -379,6 +379,15 @@ theorem processBlock_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
       capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.block caps ok).1.monotone i v found
 
+/-- From PQ, a run keeps every sweep threshold at least `MIN_ACTIVATION_BALANCE`.
+
+From PQ no upgrade is due, so no registration premise is needed. -/
+theorem Run.sweepThresholdsFloored_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    (floored : SweepThresholdsFloored x.state) : SweepThresholdsFloored y.state :=
+  (CapStep.run run caps fun _ _ before => absurd pq (Nat.not_le_of_lt before)).1.floored caps
+    floored
+
 /-- From PQ, an existing validator's own cap does not fall along a run.
 
 No upgrade is due from PQ, so each slot and each block keeps the fork.
@@ -402,8 +411,7 @@ theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
     have mPq : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
     -- From PQ no registration premise is needed, and the run keeps the floor.
     have mFloored : SweepThresholdsFloored m.state :=
-      (CapStep.run pre caps fun _ _ before => absurd pq (Nat.not_le_of_lt before)).1.floored
-        caps floored
+      pre.sweepThresholdsFloored_of_pq caps pq floored
     cases step with
     | slot ok =>
       obtain ⟨f, t⟩ := m

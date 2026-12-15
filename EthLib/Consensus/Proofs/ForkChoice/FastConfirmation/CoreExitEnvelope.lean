@@ -251,7 +251,8 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
       have cohort : pinCohortMember pulled fin i.toNat = true := by
         simp [pinCohortMember, readB, exitEq]; omega
-      obtain ⟨b', readB', up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq _ _ read
+      obtain ⟨b', readB', up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq
+        (pre.sweepThresholdsFloored genesis caps) _ _ read
       obtain rfl := Option.some.inj (readB.symm.trans readB')
       have live : getCurrentEpoch split < v.exitEpoch := by
         rw [UInt64.lt_iff_toNat_lt, ← life.exitEpoch set]
@@ -287,7 +288,8 @@ private theorem pinPrice_le_capAt {g : ForkedBeaconState preset} (genesis : Gene
   cases read : split.validators.data[i.toNat]? with
   | none => simp [pinPrice, cohort, balanceAt, read]
   | some v =>
-    obtain ⟨b, readB, up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq _ _ read
+    obtain ⟨b, readB, up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq
+        (pre.sweepThresholdsFloored genesis caps) _ _ read
     have bal := effectiveWithinOwnCap capsAligned pre genesis caps pq v (Array.mem_of_getElem?
         read) (live v read)
     simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using

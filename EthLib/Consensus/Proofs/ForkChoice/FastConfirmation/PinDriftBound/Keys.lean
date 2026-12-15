@@ -3618,7 +3618,8 @@ private theorem Ctx.step_facts {g x m : ForkedBeaconState preset} {high : ℕ}
     have := c.quotientTwo
     omega
   refine ⟨positiveQ,
-    UInt64.le_iff_toNat_le.mp (Internal.minimum_cap c.caps val),
+    UInt64.le_iff_toNat_le.mp
+      (Internal.minimum_cap_of_lt_pq c.caps (Nat.lt_trans mEarly (by decide)) val),
     ?_, le_smul_ceilDiv (β := Nat) positiveQ⟩
   have := Run.effectiveBalance_capped_of_lt_pq (c.shared.append hm) c.genesis c.caps
       (Nat.lt_trans mEarly (by decide)) val (Array.mem_of_getElem? found)
@@ -4680,8 +4681,17 @@ theorem Run.new_key_effective_floor {g x y : ForkedBeaconState preset}
       omega)
     (fun p member => by
       obtain ⟨⟨val, found⟩, -⟩ := floors p member
-      have := UInt64.le_iff_toNat_le.mp
-        (Internal.minimum_cap caps (h := p.fork) val)
+      -- The path stays before Gloas, so before PQ.
+      have pEarly : p.fork < .pq := by
+        refine Nat.lt_of_le_of_lt ?_ (Nat.lt_trans nEarly (by decide))
+        rcases (pre0.snoc (Step.slot ok)).mem_balancePath_split member with
+          ⟨-, rest, -⟩ | ⟨q, n', -, ok', rest, adv, -, -, rfl, -⟩
+        · exact fork_le_of_chainSteps rest.chainSteps
+        · exact Nat.le_trans
+            (show q.fork ≤ n'.fork from
+              fork_le_of_chainSteps (Run.nil.snoc (Step.slot ok')).chainSteps)
+            (fork_le_of_chainSteps rest.chainSteps)
+      have := UInt64.le_iff_toNat_le.mp (Internal.minimum_cap_of_lt_pq caps pEarly val)
       simpa [PinTerms.capAt, found] using this)
   have sameEff : effectiveAt y i = effectiveAt n i := by
     have inside : i < n.state.validators.data.size := by

@@ -2337,7 +2337,7 @@ theorem cap_floor_sum (h : Setting config checks g split fin pulled anc counted 
       simp only [List.mem_map]
       rintro _ ⟨v, -, rfl⟩
       exact UInt64.le_iff_toNat_le.mp
-        (Internal.minimum_cap h.caps v))
+        (Internal.minimum_cap_of_lt_pq h.caps h.beforePq v))
   simpa [smul_eq_mul, Nat.mul_comm] using this
 
 /-- A sum over a subset can be extended by zero to use the ambient set's pointwise bounds. -/
@@ -2997,8 +2997,8 @@ theorem slash_floor_across (h : Setting config checks g split fin pulled anc cou
           (parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat := by
       simp [Internal.slashW, rb, Internal.slashPenalty_eq, PinTerms.slashPenaltyAt, electra]
     rw [hW]
-    exact Nat.div_le_div_right ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra
-      v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq))
+    exact Nat.div_le_div_right ((Internal.capAt_le_capMax_of_lt_pq (z := ⟨fork, pulled⟩) h.caps
+      electra h.beforePq v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq))
   -- the floor of a slashed key from a state to R
   have slashedTail : ∀ {a : BeaconState preset fork}
       (runA : Run config checks ⟨fork, c⟩ ⟨fork, a⟩)

@@ -1962,7 +1962,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       h.genesis h.caps h.beforePq v.toNat)
       (Nat.le_trans le
         (Internal.capAt_le_capFor config pulled anc fin v.toNat
-          ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
+          ((Internal.capAt_le_capMax_of_lt_pq (z := ⟨fork, pulled⟩) h.caps electra h.beforePq
+            v.toNat).trans
             (Internal.capMaxAt_le_electra h.caps h.beforePq))))
   have maxLe : M ≤ (pinTerms config pulled anc fin).ebUp v.toNat +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
@@ -2232,7 +2233,8 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
         have capsLater := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (fromC.append tail)
           v.toNat
         have forOf := Internal.capAt_le_capFor config pulled anc fin v.toNat
-          ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps h.electra v.toNat).trans
+          ((Internal.capAt_le_capMax_of_lt_pq (z := ⟨fork, pulled⟩) h.caps h.electra h.beforePq
+            v.toNat).trans
             (Internal.capMaxAt_le_electra h.caps h.beforePq))
         exact ⟨by omega, Internal.short_start_floor h.bands.1
           (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)
