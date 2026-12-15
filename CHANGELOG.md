@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ known answers take the pq-orbit test batch
+
+pq-orbit-swarm task 406 adds the new cases of consensus-specs PRs 8 and 10 to 29 that a known-answer family reads, from pq-orbit 3ae1fd487, and lists the others in `tests/consensus/pq/README.md` with the reason. No Lean statement changes.
+
+- Known answers: three `operations/attestation` cases and four `fork` cases (`pq-reftests`), `sanity/blocks/attestation_and_slashing_signatures_at_limit` (`pq-slashing-blocks`), and seven `general/pq/xmss/verify` cases (`pq-xmss-verify`).
+
 ### From PQ, over any number of epochs, a fall in effective balance is booked
 
 pq-orbit-swarm task 425 adds `Proofs/StakeFall/Ledger.lean` and `Proofs/StakeFall/Window.lean`.

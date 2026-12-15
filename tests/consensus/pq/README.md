@@ -235,6 +235,55 @@ Its specification differs from c49bb00df only in formatting and comments, and fr
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
+## The pq-orbit test batch: consensus-specs PRs 8 and 10 to 29
+
+pq-orbit-swarm task 406 takes the new cases of these pull requests, which merged into pq-orbit with the batch at `3ae1fd48777b1adaa6f71089de0563cf399a6127` (PRs 10 to 29) and in ff59f2288 (PR 8).
+Each case below is either kept, because a family reads it, or listed with the reason no family reads it.
+The bindings' pytest suites read the upstream release archives, not this directory, so none of them reads a PQ case.
+
+### Kept, from `3ae1fd48777b1adaa6f71089de0563cf399a6127`
+
+Each case comes from its own test at that commit, after `make build`, with the reference-test command below and its test path as `cd tests/core/pyspec/eth_consensus_specs/test` gives it; every test named passes there.
+
+```bash
+cd tests/core/pyspec/eth_consensus_specs/test
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
+  --reftests --reftests-output="$REF" \
+  'pq/block_processing/test_process_attestation.py::test_proposer_reward_scales_previous_epoch_orbit_attester[minimal]' \
+  'pq/block_processing/test_process_attestation.py::test_invalid_signatures_one_extra_within_committee[minimal]' \
+  'pq/block_processing/test_process_attestation.py::test_invalid_signatures_one_short_within_committee[minimal]' \
+  'pq/fork/test_pq_fork_basic.py::test_fork_many_next_epoch[minimal]' \
+  'pq/fork/test_pq_fork_basic.py::test_fork_random_large_validator_set[minimal]' \
+  'pq/fork/test_pq_fork_basic.py::test_fork_random_low_balances[minimal]' \
+  'pq/fork/test_pq_fork_basic.py::test_fork_random_misc_balances[minimal]' \
+  'pq/sanity/test_blocks.py::test_attestation_and_slashing_signatures_at_limit[minimal]'
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --fork=pq \
+  --reftests --reftests-output="$REF" pq/xmss/test_verify.py
+```
+
+
+- `operations/attestation` (family `pq-reftests`), from `pq/block_processing/test_process_attestation.py`:
+  `proposer_reward_scales_previous_epoch_orbit_attester` (PR 12), `invalid_signatures_one_extra_within_committee` and `invalid_signatures_one_short_within_committee` (the batch's 1b13fad50).
+- `fork/fork` (family `pq-reftests`), from `pq/fork/test_pq_fork_basic.py` (PR 14): `fork_many_next_epoch`, `fork_random_large_validator_set`, `fork_random_low_balances` and `fork_random_misc_balances`.
+- `sanity/blocks` (family `pq-slashing-blocks`), from `pq/sanity/test_blocks.py` (PR 21): `attestation_and_slashing_signatures_at_limit`.
+- `general/pq/xmss/verify` (family `pq-xmss-verify`), from `pq/xmss/test_verify.py` (PR 15), run with `--preset=general`: seven `xmss_verify_*` cases, all but `xmss_verify_invalid_wrong_length`.
+  The run writes them under `general/pq/xmss/verify/xmss/`; they are copied one level up, beside the earlier verify cases.
+
+### Not read by any family
+
+- `general/pq/xmss/verify/xmss_verify_invalid_wrong_length` (PR 15): its 1,893-byte signature does not decode, and `pq-xmss-verify` fails every input that is not 1,894 bytes.
+- `sanity/blocks/invalid_attestation_and_slashing_signatures_over_limit` (PR 21): EthLib rejects its block with `tooManyOperations 129 128`, as the specification does, and `pq-slashing-blocks` expects 65 or 66 signatures against 64.
+- `random/random`, `randomized_0` to `randomized_15` (PR 13, `pq/random/test_random.py`): each runs a sequence of blocks; `pq-slashing-blocks` runs only a block's first block with signatures accepted.
+- `transition/core`, `transition_stake_totals` (PR 28, `pq/transition/test_stake_totals.py`) and `transition_earlier_forks_at_genesis` (`pq/transition`, the batch's 819da3f6a), and the 22 generic Heze-to-PQ transition cases that PR 14 enables in `altair/transition/` and `deneb/transition/` at `--fork=pq`: no family runs blocks across the upgrade.
+- `fork_choice/upgrade/fork_choice_ptc_redrawn_at_f_and_f_plus_1` (PR 22, `pq/fork_choice/test_upgrade.py`), and the `config.yaml` that PR 11 adds to the upgrade cases: no family runs a PQ fork-choice case.
+- `networking/gossip_beacon_attestation`, `gossip_beacon_attestation__committee_from_head_state_not_checkpoint_state` (PR 20) and `gossip_beacon_attestation__valid_target_one_epoch_before_head_state` (PR 12): no family runs a PQ gossip case.
+- `sanity/slots/top_up_at_epoch_end_ranks_candidate_into_core` (PR 12, `pq/sanity/test_slots.py`): no family runs slot processing.
+- `epoch_processing/preregistration_expiry` (PR 8, ff59f2288): the epoch steps of `Exports.runEpochStep` have no `preregistration_expiry` handler. On pq-orbit e8d281ddb the file's six tests pass and write six cases, the four builder cases new with PR 8.
+- `fast_confirmation` (PR 10): 193 tests of `phase0/fast_confirmation/` run at `--fork=pq`; no family runs a fast-confirmation case. Five of them fail from 5f07d0fe8 until e8d281ddb (task 418), and pass on e8d281ddb.
+- Mainnet: PR 17 runs seven tests on the mainnet preset and PR 25 fixes five tests at mainnet generation; every PQ family reads the minimal preset only.
+- Unit tests, which write no case: `pq/unittests/test_pq_mutation_gaps.py` (PR 16), the unit tests of PR 17, `test_gossip_head_state_signer.py` (PR 19), `test_attesting_set.py` (PR 23), `test_payload_vote_counts.py` (PR 29), and the churn-limit and validator unit tests of PR 25.
+- Changes to cases already kept: PR 18 gives the invalid signature-limit blocks their state root, PR 23 removes the empty `attesting_set_update` cases, and PRs 24, 26 and 27 run config-dependent fork and epoch cases under their fork's config. The kept cases already come from `3ae1fd487` or later, so they carry these changes.
+
 ## How the cases were produced
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
