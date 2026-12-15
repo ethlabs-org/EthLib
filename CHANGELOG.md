@@ -420,6 +420,21 @@ The statement changes fall into three groups, and each line below names its grou
   `MergeSelfControl`, `RegistrationKeysControl` and `ReservedCrossingControl` are retired; `NoMergeControl` is new, and `StoredCapCrossingControl` restates the stored-cap half of `ReservedCrossingControl` without the merge.
 - Known answers: the family `pq-merge` and the merge cases are removed; `tests/consensus/pq/README.md` lists them.
 
+### The deep PQ pin's drift and ledger bridge, jointly at the branches' ends
+
+pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the producer of `PinDeepBalanceDriftWithin` (pq-orbit-swarm task 350) (`Proofs/ForkChoice/FastConfirmation/PinDeep{KeyPath,Joint}.lean`).
+
+- New: `PinDeepJoint.jointDrift_le_ends`: from PQ past depth 4, one call's drift plus `pinDeepLedgerBridge` is at most the call's turnover, both branches' end parts at `2 + riseExtraA d e` and `4 + fallLastA d e` on A and `3 + riseExtraB d e` and `2 + fallLastB d e` on B, `11 · pinUplift`, `3` and `6` times each branch's inflow and uncovered rises, and `7` and `5` times its due.
+  The end bounds are the caller's, through `PinDeepJoint.EndsCovered` over every branch run; `PinDeepJoint.deepKeys` is the set of keys weighed and `PinDeepJoint.outsideRise` a key's uncovered rise.
+- New: `PinDeepKeyPath.fallLastA`, `fallLastB`, `fallA_last`, `fallB_last`, `fallsLast_eq` and `fallsLast_le`: a branch's last update writes its last state's current core, so the falls permit `1` above the drift at the latest possible offset of that update's end, `d − 4` on A and `d − 3` on B, and `3` before it.
+  The full depth-indexed tables sum to `6 · d − 19` from depth 5, within `pinDeepFalls`: 11 against 12 at depth 5, where B's table is `[3, 3, 1, 0]`.
+- New: `PinDeepKeyPath.pinDeepLedgerBridge_le` and `pinDeepLedgerBridge_le_setTerms`, upper bounds on `pinDeepLedgerBridge` by a sum of per-key signed events and of per-key set and credit terms, with `eventPrices`, `eventPrices_eq_nil`, `sum_eventPrices`, `spend_eq_setTerm`, `credits_le_creditTerm`, `setTerm_eq_mul`, `creditTerm_eq_mul` and `mem_unionOf`.
+- New: `PinDeepKeyPath.keyRise`, `keyFall`, `follows`, `setTerm_le_ends`, `creditTerm_le_ends` and `keyBranch_le`: one key's drift and bridge terms on one branch, at any number of updates, are at most its weighted rises and falls at the branch's ends and its uplift.
+- New: `PinDeepKeyPath.deepEnds_le`: a deep branch run's keys, with their own rise and fall weights, are at most its ends' parts, through `Run.endAmount_keys_le`.
+- New: `PinDeepKeyPath.follows_placed`, `follows_last`, `credited_once`, `read_last`, `last_cores`, `creditedA_facts`, `deepRiseA_le`, `deepFallA_le`, `deepRiseB_le`, `deepFallB_le`, `deepFallALast_le` and `deepFallBLast_le`: the per-end weights on reached memberships.
+- New: `PinBranchUpdates.coreSetAt_eq_written_of_fresh`, `active_of_read`, `not_read_of_left` and `held_of_read` (`PinJointMembership.lean`); `coreSetAt_eq_written` is now its corollary, with its statement unchanged.
+- Changed: `PinJointRun.not_mem_of_left`, `PinJointRun.weightA_eq` and `PinJointRun.weightB_eq` are public; their statements are unchanged.
+
 ### The PQ pin's drift and ledger bridge, jointly at the branches' ends
 
 pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `BridgeFits` producer of pq-orbit-swarm task 349 (`Proofs/ForkChoice/FastConfirmation/PinJoint{Keys,Ends,Membership,Run,Within}.lean`).
