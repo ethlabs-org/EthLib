@@ -41,14 +41,15 @@ pq-orbit-swarm task 427: from PQ, the head and each fast-confirmation function g
 
 pq-orbit-swarm task 430, at pq-orbit c9ff9d9a8. No existing statement changes.
 
-- New (`Proofs/Transition/InactivityLeakCore.lean`): `computeCoreIndicesFrom_leak`, `processAttestingSetUpdate_core_leak`, `processEpoch_core_leak` and `advanceSlot_core_leak`, where an epoch of a leak keeps the core the previous one, filtered, or empties it.
-- New: `CoreNested` and `coreFrozen_of_leakRun`, where along a run of a leak the core read at the end is part of each visited state's previous-epoch core, or the core empties.
-- New: `QuietStep.keepsSets`, `quietSteps_keepsSets`, `eligibleAtPosition_of_mem_core`, `RegistryIndexable.of_within`, `processAttestingSetUpdate_validators` and `validators_of_tail`.
-- New: `twoThirds_of_coreBalance_le` and `twoThirds_of_leakRun_core`, the PQ forms of `twoThirds_of_effectiveBalance_le` and `twoThirds_of_leakRun` over the core's total, with the absent members' eligibility derived rather than assumed.
-- New: `untouched_of_not_eligible`, where a validator outside the previous attesting set keeps its score and balance in an epoch.
+- New (`Proofs/Transition/InactivityLeakCore.lean`): `computeCoreIndicesFrom_leak`, `processAttestingSetUpdate_core_leak`, `processEpoch_core_leak` and `advanceSlot_core_leak`, where an epoch of a leak keeps the core the previous one, filtered, or leaves no survivor before any refill.
+- New: `CoreNested`, `coreFrozen_of_kept` and `coreFrozen_of_leakRun`, where along a run of a leak the core read at the end is part of each visited state's previous-epoch core, or some write leaves no survivor.
+- New: `keepsSets_of_advanceSlot`, `QuietStep.keepsSets`, `quietSteps_keepsSets`, `VoterStep.keepsSets`, `voterSteps_keepsSets`, `eligibleAtPosition_of_mem_core`, `RegistryIndexable.of_within`, `processAttestingSetUpdate_validators` and `validators_of_tail`.
+- New: `twoThirds_of_coreBalance_le` and `twoThirds_of_leakRun_core`, the PQ forms of `twoThirds_of_effectiveBalance_le` and `twoThirds_of_leakRun` over the core's total, with the absent members' eligibility derived rather than assumed; the second is the stake lemma, over any list of voters read at the end.
+- New: `twoThirds_of_coreTarget_leakRun`, the recovery statement: its voters are the core's online unslashed target voters read by `getCoreTargetBalance`, their stake is read at the start, and only offline members that survive in the final core count as absent.
+- New: `untouched_of_not_eligible`, where an ineligible validator keeps its score in the inactivity updates and its balance in the rewards and penalties.
 - New: `leakEpochs_mainnet_half` (5,789 epochs), `leakEpochs_mainnet_third` (10,022 epochs) and `leakThresholds_mainnet`, facts of the mainnet preset and config constants.
 - `frame_epochStage` (`Proofs/Transition/PendingTail.lean`) is public; its statement is unchanged.
-- New control: `review/pq-ring/PqRing/LeakCoreControl.lean`; new estimate: `review/pq-ring-leak-core/trajectory.py`.
+- New local checks, not a premise witness: `review/pq-ring/PqRing/LeakCoreControl.lean`; new estimates: `review/pq-ring-leak-core/trajectory.py` and `topup.py`.
 
 ### A ranked core update is ordered
 

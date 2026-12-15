@@ -130,30 +130,52 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Ring keys K0 to K2](#ring-k0-reads-a-ghost-legacy-set) | `legacy_not_active`, `KChain.legacy_not_active` | not yet witnessed |
 | [Ring accountable safety](#ring-accountable-safety-counts-the-core-only) | `accountable_safety_next`, `accountable_safety_next_of_indexable` | not yet witnessed |
 | [Split core exits](#the-split-cores-scheduled-exits) | `Run.splitCore_exitWeights_le`, `pinExitEnvelopeLaw_of_run` | not yet witnessed |
+| [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is a sub-task under pq-orbit-swarm task 438 |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
 ## From PQ an inactivity leak restores two thirds of a frozen core (pq-orbit c9ff9d9a8, pq-orbit-swarm task 430)
 
 **Status: OPEN for review.**
+**Premises:** not yet witnessed; the witness is a sub-task under pq-orbit-swarm task 438.
 From PQ, justification compares the core's target votes with the core's stake, and in a leak the core admits no one.
-`twoThirds_of_leakRun_core` (`Proofs/Transition/InactivityLeakCore.lean`) states what the leak does to that test.
-Along a run of leak epochs, either some visited state stops leaking, or finality advances, or the core empties, or twice the core's total is at most three times the voters' balance.
+`twoThirds_of_coreTarget_leakRun` (`Proofs/Transition/InactivityLeakCore.lean`) is the recovery statement.
+Along a run of leak epochs, one of four things happens:
+- some visited state stops leaking, or finality advances in the slot that leaves it;
+- some write leaves no survivor: no member of the next core is active two epochs on, before any refill;
+- otherwise, at the end, twice the core's total is at most three times its core target balance of the previous epoch, which is what justification needs.
+
+The voters are tied to `getCoreTargetBalance`: they are the online members, each in the final previous-epoch core and among its unslashed target participants (`stays`, `votes`).
+Their stake is read at the start through the voter floor of `effectiveBalance_ge_of_voterRun`, with that module's conditions (`steady`, `unslashed`, `voted`, `unsourced`, `voterStarted`).
+Every member of the start's previous-epoch core is online or offline (`split`), at least one is online, and the run starts from nested cores (`nested`).
+The absent members are the offline members that survive in the final core, so an offline member that leaves before the end needs nothing at the end.
+`strong` reads twice the offline count times the threshold against the online stake at the start.
+
+`twoThirds_of_leakRun_core` stays as the stake lemma: it bounds the core's total by any list of voters, with their balance read at the end.
+Taken alone, with the whole core as voters, it says nothing about justification.
 
 - **The frozen core.** The leak branch of `compute_core_indices_and_update_churn` keeps a core with a member still active, filtered, in its order (`computeCoreIndicesFrom_leak`).
   `advanceSlot_core_leak` lifts it to the slot that ends a leak epoch without advancing finality.
-  `coreFrozen_of_leakRun` chains it: the core read at the end is part of every visited state's previous-epoch core.
-  It starts from `CoreNested`, where the previous, current and next cores are nested, which holds once the leak has lasted two epochs.
+  `coreFrozen_of_kept` chains it: the core read at the end is part of every visited state's previous-epoch core, unless some write leaves no survivor.
+  `coreFrozen_of_leakRun` is its form with one validator's quiet steps.
+  The chain preserves `CoreNested`, where the previous, current and next cores are nested; it does not establish it.
+  The caller supplies it, for instance after two completed PQ updates that still leak at their writes, with no empty core or refill between them, and the ring kept between them; the epoch bound does not count that warm-up.
   The ring premises are `MIN_SEED_LOOKAHEAD = 1` and three slots, as on mainnet and minimal.
 - **What carries over.** The per-validator leak results apply to core members unchanged: `InactivityLeakBound`, `InactivityLeakTrace`, `InactivityLeakBetween`, `InactivityLeakEpoch`, and `effectiveBalance_le_of_leakRun`.
   `twoThirds_of_leakRun` and `InactivityLeakStake` read the active balance, and their `covered` premise would need an offline validator outside the attesting set to be absent, though it is not eligible.
   `twoThirds_of_coreBalance_le` and `twoThirds_of_leakRun_core` are their core forms; `covered` ranges over the final core only.
   `DirectSafety/LeakBudget` and `LeakFloor` bound from above what keys active at `x` lose, for accountable safety; they need no change.
 - **Eligibility is derived.** A member of the final core is, by the frozen core, in every visited state's previous-epoch core, so it is eligible (`eligibleAtPosition_of_mem_core`). Only its missing target flag is a premise (`missing`).
-- **Slashed members.** A slashed member stays in the core until its exit epoch, so it counts in `get_total_core_balance` and never in the target balance. It stays eligible and pays the leak, so the statement counts it among the absent members.
-- **The orbit.** A validator outside the previous attesting set keeps its inactivity score and its balance through the epoch (`untouched_of_not_eligible`). An offline validator outside the core so moves only after epochs it is drawn into the orbit, and the inactivity penalty is not scaled by `orbit_candidate_count`. The orbit never enters the justification test.
+- **Slashed members.** A slashed member stays in the core until its exit epoch, so it counts in `get_total_core_balance` and never in the target balance.
+  It is an absent member only when it meets `missing`, a clear target bit while above the threshold.
+  A member that voted and was then slashed keeps its bit, fails `missing`, and is covered by no premise of the statement.
+- **The orbit.** An ineligible validator keeps its score in the inactivity updates and its balance in the rewards and penalties (`untouched_of_not_eligible`); other stages of the epoch can still change its balance.
+  A validator outside the previous attesting set is ineligible unless it is slashed and `previous + 1 < withdrawable`.
+  So an unslashed offline validator outside the core gains the bias, and pays the inactivity penalty, only after epochs it is drawn into the orbit; the inactivity penalty is not scaled by `orbit_candidate_count`.
+  The orbit never enters the justification test.
 - **Premises kept from `twoThirds_of_leakRun`:** quiet steps between transitions, no pending deposit to an absent member's key, no pending consolidation targeting one, one cap per member, and an aligned threshold above the downward band.
-- **Satisfiable.** `review/pq-ring/PqRing/LeakCoreControl.lean`, built by `lake build PqRing`, constructs a leaking PQ state on the minimal preset with half the core online. It is not a run from genesis. Its cores are nested, the absent member is eligible and misses the target, `strong` holds at a threshold of 1,024 ETH, and the core update admits no waiting candidate. The voters lack two thirds at 2,048 ETH and reach it once the absent member is at 1,024 ETH.
+- **Local checks, not a witness.** `review/pq-ring/PqRing/LeakCoreControl.lean`, built by `lake build PqRing`, checks single facts in the kernel at a constructed leaking PQ state on the minimal preset with half the core online: nested cores, an eligible absent member that misses the target, the frozen update and the stake arithmetic at 1,024 ETH.
+  It does not meet the joint premises of a run: at slot 88 the slot does not end an epoch (`ends 0` fails), the run would need 5,789 transitions, the 1,024 ETH state is a second state built by hand, and `Config.minimal` schedules no PQ fork.
 
 ### Mainnet figures, at the 2,048 ETH cap
 
@@ -170,13 +192,21 @@ It runs the integer rules per epoch from a score of zero: bias, inactivity penal
 Flag penalties at 2^25 ETH of active stake shorten them to 4,817 and 6,813, and the continuous estimate gives 4,823 and 6,820.
 The proved bound is larger because `leakEpochs` charges each epoch only the threshold plus one increment.
 
-### Rated: deposits to absent members delay recovery
+### Rated: a pre-finalized deposit backlog to absent members delays recovery
 
-An attacker can deposit to absent core members at the activation churn, 256 ETH an epoch.
-A capped member is only refilled, and its score keeps rising, so the penalty outpaces 256 ETH an epoch after about 680 epochs.
-A simulation puts the delay at about 890 epochs from one half online and 920 from one third, for 1.4M and 1.9M ETH of deposits, most of it leaked.
-Rated against the accepted baseline: an attacker with that ETH, at that cost, delays recovery by about four days; the delay is bounded and recovery still happens.
-The premise `unnamed`, no pending deposit to an absent member's key, excludes this case; the consolidation premise `untargeted` excludes the like case through consolidations.
+While finality stalls, `process_pending_deposits` stops at the first deposit not yet finalized, so a deposit requested during the leak is never applied.
+Top-ups of absent members can apply only from a backlog already at the head of the pending deposits, requested before the last finalization.
+`review/pq-ring-leak-core/topup.py` (`topup.md`) prices one scenario: a mainnet core of 6,144 members at 2,048 ETH from score zero, the backlog paying the 256 ETH activation churn each epoch, spread equally over the absent members.
+
+| Online share | No top-ups | Refill to the cap | No sweep |
+|---|---|---|---|
+| 1/2 | 4,820 epochs | 5,709 (+889, 4.0 days; 1,374,250 ETH of backlog) | 5,751 (+931, 4.1 days; 1,472,255 ETH) |
+| 1/3 | 6,817 epochs | 7,739 (+922, 4.1 days; 1,915,775 ETH) | 7,754 (+937, 4.2 days; 1,985,024 ETH) |
+
+"Refill to the cap" credits a member only up to its cap, as when the sweep withdraws the excess; "no sweep" credits every deposit, so a balance can exceed the cap.
+The delay is specific to this scenario; no general delay bound follows from theorems that exclude deposits.
+Rated against the accepted baseline: who, a holder of a 1.4M to 2.0M ETH backlog queued before finality stalled; cost, most of it leaked; timing, recovery about four days later; scale, bounded by the backlog and the churn; reversibility, recovery still happens.
+The premise `unnamed`, no pending deposit to an absent member's key, excludes this case; `untargeted` excludes the like case through consolidations.
 
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 

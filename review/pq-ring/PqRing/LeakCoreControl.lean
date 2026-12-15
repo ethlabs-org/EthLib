@@ -2,9 +2,17 @@ import PqRing.EnterCoreControl
 import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 
 /-!
-# Control: a leaking PQ state that meets the premises of the core leak run, half online
+# Local checks: single premises of the core leak run at one leaking PQ state, half online
 
-Satisfiability witness for `twoThirds_of_leakRun_core` (pq-orbit-swarm task 430).
+Local checks for `twoThirds_of_coreTarget_leakRun` (pq-orbit-swarm task 430).
+
+They are not a premise witness in the sense of pq-orbit-swarm task 438.
+
+The state does not meet the run's joint premises: at slot 88 the slot does not end an epoch.
+
+The run would need 5,789 transitions, and the 1,024 ETH state is built by hand.
+
+`Config.minimal` schedules no PQ fork.
 
 `state` is a constructed PQ state on the minimal preset, at slot 88 of epoch 11.
 

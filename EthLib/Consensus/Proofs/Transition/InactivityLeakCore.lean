@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakRun
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakStake
+public import EthLib.Consensus.Proofs.Transition.InactivityLeakVoterRun
 public import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
 public import EthLib.Consensus.Proofs.Transition.EpochParticipation
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
@@ -32,15 +33,27 @@ That is `eligibleAtPosition_of_mem_core`, which the trace bound of the leak need
 
 So the per-validator bound of `InactivityLeakRun` applies to each absent member of the core.
 
-`twoThirds_of_leakRun_core` then gives the PQ form of `twoThirds_of_leakRun`.
+`twoThirds_of_leakRun_core` is the stake lemma, the PQ form of `twoThirds_of_leakRun`.
 
-Some visited state does not leak, or finality advances, or the core empties.
+It bounds the core's total by an arbitrary list of voters, read in the final state.
 
-Otherwise the target votes of the core hold two thirds of its stake.
+`twoThirds_of_coreTarget_leakRun` is the recovery statement.
 
-A validator outside the previous attesting set is not eligible (`untouched_of_not_eligible`).
+Its voters are the core's unslashed target voters, read by `getCoreTargetBalance`.
 
-So an offline validator outside the core moves in the leak only after epochs it is drawn.
+Their stake is read at the start, and only offline members that survive in the final core count.
+
+Some visited state does not leak, or finality advances, or a write leaves no survivor.
+
+That is a write after which no member of the next core is active, before any refill.
+
+Otherwise the core's target votes hold two thirds of its stake.
+
+An ineligible validator keeps its score in the inactivity updates.
+
+It keeps its balance in the rewards and penalties (`untouched_of_not_eligible`).
+
+So an unslashed offline validator outside the core moves there only after epochs it is drawn.
 -/
 
 @[expose] public section
@@ -71,7 +84,8 @@ theorem computeAttestingSet_core {state : BeaconState preset fork} {epoch : Epoc
 
 The members that stay keep the order of the previous core, and the state is unchanged.
 
-Otherwise no member of the previous core is active at the epoch: the core empties. -/
+Otherwise no member of the previous core is active at the epoch: none survives, before any refill.
+-/
 theorem computeCoreIndicesFrom_leak {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
@@ -206,7 +220,9 @@ Let `c` be the current epoch and `w = c + MIN_SEED_LOOKAHEAD + 1`.
 
 The core it writes for `w` is part of the core of `w - 1`, in its order.
 
-Otherwise no member of the core of `w - 1` is active at `w` after it: the core empties. -/
+Otherwise no member of the core of `w - 1` is active at `w` after it.
+
+Then none survives, before any refill. -/
 theorem processEpoch_core_leak (pq : .pq ≤ fork) {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after)
     (leak : isInInactivityLeak state = .ok true)
@@ -278,7 +294,9 @@ The slot moves to the next epoch, and keeps the reads of the current epoch and t
 
 It writes the core of the epoch after next, part of the core of the next epoch.
 
-Otherwise no member of the core of the next epoch is active two epochs on: the core empties. -/
+Otherwise no member of the core of the next epoch is active two epochs on.
+
+Then none survives, before any refill. -/
 theorem advanceSlot_core_leak (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (slots : preset.ATTESTING_SET_EPOCHS = 3) {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after)
@@ -337,6 +355,32 @@ theorem advanceSlot_core_leak (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
 
 /-! ## The steps between epoch transitions keep the core -/
 
+/-- A slot that ends no epoch keeps the current epoch and every read of the ring. -/
+theorem keepsSets_of_advanceSlot (pq : .pq ≤ fork) {state after : BeaconState preset fork}
+    (ok : advanceSlot config checks state = .ok after)
+    (inside : (state.slot + 1) % preset.SLOTS_PER_EPOCH ≠ 0) :
+    getCurrentEpoch after = getCurrentEpoch state ∧
+      ∀ e, getAttestingSet after pq e = getAttestingSet state pq e := by
+  -- The next slot is in the same epoch, so the slot runs no epoch transition.
+  have sum := advanceSlot_slot ok
+  have same : getCurrentEpoch after = getCurrentEpoch state := by
+    apply UInt64.toNat_inj.mp
+    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, sum]
+    have off : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0 := by
+      intro zero
+      apply inside
+      apply UInt64.toNat_inj.mp
+      have size : state.slot.toNat + 1 < 2 ^ 64 := by
+        have := UInt64.toNat_lt_size after.slot
+        rw [sum] at this
+        exact this
+      rw [UInt64.toNat_mod, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt size, zero]
+      rfl
+    exact Nat.succ_div_of_not_dvd fun dvd => off (Nat.mod_eq_zero_of_dvd dvd)
+  refine ⟨same, fun e => getAttestingSet_advanceSlot pq ok fun c low high => ?_⟩
+  rw [same] at high
+  exact absurd (UInt64.lt_of_lt_of_le high low) (UInt64.lt_irrefl _)
+
 /-- A step between two epoch transitions keeps the current epoch and every read of the ring. -/
 theorem QuietStep.keepsSets (pq : .pq ≤ fork) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
     {state after : BeaconState preset fork}
@@ -344,29 +388,34 @@ theorem QuietStep.keepsSets (pq : .pq ≤ fork) {index : Nat} {key : Cryptograph
     getCurrentEpoch after = getCurrentEpoch state ∧
       ∀ e, getAttestingSet after pq e = getAttestingSet state pq e := by
   cases step with
-  | slot ok inside =>
-    -- The next slot is in the same epoch, so the slot runs no epoch transition.
-    have sum := advanceSlot_slot ok
-    have same : getCurrentEpoch after = getCurrentEpoch state := by
-      apply UInt64.toNat_inj.mp
-      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, sum]
-      have off : (state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0 := by
-        intro zero
-        apply inside
-        apply UInt64.toNat_inj.mp
-        have size : state.slot.toNat + 1 < 2 ^ 64 := by
-          have := UInt64.toNat_lt_size after.slot
-          rw [sum] at this
-          exact this
-        rw [UInt64.toNat_mod, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt size, zero]
-        rfl
-      exact Nat.succ_div_of_not_dvd fun dvd => off (Nat.mod_eq_zero_of_dvd dvd)
-    refine ⟨same, fun e => getAttestingSet_advanceSlot pq ok fun c low high => ?_⟩
-    rw [same] at high
-    exact absurd (UInt64.lt_of_lt_of_le high low) (UInt64.lt_irrefl _)
-  | block engine block ok _ _ _ =>
+  | slot ok inside => exact keepsSets_of_advanceSlot pq ok inside
+  | block engine block ok =>
     exact ⟨by simp only [getCurrentEpoch, processBlock_slot ok],
       getAttestingSet_processBlock pq ok⟩
+
+/-- A voter's step between two epoch transitions keeps the current epoch and the ring. -/
+theorem VoterStep.keepsSets (pq : .pq ≤ fork) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    {state after : BeaconState preset fork}
+    (step : VoterStep config checks index key state after) :
+    getCurrentEpoch after = getCurrentEpoch state ∧
+      ∀ e, getAttestingSet after pq e = getAttestingSet state pq e := by
+  cases step with
+  | slot ok inside => exact keepsSets_of_advanceSlot pq ok inside
+  | block engine block ok =>
+    exact ⟨by simp only [getCurrentEpoch, processBlock_slot ok],
+      getAttestingSet_processBlock pq ok⟩
+
+/-- A voter's steps between two epoch transitions keep the current epoch and the ring. -/
+theorem voterSteps_keepsSets (pq : .pq ≤ fork) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    {state after : BeaconState preset fork}
+    (steps : Relation.ReflTransGen (VoterStep config checks index key) state after) :
+    getCurrentEpoch after = getCurrentEpoch state ∧
+      ∀ e, getAttestingSet after pq e = getAttestingSet state pq e := by
+  induction steps with
+  | refl => exact ⟨rfl, fun _ => rfl⟩
+  | tail _ step kept =>
+    obtain ⟨epoch, sets⟩ := step.keepsSets pq
+    exact ⟨epoch.trans kept.1, fun e => (sets e).trans (kept.2 e)⟩
 
 /-- Steps between two epoch transitions keep the current epoch and every read of the ring. -/
 theorem quietSteps_keepsSets (pq : .pq ≤ fork) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
@@ -416,11 +465,12 @@ def CoreNested (pq : .pq ≤ fork) (state : BeaconState preset fork) : Prop :=
 
 The core read at the next state is then part of the core read at this one. -/
 private theorem coreNested_step (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (slots : preset.ATTESTING_SET_EPOCHS = 3) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    (slots : preset.ATTESTING_SET_EPOCHS = 3)
     {state slotted next : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok slotted)
     (ends : (state.slot + 1) % preset.SLOTS_PER_EPOCH = 0)
-    (steps : Relation.ReflTransGen (QuietStep config checks index key) slotted next)
+    (steps : getCurrentEpoch next = getCurrentEpoch slotted ∧
+      ∀ e, getAttestingSet next pq e = getAttestingSet slotted pq e)
     (leak : isInInactivityLeak state = .ok true)
     (stalled : slotted.finalizedCheckpoint.epoch ≤ state.finalizedCheckpoint.epoch)
     (nested : CoreNested pq state) :
@@ -441,7 +491,7 @@ private theorem coreNested_step (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED
   · exact .inl ⟨w, previous, wNat, previousOk, none⟩
   refine .inr ?_
   obtain ⟨P, C, N, POk, COk, NOk, NC, CP⟩ := nested
-  obtain ⟨sameEpoch, sameSets⟩ := quietSteps_keepsSets pq steps
+  obtain ⟨sameEpoch, sameSets⟩ := steps
   set c := getCurrentEpoch state with hc
   -- The epochs as numbers.
   have wLt := UInt64.toNat_lt_size w
@@ -489,22 +539,22 @@ private theorem coreNested_step (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED
 
 Take `MIN_SEED_LOOKAHEAD = 1` and three slots in the ring, as on mainnet and minimal.
 
-The run is that of `twoThirds_of_leakRun`, with its steps between transitions for one validator.
+The steps between transitions keep the current epoch and the ring (`kept`).
 
 At its start the cores of the previous, current and next epochs must be nested.
 
 That holds once the leak has lasted two epochs.
 
-Then at some transition the next core empties: none of its members is active two epochs on.
+Then at some transition no member of the next core is active two epochs on, before any refill.
 
 Otherwise the core read at the end is part of each visited state's previous-epoch core. -/
-theorem coreFrozen_of_leakRun (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (slots : preset.ATTESTING_SET_EPOCHS = 3) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+theorem coreFrozen_of_kept (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (slots : preset.ATTESTING_SET_EPOCHS = 3)
     {states slotted : Nat → BeaconState preset fork} {epochs : Nat}
     (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
     (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
-    (quiet : ∀ t < epochs,
-      Relation.ReflTransGen (QuietStep config checks index key) (slotted t) (states (t + 1)))
+    (kept : ∀ t < epochs, getCurrentEpoch (states (t + 1)) = getCurrentEpoch (slotted t) ∧
+      ∀ e, getAttestingSet (states (t + 1)) pq e = getAttestingSet (slotted t) pq e)
     (leak : ∀ t < epochs, isInInactivityLeak (states t) = .ok true)
     (stalled : ∀ t < epochs,
       (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch)
@@ -536,7 +586,7 @@ theorem coreFrozen_of_leakRun (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
           later.core.data.toList.Sublist earlier.core.data.toList := by
     intro t during nested
     rcases coreNested_step pq lookahead slots (epochSlot t during) (ends t during)
-        (quiet t during) (leak t during) (stalled t during) nested with stop | ⟨-, next, frozen⟩
+        (kept t during) (leak t during) (stalled t during) nested with stop | ⟨-, next, frozen⟩
     · exact absurd ⟨t, during, stop⟩ emptied
     · exact ⟨next, frozen⟩
   -- By induction, every visited state is nested, and the later cores are part of earlier ones.
@@ -572,6 +622,44 @@ theorem coreFrozen_of_leakRun (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_L
   refine ⟨last, lastOk, fun t le => ?_⟩
   obtain ⟨⟨previous, current, -, previousOk, currentOk, -, -, currentPrevious⟩, -⟩ := chain t le
   exact ⟨previous, previousOk, (final t le last current lastOk currentOk).trans currentPrevious⟩
+
+/-- From PQ, along a run of leak epochs that do not advance finality, the core freezes.
+
+Take `MIN_SEED_LOOKAHEAD = 1` and three slots in the ring, as on mainnet and minimal.
+
+The run is that of `twoThirds_of_leakRun`, with its steps between transitions for one validator.
+
+At its start the cores of the previous, current and next epochs must be nested.
+
+That holds once the leak has lasted two epochs.
+
+Then at some transition no member of the next core is active two epochs on, before any refill.
+
+Otherwise the core read at the end is part of each visited state's previous-epoch core. -/
+theorem coreFrozen_of_leakRun (pq : .pq ≤ fork) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (slots : preset.ATTESTING_SET_EPOCHS = 3) {index : Nat} {key : Cryptography.Bls.BLSPubkey}
+    {states slotted : Nat → BeaconState preset fork} {epochs : Nat}
+    (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
+    (quiet : ∀ t < epochs,
+      Relation.ReflTransGen (QuietStep config checks index key) (slotted t) (states (t + 1)))
+    (leak : ∀ t < epochs, isInInactivityLeak (states t) = .ok true)
+    (stalled : ∀ t < epochs,
+      (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch)
+    (start : CoreNested pq (states 0)) :
+    (∃ t < epochs, ∃ (w : Epoch) (previous : AttestingSet preset),
+        w.toNat = (getCurrentEpoch (states t)).toNat + 2 ∧
+        getAttestingSet (states t) pq (w - 1) = .ok previous ∧
+        ∀ index ∈ previous.core.data.toList, ∀ validator,
+          (slotted t).validators.data[index.toNat]? = some validator →
+            isActiveValidator validator w = false) ∨
+      ∃ final : AttestingSet preset,
+        getAttestingSet (states epochs) pq (getCurrentEpoch (states epochs)) = .ok final ∧
+        ∀ t ≤ epochs, ∃ previous : AttestingSet preset,
+          getAttestingSet (states t) pq (getPreviousEpoch (states t)) = .ok previous ∧
+          final.core.data.toList.Sublist previous.core.data.toList :=
+  coreFrozen_of_kept pq lookahead slots ends epochSlot
+    (fun t during => quietSteps_keepsSets pq (quiet t during)) leak stalled start
 
 /-! ## Two thirds of the core -/
 
@@ -643,9 +731,13 @@ theorem twoThirds_of_coreBalance_le (pq : .pq ≤ fork) {state : BeaconState pre
   simp only [Nat.max_def] at strong ⊢
   split_ifs at strong ⊢ <;> omega
 
-/-- From PQ, a run of a leak stops, advances finality, empties the core, or restores two thirds.
+/-- From PQ, the stake lemma of a leak run.
 
-The two thirds are of the core's stake, held by the voters.
+It stops, advances finality, leaves no survivor at some write, or gives the voters two thirds.
+
+The voters are any list, and their balance is read in the final state.
+
+`twoThirds_of_coreTarget_leakRun` ties them to the core target balance.
 
 Take `MIN_SEED_LOOKAHEAD = 1` and three slots in the ring, as on mainnet and minimal.
 
@@ -661,7 +753,9 @@ The run and the absent validators are those of `twoThirds_of_leakRun`, with thes
 
 A slashed member stays in the core until its exit epoch, and in its total.
 
-It never sets a flag that counts, so it is an absent validator, as `missing` requires.
+It counts among the absent validators only when it meets `missing`, a clear target bit.
+
+A member that voted and was then slashed has its bit set, so it is neither covered nor counted.
 
 The voters are meant to be the core's unslashed members with the previous epoch's target flag.
 
@@ -817,15 +911,249 @@ theorem twoThirds_of_leakRun_core (pq : .pq ≤ fork)
   rw [(Array.getElem?_eq_some_iff.mp atNow).2]
   exact low
 
+/-! ## Recovery of the core's target votes -/
+
+/-- From PQ, a leak restores two thirds of the core's stake to its online target voters.
+
+Their stake is read at the start.
+
+This is the recovery statement.
+
+Take `MIN_SEED_LOOKAHEAD = 1` and three slots in the ring, as on mainnet and minimal.
+
+At the start the previous, current and next cores are nested (`CoreNested`).
+
+Every member of the start's previous-epoch core is online or offline.
+
+- The online members are distinct and there is at least one.
+  Along the run each keeps its stake, as `effectiveBalance_ge_of_voterRun` requires.
+  In the final state each is in the previous epoch's core and among its unslashed target voters.
+  Their stake at the start is at most their effective balances and rounded capped balances.
+- The offline members meet the trace bound's conditions above the threshold.
+  They are those of `twoThirds_of_leakRun_core`.
+- Twice the offline count times the threshold is at most the online stake at the start.
+
+The absent members are the offline members that survive in the final core.
+
+An offline member that leaves the core before the end needs no condition at the end.
+
+Then some visited state stops leaking or sees finality rise.
+
+Or at some transition no member of the next epoch's core is still active two epochs on.
+
+That is the core emptying at that write, before any refill.
+
+Otherwise twice the final core's total is at most three times the previous core target balance.
+
+Justification compares those two. -/
+theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (slots : preset.ATTESTING_SET_EPOCHS = 3)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (bands : preset.IncrementWithinUpwardBand)
+    (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
+    (quotientPos : 0 < (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+    {states slotted : Nat → BeaconState preset fork} {epochs threshold start : Nat}
+    {online : List ValidatorIndex} {offline : List Nat}
+    {keys : Nat → Cryptography.Bls.BLSPubkey} {largest : Nat → Gwei}
+    {voterKeys : ValidatorIndex → Cryptography.Bls.BLSPubkey} {stake : ValidatorIndex → Nat}
+    {startSet : AttestingSet preset} {total target : Gwei}
+    -- The run visits a state before each of its epoch transitions.
+    (ends : ∀ t < epochs, ((states t).slot + 1) % preset.SLOTS_PER_EPOCH = 0)
+    (epochSlot : ∀ t < epochs, advanceSlot config checks (states t) = .ok (slotted t))
+    (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
+    -- At the start, the cores of the previous, current and next epochs are nested.
+    (nested : CoreNested pq (states 0))
+    -- Every member of the start's previous-epoch core is online or offline.
+    (startOk : getAttestingSet (states 0) pq (getPreviousEpoch (states 0)) = .ok startSet)
+    (split : ∀ v ∈ startSet.core.data.toList, v ∈ online ∨ v.toNat ∈ offline)
+    -- The offline members, as in `twoThirds_of_leakRun_core`.
+    (quiet : ∀ j ∈ offline, ∀ t < epochs,
+      Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
+    (unnamed : ∀ j ∈ offline, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
+      ∀ deposit ∈ ((states t).pendingDeposits electra).data, validatorDepositRecordPubkey fork
+        deposit.pubkey deposit.withdrawalCredentials ≠ keys j)
+    (untargeted : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
+      ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
+        consolidation.targetIndex.toNat ∉ offline)
+    (capped : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
+      (states t).validators.data[j]? = some validator →
+        withdrawalMaxEffectiveBalance preset fork validator = largest j)
+    (missing : ∀ j ∈ offline, ∀ t < epochs, ∀ validator,
+      (states t).validators.data[j]? = some validator →
+        threshold < validator.effectiveBalance.toNat →
+        ∀ flags, ((states t).previousEpochParticipation
+          (Nat.le_trans (by decide) pq)).data[j]? = some flags →
+          hasFlag flags TIMELY_TARGET_FLAG_INDEX = false)
+    (started : ∀ j ∈ offline, ∃ validator balance,
+      (states 0).validators.data[j]? = some validator ∧ validator.pubkey = keys j ∧
+      (states 0).balances.data[j]? = some balance ∧
+      validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+      (balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand ∨
+        largest j ≤ validator.effectiveBalance) ∧
+      balance.toNat ≤ start)
+    (largestAligned : ∀ j ∈ offline, largest j % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (thresholdAligned : threshold % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0)
+    (wide : preset.downwardBand < threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+    -- The online members, as in `twoThirds_of_leakRun_start`.
+    (someOnline : online ≠ [])
+    (distinct : online.Nodup)
+    (steady : ∀ v ∈ online, ∀ t < epochs,
+      Relation.ReflTransGen (VoterStep config checks v.toNat (voterKeys v)) (slotted t)
+        (states (t + 1)))
+    (unslashed : ∀ v ∈ online, ∀ t < epochs, ∀ validator,
+      (states t).validators.data[v.toNat]? = some validator → validator.slashed = false)
+    (voted : ∀ v ∈ online, ∀ t < epochs, ∀ validator,
+      (states t).validators.data[v.toNat]? = some validator →
+        eligibleAtPosition (states t) validator v.toNat = true →
+        ∃ flags, ((states t).previousEpochParticipation
+          (Nat.le_trans (by decide) pq)).data[v.toNat]? = some flags ∧
+          hasFlag flags TIMELY_SOURCE_FLAG_INDEX = true ∧
+          hasFlag flags TIMELY_TARGET_FLAG_INDEX = true)
+    (unsourced : ∀ t < epochs, ∀ electra : .pectra ≤ fork,
+      ∀ consolidation ∈ ((states t).pendingConsolidations electra).data,
+        consolidation.sourceIndex ∉ online)
+    (voterStarted : ∀ v ∈ online, ∃ validator balance,
+      (states 0).validators.data[v.toNat]? = some validator ∧ validator.pubkey = voterKeys v ∧
+      (states 0).balances.data[v.toNat]? = some balance ∧
+      stake v ≤ min validator.effectiveBalance.toNat
+        (cappedFloor preset (withdrawalMaxEffectiveBalance preset fork validator) balance))
+    -- In the final state each online member is in the previous epoch's core and voted its target.
+    (stays : ∀ final, getAttestingSet (states epochs) pq (getPreviousEpoch (states epochs)) =
+      .ok final → ∀ v ∈ online, v ∈ final.core.data.toList)
+    (votes : ∀ participants, getUnslashedParticipatingIndices (states epochs)
+      (Nat.le_trans (by decide) pq) TIMELY_TARGET_FLAG_INDEX (getPreviousEpoch (states epochs)) =
+        .ok participants → ∀ v ∈ online, v ∈ participants)
+    -- The start's online stake is at least twice the threshold per offline member.
+    (strong : 2 * offline.length * threshold ≤ (online.map stake).sum)
+    -- In the final state, the core's total and its target balance of the previous epoch.
+    (coreTotal : getTotalCoreBalance (states epochs) pq = .ok total)
+    (targetOk : getCoreTargetBalance (states epochs) pq (getPreviousEpoch (states epochs)) =
+      .ok target)
+    (long : leakEpochs (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
+      config.INACTIVITY_SCORE_BIAS.toNat
+      (config.INACTIVITY_SCORE_BIAS.toNat *
+        (parameters preset fork).INACTIVITY_PENALTY_QUOTIENT.toNat)
+      (start + preset.downwardBand + 1 -
+        (threshold + preset.EFFECTIVE_BALANCE_INCREMENT.toNat)) ≤ epochs) :
+    (∃ t < epochs, isInInactivityLeak (states t) ≠ .ok true ∨
+      (states t).finalizedCheckpoint.epoch < (slotted t).finalizedCheckpoint.epoch) ∨
+    (∃ t < epochs, ∃ (w : Epoch) (previous : AttestingSet preset),
+      w.toNat = (getCurrentEpoch (states t)).toNat + 2 ∧
+      getAttestingSet (states t) pq (w - 1) = .ok previous ∧
+      ∀ index ∈ previous.core.data.toList, ∀ validator,
+        (slotted t).validators.data[index.toNat]? = some validator →
+          isActiveValidator validator w = false) ∨
+      2 * total.toNat ≤ 3 * target.toNat := by
+  classical
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  by_cases stopped : ∃ t < epochs, isInInactivityLeak (states t) ≠ .ok true ∨
+      (states t).finalizedCheckpoint.epoch < (slotted t).finalizedCheckpoint.epoch
+  · exact .inl stopped
+  simp only [not_exists, not_and, not_or, ne_eq, not_not, UInt64.not_lt] at stopped
+  have leak : ∀ t < epochs, isInInactivityLeak (states t) = .ok true :=
+    fun t during => (stopped t during).1
+  have stalled : ∀ t < epochs,
+      (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch :=
+    fun t during => (stopped t during).2
+  by_cases emptied : ∃ t < epochs, ∃ (w : Epoch) (previous : AttestingSet preset),
+      w.toNat = (getCurrentEpoch (states t)).toNat + 2 ∧
+      getAttestingSet (states t) pq (w - 1) = .ok previous ∧
+      ∀ index ∈ previous.core.data.toList, ∀ validator,
+        (slotted t).validators.data[index.toNat]? = some validator →
+          isActiveValidator validator w = false
+  · exact .inr (.inl emptied)
+  refine .inr (.inr ?_)
+  -- The steps of one online member keep the ring, so the core freezes.
+  obtain ⟨first, rest, listed⟩ := List.exists_cons_of_ne_nil someOnline
+  have firstOnline : first ∈ online := listed ▸ List.mem_cons_self
+  obtain ⟨last, lastOk, chain⟩ := (coreFrozen_of_kept pq lookahead slots ends epochSlot
+    (fun t during => voterSteps_keepsSets pq (steady first firstOnline t during)) leak stalled
+    nested).resolve_left emptied
+  -- The core target balance reads the previous epoch's participants in its core.
+  unfold getCoreTargetBalance at targetOk
+  obtain ⟨participants, participantsOk, targetOk⟩ := bind_ok_iff.mp targetOk
+  obtain ⟨previousSet, previousOk, voting⟩ := bind_ok_iff.mp targetOk
+  set voters := participants.filter (previousSet.core.data.contains ·) with hvoters
+  -- The absent members are the offline members that survive in the final core.
+  set absents := offline.filter (fun j => decide (j.toUInt64 ∈ last.core.data.toList))
+    with habsents
+  have inAbsents : ∀ j, j ∈ absents ↔ j ∈ offline ∧ j.toUInt64 ∈ last.core.data.toList := by
+    intro j
+    simp [habsents, List.mem_filter]
+  -- Each online member is among the voters.
+  have onlineVoters : ∀ v ∈ online, v ∈ voters := by
+    intro v member
+    refine List.mem_filter.mpr ⟨votes participants participantsOk v member, ?_⟩
+    simpa using stays previousSet previousOk v member
+  -- The online stake at the start is at most the core target balance at the end.
+  have summed : (online.map stake).sum ≤ target.toNat := by
+    have each : ∀ v ∈ online, stake v ≤ balanceAt (states epochs) v.toNat := by
+      intro v member
+      obtain ⟨validator, balance, found, keyed, held, low⟩ := voterStarted v member
+      obtain ⟨now, atNow, high⟩ := effectiveBalance_ge_of_voterRun_of_bands altair
+        (fun _ => bands) ends epochSlot (steady v member)
+        (fun t during => within t (Nat.le_of_lt during)) leak stalled (unslashed v member)
+        (voted v member)
+        (fun t during electra consolidation listed same => unsourced t during electra
+          consolidation listed (UInt64.toNat_inj.mp same ▸ member))
+        found keyed held
+      simp only [balanceAt, atNow, Option.map_some, Option.getD_some]
+      omega
+    obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp voting
+    rw [totalEq]
+    refine Nat.le_trans ?_ (Nat.le_max_right _ _)
+    calc (online.map stake).sum
+        ≤ (online.map fun v => balanceAt (states epochs) v.toNat).sum := List.sum_le_sum each
+      _ = Models.stake (fun index => balanceAt (states epochs) index.toNat) online.toFinset := by
+        rw [Models.stake, List.sum_toFinset _ distinct]
+      _ ≤ Models.stake (fun index => balanceAt (states epochs) index.toNat) voters.toFinset :=
+        Models.stake_mono fun v listed =>
+          List.mem_toFinset.mpr (onlineVoters v (List.mem_toFinset.mp listed))
+  -- The final core is part of the previous epoch's core at the start and at the end.
+  obtain ⟨startPrevious, startPreviousOk, startSub⟩ := chain 0 (Nat.zero_le _)
+  rw [startOk, Except.ok.injEq] at startPreviousOk
+  subst startPreviousOk
+  have result := twoThirds_of_leakRun_core pq lookahead slots apart bands biasPos quotientPos ends
+      epochSlot (absents := absents) (voters := voters)
+      (fun j member => quiet j ((inAbsents j).mp member).1) within nested
+      (fun j member => unnamed j ((inAbsents j).mp member).1)
+      (fun t during electra consolidation listed inside =>
+        untargeted t during electra consolidation listed ((inAbsents _).mp inside).1)
+      (fun j member => capped j ((inAbsents j).mp member).1)
+      (fun j member => missing j ((inAbsents j).mp member).1)
+      (fun j member => started j ((inAbsents j).mp member).1)
+      (fun j member => largestAligned j ((inAbsents j).mp member).1)
+      thresholdAligned wide coreTotal voting
+      (fun final finalOk => by
+        rw [lastOk, Except.ok.injEq] at finalOk
+        subst finalOk
+        refine ⟨fun v member => ?_, fun j member => ((inAbsents j).mp member).2⟩
+        rcases split v (startSub.subset member) with on | off
+        · exact .inl (onlineVoters v on)
+        · exact .inr ((inAbsents _).mpr ⟨off, by simpa using member⟩))
+      (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _
+        (List.length_filter_le _ _))) (Nat.le_trans strong summed))
+      long
+  rcases result with ⟨t, during, stop⟩ | stop | done
+  · rcases stop with notLeak | rose
+    · exact absurd (leak t during) notLeak
+    · exact absurd (stalled t during) (UInt64.not_le.mpr rose)
+  · exact absurd stop emptied
+  · exact done
+
 /-! ## The orbit: an undrawn validator is not touched -/
 
-/-- From PQ, a validator outside the previous attesting set, and not slashed, is not eligible.
+/-- From PQ, an ineligible validator keeps its score in the inactivity updates.
 
-So the inactivity update keeps its score, and the rewards and penalties keep its balance.
+It keeps its balance in the rewards and penalties; other stages of the epoch can change it.
 
-An offline validator outside the core is in the attesting set only in epochs it is drawn.
+A validator outside the previous attesting set is ineligible, unless it is slashed.
 
-So its score gains the bias, and it pays the inactivity penalty, only after an epoch it was drawn.
+A slashed one stays eligible until it can withdraw after the next epoch.
+
+So an unslashed offline validator outside the core gains the bias only after a drawn epoch.
+
+It pays the inactivity penalty only then too.
 
 The orbit never enters the justification test, which reads the core. -/
 theorem untouched_of_not_eligible (pq : .pq ≤ fork) {state scored paid : BeaconState preset fork}
