@@ -2,7 +2,7 @@
 
 # `python3 deep_pin2.py > deep_pin2.md` writes the committed output.
 # The capped ring of pq-orbit c49bb00df:
-# `PIN_CAP=2048 python3 deep_pin2.py > deep_pin2_electra.md`.
+# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 deep_pin2.py > deep_pin2_electra.md`.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
 # The rows are stress rows, not reached states.
@@ -205,7 +205,7 @@ def main():
             f" {shown(last_depth(interim_allowance, True, row_margin(row), row))} |"
         )
     # A check row with falls: the Threshold row with each key 1 ETH below its effective balance.
-    falling = [PA.group(6144, 2048, 2047 * GWEI, PA.CAP)]
+    falling = [PA.group(PA.CORE, 2048, 2047 * GWEI, PA.CAP)]
     parts = {}
     PA.gain_loss(falling, churn, core_joining, pin=True, parts=parts)
     falls = parts["falls"]
@@ -228,4 +228,5 @@ def main():
 
 
 if __name__ == "__main__":
+    PA.require("deep_pin2.py", [{}, PA.CAPPED_ENV], [()])
     main()
