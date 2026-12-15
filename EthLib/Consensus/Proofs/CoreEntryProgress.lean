@@ -760,7 +760,8 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {x y : ForkedBeaconState P
           before.validators.data[candidate.toNat]? = some validator ∧
             validator.exitEpoch = FAR_FUTURE_EPOCH)
     (late : 47 ≤ epochAt y - epochAt x ∨ (15 ≤ epochAt y - epochAt x ∧
-      ∀ epoch retained, coreRetained before pq' epoch = .ok retained → retained = [])) :
+      ∀ epoch retained, coreUpdateEpoch before = .ok epoch →
+        coreRetained before pq' epoch = .ok retained → retained = [])) :
     ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
       (after : BeaconState Preset.mainnet y.fork) (core retained : List ValidatorIndex),
       coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
@@ -771,13 +772,13 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {x y : ForkedBeaconState P
   obtain ⟨_, -, -, floor⟩ := run.carry_of_stalls pq stalls
   have read := churnsRead_ge _ (floor aligned)
   refine run.admits_of_stalls pq stalls input updated _ bounded entrant ?_
-  intro churn epoch retained _ churnOk retainedOk
+  intro churn epoch retained epochOk churnOk retainedOk
   have own := getCoreEntryChurnLimit_ge churnOk aligned
   rcases late with high | ⟨high, empty⟩
   · refine .inl ?_
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
-  · refine .inr ⟨empty epoch retained retainedOk, ?_⟩
+  · refine .inr ⟨empty epoch retained epochOk retainedOk, ?_⟩
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 
@@ -801,7 +802,8 @@ theorem Run.admits_minimal {checks : SignatureChecks} {x y : ForkedBeaconState P
           before.validators.data[candidate.toNat]? = some validator ∧
             validator.exitEpoch = FAR_FUTURE_EPOCH)
     (late : 95 ≤ epochAt y - epochAt x ∨ (31 ≤ epochAt y - epochAt x ∧
-      ∀ epoch retained, coreRetained before pq' epoch = .ok retained → retained = [])) :
+      ∀ epoch retained, coreUpdateEpoch before = .ok epoch →
+        coreRetained before pq' epoch = .ok retained → retained = [])) :
     ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
       (after : BeaconState Preset.minimal y.fork) (core retained : List ValidatorIndex),
       coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
@@ -812,13 +814,13 @@ theorem Run.admits_minimal {checks : SignatureChecks} {x y : ForkedBeaconState P
   obtain ⟨_, -, -, floor⟩ := run.carry_of_stalls pq stalls
   have read := churnsRead_ge _ (floor aligned)
   refine run.admits_of_stalls pq stalls input updated _ bounded entrant ?_
-  intro churn epoch retained _ churnOk retainedOk
+  intro churn epoch retained epochOk churnOk retainedOk
   have own := getCoreEntryChurnLimit_ge churnOk aligned
   rcases late with high | ⟨high, empty⟩
   · refine .inl ?_
     have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
-  · refine .inr ⟨empty epoch retained retainedOk, ?_⟩
+  · refine .inr ⟨empty epoch retained epochOk retainedOk, ?_⟩
     have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 

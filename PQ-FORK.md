@@ -26,8 +26,8 @@ That budget is below the first entrant's cost.
   Each churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` when that floor is aligned.
   Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA` or at 0 (`CoreEntryWithin`).
   With a positive cap, as on mainnet and minimal (2,048 ETH on both), that is strictly below 6,144 ETH (`CoreEntryWithin.lt`).
-- `Run.admits_of_stalls` (item 2): after such a run, the actual update of the next crossing admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its retained core is empty.
-  It reads that update from its stage output, at its own epoch, candidates and retained core (`coreRetained`).
+- `Run.admits_of_stalls` (item 2): after such a run, the successful update stage evaluated from the run's endpoint admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its retained core is empty.
+  It reads that update from its stage output, at its own epoch, candidates and retained core (`coreRetained`); it is the next epoch's update when the next slot crosses an epoch.
   Its premises are local to that update: the retained core is short, the update is ranked, and an actual non-exiting candidate lies outside the retained core.
   The conclusion names an index of the computed core outside the retained core it read.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
