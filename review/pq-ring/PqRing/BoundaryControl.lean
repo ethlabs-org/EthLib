@@ -195,7 +195,7 @@ instance (m : BeaconState Preset.minimal .hegota) : Decidable (MergedFacts m) :=
   infer_instance
 
 /-- The state after the registration filter of `heze` has `MergedFacts`. -/
-theorem mergedFacts_heze : decide (MergedFacts (removeUnfinalizedRegistrations heze)) = true := by
+theorem mergedFacts_heze : decide (MergedFacts (removeUnfinalizedPqRegistrations heze)) = true := by
   decide +kernel
 
 /-- Each validator of `heze` is unslashed and at the cap of the PQ draws.
@@ -236,7 +236,7 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (atTen : getCurren
     (cap : ∀ v ∈ pre.validators.data,
       v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (finalized : PqFinalizedNotAhead pre)
-    (filtered : MergedFacts (removeUnfinalizedRegistrations pre)) :
+    (filtered : MergedFacts (removeUnfinalizedPqRegistrations pre)) :
     ∃ post, upgradeToPq config pre = .ok post := by
   refine upgradeToPq_exists_ok_of_lookahead cap minSeedLookahead_pos_minimal
     (by decide) (by rw [atTen]; decide) (by decide) (by rw [atTen]; decide) (by decide)
@@ -244,7 +244,7 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (atTen : getCurren
   intro m mergeOk
   have preHeze : getCurrentEpoch pre = getCurrentEpoch heze := by rw [atTen, epoch_heze]
   have epoch : getCurrentEpoch m = getCurrentEpoch heze := by
-    rw [removeUnfinalizedRegistrations_epoch mergeOk, preHeze]
+    rw [removeUnfinalizedPqRegistrations_epoch mergeOk, preHeze]
   have facts : MergedFacts m := mergeOk ▸ filtered
   obtain ⟨validators, registered, zero, quorum⟩ := facts
   refine ⟨fun payment member nonzero => absurd (zero payment member) nonzero, ?_, ?_, ?_⟩
@@ -355,11 +355,11 @@ theorem epoch_post {post : BeaconState Preset.minimal .pq}
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
-  have epoch := removeUnfinalizedRegistrations_epoch (pre := heze) rfl
+  have epoch := removeUnfinalizedPqRegistrations_epoch (pre := heze) rfl
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
   have same : getCurrentEpoch { mid with ptcWindow := fun _ => window } =
-      getCurrentEpoch (removeUnfinalizedRegistrations heze) := by
+      getCurrentEpoch (removeUnfinalizedPqRegistrations heze) := by
     simp only [getCurrentEpoch, slot]
   rw [same, epoch]
   exact epoch_heze

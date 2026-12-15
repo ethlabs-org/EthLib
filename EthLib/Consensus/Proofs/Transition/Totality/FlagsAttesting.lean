@@ -99,7 +99,7 @@ private theorem upgradeToPq_flagsFork {pre : BeaconState preset .hegota}
       post.forkVersions.epoch = getCurrentEpoch pre ∧ post.slot = pre.slot := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   -- The filter writes neither list nor the slot, nor do the set writes.
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded

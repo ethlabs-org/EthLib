@@ -367,7 +367,7 @@ private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed
   have pending : (after.pendingDeposits (by decide)).data.size ≤
       (pre.pendingDeposits (by decide)).data.size := by
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
     subst midPost
     -- The upgrade carries the queue; the sets and the lookahead do not touch it.
     replace upgraded := upgradeToPqMerged_redraw upgraded

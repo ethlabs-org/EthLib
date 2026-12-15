@@ -1755,9 +1755,9 @@ private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
         ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = g i)) ∧
       post.slot = pre.slot ∧ post.validators.data.size = pre.validators.data.size := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  obtain ⟨g, queue, moved⟩ := removeUnfinalizedRegistrations_retarget merge
+  obtain ⟨g, queue, moved⟩ := removeUnfinalizedPqRegistrations_retarget merge
   have slot : mid.slot = pre.slot := (upgradeToPqMerged_builderFields upgraded).1.trans
-    (removeUnfinalizedRegistrations_frame merge).1
+    (removeUnfinalizedPqRegistrations_frame merge).1
   refine ⟨g, ?_, moved, ?_, upgradeToPq_validators_size ok⟩
   · rw [← queue]
     subst midPost
@@ -1794,7 +1794,7 @@ private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .heg
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst midPost
-  obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
   unfold upgradeToPqMergedLookahead at upgraded
@@ -1840,11 +1840,11 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
           v.withdrawableEpoch.toNat) := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
-  obtain ⟨x, atMerged, keep⟩ := (removeUnfinalizedRegistrations_positions merge).2.2 i v found
+  obtain ⟨x, atMerged, keep⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v found
   -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
-  have filtered := eligible.eligible.removeUnfinalizedRegistrations
-  obtain ⟨x', atMerged', exits⟩ := removeUnfinalizedRegistrations_exits merge i v found
+  have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
+  have filtered := eligible.eligible.removeUnfinalizedPqRegistrations
+  obtain ⟨x', atMerged', exits⟩ := removeUnfinalizedPqRegistrations_exits merge i v found
   obtain rfl : x' = x := Option.some.inj (atMerged'.symm.trans atMerged)
   have kept : x'.exitEpoch = v.exitEpoch ∧ x'.withdrawableEpoch = v.withdrawableEpoch :=
     exits.resolve_right fun moved => assigned moved.1
@@ -1862,7 +1862,7 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
       exact absurd far assigned
   have computed := computeValidators_step (upgradeToPq_validators ok merge) i inMerged inPost
   rw [unregistered, (Array.getElem?_eq_some_iff.mp atMerged).2,
-    removeUnfinalizedRegistrations_epoch merge] at computed
+    removeUnfinalizedPqRegistrations_epoch merge] at computed
   obtain ⟨activation, flag, exit, slashed, unslashed⟩ := upgradePqValidator_assigned computed
   simp only [upgradePqKeys_activationEpoch, upgradePqKeys_slashed, upgradePqKeys_exitEpoch,
     upgradePqKeys_withdrawableEpoch] at activation flag exit slashed unslashed

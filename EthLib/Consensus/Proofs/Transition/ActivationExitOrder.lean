@@ -1491,10 +1491,10 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     Kept config pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
-  obtain ⟨mergedSize, -, positions⟩ := removeUnfinalizedRegistrations_positions merge
-  have mergedEpoch := removeUnfinalizedRegistrations_epoch merge
+  obtain ⟨mergedSize, -, positions⟩ := removeUnfinalizedPqRegistrations_positions merge
+  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch merge
   have mergedFinalized : merged.finalizedCheckpoint = pre.finalizedCheckpoint := by
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
     rfl
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, frame.slot]
