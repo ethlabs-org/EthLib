@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ the deposit of an excess balance carries 96 zero bytes
+
+pq-orbit-swarm task 435: a fix that makes EthLib match `queue_excess_active_balance` at pq-orbit c9ff9d9a8, unchanged since 61d4f90e9.
+
+- Fixed: `queueExcessActiveBalance` writes `excessDepositSignature fork` as the signature of the pending deposit.
+  Old: `G2_POINT_AT_INFINITY` at every fork from Electra. New: `G2_POINT_AT_INFINITY` before PQ, and 96 zero bytes from PQ.
+  From PQ a switch to compounding of a validator above `MIN_ACTIVATION_BALANCE` now gives the spec's post-state; the amount, key and slot do not change.
+- New: `excessDepositSignature` (`Mutators.lean`).
+- Changed: the field `QueueExcessActiveBalanceRun.pendingOk` states the deposit with `excessDepositSignature fork` in place of `G2_POINT_AT_INFINITY`. No other landed theorem states the signature of that deposit.
+- New known answer: `consolidation_request/switch_to_compounding_with_excess` in `tests/consensus/pq`, from pq-orbit c9ff9d9a8.
+
 ### A ranked core update is ordered
 
 pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.

@@ -135,6 +135,8 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 
 - `operations`: `consolidation_request/switch_from_compounding_is_ignored`.
   The request leaves the state unchanged when the validator already compounds.
+- `operations`: `consolidation_request/switch_to_compounding_with_excess`.
+  A 0x01 validator with 1 ETH above `MIN_ACTIVATION_BALANCE` switches to compounding, and its excess waits as a pending deposit whose signature is 96 zero bytes.
 - `operations`: `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
 - `epoch_processing`: the 14 `attesting_set_update` cases of pq-orbit `8474b4377e38dbdbff3064bfce86d9ce35723420`, listed above.
@@ -169,7 +171,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 
 At `3ae1fd48777b1adaa6f71089de0563cf399a6127` PQ keeps Electra's maximum effective balance, from c49bb00df.
 The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the proposer lookahead and the payload timeliness committees of a PQ state can change, and with them its cases; nearly every case changed.
-Every case of `minimal/pq/` outside `epoch_processing/attesting_set_update` comes from that commit, each from a test that passes there.
+Every case of `minimal/pq/` outside `epoch_processing/attesting_set_update` comes from that commit, each from a test that passes there, except the cases below that name a later pin.
 Its specification differs from c49bb00df only in formatting and comments, and from the earlier pins by c49bb00df and the test changes that landed before it.
 
 - The reference cases outside `attesting_set_update`: the command below at that commit, after `make build`, runs the 45 tests that write them; all 45 pass there.
@@ -351,6 +353,10 @@ They are `make test reftests=true preset=minimal debug=true`, with `fork=pq` and
 That commit carries c49bb00df and 5f07d0fe8, so its upgrade reads Electra's cap and the drift-weighted core churn, as EthLib does.
 In a checkout of it, after `make build`, run the reference-test command above with the test path `tests/core/pyspec/eth_consensus_specs/test/pq/fork`.
 Its 37 tests pass; the run writes this case and writes the eleven kept fork cases byte for byte as committed.
+
+`switch_to_compounding_with_excess` comes from `c9ff9d9a8babc466224ff0d508df783d1e932274`.
+In a checkout of it, after `make build`, run the reference-test command above with the test node ID `electra/block_processing/test_process_consolidation_request.py::test_switch_to_compounding_with_excess[minimal]`.
+The test passes and writes this case. Its `queue_excess_active_balance` is the same at `ab9d310cc`.
 
 The block attestation cases use `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, the pin of the orbit signature cap: run the same command in a checkout of that commit, with `test_pq_block_attestation_vectors.py` as the test path.
 The eleven earlier cases were generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, and the run at `f48ccf95a` writes the same bytes; their `data.yaml` gains the orbit limit.
