@@ -2608,4 +2608,102 @@ theorem joined_sum_le (window : RingWindow preset)
   simp only at split
   omega
 
+open Classical in
+/-- **Keys that leave the current core by a tail's end fit bookings, exits, pops and entries.**
+
+Take keys outside the reference keys of the tail's end `y`, unslashed there.
+
+Those in `x`'s next core split into held bookings, queued exits and pops (`departedNext_sum_le`).
+
+Each other key is a recent key of `x`, priced at `x`.
+
+Or an update of the tail's ledger admitted its position. -/
+theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (split : pre.append rest = tail)
+    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
+    {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre z churn updates)
+    {churn' : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn' long)
+    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
+    (leaving : Finset BLSPubkey)
+    (left : ∀ k ∈ leaving, k ∉ refKeys y ∧ ¬ SlashedAt y k)
+    (outside : ∀ k ∈ leaving, k ∉ nextRefKeys x → k ∈ recentRefKeys x ∨
+      ∃ u ∈ long, ∃ v ∈ updateWritten config pq u \ updateRead pq u,
+        ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k) :
+    ∑ k ∈ leaving, (minWeight tail k).getD 0 ≤
+      ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter (fun k =>
+          ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1),
+          ∃ old w, x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        (minWeight tail k).getD 0 +
+      windowQueuedCoreExitStake ⟨fork, x⟩ high +
+      (long.map fun u =>
+        Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum +
+      Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) +
+      coreAdmittedSum config pq long := by
+  classical
+  set f := fun k => (minWeight tail k).getD 0
+  -- The keys in `x`'s next core, and the rest.
+  have splitNext := Finset.sum_filter_add_sum_filter_not leaving (· ∈ nextRefKeys x) f
+  have inner := departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split
+    next ledger ledgerTail (leaving.filter (· ∈ nextRefKeys x))
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member => left k (Finset.mem_filter.mp member).1)
+  have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter fun k =>
+      ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
+        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat)
+    (fun k member => (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).2)
+    (fun k member => by
+      obtain ⟨old, inList, key, set, landed⟩ := (Finset.mem_filter.mp member).2
+      exact ⟨old, inList, key, set, by omega⟩)
+  have popped := popped_sum_le window genesis pq shared tail clear tail .nil rfl ledgerTail
+    ((leaving.filter (· ∈ nextRefKeys x)).filter fun k => ∃ u ∈ long,
+      ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member => (left k (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1).2)
+  -- The rest: recent keys of `x`, or admitted.
+  set rest' := leaving.filter fun k => ¬ k ∈ nextRefKeys x
+  let H := rest'.filter (· ∈ recentRefKeys x)
+  let A := rest'.filter fun k => ∃ u ∈ long, ∃ v ∈ updateWritten config pq u \ updateRead pq u,
+    ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k
+  have cover : rest' ⊆ H ∪ A := by
+    intro k member
+    obtain ⟨inL, notNext⟩ := Finset.mem_filter.mp member
+    rcases outside k inL notNext with recent | admitted
+    · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨member, recent⟩)
+    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨member, admitted⟩)
+  have heldPart : ∑ k ∈ H, f k ≤
+      Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) := by
+    unfold Models.stake
+    refine (Finset.sum_le_sum fun k member => ?_).trans
+      (Finset.sum_le_sum_of_subset fun k member => ?_)
+    · obtain ⟨w, eq, le⟩ := minWeight_le_start tail
+        (Finset.mem_union_left _ (Finset.mem_filter.mp member).2)
+      simp only [f]
+      rw [eq, Option.getD_some]
+      exact le
+    · obtain ⟨inRest, recent⟩ := Finset.mem_filter.mp member
+      exact Finset.mem_sdiff.mpr ⟨recent, (Finset.mem_filter.mp inRest).2⟩
+  have admittedPart := admitted_sum_le twoSlots genesis pq shared tail clear ledgerTail A
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member => (left k (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1).2)
+  have restLe := (Finset.sum_le_sum_of_subset (f := f) cover).trans
+    (Models.stake_union_le (w := f) H A)
+  unfold Models.stake at restLe
+  simp only [f] at splitNext restLe heldPart inner queued popped admittedPart ⊢
+  omega
+
 end EthLib.Consensus.DirectSafety
