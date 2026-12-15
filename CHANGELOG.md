@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Justification and fork-choice weights read only their core's votes
+
+pq-orbit-swarm task 412: from PQ, each justification test and each fork-choice weight depends on vote data only through the core it reads.
+
+- New (`Proofs/Transition/JustificationCoreReads.lean`): `BeaconState.withParticipation`, `participationAt`, `TargetFlagsAgree`, `coreTargetParticipants` and `targetFlagStep`, with `getCoreTargetBalance_eq`, `justificationTargetIndices_eq`, `getUnslashedParticipatingIndices_eq_steps` and `mem_coreTargetParticipants_iff`.
+- New: `coreTargetParticipants_withParticipation`, `getCoreTargetBalance_withParticipation`, `justificationTargetIndices_withParticipation`, `stepJustifies_withParticipation_iff`, `weighJustificationAndFinalization_withParticipation` and `processJustificationAndFinalization_withParticipation`: the previous test reads the timely target flags of the previous epoch's core, and the current test those of the current epoch's core.
+- New: `coreTargetVoter`, `coreStake` and `coreTargetStake`, with `stepJustifies_iff_stake`: the test is `3 * max(I, V) ≥ 2 * max(I, B)` on the raw stakes.
+  Its corollaries are `stepJustifies_iff_of_two_increments_le` (`3V ≥ 2B` for `B ≥ 2I`), `stepJustifies_iff_of_coreTargetStake_eq_zero` (`2B ≤ 3I` at `V = 0`) and `stepJustifies_iff_of_coreTargetStake_eq_zero_of_aligned` (`B < 2I` at `V = 0`, with aligned balances).
+- New (`Proofs/ForkChoice/CoreVoteReads.lean`): `InCurrentCore`, `UnslashedAt`, `Store.withVotes`, `Store.VotesAgreeOn`, `Store.EquivocatorsAgreeOn` and `Store.getAncestor_congr_blocks`, with simp lemmas for the reads that `Store.withVotes` keeps.
+- New: `Store.getAttestationScore_withVotes`, `Store.isHeadWeak_withVotes`, `Store.computeCommitteeWeightBetweenSlots_withVotes`, `Store.getNodeSupportBetweenSlots_withVotes`, `Store.getEquivocationScoreOf_withVotes`, `Store.getEquivocationScore_withVotes` and `Store.getCurrentTargetScore_withVotes`, each at a fixed head where it reads committees.
+- New: `voter_of_mem_unslashedBalancesOf` and `mem_unslashedBalancesOf_core_iff`: with every attesting set in the registry, the unslashed balances of the current core hold exactly its unslashed members.
+
 ### The upgrade to PQ no longer merges consolidation registrations
 
 `pq-orbit` dcf80de99 removes the mass consolidation at the upgrade, and the specification pin moves to it (pq-orbit-swarm task 391).
