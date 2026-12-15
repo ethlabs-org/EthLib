@@ -367,4 +367,22 @@ theorem stake_le_sdiff_add_card {w : ValidatorIndex → Nat} {M : Nat} (bounded 
       _ = T.card * M := Finset.sum_const_nat fun _ _ => rfl
   omega
 
+/-- The committees that `plausible_liveness_pq`'s premise reads are `slotCommitteeMembers`.
+
+So their distinct members are at most `slotCommitteeMembers`'s size. -/
+theorem committees_card_le_slotCommitteeMembers {state : BeaconState preset fork}
+    {committees : List (Array ValidatorIndex)}
+    (read : (List.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat).mapM
+      (fun position => getBeaconCommittee state state.slot position.toUInt64) = .ok committees) :
+    ∃ members, slotCommitteeMembers state state.slot = .ok members ∧
+      (committees.flatMap Array.toList).toFinset.card ≤ members.size := by
+  refine ⟨committees.toArray.flatten, ?_, ?_⟩
+  · rw [slotCommitteeMembers_eq, foldlM_append_eq_flatten_mapM]
+    rw [show computeEpochAtSlot preset state.slot = getCurrentEpoch state from rfl, read]
+    simp [bind, Except.bind, pure, Except.pure]
+  · refine (List.toFinset_card_le _).trans ?_
+    apply le_of_eq
+    rw [List.length_flatMap, Array.size_flatten, ← Array.sum_toList, Array.toList_map]
+    simp
+
 end EthLib.Consensus
