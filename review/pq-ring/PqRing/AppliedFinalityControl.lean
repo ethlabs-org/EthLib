@@ -71,6 +71,7 @@ theorem applied_eq {selves : Array ValidatorPQRegistration}
       unfold getConsolidationTargets
       rw [got, kept, frame.1]
     simp only [targets]
+    rfl
 
 /-! ## A pair that the pass applies -/
 

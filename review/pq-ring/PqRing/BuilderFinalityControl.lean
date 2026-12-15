@@ -59,6 +59,40 @@ theorem slots_hezeBuilders :
       ((hezeBuilders.builderPqRegistrations (by decide)).data.map (·.slot)) = #[0, 1] := by
   decide +kernel
 
+/-- The upgrade reads every registration of the filtered `hezeBuilders`.
+
+Each is a self-registration.
+
+No derived key equals a registration's key (`ReservedCrossingControl.kept_of_bytes`). -/
+theorem kept_hezeBuilders :
+    upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) =
+      ((removeUnfinalizedPqRegistrations hezeBuilders).validatorPqRegistrations
+        (by decide)).data :=
+  ReservedCrossingControl.kept_of_bytes
+    (ReservedCrossingControl.derived_of_keys (by decide +kernel)) (by decide +kernel)
+    (by decide +kernel)
+
+/-- The getter reads every registration of the filtered `hezeBuilders`. -/
+theorem got_hezeBuilders :
+    getValidatorPqRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) =
+      ((removeUnfinalizedPqRegistrations hezeBuilders).validatorPqRegistrations
+        (by decide)).data :=
+  ReservedCrossingControl.got_of_bytes
+    (ReservedCrossingControl.derived_of_keys (by decide +kernel)) (by decide +kernel)
+
+/-- The builders that the upgrade computes from the merged `hezeBuilders`: builder 0 keeps no
+withdrawable epoch, and builder 1 exits at 10.
+
+The kernel evaluates the merge through `ReservedCrossingControl.passWith`. -/
+theorem builders_merged :
+    (match mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) with
+      | .ok m => decide ((((computeBuilders m).data[0]?).map (·.withdrawableEpoch) =
+          some FAR_FUTURE_EPOCH) ∧
+          (((computeBuilders m).data[1]?).map (·.withdrawableEpoch) = some 10))
+      | .error _ => false) = true := by
+  rw [ReservedCrossingControl.merge_eq kept_hezeBuilders got_hezeBuilders]
+  decide +kernel
+
 /-- After a successful upgrade, builder 0 keeps no withdrawable epoch, and builder 1 exits at 10.
 -/
 theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
@@ -67,30 +101,20 @@ theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨-, -, builders, -, -, -⟩ := upgradeToPq_builderFields ok mergeOk
-  subst mergeOk
+  have facts := builders_merged
+  rw [mergeOk] at facts
   rw [builders]
-  decide +kernel
+  exact of_decide_eq_true facts
 
 /-- Such an upgrade exists, so `unfinalized_builder_exited` is not vacuous. -/
 theorem unfinalized_builder_exited_exists :
     ∃ post, upgradeToPq config hezeBuilders = .ok post ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
-  -- The upgrade reads every registration of the filtered state: none is a consolidation entry.
-  have kept : upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) =
-      ((removeUnfinalizedPqRegistrations hezeBuilders).validatorPqRegistrations
-        (by decide)).data := by
-    rw [upgradeValidatorRegistrations_eq_filter]
-    decide +kernel
-  have got : getValidatorPqRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) =
-      ((removeUnfinalizedPqRegistrations hezeBuilders).validatorPqRegistrations
-        (by decide)).data := by
-    rw [getValidatorPqRegistrations_eq_filter]
-    decide +kernel
   obtain ⟨post, ok⟩ := ReservedCrossingControl.upgrade_ok (pre := hezeBuilders)
     (by decide +kernel) (by decide +kernel) (by unfold BalancesMatch; decide +kernel)
-    (by rw [kept]; decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by rw [kept_hezeBuilders]; decide +kernel) (by decide +kernel) (by decide +kernel)
     (by unfold PqFinalizedNotAhead; decide +kernel)
-    (by rw [ReservedCrossingControl.merge_eq kept got]; decide +kernel)
+    (by rw [ReservedCrossingControl.merge_eq kept_hezeBuilders got_hezeBuilders]; decide +kernel)
   exact ⟨post, ok, (unfinalized_builder_exited ok).2⟩
 
 #print axioms unfinalized_builder_exited

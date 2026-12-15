@@ -620,6 +620,9 @@ theorem upgradeToPqRing_agrees {config : Config} {rc : RingConfig}
       r.beacon = { post with proposerLookahead := fun _ => lookahead } := by
   unfold upgradeToPqRing at ok
   obtain ⟨start, guardOk, ok⟩ := bind_ok_iff.mp ok
+  -- The registration pass of the filtered state gives the merged state and its thresholds.
+  obtain ⟨⟨merged, sweepThresholds⟩, passOk, ok⟩ := bind_ok_iff.mp ok
+  dsimp only at ok
   obtain ⟨validators, validatorsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
   obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
@@ -633,7 +636,9 @@ theorem upgradeToPqRing_agrees {config : Config} {rc : RingConfig}
   have libOk : upgradeToPq config pre = .ok base := by
     unfold upgradeToPq
     rw [bind_ok_iff]
-    exact ⟨start, by rw [mapError_ok_iff.mp guardOk]; rfl, libBase⟩
+    refine ⟨start, by rw [mapError_ok_iff.mp guardOk]; rfl, ?_⟩
+    rw [bind_ok_iff]
+    exact ⟨(merged, sweepThresholds), by rw [mapError_ok_iff.mp passOk]; rfl, libBase⟩
   refine ⟨base, lookahead, libOk, ?_⟩
   -- The four fields that the ring writes over EthLib's are EthLib's.
   obtain ⟨-, -, builders, paid, withdrawn, -⟩ := upgradeToPqMerged_builderFields libBase
@@ -661,34 +666,60 @@ theorem upgradeToPq_keyOf {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (i : ValidatorIndex) :
     keyOf post i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i := by
-  have validators := upgradeToPq_validators ok rfl
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  have validators := upgradeToPq_validators ok mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec validators
+  have positions := mergeConsolidationRegistrations_positions mergedOk
   unfold keyOf hezeKeyOf
-  by_cases inside : i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size
+  by_cases inside : i.toNat < merged.validators.data.size
   · have outside : i.toNat < post.validators.data.size := size ▸ inside
-    rw [Array.getElem?_eq_getElem outside, Array.getElem?_eq_getElem inside]
+    have inPre : i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size :=
+      positions.1 ▸ inside
+    rw [Array.getElem?_eq_getElem outside, Array.getElem?_eq_getElem inPre]
+    simp only [Option.map_some, Option.some.injEq]
+    obtain ⟨w, found, keep⟩ := positions.2.2 i.toNat _ (Array.getElem?_eq_getElem inPre)
+    have wEq : merged.validators.data[i.toNat] = w :=
+      Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans found)
+    have pub : merged.validators.data[i.toNat].pubkey =
+        (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat].pubkey := wEq ▸ keep.1
+    -- The keys read only the data and the 48-byte key, which the merge and the epochs leave.
+    have keys : ∀ X : Validator,
+        X.pubkey = (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat].pubkey →
+        (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i) X).xmssPubkey ++
+            (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i) X).vrfRoot =
+          (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i)
+              (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat]).xmssPubkey ++
+            (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i)
+              (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat]).vrfRoot := by
+      intro X same
+      obtain ⟨xmss, root⟩ :=
+        upgradePqKeys_keys_of_pubkey (hezePqData (removeUnfinalizedPqRegistrations pre) i) same
+      rw [xmss, root]
     have each := computeValidators_eq validators _ inside outside
     simp only at each
-    rw [each, upgradePqData_eq_hezePqData]
-    simp only [Option.map_some, Option.some.injEq]
-    -- The epochs that the upgrade assigns leave the 48-byte key, which the derived key reads.
-    split <;> rfl
+    rw [each, upgradePqData_merge mergedOk]
+    simp only [upgradeSweepThreshold_xmssPubkey, upgradeSweepThreshold_vrfRoot]
+    split <;> exact keys _ pub
   · have outside : ¬ i.toNat < post.validators.data.size := size ▸ inside
+    have outPre : ¬ i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size :=
+      positions.1 ▸ inside
     rw [Array.getElem?_eq_none (Nat.le_of_not_lt outside),
-      Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
+      Array.getElem?_eq_none (Nat.le_of_not_lt outPre)]
     rfl
 
 /-- **The base of K0 on EthLib's upgrade.** After `upgradeToPq`, each validator of `L₀` has exited.
 
-It has exited by the upgrade epoch, where `L₀` is read on the filtered Heze state.
+It has exited by the upgrade epoch, where `L₀` is read on the merged Heze state.
 
 That is the ring's `upgradeToPqRing_exited`, on EthLib's post-state. -/
-theorem upgradeToPq_exited {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    LegacyExited (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) (getCurrentEpoch pre)
-      post := by
-  have validators := upgradeToPq_validators ok rfl
-  obtain ⟨slot, -⟩ := upgradeToPq_builderFields ok rfl
+theorem upgradeToPq_exited {config : Config} {pre merged : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
+    LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) post := by
+  have validators := upgradeToPq_validators ok merge
+  obtain ⟨slot, -⟩ := upgradeToPq_builderFields ok merge
+  have mergedEpoch : getCurrentEpoch merged = getCurrentEpoch pre := by
+    unfold getCurrentEpoch; rw [(mergeConsolidationRegistrations_spec merge).2.2.1]
   obtain ⟨size, -⟩ := computeValidators_spec validators
   intro i legacy
   obtain ⟨inside, unregistered⟩ := legacy
@@ -702,8 +733,8 @@ theorem upgradeToPq_exited {config : Config} {pre : BeaconState preset .hegota}
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
     unfold getCurrentEpoch
     rw [slot]
-  rw [epoch]
-  have le : (min (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat].exitEpoch
+  rw [epoch, mergedEpoch]
+  have le : (min merged.validators.data[i.toNat].exitEpoch
       (getCurrentEpoch pre)).toNat ≤ (getCurrentEpoch pre).toNat := by
     rw [UInt64.toNat_min]; exact Nat.min_le_right _ _
   exact ⟨le, .inr (.inr le)⟩
