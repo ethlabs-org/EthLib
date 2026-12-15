@@ -86,6 +86,22 @@ theorem scaleOrbitDeltas_getD_zero {state : BeaconState preset fork} (pq : .pq �
   subst done
   exact ⟨scale_getD_zero rewardsOk holds.1, scale_getD_zero penaltiesOk holds.2⟩
 
+/-- Scaling the orbit's deltas keeps a zero reward at zero, whatever the penalty. -/
+theorem scaleOrbitDeltas_reward_getD_zero {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    {deltas scaled : Array Gwei × Array Gwei}
+    (ok : scaleOrbitDeltas state pq deltas = .ok scaled) {j : Nat}
+    (reward : deltas.1.getD j 0 = 0) : scaled.1.getD j 0 = 0 := by
+  unfold scaleOrbitDeltas at ok
+  obtain ⟨set, -, folded⟩ := bind_ok_iff.mp ok
+  rw [← Array.foldlM_toList] at folded
+  refine foldlM_keeps (fun d : Array Gwei × Array Gwei => d.1.getD j 0 = 0)
+    _ (fun acc index res computed holds => ?_) _ deltas scaled reward folded
+  obtain ⟨rewards, rewardsOk, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨penalties, -, done⟩ := bind_ok_iff.mp rest
+  simp only [pure, Except.pure, Except.ok.injEq] at done
+  subst done
+  exact scale_getD_zero rewardsOk holds
+
 /-- From PQ, the rewards and penalties keep the balance of a validator that is not eligible.
 
 Its flag deltas and its inactivity deltas are zero, and scaling keeps them zero. -/
