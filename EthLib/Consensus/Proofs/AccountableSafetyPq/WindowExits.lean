@@ -3299,4 +3299,45 @@ theorem departBoundary_left {x y : ForkedBeaconState preset} {k : BLSPubkey}
     unfold recentRefKeys at inRecent
     exact ⟨notRef, (Finset.mem_filter.mp inRecent).2⟩
 
+/-- **A step of a tail that sets an exit unset at an update input comes after that update.**
+
+Take an update of the tail whose input `u` has a member with no exit.
+
+A step of the tail from `m` that sets that member's exit starts in a later epoch than `u`.
+
+The run state `n` after the update's slot holds `u`'s registry, so the exit is unset there.
+
+A step before `n` would leave it set at `n`, since exits are never unset from PQ. -/
+theorem Run.UpdateAt.setExit_later (window : RingWindow preset) {fork : Fork} (pq : .pq ≤ fork)
+    {x y : BeaconState preset fork} {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩}
+    {mid u : BeaconState preset fork} (input : Run.UpdateAt tail mid u) {i : ℕ} {wu : Validator}
+    (atU : u.validators.data[i]? = some wu) (unsetU : wu.exitEpoch = FAR_FUTURE_EPOCH)
+    {m a : ForkedBeaconState preset} (pre : Run config checks ⟨fork, x⟩ m)
+    (step : Step config checks m a) (rest : Run config checks a ⟨fork, y⟩)
+    (split : (pre.snoc step).append rest = tail) {wa : Validator}
+    (atA : a.state.validators.data[i]? = some wa) (setA : wa.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch u).toNat < (getCurrentEpoch m.state).toNat := by
+  obtain ⟨n, validatorsEq, epochN, -, preN, postN, splitN⟩ := Run.UpdateAt.post window pq input
+  have atN : n.validators.data[i]? = some wu := by rw [validatorsEq]; exact atU
+  rcases Run.split_order (pre.snoc step) rest preN postN (split.trans splitN.symm) with
+    ⟨R, -, -⟩ | ⟨R, joined, -⟩
+  · -- The step comes before `n`: the exit it sets stays set there.
+    have aPq : .pq ≤ a.fork := Nat.le_trans pq (fork_le_of_chainSteps (pre.snoc step).chainSteps)
+    obtain ⟨later, atN', life⟩ := (R.registryLifecycle_of_pq aPq).validators _ wa atA
+    rw [atN] at atN'
+    cases atN'
+    exact absurd ((life.exitEpoch setA).symm.trans unsetU) setA
+  · -- `n` comes before the step's end; it is the step's end or before its start.
+    cases R with
+    | nil =>
+      rw [atN] at atA
+      cases atA
+      exact absurd unsetU setA
+    | snoc R' step' =>
+      injection joined with hm hl runsH stepH
+      subst hm
+      have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps R'.chainSteps)
+      change (getCurrentEpoch n).toNat ≤ _ at this
+      omega
+
 end EthLib.Consensus.DirectSafety
