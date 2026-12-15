@@ -588,7 +588,7 @@ private theorem pendingTail_processPendingDepositsAtFork {config : Config}
   exact pendingTail_processPendingDeposits run finite tail
 
 /-- Every stage after justification preserves the slot and the finalized checkpoint exactly. -/
-private theorem frame_epochStage {config : Config} {checks : SignatureChecks}
+theorem frame_epochStage {config : Config} {checks : SignatureChecks}
     {stage : EpochStage} {source after : BeaconState preset fork}
     (run : EpochStage.action config checks stage source = .ok after)
     (other : stage ≠ .justification) :
