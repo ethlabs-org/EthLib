@@ -44,7 +44,8 @@ balanceChargesAt tail high = 2 * falls(refKeys x)
 - A key's rise charge is read at its first position at the tail's end `u` (`riseChargesAt`).
   It is the key's credits in the replay, the window term, its opening surplus at `x` and its cap's rise over the tail, at most its effective balance at `u`.
   The opening surplus is how far the balance lies above the effective balance and the upward band, and it counts zero for a position at its cap.
-- `openingSurplus x` sums the opening surplus over every registry position at `x`, so it covers keys that a core holds only after `x`. The law reads the surplus per key at `u`, and task 459 can bound it by `openingSurplus x`.
+- `openingSurplus x` sums the opening surplus over every registry position at `x`, so it covers keys that a core holds only after `x`.
+  The charges read the surplus per key at `u`, at weight 1 or 3. Keys are distinct, so over one prefix the weighted surplus is at most 3 · `openingSurplus x`. The window terms of the rises carry the same weights, 1 and 3.
 - `derivedBalanceCharges` is the largest `balanceChargesAt` over the in-horizon prefixes of a tail.
 
 ### How it is proved
@@ -66,10 +67,12 @@ It replaces the form of the integrator's (B) ruling, `balance x high + 2 · core
 A single `2 · charges` cannot give those weights: it counts every rise twice, so a recent voter in the core is over-charged by one, and a boundary key's surplus would be charged 4 times rather than 3.
 So `balanceChargesAt` charges the falls at 2, the rises of `u`'s recent voters at 1 and those of its boundary keys at 2 more. The headline `AccountableDriftBoundPq` adds it once on each tail, as `2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`.
 In the headline the opening deficit counts 4, a fall 4, a rise 2 in the core and 6 at the boundary.
-`BalanceWeightsControl.weighted` states these weights on every tail, and `three_keys` shows them on a tail where one key falls, one rises in the core and one rises at the boundary.
+`BalanceWeightsControl.weighted` states these weights on every tail.
+`three_keys` specializes the charge identity to singleton opening and current sets and a two-key recent set.
+A concrete tail with three distinct keys, a positive fall and two positive rises entering at 2, 1 and 3 is still open.
 
 **Accepted tightening: the cap's rise counts at most the key's effective balance at `u`.**
-The cap at `x` is read at the key's position at `u`, which is 0 for a key absent at `x`. Without the bound a new entrant would pay its whole cap, for example 2,048 ETH for a compounding entrant that holds 32 ETH. At 7,168 core seats such charges alone could exceed C, and task 459 could not price them.
+The cap term reads the cap in `x` at the key's position at `u`. A key appended after `x` has a position past `x`'s registry, so the cap read in `x` there is zero (`capAt` defaults to 0). Without the bound a new entrant would pay its whole cap, for example 2,048 ETH for a compounding entrant that holds 32 ETH. At 7,168 core seats such charges alone could exceed C, and task 459 could not price them.
 A key's rise from its least held price is at most its effective balance at `u`, so `riseChargesAt` charges `min (capAt u − capAt x) (effectiveAt u)` for every key. That is a tightening: the law and its proof are otherwise unchanged. The integrator accepted it.
 
 The opening surplus and the window term of the rises sit in the charges, not in `coreBalanceBudget`.
@@ -77,7 +80,7 @@ They are observed at `x` but indexed by the keys held at `u`, which `x` does not
 
 ### Premises
 
-Each premise of the law below is also a premise of `AccountableDriftBoundPq`.
+Each premise of the law below, except `¬ LegacyKeyCollision`, is also a premise of `AccountableDriftBoundPq`.
 
 | Premise | Mainnet value |
 |---|---|
@@ -87,7 +90,7 @@ Each premise of the law below is also a premise of `AccountableDriftBoundPq`.
 | `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` | 256 epochs |
 | `2 ≤ SLOTS_PER_EPOCH` | 32 |
 | `AnchorRegistryRoom preset x.state horizon` with `high + 1 ≤ horizon`: the registry at `x` plus `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch to the horizon fits `VALIDATOR_REGISTRY_LIMIT` | 16 per epoch against 2^40; pq-orbit-swarm task 448 is to derive it on runs |
-| `¬ LegacyKeyCollision shared.legacyKeys` | a random-oracle (hash) premise: two keys of the run that derive one legacy key at the upgrade are a SHAKE256 collision |
+| `¬ LegacyKeyCollision shared.legacyKeys` | a random-oracle (hash) premise: two keys of the run that derive one legacy key at the upgrade are a SHAKE256 collision. The law assumes it; `AccountableDriftBoundPq` does not, but case-splits on it and returns the collision as its last disjunct |
 | `PqInSharedPrefix x`, and `u` at most one epoch past `high` | as before |
 
 The headline takes the room premise at `fin(b) + 1`, and `fin(b) + 1` does not overflow, since `fin(b)` is at most `b`'s current epoch.
