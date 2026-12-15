@@ -18,7 +18,7 @@ Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 ### The statement
 
 `quorum_of_x` concludes `quorum` without its honest-run, blocks-at and last-slot hypotheses, so it is stronger.
-The price is that `F` and `R` must hold on every run from `x`, honest or not.
+The price is that `F` and `R` must hold on every run from `x` up to `e + 2`, honest or not.
 For `C(e + 1)` the core of `e + 1` that `x` holds and `H` the honest members of it, the margin at `x` is:
 
 ```text
@@ -45,7 +45,7 @@ For `C(e + 1)` the core of `e + 1` that `x` holds and `H` the honest members of 
 ### `F` and `R` are open premises
 
 `rises` (`R`) and `falls` (`F`) take a run from `x` to a PQ state `s`, a run from `s` to a PQ state `t` of epoch at most `e + 2`, and `getAttestingSet t (getCurrentEpoch t) = attestingSet`.
-An earlier form quantified over all pairs of PQ states joined by a run. Any `R` that satisfied it had to exceed a quarter of the core's stake, which made the margin impossible, so the scope is restricted to the pairs the proof reads.
+An earlier form quantified over all pairs of PQ states joined by a run. It would have had to cover runs of any length and sources not reached from `x`, so no useful `R` would have satisfied it (argued, not proved), and the scope is restricted to the pairs the proof reads.
 - `R` bounds the rise of `stake(attestingSet.core)`, the effective-balance sum of the core `t` holds, from `s` to `t`.
 - `F` bounds the fall of `stake(honest ∩ attestingSet.core)` from `s` to `t`.
 

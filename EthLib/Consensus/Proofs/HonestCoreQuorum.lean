@@ -982,7 +982,9 @@ A slot's committees hold at most `⌈(CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH�
 
 The core entry churn is at most `coreEntryChurnCap`.
 
-The core's rise `R` and the honest fall `F` along runs stay open premises. -/
+The core's rise `R` and the honest fall `F` stay open premises.
+
+They are read between states reached from `x`, up to `e + 2`. -/
 theorem quorum_of_genesis (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
