@@ -49,15 +49,23 @@ theorem minWeight_le_of_held {x m y : ForkedBeaconState preset} (pre : Run confi
   rw [eq, Option.getD_some]
   exact le'.trans le
 
-/-- A validator that an update admits to the core has no exit at the update's input.
+/-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
-The update at epoch `E` reads the core of `E + 1` and writes that of `E + 2`. -/
-theorem updateEntrant_unexited (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+The update at epoch `E` runs `computeCoreIndicesFrom` for `E + 2`, which reads the core of `E + 1`.
+
+The state after the update keeps the carry that the core step writes. -/
+private theorem update_cores (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {fork : Fork} {update after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config update pq = .ok after) :
-    ∀ v ∈ updateWritten config pq update \ updateRead pq update, ∃ validator,
-      update.validators.data[v.toNat]? = some validator ∧
-        validator.exitEpoch = FAR_FUTURE_EPOCH := by
+    ∃ (candidates core : List ValidatorIndex) (middle : BeaconState preset fork),
+      computeCoreIndicesFrom config update pq (getCurrentEpoch update + 2) candidates =
+        .ok (middle, core) ∧
+      after.coreEntryBalance pq = middle.coreEntryBalance pq ∧
+      updateWritten config pq update = core.toFinset ∧
+      ∀ {previousEpoch : Epoch} {previousSet : AttestingSet preset},
+        liftArith (Uint64.subChecked (getCurrentEpoch update + 2) 1) = .ok previousEpoch →
+        getAttestingSet update pq previousEpoch = .ok previousSet →
+        updateRead pq update = previousSet.core.data.toList.toFinset := by
   have writtenEq : updateWritten config pq update =
       heldCore pq after (getCurrentEpoch update + 2) := by
     unfold updateWritten
@@ -70,29 +78,21 @@ theorem updateEntrant_unexited (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
-  obtain ⟨previousEpoch, previous, previousEpochOk, previousOk, entered⟩ :=
-    computeCoreIndicesFrom_entrant_unexited coreOk
-  -- The epoch written is the current one plus two, and the one read is one before it.
+  -- The epoch written is the current one plus two.
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
   have sumEq := (addChecked_ok_iff.mp sumOk).2
   have epochEq := (addChecked_ok_iff.mp oneOk).2
   rw [lookahead] at sumEq
   simp only [UInt64.toNat_one] at sumEq epochEq
-  have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
-  simp only [UInt64.toNat_one] at previousEq
   have fits : (getCurrentEpoch update).toNat + 2 < 2 ^ 64 := by
     have := epoch.toNat_lt
     omega
   have epochIs : epoch = getCurrentEpoch update + 2 := UInt64.toNat_inj.mp (by
     rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
     omega)
-  have previousIs : previousEpoch = getCurrentEpoch update + 1 := UInt64.toNat_inj.mp (by
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-    omega)
-  subst epochIs previousIs
-  -- The written set holds the new core, and the update reads the previous one.
+  subst epochIs
+  -- The written set holds the new core.
   have coreEq : written.core.data.toList = core := by
     unfold computeAttestingSet at writtenOk
     obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
@@ -102,20 +102,118 @@ theorem updateEntrant_unexited (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     simp only [pure, Except.pure, Except.ok.injEq] at writtenOk
     subst writtenOk
     exact toAttestingSetIndices_ok storedOk
-  have read : getAttestingSet { { update with coreEntryBalance := fun _ => kept } with
-      attestingSets := fun _ => ring } pq (getCurrentEpoch update + 2) = .ok written := by
+  have read : getAttestingSet { middle with attestingSets := fun _ => ring } pq
+      (getCurrentEpoch update + 2) = .ok written := by
     unfold getAttestingSet
     dsimp only
     rw [readCircular_writeCircular ringOk]
     simp [writtenEpoch, bind, Except.bind, pure, Except.pure]
-  have readSet : updateRead pq update = previous.core.data.toList.toFinset :=
-    heldCore_of_ok previousOk
+  refine ⟨candidates, core, middle, coreOk, rfl, by rw [writtenEq, heldCore_of_ok read, coreEq],
+    @fun previousEpoch previousSet previousEpochOk previousOk => ?_⟩
+  -- The core step reads the epoch before the one it writes.
+  have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
+  simp only [UInt64.toNat_one] at previousEq
+  rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
+    at previousEq
+  have previousIs : previousEpoch = getCurrentEpoch update + 1 := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]; omega)
+  rw [previousIs] at previousOk
+  exact heldCore_of_ok previousOk
+
+/-- A validator that an update admits to the core has no exit at the update's input.
+
+The update at epoch `E` reads the core of `E + 1` and writes that of `E + 2`. -/
+theorem updateEntrant_unexited (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    {fork : Fork} {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : processAttestingSetUpdate config update pq = .ok after) :
+    ∀ v ∈ updateWritten config pq update \ updateRead pq update, ∃ validator,
+      update.validators.data[v.toNat]? = some validator ∧
+        validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨candidates, core, middle, coreOk, -, writtenSet, readSet⟩ :=
+    update_cores lookahead computed
+  obtain ⟨previousEpoch, previous, previousEpochOk, previousOk, entered⟩ :=
+    computeCoreIndicesFrom_entrant_unexited coreOk
   intro v member
-  rw [writtenEq, heldCore_of_ok read, coreEq, readSet] at member
+  rw [writtenSet, readSet previousEpochOk previousOk] at member
   obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
   rcases entered v (List.mem_toFinset.mp inCore) with inPrevious | unexited
   · exact absurd (List.mem_toFinset.mpr inPrevious) outside
   · exact unexited
+
+/-- The stake of a list's members is at most the sum over the list. -/
+private theorem stake_toFinset_le {w : ValidatorIndex → ℕ} :
+    ∀ list : List ValidatorIndex, Models.stake w list.toFinset ≤ (list.map w).sum
+  | [] => by simp [Models.stake]
+  | a :: rest => by
+    have rest' := stake_toFinset_le (w := w) rest
+    unfold Models.stake at rest' ⊢
+    rw [List.toFinset_cons, List.map_cons, List.sum_cons]
+    by_cases member : a ∈ rest.toFinset
+    · rw [Finset.insert_eq_of_mem member]
+      omega
+    · rw [Finset.sum_insert member]
+      omega
+
+/-- A stake of a set within a list's members is at most the list's sum. -/
+private theorem stake_le_sum_of_subset {w : ValidatorIndex → ℕ} {s : Finset ValidatorIndex}
+    {l : List ValidatorIndex} (inside : ∀ v ∈ s, v ∈ l) : Models.stake w s ≤ (l.map w).sum :=
+  (Models.stake_mono fun v member => List.mem_toFinset.mpr (inside v member)).trans
+    (stake_toFinset_le l)
+
+/-- **The leave law and the spend of one update, in the ledger's sets** (5f07d0fe8).
+
+A member that the update drops was displaced, or is inactive at the epoch it writes.
+
+Its entrants, twice its displaced members and the carry it keeps fit the carry it reads and churn.
+-/
+theorem updateLeaves (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    {fork : Fork} {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : processAttestingSetUpdate config update pq = .ok after) :
+    ∃ displaced : Finset ValidatorIndex,
+      displaced ⊆ updateRead pq update \ updateWritten config pq update ∧
+      (∀ v ∈ updateRead pq update \ updateWritten config pq update, v ∈ displaced ∨
+        ¬ ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
+      ∀ churn, getCoreEntryChurnLimit config update = .ok churn →
+        Models.stake (effectiveBalanceNat update)
+            (updateWritten config pq update \ updateRead pq update) +
+          2 * Models.stake (effectiveBalanceNat update) displaced +
+          (after.coreEntryBalance pq).toNat ≤
+        (update.coreEntryBalance pq).toNat + churn.toNat := by
+  classical
+  obtain ⟨candidates, core, middle, coreOk, carry, writtenSet, readSet⟩ :=
+    update_cores lookahead computed
+  obtain ⟨previousEpoch', previous', displaced, admitted, previousEpochOk', previousOk', leaves,
+    displacedIn, -, -, coreFrom, spends⟩ := computeCoreIndicesFrom_leaves coreOk
+  rw [writtenSet, readSet previousEpochOk' previousOk']
+  refine ⟨displaced.toFinset, fun v member => ?_, fun v member => ?_, fun churn churnOk => ?_⟩
+  · obtain ⟨inPrevious, outside⟩ := displacedIn v (List.mem_toFinset.mp member)
+    exact Finset.mem_sdiff.mpr ⟨List.mem_toFinset.mpr inPrevious,
+      fun inCore => outside (List.mem_toFinset.mp inCore)⟩
+  · obtain ⟨inPrevious, outside⟩ := Finset.mem_sdiff.mp member
+    rcases leaves v (List.mem_toFinset.mp inPrevious) (fun inCore =>
+      outside (List.mem_toFinset.mpr inCore)) with popped | inactive
+    · exact .inl (List.mem_toFinset.mpr popped)
+    · exact .inr inactive
+  -- Admitted stake within the entrants' sum, displaced stake within the popped members' sum.
+  have admittedLe : Models.stake (effectiveBalanceNat update)
+      (core.toFinset \ previous'.core.data.toList.toFinset) ≤
+      (admitted.map (effectiveBalanceNat update)).sum := by
+    refine stake_le_sum_of_subset fun v member => ?_
+    obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
+    rcases coreFrom v (List.mem_toFinset.mp inCore) with entered | old
+    · exact entered
+    · exact absurd (List.mem_toFinset.mpr old) outside
+  have displacedLe : Models.stake (effectiveBalanceNat update) displaced.toFinset ≤
+      (displaced.map (effectiveBalanceNat update)).sum :=
+    stake_le_sum_of_subset fun v member => List.mem_toFinset.mp member
+  rw [carry]
+  rcases spends with ⟨rfl, rfl, same⟩ | ⟨churn', churnOk', spent⟩
+  · simp only [List.map_nil, List.sum_nil] at admittedLe displacedLe
+    rw [same]
+    omega
+  · obtain rfl : churn = churn' := Except.ok.inj (churnOk.symm.trans churnOk')
+    omega
 
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
