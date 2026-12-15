@@ -2,6 +2,9 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 public import EthLib.Consensus.Proofs.Transition.DepositLedger
+public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
+public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
+public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
@@ -433,19 +436,15 @@ theorem depositTargetStatus_of_exiting {fork : Fork} {state : BeaconState preset
   rw [read]
   simp only [exiting, decide_true]
 
-/-- **(c) The threshold case of a consolidation source (pq-orbit c9ff9d9a8).**
+/-- **(c) A field equation for the threshold case (pq-orbit c9ff9d9a8).**
 
-Take a source that the upgrade exits, unslashed, with booked withdrawable epoch `W > F + D`.
+It runs no queue and no sweep: it states the withdrawable epochs that the upgrade writes.
 
-Here `D` is `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (16,384 epochs on mainnet).
+An unkeyed, unslashed record with `W > F + D` gets `F + D`, and a keyed record keeps its `W'`.
 
-Take a keyed entry ahead of it, unslashed, with booked withdrawable epoch `W' > F + D + 1`.
+On a reachable state no pending source is keyed (`Run.pendingSource_unkeyed`).
 
-After the upgrade the source is withdrawable at `F + D`, and the entry ahead keeps `W'`.
-
-So at epoch `F + D` the pass stops at the entry ahead, while the source is fully withdrawable.
-
-Its consolidation has not run, and the sweep pays its balance to its own address. -/
+So a keyed entry ahead of a carried source, which this statement takes, does not occur there. -/
 theorem upgradeToPq_source_threshold {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i a : Nat}
     {v w va wa : Validator} (before : pre.validators.data[i]? = some v)
@@ -492,9 +491,9 @@ theorem upgradeToPq_source_below_threshold {pre : BeaconState preset .hegota}
   rw [UInt64.min_def]
   simp [below]
 
-/-- **(c) After the sweep, the consolidation moves nothing.**
+/-- **(c) A source with no balance moves nothing.** This assumes a zero balance.
 
-Once the sweep has paid the source's whole balance, the pass moves `min(0, e) = 0` to the target.
+With a zero balance, the pass moves `min(0, e) = 0` to the target.
 -/
 theorem passPendingConsolidations_moves_zero {fork : Fork} {nextEpoch : Epoch}
     {state : BeaconState preset fork} {consolidation : PendingConsolidation}
@@ -531,19 +530,15 @@ def controlSource (exit : Epoch) : Validator :=
   ⟨⟨Vector.replicate 48 1⟩, Vector.ofFn fun i => if i.val = 0 then 1 else 0, 32000000000, false,
     0, 0, exit, exit + 256, Validator.zeroKey, Validator.zeroKey⟩
 
-/-- **Kernel control of the threshold case.**
+/-- **Arithmetic control on already-exiting records.** It runs no upgrade, queue or sweep.
 
-The entry ahead is keyed, booked to exit at `F + 20,000`.
+It evaluates `upgradedValidator` and the sweep test on two concrete records.
 
-The source behind it is not keyed, booked to exit at `F + 20,001`.
+A keyed record booked to exit at `F + 20,000` keeps its withdrawable epoch past `F + 16,385`.
 
-After the upgrade, at epoch `F + 16,384` the entry ahead is not withdrawable by the next epoch.
+An unkeyed record booked at `F + 20,001` gets `F + 16,384`, where the sweep test holds.
 
-So the pass stops there (`passPendingConsolidations_blocked`).
-
-The source is fully withdrawable at that epoch with any positive balance, so the sweep pays it.
-
-Without the upgrade both would wait until `F + 20,256`. -/
+On a reachable state the keyed record cannot be a pending source (`Run.pendingSource_unkeyed`). -/
 theorem threshold_control :
     let ahead := upgradedValidator controlDelay controlEpoch true none
       (controlSource (controlEpoch + 20000))
@@ -555,6 +550,70 @@ theorem threshold_control :
       isFullyWithdrawableValidator .pq (controlSource (controlEpoch + 20001)) 1
         (controlEpoch + controlDelay) = false := by
   decide +kernel
+
+/-! ## No pending consolidation source is keyed on a reachable state -/
+
+/-- **On a reachable Heze state, no pending consolidation source is keyed.**
+
+A Heze consolidation gives its source a finite exit (`Run.pendingConsolidation_invariant`).
+
+Every registration names a validator with no exit (`Run.registeredEligible`).
+
+The finality filter only removes registrations, so the upgrade reads none for a pending source. -/
+theorem Run.pendingSource_unkeyed {checks : SignatureChecks} {g : ForkedBeaconState preset}
+    {pre : BeaconState preset .hegota} (run : Run config checks g ⟨.hegota, pre⟩)
+    (genesis : Genesis config checks g)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    ∀ c ∈ (pre.pendingConsolidations (by decide)).data.toList,
+      upgradeKeyed pre c.sourceIndex.toNat = false := by
+  obtain ⟨-, exiting⟩ := run.pendingConsolidation_invariant genesis
+    (show Fork.pectra ≤ Fork.hegota by decide) delay
+    (fun pq => absurd pq (show ¬ Fork.pq ≤ Fork.hegota by decide))
+  have eligible := (run.registeredEligible genesis (show Fork.hegota ≤ Fork.hegota by decide)
+    (show Fork.hegota < Fork.pq by decide)).1
+  intro c member
+  obtain ⟨v, found, -, -, finite⟩ := exiting c member
+  cases keyed : upgradeKeyed pre c.sourceIndex.toNat
+  · rfl
+  · exfalso
+    obtain ⟨r, kept, named⟩ := mem_pqRegisteredIndices keyed
+    -- The filter keeps a subset of the registrations.
+    have inPre : r ∈ (pre.validatorPqRegistrations (by decide)).data :=
+      (Array.mem_filter.mp kept).1
+    obtain ⟨w, wFound, far, -⟩ := eligible r inPre
+    rw [named, found, Option.some.injEq] at wFound
+    subst wFound
+    exact finite far
+
+/-- **The cap keeps the order of the carried sources.**
+
+Two unslashed sources without a registration keep the order of their withdrawable epochs.
+
+Both take `min(W, F + D)`, which is monotone in `W`. -/
+theorem upgradeToPq_sources_ordered {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i j : Nat}
+    {vi vj wi wj : Validator} (beforeI : pre.validators.data[i]? = some vi)
+    (beforeJ : pre.validators.data[j]? = some vj)
+    (afterI : post.validators.data[i]? = some wi) (afterJ : post.validators.data[j]? = some wj)
+    (unkeyedI : upgradeKeyed pre i = false) (unkeyedJ : upgradeKeyed pre j = false)
+    (unslashedI : vi.slashed = false) (unslashedJ : vj.slashed = false)
+    (ordered : vi.withdrawableEpoch ≤ vj.withdrawableEpoch) :
+    wi.withdrawableEpoch ≤ wj.withdrawableEpoch := by
+  rw [upgradeToPq_source_withdrawable ok beforeI afterI unkeyedI unslashedI,
+    upgradeToPq_source_withdrawable ok beforeJ afterJ unkeyedJ unslashedJ]
+  have toNatMin : ∀ a b : UInt64, (min a b).toNat = min a.toNat b.toNat := by
+    intro a b
+    rw [UInt64.min_def]
+    split
+    · rename_i le
+      have := UInt64.le_iff_toNat_le.mp le
+      omega
+    · rename_i gt
+      have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp gt)
+      omega
+  rw [UInt64.le_iff_toNat_le, toNatMin, toNatMin]
+  have := UInt64.le_iff_toNat_le.mp ordered
+  omega
 
 /-! ## The summary -/
 
