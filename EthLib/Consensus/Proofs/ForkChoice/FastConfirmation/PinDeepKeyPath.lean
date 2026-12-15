@@ -1011,16 +1011,24 @@ theorem deepFallB_le {split pulled counted : BeaconState preset .pq} (pq : .pq �
 
 /-! ## The falls at a branch's last update -/
 
-/-- A's fall extra at its end `c + e`, at depth `d`: `3` before its last update's end, `1` there.
+/-- A's fall extra at its end `c + e`, at depth `d`, indexed by the depth.
+
+It is `3` before the latest possible offset of A's last update's end, `d - 4`, and `1` there.
 
 A's last update writes the call's current core, so a key it admits is in that core.
 
-A key it displaces is in the call's previous core only. -/
+A key it displaces is in the call's previous core only.
+
+So the last update's end permits `1`; a shorter branch's last update has no event at `d - 4`. -/
 def fallLastA (d e : ℕ) : ℕ := if e + 4 < d then 3 else if e + 4 = d then 1 else 0
 
-/-- B's fall extra at its end `c + e`, at depth `d`: `3` before its last update's end, `1` there.
+/-- B's fall extra at its end `c + e`, at depth `d`, indexed by the depth.
 
-B's last update writes the counted state's current core. -/
+It is `3` before the latest possible offset of B's last update's end, `d - 3`, and `1` there.
+
+B's last update writes the counted state's current core, so that end permits `1`.
+
+At depth 5 the table is `[3, 3, 1, 0]`. -/
 def fallLastB (d e : ℕ) : ℕ := if e + 3 < d then 3 else if e + 3 = d then 1 else 0
 
 /-- At A's last update, an admission and a displacement weigh at most `4 + 1` with the drift. -/

@@ -3646,7 +3646,7 @@ A rise weighs the drift weight and the credit weight, and a fall the drift weigh
 `PinDeepJoint.jointDrift_le_ends` sums them over the keys and ends through stage 1's `Run.endAmount_keys_le`.
 
 ```text
-jointDrift_le_ends (PQ, depth > 4, split at or after fin, clean held cores, the branches' core updates and
+jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' core updates and
   credit classes, EndsCovered on every branch run) ⊢
   ∃ runA runB,
     drift side + pinDeepLedgerBridge ≤ turnover side
@@ -3660,8 +3660,9 @@ jointDrift_le_ends (PQ, depth > 4, split at or after fin, clean held cores, the 
 - **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
   A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
   The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.
-- **The falls at a branch's last update weigh `1` above the drift, not `3`.** That update writes the current core of the branch's last state, so a key it admits is in that core and a key it displaces is outside it (`fallA_last`, `fallB_last`).
-  The falls extras sum to `6 · d − 19` from depth 5 (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, and 4 less than `6 · d − 15` from depth 6.
+- **The last-update bound permits `1` above the drift, not `3`, at the latest possible offset of that update's end.** That update writes the current core of the branch's last state, so a key it admits is in that core and a key it displaces is outside it (`fallA_last`, `fallB_last`).
+  The tables are indexed by the depth: `fallLastA d` charges `1` at offset `d − 4` and `fallLastB d` at `d − 3`, and `3` before; a shorter branch has no event there, so its last update's end falls under the `3`.
+  For `d ≥ 5` the full tables sum to `6 · d − 19` (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, where B's table is `[3, 3, 1, 0]`, and 4 less than `6 · d − 15` from depth 6.
   The rises extras are `PinDeepGeneric.risesExtra_eq`'s `4 · d − 10`.
 - **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` does not fall there.
   Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
