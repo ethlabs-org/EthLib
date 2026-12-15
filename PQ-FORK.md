@@ -25,24 +25,24 @@ On the base branch the upgrade merges nothing (`compute_validators`, fork.md:126
 
 Each of these entries is a staker's balance. In plain words:
 
-1. **A pending partial withdrawal lapses, and the balance stays.** The validator now has an exit epoch, so it is no longer eligible for a queued partial withdrawal (`isEligibleForPartialWithdrawals_of_exiting`). When the entry is ready and the payload has room, the step that reads it removes it and appends no withdrawal, so the entry pays nothing (`getPendingPartialWithdrawals_loop_exiting`). The amount stays in the balance, and the sweep pays the whole balance once the validator is withdrawable. Nothing is lost, and nothing is paid twice.
+1. **A pending partial withdrawal lapses, and the balance stays.** The validator now has an exit epoch, so it is no longer eligible for a queued partial withdrawal (`isEligibleForPartialWithdrawals_of_exiting`). When the entry is ready and the payload has room, the step that reads it removes it and appends no withdrawal, so the entry pays nothing (`getPendingPartialWithdrawals_loop_exiting`). The amount stays in the balance: credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance. The entry itself pays nothing, so nothing is paid twice.
 2. **A pending deposit top-up waits, then is credited.**
    - The deposit stays in the queue, keyed to the validator's derived key. Under `PubkeysDistinct`, its key matches the validator, and it still reaches it (`upgradeToPq_topUp_status`).
    - A top-up that arrives after the upgrade, while the validator has exited and is not yet withdrawable, is read the same way (`depositTargetStatus_of_exiting`).
    - While the validator is not withdrawable, the deposit step moves the deposit to the end of the queue. From the pending-deposit pass at the end of the withdrawable epoch `W`, the step can credit it without churn.
    - Finality and the per-pass limit of `MAX_PENDING_DEPOSITS_PER_EPOCH` can defer it further.
-   - The credit need not follow a sweep of the balance. Either way the sweep pays the deposit with or after the balance, and it is not lost.
+   - Once applied, the deposit is credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance. A credited, unregistered legacy validator can keep `0x00` BLS credentials (fork.md:160), which name no withdrawal address. The credit need not follow a sweep of the balance.
 3. **A pending consolidation whose source the upgrade exits still moves to its target.**
    - The source's exit falls to `F`. Unless it is slashed, its withdrawable epoch becomes `min(W, F + 16,384)` (`upgradeToPq_source_withdrawable`). It stays at the booked `W` when `W ≤ F + 16,384` (`upgradeToPq_source_below_threshold`).
    - When the source is an unslashed, ready head of the queue, the pass moves `min(balance, effective_balance)` on entering its withdrawable epoch (`passPendingConsolidations_moves`). A slashed source is skipped.
    - The churn booked for the exit is not returned. `upgradeToPq_exits` states that `consolidation_balance_to_consume` and `earliest_consolidation_epoch` after the upgrade equal their values before it, so no later consolidation speeds up.
-   - **Compared with Heze, a source with `W > F + 16,384` becomes eligible, and moves, earlier, at `F + 16,384`.** The stake is not redirected.
+   - **Compared with Heze, a source with `W > F + 16,384` becomes eligible earlier, at `F + 16,384`, and, if it remains unslashed, moves then.** The stake is not redirected.
      - On a reachable state no pending source is keyed (`Run.pendingSource_unkeyed`). A Heze consolidation gives its source a finite exit (`Run.pendingConsolidation_invariant`), and every registration names a validator with no exit (`Run.registeredEligible`).
-     - So every unslashed carried source gets the same cap, which keeps the order of the queue (`upgradeToPq_sources_ordered`). `Run.pendingConsolidationsOrdered` keeps each pending source's withdrawable epoch after the current epoch.
+     - So every unslashed carried source gets the same cap. The local pair theorem `upgradeToPq_sources_ordered` shows that the cap keeps the order of any two such sources; it is not a theorem about the queue or the run. `Run.pendingConsolidationsOrdered` keeps each pending source's withdrawable epoch after the current epoch.
      - **Refuted finding.** An earlier comment on pq-orbit-swarm task 432 claimed that a keyed entry ahead could block a capped source past its withdrawable epoch, so that the sweep paid it to its own address. The cross-family review refuted it: such a keyed entry ahead cannot exist on a reachable state.
      - `upgradeToPq_source_threshold` is a field equation, and `threshold_control` is an arithmetic control on already-exiting records. They run no upgrade, queue or sweep, and `passPendingConsolidations_moves_zero` assumes a zero balance.
      - **Proposed fix (a):** `compute_validators` would keep a pending source's booked withdrawable epoch and still lower its exit. Its rationale, the redirection above, is contradicted. The decision stays with the owners.
-4. **A pending consolidation whose target the upgrade exits still moves.** The pass reads nothing of the target but its balance, so the target's exit does not block the credit (`passPendingConsolidations_moves`). The sweep then pays it from the target's withdrawable epoch.
+4. **A pending consolidation whose target the upgrade exits still moves.** The pass reads nothing of the target but its balance, so the target's exit does not block the credit (`passPendingConsolidations_moves`). The moved stake is credited to the balance; payable if the validator has a withdrawal address and a later sweep selects its positive balance.
 
 ## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
 

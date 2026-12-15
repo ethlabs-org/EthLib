@@ -258,7 +258,9 @@ An exiting validator is not eligible for a queued partial withdrawal (electra:71
 
 `getPendingPartialWithdrawals` then reads its entry and drops it with no withdrawal.
 
-The amount stays in its balance, which the sweep pays once it is withdrawable. -/
+The amount stays in its balance.
+
+It is payable if the validator has a withdrawal address and a later sweep selects its balance. -/
 theorem isEligibleForPartialWithdrawals_of_exiting {v : Validator} {balance : Gwei}
     (exiting : v.exitEpoch < FAR_FUTURE_EPOCH) :
     isEligibleForPartialWithdrawals preset v balance = false := by
@@ -302,11 +304,11 @@ theorem passPendingConsolidations_blocked {fork : Fork} {nextEpoch : Epoch}
   simp [passPendingConsolidations, found, liftAccessor, Except.mapError, unslashed, waiting,
     bind, Except.bind, pure, Except.pure]
 
-/-- **(c) The sweep pays a withdrawable source in full.**
+/-- **(c) The full-withdrawal test of a withdrawable record.**
 
 A validator with an address, withdrawable at the epoch and with a balance, is fully withdrawable.
 
-So a source blocked past its withdrawable epoch is paid to its own address. -/
+It states the test only: no theorem here gives a successful sweep visit. -/
 theorem isFullyWithdrawableValidator_of_withdrawable {fork : Base.Fork} {v : Validator}
     {balance : Gwei} {epoch : Epoch} (address : hasWithdrawalAddress fork v = true)
     (withdrawable : v.withdrawableEpoch ≤ epoch) (positive : 0 < balance) :
@@ -332,7 +334,7 @@ theorem upgradeToPq_source_withdrawable {pre : BeaconState preset .hegota}
   rw [unkeyed, (upgradedValidator_unkeyed _ _ _ _).2, unslashed]
   rfl
 
-/-- **(b) A pending deposit top-up is postponed, then paid.**
+/-- **(b) A pending deposit top-up is postponed, then credited.**
 
 A top-up queued for a validator without a registration stays, with the request form of its key.
 
@@ -342,7 +344,9 @@ So `process_pending_deposits` reads it with status `(true, withdrawn)`.
 
 It postpones the deposit until the validator is withdrawn, then applies it without churn.
 
-The sweep then pays it (`passPendingDeposits`, pq/beacon-chain.md:2004-2047). -/
+It is then credited to the balance (`passPendingDeposits`, pq/beacon-chain.md:2004-2047).
+
+It is payable if the validator has a withdrawal address and a later sweep selects its balance. -/
 theorem upgradeToPq_topUp_status {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (distinct : PubkeysDistinct post) {position : Nat} {deposit : PendingDeposit}
@@ -384,7 +388,7 @@ The queued partial withdrawal of an exiting validator is removed with no withdra
 
 The withdrawals so far and the next withdrawal index stay, and the read count rises by one.
 
-So the entry pays nothing, and the balance stays for the sweep: no loss and no second payment. -/
+So the entry pays nothing, and the amount stays in the balance: no second payment. -/
 theorem getPendingPartialWithdrawals_loop_exiting {fork : Fork} {state : BeaconState preset fork}
     {prior : Array Withdrawal} {epoch : Epoch} {limit : Nat} {pending : PendingPartialWithdrawal}
     {rest : List PendingPartialWithdrawal} {withdrawals : Array Withdrawal}
@@ -414,9 +418,9 @@ A deposit that reaches an exiting validator has status `(true, W < next)` (`depo
 
 It is postponed until `W < next`, that is, until the pending-deposit pass at the end of epoch `W`.
 
-The sweep can pay the validator's balance from epoch `W`, before that pass credits the deposit.
+Once applied, the deposit is credited to the balance.
 
-The next sweep pass over the validator then pays the deposit, after the balance: it is not lost.
+It is payable if the validator has a withdrawal address and a later sweep selects its balance.
 -/
 theorem depositTargetStatus_of_exiting {fork : Fork} {state : BeaconState preset fork}
     {nextEpoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
@@ -444,7 +448,7 @@ An unkeyed, unslashed record with `W > F + D` gets `F + D`, and a keyed record k
 
 On a reachable state no pending source is keyed (`Run.pendingSource_unkeyed`).
 
-So a keyed entry ahead of a carried source, which this statement takes, does not occur there. -/
+The statement takes a keyed record, not queue membership or order. -/
 theorem upgradeToPq_source_threshold {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i a : Nat}
     {v w va wa : Validator} (before : pre.validators.data[i]? = some v)
@@ -585,7 +589,9 @@ theorem Run.pendingSource_unkeyed {checks : SignatureChecks} {g : ForkedBeaconSt
     subst wFound
     exact finite far
 
-/-- **The cap keeps the order of the carried sources.**
+/-- **A local pair theorem: the cap keeps the order of two unkeyed sources.**
+
+It is not a theorem about the queue or the run.
 
 Two unslashed sources without a registration keep the order of their withdrawable epochs.
 
