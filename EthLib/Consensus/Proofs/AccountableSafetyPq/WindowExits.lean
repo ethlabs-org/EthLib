@@ -584,9 +584,56 @@ theorem held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
   rw [inactive _ late] at active
   cases active
 
+/-- **A member of a PQ state's next core is activated by that core's epoch at any later state.**
+
+The attesting sets of a state reached from genesis are well formed, so the member is active there.
+
+Activity up to the state's fixed epoch is kept along the run. -/
+theorem activated_of_heldCore (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {source m : BeaconState preset fork}
+    (toSource : Run config checks g ⟨fork, source⟩)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
+    {w : Validator} (read : m.validators.data[v.toNat]? = some w) :
+    w.activationEpoch ≤ getCurrentEpoch source + 1 := by
+  have sets : AttestingSetsWellFormed source := Run.attestingSetsWellFormed window.seedRoom
+    toSource (.of_lt (by rw [genesis.phase0]; decide) _)
+  -- The member is in the source's next set, so it is active there at that set's epoch.
+  unfold heldCore at start
+  split at start
+  · rename_i attestingSet readOk
+    have member : v ∈ attestingSet.members := by
+      unfold AttestingSet.members
+      rw [(List.mergeSort_perm _ _).mem_iff, List.mem_append]
+      exact .inl (List.mem_toFinset.mp start)
+    obtain ⟨old, found⟩ : ∃ old, source.validators.data[v.toNat]? = some old :=
+      Option.isSome_iff_exists.mp (by
+        simp [sets.inRange pq _ attestingSet readOk v member])
+    have activeSource : isActiveAt source (getCurrentEpoch source + 1) v.toNat = true :=
+      isActiveAt_eq_true_iff.mpr
+        ⟨old, found, sets.active pq _ attestingSet readOk v member old found⟩
+    -- That epoch is at most the source's fixed epoch, so the run keeps the member active there.
+    have bound := getCurrentEpoch_succ_lt_farFuture twoSlots source
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have seed := window.seedRoom
+    rw [window.lookahead] at seed
+    have fixed : getCurrentEpoch source + 1 ≤ activityFixedEpoch source := by
+      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add, UInt64.toNat_one,
+        Nat.mod_eq_of_lt (by omega)]
+      have : (1 : UInt64).toNat = 1 := rfl
+      omega
+    have kept := activeKept_of_chainSteps_of_pq run.chainSteps pq _ fixed v.toNat
+    obtain ⟨w', found', isActive⟩ := isActiveAt_eq_true_iff.mp (kept.trans activeSource)
+    rw [read] at found'
+    cases found'
+    exact activationLe_of_active isActive
+  · simp at start
+
 /-- **Where a core member's departure is booked, it is held under its key, or it was popped.**
 
-Take a member of the source's next core, with no exit and activated at a later state `m`.
+Take a member of the source's next core, with no exit at a later state `m`.
 
 It is in `m`'s next core, and its key is a next key of `m` unless that key is slashed.
 
@@ -599,8 +646,7 @@ theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder 
     (run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩)
     {v : ValidatorIndex} (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
     {w : Validator} (read : m.validators.data[v.toNat]? = some w)
-    (unexited : w.exitEpoch = FAR_FUTURE_EPOCH)
-    (activated : w.activationEpoch ≤ getCurrentEpoch m + 1) :
+    (unexited : w.exitEpoch = FAR_FUTURE_EPOCH) :
     (v ∈ heldCore pq m (getCurrentEpoch m + 1) ∧
         (¬ SlashedAt m w.pubkey → w.pubkey ∈ nextRefKeys m)) ∨
       ∃ updates, Run.CoreLedger pq run m (coreEntryChurnCap config preset) updates ∧
@@ -613,6 +659,16 @@ theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder 
   have before : getCurrentEpoch m + 1 < FAR_FUTURE_EPOCH := by
     rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
     exact bound
+  -- It was activated by the source's next epoch, at most `m`'s next epoch.
+  have activated : w.activationEpoch ≤ getCurrentEpoch m + 1 := by
+    have early := activated_of_heldCore window twoSlots genesis pq toSource run start read
+    have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
+    change (getCurrentEpoch source).toNat ≤ (getCurrentEpoch m).toNat at later
+    have sourceBound := getCurrentEpoch_succ_lt_farFuture twoSlots source
+    rw [UInt64.le_iff_toNat_le] at early ⊢
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at early
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+    omega
   have active := isActiveAt_of_unexited read unexited activated before
   rcases held_or_popped window caps genesis pq toSource run start room active with
     held | ⟨updates, ledger, i, h, inRead, notWritten, validator, found, stillActive⟩
