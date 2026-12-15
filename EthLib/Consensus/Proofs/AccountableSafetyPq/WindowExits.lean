@@ -1970,4 +1970,36 @@ theorem Run.UpdateAt.unique {fork : Fork} (pq : .pq ≤ fork) {a b : ForkedBeaco
   rw [cachedEq] at head
   exact epochTrace_unique head head'
 
+/-- **A ledger of a prefix of a run names updates of a ledger of the whole run.**
+
+Each update of the prefix's ledger is an update input of the whole run, at its epoch.
+
+The whole run's ledger has the update input of that epoch, which is the same. -/
+theorem Run.CoreLedger.mem_of_prefix {fork : Fork} {pq : .pq ≤ fork}
+    {x m y : BeaconState preset fork} {pre : Run config checks ⟨fork, x⟩ ⟨fork, m⟩}
+    {rest : Run config checks ⟨fork, m⟩ ⟨fork, y⟩} {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩}
+    (split : pre.append rest = tail) {churn churn' : ℕ}
+    {short long : List (BeaconState preset fork)}
+    (ledgerShort : Run.CoreLedger pq pre m churn short)
+    (ledgerLong : Run.CoreLedger pq tail y churn' long) {u : BeaconState preset fork}
+    (member : u ∈ short) : u ∈ long := by
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem member
+  obtain ⟨mid, onRun, -, -⟩ := ledgerShort.onRun i hi
+  -- The update is one of the whole run's.
+  have input : Run.UpdateAt tail mid short[i] := by
+    obtain ⟨slotRun, next, computed, contains, more⟩ := onRun
+    exact ⟨slotRun, next, computed,
+      split ▸ (Run.contains_append pre rest _).mpr (.inl contains), more⟩
+  -- The whole run's ledger reaches at least as many epochs.
+  have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+  change (getCurrentEpoch m).toNat ≤ (getCurrentEpoch y).toNat at later
+  have lengthShort := ledgerShort.length
+  have lengthLong := ledgerLong.length
+  have hj : i < long.length := by omega
+  obtain ⟨mid', onRun', -, -⟩ := ledgerLong.onRun i hj
+  have same := Run.UpdateAt.unique pq input onRun' (UInt64.toNat_inj.mp
+    ((ledgerShort.epochAt i hi).trans (ledgerLong.epochAt i hj).symm))
+  rw [same]
+  exact List.getElem_mem hj
+
 end EthLib.Consensus.DirectSafety
