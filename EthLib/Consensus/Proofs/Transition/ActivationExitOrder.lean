@@ -201,7 +201,7 @@ private theorem eligibleStep_queue {bound : Epoch} {old : Validator} (next : Epo
   exact UInt64.le_trans (far_max next) below
 
 private theorem addValidator_keeps {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei}
     (ok : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :

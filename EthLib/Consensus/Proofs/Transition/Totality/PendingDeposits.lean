@@ -49,7 +49,7 @@ private theorem setOrAppendList_exists_ok {switch : Base.Fork} {α : Type} {limi
 
 /-- A new validator succeeds in a registry with room, with one entry per validator in each list. -/
 theorem addValidatorToRegistry_exists_ok {state : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (matched : BalancesMatch state) (sized : ParticipationMatches state)
     (scored : InactivityScoresMatch state)
     (room : state.validators.data.size < preset.VALIDATOR_REGISTRY_LIMIT.toNat)
@@ -174,7 +174,7 @@ theorem applyPendingDeposit_exists_ok (config : Config) (checks : SignatureCheck
 
 From Altair, it appends one entry to each list, and before Altair there are no such lists. -/
 theorem addValidatorToRegistry_matches {state after : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after)
@@ -521,7 +521,7 @@ theorem processPendingConsolidations_fields {electra : .pectra ≤ fork}
 
 Its largest one reads only its credentials, which it shares with the record it starts from. -/
 private theorem getValidatorFromDeposit_capped (pubkey : Cryptography.Bls.BLSPubkey)
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (credentials : Bytes32) (amount : Gwei) :
     (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).effectiveBalance ≤
@@ -533,7 +533,7 @@ private theorem getValidatorFromDeposit_capped (pubkey : Cryptography.Bls.BLSPub
 
 /-- A validator from a deposit has an effective balance at most the amount of the deposit. -/
 theorem getValidatorFromDeposit_effectiveBalance_le (pubkey : Cryptography.Bls.BLSPubkey)
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (credentials : Bytes32) (amount : Gwei) :
     (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).effectiveBalance ≤ amount := by

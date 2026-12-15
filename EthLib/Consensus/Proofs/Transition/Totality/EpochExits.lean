@@ -102,7 +102,7 @@ private theorem consolidationKept_exit {config : Config} {s t : BeaconState pres
       (consolidationKept_exitQueue queue) :)
 
 private theorem consolidationKept_addValidator {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     ConsolidationKept s t := by
@@ -361,7 +361,7 @@ private theorem carryKept_exit {config : Config} {s t : BeaconState preset fork}
       (carryKept_exitQueue queue) :)
 
 private theorem carryKept_addValidator {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     CarryKept s t := by

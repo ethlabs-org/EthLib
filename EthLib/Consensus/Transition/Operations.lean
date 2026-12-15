@@ -412,8 +412,8 @@ Before PQ they are the zero keys, which no layout reads.
 -/
 def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPubkey)
     (withdrawalCredentials : Bytes32) (amount : Gwei)
-    (xmssPubkey : Vector UInt8 36 := Validator.zeroKey)
-    (vrfRoot : Vector UInt8 36 := Validator.zeroKey) : Validator :=
+    (xmssPubkey : XMSSPubkey := Validator.zeroKey)
+    (vrfRoot : VRFRoot := Validator.zeroKey) : Validator :=
   -- It is not slashed.
   --
   -- Its eligibility, activation, exit and withdrawable epochs are `FAR_FUTURE_EPOCH`.
@@ -434,8 +434,8 @@ def getValidatorFromDeposit (preset : Preset) (fork : Base.Fork) (pubkey : BLSPu
 A list at its limit is an error, and so is a registry of `2^64` validators or more. -/
 def addValidatorToRegistryAltair (state : BeaconState preset fork) (altair : .altair ≤ fork)
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei)
-    (xmssPubkey : Vector UInt8 36 := Validator.zeroKey)
-    (vrfRoot : Vector UInt8 36 := Validator.zeroKey) :
+    (xmssPubkey : XMSSPubkey := Validator.zeroKey)
+    (vrfRoot : VRFRoot := Validator.zeroKey) :
     Except TransitionError (BeaconState preset fork) :=
   liftAccessor do
     -- The index is the size of the registry.
@@ -462,8 +462,8 @@ From PQ the validator holds the XMSS key and VRF root given (1747ff569 `add_vali
 A registry at its limit is an error. -/
 def addValidatorToRegistry (state : BeaconState preset fork) (pubkey : BLSPubkey)
     (withdrawalCredentials : Bytes32) (amount : Gwei)
-    (xmssPubkey : Vector UInt8 36 := Validator.zeroKey)
-    (vrfRoot : Vector UInt8 36 := Validator.zeroKey) :
+    (xmssPubkey : XMSSPubkey := Validator.zeroKey)
+    (vrfRoot : VRFRoot := Validator.zeroKey) :
     Except TransitionError (BeaconState preset fork) :=
   -- From Altair a new validator also gets participation flags and an inactivity score.
   if altair : .altair ≤ fork then
@@ -629,7 +629,7 @@ def recordDepositRequestsStart (state : BeaconState preset fork) (index : UInt64
 /-- Whether the deposit supplies both values bound by the preregistration of its XMSS key. -/
 def preregistrationMatches (entry : ValidatorPreregistration) (request : DepositRequest) : Bool :=
   request.withdrawalCredentials == entry.withdrawalCredentials &&
-    (Vector.ofFn fun i : Fin 36 => request.signature[i.val]) == entry.vrfRoot
+    (Vector.ofFn fun i : Fin 40 => request.signature[i.val]) == entry.vrfRoot
 
 /-- From Electra: the state after a deposit that the execution layer requests, as [EIP-6110] adds.
 

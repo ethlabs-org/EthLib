@@ -1137,7 +1137,7 @@ theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset 
 
 /-- A new validator keeps the pending consolidations. -/
 theorem addValidatorToRegistry_pendingConsolidations {pubkey : Cryptography.Bls.BLSPubkey}
-    {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed :
       addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     after.pendingConsolidations = state.pendingConsolidations := by
@@ -1181,7 +1181,7 @@ theorem processPendingDeposits_pendingConsolidations {electra : .pectra ≤ fork
 
 It also keeps the historical summaries. -/
 theorem addValidatorToRegistry_history {pubkey : Cryptography.Bls.BLSPubkey}
-    {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed :
       addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots ∧

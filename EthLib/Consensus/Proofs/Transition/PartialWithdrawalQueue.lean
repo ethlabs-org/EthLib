@@ -175,7 +175,7 @@ theorem slashingPenalties_departureQueues {fork : Fork} {s t : BeaconState prese
 
 /-- Adding a validator keeps both departure queues. -/
 theorem addValidator_departureQueues {fork : Fork} {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (electra : .pectra ≤ fork) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :

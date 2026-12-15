@@ -164,10 +164,10 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
         | some "false" => some false
         | _ => none) | return false
       -- A pubkey or message of another length is not a case of this format, so it fails.
-      let some ⟨pubkey, hk⟩ := (if hk : pubkey.size = 36 then some ⟨pubkey, hk⟩ else none :
-        Option { b : ByteArray // b.size = 36 }) | return false
-      let some ⟨message, hm⟩ := (if hm : message.size = 36 then some ⟨message, hm⟩ else none :
-        Option { b : ByteArray // b.size = 36 }) | return false
+      let some ⟨pubkey, hk⟩ := (if hk : pubkey.size = 40 then some ⟨pubkey, hk⟩ else none :
+        Option { b : ByteArray // b.size = 40 }) | return false
+      let some ⟨message, hm⟩ := (if hm : message.size = 40 then some ⟨message, hm⟩ else none :
+        Option { b : ByteArray // b.size = 40 }) | return false
       if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
         let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
           ⟨signature.data, hs⟩
@@ -670,7 +670,7 @@ def pqXmssSign (root : System.FilePath) : IO Tally := do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let ok := Id.run do
       let some (privkey, leaf, leaves, expected) := signingInputs yaml | return false
-      let some message := (field yaml "message").bind hexBytes |>.bind (Base.exactBytes? 36)
+      let some message := (field yaml "message").bind hexBytes |>.bind (Base.exactBytes? 40)
         | return false
       return signedAsExpected (Consensus.xmssSign leaves privkey leaf message) expected
     tally := tally.add case.toString ok

@@ -81,7 +81,7 @@ def test_xmss_sign(spec, state):
 
     A leaf outside the key's leaves, and a leaf index of `2**32`, raise.
     """
-    message = spec.Bytes36(bytes(range(3, 3 + 36)))
+    message = spec.Bytes40(bytes(range(3, 3 + 40)))
     cases = [
         ("sign_leaf_32256", privkeys[0], KEY_FIRST_LEAF),
         ("sign_leaf_32768", privkeys[0], SIGNING_LEAF),
