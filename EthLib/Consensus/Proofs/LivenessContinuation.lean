@@ -654,6 +654,8 @@ At each slot of a proposal, an honest block must pass from such a state.
 
 That block must gather the votes of the slots shortly before it.
 
+The votes counted are those of `voters`; the run is honest for `honest`.
+
 The run then reaches the last slot of the epoch, at the same fork, with those votes gathered.
 
 Its latest block header is at that slot or before.

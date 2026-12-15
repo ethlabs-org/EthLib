@@ -7,6 +7,20 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Plausible liveness from PQ (pq-orbit-swarm task 414)
+
+- **New:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`): from a reachable PQ state, honest validators with two thirds of the core's stake, and honest proposers that carry their votes, finalize the next epoch; or the honest vote data of two slots collide under `hash_tree_root`. It also states that the core's timely-target stake meets the justification test at both epoch ends. `PQ-FORK.md` lists its premises.
+- **New:** `exists_honestBlock_gathersCoreVotes`, `exists_epochStagePq`, `exists_counted_quorumPq`, `ContinuationConditionsPq`, `PqProposalConditions`, `CoreTargetQuorum`, `VoteDataCollide`, `coreVoters`.
+- **BREAKING CHANGE, statement change:** `GathersVotesPq` adds a conjunct: the honest voters of the gap outside the orbit each hold the timely target flag when they fit the signature cap. `exists_honestBlock_gathersVotesPq` proves it.
+
+  ```text
+  old: GathersVotesPq honest gap state after := ∀ altair, min cap (core + min orbitCap orbit) ≤ flagged
+  new: GathersVotesPq honest gap state after := ∀ altair, min cap (core + min orbitCap orbit) ≤ flagged ∧
+         (core ≤ cap → ∀ member ∈ gapVoters honest gap state, ¬InCurrentOrbit state member → flag member)
+  ```
+- **Statement change:** `exists_epochContinuation` takes an implicit `voters`, the set whose votes `GathersVotes` and `VotesGathered` read, apart from the honest set of the run. Callers with one set are unchanged.
+- `runKept_of_pq` is public.
+
 ### The core charges entry by quorum drift and keeps members until exit
 
 `pq-orbit` 5f07d0fe8 (head 8474b4377) replaces the core entry rule, and the specification pin moves to it (pq-orbit-swarm task 396).
