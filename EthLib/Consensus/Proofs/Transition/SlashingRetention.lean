@@ -24,23 +24,23 @@ Only two kinds of step write the vector of slashed balances.
 
 A block raises entries: each slashing adds an effective balance at the position of its epoch.
 
-The slot that ends epoch `e` clears the entry at position `(e + 1) mod V`, where `V` is
-`EPOCHS_PER_SLASHINGS_VECTOR`.
+The slot that ends epoch `e` clears the entry at position `(e + 1) mod V`.
+
+Here `V` is `EPOCHS_PER_SLASHINGS_VECTOR`.
 
 No other step, stage or upgrade writes the vector.
 
-So the bucket of a slashing at epoch `s` stays, and can only grow, until the slot that ends
-epoch `s + V - 1`.
+So the bucket of a slashing at epoch `s` stays, and only grows, up to the end of epoch `s + V - 1`.
 
 That slot empties it, and later slashings at epochs `s + V`, `s + 2 V`, … refill it.
 
 At a charge with `d + W + 1 ≤ V + floor(V / 2)` the bucket of `s` is still held.
 
-Otherwise the run has passed the slot that emptied it, and the vector holds no slashing of
-epoch `s`.
+Otherwise the run has passed the slot that emptied it, and the vector holds no slashing of `s`.
 
-Source: `process_slashings_reset` (phase0/beacon-chain.md) and `slash_validator`
-(gloas/beacon-chain.md), at pq-orbit c9ff9d9a8.
+Source: pq-orbit c9ff9d9a8.
+
+There `process_slashings_reset` is in phase0/beacon-chain.md and `slash_validator` in gloas.
 -/
 
 @[expose] public section

@@ -38,9 +38,11 @@ A slashed member leaves the core no later than its exit epoch.
 
 During a leak no one enters a nonempty core, so it leaves exactly at its exit epoch.
 
-Source: `process_slashings` (electra/beacon-chain.md), `compute_exit_epoch_and_update_churn`
-(electra/beacon-chain.md) and `compute_core_indices_and_update_churn` (pq/beacon-chain.md), at
-pq-orbit c9ff9d9a8.
+Source: pq-orbit c9ff9d9a8.
+
+There `process_slashings` and `compute_exit_epoch_and_update_churn` are in electra/beacon-chain.md.
+
+`compute_core_indices_and_update_churn` is in pq/beacon-chain.md.
 -/
 
 @[expose] public section
@@ -84,8 +86,9 @@ theorem churnQueue_epoch_le_iff {E f C R X x l : UInt64}
       rw [Nat.add_mul, Nat.one_mul] at more
       omega
 
-/-- Amounts booked in turn: the last leaves by epoch `L` exactly when that epoch's churn covers
-their sum, from the queue's fields before the first. -/
+/-- Amounts booked in turn: the last leaves by epoch `L` exactly when the churn covers their sum.
+
+The churn is counted from the queue's fields before the first amount. -/
 theorem churnQueue_foldlM_epoch_le_iff {f C : UInt64} :
     ∀ {amounts : List UInt64} {E R x l : UInt64}, amounts ≠ [] →
       amounts.foldlM (fun (queue : UInt64 × UInt64) amount =>
@@ -189,15 +192,16 @@ theorem charge_lightOrbit :
         994818652 ∧
       coreStake * 193 = (coreStake + lightOrbitStake) * 192 := by decide
 
-/-- When the 771 members that have exited are not replaced, with the 2,048 ETH orbit, the charge
-is about 82.8%. -/
+/-- With the 2,048 ETH orbit and the 771 exited members not replaced, the charge is about 82.8%.
+-/
 theorem charge_heavyOrbit_unrefilled :
     slashingPerIncrement increment
         (coreStake - exitedByCharge * memberBalance + heavyOrbitStake) thirdStake multiplier =
       827920765 := by decide
 
-/-- When the 771 members that have exited are not replaced, with the 32 ETH orbit, the attesting
-stake falls below `3 S`, so the charge is the whole effective balance. -/
+/-- With the 32 ETH orbit and the 771 exited members not replaced, the stake falls below `3 S`.
+
+So the charge is the whole effective balance. -/
 theorem charge_lightOrbit_unrefilled :
     coreStake - exitedByCharge * memberBalance + lightOrbitStake ≤ thirdStake * multiplier ∧
       slashingPerIncrement increment
@@ -283,11 +287,13 @@ theorem freshQueue {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
     omega
   · exact (atMost (s + 12031)).mpr ⟨by omega, by omega⟩
 
-/-- On any queue at 386 ETH, from `f = s + 5`, the whole third is retained exactly when the queue's
-fields leave room for it by epoch `s + 12,031`.
+/-- On any queue at 386 ETH, from `f = s + 5`, the whole third is retained exactly when it fits.
 
-When the queue is open at `E ≥ f` with `R` left there, that is
-`(E + 1 - f) · 386 ETH - R ≤ 448,118 ETH`: the exit stake ahead of the third.
+It fits when the queue's fields leave room for it by epoch `s + 12,031`.
+
+Let the queue be open at `E ≥ f` with `R` left there.
+
+Then it fits when `(E + 1 - f) · 386 ETH - R ≤ 448,118 ETH`, the exit stake ahead of the third.
 
 That form needs `R ≤ C`, which holds unless the churn fell since the queue was last booked. -/
 theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
@@ -382,8 +388,9 @@ theorem slashed_add_unslashed_le (state : BeaconState preset fork)
     | none => simp [read] at one
     | some validator => simp [read] at one two; simp [one] at two
 
-/-- From PQ, no checkpoint is justified while the tested core's unslashed members hold less than
-two thirds of the current core's stake.
+/-- From PQ, no checkpoint is justified while the tested core's unslashed members hold too little.
+
+That is less than two thirds of the current core's stake.
 
 The current core must hold at least two increments. -/
 theorem not_stepJustifies_of_unslashed (pq : .pq ≤ fork) {state : BeaconState preset fork}
@@ -403,8 +410,9 @@ theorem not_stepJustifies_of_unslashed (pq : .pq ≤ fork) {state : BeaconState 
     (if recent then getCurrentEpoch state else getPreviousEpoch state) tested
   omega
 
-/-- From PQ, the current epoch is not justified while slashed members hold more than a third of the
-current core's stake.
+/-- From PQ, the current epoch is not justified while slashed members hold over a third of its core.
+
+The stake is the current core's.
 
 The current core must hold at least two increments. -/
 theorem not_stepJustifies_current_of_slashed (pq : .pq ≤ fork) {state : BeaconState preset fork}
@@ -419,8 +427,9 @@ theorem not_stepJustifies_current_of_slashed (pq : .pq ≤ fork) {state : Beacon
   exact not_stepJustifies_of_unslashed pq true nowHeld (by simpa using nowHeld) totalOk
     (by simpa using balanceOk) large (by omega)
 
-/-- Exactly a third does not block: with 6,144 equal members and 2,048 slashed, the other 4,096
-voting meet `2 B ≤ 3 V`. -/
+/-- Exactly a third does not block.
+
+With 6,144 equal members and 2,048 slashed, the other 4,096 voting meet `2 B ≤ 3 V`. -/
 theorem slashedThird_votes_suffice :
     2 * (6144 * SlashedThird.memberBalance) ≤ 3 * (4096 * SlashedThird.memberBalance) := by
   decide
@@ -445,7 +454,8 @@ theorem computeCoreIndicesAndUpdateChurn_slashed_mem {state after : BeaconState 
   obtain ⟨candidates, candidatesOk, computed⟩ := bind_ok_iff.mp computed
   rcases (computeCoreIndicesFrom_spec computed).2.2 index member with candidate |
     ⟨previousEpoch, previousSet, read, previousEpochOk, previousOk, inPrevious, readOk, active⟩
-  · obtain ⟨read, readOk, -, unslashed⟩ := (getAttestingCandidates_spec candidatesOk).2 index candidate
+  · obtain ⟨read, readOk, -, unslashed⟩ :=
+      (getAttestingCandidates_spec candidatesOk).2 index candidate
     rw [found, Option.some.injEq] at readOk
     subst readOk
     simp [slashed] at unslashed

@@ -8,6 +8,55 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## What `process_slashings` charges a slashed validator from PQ (pq-orbit c9ff9d9a8, pq-orbit-swarm task 428)
+
+**Status: proved; cross-family review pending.**
+This describes the current rule, and changes nothing.
+The spec is `pq-orbit` at c9ff9d9a8: `slash_validator` (Gloas), `process_slashings` (Electra), `process_slashings_reset` (Phase 0), and `get_total_active_balance`, which from PQ is the attesting set's stake.
+The theorems are in `Proofs/Transition/SlashingAssessment.lean`, `Proofs/Transition/SlashingRetention.lean` and `Proofs/Transition/SlashedThird.lean`.
+Below, `V` is `EPOCHS_PER_SLASHINGS_VECTOR`, `W` is `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, `s` the slashing epoch, `d` the delay to its exit epoch and `w` its withdrawable epoch.
+
+- **Charged once.**
+  The penalty of a slashed validator is due at the slashings stage of epoch `a` exactly when `a + floor(V / 2) = w` (`SlashingPenaltyDue`).
+  Along a run from any state, with `CapOrder`, a slashed validator with an assigned exit keeps `w`, and so stays due at the same epoch (`Run.slashingPenaltyDue_iff_of_slashed`, from `Run.slashed_withdrawable_eq_of_assigned`).
+  Two due epochs are equal, since the addition is one-to-one on 64-bit epochs (`slashingPenaltyDue_epoch_unique`).
+- **The withdrawable epoch.**
+  A slashing of a validator that has not started to exit sets `w = max(s + V, x + W)`, with `x` the exit epoch that the exit queue gives (`slashValidator_withdrawableEpoch_of_fresh`).
+  A slashing of a validator already exiting keeps its exit and sets `w = max(s + V, w₀)`, with `w₀` its withdrawable epoch before (`slashValidator_withdrawableEpoch_of_exiting`).
+  Every exit path sets `w₀ = x + W`, so an invariant saying so would remove the premise that the validator has not started to exit; that invariant does not exist yet.
+- **Retention.**
+  The bucket of `s` is still in the vector at the charge exactly when `d + W + 1 ≤ V + floor(V / 2)` (`assessment_lt_iff`, `exists_reset_iff`).
+  The reset of epoch `e` clears position `(e + 1) mod V` after the slashings stage, so the first reset to clear the bucket of `s` is that of epoch `s + V - 1`.
+  On mainnet the bound is `d ≤ 8,192 + 4,096 - 1 - 256 = 12,031` (`slashingRetentionBound_mainnet`, `slashingRetained_iff_mainnet`).
+  On minimal `V + floor(V / 2) = 96 ≤ W = 256`, so a slashed validator's own bucket is never retained there (`slashingNeverRetained_minimal`).
+  Along a run, blocks only raise the vector (`processBlock_slashingsEntry_le`), the slot that ends epoch `e` clears position `(e + 1) mod V` and nothing else (`advanceSlotAcross_slashingsEntry`), and upgrades keep it (`upgradeNext_slashings`).
+  So at a charge within the bound the bucket of `s` has not fallen since the slashing (`Run.slashingsEntry_le_of_early`), and past it the run has passed the slot that emptied it (`Run.slashingsEntry_cleared`); `Run.slashingBucket_at_charge` puts the two together.
+  Past the bound the vector holds no slashing of epoch `s`: the validator is charged only for slashings in later buckets.
+- **The charge.**
+  From PQ the charge per increment is `floor(min(3 S, T) / floor(T / I))`, with `S` the vector's sum, `I` the increment and `T` the stake of the current attesting set, core and orbit, at least `I` (`processSlashings_charge_of_pq`, `getTotalActiveBalance_ok_iff_of_pq`, `parameters_multiplier_of_pq`).
+  `T` is read in the epoch of the charge, not of the slashing.
+  With aligned effective balances the whole effective balance is charged exactly when `3 S ≥ T` (`slashingCharge_whole_iff`, `processSlashings_whole_iff_of_pq`).
+  Alignment is needed: with `floor(T / I) · I ≤ 3 S < T` the rounding would charge the whole balance.
+- **A slashed third of a full core, on mainnet, decided.**
+  A full core is 6,144 members at 2,048 ETH, and only its slashed third, 4,194,304 ETH, is in the vector, so `3 S` is the core's stake (`SlashedThird.third_eq`).
+  When `T` at the charge is the full core and the orbit, the charge per increment is exactly 750,000,000 Gwei (75%) with a 2,048 ETH orbit, and 994,818,652 Gwei (about 99.48%, the core being 192/193 of `T`) with a 32 ETH orbit (`charge_heavyOrbit`, `charge_lightOrbit`).
+  The exit churn is 386 ETH an epoch with the 32 ETH orbit and 512 ETH with the 2,048 ETH orbit (`SlashedThird.exitChurn`).
+  On a fresh queue at 386 ETH the third books 10,867 epochs from `s + 5`; its first member exits at `s + 10` and its last at `s + 10,871`, within the bound (`SlashedThird.freshQueue`).
+  From the queue's own fields, `earliest_exit_epoch` and `exit_balance_to_consume`, an amount leaves by epoch `L` exactly when the churn up to `L` covers it (`churnQueue_epoch_le_iff`, `churnQueue_foldlM_epoch_le_iff`, `SlashedThird.member_exit_le_iff`).
+  The whole third is retained exactly when it fits by `s + 12,031`; on a queue open at `E ≥ s + 5` with `R ≤ 386 ETH` left, that is an exit stake ahead of `(E + 1 - (s + 5)) · 386 ETH - R ≤ 448,118 ETH` (`SlashedThird.third_retained_iff`, `SlashedThird.stakeAhead`).
+  The first charge is at `s + 4,096` for the 1,494 members with `x + W ≤ s + V`, and by then 771 members have exited and so left the core (`SlashedThird.freshQueue`).
+  If no one refills those seats, as during a leak, the charge is 827,920,765 Gwei (about 82.8%) with the 2,048 ETH orbit, and the whole effective balance with the 32 ETH orbit, where `T` falls below `3 S` (`charge_heavyOrbit_unrefilled`, `charge_lightOrbit_unrefilled`).
+  A member's own effective balance at its charge is at most 2,047 ETH, since the initial penalty of 1/4,096 lowers it a step.
+- **Slashed members block justification.**
+  A slashed member stays in its core's stake and is not a target voter (`coreTargetStake_le_unslashedCoreStake`, `slashed_add_unslashed_le`).
+  With task 412's exact test, no checkpoint is justified while the tested core's unslashed members hold less than two thirds of the current core's stake (`not_stepJustifies_of_unslashed`).
+  In particular the current epoch is not justified while slashed members hold strictly more than a third of the current core's stake (`not_stepJustifies_current_of_slashed`).
+  Exactly a third does not block: the other members' votes can still meet `2 B ≤ 3 V` (`slashedThird_votes_suffice`), so the slashed third above does not block on its own.
+  A slashed member is in a computed core only while it is active, so it leaves the core by its exit epoch (`computeCoreIndicesAndUpdateChurn_slashed_mem`).
+  During a leak no one enters a nonempty core, so a slashed member of the previous core stays exactly until its exit epoch (`computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff`); outside a leak an entrant can displace it earlier.
+  So the block lasts at most until the exit queue has taken enough slashed stake out that the rest holds no more than a third of the core; member `k` of a batch leaves at `f + ceil((B + k b) / C) - 1`, with `B` the stake ahead, `b` its effective balance and `C` the churn.
+  Leak penalties also lower the slashed members' effective balances, so the block can end sooner.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**

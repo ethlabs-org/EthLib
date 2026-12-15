@@ -29,8 +29,11 @@ From PQ the charge per increment is `min(3 S, T)` over `T` in increments, rounde
 
 With aligned effective balances the whole effective balance is charged exactly when `3 S ≥ T`.
 
-Source: `slash_validator` (gloas/beacon-chain.md), `process_slashings` (electra/beacon-chain.md),
-and `process_slashings_reset` (phase0/beacon-chain.md), at pq-orbit c9ff9d9a8.
+Source: pq-orbit c9ff9d9a8.
+
+There `slash_validator` is in gloas/beacon-chain.md, and `process_slashings` in electra.
+
+`process_slashings_reset` is in phase0/beacon-chain.md.
 -/
 
 @[expose] public section
@@ -246,8 +249,9 @@ theorem assessment_lt_iff {V W s d : Nat} (two : 2 ≤ V) :
 
 /-- The reset of epoch `e` clears position `(e + 1) mod V`.
 
-From the slashing epoch `s`, a reset before epoch `a` clears position `s mod V` exactly when
-`s + V ≤ a`: the first such reset is that of epoch `s + V - 1`. -/
+From the slashing epoch `s`, a reset before epoch `a` clears position `s mod V` iff `s + V ≤ a`.
+
+The first such reset is that of epoch `s + V - 1`. -/
 theorem exists_reset_iff {V s a : Nat} (positive : 0 < V) :
     (∃ e, s ≤ e ∧ e < a ∧ (e + 1) % V = s % V) ↔ s + V ≤ a := by
   constructor
@@ -260,10 +264,11 @@ theorem exists_reset_iff {V s a : Nat} (positive : 0 < V) :
     refine ⟨s + V - 1, by omega, by omega, ?_⟩
     rw [show s + V - 1 + 1 = s + V by omega, Nat.add_mod_right]
 
-/-- The largest delay to the exit epoch at which the bucket of the slashing is still held:
+/-- The largest delay to the exit epoch at which the bucket of the slashing is still held.
 
-`EPOCHS_PER_SLASHINGS_VECTOR + floor(EPOCHS_PER_SLASHINGS_VECTOR / 2) - 1 -
-MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, on natural numbers.
+It is `V + floor(V / 2) - 1 - W` on natural numbers, with `V = EPOCHS_PER_SLASHINGS_VECTOR`.
+
+Here `W` is `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
 When it would be negative it reads 0, and then no delay meets `d + W + 1 ≤ V + floor(V / 2)`. -/
 def slashingRetentionBound (preset : Preset) (config : Config) : Nat :=
@@ -394,8 +399,9 @@ theorem slashingCharge_whole_iff {increment total sum multiplier balance : Nat}
   rw [Nat.mul_div_cancel_left _ positive, Nat.mul_div_cancel_left _ positive,
     Nat.mul_comm increment units]
   -- Both sides count `units` increments, so the test is on the charge per increment.
-  have perIncrement : units * increment ≤ min (sum * multiplier) (increment * count) / count * units ↔
-      increment ≤ min (sum * multiplier) (increment * count) / count := by
+  have perIncrement :
+      units * increment ≤ min (sum * multiplier) (increment * count) / count * units ↔
+        increment ≤ min (sum * multiplier) (increment * count) / count := by
     rw [Nat.mul_comm units increment]
     exact ⟨fun le => Nat.le_of_mul_le_mul_right le unitsPositive,
       fun le => Nat.mul_le_mul_right _ le⟩
@@ -418,8 +424,9 @@ theorem dvd_attestingTotal_of_aligned {state : BeaconState preset fork}
     exact Finset.dvd_sum fun index _ => dvd_balanceAt_of_aligned aligned (dvd_refl _) _
   · rw [Nat.max_eq_left le]
 
-/-- From PQ, with aligned effective balances, a due charge takes the whole effective balance
-exactly when `T ≤ 3 S`, with the multiplier of the fork in place of 3. -/
+/-- From PQ, with aligned effective balances, a due charge takes the whole balance iff `T ≤ 3 S`.
+
+The multiplier of the fork stands in place of 3. -/
 theorem processSlashings_whole_iff_of_pq (pq : .pq ≤ fork) {state after : BeaconState preset fork}
     (indexable : state.RegistryIndexable) (aligned : EffectiveBalancesAligned state)
     (positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat)
