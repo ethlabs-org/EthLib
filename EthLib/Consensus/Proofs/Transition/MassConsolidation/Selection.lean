@@ -384,7 +384,7 @@ Let every registration of `source` in `pre` be last written after the finalized 
 
 Then the upgrade applies no pair with that source.
 
-This holds at the level of pairs only: `source` may still receive the balance of another source. -/
+The claim is about pairs; it says nothing about balances. -/
 theorem appliedConsolidations_unfinalized {pre : BeaconState preset .hegota}
     {source : ValidatorIndex}
     (late : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = source →

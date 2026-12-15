@@ -19,15 +19,19 @@ They port pq-orbit-swarm tasks 391, 392 and 393, which this line does not take: 
   `upgradeValidatorRegistrations` is its self-registrations, and `getConsolidationTargets` folds over it.
 - **New:** `appliedConsolidations_finalized` and `appliedConsolidations_unfinalized` (`Proofs/Transition/MassConsolidation/Selection.lean`): every applied pair's entry and target self-registration are finalized in the state before the upgrade; a source whose registrations are all unfinalized is the source of no applied pair.
 - **New:** `mergeConsolidationRegistrations_balanceSum` (`Proofs/Transition/Totality/RunUpgrades.lean`): the registration pass keeps the sum of the balances, so `upgradeToPq_depositLedger` keeps the equality `balanceSum post = balanceSum pre`.
-- **Statement change:** `mem_getConsolidationTargets_iff` and `mem_getConsolidationTargets_iff_removeUnfinalizedPqRegistrations` gain a last conjunct: the source key is not a derived key. `getConsolidationTargets_eq_filter` filters the getter.
-- **Statement change:** `BuilderQueue.upgradeClears`, `upgradeAppended` and `isRegisteredBuilder` read the state after the finality filter; `upgradeToPq_coreEntryWithin` and `upgradeToPq_eq_finalized` read through the registration pass; `ExitedCapSame.of_fields` takes the threshold.
+- **Statement change:** `mem_getConsolidationTargets_iff` and `mem_getConsolidationTargets_iff_removeUnfinalizedPqRegistrations` gain a last conjunct: the source's entry key is not a derived key, the new source test of a38bf7c07's getter.
+  The target's self-registration already had to hold no derived key, through `upgradeValidatorRegistrations`; that test is unchanged.
+  `getConsolidationTargets_eq_filter` filters the getter.
+- **Statement change:** `BuilderQueue.upgradeClears`, `upgradeAppended` and `isRegisteredBuilder` read the state after the finality filter; `ExitedCapSame.of_fields` takes the threshold equality, which its callers derive.
+- **Proof only:** `upgradeToPq_coreEntryWithin` and `upgradeToPq_eq_finalized` read through the registration pass; their statements and bounds are unchanged.
 - **Statement change:** `processParentExecutionPayload_floor` and `StakeFall.block_floor` take `floored : SweepThresholdsFloored s`; `StakeFall.boundary_fall` takes `caps`, `floored` and `own : Internal.OwnCapped z.state` for its effective-balance bound, and `boundary_floor` is unchanged.
 - **Statement change:** `StakeFall.capAt_mono` takes `pq : .pq ≤ x.fork` and `floored : SweepThresholdsFloored x.state`, and `window_fall_at_cap` takes `pq : .pq ≤ R.fork`.
   Across the upgrade a cap can fall, from `MAX_EFFECTIVE_BALANCE_ELECTRA` to a stored threshold below it.
-- **Statement change:** `PinInflowForest.ExitedKept` keeps the sweep threshold, after the credentials.
+- **Statement change:** `PinInflowForest.ExitedKept` keeps the sweep threshold, after the credentials; its callers derive it, with no new premise on a headline.
 - **Statement change:** `PinBranchDrift.pinEndFall_le_falls` no longer takes `capsAligned`; it reads the own cap from `effectiveWithinThreshold`.
 - **Statement change:** the carry bound of the task 396 core entry is `3 * MAX_EFFECTIVE_BALANCE_PQ`; `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot` take `thresholds : SweepThresholdsBounded state`.
-- **Renamed:** this line's `RegisteredUnslashed` (`Proofs/Transition/Totality/PotentialUpgrades.lean`) is `ConsolidationSourcesUnslashed`, with its lemmas; pq-ring's `RegisteredUnslashed` (`Proofs/ForkChoice/CoreVoteReads.lean`) keeps the name.
+- **Renamed:** this line's `RegisteredUnslashed`, `RegisteredUnslashed.of_eligible` and `RegisteredUnslashed.of_run` (`Proofs/Transition/Totality/PotentialUpgrades.lean`) are `ConsolidationSourcesUnslashed`, `ConsolidationSourcesUnslashed.of_eligible` and `ConsolidationSourcesUnslashed.of_run`, with the same statements.
+  pq-ring's core-vote predicate `RegisteredUnslashed` (`Proofs/ForkChoice/CoreVoteReads.lean`) keeps its name.
 
 ### Requests for a moved source of the upgrade change nothing (pq-orbit-swarm task 385, corollary)
 

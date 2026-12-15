@@ -18,23 +18,21 @@ pq-ring is synced through 0cc049051; 468953003 (PR 201) is deferred to a fixture
 ### Which consolidations the upgrade applies, and their finality
 
 `appliedConsolidations_finalized` and `appliedConsolidations_unfinalized` (`Proofs/Transition/MassConsolidation/Selection.lean`) read the pairs that the registration pass applies after the finality filter.
-`appliedConsolidations_finalized` takes no premise: every state before the upgrade satisfies it, and so does every state an upgrade reaches.
-`appliedConsolidations_unfinalized` takes one premise, `late`: every registration of `source` in `pre` was last written after the finalized slot.
-That premise is the case the theorem is about, not an assumption about runs.
-It holds, for example, at any state where `source` has no registration.
-Neither theorem needs a kernel-checked witness of a reachable state; this answers the handoff rule of pq-orbit-swarm task 438.
-The claim about an unfinalized consolidation is at the level of pairs: a source whose registrations are unfinalized may still receive the balance of another source.
+`appliedConsolidations_finalized` takes `member`, a pair that the pass applies to the filtered state; it needs no premise that the upgrade succeeds.
+`appliedConsolidations_unfinalized` takes `late`: every registration of `source` in `pre` was last written after the finalized slot.
+The claim is about pairs; it says nothing about balances.
+Under `late`, `source` is not the target of an applied pair either: that pair would need a finalized self-registration of `source`, by the second conjunct of `appliedConsolidations_finalized`.
 
 ### Premises not yet witnessed: `PinUpgradeCarries` (pq-orbit-swarm task 437)
 
 These results still take `carries : PinUpgradeCarries config .bls g` ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)), directly or through their premises.
-Its premises are not yet witnessed on this line; pq-orbit-swarm task 437 (issue 405 comment 7726942406) tracks it.
+Its premises are not yet witnessed on this line; pq-orbit-swarm task 437 tracks it.
 
 - The six `confirmedWalk_end_on_honest_heads_pq*` forms in `FastConfirmationSafety.lean`.
 - `CoreMembershipLaw` in `Proofs/AccountableSafetyPq/DriftBoundPq.lean`.
 - `AccountableDriftBoundPq` in the same file.
 
-On this line the departure queue's arithmetic leaves 2,050 ETH where the premise allows 2,048 ETH.
+On this line the departure queue's arithmetic leaves 2,050 ETH where the premise allows 2,048 ETH (pq-orbit-swarm task 437, issue comment 7726942406).
 That figure is queue arithmetic, not a replay from genesis.
 Until task 437 lands, these results are conditional on `PinUpgradeCarries`, and this file does not count them as unconditional coverage.
 
