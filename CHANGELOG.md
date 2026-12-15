@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Registrations and pending consolidations may overlap (pq-orbit-swarm task 401)
+
+- **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation whose source is the target of a pending consolidation, and `processConsolidationRequest` accepts a request into a target that registered a consolidation into another validator (consensus-specs `work/pq-orbit-upstream-ready` 233021b4f).
+- **BREAKING CHANGE, statement change:** `QueueExcluded` and `QueueHolds.excluded` keep only the source half; `admits`, `step` and their readers lose the queue argument; `enqueue` no longer reads the target's registrations; `ConsolidationAccepted` loses `free`. PQ-FORK lists each, old → new.
+- **Removed:** `pendingTarget`, `registeredConsolidation`, `QueueHolds.target_self`, `registrationRequest_refused_of_queued`, `consolidation_refused_of_registered` and `enqueue_orders`.
+- **New control:** `PqRing.QueueOverlapControl`: a consolidation request of `S` into `T` is stored while `X → S` is pending; the code before 233021b4f leaves the state unchanged.
+- **New control:** `enqueue_step_orders_differ`: the two orders of an EL request and a PQ consolidation that names its source end in different entries.
+- **Fixtures:** the Heze cases `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target` are regenerated, and the fork case `fork_pending_consolidation_into_consolidated_source` is new, each from its test at consensus-specs fe6624861, where it passes.
+
 ### Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372, second part)
 
 These facts are about the registration pass that pq-orbit-swarm task 382's second part ports, with its credential switch, its target rule (a self-registration) and its merge loop with the compounding skip.

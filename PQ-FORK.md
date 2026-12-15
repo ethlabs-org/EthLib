@@ -52,6 +52,36 @@ The three regenerated slashing-limit block cases run separately, under `pq-slash
 - The 19 fork cases that waited for the PTC redraw or for the consolidation design's Heze state now run, and agree.
 - Every other family runs in full, and no case is regenerated from the code.
 
+## Registrations and pending consolidations may overlap (pq-orbit-swarm task 401)
+
+**Status: the first commit, which follows `work/pq-orbit-upstream-ready` 233021b4f; the activity skips of fe6624861 follow in the second.**
+
+233021b4f removes both cross-queue checks of Heze:
+- `process_validator_pq_registration_request` no longer ignores a consolidation whose source is the target of a pending consolidation;
+- `process_consolidation_request` no longer ignores a request whose target registered a consolidation into another validator, so Heze's version is Electra's again.
+
+Nothing is lost, minted or released early. The pending source X was charged to consolidation churn when it was queued, and it holds no registration, so the upgrade gives it the withdrawable epoch `min(W_X, F + delay)`, or keeps `W_X` if slashed. `process_pending_consolidations` moves X's balance only once X is withdrawable, and reads no exit of the target. So when the target is a consolidated source S, withdrawable at F, the balance lands on S no earlier than X's withdrawable epoch, and the sweep withdraws it, as it does a pending deposit for S. `upgradeToPq_carry`, `upgradeToPq_ordered` and the source half of the queue invariant stay, which is all that task 399 reads.
+
+### Statements that change
+
+| Statement | Old → new | Why |
+| --- | --- | --- |
+| `QueueExcluded`, `QueueHolds.excluded` | a pending source holds no entry, and each entry of a pending target is a self-registration → a pending source holds no entry | The target half is lost: a pending target may now hold a consolidation entry |
+| `admits`, `step`, `admitted_registrations`, `request_rejected`, `request_accepted`, `admits_slots`, `admits_of_threshold_ne_zero`, `order`, `rankedRegistrations_step`, `step_rejected`, `request_appends`, `request_overwrites`, `request_ok_cases`, `admits_eq_matched`, `step_restore`, `registered_of_live_source` | take the queue's answer `pending` (or `pendingTarget state heze source`) → take no queue argument | The request reads no queue |
+| `enqueue` | refuses a target with a consolidation entry → never reads the target's registrations | Check B is gone |
+| `queueExcluded_step` | reads `pending.any (·.targetIndex == source)` → reads no queue | Check A is gone |
+| `ConsolidationAccepted` | has the field `free : registeredConsolidation state targetIndex = false` → has not | Check B is gone |
+
+Removed: `pendingTarget` and `registeredConsolidation`, which named the checks; `QueueHolds.target_self`, the target half, which nothing read; `registrationRequest_refused_of_queued` and `consolidation_refused_of_registered`, which stated the checks; and `enqueue_orders`, which stated that the two orders of an EL request and a PQ request of its target both end refused. A search of EthLib, PqRing and the scripts finds no reader of any of them outside `Queue.lean`.
+
+The two orders no longer commute either, so no restricted form of `enqueue_orders` replaces it. `enqueue_step_orders_differ` is the control: with self-registrations of 1 and 2, the EL request `1 → 2` and the PQ consolidation `2 → 1` end with the entry `2 → 1` in one order and without it in the other, and both orders queue `1 → 2`. The pair differs even though source and target differ, so the orders do not agree once they differ.
+
+No preservation lemma needed the target half: `queueExcluded_enqueue` and `queueExcluded_step` keep the source half from `cancel` and from `SourcesExiting` with the source's live exit, and `QueueRun`, `QueueOrigin`, `QueueBlock` and `QueueSlot` keep their statements.
+
+The Heze cases `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target` pinned the two checks; they are regenerated from their tests at fe6624861, where they pass, and the fork case `fork_pending_consolidation_into_consolidated_source` pins task 399's case at the upgrade.
+
+**Premises:** not yet witnessed. `QueueOverlapControl` runs one request on a constructed Heze state, not a reachable post-upgrade state; the witness of the restated `QueueHolds` belongs to the later groups of pq-orbit-swarm task 438.
+
 ## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
 
 The predeploy contract of validator PQ registrations returns a 190-byte record, and the SSZ encoding of `ValidatorPQRegistrationRequest` must be that record.
@@ -1189,6 +1219,7 @@ Until then the upgrade still classifies entries by the prefix, which the Heze si
 - `isConsolidationEntry` classifies an entry by `target_index != validator_index` (heze/beacon-chain.md:160–162).
 - `processConsolidationRequest` (`Transition/Requests.lean`, heze/beacon-chain.md:680–687) ignores, from Heze until PQ, a request into a target that registered a consolidation into another validator.
   `registeredConsolidation` states that condition; other forks hold no registrations, so it is `false` there and the rule is unchanged.
+  [pq-orbit-swarm task 401](#registrations-and-pending-consolidations-may-overlap-pq-orbit-swarm-task-401) removes this check and `registeredConsolidation`, at 233021b4f.
 - A self-registration's threshold is stored without a check, and a consolidation sends zero PQ data and a zero threshold, as the pin at 60f972c2b says (heze/beacon-chain.md:138–157). The threshold policy belongs to the fork side.
 
 ### Statements that change

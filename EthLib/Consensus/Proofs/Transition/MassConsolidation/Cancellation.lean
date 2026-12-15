@@ -113,7 +113,7 @@ theorem store_replaces (distinct : (entries.toList.map (·.validatorIndex)).Nodu
 /-- For a consolidation entry with zero data and threshold, the unblocked guard is the match. -/
 theorem admits_eq_matched (apart : r.validatorIndex ≠ r.targetIndex)
     (zeroed : r.pqData = Vector.replicate 72 0) (unset : r.sweepThreshold = 0) :
-    admits entries false r.validatorIndex r.targetIndex r.pqData r.sweepThreshold =
+    admits entries r.validatorIndex r.targetIndex r.pqData r.sweepThreshold =
       matched entries r := by
   simp [admits, matched, apart, zeroed, unset]
 
@@ -145,9 +145,9 @@ theorem store_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.t
 
 /-- A stale entry matches again once a self-write of its target is admitted. -/
 theorem step_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {pending : Bool} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
-    (admitted : admits entries pending r.targetIndex r.targetIndex pqData threshold = true) :
-    let after := step entries pending r.targetIndex r.targetIndex pqData threshold slot
+    {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    (admitted : admits entries r.targetIndex r.targetIndex pqData threshold = true) :
+    let after := step entries r.targetIndex r.targetIndex pqData threshold slot
     r ∈ after ∧ matched after r = true := by
   simp only [step, admitted, ↓reduceIte]
   exact store_restore member apart pqData threshold slot

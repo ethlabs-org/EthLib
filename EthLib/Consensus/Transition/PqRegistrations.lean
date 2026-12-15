@@ -81,10 +81,6 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
     unless request.pqData == Vector.replicate 72 0 do return state
     -- The sweep threshold is zero: a consolidation sets no threshold.
     unless request.sweepThreshold == 0 do return state
-    -- The source is not the target of a pending consolidation.
-    have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze.1
-    if (state.pendingConsolidations electra).data.any (·.targetIndex == sourceIndex) then
-      return state
     -- The target holds a registration for itself; neither its data nor its threshold is read.
     unless registrations.any (fun r => r.validatorIndex == targetIndex &&
         r.targetIndex == targetIndex) do
