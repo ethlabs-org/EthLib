@@ -565,6 +565,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `PinDeepJoint.active_or_idle_of_core`: from PQ, a key in a later state's core of an epoch from the end's on is active at the end's epoch, or was not active at the epoch before it.
 - New: `PinDeepJoint.active_later_of_follows`: a key that a branch update admits or displaces at or after an epoch `E` is active at the branch's last state in an epoch from `E` on.
 - New: `PinDeepJoint.active_or_idle_of_fallWeightA_pos`: a key with a positive fall weight on A at an end is active at the end's epoch, or was not active at the epoch before it.
+- New: `PinDeepJoint.active_or_idle_of_fallWeightB_pos`: the same on B, from the counted core or a later update of B.
 - New: `PinDeepKeyPath.follows_placed`, `follows_last`, `credited_once`, `read_last`, `last_cores`, `creditedA_facts`, `deepRiseA_le`, `deepFallA_le`, `deepRiseB_le`, `deepFallB_le`, `deepFallALast_le` and `deepFallBLast_le`: the per-end weights on reached memberships.
 - New: `PinBranchUpdates.coreSetAt_eq_written_of_fresh`, `active_of_read`, `not_read_of_left` and `held_of_read` (`PinJointMembership.lean`); `coreSetAt_eq_written` is now its corollary, with its statement unchanged.
 - Changed: `PinJointRun.not_mem_of_left`, `PinJointRun.weightA_eq` and `PinJointRun.weightB_eq` are public; their statements are unchanged.
