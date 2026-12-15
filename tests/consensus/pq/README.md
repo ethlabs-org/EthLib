@@ -1,10 +1,16 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `heze-registrations`, `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing`, `pq-orbit-cap` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `heze-registrations`, `pq-xmss-verify`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing`, `pq-orbit-cap` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
+
+**Current pin.** Every PQ case whose test exists at `work/pq-orbit-upstream-ready` `3cfe84014b5f785fea3c65697a07b7ad7394751e` was regenerated there (pq-orbit-swarm task 454); the Heze cases come from the same pin.
+Where a section below names another commit, such as `60f972c2b`, it is historical: the commit where the case was first or earlier generated.
+Three fork cases are historical fixtures and not current coverage: `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` keep their bytes from `d6491af02`, since no test writes them at `3cfe84014`, and `pqPending` sets them aside.
+They are not the three skips of the generator run with `--fork=pq`: those are the three Heze tests of `test_heze_registration_width_vectors.py`, which run with `--fork=heze` and pass.
+The 78 reference cases regenerated at `3cfe84014` are the 75 that `pq-reftests` runs (25 operations, 23 epoch processing and 27 fork cases) and the 3 slashing-limit cases of `sanity/blocks`, which `pq-slashing-blocks` runs.
 
 ## The cases
 
@@ -266,8 +272,8 @@ The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of
 
 The consolidation line moves its PQ cases to `3cfe84014b5f785fea3c65697a07b7ad7394751e` of `work/pq-orbit-upstream-ready`, which carries pq-orbit e956b70f8 (40-byte keys and VRF roots, 80-byte registration data, 2,264-byte signatures), fb56b74f1 (`CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024) and eda0e51e7 (orbit cap 128 on mainnet, 16 on minimal).
 Every case whose test exists at `3cfe84014` was regenerated there from its own test, with `py-lean-pq` `0.24.0b1`: 78 reference cases, `orbit_flag_deltas_scaled_inactivity_not` among them as below, and the 162 files of the generator, the `general/pq/xmss` cases included.
-Every test passed: the reference run 78 of 78, the generator 27 with 3 skipped, as at `a38bf7c07`.
-The three pending fork cases still have no test and keep their bytes from `d6491af02`; `scripts/KnownAnswers.lean` sets them aside (`pqPending`).
+Every test passed: the reference run 78 of 78, and the generator 27 with 3 skipped, the Heze width tests, which pass with `--fork=heze`.
+The three historical fork cases still have no test and keep their bytes from `d6491af02`; `scripts/KnownAnswers.lean` sets them aside (`pqPending`).
 The commands below ran in a checkout of `3cfe84014`; where they name `a38bf7c07`, read `3cfe84014`.
 
 ### The consolidation sync pin

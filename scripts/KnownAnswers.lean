@@ -328,13 +328,15 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
-/-- Why a PQ fork case waits: the spec commit of the other fork cases has no test that writes it.
+/-- Why a PQ fork case is historical: no test writes it at the current regeneration pin.
 
-Its bytes, from d6491af02, predate the PTC redraw and the `sweep_threshold` field. -/
+Its bytes, from d6491af02, predate the PTC redraw, the `sweep_threshold` field and the 40-byte keys.
+
+Its test was already gone at 60f972c2b (task 395); 3cfe84014 (task 454) is the current pin. -/
 def noTestAtPin : String :=
-  "its test is gone at 60f972c2b, where the other fork cases were regenerated (task 395)"
+  "historical fixture of d6491af02: no test writes it at 3cfe84014, the current regeneration pin (task 454)"
 
-/-- The PQ fork cases that the regeneration at 60f972c2b (pq-orbit-swarm task 395) could not write.
+/-- The historical PQ fork cases, which no regeneration since 60f972c2b (pq-orbit-swarm task 395) could write.
 
 Every other fork case runs. -/
 def pqPending : List (String × String) := [
