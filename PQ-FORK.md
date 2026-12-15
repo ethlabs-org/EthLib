@@ -54,7 +54,7 @@ It is not a member of the minimal family, and it is a constructed state, not a r
 
 - `QuorumWitnessStates`: the 24 states, `q80` to `q103`, written out with the shared `StatePrinter`.
 - `QuorumWitnessRun`: **not kernel-checked.** Its `#guard`s check by compiled evaluation that the upgrade gives `q80` and each slot step gives the next state, every field and the state roots. They run when `lake build KernelControls` builds it, which CI does not do.
-- `QuorumWitnessChecks`: **kernel-checked**, in 1:43 at a peak of 7.3 GiB. Its label: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed.
+- `QuorumWitnessChecks`: **kernel-checked**, in 1:25 at a peak of 7.0 GiB (7,390,180 kB) on this branch's merge of pq-ring 40faca7af. Its label: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed.
 
 On the run's states, with the honest set of seven of the eight core members, it decides:
 
@@ -77,8 +77,8 @@ Each written state must give its state roots, and every way of writing them was 
 
 | Roots of state `n` | Result |
 |---|---|
-| written bytes, compared as lists | one slot step passed 14 GiB within a minute (14.75 GiB at 59 s, killed), before and after the array-equality rewrite of pq-orbit-swarm task 469: comparing the roots hashes the whole previous state |
-| the term of step `n − 1` | the seven slots of epoch 10 passed in 4:56 at 8.1 GiB, but a slot after a crossing re-reduces the whole crossing, and the first slot of epoch 11 passed 14 GiB within a minute |
+| written bytes, compared as lists | one slot step passed 14 GiB within a minute (14.07 GiB, 14,751,932 kB, at 59 s, killed), before and after the array-equality rewrite of pq-orbit-swarm task 469: comparing the roots hashes the whole previous state |
+| the term of step `n − 1` | the seven slots of epoch 10 passed in 4:56 at 7.7 GiB, but a slot after a crossing re-reduces the whole crossing, and the first slot of epoch 11 passed 14 GiB within a minute |
 | `processSlot`'s term | no state is hashed and no crossing re-reduced, but a crossing step then needs a lemma that the epoch transition keeps the state roots, which no theorem states: `EpochFrame` keeps the block roots, not the state roots |
 
 For scale, 100 SHA-256 hashes of draws took about 10 GiB in the kernel here, and the compiled run evaluates 5,120 SHA-256 calls (639 distinct) in its first crossing against 1,035 (374 distinct) in task 443's measured crossing at the cap.
