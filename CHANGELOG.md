@@ -20,6 +20,51 @@ pq-orbit-swarm task 425 adds `Proofs/StakeFall/Ledger.lean` and `Proofs/StakeFal
 - Changed: `processBlockExecution_floor` and `StakeFall.block_floor` take an amount `L` within the cap and bound the smaller of the balance and `L`.
 - Renamed before release: `StakeFall.epoch_floor` is `run_floor`, which spans any number of epochs and takes an amount within the cap at its start.
 
+### The ledger of a deposit from PQ
+
+New, no breaking change (pq-orbit-swarm task 420): from PQ a validator deposit or deposit request that a successful step discards falls in exactly one of four cases.
+
+- New: `Proofs/Transition/DepositLedger.lean`.
+  `processDepositRequest_pq_cases` and `processDepositRequest_pq_unchanged_iff` give the requests that change nothing (`DepositRequestRejected`).
+  `applyPendingDeposit_pq_outcome`, `foldlM_applyPendingDeposit_pqTrace` and `processPendingDeposits_pq_ledger` give the pass: each applied deposit is credited (`PqDepositCredited`) or lost (`PqDepositLost`), and the balances plus the queue fall by exactly the lost amounts (`PqDepositsTrace`).
+  `applyPendingDeposit_lost_judgedWhenApplied` shows that a lost deposit is judged where the pass applies it.
+  `upgradeToPq_depositLedger` gives the upgrade.
+  `processPendingDeposits_postponedFront`, `processPendingDeposits_postponedDelay`, `passPendingDeposits_skipPostponed`, `passPendingDeposits_of_full`, `ReachesExitedValidator`, `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended` give the position of a deposit behind postponed ones, from Electra on.
+- New: `Proofs/Transition/RefundInactive.lean`.
+  `legacyRefund_neverActive`: the refund record of a legacy deposit is never active and never an attesting candidate, and keeps its withdrawable epoch unless it is slashed.
+  `isFullyWithdrawableValidator_of_execution` and `isFullyWithdrawableValidator_of_not_execution`: eligibility for a full withdrawal needs execution credentials.
+  `legacyRefund_followOn`: a later deposit to the record waits until it is withdrawable, then tops it up, given that the record is not slashed.
+  `refund_followOn_status` is its pointwise step, and `isActiveAt_eq_false_of_lateExit` and `not_mem_getAttestingCandidates` are the general steps.
+- New: `applyPendingDeposit_getElem?` (`EpochPending.lean`), the per-deposit step of `processPendingDeposits_getElem?`, which keeps its statement.
+- New: `Run.registryKept_of_sides` (`RegistryKept.lean`), `Run.registryKept` with no premise on the first state; `Run.registryKept` keeps its statement and delegates to it.
+- **Statement change** after the cross-family review of EthLib PR 190: the follow-on timing of the refund record is proved, not assumed.
+
+  ```text
+  old: refund_followOn_status (unmoved : holder.withdrawableEpoch.toNat =
+         holder.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ...
+  new: legacyRefund_followOn (... the slot, pass and run of legacyRefund_neverActive ...)
+         (notSlashed : ∀ record, y.state.validators.data[u.validators.data.size]? = some record →
+           record.slashed = false) ...
+  ```
+
+  `refund_followOn_status` stays, with `unmoved`, as the pointwise step on a fixed record.
+  `legacyRefund_neverActive` gains the conjunct `later.slashed = true ∨ later.withdrawableEpoch = refund.withdrawableEpoch`.
+
+### Plausible liveness from PQ (pq-orbit-swarm task 414)
+
+- **New:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`): from a reachable PQ state, honest validators with two thirds of the core's stake, and honest proposers that carry their votes, finalize the next epoch; or the honest vote data of two slots collide under `hash_tree_root`. It also states that the core's timely-target stake meets the justification test at both epoch ends. `PQ-FORK.md` lists its premises.
+- **New:** `exists_honestBlock_gathersCoreVotes`, `exists_epochStagePq`, `exists_counted_quorumPq`, `ContinuationConditionsPq`, `PqProposalConditions`, `CoreTargetQuorum`, `VoteDataCollide`, `coreVoters`.
+- **BREAKING CHANGE, statement change:** `GathersVotesPq` adds a conjunct: the honest voters of the gap outside the orbit each hold the timely target flag when they fit the signature cap. `exists_honestBlock_gathersVotesPq` proves it.
+
+  ```text
+  old: GathersVotesPq honest gap state after := ∀ altair, min cap (core + min orbitCap orbit) ≤ flagged
+  new: GathersVotesPq honest gap state after := ∀ altair, min cap (core + min orbitCap orbit) ≤ flagged ∧
+         (core ≤ cap → ∀ member ∈ gapVoters honest gap state, ¬InCurrentOrbit state member → flag member)
+  ```
+- **Statement change:** `exists_epochContinuation` takes an implicit `voters`, the set whose votes `GathersVotes` and `VotesGathered` read, apart from the honest set of the run. Callers with one set are unchanged.
+- `runKept_of_pq` and `advanceSlotAcross_justification` are public.
+- After review: `CoreTargetQuorum` states that the read of the target indices succeeds, with the stake bound on its result (`∃ indices, read = .ok indices ∧ 2 * core ≤ 3 * target`), where it held vacuously on a failed read. The honest core quorum is a premise of its own, `quorum`, asked only at the last slots of `e + 1` and `e + 2`, no longer a field of `ContinuationConditionsPq` at every state; that weakens a premise.
+
 ### From PQ, falls in active stake are attributed per epoch
 
 pq-orbit-swarm task 419 adds `Proofs/StakeFall/Floor.lean` and `Proofs/StakeFall/Attribution.lean`.
@@ -100,6 +145,58 @@ The specification pin moves to ab9d310cc.
   `upgradeToPq_eq_finalized` is the bridge to task 391: when every builder registration of `pre` is finalized, `upgradeToPq` equals the upgrade of task 391, which filtered the validator registrations only.
 - Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot, with no earlier withdrawable epoch, withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
 - Known answers: the new fork case `fork_drops_unfinalized_builder_registrations`; no other case changes.
+
+### The ring model upgrades the finality-filtered Heze state
+
+The ring review's `upgradeToPqRing` now reads the state that `upgradeToPq` upgrades: the Heze state without its unfinalized validator and builder registrations (pq-orbit ab9d310cc, pq-orbit-swarm task 421).
+Only `review/pq-ring` changes; no library statement changes.
+
+- **Behaviour change, definition change:** `upgradeToPqRing` runs the checks of `upgradeToPq`, the epoch and then the finalized slot, so it now fails where `upgradeToPq` fails on a 64-bit overflow of the finalized slot.
+  It then binds `removeUnfinalizedRegistrations pre`, EthLib's filter, and every reader reads it: `computeValidators`, `computeBuilders`, both builder payment functions and the base `upgradeToPqMerged`.
+  Old meaning: a registration last written after the finalized slot counted in the ring model, so the model could give a late-registered validator or builder its registered key, keep the builder's withdrawable epoch and keep its payments, and the pending deposits, the carried registration lists and the PTC window came from the unfiltered state.
+  New meaning: such a registration is dropped, as `upgradeToPq` drops it.
+- **Behaviour change, definition change:** the ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to EthLib's functions through `transition`, which maps EthLib's errors to the ring's.
+  All three builder readers of the ring now delegate to EthLib: the ring's `computeBuilders` already returned EthLib's pure `Builders` value.
+  Old: a builder counted as registered when any raw builder registration named its key, also one of its derived key, while the ring's `computeBuilders` exited it.
+  New: a builder is registered when `isRegisteredBuilder` holds (`get_builder_pq_registrations`).
+  A nonzero payment that names a builder outside the registry fails with EthLib's `builderIndexOutOfRange`, not `positionOutOfRange`; a zero payment skips the lookup, as before.
+  The ring's `paymentBuilder` is removed.
+- **Statement change:** the key and legacy statements read the filtered state, written `F pre` for `removeUnfinalizedRegistrations pre`.
+
+  ```text
+  upgradeToPqRing_cases:
+    old: Ring.computeValidators config pre = .ok r.beacon.validators.data ∧ …
+    new: Ring.computeValidators config (F pre) = .ok r.beacon.validators.data ∧ …
+  upgradeToPqRing_keyOf (U4.2):
+    old: keyOf r.beacon i = hezeKeyOf pre i
+    new: keyOf r.beacon i = hezeKeyOf (F pre) i
+  carried_keys_agree_ring (U4.5):
+    old: keyOf w₁ i = keyOf w₂ i ↔ hezeKeyOf pre₁ i = hezeKeyOf pre₂ i
+    new: keyOf w₁ i = keyOf w₂ i ↔ hezeKeyOf (F pre₁) i = hezeKeyOf (F pre₂) i
+  cohortKey_kept (K1):
+    old: keyOf s i = hezeKeyOf pre i
+    new: keyOf s i = hezeKeyOf (F pre) i
+  upgradeLegacy_registeredKey:
+    old: (notLegacy : ¬ upgradeLegacy pre i) : ∃ reg ∈ getValidatorPqRegistrations pre, …
+    new: (notLegacy : ¬ upgradeLegacy (F pre) i) : ∃ reg ∈ getValidatorPqRegistrations (F pre), …
+  upgradeToPqRing_exited (the base of K0):
+    old: LegacyExited (upgradeLegacy pre) (getCurrentEpoch pre) r.beacon
+    new: LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) r.beacon
+  upgrade_legacy_not_active:
+    old: (segment : KChain r.beacon s (upgradeLegacy pre) L)
+    new: (segment : KChain r.beacon s (upgradeLegacy (F pre)) L)
+  accountable_safety_from_upgrade:
+    old: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy pre) Lᵢ)
+    new: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy (F pre)) Lᵢ)
+  ```
+- **Same text, new meaning:** `upgradeToPqRing_eligibilityOf`, `upgradeToPqRing_finalized`, `upgradeToPqRing_epoch` and `upgrade_depositKey` take the filtered upgrade's output; their conclusions read no registration, so what they say does not change.
+- New: `computeValidators_ring_eq`, `upgradeToPqRing_agrees`, `upgradeToPq_keyOf` and `upgradeToPq_exited` (`review/pq-ring/PqRing/Upgrade.lean`).
+  `upgradeToPqRing_agrees`: when the ring's upgrade succeeds, `upgradeToPq` succeeds, and the ring's beacon state is its post-state but for the proposer lookahead.
+  `upgradeToPq_keyOf` and `upgradeToPq_exited` state U4.2 and the base of K0 on `upgradeToPq` itself.
+- New: `regsNaming_removeUnfinalizedRegistrations` and `hezeKeyOf_removeUnfinalized_processParentPqRegistrations` (`review/pq-ring/PqRing/HezeKeys.lean`), the payload step of U4.5 on the filtered states.
+- Ring review: the new control `review/pq-ring/PqRing/RingFinalityControl.lean` shows that after any successful ring upgrade of BuilderFinalityControl's state the builder registered one slot after the finalized slot is withdrawable at the upgrade epoch; the statement is false on the ring model before this change.
+  The kernel does not evaluate the ring upgrade, so the control proves no witness that the upgrade succeeds.
+  An executable check in the same file, a `#guard_msgs` around a compiled `#eval`, fails `lake build PqRing` unless the ring upgrade of that state succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10; it is a regression test, not a kernel witness.
 
 ### The core charges entry by quorum drift and keeps members until exit
 

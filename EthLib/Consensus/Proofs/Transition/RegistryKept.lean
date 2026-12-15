@@ -293,16 +293,11 @@ private theorem kept_slot {u w : ForkedBeaconState preset}
 
 The withdrawable epoch of a key with an assigned exit can only rise, and only for a slashed key.
 
-The block is a checked signed block that succeeds, with no upgrade due.
-
-It no longer reads the matching arrays of its input.
-
-The run still passes them, so `Run.registryKept` keeps its statement. -/
+The block is a checked signed block that succeeds, with no upgrade due. -/
 private theorem kept_block {fork : Fork} {a t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {signed : SignedBeaconBlock preset fork}
     {due : upgradeDue config ⟨fork, a⟩ = false}
-    {ok : applySignedBlock config checks engine a signed true = .ok t}
-    (_matched : BalancesMatch a) :
+    {ok : applySignedBlock config checks engine a signed true = .ok t} :
     RegistryKept a t := by
   -- Before PQ and from PQ alike, the block keeps the lifecycle.
   have life : RegistryLifecycle a t := by
@@ -323,7 +318,7 @@ Such a run also keeps a slashed key slashed.
 
 The withdrawable epoch of a key with an assigned exit can only rise, and only for a slashed key.
 
-The state invariant holds at the start. The run ends before PQ or starts from PQ.
+The run ends before PQ or starts from PQ, and it needs no premise on its first state.
 
 A run that crosses the upgrade to PQ can fail two fields.
 
@@ -342,9 +337,8 @@ That breaks `withdrawable`.
 For example, take the fork at epoch 10 and a delay of 4.
 
 Then exit 20 and withdrawable 24 become exit 10 and withdrawable 14. -/
-theorem Run.registryKept {x y : ForkedBeaconState preset}
-    (holds : Invariant x.state) (tail : Run config checks x y)
-    (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
+theorem Run.registryKept_of_sides {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
     RegistryKept x.state y.state := by
   induction tail with
   | nil => exact RegistryKept.of_data rfl
@@ -357,8 +351,17 @@ theorem Run.registryKept {x y : ForkedBeaconState preset}
       exact kept_slot ok (sides.imp_right fun pq =>
         Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
     | block engine signed due ok =>
-      -- The invariant at the block's input gives matching validator and balance arrays.
       exact kept_block (engine := engine) (signed := signed) (due := due) (ok := ok)
-        (pre.invariant holds).balancesMatch
+
+-- `holds` keeps its name so that existing readers keep their arguments, named ones included.
+set_option linter.unusedVariables false in
+/-- `Run.registryKept_of_sides` from a first state where the state invariant holds.
+
+No step reads that invariant. -/
+theorem Run.registryKept {x y : ForkedBeaconState preset}
+    (holds : Invariant x.state) (tail : Run config checks x y)
+    (sides : y.fork < .pq ∨ .pq ≤ x.fork) :
+    RegistryKept x.state y.state :=
+  tail.registryKept_of_sides sides
 
 end EthLib.Consensus
