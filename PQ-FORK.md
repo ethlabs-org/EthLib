@@ -17,7 +17,8 @@ Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 
 ### The statement
 
-`quorum_of_x` concludes `quorum`, without its honest-run and blocks-at hypotheses, so it is stronger.
+`quorum_of_x` concludes `quorum` without its honest-run, blocks-at and last-slot hypotheses, so it is stronger.
+The price is that `F` and `R` must hold on every run from `x`, honest or not.
 For `C(e + 1)` the core of `e + 1` that `x` holds and `H` the honest members of it, the margin at `x` is:
 
 ```text
@@ -26,7 +27,7 @@ For `C(e + 1)` the core of `e + 1` that `x` holds and `H` the honest members of 
 
 - `carry_x` is `x`'s `core_entry_balance`, and `C` bounds the core entry churn at the run's update at `e`.
 - `M` bounds each effective balance, and `N` the members of the last slot's committees.
-- `R` bounds the core's rise and `F` the honest fall, along runs (below).
+- `R` bounds the core's rise and `F` the honest fall, between states reached from `x` (below).
 - The members of `H` must be active at `e + 2` at `x`.
 
 `quorum_of_genesis` takes `x` reached from genesis and discharges `M`, `N` and `C`.
@@ -43,11 +44,13 @@ For `C(e + 1)` the core of `e + 1` that `x` holds and `H` the honest members of 
 
 ### `F` and `R` are open premises
 
-`rises` (`R`) and `falls` (`F`) take a run from any `s` to any `t`, both PQ, with `getAttestingSet t (getCurrentEpoch t) = attestingSet`.
+`rises` (`R`) and `falls` (`F`) take a run from `x` to a PQ state `s`, a run from `s` to a PQ state `t` of epoch at most `e + 2`, and `getAttestingSet t (getCurrentEpoch t) = attestingSet`.
+An earlier form quantified over all pairs of PQ states joined by a run. Any `R` that satisfied it had to exceed a quarter of the core's stake, which made the margin impossible, so the scope is restricted to the pairs the proof reads.
 - `R` bounds the rise of `stake(attestingSet.core)`, the effective-balance sum of the core `t` holds, from `s` to `t`.
 - `F` bounds the fall of `stake(honest ∩ attestingSet.core)` from `s` to `t`.
 
 The proof uses them from `x` to the state after the update slot, and from there, or from `x`, to the last slot.
+The follow-up may also need them restricted to honest runs, since an honest member's balance can fall on a run that does not include its attestations; that would weaken the premise further, so it is not a breaking change for callers.
 
 Their discharge is a follow-up pq-orbit-swarm task, filed after task 381 lands so that it can reuse that task's epoch-boundary routing (`Run.effectiveKept_of_same_epoch`), `refKeys_fall_le` and its rise half.
 The ruling on this task first asked for both: the premises, and a lemma that discharges them from `window_fall_charged_sum`, `window_rise_sum` and the churns.
@@ -58,15 +61,16 @@ It was narrowed because that lemma is far larger than this task, for three reaso
 
 ### Mainnet figures
 
-With no rise and no fall (`R = F = 0`), the margin beyond twice the core is `2(3w + coreEntryChurnCap) + 3Nw = 1,586,176 ETH` for `w = 2,048 ETH`. The carry is bounded below `3w` (task 396).
+With no rise and no fall (`R = F = 0`), the margin beyond twice the core is `K = 2(3w + coreEntryChurnCap) + 3Nw = 1,586,176 ETH` for `w = 2,048 ETH`. The carry is bounded below `3w` (task 396), so this is a sufficient margin, not an exact one.
+The honest share it asks of the core's stake `B` is `2/3 + K/(3B)`. It grows as `B` falls, and the margin cannot hold once `B < K`: for a core of `CORE_SIZE` members, an average effective balance below about 258 ETH at 6,144 members (221 ETH at 7,168). `M` is fixed at the cap, not at the actual balances.
 Of that, 1,572,864 ETH is the last slot's term: `N = 256` members at 2,048 ETH. `honestCoreMargin_mainnet` checks these figures from the named constants.
 
-| Sizes | `N` | Worst case, full core at the cap | With a typical slot (`CORE_SIZE / 32` core members, two thirds honest) |
+| Sizes | `N` | Full core at the cap, the most favourable core | With a typical slot (`CORE_SIZE / 32` core members, two thirds honest) |
 |---|---|---|---|
 | `CORE_SIZE = 6,144`, `ORBIT_SIZE = 2,048` (this base) | 256 | 70.9% of the core's stake | 68.8% |
 | `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` (pq-orbit fb56b74f1, not yet ported) | 256 | 70.3% | 68.8% |
 
-The bare two thirds is 66.7%. A Lean statement can use only the worst case.
+The bare two thirds is 66.7%. The typical column is an illustration, not a Lean statement.
 
 ### Controls
 

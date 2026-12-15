@@ -11,7 +11,7 @@ Not yet released.
 
 pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.
 
-- New: `quorum_of_x` and `quorum_of_genesis`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the core's rise `R` and the honest fall `F` along runs as open premises.
+- New: `quorum_of_x` and `quorum_of_genesis`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the core's rise `R` and the honest fall `F` between states reached from `x`, by `e + 2`, as open premises.
 - New: `quorum_of_margins`, `quorum_next_epoch`, `quorum_two_epochs`, `quorum_of_margin`, `updateMargin_of_x`, `Run.core_two_epochs`, `heldCore_of_run_next`, `Run.UpdateAt.honestQuorum`, `Run.UpdateAt.heldCore_after`, `Run.UpdateAt.within`, `Run.UpdateAt.coreEntryBalance_eq`, `Run.coreEntryBalance_le_of_same_epoch`.
 - New: `computeCoreIndicesFrom_honestQuorum` and `updateWritten_honestQuorum`: one core update keeps the honest two thirds given twice its budget, with a slack.
 - New: `stake_le_sdiff_add_card`, `stake_balanceAt_of_validators`, `committees_card_le_slotCommitteeMembers`, `committees_card_le_of_sized`, `count_of_run`.
