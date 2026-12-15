@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointKeys
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 
 /-!
@@ -525,5 +526,26 @@ theorem keyBranch_le (pq : .pq ≤ fork) {split last : BeaconState preset fork}
   rw [← lastRead]
   push_cast
   nlinarith [sA, sD, cC]
+
+/-! ## Where a branch's events sit among its ends -/
+
+/-- **An event follows only the ends at least two epochs before the branch's last state.**
+
+A branch's updates run from the split's epoch to two epochs before its last state's.
+
+So an end of epoch `e` with an event still to come has `e + 2` at most the last state's epoch. -/
+theorem follows_placed {pq : .pq ≤ fork} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)}
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (S : BeaconState preset fork → Finset ValidatorIndex) (v : ValidatorIndex) (e : ℕ)
+    (later : follows S updates v e = true) :
+    e + 2 ≤ (getCurrentEpoch last).toNat := by
+  obtain ⟨x, member, hx⟩ := List.any_eq_true.mp later
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+  obtain ⟨i, h, rfl⟩ := List.mem_iff_getElem.mp member
+  have epoch := branch.epoch_eq i h
+  have lengthEq := branch.length_eq
+  rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with m | m <;>
+    rw [m] at lengthEq <;> omega
 
 end EthLib.Consensus.Models.Network.PinDeepKeyPath
