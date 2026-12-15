@@ -47,18 +47,20 @@ directories = [
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = ["tests/consensus/pq"]
 
+# The four rewards_and_penalties cases and the twelve builder_preregistration_request cases were
+# generated here, and now come from the PQ sweep threshold field pin below (pq-orbit-swarm task 395).
 [repositories."ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers)"]
 commit = "0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3"
-directories = ["tests/consensus/pq"]
+directories = []
 
+# The generation commit of the PQ known answers; only the cases of `general/pq/xmss/verify` keep it.
 [repositories."ethlabs-org/consensus-specs (PQ orbit known answers)"]
 commit = "4f23e3e64ac8de2f2222257263b59bb4205b8315"
 directories = ["tests/consensus/pq"]
 
-# The Heze operations cases of registration consolidations (#5987), from the draft branch's own tests.
-# The PQ fork cases and `stored_cap_below_effective_balance` (#5989).
-# Their PTC window predates the redraw at the upgrade, so `scripts/KnownAnswers.lean` holds 19 of the
-# fork cases pending until 11f73efdd (pq-orbit-swarm task 373).
+# Three PQ fork cases whose tests are gone at the PQ sweep threshold field pin below;
+# `scripts/KnownAnswers.lean` holds them pending (pq-orbit-swarm task 395).
+# The other fork cases and `stored_cap_below_effective_balance` were first generated here (#5989).
 [repositories."ethlabs-org/consensus-specs (Heze registration consolidations)"]
 commit = "d6491af02921f2c89d1a1b095c484b43927f93a3"
 directories = ["tests/consensus/pq"]
@@ -74,8 +76,15 @@ directories = ["tests/consensus/pq"]
 commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
 directories = ["tests/consensus/pq"]
 
-# The roots of PQ attestations whose signature is a list of XMSS signatures,
-# and the slashing-limit block cases, whose block roots that list changes.
+# The Heze operations cases of registration consolidations, from the branch's own tests:
+# the request wire order and the zero consolidation request (pq-orbit-swarm task 388).
+[repositories."ethlabs-org/consensus-specs (Heze registration requests, upstream-ready)"]
+commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
+directories = ["tests/consensus/pq"]
+
+# The roots of PQ attestations whose signature is a list of XMSS signatures.
+# The slashing-limit block cases were generated here, and now come from the PQ sweep threshold
+# field pin below.
 [repositories."ethlabs-org/consensus-specs (PQ signature lists)"]
 commit = "f66bfa8c918d4c07161b2ca9a254647a3e400092"
 directories = ["tests/consensus/pq"]
@@ -86,20 +95,29 @@ directories = ["tests/consensus/pq"]
 commit = "585ec6e07896fe0b1b9401cf8679db860221685a"
 directories = []
 
-# The signatures of `xmss_sign` and of each PQ duty that calls it.
+# The signatures of `xmss_sign`. The cases of each PQ duty that calls it were generated here,
+# and now come from the PQ sweep threshold field pin below.
 [repositories."ethlabs-org/consensus-specs (PQ signing)"]
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
 directories = ["tests/consensus/pq"]
 
-# The block attestation cases, regenerated when the collector skips orbit singles at a cap.
+# The block attestation cases were regenerated here when the collector skips orbit singles at a cap,
+# and now come from the PQ sweep threshold field pin below.
 [repositories."ethlabs-org/consensus-specs (PQ orbit signature cap)"]
 commit = "f48ccf95a960324edc3b5986b9bd690e4cebeca0"
-directories = ["tests/consensus/pq"]
+directories = []
 
-# Three fork cases of the PTC redraw at the upgrade, whose Heze states predate the consolidations.
-# `scripts/KnownAnswers.lean` holds them pending until 11f73efdd (pq-orbit-swarm task 373).
+# Three fork cases of the PTC redraw at the upgrade were generated here,
+# and now come from the PQ sweep threshold field pin below.
 [repositories."ethlabs-org/consensus-specs (PQ PTC redraw at the upgrade)"]
 commit = "196f71028467b7ca50673f33ed70dee65070a78a"
+directories = []
+
+# The cases whose bytes hold a PQ `Validator`, regenerated once it gains `sweep_threshold`:
+# the reference cases, the attesting set, withdrawal, signature, signing and block attestation
+# cases, and the slashing-limit block cases (pq-orbit-swarm task 395).
+[repositories."ethlabs-org/consensus-specs (PQ sweep threshold field)"]
+commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
 directories = ["tests/consensus/pq"]
 
 # The Heze builder registration cases, from the pin where a builder registration records its slot.
@@ -127,13 +145,13 @@ directories = []
 commit = "fcf6be6872e91266d3b3d73228f8ffb652668c17"
 directories = []
 
-# The block attestation cases. The slashing-limit block cases were first generated here,
-# and now come from the PQ signature lists pin above.
+# The block attestation cases were generated here, and so were the slashing-limit block cases first.
+# Both now come from the PQ sweep threshold field pin above.
 [repositories."ethlabs-org/consensus-specs (PQ slashing limits)"]
 commit = "55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495"
-directories = ["tests/consensus/pq"]
+directories = []
 
-# Test inputs only; the block bytes use the PQ signature lists pin above.
+# Test inputs only; the block bytes use the PQ sweep threshold field pin above.
 [repositories."ethlabs-org/consensus-specs (PQ slashing boundary tests)"]
 commit = "60cdd0746c5dbd74445d844ad7cb7a36bfa29e7e"
 directories = []

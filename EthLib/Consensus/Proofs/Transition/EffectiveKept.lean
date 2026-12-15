@@ -1042,19 +1042,17 @@ private theorem getMaxEffectiveBalance_withoutEffective {v w : Validator}
   unfold getMaxEffectiveBalance
   rw [compounding]
 
-/-- The largest effective balance of a validator at a fork reads its credentials.
+/-- The largest effective balance of a validator at a fork reads its credentials and threshold.
 
 It does not read its effective balance. -/
 private theorem withdrawalMax_withoutEffective {f : Fork} {v w : Validator}
     (same : withoutEffective w = withoutEffective v) :
     withdrawalMaxEffectiveBalance preset f w = withdrawalMaxEffectiveBalance preset f v := by
   have credentials := congrArg Validator.withdrawalCredentials same
-  simp only at credentials
-  cases v
-  cases w
-  simp only at credentials
-  subst credentials
-  rfl
+  have threshold := congrArg Validator.sweepThreshold same
+  simp only at credentials threshold
+  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+  rw [credentials, threshold]
 
 /-- The pending consolidations move balances only, so they keep the registry. -/
 private theorem pendingConsolidations_validators {f : Fork} {electra : .pectra ≤ f}

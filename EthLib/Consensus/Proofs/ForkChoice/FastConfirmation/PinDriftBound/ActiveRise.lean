@@ -1962,7 +1962,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
       h.genesis h.caps h.beforePq v.toNat)
       (Nat.le_trans le
         (Internal.capAt_le_capFor config pulled anc fin v.toNat
-          ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
+          ((Internal.capAt_le_capMax_of_lt_pq (z := ⟨fork, pulled⟩) h.caps electra h.beforePq
+            v.toNat).trans
             (Internal.capMaxAt_le_electra h.caps h.beforePq))))
   have maxLe : M ≤ (pinTerms config pulled anc fin).ebUp v.toNat +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
@@ -2054,9 +2055,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
         Nat.lt_of_lt_of_le splitSize (registryGrows_of_chainSteps tail.chainSteps)
       obtain ⟨wP, foundP⟩ : ∃ w, pulled.validators.data[v.toNat]? = some w :=
         ⟨_, Array.getElem?_eq_getElem pulledSize⟩
-      have aligned := Internal.capAt_aligned h.aligned (z := (⟨fork, pulled⟩ : ForkedBeaconState
-        preset))
-        electra foundP
+      have aligned := Internal.capAt_aligned_of_lt_pq h.aligned
+        (z := (⟨fork, pulled⟩ : ForkedBeaconState preset)) electra h.beforePq foundP
       have capSP := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) tail v.toNat
       have stay2 := Internal.key_stay_to h toC fromC tailC v.toNat inside
         (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat +
@@ -2064,7 +2064,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
         (fun z member => by
           rcases onSharedOrTail member with inR | later
           · have := Internal.capCeil_path (fromC.append tail) h.caps (Nat.le_refl _)
-              v.toNat
+              (fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)) v.toNat
               z inR
             omega
           · have := bound0 z later
@@ -2232,7 +2232,8 @@ theorem registry_frozen (h : Setting config checks g split fin pulled anc counte
         have capsLater := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) (fromC.append tail)
           v.toNat
         have forOf := Internal.capAt_le_capFor config pulled anc fin v.toNat
-          ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps h.electra v.toNat).trans
+          ((Internal.capAt_le_capMax_of_lt_pq (z := ⟨fork, pulled⟩) h.caps h.electra h.beforePq
+            v.toNat).trans
             (Internal.capMaxAt_le_electra h.caps h.beforePq))
         exact ⟨by omega, Internal.short_start_floor h.bands.1
           (((toFin.append toC).invariant h.genesis.invariant).effective_aligned h.aligned v.toNat)

@@ -355,47 +355,19 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
-/-- Why a PQ fork case at d6491af02 waits: this branch's PTC redraw at the upgrade is not in it.
+/-- Why a PQ fork case waits: the spec commit of the other fork cases has no test that writes it.
 
-Only `ptc_window` differs from the state after that the case gives. -/
-def ptcRedraw : String :=
-  "needs a spec commit with both the PTC redraw and the consolidation design; " ++
-    "regenerated at 11f73efdd by task 373"
+Its bytes, from d6491af02, predate the PTC redraw and the `sweep_threshold` field. -/
+def noTestAtPin : String :=
+  "its test is gone at 60f972c2b, where the other fork cases were regenerated (task 395)"
 
-/-- Why a PQ fork case from 196f71028 waits: its Heze state predates the consolidation design. -/
-def olderPin : String :=
-  "generated at 196f71028, whose Heze registrations lack the consolidation design's " ++
-    "target and threshold, so the state before does not decode here; " ++
-    "regenerated at 11f73efdd by task 373"
+/-- The PQ fork cases that the regeneration at 60f972c2b (pq-orbit-swarm task 395) could not write.
 
-/-- The PQ fork cases set aside until the pin moves to 11f73efdd (pq-orbit-swarm task 373).
-
-The deposit-key binding of 9b46ad6ce, also ahead of the pin, changes none of them.
-
-Every fork case whose state before decodes agrees on its pending deposits. -/
+Every other fork case runs. -/
 def pqPending : List (String × String) := [
-  ("fork_applies_sweep_thresholds", ptcRedraw),
-  ("fork_carries_exit_and_consolidation_queues", ptcRedraw),
-  ("fork_consolidation_above_max_effective_balance_pq", ptcRedraw),
-  ("fork_consolidation_into_consolidating_validator_not_applied", ptcRedraw),
-  ("fork_consolidation_merges_into_matching_target", ptcRedraw),
-  ("fork_consolidation_needs_matching_pq_data_and_threshold", ptcRedraw),
-  ("fork_consolidation_raises_target_threshold_to_merged_balance", ptcRedraw),
-  ("fork_consolidations_dropped", ptcRedraw),
-  ("fork_deposit_to_merged_validator", ptcRedraw),
-  ("fork_merge_above_cap", ptcRedraw),
-  ("fork_merge_other_address_and_eth1", ptcRedraw),
-  ("fork_merge_to_exactly_electra_cap", ptcRedraw),
-  ("fork_merges_into_target", ptcRedraw),
-  ("fork_next_epoch_keeps_core_against_larger_activation", ptcRedraw),
-  ("fork_post_upgrade_consolidation_not_swept_while_queued", ptcRedraw),
-  ("fork_rank_cut_with_ties", ptcRedraw),
-  ("fork_registration_sweep_thresholds", ptcRedraw),
-  ("fork_unfinalized_consolidation_and_registration", ptcRedraw),
-  ("fork_unfinalized_consolidation_not_merged", ptcRedraw),
-  ("fork_no_registrations", olderPin),
-  ("fork_ptc_redrawn_without_merged_sources", olderPin),
-  ("fork_ptc_window_matches_smaller_selection", olderPin)]
+  ("fork_consolidation_merges_into_matching_target", noTestAtPin),
+  ("fork_consolidation_needs_matching_pq_data_and_threshold", noTestAtPin),
+  ("fork_merge_above_cap", noTestAtPin)]
 
 /-- The reference tests of pq-fast/gloas-min-ring, at the pins in `tests/consensus/pq/README.md`.
 
@@ -421,22 +393,10 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         tally := tally.add case.toString (after == expected)
   return tally
 
-/-- Why a Heze case waits: its state holds a builder registration without the slot it now has. -/
-def builderSlot : String :=
-  "generated before the builder registration slot, so its state does not decode here; " ++
-    "regenerated with the slot by task 388"
+/-- The Heze cases set aside, each with its reason.
 
-/-- The Heze cases set aside until pq-orbit-swarm task 388 regenerates them with the builder slot.
-
-Each one's state holds a builder registration, which gains `slot` from pq-ring's task 377. -/
-def hezePending : List (String × String) := [
-  ("process_builder_pq_registration_request__builder_shares_validator_pubkey", builderSlot),
-  ("process_builder_pq_registration_request__overwrites_registration", builderSlot),
-  ("process_builder_pq_registration_request__pq_data_already_registered", builderSlot),
-  ("process_builder_pq_registration_request__pq_data_registered_by_validator", builderSlot),
-  ("process_builder_pq_registration_request__registrations_for_two_builders", builderSlot),
-  ("process_builder_pq_registration_request__success", builderSlot),
-  ("process_validator_pq_registration_request__pq_data_registered_by_builder", builderSlot)]
+None waits: pq-orbit-swarm task 388 regenerated the cases that hold a builder registration. -/
+def hezePending : List (String × String) := []
 
 /-- The Heze reference tests of registration consolidations, at their pin in the README.
 

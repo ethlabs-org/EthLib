@@ -22,15 +22,15 @@ It holds three active validators with no exit, whose credentials name one addres
 
 Each source sends a registration request that names `target` as its target.
 
-Its PQ data and sweep threshold are those of the target's self-registration, as the rule asks.
+Its PQ data and sweep threshold are zero, as the rule asks.
 
-The rule is `processValidatorPqRegistrationRequest`, at pq-orbit-consolidations d6491af02.
+The rule is `processValidatorPqRegistrationRequest`, at work/pq-orbit-upstream-ready 89dee62f9.
 
 A consolidation entry skips the key check there.
 
-It needs a matching self-registration of its target.
+It needs a self-registration of its target, and zero data and threshold.
 
-So each consolidation entry repeats the target's key.
+So the two consolidation entries repeat one key, the zero key.
 
 - `entries_consolidate`: after both requests, the entries of 1 and 2 consolidate into 0.
 - `requests_register`: both requests succeed, and the registrations are of 0, 1 and 2.
@@ -147,9 +147,9 @@ def heze : BeaconState Preset.minimal .hegota where
 
 /-- The consolidation request of a source into `target`, from the shared address.
 
-It repeats the data and the sweep threshold of the target's self-registration. -/
+Its PQ data and sweep threshold are zero, as a consolidation's must be. -/
 def requestOf (source : Validator) : ValidatorPQRegistrationRequest :=
-  ⟨address, source.pubkey, target.pubkey, keyData, 0⟩
+  ⟨address, source.pubkey, Vector.replicate 72 0, target.pubkey, 0⟩
 
 /-- Both requests, in turn. -/
 def both : Except TransitionError (BeaconState Preset.minimal .hegota) := do

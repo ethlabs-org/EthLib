@@ -34,9 +34,11 @@ theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset 
   fun pq => absurd pq (Nat.not_le_of_lt before)
 
 /-- From PQ, a read effective balance is at most the largest PQ one, when each is within its cap.
--/
+
+Each sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`, the cap it sets. -/
 theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
+    (thresholds : SweepThresholdsBounded state)
     {index : ValidatorIndex} {balance : Gwei} (read : effectiveBalanceAt state index = .ok balance) :
     balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
   unfold effectiveBalanceAt getValidator at read
@@ -44,8 +46,9 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
   · rename_i validator found
     simp only [bind, Except.bind, pure, Except.pure, Except.ok.injEq] at read
     subst read
-    have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
-      (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
+    have member := Array.mem_of_getElem? found
+    have top := (UInt64.le_iff_toNat_le.mp (capped validator member)).trans
+      (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt_of_mem caps thresholds member))
     simpa only [capMaxAt, pq, ↓reduceIte] using top
   · cases read
 
@@ -80,11 +83,13 @@ theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .p
 
 /-- The attesting-set update keeps the budget within the largest PQ effective balance.
 
-That holds when each effective balance of the state is within its cap. -/
+That holds when each effective balance of the state is within its cap.
+
+Each sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after)
-    (capped : EffectiveBalancesCapped state) :
+    (capped : EffectiveBalancesCapped state) (thresholds : SweepThresholdsBounded state) :
     (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
   rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
@@ -95,7 +100,7 @@ theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
   obtain ⟨-, -, -, -, -, bound⟩ := computeCoreIndicesFrom_bounds coreOk
-  exact bound fun _ _ read => effectiveBalanceAt_le_pq caps pq capped read
+  exact bound fun _ _ read => effectiveBalanceAt_le_pq caps pq capped thresholds read
 
 /-- The two stages after the update keep the budget.
 
@@ -122,17 +127,22 @@ private theorem coreEntryBalance_of_tail {stage : EpochStage}
 
 That holds when each effective balance is within its cap.
 
+Each sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
 From PQ the update writes it from the effective balances alone, and the stages after it keep it. -/
 theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : processEpoch config checks state = .ok after)
-    (capped : EffectiveBalancesCapped state) : CoreEntryWithin after := by
+    (capped : EffectiveBalancesCapped state) (thresholds : SweepThresholdsBounded state) :
+    CoreEntryWithin after := by
   intro pq
   obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
   have cappedBefore : EffectiveBalancesCapped before := (CapStep.epochTrace head).capped capped
+  have boundedBefore : SweepThresholdsBounded before :=
+    (CapStep.epochTrace head).bounded caps capped thresholds
   have edge := EpochStage.action_cases.mp updated
   simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
-  have written := processAttestingSetUpdate_coreEntry_le caps edge cappedBefore
+  have written := processAttestingSetUpdate_coreEntry_le caps edge cappedBefore boundedBefore
   have same : after.coreEntryBalance = next.coreEntryBalance :=
     tail.transport (fun a b => b.coreEntryBalance = a.coreEntryBalance) (fun _ => rfl)
       (fun {a b c : BeaconState preset fork} (one : b.coreEntryBalance = a.coreEntryBalance)
@@ -152,11 +162,14 @@ theorem CoreEntryWithin.of_processBlock {engine : ExecutionEngine preset fork}
 
 /-- A slot keeps the budget within the largest PQ effective balance.
 
-That holds when each effective balance is within its cap. -/
+That holds when each effective balance is within its cap.
+
+Each sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
     {state after : BeaconState preset fork}
     (computed : advanceSlot config checks state = .ok after)
-    (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
+    (capped : EffectiveBalancesCapped state) (thresholds : SweepThresholdsBounded state)
+    (within : CoreEntryWithin state) :
     CoreEntryWithin after := by
   obtain ⟨run, rfl⟩ := advanceSlot_steps computed
   obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
@@ -167,9 +180,12 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
   have cappedCached : EffectiveBalancesCapped run.cached := by
     rw [cachedEq]
     exact capped
+  have boundedCached : SweepThresholdsBounded run.cached := by
+    rw [cachedEq]
+    exact thresholds
   have epoched : CoreEntryWithin run.epoched := by
     obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact CoreEntryWithin.of_processEpoch caps epochedOk cappedCached
+    · exact CoreEntryWithin.of_processEpoch caps epochedOk cappedCached boundedCached
     · exact same ▸ cached
   exact epoched
 

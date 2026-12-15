@@ -510,7 +510,8 @@ theorem runHolds_emptyGenesisState {fork : Fork} (before : fork < .altair) (star
       ring := .of_lt (Nat.lt_trans before (by decide)) _ _ }
   · exact ⟨rfl, fun altair => (notAltair altair).elim, fun altair => (notAltair altair).elim,
       fun _ member => by simp [emptyGenesisState] at member,
-      fun electra => (notElectra electra).elim⟩
+      fun electra => (notElectra electra).elim,
+      fun pq => (notAltair (Nat.le_trans (by decide) pq)).elim⟩
   · exact fun _ => ⟨fun _ member => by simp [emptyGenesisState] at member,
       fun _ member => by simp [emptyGenesisState] at member⟩
   · intro _ _ member

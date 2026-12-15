@@ -247,7 +247,8 @@ private theorem Shaped.le_largest (shaped : Shaped state) :
     ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ preset.largestEffectiveBalance := fun validator member =>
   (UInt64.le_iff_toNat_le.mp (shaped.capped validator member)).trans
-    (capBoundAt_le_largestEffectiveBalance preset fork validator)
+    (capBoundAt_le_largestEffectiveBalance preset fork validator
+      fun pq => shaped.bounded pq validator member)
 
 /-- Before Electra, each effective balance of a shaped state is at most the cap of the draw. -/
 private theorem Shaped.le_drawCap_of_lt_electra (shaped : Shaped state) (before : fork < .pectra) :
@@ -584,11 +585,11 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
           conditions.positive
           conditions.configPositive conditions.roots conditions.bands
           { inputs.fit with scorePenalty := penalty } fitFork.2
-          (fun validator => UInt64.le_iff_toNat_le.mp
-            (capBoundAt_le_capMaxAt conditions.caps fork validator))
+          (fun validator member => UInt64.le_iff_toNat_le.mp
+            (capBoundAt_le_capMaxAt_of_mem conditions.caps shaped.bounded member))
           conditions.lookahead last room (by omega) (by omega)
           (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
-          shaped.inactivityScoresMatch shaped.capped
+          shaped.inactivityScoresMatch shaped.capped shaped.bounded
           summedLe tripled funded (holds.scores _)
           scoreRoom active (fun flagIndex => ⟨indices flagIndex, listed flagIndex, weighed flagIndex⟩)
           participating
@@ -609,7 +610,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
         conditions.configPositive
         conditions.roots conditions.bands (fitted early) fitFork.2
         (fun validator => UInt64.le_iff_toNat_le.mp
-          (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator))
+          (withdrawalMaxEffectiveBalance_le_capMaxAt conditions.caps fork validator
+            fun pq => absurd pq (Nat.not_le_of_lt beforePq)))
         conditions.lookahead conditions.members last room (by omega) (by omega) (fun _ => by omega)
         (loadLe.trans load.1) shaped.balancesMatch shaped.participationMatches
         shaped.inactivityScoresMatch
@@ -690,7 +692,7 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
     shaped.participationMatches resolved signers pqSupply first conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom inRange conditions.caps shaped.capped
-    computed
+    shaped.bounded computed
 
 /-- Before Altair, the flags of each pending attestation of the previous epoch are computed.
 
@@ -993,7 +995,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   -- The Heze cap is at most the PQ cap, so the first seeded core rank cannot underflow.
   have cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ :=
     fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
-      (capBoundAt_le_capMaxAt conditions.caps .hegota v) conditions.caps.pq)
+      (capBoundAt_le_capMaxAt_of_lt_pq conditions.caps (by decide) v) conditions.caps.pq)
   exact upgradeToPq_exists_ok_of_lookahead cap (by rw [conditions.ring.1]; decide) slots
     conditions.positive.increment stored ⟨conditions.caps.compounding, conditions.caps.pq⟩ room
     shaped.balancesMatch

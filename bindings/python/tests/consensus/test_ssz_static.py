@@ -146,6 +146,31 @@ def test_pq_registration_request_size(container, size):
         consensus.ssz_static("minimal", "hegota", container, bytes(size - 1))
 
 
+# The two predeploy records of the Heze unit test of the validator PQ registration request.
+# Each holds the source address, the source key, the PQ data, the target key and the threshold.
+# The first is a self-registration, and the second a consolidation into it, with zeroed data.
+# Their roots come from the Heze specification at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2.
+PREDEPLOY_RECORDS = [
+    (
+        b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 72 + b"\x22" * 48 + b"\x34\x12",
+        "6e454cf5bf928c574b3b3ace898e576e006a7e684479d65ed06af25d0c2c5086",
+    ),
+    (
+        b"\x55" * 20 + b"\x44" * 48 + b"\x00" * 72 + b"\x22" * 48 + b"\x78\x56",
+        "fad42f1c30b0fdd011844d8553dcc1f5d6dc3ff12346f3e29113226f0513a63a",
+    ),
+]
+
+
+@pytest.mark.parametrize("record, root", PREDEPLOY_RECORDS)
+def test_validator_pq_registration_request_field_order(record, root):
+    # The PQ data and the target key differ in each record, so another order gives another root.
+    container = "ValidatorPQRegistrationRequest"
+    got_root, encoded = consensus.ssz_static("minimal", "hegota", container, record)
+    assert got_root.hex() == root
+    assert encoded == record
+
+
 @pytest.mark.parametrize("container", ["InclusionList", "SignedInclusionList"])
 def test_no_inclusion_list_at_hegota(container):
     # Heze does not hold the inclusion lists of EIP-7805.

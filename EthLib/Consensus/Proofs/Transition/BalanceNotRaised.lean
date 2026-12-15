@@ -125,10 +125,11 @@ theorem balanceNotRaised_increaseBalance {position : ValidatorIndex} {delta : Gw
 
 /-- A validator keeps its key, its effective balance and its withdrawal credentials.
 
-It also stays slashed or unslashed. -/
+It also stays slashed or unslashed, and keeps its sweep threshold. -/
 def ValidatorSame (old new : Validator) : Prop :=
   new.pubkey = old.pubkey ∧ new.effectiveBalance = old.effectiveBalance ∧
-    new.withdrawalCredentials = old.withdrawalCredentials ∧ new.slashed = old.slashed
+    new.withdrawalCredentials = old.withdrawalCredentials ∧ new.slashed = old.slashed ∧
+    new.sweepThreshold = old.sweepThreshold
 
 /-- Each validator keeps its position, its key, its effective balance and its credentials.
 
@@ -140,22 +141,22 @@ def ValidatorsKept (state after : BeaconState preset fork) : Prop :=
 /-- Each state keeps its own validators. -/
 theorem ValidatorsKept.refl (state : BeaconState preset fork) :
     ValidatorsKept state state :=
-  fun _ old found => ⟨old, found, rfl, rfl, rfl, rfl⟩
+  fun _ old found => ⟨old, found, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Two steps that keep the validators keep them. -/
 theorem ValidatorsKept.trans {first second third : BeaconState preset fork}
     (one : ValidatorsKept first second) (two : ValidatorsKept second third) :
     ValidatorsKept first third := by
   intro i old found
-  obtain ⟨middle, atMiddle, a, b, c, d⟩ := one i old found
-  obtain ⟨new, atThird, e, f, g, h⟩ := two i middle atMiddle
-  exact ⟨new, atThird, e.trans a, f.trans b, g.trans c, h.trans d⟩
+  obtain ⟨middle, atMiddle, a, b, c, d, t⟩ := one i old found
+  obtain ⟨new, atThird, e, f, g, h, u⟩ := two i middle atMiddle
+  exact ⟨new, atThird, e.trans a, f.trans b, g.trans c, h.trans d, u.trans t⟩
 
 /-- A step with the same registry keeps each validator. -/
 theorem ValidatorsKept.of_eq (same : after.validators = state.validators) :
     ValidatorsKept state after := by
   intro i old found
-  exact ⟨old, by rw [same]; exact found, rfl, rfl, rfl, rfl⟩
+  exact ⟨old, by rw [same]; exact found, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- If a step keeps each validator and adds none, each validator after it matches one before it. -/
 theorem ValidatorsKept.exists_of_mem (kept : ValidatorsKept state after)
@@ -220,7 +221,7 @@ private theorem kept_putValidator {position : Nat} {old validator : Validator}
     subst atI
     exact ⟨validator, by simp, same⟩
   · simp only [here, ↓reduceIte]
-    exact ⟨earlier, atI, rfl, rfl, rfl, rfl⟩
+    exact ⟨earlier, atI, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A write at a plain position with the same key, effective balance and credentials keeps them. -/
 private theorem kept_setValidatorAt {position : Nat} {old validator : Validator}
@@ -242,7 +243,7 @@ private theorem kept_initiateValidatorExit {config : Config} {index : ValidatorI
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   rw [getValidator_eq_getValidatorAt, getValidatorAt_eq_ok_iff] at found
   exact (Kept.refl state).trans (kept_putValidator (old := validator) inside
-    (by exact found) ⟨rfl, rfl, rfl, rfl⟩)
+    (by exact found) ⟨rfl, rfl, rfl, rfl, rfl⟩)
 
 /-- Joining the activation queue keeps the key, the effective balance and the credentials. -/
 private theorem same_queueForActivation {validator queued : Validator}
@@ -252,10 +253,10 @@ private theorem same_queueForActivation {validator queued : Validator}
   split at computed
   · simp only [bind_ok_iff, liftAccessor_ok, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, _, rfl⟩ := computed
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · simp only [pure, Except.pure, Except.ok.injEq] at computed
     subst computed
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The registry updates keep each validator's key, effective balance and credentials.
 
@@ -272,13 +273,13 @@ private theorem kept_processRegistryUpdates {config : Config}
     split at ok
     · simp only [bind_ok_iff, liftAccessor_ok] at ok
       obtain ⟨_, _, set⟩ := ok
-      exact kept_setValidatorAt set found ⟨rfl, rfl, rfl, rfl⟩
+      exact kept_setValidatorAt set found ⟨rfl, rfl, rfl, rfl, rfl⟩
     split at ok
     · simp only [bind_ok_iff, liftAccessor_ok] at ok
       obtain ⟨_, _, exited⟩ := ok
       exact kept_initiateValidatorExit exited
     split at ok
-    · exact kept_setValidatorAt (liftAccessor_ok.mp ok) found ⟨rfl, rfl, rfl, rfl⟩
+    · exact kept_setValidatorAt (liftAccessor_ok.mp ok) found ⟨rfl, rfl, rfl, rfl, rfl⟩
     · simp only [pure, Except.pure, Except.ok.injEq] at ok
       exact ok ▸ Kept.refl _
   by_cases electra : .pectra ≤ fork
@@ -301,7 +302,7 @@ private theorem kept_processRegistryUpdates {config : Config}
     obtain ⟨_, found, _, _, set⟩ := ok
     rw [setValidator_eq_setValidatorAt] at set
     rw [getValidator_eq_getValidatorAt] at found
-    exact kept_setValidatorAt set found ⟨rfl, rfl, rfl, rfl⟩
+    exact kept_setValidatorAt set found ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- From PQ, the attesting set update writes only the core entry balance and the sets. -/
 private theorem kept_processAttestingSetUpdate {config : Config} {pq : .pq ≤ fork}
@@ -512,7 +513,7 @@ theorem addValidatorToRegistry_keeps {pubkey : Cryptography.Bls.BLSPubkey}
   have pushed := addValidatorToRegistry_validators_eq_push computed
   have kept : ValidatorsKept state after := by
     intro i old found
-    refine ⟨old, ?_, rfl, rfl, rfl, rfl⟩
+    refine ⟨old, ?_, rfl, rfl, rfl, rfl, rfl⟩
     have below := (Array.getElem?_eq_some_iff.mp found).1
     rw [pushed, Array.getElem?_push, ite_eq_right_of_eq_false _ _ (eq_false (by omega))]
     exact found
@@ -589,7 +590,7 @@ private theorem credited_applyPendingDeposit {config : Config} {checks : Signatu
       rw [getValidator_eq_getValidatorAt] at read
       exact ((credited_addValidatorToRegistry altair addedOk inside).trans
         (Credited.of_kept (quiet := True)
-          (kept_setValidatorAt written read ⟨rfl, rfl, rfl, rfl⟩))).mono
+          (kept_setValidatorAt written read ⟨rfl, rfl, rfl, rfl, rfl⟩))).mono
         fun other => ⟨other, trivial⟩
   | some position =>
     obtain ⟨target, positioned, raised⟩ := applyPendingDeposit_known_increase located computed
@@ -663,32 +664,35 @@ theorem balanceNotRaised_processPendingDeposits {electra : .pectra ≤ fork}
     BalanceNotRaised index state after :=
   (credited_processPendingDeposits computed found).2.1 unnamed
 
-/-- Each validator keeps its credentials, and stays the same when no consolidation targets it.
+/-- Each validator keeps its credentials and its sweep threshold.
+
+It stays the same when no consolidation targets it.
 
 From PQ a consolidation raises the effective balance of its target. -/
 private def CredentialsKept (targeted : Nat → Prop) (state after : BeaconState preset fork) :
     Prop :=
   ∀ (i : Nat) (x : Validator), state.validators.data[i]? = some x →
     ∃ y, after.validators.data[i]? = some y ∧
-      y.withdrawalCredentials = x.withdrawalCredentials ∧ (¬ targeted i → y = x)
+      y.withdrawalCredentials = x.withdrawalCredentials ∧ y.sweepThreshold = x.sweepThreshold ∧
+        (¬ targeted i → y = x)
 
 private theorem CredentialsKept.of_eq {targeted : Nat → Prop}
     (same : after.validators = state.validators) : CredentialsKept targeted state after :=
-  fun _ x read => ⟨x, by rw [same]; exact read, rfl, fun _ => rfl⟩
+  fun _ x read => ⟨x, by rw [same]; exact read, rfl, rfl, fun _ => rfl⟩
 
 private theorem CredentialsKept.trans {targeted : Nat → Prop}
     {first second third : BeaconState preset fork}
     (one : CredentialsKept targeted first second) (two : CredentialsKept targeted second third) :
     CredentialsKept targeted first third := fun i x read => by
-  obtain ⟨y, mid, cy, sy⟩ := one i x read
-  obtain ⟨z, last, cz, sz⟩ := two i y mid
-  exact ⟨z, last, cz.trans cy, fun other => (sz other).trans (sy other)⟩
+  obtain ⟨y, mid, cy, ty, sy⟩ := one i x read
+  obtain ⟨z, last, cz, tz, sz⟩ := two i y mid
+  exact ⟨z, last, cz.trans cy, tz.trans ty, fun other => (sz other).trans (sy other)⟩
 
 private theorem CredentialsKept.mono {weak strong : Nat → Prop}
     (stronger : ∀ i, weak i → strong i) (kept : CredentialsKept weak state after) :
     CredentialsKept strong state after := fun i x read =>
-  let ⟨y, at_, cy, sy⟩ := kept i x read
-  ⟨y, at_, cy, fun other => sy fun w => other (stronger i w)⟩
+  let ⟨y, at_, cy, ty, sy⟩ := kept i x read
+  ⟨y, at_, cy, ty, fun other => sy fun w => other (stronger i w)⟩
 
 /-- A pass over consolidations keeps the credentials, each untargeted validator and the scores.
 
@@ -963,6 +967,7 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
                 consolidation.targetIndex.toNat ≠ index) →
             kept.effectiveBalance = validator.effectiveBalance) ∧
           kept.withdrawalCredentials = validator.withdrawalCredentials ∧
+          kept.sweepThreshold = validator.sweepThreshold ∧
           -- Every step after the rewards keeps the inactivity score at the position.
           ScoreKept index rewarded after := by
   rw [processEpochAltair_eq_run] at computed
@@ -1122,7 +1127,7 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
   obtain ⟨atDeposited, atDepositedEq, sameDeposited⟩ :=
     ((toReset index).1.trans depositedAt.1) index validator
       foundRewarded
-  obtain ⟨kept, atSeated, credentials, untouched⟩ :=
+  obtain ⟨kept, atSeated, credentials, threshold, untouched⟩ :=
     (consolidatedStep index).1 index atDeposited atDepositedEq
   have atKept : settled.validators.data[index]? = some kept := by
     rw [settledSame.1]
@@ -1142,7 +1147,7 @@ private theorem processEpochAltair_walk {altair : .altair ≤ fork}
       (ScoreKept.of_scores (processEffectiveBalanceUpdates_scores updatedEq) index).trans
         (ScoreKept.of_scores tail.2.2 index)
   exact ⟨kept, raised, atKept, effective,
-    credentials.trans sameDeposited.2.2.1, scoreKept⟩
+    credentials.trans sameDeposited.2.2.1, threshold.trans sameDeposited.2.2.2.2, scoreKept⟩
 
 /-- From Altair, an epoch raises no balance of an uncredited validator after its rewards.
 
@@ -1174,9 +1179,12 @@ theorem balanceNotRaised_processEpochAltair {altair : .altair ≤ fork}
       -- From there up to the update of the effective balances, the balance does not rise.
       BalanceNotRaised index rewarded settled ∧
       -- At that point the validator keeps its effective balance and its withdrawal credentials.
+      --
+      -- It keeps its sweep threshold too.
       settled.validators.data[index]? = some kept ∧
       kept.effectiveBalance = validator.effectiveBalance ∧
       kept.withdrawalCredentials = validator.withdrawalCredentials ∧
+      kept.sweepThreshold = validator.sweepThreshold ∧
       -- That update then runs.
       processEffectiveBalanceUpdates settled = .ok updated ∧
       -- The later steps keep the balances and the registry.
@@ -1186,25 +1194,27 @@ theorem balanceNotRaised_processEpochAltair {altair : .altair ≤ fork}
   obtain ⟨justified, scored, rewarded, settled, updated, justifiedOk, balances,
     validators, scoredOk, rewardedOk, updatedOk, afterBalances, afterValidators, -,
     atIndex⟩ := processEpochAltair_walk computed
-  obtain ⟨kept, raised, atKept, effective, credentials, scoreKept⟩ := atIndex found
+  obtain ⟨kept, raised, atKept, effective, credentials, threshold, scoreKept⟩ := atIndex found
   exact ⟨justified, scored, rewarded, settled, updated, kept, justifiedOk, balances,
     validators, scoredOk, rewardedOk, raised unnamed untargeted, atKept,
     effective untargeted,
-    credentials, updatedOk, afterBalances, afterValidators, scoreKept⟩
+    credentials, threshold, updatedOk, afterBalances, afterValidators, scoreKept⟩
 
-/-- From Altair, an epoch keeps the withdrawal credentials of each validator of the registry. -/
+/-- From Altair, an epoch keeps the credentials and sweep threshold of each validator. -/
 theorem processEpochAltair_credentials {altair : .altair ≤ fork}
     (computed : processEpochAltair config checks state altair = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator) :
     ∃ later, after.validators.data[index]? = some later ∧
-      later.withdrawalCredentials = validator.withdrawalCredentials := by
+      later.withdrawalCredentials = validator.withdrawalCredentials ∧
+        later.sweepThreshold = validator.sweepThreshold := by
   obtain ⟨_, _, _, settled, updated, -, -, -, -, -, updatedOk, -, afterValidators, -,
     atIndex⟩ := processEpochAltair_walk computed
-  obtain ⟨kept, -, atKept, -, credentials, -⟩ := atIndex found
+  obtain ⟨kept, -, atKept, -, credentials, threshold, -⟩ := atIndex found
   obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned updatedOk atKept
   obtain ⟨new, read, -⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updatedOk atKept owned
-  exact ⟨{ kept with effectiveBalance := new }, by rw [afterValidators]; exact read, credentials⟩
+  exact ⟨{ kept with effectiveBalance := new }, by rw [afterValidators]; exact read, credentials,
+    threshold⟩
 
 /-- From Altair, the steps of an epoch after the update of the inactivity scores keep a score.
 
@@ -1224,7 +1234,7 @@ theorem scoresKept_processEpochAltair {altair : .altair ≤ fork}
   obtain ⟨justified, scored, rewarded, _, _, justifiedOk, -, -, scoredOk, rewardedOk, -,
     -, -, zero, atIndex⟩ := processEpochAltair_walk computed
   refine ⟨justified, scored, justifiedOk, scoredOk, fun index inside => ?_, zero⟩
-  obtain ⟨-, -, -, -, -, kept⟩ := atIndex (Array.getElem?_eq_getElem inside)
+  obtain ⟨-, -, -, -, -, -, kept⟩ := atIndex (Array.getElem?_eq_getElem inside)
   have scores : rewarded.inactivityScores = scored.inactivityScores := by
     rw [processRewardsAndPenalties_frame rewardedOk]
   exact (ScoreKept.of_scores scores index).trans kept

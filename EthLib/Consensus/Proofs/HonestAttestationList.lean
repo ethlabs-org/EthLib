@@ -84,7 +84,7 @@ private theorem withinBudget_raise {budget scoreBound raised : Nat}
   cases current <;>
   · refine ⟨holds.within, ?_, holds.capped, by omega, by omega, holds.scored, fun electra =>
       ⟨Nat.le_trans (holds.carried electra).1 (by omega),
-        Nat.le_trans (holds.carried electra).2 (by omega)⟩⟩
+        Nat.le_trans (holds.carried electra).2 (by omega)⟩, holds.bounded⟩
     simpa [BalancesMatch, BeaconState.putBalance, setEpochParticipation] using matched
 
 /-- A state that differs from another only in balances, flags and pending payments. -/
@@ -159,7 +159,7 @@ private theorem withinBudget_withPayments {budget scoreBound : Nat}
     (payments : Since .glamsterdam fork (BuilderPendingPayments preset)) :
     WithinBudget budget scoreBound { state with builderPendingPayments := payments } :=
   ⟨holds.within, holds.matched, holds.capped, holds.funded, holds.slashed, holds.scored,
-    holds.carried⟩
+    holds.carried, holds.bounded⟩
 
 /-- From Altair, a list of attestations keeps each target flag. -/
 private theorem foldlM_processAttestation_targetFlag {checks : SignatureChecks}

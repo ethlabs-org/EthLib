@@ -237,7 +237,7 @@ private theorem sum_filter_le {α : Type} (before after : α → Bool) (value : 
 
 Each of them counts at the largest cap on an effective balance. -/
 theorem activeBalanceAt_previous_le {state : BeaconState preset fork}
-    (capped : EffectiveBalancesCapped state) :
+    (capped : EffectiveBalancesCapped state) (thresholds : SweepThresholdsBounded state) :
     activeBalanceAt state (getPreviousEpoch state) ≤
       activeBalanceAt state (getCurrentEpoch state) +
         departingAt state (getCurrentEpoch state).toNat * preset.largestEffectiveBalance := by
@@ -245,7 +245,8 @@ theorem activeBalanceAt_previous_le {state : BeaconState preset fork}
   unfold activeBalanceAt
   refine sum_filter_le _ _ _ _ fun v member => ?_
   exact (UInt64.le_iff_toNat_le.mp (capped v (Array.mem_toList_iff.mp member))).trans
-    (capBoundAt_le_largestEffectiveBalance preset fork v)
+    (capBoundAt_le_largestEffectiveBalance preset fork v
+      fun pq => thresholds pq v (Array.mem_toList_iff.mp member))
 
 /-- The weight of the flags for one validator that leaves the active set.
 
@@ -452,13 +453,14 @@ Flags must be set only at active validators, and the effective balances within t
 The budget covers one increment and the effective balances. -/
 theorem flagRewardWeight_le_departing {config : Config} {state : BeaconState preset fork}
     {budget : Nat} (flags : FlagsActive state) (capped : EffectiveBalancesCapped state)
+    (thresholds : SweepThresholdsBounded state)
     (budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum state) ≤ budget) :
     flagRewardWeight preset (blockPerIncrement preset config state) state ≤
       attestationWeightBound preset fork budget +
         preset.departureWeight fork * departingAt state (getCurrentEpoch state).toNat := by
   have weight := FlagsWithinActive.of_flagsActive (config := config) flags
   unfold FlagsWithinActive at weight
-  have previous := activeBalanceAt_previous_le capped
+  have previous := activeBalanceAt_previous_le capped thresholds
   have current := div_mul_blockPerIncrement_le (config := config) budgeted
   have perLe := blockPerIncrement_le (config := config) state
   unfold attestationWeightBound Preset.departureWeight

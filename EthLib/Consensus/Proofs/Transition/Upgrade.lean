@@ -78,8 +78,15 @@ structure UpgradeFrame (config : Config) {fork post : Fork} (pre : BeaconState p
   -- Let the largest effective balances of the preset be whole numbers of increments.
   --
   -- When each effective balance is a whole number of increments before it, the same holds after it.
+  --
+  -- From PQ the sweep thresholds before it, the caps of compounding validators, must be aligned.
   aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned pre →
-    EffectiveBalancesAligned after
+    SweepThresholdsAligned pre → EffectiveBalancesAligned after
+  -- Let the effective balances before it be aligned, with the largest ones of the preset.
+  --
+  -- When the sweep thresholds are whole numbers of increments before it, they are after it.
+  thresholdsAligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned pre →
+    SweepThresholdsAligned pre → SweepThresholdsAligned after
   -- From Altair, a target flag after it was a target flag at its position before.
   flags : ∀ (altair : .altair ≤ fork) (current : Bool) (position : Nat),
     TargetFlagAt (recentParticipation after (Nat.le_trans altair forward) current) position →
@@ -102,7 +109,8 @@ It also keeps the number of balances.
 The starts of both sweeps and the queue of partial withdrawals must stay inside their registries.
 -/
 theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset fork}
-    {after : BeaconState preset post} (forward : fork ≤ post) (slot : after.slot = pre.slot)
+    {after : BeaconState preset post} (forward : fork ≤ post) (early : post < .pq)
+    (slot : after.slot = pre.slot)
     (finalized : after.finalizedCheckpoint = pre.finalizedCheckpoint)
     (previousJustified : after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint)
     (currentJustified : after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint)
@@ -150,10 +158,11 @@ theorem UpgradeFrame.of_carried {fork post : Fork} {pre : BeaconState preset for
     unfold ExitsOrdered at holds ⊢
     rw [validators]
     exact holds
-  aligned _ holds := by
+  aligned _ holds _ := by
     unfold EffectiveBalancesAligned at holds ⊢
     rw [validators]
     exact holds
+  thresholdsAligned _ _ _ pq := absurd pq (Nat.not_le_of_lt early)
   flags altair current position flagged := by
     obtain ⟨flags, found, set⟩ := flagged
     exact ⟨flags, by rw [← participation altair current]; exact found, set⟩
@@ -202,7 +211,11 @@ theorem UpgradeFrame.trans_blockFrame {fork post : Fork} {pre : BeaconState pres
   pubkeysDistinct early := two.pubkeysDistinct ∘ one.pubkeysDistinct early
   balancesMatch := two.balancesMatch ∘ one.balancesMatch
   exitsOrdered := two.exitsOrdered ∘ one.exitsOrdered
-  aligned maxAligned := two.aligned maxAligned ∘ one.aligned maxAligned
+  aligned maxAligned holds held :=
+    two.aligned maxAligned (one.aligned maxAligned holds held)
+      (one.thresholdsAligned maxAligned holds held)
+  thresholdsAligned maxAligned holds held :=
+    two.thresholdsAligned maxAligned (one.thresholdsAligned maxAligned holds held)
   flags altair current position flagged :=
     one.flags altair current position (flagged.of_flagsKeptOrZero two.flags)
   slashed position := (slashed position).trans (one.slashed position)
@@ -227,11 +240,15 @@ theorem UpgradeFrame.invariant {fork post : Fork} {pre : BeaconState preset fork
     unfold JustifiedSettled getPreviousEpoch getCurrentEpoch at this ⊢
     rw [frame.currentJustified, frame.slot]
     exact this
-  aligned maxAligned := frame.aligned maxAligned (holds.aligned maxAligned)
+  aligned maxAligned :=
+    frame.aligned maxAligned (holds.aligned maxAligned) (holds.thresholdsAligned maxAligned)
   sweepStartInside := frame.sweepStartInside holds.sweepStartInside
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
   registryIndexable := frame.registryIndexable holds.registryIndexable
+  thresholdsAligned maxAligned :=
+    frame.thresholdsAligned maxAligned (holds.aligned maxAligned)
+      (holds.thresholdsAligned maxAligned)
 
 /-! ## The upgrades -/
 
@@ -333,7 +350,8 @@ private theorem upgradeToAltair_frame_spec {pre : BeaconState preset .phase0}
   obtain ⟨previous, current, scores⟩ := carryFields_of_lt_altair (config := config)
     (post := .altair) pre (by decide) (by decide) (by decide) (by decide)
   refine ⟨?_, rfl, rfl, ?_, ?_, ?_, rfl, rfl⟩
-  · exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  · exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl
       (fun altair => absurd altair (by decide)) (fun capella => absurd capella (by decide))
       (fun gloas => absurd gloas (by decide)) fun electra => absurd electra (by decide)
   · show participation.data.size = _
@@ -424,7 +442,7 @@ theorem EpochFrameLaws.queuePreActivation {fork : Fork}
   obtain ⟨_, rfl⟩ := setBalance_ok set₁
   exact laws.trans (keep (BlockFrame.of_validators sizes) rfl) <|
     laws.trans (laws.setValidator (old := validator) set₂ found rfl rfl
-      (fun ordered => ordered validator (mem_of_getValidator found)) fun _ _ => UInt64.zero_mod)
+      (fun ordered => ordered validator (mem_of_getValidator found)) fun _ _ _ => UInt64.zero_mod)
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 
 theorem EpochFrameLaws.queueCompoundingExcess {fork : Fork}
@@ -483,7 +501,8 @@ private theorem upgradeToElectra_frame_spec {pre : BeaconState preset .dencun}
       ((BlockFrame.foldlM (fun _ _ _ ok => frame_queuePreActivation ok) queued).trans
         (BlockFrame.foldlM (fun _ _ _ ok => frame_queueCompoundingExcess ok) compounded)) flags
     have altair : Fork.altair ≤ Fork.dencun := by decide
-    exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl
       (fun _ current => by cases current <;>
         simp [recentParticipation, carryFields, carryList, altair]) (fun _ => rfl)
       (fun gloas => absurd gloas (by decide)) fun _ => rfl
@@ -511,7 +530,7 @@ private theorem upgradeToFulu_frame_spec {pre : BeaconState preset .pectra}
   obtain ⟨_, -, rfl⟩ := computed
   have altair : Fork.altair ≤ Fork.pectra := by decide
   refine ⟨?_, rfl, rfl, rfl⟩
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by
       cases current <;> simp [recentParticipation, carryFields, carryList, altair]) (fun _ => rfl)
     (fun gloas => absurd gloas (by decide)) fun _ => rfl
@@ -734,7 +753,7 @@ private theorem upgradeToGloas_frame_spec {pre : BeaconState preset .fusaka}
   obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
   obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
   refine ⟨?_, rfl, rfl, rfl, rfl, rfl⟩
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl) (fun _ => .inl rfl) fun _ => rfl
 
 /-- The upgrade of a Fulu state keeps its registry and balances, and the hash of its payload.
@@ -915,7 +934,8 @@ theorem upgradeToHeze_ok_iff {pre : BeaconState preset .glamsterdam}
 theorem upgradeFrame_carryFields {fork post : Fork} (pre : BeaconState preset fork)
     (upgrade : fork < post) (before : post < .glamsterdam) :
     UpgradeFrame config pre (carryFields config post pre upgrade before) :=
-  UpgradeFrame.of_carried (Nat.le_of_lt upgrade) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  UpgradeFrame.of_carried (Nat.le_of_lt upgrade) (Nat.lt_trans before (by decide)) rfl rfl rfl rfl
+    rfl rfl rfl rfl rfl rfl rfl
     (fun altair current => by
       cases current <;> simp [recentParticipation, carryFields, altair, carryList]) (fun _ => rfl)
     (fun gloas => absurd gloas (Nat.not_le_of_lt before)) fun _ => by
@@ -951,7 +971,7 @@ theorem upgradeFrame_upgradeToHeze {pre : BeaconState preset .glamsterdam}
     {after : BeaconState preset .hegota} (computed : upgradeToHeze config pre = .ok after) :
     UpgradeFrame config pre after := by
   obtain rfl := upgradeToHeze_ok_iff.mp computed
-  exact UpgradeFrame.of_carried (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact UpgradeFrame.of_carried (by decide) (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (fun _ current => by cases current <;> rfl) (fun _ => rfl)
     (fun _ => .inr ⟨by decide, rfl, Nat.le_refl _⟩) fun _ => rfl
 
@@ -1039,25 +1059,36 @@ private theorem banded_carry {fork other : Fork} {state : BeaconState preset for
   rw [largest]
   exact holds.2 before validator (validators ▸ member)
 
-/-- The largest effective balance reads only the withdrawal credentials. -/
+/-- The largest effective balance reads only the withdrawal credentials and the sweep threshold.
+-/
 private theorem cap_of_credentials {fork : Fork} {validator other : Validator}
-    (same : validator.withdrawalCredentials = other.withdrawalCredentials) :
+    (same : validator.withdrawalCredentials = other.withdrawalCredentials)
+    (threshold : validator.sweepThreshold = other.sweepThreshold) :
     withdrawalMaxEffectiveBalance preset fork validator =
-        withdrawalMaxEffectiveBalance preset fork other ∧
-      (capRaised preset validator ↔ capRaised preset other) := by
+      withdrawalMaxEffectiveBalance preset fork other := by
   have compounding : hasCompoundingWithdrawalCredential validator =
       hasCompoundingWithdrawalCredential other := by
     simp only [hasCompoundingWithdrawalCredential, same]
-  have largest (fork : Fork) : withdrawalMaxEffectiveBalance preset fork validator =
+  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, compounding, threshold]
+
+/-- Before PQ the largest effective balance reads only the withdrawal credentials. -/
+private theorem cap_of_credentials_of_lt_pq {fork : Fork} (before : fork < .pq)
+    {validator other : Validator}
+    (same : validator.withdrawalCredentials = other.withdrawalCredentials) :
+    withdrawalMaxEffectiveBalance preset fork validator =
       withdrawalMaxEffectiveBalance preset fork other := by
-    simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, compounding, same]
-  exact ⟨largest fork, by simp only [capRaised, compounding, largest]⟩
+  have compounding : hasCompoundingWithdrawalCredential validator =
+      hasCompoundingWithdrawalCredential other := by
+    simp only [hasCompoundingWithdrawalCredential, same]
+  have pqFork : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, compounding, pqFork,
+    decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- At the PQ upgrade, a cap that has not risen is at most the cap before it.
 
 A validator without compounding credentials keeps its cap.
 
-A compounding one reads its stored cap from PQ.
+A compounding one reads its sweep threshold from PQ.
 
 When it has not risen, that cap is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 private theorem cap_le_of_unraised {fork other : Fork} (electra : Fork.pectra ≤ fork)
@@ -1125,11 +1156,11 @@ private theorem banded_keep {fork other : Fork} {state : BeaconState preset fork
     fun early => absurd crossing (Nat.not_le_of_lt early)⟩
   · obtain ⟨inNext, inState, rfl, seen⟩ := old found
     obtain ⟨effective, credentials⟩ := kept position inNext inState
-    have same := cap_of_credentials (preset := preset) (fork := other) credentials
-    rw [same.1, effective] at below
-    rw [effective]
-    have falls := cap_le_of_unraised electra before crossing state.validators.data[position]
-      (fun raised => unraised crossing (same.2.mpr raised))
+    -- The cap that has not risen is at most the cap before PQ, which reads the credentials.
+    have falls := cap_le_of_unraised electra before crossing next.validators.data[position]
+      (unraised crossing)
+    rw [cap_of_credentials_of_lt_pq before credentials] at falls
+    rw [effective] at below ⊢
     exact holds.1.up position _ balance seen (balances ▸ read)
       (fun pq => absurd pq (Nat.not_le_of_lt before)) (Std.lt_of_lt_of_le below falls)
   · obtain ⟨inNext, inState, rfl, seen⟩ := old found
@@ -1525,6 +1556,8 @@ The upward band of hysteresis fails there, as the merge leaves the validator (sp
 
 Its effective balance is below its PQ cap, and more than the upward band below its balance.
 
+That cap reads the threshold the upgrade writes, by default `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
 `get_upgrade_max_effective_balance` can raise a validator's cap to its balance in increments.
 
 The pass keeps the effective balance until the next effective-balance update. -/
@@ -1533,7 +1566,10 @@ def UpgradeCapGap (heze : BeaconState preset .hegota) (i : Nat) : Prop :=
     (∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze),
       r.validatorIndex.toNat = i) ∧
     ∃ w b, merged.validators.data[i]? = some w ∧ merged.balances.data[i]? = some b ∧
-      w.effectiveBalance < withdrawalMaxEffectiveBalance preset .pq w ∧
+      w.effectiveBalance < withdrawalMaxEffectiveBalance preset .pq
+        { w with
+          sweepThreshold := (registrationThresholds (removeUnfinalizedRegistrations heze)).getD i
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA } ∧
       w.effectiveBalance.toNat + preset.upwardBand < b.toNat
 
 /-- The bands of `HysteresisUnraised`, except that the upward band may fail at a position of `gap`.
@@ -1641,37 +1677,42 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
       ∃ (inMerged : position < merged.validators.data.size),
         validator.effectiveBalance = merged.validators.data[position].effectiveBalance ∧
         validator.withdrawalCredentials =
-          merged.validators.data[position].withdrawalCredentials := by
+          merged.validators.data[position].withdrawalCredentials ∧
+        validator.sweepThreshold =
+          (registrationThresholds (removeUnfinalizedRegistrations pre)).getD position
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
     obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp found
     have inMerged : position < merged.validators.data.size := size ▸ inPost
     have kept := computeValidators_kept assigned position inMerged inPost
-    exact ⟨inMerged, kept.2.1, kept.1⟩
+    exact ⟨inMerged, kept.2.1, kept.1,
+      computeValidators_sweepThreshold_eq assigned position inMerged inPost⟩
   obtain ⟨downs, cases⟩ := mergedAt_merge (pre := removeUnfinalizedRegistrations pre)
     (fun i w b found read => holds.1.down i w b found read) mergedOk
   refine ⟨fun position validator balance found read unraised below => ?_,
     fun position validator balance found read => ?_⟩
-  · obtain ⟨inMerged, effective, credentials⟩ := old found
+  · obtain ⟨inMerged, effective, credentials, threshold⟩ := old found
     rw [balances] at read
     have seen : merged.validators.data[position]? = some merged.validators.data[position] :=
       Array.getElem?_eq_getElem inMerged
-    have same := cap_of_credentials (preset := preset) (fork := .pq) credentials
     rcases cases position with registered | ⟨vSame, bSame⟩ | ⟨_, -, -, bZero⟩
     · -- The threshold pass wrote the position: its upward band holds, or it is a gap.
       by_cases band : balance.toNat ≤ validator.effectiveBalance.toNat + preset.upwardBand
       · exact .inl band
       · refine .inr ⟨merged, mergedOk, registered, _, balance, seen, read, ?_, ?_⟩
-        · rw [← same.1, ← effective]
+        · rw [← cap_of_credentials (fork := .pq) (other := { merged.validators.data[position] with
+            sweepThreshold := (registrationThresholds (removeUnfinalizedRegistrations pre)).getD
+              position preset.MAX_EFFECTIVE_BALANCE_ELECTRA }) credentials threshold, ← effective]
           exact below
         · rw [← effective]
           omega
     · -- The merge left the position: its bands at Heze give the band at PQ.
       rw [vSame] at seen
       rw [bSame] at read
-      rw [same.1, effective] at below
-      rw [effective]
+      rw [effective] at below ⊢
+      -- The cap that has not risen is at most the Heze cap, which reads the credentials.
       have falls := cap_le_of_unraised (fork := .hegota) (by decide) (by decide) (Nat.le_refl _)
-        merged.validators.data[position] (fun raised => unraised (Nat.le_refl _)
-          (same.2.mpr raised))
+        validator (unraised (Nat.le_refl _))
+      rw [cap_of_credentials_of_lt_pq (fork := .hegota) (by decide) credentials] at falls
       exact .inl (holds.1.up position _ balance seen read
         (fun pq => absurd pq (by dsimp only; decide)) (UInt64.lt_of_lt_of_le below falls))
     · -- A source has no balance.

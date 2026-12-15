@@ -7,7 +7,8 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-**Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02. The Heze check that refuses a zero sweep threshold in a registration request (pq-orbit-swarm task 388) is not ported yet.
+**Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
+The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
 
 ## The consolidation pin moves to 60f972c2b (pq-orbit-swarm task 382)
 
@@ -41,13 +42,65 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 | `hysteresisUnraised_of_run_slot` | differs: concludes `HysteresisUnraisedExcept last.state (SlotCapGap config checks middle last)` | reads `Hysteresis.upgrade` above |
 | `OwnersDistinct`, `Run.validatorPqOwnersDistinct` | same as pq-ring | PR 158 did not change them |
 
-### Known answers wait for pyspec at 60f972c2b
+### Known answers come from pyspec at 60f972c2b (pq-orbit-swarm task 395)
 
-`scripts/KnownAnswers.lean` (`pqPending`) sets 22 of the 27 fork cases of `minimal/pq/fork/fork/` aside, each with its reason; `pq-reftests` runs the other 45 cases, all agreeing.
-- 19 cases from d6491af02 differ from the result only in `ptc_window`: put the expected `ptc_window` in the result and it matches byte for byte.
-- `fork_ptc_redrawn_without_merged_sources`, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations` come from pq-ring at 196f71028; their Heze states predate the registration target and threshold, so they do not decode here.
-- No case is pending for the deposit binding: in each of the 24 cases whose state decodes, the pending deposits after the upgrade equal the expected ones, `fork_deposit_to_merged_validator` included.
+Every nonpending PQ known answer whose bytes hold a PQ `Validator` is regenerated at 60f972c2b, from the pyspec test that writes it there, which passed; `tests/consensus/pq/README.md` names the tests and commands.
+`scripts/KnownAnswers.lean` (`pqPending`) sets 3 of the 27 fork cases of `minimal/pq/fork/fork/` aside, whose retained states after the upgrade still hold the older PQ `Validator`.
+`pq-reftests` runs 64 cases, all agreeing: the other 24 fork cases, 25 operations cases and 15 epoch processing cases.
+The three regenerated slashing-limit block cases run separately, under `pq-slashing-blocks`.
+- `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` have no test at 60f972c2b, so they keep their bytes from d6491af02.
+- The 19 fork cases that waited for the PTC redraw or for the consolidation design's Heze state now run, and agree.
 - Every other family runs in full, and no case is regenerated from the code.
+
+## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
+
+The predeploy contract of validator PQ registrations returns a 190-byte record, and the SSZ encoding of `ValidatorPQRegistrationRequest` must be that record.
+The record holds the PQ data before the target key, so consensus-specs `draft/pq-orbit-consolidations-5996` at [ce7e0875a](https://github.com/ethlabs-org/consensus-specs/blob/ce7e0875ade1a684c2c29e803dc3b2618b68037d/specs/heze/beacon-chain.md) (heze/beacon-chain.md:138–156) moves `pq_data` before `target_pubkey`.
+That commit changes no other rule.
+This port takes the field order from ce7e0875a and the [zero consolidation request](#a-consolidation-request-carries-zero-data-and-a-zero-threshold-and-needs-only-a-target-self-registration) from 60f972c2b; the pin line at the top still names d6491af02 until pq-orbit-swarm task 382 moves it.
+
+```text
+before:  source_address 20 | source_pubkey 48 | target_pubkey 48 | pq_data 72 | sweep_threshold 2
+after:   source_address 20 | source_pubkey 48 | pq_data 72 | target_pubkey 48 | sweep_threshold 2
+```
+
+The size stays 190 bytes, so a length check cannot catch the old order.
+Read in the new order, a record in the old order gives the wrong fields.
+Its PQ data is then the target key followed by the first 24 bytes of the data, and its target key is the last 48 bytes of the data.
+
+- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) declares its fields in the new order, and its SSZ instance reads and writes them in that order.
+  Its `LawfulSszType` instance rebuilds unchanged, so the round trip still holds; `ValidatorPQRegistration`, the stored entry, keeps its layout.
+- No statement changes: every theorem reads the request by field name.
+- The Heze known answers hold their requests in the new order ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)).
+- The Python test `test_validator_pq_registration_request_field_order` checks the roots of the two records of the spec's own unit test, `test_validator_pq_registration_predeploy_record`, against the roots that pyspec computes at 60f972c2b.
+
+### A consolidation request carries zero data and a zero threshold, and needs only a target self-registration
+
+consensus-specs `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md) (heze/beacon-chain.md:726–799) changes the Heze request rule for a consolidation, through two upstream changes.
+A consolidation registers no PQ material and no threshold, so its data and its threshold must both be zero; otherwise the request changes no state.
+Its target needs a self-registration, with no match on data or threshold.
+Only a self-registration carries a key, so only it needs the proof of possession that the predeploy contract checks; the library models no contract, and a comment above the key check says so.
+60f972c2b also adds `slot` to the builder registration; this branch does not have it yet, and pq-orbit-swarm task 394 brings it from pq-ring.
+The Heze specification and its tests are the same at 89dee62f9, where the threshold check came in, and at 60f972c2b; the Lean comments cite 89dee62f9.
+60f972c2b also gives the PQ `Validator` a sweep threshold field, which pq-orbit-swarm task 395 ports; this port reads no PQ state.
+
+The upgrade side, `get_consolidation_targets` and the registration pass, still follows the consolidation pin; pq-orbit-swarm task 382 ports it.
+Its PQ fork cases keep their Heze states of d6491af02, whose consolidation entries repeat their target's data and threshold, a state that the new Heze rule cannot reach.
+
+| Public statement | Old → new | Proof or check |
+| --- | --- | --- |
+| `processValidatorPqRegistrationRequest` | a consolidation needs the target's self-entry with the same data and threshold → it needs zero data, a zero threshold and a target self-entry | `processValidatorPqRegistrationRequest_entries` keeps its statement, reproved |
+| `Ranked.admits` | the same change, on the stored entries | `request_eq` keeps its statement, reproved; `rankedRegistrations_step` and every RegistrationOrder and Queue statement keep theirs |
+| `Ranked.admits_of_threshold_ne_zero`, `request_rejected_of_threshold_ne_zero` | none → a consolidation with a nonzero threshold is not admitted, and a checked request of one is the identity | Proved; both fail without the threshold check |
+| `Ranked.order` | the target and the consolidation send the same data and threshold → separate ones, with `zeroed` and `unset` for the consolidation's | Proved |
+| `Ranked.matched` | a target self-entry with the entry's data and threshold → a target self-entry | `admits_eq_matched` gains `zeroed` and `unset` |
+| `Ranked.store_stale`, `stale_then_restore` | a target self-write with other data or threshold makes an entry stale → a target's consolidation into another validator does | Under the new rule a self-write with other data keeps the entry matched (`store_restore`) |
+| `Ranked.store_restore`, `step_restore` | a self-write with the entry's data and threshold → with any data and threshold | Proved |
+
+The known answers of the Heze operations family run all 108 cases ([tests/consensus/pq/README.md](tests/consensus/pq/README.md)), with none set aside.
+All come from 60f972c2b, the builder registration cases and `pq_data_registered_by_builder` since pq-orbit-swarm task 394 brought the builder `slot`; the three `*_slot` builder cases, generated at 621f48f1c, have the same bytes there.
+`consolidation_pq_data_of_target` sends the target's data in a consolidation: the old rule accepts it, and the new one rejects it.
+`consolidation_nonzero_sweep_threshold` sends zero data and threshold 64 into a self-registered target, and the Python test `test_consolidation_request_needs_zero_threshold` sends the same request with threshold 1: each is rejected only by the threshold check.
 
 ## The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382)
 
@@ -150,6 +203,7 @@ The statements of the pass that change, which CHANGELOG lists with their old and
 
 #### Deferred to task 395, stage 2
 
+**Resolved by [stage 2](#stage-2-the-cap-reads-the-field), which lands with this part.**
 `MergeCap` and `CapStepR.upgradeToPq` (`Proofs/Transition/ValidatorStep.lean`) read the cap from bytes 1 and 2 of the credentials, which the pass no longer writes: a merge target can end above `MAX_EFFECTIVE_BALANCE_ELECTRA` with that cap at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 Their proofs fail until stage 2 reads the cap from the field. `ValidatorStep.lean` and every module that imports it fail with them, `SweepThresholds.lean` among them, because `Run.sweepThresholdsWithin` reads the cap law `Run.effectiveBalance_le_capBoundAt`, which rests on `CapStep.run` and so on `CapStepR.upgradeToPq`.
 `PqRing.ReservedCrossingControl` is deferred for reasons of its own as well: its merge folds `upgradeRegistrationStep`, which this part removes, and its claim reads a cap that the merge of d6491af02 stored in credential bytes 1 and 2, where the pass of 60f972c2b stores none. Stage 2 restates it against `sweep_threshold`.
@@ -157,9 +211,10 @@ No `sorry`, admission or axiom stands in for them. The full list of modules come
 
 ## PQ validators hold a sweep threshold (pq-orbit-swarm task 395)
 
-**Status: stage 1 of 3.
+**Status: stages 1 and 2 of 3.
 The field, its layout and the threshold map of `compute_validators` follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq) (5656a35e2, beacon-chain.md:828–842, fork.md:262–308).
-The cap still reads bytes 1 and 2 of the credentials until stage 2 moves it to the field.
+From stage 2 the cap of a compounding validator reads the field, not bytes 1 and 2 of the credentials.
+The fixtures whose roots change follow in stage 3.
 With pq-orbit-swarm task 382 part b, the upgrade passes the map that `process_validator_pq_registrations` returns.**
 
 The PQ `Validator` gains `sweep_threshold: Gwei` after `withdrawable_epoch`.
@@ -201,6 +256,45 @@ A Heze state built with an effective balance of 64 ETH + 1 Gwei would give 64 ET
 | `Validator.keyFields`, `validatorKeyFields` | `(pubkey, xmssPubkey, vrfRoot)` → `(pubkey, xmssPubkey, vrfRoot, sweepThreshold)` | The frames carry the threshold |
 | PqRing `upgradePqKeys_keyFields_of_pubkey` → `upgradePqKeys_keys_of_pubkey` | equal `keyFields` → equal XMSS key and VRF root | The key fields now hold the threshold, which `upgradePqKeys` does not read from the 48-byte key |
 | PqRing `ReservedCrossingControl.active_of_upgraded` | `computeValidators delay m = .ok out` → `computeValidators delay m sweepThresholds = .ok out` | The map is an argument of `compute_validators`; its validator literals take threshold zero, as before PQ |
+
+### Stage 2: the cap reads the field
+
+At PQ a compounding key uses `sweep_threshold`; every other key uses `MIN_ACTIVATION_BALANCE`. Earlier forks are unchanged (`get_max_effective_balance`, beacon-chain.md:1265–1273 at 60f972c2b; 1267–1275 at 93750f5a1).
+In EthLib this is `withdrawalMaxEffectiveBalance` (Credentials.lean:71–76).
+`MergeCap` loses its byte-cap clause, and `CapStepR.upgradeToPq` reads the threshold that the upgrade writes (`upgradeToPq_at`): a position with a returned threshold is compounding with an effective balance at most that threshold, and any other keeps its credentials and an effective balance that does not rise.
+
+**Why a bound is no longer free.**
+The cap read from bytes 1 and 2 was a 16-bit count of increments, range-checked on every read, so every reader got `MIN_ACTIVATION_BALANCE ≤ cap ≤ MAX_EFFECTIVE_BALANCE_PQ` from the definition.
+The field is a stored `Gwei` with no check on the read, so both bounds now come from the run.
+Two invariants carry them: `SweepThresholdsFloored` (from PQ, every threshold is at least `MIN_ACTIVATION_BALANCE`) and `SweepThresholdsBounded` (from PQ, every threshold is at most `MAX_EFFECTIVE_BALANCE_PQ`).
+Every step keeps them (`CapStep.floored`, `CapStep.bounded`); the upgrade establishes them from `CapOrder` and the capped Heze effective balances, not from alignment (`upgradeToPq_sweepThresholdsBounded`).
+So every state reached from genesis has them (`Run.sweepThresholdsFloored`, `Run.sweepThresholdsBounded`), and they assume nothing new.
+
+**Where the premise goes** (ruling on pq-orbit-swarm task 395, issue comment 7720582613):
+- `Shaped` and `WithinBudget` carry `SweepThresholdsBounded` as a field, so a statement that takes `Shaped` takes no separate premise.
+- A state-level statement that reads a bound takes it as a premise (`effectiveBalanceAt_le_pq`, `processEpoch_total_of_pq`, `RunBounded.of_processEpoch`, `capAt_le_capMax` and the others that CHANGELOG lists).
+- A statement about a run from genesis gets it from the run and keeps its statement: `Run.coreEntryWithin`, `Run.runChargedCapped`, `Run.effectiveBalance_capped`, `RunBounded.of_processEpoch_of_run`, `Run.sweepThresholdsWithin` and every reader of a PinDrift `Setting`.
+- `minimum_cap` takes the floor of its validator; `minimum_cap_of_lt_pq` discharges it before PQ, and every caller is before PQ.
+
+**Exceptions.** These statements are about a run from an arbitrary state, not from genesis, so no run supplies the floor of their start; they take it as a premise.
+The helpers forward the floor to each other internally, and the outer callers discharge it before PQ or from a run from genesis.
+
+| Public statement | Old → new | Callers |
+| --- | --- | --- |
+| `Run.withdrawalMax_mono_of_pq` | gains `(floored : SweepThresholdsFloored x.state)` | CoreExitEnvelope passes `Run.sweepThresholdsFloored` of its run from genesis; `cap_le_on_balance_path` and PinBridgePrice forward their own floor premise |
+| `cap_le_cap_of_run` | `range : y.fork < .pq ∨ .pq ≤ z.fork` → `range : y.fork < .pq ∨ .pq ≤ z.fork ∧ SweepThresholdsFloored z.state` | `capCeil_path` (BalanceBounds) calls it on both arms and forwards its own floor on the PQ arm; its outer callers discharge that floor before PQ or from genesis |
+| `capCeil_path` | gains `(floored : SweepThresholdsFloored c.state)` | Its callers discharge it before PQ or from a run from genesis |
+| `cap_le_on_balance_path` | gains `(floored : SweepThresholdsFloored x.state)` | Both callers pass it from their run from genesis |
+
+A switch to compounding credentials raises a cap from `MIN_ACTIVATION_BALANCE` to the threshold, so without the floor the cap can fall, and these statements are false.
+
+**Other statements that change**, each listed old → new in CHANGELOG:
+- The cap lemmas `withdrawalMaxEffectiveBalance_le_capMaxAt`, `capBoundAt_le_capMaxAt`, `_le_largestEffectiveBalance` and `_le_bidCapAt` take the bound of their validator; `_of_lt_pq` and `_of_mem` forms discharge it.
+- `withdrawalMaxEffectiveBalance_aligned` and the alignment frames take `SweepThresholdsAligned`, which `Frame`, `UpgradeFrame` and `Invariant` now carry.
+- `ValidatorSame`, `processEpochAltair_credentials`, the leak-epoch and voter theorems carry the threshold next to the credentials, since the cap reads both.
+- `CapStep` gains `floored` and `bounded`; `CapStep.live` and `CapStepR.capRises` take the floor; `CapStep.epoch` and `CapStep.slot` take a weaker premise.
+- `capped_upgradeToPq`, `upgradeNext_capped`, `upgradeNext_shaped`, `processUpgrades_shaped` and `stateTransitionAcross_shaped` drop `registered`: the upgrade's cap proof no longer reads the registrations.
+- `PqRing.ReservedCrossingControl` is restated against the field: see [the reserved replay entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing).
 
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
@@ -337,7 +431,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
 - `ValidatorPQRegistration` already held its slot (`cf754297d`); its docstring now cites upstream's note (`:157–168`).
 - The upgrade to PQ still drops the builder registrations with the state, and filters only the validator registrations by finality, so no PQ text changes.
 - Known answers: `minimal/heze/operations/builder_pq_registration_request/` holds three reference cases of `test_process_builder_pq_registration_request.py` at 621f48f1c (`tests/consensus/pq/README.md`).
-- **On this branch (pq-orbit-swarm task 394):** the family `heze-registrations` runs these three cases with the Heze cases of the registration consolidations, which the consolidation line holds in the same directory, so pq-ring's second run of that directory in `pq-reftests` is dropped. The older Heze cases whose state holds a builder registration predate the field and do not decode here; `scripts/KnownAnswers.lean` (`hezePending`) sets them aside until pq-orbit-swarm task 388 regenerates them with the slot.
+- **On this branch (pq-orbit-swarm task 394):** the family `heze-registrations` runs these three cases with the Heze cases of the registration consolidations, which the consolidation line holds in the same directory, so pq-ring's second run of that directory in `pq-reftests` is dropped. The older Heze cases whose state holds a builder registration predate the field and do not decode here; `scripts/KnownAnswers.lean` (`hezePending`) set them aside until pq-orbit-swarm task 388 regenerated them at 60f972c2b with the slot.
 
 ## From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials (pq-orbit-swarm task 366)
 
@@ -1056,16 +1150,18 @@ Until then the upgrade still classifies entries by the prefix, which the Heze si
 
 ### What the library mirrors
 
-- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) holds `source_address`, `source_pubkey`, `target_pubkey`, `pq_data` and a `Uint16` `sweep_threshold`: 190 bytes, up from 140.
+- `ValidatorPQRegistrationRequest` (`Containers/Requests.lean`) holds `source_address`, `source_pubkey`, a target key, `pq_data` and a `Uint16` `sweep_threshold`: 190 bytes, up from 140.
+  From [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388) the SSZ order is `source_address`, `source_pubkey`, `pq_data`, `target_pubkey`, `sweep_threshold`.
 - `ValidatorPQRegistration` holds `validator_index`, `target_index`, `pq_data`, `sweep_threshold` and `slot`, in that SSZ order, so the Heze state root changes.
 - `processValidatorPqRegistrationRequest` (`Transition/PqRegistrations.lean`, heze/beacon-chain.md:725–792) needs both keys in the registry and checks the source as before: no exit, execution credentials, and the request from their address.
-  A self-registration needs that no self-registration of another validator holds the first 36 bytes of its data; consolidation entries are skipped, since they repeat their target's data.
-  A consolidation needs that its source is not the target of a pending consolidation, and that the target holds a self-registration with the same data and the same raw threshold.
+  A self-registration needs that no self-registration of another validator holds the first 36 bytes of its data; consolidation entries are skipped.
+  A consolidation needs that its source is not the target of a pending consolidation, and that the target holds a self-registration.
+  From [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388) it also needs zero data and a zero threshold, and no longer matches the target's data or threshold.
   An accepted request writes the source's entry with `state.slot`, also when it repeats the stored tuple exactly.
 - `isConsolidationEntry` classifies an entry by `target_index != validator_index` (heze/beacon-chain.md:160–162).
 - `processConsolidationRequest` (`Transition/Requests.lean`, heze/beacon-chain.md:680–687) ignores, from Heze until PQ, a request into a target that registered a consolidation into another validator.
   `registeredConsolidation` states that condition; other forks hold no registrations, so it is `false` there and the rule is unchanged.
-- The threshold is stored without a check, as the pin says. The threshold policy belongs to the fork side.
+- A self-registration's threshold is stored without a check, and a consolidation sends zero PQ data and a zero threshold, as the pin at 60f972c2b says (heze/beacon-chain.md:138–157). The threshold policy belongs to the fork side.
 
 ### Statements that change
 
@@ -1121,7 +1217,7 @@ Each control keeps what it shows:
 - `AccountableSafety`, `ApiOrbitControl`, `Deposits` and `EntryCreditControl` are unchanged; they failed only through `Upgrade` or `EnterCoreControl`, which they import.
 - `BoundaryControl`'s validators store the 8192 ETH cap that the upgrade writes, so the merge keeps them.
   Its kernel proof reads the registrations in the scan form `upgradeValidatorRegistrations_eq_filter`, since the search tree of derived keys is too large for the kernel.
-- In `RegistrationKeysControl` a consolidation request names its target and repeats that target's data and threshold, so the entries repeat the target's key.
+- In `RegistrationKeysControl` a consolidation request names its target with zero data and threshold, so the two consolidation entries repeat the zero key ([pq-orbit-swarm task 388](#a-consolidation-request-carries-zero-data-and-a-zero-threshold-and-needs-only-a-target-self-registration)); before that task they repeated the target's key.
 
 Statement changes, old → new (CHANGELOG lists them in full):
 - `Upgrade.mergeConsolidationRegistrations_spec`: the registrations are `pre.filter (!isPqConsolidation ·.pqData)` → `pre`, since the pass keeps every registration.
@@ -1320,42 +1416,43 @@ The non-target gap is the accepted hysteresis exception of the `Hysteresis.upgra
 
 ## A registration request changes only its source (mass consolidation: Admission)
 
-`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:725–792; the spec text is unchanged since 05eaf56ec).
+`MassConsolidation/Admission.lean` (namespace `MassConsolidation.Ranked`) proves how one validator PQ registration request acts on the stored registrations at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b (heze/beacon-chain.md:726–799), with the zero consolidation request of [pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388).
 Only the bridge from validator processing (`request_eq`, `request_rejected`, `request_accepted`) assumes the checks that read the validators pass (`SourceChecked`): both keys resolve, the indices fit, and the source has not exited and sent the request from its execution address.
 The statements on the stored entries (`mem_store`, `admits_slots`, `store_refresh`, `order`, `rankedRegistrations_step`) and `admitted_registrations` need no such check; `SourceChecked.admitted` keeps another request's checks once they hold.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
-| `admits`, `store`, `step`, `pendingTarget`, `SourceChecked`, `admitted` | none → new definitions | `admits` is the guard of the request on the stored entries; `store` writes the source's entry or appends it |
+| `admits`, `store`, `step`, `pendingTarget`, `SourceChecked`, `admitted` | none → new definitions | `admits` is the guard of the request on the stored entries: a consolidation needs zero data, a zero threshold, no pending consolidation into its source, and a self-entry of its target. `store` writes the source's entry or appends it |
 | `request_eq` | none → after `SourceChecked`, the request returns `admitted`: `store` with the current slot when `admits`, else the state itself | Proved by unfolding the request |
 | `request_rejected` | none → a rejected request is the identity | From `request_eq` |
 | `request_accepted`, `mem_store`, `mem_store_of_mem`, `store_nodup` | none → with distinct owners, an accepted write keeps exactly the entries of other validators and adds the source's entry | Proved; distinct owners come from `Run.validatorPqOwnersDistinct` |
 | `admitted_registrations`, `SourceChecked.admitted` | none → a checked request writes only the registrations, so a later request's checks still pass | Proved |
 | `admits_slots` | none → acceptance reads no slot: rewriting every slot gives the same answer | Proved |
 | `store_refresh` | none → an identical accepted overwrite drops the entry with the older slot | Proved; it is the theorem behind "A late identical retry refreshes the slot" above |
-| `order`, `mem_store_self` | none → take a source with no entry that is no pending target, and a target with no self-entry matching the requested data and threshold. Then an admissible self-write by the target, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a matching self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
+| `order`, `mem_store_self` | none → take a source with no entry that is no pending target and sends zero data and threshold, and a target with no self-entry. Then an admissible self-write by the target, with any data, followed by the consolidation, stores the source's entry. The reverse order leaves the target's self-entry and no entry for the source. A target that already holds a self-entry from an earlier payload needs no self-write in the same payload, and is outside `order` | Proved without distinct owners: `store` always holds its item (`mem_store_self`). A scratch instance on empty registrations checks that the premises hold together |
 | `rankedRegistrations_step` | none → a write keeps distinct owners and the strict ranking of stored consolidations | Proved with `MassConsolidation.Ranked.write` and `Ranked.remove` (EthLib PR #36), the same argument as `rankedLaws` at the level of the stored entries |
 
 ## An overwrite, exit or slash cancels only its owner's entry (mass consolidation: Cancellation)
 
-`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `pq-orbit-consolidations` d6491af02 (heze/beacon-chain.md:315–400 and 725–792).
+`MassConsolidation/Cancellation.lean` (namespace `MassConsolidation.Ranked`) proves how the steps that drop a validator PQ registration act on the stored entries at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b (heze/beacon-chain.md:317–402 and 726–799).
 An overwrite replaces its owner's entry (`store`, Admission), and a queued consolidation swap-removes it (`cancel`).
 An exit or a slashing swap-removes it only when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry.
-Every entry of another owner stays, so an incoming consolidation entry goes stale when its target writes other data or leaves, and nothing marks it.
-A still-eligible target can restore the stored match, without a request from the entry's source, but only if its request with the old data and threshold is admitted. Another self-owner may have claimed its old key in the meantime, and a target that has started to exit fails the request's exit check.
-A stored match (`matched`) is the Heze consolidation guard, not the PQ merge test: the merge also drops a self-entry whose key is a legacy key, and with repeated self-entries it takes the last eligible one.
+Every entry of another owner stays, so an incoming consolidation entry goes stale when its target registers a consolidation itself or leaves, and nothing marks it.
+A target that writes other data or another threshold for itself keeps every incoming entry matched, since a consolidation reads neither.
+A still-eligible target can restore the stored match, without a request from the entry's source, but only if a self-registration of it is admitted. Another self-owner may have claimed the key it sends, and a target that has started to exit fails the request's exit check.
+A stored match (`matched`) is the Heze target guard, not the PQ merge test, which pq-orbit-swarm task 382 ports.
 All statements are new, so none changes an old one.
 
 | Public statement | Old → new | Proof or check |
 | --- | --- | --- |
-| `cancel`, `matched` | none → new definitions | `cancel` is the swap-remove of `remove_validator_pq_registration`; `matched` is the Heze consolidation guard's match on stored entries, not the PQ merge test |
+| `cancel`, `matched` | none → new definitions | `cancel` is the swap-remove of `remove_validator_pq_registration`; `matched` says that the entry's target holds a self-entry, the Heze target guard on stored entries, not the PQ merge test |
 | `mem_cancel`, `cancel_keeps`, `cancel_nodup` | none → with distinct owners, cancelling removes exactly the owner's entry; every entry of another owner stays even when owners repeat | Proved from the swap-remove lemmas of `PqRegistrations` |
 | `store_keeps`, `store_replaces` | none → an overwrite keeps every entry of another owner, even when owners repeat; with distinct owners it drops the owner's other entries | Proved |
 | `rankedRegistrations_cancel` | none → cancelling keeps distinct owners and the strict ranking | Proved with `MassConsolidation.Ranked.remove` (EthLib PR #36) |
-| `admits_eq_matched` | none → for a consolidation entry, the consolidation guard without a pending target is `matched` | Proved |
-| `store_stale`, `cancel_stale` | none → a target's self-write with other data or threshold, or the target's cancellation, keeps each incoming entry and leaves it unmatched | Proved |
-| `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target with the entry's data and threshold keeps the entry and makes it match again, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answers `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin the stale case |
+| `admits_eq_matched` | none → for a consolidation entry with zero data and threshold, the consolidation guard without a pending target is `matched` | Proved |
+| `store_stale`, `cancel_stale` | none → a target's write of a consolidation into another validator, or the target's cancellation, keeps each incoming entry and leaves it unmatched | Proved |
+| `store_restore`, `step_restore`, `stale_then_restore` | none → a stored self-write by the target, with any data and threshold, keeps the entry and makes it match, after any earlier stale write. Only `step_restore` speaks of a request, and it needs that request admitted; `store_restore` and `stale_then_restore` compose stored writes, not accepted requests | Proved; the known answer `consolidation_target_registers_consolidation` pins the stale case, and `consolidation_target_changes_pq_data` and `consolidation_target_changes_sweep_threshold` pin that other data or another threshold keeps the entry |
 | `removeValidatorPqRegistration_registrations`, `initiateValidatorExit_registrations`, `slashValidator_registrations`, `queueConsolidation_registrations` | none → before PQ, removal is `cancel`. An exit or a slashing cancels the validator's entry exactly when the validator's exit epoch was `FAR_FUTURE_EPOCH`; a validator already exiting keeps every entry. A queued consolidation cancels the source's entry | Proved from the steps of each call |
 
 ## Positions in the registration list (mass consolidation: RegistrationOrder)
@@ -6023,7 +6120,12 @@ Whether to port the model's total to the core balance is a separate decision.
 
 The other readers keep their statements: `FloorTrace.run`, `LeakFloor.referenceDrop_le_floor`, PinDriftBound's `existing_low_explicit` and `lowEB_slashed` take premises before Gloas for other reasons, and only drop the argument they passed. Their callers in Ceiling, Branch, ActiveRise and HeaderSupplies pass `.of_lt` or drop the argument.
 
-Mainnet: a compounding key whose credentials store 8,192 ETH has the cap 8,192 ETH at `.pq` and 2,048 ETH at `.hegota`. So a reading that ignores the stored PQ cap would bound an 8,192 ETH effective balance by 2,048 ETH and fail. Known answers (`decide`, mainnet), as theorems in `tests/kernel/KernelVectors/CapBound.lean`: that key fails the cap read at Heze and meets it at PQ, and `capBoundAt = withdrawalMaxEffectiveBalance` at `.pq` for stored counts of 8,192 ETH, 2,048 ETH, zero and 0xff00 increments. They pin the cap definitions and kill two definition mutants; they are not fail-without checks of the dropped premise, which a proof removes. Follow-up, out of scope: `Run.effectiveBalance_capped_of_lt_pq` (ValidatorCaps) could drop its `early` the same way.
+Mainnet: a compounding key with a sweep threshold of 8,192 ETH has the cap 8,192 ETH at `.pq` and 2,048 ETH at `.hegota`.
+Known answers (`decide`, mainnet), as theorems in `tests/kernel/KernelVectors/CapBound.lean`: that key at 8,192 ETH fails the cap at Heze and meets it at PQ (`capBound_pre_pq_reading_fails`, `capBound_pq_reading_holds`); the PQ cap is the field, not credential bytes 1 and 2, which store 8,192 increments while the field holds 2,048 ETH (`capBound_pq_reads_field`); `capBoundAt = withdrawalMaxEffectiveBalance` at `.pq` for thresholds of 8,192, 4,096 and 2,048 ETH (`capBound_eq_cap_pq_cases`); for a threshold of 100 ETH the cap is 100 ETH and `capBoundAt` stays at 2,048 ETH (`capBound_below_electra_pq`).
+Old → new: `capBoundKey (high : UInt8) (effective : Gwei)`, whose cap was read from byte 2 → `capBoundKey (high : UInt8) (threshold effective : Gwei)`, whose cap is `sweepThreshold := threshold`; the cases over stored counts of 8,192 ETH, 2,048 ETH, zero and 0xff00 increments are replaced by the cases above, since no cap reads the bytes.
+An arbitrary `Validator` can store a threshold of 0 or one above the maximum, and the read does not clamp it; the bounds hold on runs from genesis under `CapOrder` (`Run.sweepThresholdsFloored`, `Run.sweepThresholdsBounded`, ValidatorCaps.lean:168–185).
+They pin the cap definitions and kill two definition mutants; they are not fail-without checks of the dropped premise, which a proof removes.
+Follow-up, out of scope: `Run.effectiveBalance_capped_of_lt_pq` (ValidatorCaps) could drop its `early` the same way.
 
 **OPEN PQ coverage gap, Apriori Common.** `Contracts.Producers.CachedAbsenceProducer` takes `a.fork < .pq` and `b.fork < .pq`, so that its only reader, `composition_conditional_of_call_ledger`, keeps building; each is discharged from the headline's `_ < .glamsterdam`. This is a gap, not an accepted cut. From PQ the clash reads each recent key as active at the call, and the active indices are attesting-set members, which are active only under `AttestingSetsActive`. **PQ form coded:** `cachedAbsence_of_lookahead` (Common) states the absence at every fork for runs from genesis with `Parameters preset` and two calls whose target epochs are both later than the shared endpoint's epoch, under four coverage conditions: the seed-lookahead fit, `PqUncrossed x.fork a.fork`, `PqUncrossed x.fork b.fork` and `NoLegacyKeyCollision shared`.
 The fit gives well-formed sets at each call through `Run.attestingSetsWellFormed`, and so `AttestingSetsActive`, as `ceiling_unit_of_guard_of_lookahead` does.
@@ -8756,7 +8858,7 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 - **Reason:** spec [d296c473b](https://github.com/ethlabs-org/consensus-specs/blob/d296c473bcb44b6fff8602c6c92525db9d1bf926/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request), heze/beacon-chain.md:646–661: consolidation PQ data skips the key check, since many validators may consolidate into one (:617–622).
 - **Evidence:** arbitrary-state control `review/pq-ring/PqRing/RegistrationKeysControl.lean`, which `lake build PqRing` builds, on a constructed minimal Heze state that is not a run from genesis (pq-orbit-swarm task 351).
   It re-checks against the current library `review/pq-b002-registration-keys/RegistrationKeysControl.lean` at `5398cc140`, kernel-checked there against an older library.
-  `target` has compounding credentials and a self-registration; two validators with `0x01` credentials and `target`'s address each send a request that names `target` and repeats its data and threshold (`entries_consolidate`).
+  `target` has compounding credentials and a self-registration; two validators with `0x01` credentials and `target`'s address each send a request that names `target`, with zero data and threshold since pq-orbit-swarm task 388 (`entries_consolidate`).
   `keys_repeat`: both requests succeed and register the two sources, and their entries repeat a key (`pqKey`, the first 36 bytes), so the old form, every key distinct, fails.
   `distinct_before` and `distinct_after`: the current `PqRegistrationsDistinct` holds before and after.
 - **Reachability, argued and not checked:** each of the three validators is an ordinary deposit with execution credentials, and `target` registers a key by an ordinary request; nothing on a run stops two validators from sharing a withdrawal address.
@@ -8815,7 +8917,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH.
   A cross-family reviewer confirmed it on mainline, and F2's kernel control checks it on a constructed Heze state, on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
   That evidence was kernel-checked at 1bd753116 against an older library; `review/pq-ring/PqRing/TargetExitControl.lean` re-checks it against the current library, which `lake build PqRing` builds (pq-orbit-swarm task 346).
-  With a transfer of 8,160 ETH instead of 2,016 ETH, the same mechanism can raise a 32 ETH target with a stored 8,192 ETH cap to 8,192 ETH at PQ, checked on the current ring (`pq_target_books_32`, `pqTarget_cap_8192`, `pq_source_settles_before_exit`, `pq_target_active_at_8192`).
+  With a transfer of 8,160 ETH instead of 2,016 ETH, the same mechanism can raise a 32 ETH target with a sweep threshold of 8,192 ETH, its cap from PQ, to 8,192 ETH at PQ (before pq-orbit-swarm task 395, stage 2, the control stored that cap in credential bytes 1 and 2), checked on the current ring (`pq_target_books_32`, `pqTarget_cap_8192`, `pq_source_settles_before_exit`, `pq_target_active_at_8192`).
   The only earlier 8192 ETH control was the seat handover `handover_raised_to_8192` (`review/pq-unit3-receiver/HandoverRaiseControl.lean` at `f39e886de`, retired), which checked the historical seat model, not this case.
   Rewards also accrue over the exit-queue delay, which no constant bounds.
   In the PQ case `initiateValidatorExit` books the exit at 32 ETH, at epoch 21 (`pq_target_books_32`). From PQ the exit churn reads the attesting set of the epoch, so the constructed state tags its ring set at epoch 10; with the default tag, epoch 0, the booking fails with `attestingSetNotHeld`.
@@ -9281,7 +9383,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   So the conclusion `crossings = []` of `upgradeBalanceReplay_electra_nil` fails on them.
   `reservedReplay_upgrades` fails on them too, and its cut stays with a kernel counterexample.
   The crossing event is not a consolidation pass, so the replay needs the reserve cut at the first PQ state, and there only `OwnedCredit` adds tokens, each for a balance rise of its key.
-  From PQ `withdrawalMaxEffectiveBalance` reads the cap of a compounding key from bytes 1 and 2 of its credentials, up to 8,192 ETH, where Heze caps the key at 2,048 ETH.
+  From PQ `withdrawalMaxEffectiveBalance` is the `sweepThreshold` field of a compounding key, up to 8,192 ETH, where Heze caps the key at 2,048 ETH whatever the field holds.
   The cut bounds the capped balance `min (actualBalanceAt u i) (withdrawalMaxEffectiveBalance preset u.fork v)`, and the potential, by held tokens, so these bounds can rise by more than the balance.
   The behaviour is intended: the rise is the validator's own balance, which Heze would otherwise have swept, and nothing is minted.
   In the stored-cap example below the effective balance goes from 2,048 to 2,100 ETH at the next effective-balance update if its balance stays 2,100 ETH until then, and those 52 ETH were already its balance; the control proves the capped balance right after the upgrade, not that later update.
@@ -9290,7 +9392,7 @@ This section records the earlier seat-based frozen cap and its controls, not the
   Two constructed Heze states at slot 80, epoch 10, on the minimal preset, with `PQ_FORK_EPOCH = 10`; `upgrade_ok` shows that the upgrade from each succeeds.
   `reservedReplay_upgrades_merge_fails` uses a merge target, with no cap stored in any credentials: target 0 holds 2,100 ETH, takes 6,092 ETH from its source and settles at 8,192 ETH.
   Its potential bound then needs 8,192 ETH, where it held 2,048 ETH and the merge credit adds at most its balance rise of 6,092 ETH: 8,140 ETH, 52 ETH short.
-  `reservedReplay_upgrades_storedCap_fails` uses a registered key still to activate, with a balance of 2,100 ETH and a sweep threshold of 0.
+  `reservedReplay_upgrades_threshold_fails` uses a registered key still to activate, with a balance of 2,100 ETH and a registered sweep threshold of 8,192 increments.
   With that balance unchanged, clause 8 of the cut goes from 2,048 ETH to 2,100 ETH, and no token can be minted for it.
   Both failures need the premise `within : PqUncrossed u.fork v.fork` to be dropped: the upgrades cross into PQ, and every other premise of `reservedReplay_upgrades` holds.
 - **Control on the consolidations line (pq-orbit-swarm task 394):** the upgrade follows `get_upgrade_max_effective_balance` of consolidations draft d6491af02 (fork.md:143-163).
@@ -9313,6 +9415,20 @@ This section records the earlier seat-based frozen cap and its controls, not the
   Every effective balance in both Heze input states is at most the Heze cap of 2,048 ETH; some balances are above it, as Heze allows until the sweep.
   The ceiling is for the input states only: after the merge each target is at 8,192 ETH.
   After the merge the eight targets are the only active validators, all at the PQ draw cap of 8,192 ETH, so every draw of the upgrade accepts the candidate it reads and the kernel evaluates no hash.
+- **Control on the sweep-threshold field (pq-orbit-swarm task 395, stage 2):** the upgrade follows `process_validator_pq_registrations` at 60f972c2b (fork.md:162-203) and passes its thresholds to `compute_validators`, which stores them in `sweep_threshold`.
+  Both halves are restated against that field, and each still fails only with `within : PqUncrossed u.fork v.fork` dropped: the upgrades cross into PQ, and every other premise of `reservedReplay_upgrades` holds.
+  The kernel now folds the whole pass: the switch of credentials, the capped consolidations and the raise of each threshold to its effective balance.
+  Old → new: `mergeWith selves pre : Except AccessorError (BeaconState …)`, which folded the removed `upgradeRegistrationStep` → `passWith selves pre : Except AccessorError (BeaconState … × Std.TreeMap Nat Gwei)`; `merge_eq : mergeConsolidationRegistrations pre = mergeWith selves pre` → `pass_eq : processValidatorPqRegistrations pre = passWith selves pre` and `merge_eq : mergeConsolidationRegistrations pre = (·.1) <$> passWith selves pre`.
+  Merge half (`reservedReplay_upgrades_merge_fails`): states and conclusion unchanged.
+  Target 0 holds 2,100 ETH and takes 6,092 ETH from its source; the pass settles it at 8,192 ETH and raises its threshold to that effective balance, so its potential needs 8,192 ETH where it can hold at most 2,048 + 6,092 = 8,140 ETH.
+  The half reads the effective balance that the pass sets, not the threshold, so it does not depend on the cap rule.
+  Stored-cap half: old → new `reservedReplay_upgrades_storedCap_fails` → `reservedReplay_upgrades_threshold_fails`, same statement shape on `hezePending`.
+  Old witness (d6491af02): validator 16 stored 8,192 increments in credential bytes 1 and 2 and registered threshold 0; the threshold fell back to 2,048 ETH and rose to its balance, and the upgrade stored a cap of 2,100 ETH in bytes 1 and 2 (`raised`).
+  At 60f972c2b a threshold rises to the effective balance, not the balance, and no cap is stored in credentials, so that witness no longer failed.
+  New witness: validator 16 has plain compounding credentials, a balance of 2,100 ETH, an effective balance of 2,048 ETH, activation at epoch 20, and registers a threshold of 8,192 increments (`pendingRegistration`), in range.
+  The pass keeps max(8,192 ETH, 2,048 ETH) = 8,192 ETH and the upgrade writes it to the field, so its capped balance goes from min(2,100, 2,048) = 2,048 ETH at Heze to min(2,100, 8,192) = 2,100 ETH at PQ with no balance rise, so no token: clause 8 of the cut fails by 52 ETH.
+  Old → new: `PendingFacts m : m.validators.data[16]? = some raised ∧ m.balances.data[16]? = some 2100000000000` → `PendingFacts m sweepThresholds : m.validators.data[16]? = some pending ∧ m.balances.data[16]? = some 2100000000000 ∧ sweepThresholds.getD 16 MAX_EFFECTIVE_BALANCE_ELECTRA = 8192000000000`, checked by the kernel on the result of the pass (`pendingFacts_hezePending`); `pending_caps : withdrawalMaxEffectiveBalance .pq raised = 2100000000000 ∧ withdrawalMaxEffectiveBalance .hegota pending = 2048000000000` → `pending_caps : withdrawalMaxEffectiveBalance .hegota pending = 2048000000000 ∧ withdrawalMaxEffectiveBalance .hegota {pending with sweepThreshold := 8192000000000} = 2048000000000 ∧ ∀ v, hasCompoundingWithdrawalCredential v = true → withdrawalMaxEffectiveBalance .pq v = v.sweepThreshold`; `pending_upgraded … withdrawalMaxEffectiveBalance .pq w = 2100000000000 …` → `… = 8192000000000 …`.
+  `raised`, `storedCapCredentials` and `raisedCapCredentials` are removed.
 - **Lifting the cut (recorded, not built):** a crossing credit from the validator's own balance above its Heze effective balance.
   At the fork each registered validator's effective balance may rise toward `min (balance at the fork, cap)`, paid from its balance minus its effective balance at the fork.
   A merge target adds the merge's inflow, which the merge cap bounds.
@@ -9825,7 +9941,7 @@ The review column gives the verdict for each row; no public record holds these v
 | `dutiesResponse_sync_unknown` | removed: no sync committees (beacon-chain.md:220) | `d47bd19c4` | cross-family review ACCEPT |
 | `bootstrapFor_ok_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
 | `bootstrapFor_error_iff_of_reachable` | removed: no light client protocol (beacon-chain.md:220–221, p2p-interface.md:42–43) | `a026ef883` | cross-family review ACCEPT |
-| `reservedReplay_upgrades` | narrowed to the crossing (pq-orbit-swarm task 369; the integrator's batch 1 ruling on pq-orbit-swarm task 367): the PQ-start case is implemented by EthLib PR 157, which takes `within : PqUncrossed u.fork v.fork`, and upgrades that start at PQ keep the state (`processUpgrades_eq_of_pq`); on a crossing the statement breaks, behaviour intended and no loss: a capped balance can rise above the Heze cap with no token minted, which the reserve cut's ledger does not account for; kernel counterexamples `ReservedCrossingControl.reservedReplay_upgrades_merge_fails` and `reservedReplay_upgrades_storedCap_fails` (pq-orbit-swarm task 376; [entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)). Before: cut broader than forced, being widened (ruling, as the PQ-FORK text of `e7f347c4b` records): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced, of the `beforePq` form; the narrowed form: cross-family review CHANGE, documentation only, Lean accepted (pq-orbit-swarm task 369, comment 7694972478), recheck pending; the crossing control: pending review (pq-orbit-swarm task 376) |
+| `reservedReplay_upgrades` | narrowed to the crossing (pq-orbit-swarm task 369; the integrator's batch 1 ruling on pq-orbit-swarm task 367): the PQ-start case is implemented by EthLib PR 157, which takes `within : PqUncrossed u.fork v.fork`, and upgrades that start at PQ keep the state (`processUpgrades_eq_of_pq`); on a crossing the statement breaks, behaviour intended and no loss: a capped balance can rise above the Heze cap with no token minted, which the reserve cut's ledger does not account for; kernel counterexamples `ReservedCrossingControl.reservedReplay_upgrades_merge_fails` and `reservedReplay_upgrades_threshold_fails` (was `reservedReplay_upgrades_storedCap_fails`, renamed in pq-orbit-swarm task 395, stage 2) (pq-orbit-swarm task 376; [entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)). Before: cut broader than forced, being widened (ruling, as the PQ-FORK text of `e7f347c4b` records): `upgrade_lowers_assigned_exit` (at `c9e272483`, since retired) breaks a registry equality the proof reads, not the replay conclusion, and a PQ to PQ `processUpgrades` is the identity | `1905b7c8c` | cross-family review REJECT as forced, of the `beforePq` form; the narrowed form: cross-family review CHANGE, documentation only, Lean accepted (pq-orbit-swarm task 369, comment 7694972478), recheck pending; the crossing control: pending review (pq-orbit-swarm task 376) |
 | `singleAttesterSlashing` | removed: PQ indexed attestations carry `XMSSSignatures` (beacon-chain.md:495) | `29229a911` | cross-family review ACCEPT |
 | `Step.balanceEvents_no_reserve` | now all-fork: no step records a reserve event (`Proofs/DirectSafety/IntervalFunding.lean`) | `8af1dc0ca` | cross-family review ACCEPT |
 | `xmssVoteCalls_before` | by design: no XMSS call before PQ | `0785096f4` | cross-family review ACCEPT |

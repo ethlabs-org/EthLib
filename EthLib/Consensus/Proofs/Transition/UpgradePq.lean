@@ -350,6 +350,17 @@ theorem computeValidators_kept {pre : BeaconState preset .hegota} {out : Array V
   rw [eq, upgradePqValidator_eq computed]
   split <;> simp
 
+/-- At every old index, the threshold after the upgrade is that of the map.
+
+An index absent from the map takes `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem computeValidators_sweepThreshold_eq {pre : BeaconState preset .hegota}
+    {out : Array Validator} {sweepThresholds : Std.TreeMap Nat Gwei}
+    (ok : computeValidators delay pre sweepThresholds = .ok out) (i : Nat)
+    (hi : i < pre.validators.data.size) (ho : i < out.size) :
+    out[i].sweepThreshold = sweepThresholds.getD i preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
+  obtain ⟨w, -, eq⟩ := (computeValidators_spec ok).2 i hi ho
+  rw [eq, upgradeSweepThreshold_sweepThreshold]
+
 /-- At every old index, the validator after the upgrade is the one `upgradePqValidator_eq` gives.
 
 It holds the keys that `compute_validators` assigns, and its sweep threshold from the map. -/

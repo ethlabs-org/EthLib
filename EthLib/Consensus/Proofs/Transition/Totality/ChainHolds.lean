@@ -745,7 +745,8 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
   obtain ⟨_, rfl⟩ := processSlot_ok computed
   have shaped := holds.shaped
   exact ⟨holds.started, invariant, ⟨shaped.balancesMatch, shaped.participationMatches,
-    shaped.inactivityScoresMatch, shaped.capped, shaped.inside⟩, holds.wellFormed, resolved,
+    shaped.inactivityScoresMatch, shaped.capped, shaped.inside, shaped.bounded⟩, holds.wellFormed,
+    resolved,
     early, voted, blocksLe, bounded,
     ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
     holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring⟩
@@ -865,7 +866,7 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
     (fun {pre post} ⟨held, unslashed, supplied, bound, eligible⟩ stepOk => ?_)
     ⟨shaped, registered, budgeted, Nat.le_refl _, eligible⟩ computed).2.2.2.1
   obtain ⟨supplyLe, slashedEq⟩ := upgradeNext_supply_le stepOk
-  refine ⟨upgradeNext_shaped caps (fun _ => eligible) stepOk held,
+  refine ⟨upgradeNext_shaped caps stepOk held,
     upgradeNext_registeredUnslashed stepOk, supplyLe.trans supplied, Nat.le_trans ?_ bound,
     fun heze before => (upgradeNext_registeredEligible stepOk heze before).eligible⟩
   have rise := upgradeNext_supplyPotential_le caps held unslashed stepOk epoch
@@ -1388,7 +1389,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     rw [stateEpoch]
     exact (Nat.div_le_div_right (Nat.le_succ _)).trans within)
   have invariant := (advanceSlot_invariant holds.invariant computed).1
-  have shaped := advanceSlot_shaped computed holds.shaped
+  have shaped := advanceSlot_shaped conditions.run.caps computed holds.shaped
   have wellFormed := holds.wellFormed.of_advanceSlot computed
   have flagged := holds.flagged.of_advanceSlot computed
   have resolved := holds.resolved.of_advanceSlot run.apart holds.wellFormed computed
@@ -1730,8 +1731,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     refine ⟨charge.quotient, slashedEq.trans_le charge.slashed, ?_, ?_⟩ <;>
       rw [epochEq, departed] <;> omega
   refine ⟨?_, (processUpgrades_invariant holds.invariant computed).1,
-    processUpgrades_shaped run.caps (fun heze before => (holds.registrations heze before).eligible)
-      computed holds.shaped,
+    processUpgrades_shaped run.caps computed holds.shaped,
     holds.wellFormed.of_processUpgrades computed, holds.resolved.of_processUpgrades computed,
     holds.early.of_processUpgrades computed, holds.voted.of_processUpgrades computed,
     by rw [slotEq]; exact holds.counted, ?_, ⟨whistled, raised, fresh.charge⟩,
@@ -2326,8 +2326,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
         bounded.of_upgradeNext (fun _ => advancedRun.effective_le_budget (by omega))
           (by rw [epochEq]; exact advancedRun.first_le_ceilingAt fits advancedHolds.started)
           (ratio first) nextOk,
-        upgradeNext_shaped advancedRun.caps
-          (fun _ heze before => (registrations heze before).eligible) nextOk shaped,
+        upgradeNext_shaped advancedRun.caps nextOk shaped,
         PendingResolved.of_altair altair _, PendingVoted.of_altair altair _,
         fun late before => upgradeNext_registeredEligible nextOk late before,
         fun _ => upgradeNext_mergeRatio nextOk⟩)

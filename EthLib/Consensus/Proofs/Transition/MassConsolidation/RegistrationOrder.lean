@@ -236,7 +236,7 @@ theorem size_cancel {i : Nat} (inside : i < entries.size)
 
 /-! ## A removal reorders the sources of one target -/
 
-/-- The PQ data of the target in `cancel_reorders`. -/
+/-- The PQ data of the target in `cancel_reorders`: zeroed, so its consolidations send it too. -/
 def reorderTargetData : Vector UInt8 72 := Vector.replicate 72 0
 
 /-- The PQ data of the third party in `cancel_reorders`. -/
@@ -291,7 +291,7 @@ theorem cancel_reorders :
     rfl
   have a2 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] false 2 0
       reorderTargetData 0 = true := by
-    simp [admits]
+    simp [admits, reorderTargetData]
   have s2 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] false 2 0
       reorderTargetData 0 5 = #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
         ⟨2, 0, reorderTargetData, 0, 5⟩] := by
@@ -300,7 +300,7 @@ theorem cancel_reorders :
     rfl
   have a3 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
       ⟨2, 0, reorderTargetData, 0, 5⟩] false 3 0 reorderTargetData 0 = true := by
-    simp [admits]
+    simp [admits, reorderTargetData]
   have s3 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
       ⟨2, 0, reorderTargetData, 0, 5⟩] false 3 0 reorderTargetData 0 5 =
       #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,

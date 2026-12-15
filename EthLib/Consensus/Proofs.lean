@@ -492,6 +492,8 @@ public import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 public import EthLib.Consensus.Proofs.Transition.UpgradePq
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
+public import EthLib.Consensus.Proofs.Transition.UpgradeThresholdCaps
+public import EthLib.Consensus.Proofs.Transition.UpgradeThresholds
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeys
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq

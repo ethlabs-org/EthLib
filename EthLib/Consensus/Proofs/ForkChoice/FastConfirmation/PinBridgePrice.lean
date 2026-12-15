@@ -38,19 +38,23 @@ theorem effective_le_origin_max {fork : Fork} {fin split : BeaconState preset fo
   · rw [same]
     exact funded.trans ((noIncrease m pre post joined).trans (Nat.le_max_right _ _))
 
-/-- From PQ the cap cannot fall, including at the state inside a slot step before its upgrades. -/
+/-- From PQ the cap cannot fall, including at the state inside a slot step before its upgrades.
+
+The sweep thresholds at the start must be floored. -/
 theorem cap_le_on_balance_path {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
-    {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
+    (floored : SweepThresholdsFloored x.state) {i : Nat} {v : Validator}
+    (found : x.state.validators.data[i]? = some v) :
     ∀ p ∈ run.balancePath, (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤ capAt p i := by
   intro p member
   rcases run.mem_balancePath_split member with
     ⟨rp, rest, _⟩ | ⟨q, n, rq, ok, rest, adv, _, advanced, rfl, _⟩
-  · obtain ⟨w, read, mono⟩ := rp.withdrawalMax_mono_of_pq caps pq i v found
+  · obtain ⟨w, read, mono⟩ := rp.withdrawalMax_mono_of_pq caps pq floored i v found
     simpa [capAt, read] using UInt64.le_iff_toNat_le.mp mono
-  · obtain ⟨w, read, mono⟩ := rq.withdrawalMax_mono_of_pq caps pq i v found
+  · obtain ⟨w, read, mono⟩ := rq.withdrawalMax_mono_of_pq caps pq floored i v found
     obtain ⟨z, readZ, mono'⟩ :=
-      Internal.withdrawalMaxEffectiveBalance_advanceSlot advanced i w read
+      Internal.withdrawalMaxEffectiveBalance_advanceSlot caps
+        (rq.sweepThresholdsFloored_of_pq caps pq floored) advanced i w read
     simpa [capAt, readZ] using UInt64.le_iff_toNat_le.mp (UInt64.le_trans mono mono')
 
 private theorem reach_fork_le {x y : ForkedBeaconState preset}
@@ -123,7 +127,8 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
         effectiveWithinOwnCap capsAligned history genesis caps pq v (Array.mem_of_getElem? found)
             live
       have capNat := UInt64.le_iff_toNat_le.mp cap
-      have mono := cap_le_on_balance_path run caps pq found p member
+      have mono := cap_le_on_balance_path run caps pq
+        (history.sweepThresholdsFloored genesis caps) found p member
       dsimp only at mono
       rw [value]
       dsimp [rounded, amount]
@@ -167,7 +172,8 @@ theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconSta
   · have cap : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v :=
       effectiveWithinOwnCap capsAligned history genesis caps pq v (Array.mem_of_getElem? found) live
     have capNat := UInt64.le_iff_toNat_le.mp cap
-    have mono := cap_le_on_balance_path run caps pq found p member
+    have mono := cap_le_on_balance_path run caps pq
+        (history.sweepThresholdsFloored genesis caps) found p member
     have effective : effectiveAt ⟨fork, split⟩ i = v.effectiveBalance.toNat := by
       simp [effectiveAt, found]
     dsimp only at mono
