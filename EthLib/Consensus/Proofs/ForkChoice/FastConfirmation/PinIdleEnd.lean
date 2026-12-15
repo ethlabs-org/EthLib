@@ -97,4 +97,87 @@ theorem effectiveAt_le_at_crossing_of_idle_uncharged {g R z z' : ForkedBeaconSta
   rw [effZ]
   exact fall
 
+/-- **From PQ, an idle key falls at its epoch's end by at most what the epoch charged, and bands.**
+
+It is `effectiveAt_le_at_crossing_of_idle_uncharged` without the premise that nothing is charged.
+
+With no charge it does not fall.
+
+With a charge `c` it falls by at most `c`, the downward band and one increment.
+
+The deep end bounds read the charge as the key's due at that end (pq-orbit-swarm task 350). -/
+theorem effectiveAt_le_at_crossing_of_idle {g R z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (pre : Run config checks R z) (pq : .pq ≤ R.fork) (caps : CapOrder preset)
+    (hysteresis : Hysteresis R.state)
+    (same : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ok : advanceSlotAcross config checks z = .ok z') (within : z.state.RegistryWithinLimit)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (capped : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork old)
+    (idle : isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false)
+    (cappedR : effectiveAt R v.toNat ≤ capAt R v.toNat)
+    {events : List (BalanceEvent preset)}
+    (replayed : pre.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
+    effectiveAt z v.toNat ≤ effectiveAt z' v.toNat +
+      (if charged v.toNat events = 0 then 0 else
+        charged v.toNat events + preset.downwardBand +
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat) := by
+  by_cases zero : charged v.toNat events = 0
+  · simp only [zero, ↓reduceIte, Nat.add_zero]
+    exact effectiveAt_le_at_crossing_of_idle_uncharged genesis history pre pq caps hysteresis same
+      ok within next bands withdrawDelay delays lookahead found exits unslashed capped idle cappedR
+      replayed zero
+  simp only [zero, ↓reduceIte]
+  have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have keptEff := PinBranchDrift.effectiveAt_of_same_epoch pre pq same v.toNat
+  have insideZ := (Array.getElem?_eq_some_iff.mp found).1
+  have sizeEq := PinBranchDrift.size_of_same_epoch pre pq same
+  have insideR : v.toNat < R.state.validators.data.size := by omega
+  have floor := run_floor genesis history pre .nil pq caps within insideR
+    (fun w read => by
+      rw [found, Option.some.injEq] at read
+      subst read
+      exact exits)
+    cappedR (high := (getCurrentEpoch R.state).toNat) (by rw [same]; omega) replayed
+  have reachR := history.invariant genesis.invariant
+  obtain ⟨vR, foundR⟩ : ∃ w, R.state.validators.data[v.toNat]? = some w :=
+    ⟨_, Array.getElem?_eq_getElem insideR⟩
+  obtain ⟨bR, ownedR⟩ : ∃ b, R.state.balances.data[v.toNat]? = some b := by
+    refine ⟨_, Array.getElem?_eq_getElem ?_⟩
+    have matched := reachR.balancesMatch
+    unfold BalancesMatch at matched
+    omega
+  have band := hysteresis.down v.toNat vR bR foundR ownedR
+  have effR : effectiveAt R v.toNat = vR.effectiveBalance.toNat := by simp [effectiveAt, foundR]
+  have balR : actualBalanceAt R v.toNat = bR.toNat := by simp [actualBalanceAt, ownedR]
+  have effZ : effectiveAt z v.toNat = old.effectiveBalance.toNat := by simp [effectiveAt, found]
+  -- The balance at `z` is at least the effective balance less the band and the charge.
+  have low : old.effectiveBalance.toNat ≤
+      actualBalanceAt z v.toNat + charged v.toNat events + preset.downwardBand := by
+    rcases Nat.le_total (actualBalanceAt R v.toNat) (effectiveAt R v.toNat) with le | le
+    · rw [Nat.min_eq_left le] at floor
+      omega
+    · rw [Nat.min_eq_right le] at floor
+      omega
+  have fall := effective_le_at_crossing_of_idle genesis (history.append pre) ok pqZ within next
+    bands withdrawDelay delays lookahead found exits unslashed capped idle
+  rw [effZ]
+  -- The rounding loses less than one increment below the balance.
+  have mod := Nat.mod_le (actualBalanceAt z v.toNat) preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  have modLt : actualBalanceAt z v.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    rcases Nat.eq_zero_or_pos preset.EFFECTIVE_BALANCE_INCREMENT.toNat with z0 | pos
+    · rw [z0, Nat.mod_zero]
+      have : actualBalanceAt z v.toNat % 0 = actualBalanceAt z v.toNat := Nat.mod_zero _
+      omega
+    · exact Nat.le_of_lt (Nat.mod_lt _ pos)
+  simp only at fall
+  split at fall <;> omega
+
 end EthLib.Consensus.Models.Network
