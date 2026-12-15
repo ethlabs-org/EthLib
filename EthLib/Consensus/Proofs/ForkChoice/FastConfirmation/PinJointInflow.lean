@@ -329,6 +329,7 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -626,7 +627,7 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     fun z ⟨run⟩ le => Run.registryWithinLimit_of_room ((anchorToFin.append fromFin).append run)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
   have shallowD : pinDepth pulled fin ≤ 4 := shallow
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_inflowEnds genesis bands (by omega) caps activation
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_inflowEnds genesis bands (by omega) caps activation capsAligned
     ringWindow delays twoSlots toB toSplit banded startSlot epochB.symm fixedB fixedS finSplit
     pulledCounted near (by omega) within pq' voters (fun v member => (voting v member).2.1)
     cleanA cleanB branchA branchB creditsA creditsB toFin fromFin (by omega) ringWindow.seedRoom
