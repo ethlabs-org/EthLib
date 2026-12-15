@@ -38,7 +38,7 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
   - The exit churn of the light-orbit scenario is 449 ETH, from 386; `freshQueue`, `third_retained_iff`, `stakeAhead` and `foldControls` take 449 ETH and 2,390 members.
   - `slashedThird_votes_suffice`: old `2 · 6,144 ≤ 3 · 4,096`; new `2 · 7,168 ≤ 3 · 4,779 ∧ 3 · 4,778 < 2 · 7,168`, the floor third that does not block and the ceiling third that does.
   - `CoreSpend.displacementThird_*`: old `CORE_SIZE / 3` seats; new `CORE_SIZE / 3 + 1`, 2,390 seats (at 6,144 the new form gives 2,049). `displacementTwoThirds_*`: old `2 · (CORE_SIZE / 3)`; new `(2 · CORE_SIZE + 2) / 3`, the smallest set that justifies alone, 4,779 seats.
-    Their bounds are 38,026 and 28,669 epochs for a third at 386 and 512 ETH, and 76,052 and 57,337 for two thirds.
+    Their bounds are 32,691 and 28,669 epochs for a third at 449 and 512 ETH, and 65,381 and 57,337 for two thirds (at 449 ETH since pq-orbit-swarm task 464; this port stated 38,026 and 76,052 at 386 ETH).
 - **`PinJustifiedPq.pinCoreCharge_mainnet_stress` moves deeper.** The charge does not read the sizes: 59,392 / 67,328 / 75,264 / 83,200 / 91,136 / 99,072 ETH at depths 0 to 5.
   The margin of the stress core of `CORE_SIZE` members at 32 ETH, at 80%, does: 78,643.2 ETH at 6,144, 91,750.4 ETH at 7,168.
   Old: below the margin at depth 0 and above it at depth 4 (the core charge alone was below the margin through depth 2 and above it from depth 3). New: below at depth 4 and above at depth 5. Nothing weakens; the theorem bounds the core charge only, not the whole reserve.
@@ -73,7 +73,7 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
   `pin_allowance.py` (main table), `joint.py`, `deep_pin2.py` and `matrix.py` accept no `PIN_` variable or exactly `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`, and no argument.
   `deep_pin.py`, `reach.py`, `bridge_fit.py`, `trajectory.py` and the five `pin_allowance.py` modes, each named by its one argument, accept no `PIN_` variable.
   `topup.py` accepts no `PIN_` variable or exactly `PIN_CORE=7168`; `drain.py` takes its two input files with no `PIN_` variable or exactly the capped set.
-- CoreSpend's table has a computed 449 ETH column beside the 386 ETH bounds, with no new theorem.
+- CoreSpend's table has a computed 449 ETH column beside the 386 ETH bounds, with no new theorem; pq-orbit-swarm task 464 then restates the theorems at 449 ETH and drops the 386 ETH column.
 - The `PqEpochSupplyOpenAt.counterexample_mainnet` text (`Totality/ChainHolds.lean`) notes that a 1,024-seat orbit gives a scale of 20,480, which meets its bound of 10,240; the statement is unchanged.
 - The `epochConsolidationChargeCapped` docstring (`Totality/EpochExits.lean`) gives `(7168 + 16) * 64` = 459,776 epochs, the value of `epochConsolidationChargeCapped_mainnet`, and 463,872 with 32 capped blocks.
 
@@ -11414,16 +11414,26 @@ pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the for
   A full core holds 7,168 × 2,048 ETH = 14,680,064 ETH (`fullCore_mainnet`); a third is the smallest set whose loss blocks justification, `CORE_SIZE / 3 + 1` = 2,390 seats, and two thirds the smallest that justifies alone, `(2 · CORE_SIZE + 2) / 3` = 4,779 ([entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
   The fewest epochs whose budget covers the spend for a set starting outside to reach them by displacement, with the carry below three caps:
 
-  | Share | 386 ETH an epoch | 449 ETH an epoch (computed) | 512 ETH an epoch |
-  |---|---|---|---|
-  | one third | 38,026 (about 169 days) | 32,691 (about 145 days) | 28,669 (about 127 days) |
-  | two thirds | 76,052 (about 338 days) | 65,381 (about 291 days) | 57,337 (about 255 days) |
+  | Share | 449 ETH an epoch | 512 ETH an epoch |
+  |---|---|---|
+  | one third | 32,691 (about 145 days) | 28,669 (about 127 days) |
+  | two thirds | 65,381 (about 291 days) | 57,337 (about 255 days) |
 
-  Each count is `displacementThird_386_mainnet` and the like, tight for the inequality (`displacementThird_386_tight` and the like).
+  Each count is `displacementThird_449_mainnet` and the like, tight for the inequality (`displacementThird_449_tight` and the like).
   No run that realizes the largest carry, the rankings or that throughput is exhibited.
   At 512 ETH the spend divides exactly, and the carry's strict bound adds the last epoch.
-  The 386 ETH column is the exit churn of a 32 ETH orbit at the sizes before pq-orbit fb56b74f1; at 7,168 / 1,024 that churn is 449 ETH (`SlashedThird.exitChurn`), and the 386 ETH bounds stay true as stated.
-  The 449 ETH column has no Lean theorem: it is `⌈(k · 6,144 ETH − (6,144 ETH − 1 Gwei)) / 449 ETH⌉` for `k` = 2,390 and 4,779, the form whose 386 and 512 ETH values the theorems state (pq-orbit-swarm task 456).
+  A full core at the cap cannot read a churn below 448 ETH: the core alone is 7,168 × 2,048 ETH = 14,680,064 ETH of active stake, and the exit churn, which is also the core entry churn, is that total over 32,768, 448 ETH, or more.
+  With an orbit of 1,024 members at 32 ETH it is 449 ETH (`SlashedThird.exitChurn`), and with an orbit at the cap 512 ETH, so the two columns are the rates a full capped core reads.
+  - **Statement change (pq-orbit-swarm task 464).** The 386 ETH counts were the light-orbit churn at 6,144 seats, a rate that no state of the table reads at 7,168 seats; they were true for that rate and overstated the pacing.
+    ```text
+    old: displacementThird_386_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 386 ETH) : 38026 ≤ d
+    new: displacementThird_449_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 449 ETH) : 32691 ≤ d
+    old: displacementTwoThirds_386_mainnet … (spent : (2 * CORE_SIZE + 2) / 3 * (3 * B) ≤ carry + d * 386 ETH) : 76052 ≤ d
+    new: displacementTwoThirds_449_mainnet … (spent : (2 * CORE_SIZE + 2) / 3 * (3 * B) ≤ carry + d * 449 ETH) : 65381 ≤ d
+    old: displacementThird_386_tight, displacementTwoThirds_386_tight at 38,026 and 76,052 epochs of 386 ETH
+    new: displacementThird_449_tight, displacementTwoThirds_449_tight at 32,691 and 65,381 epochs of 449 ETH
+    ```
+    The renamed theorems had no callers. The 512 ETH counts are unchanged.
   A seat that a departure frees costs the entrant's effective balance, with no displacement (`pq/beacon-chain.md:1726-1745` at b4a00e5ab): one cap for a capped entrant.
   So when honest core members exit, a capped entrant takes their seats for one third the spend; the exit churn paces those exits, not this bound.
 - **What this does not cover: the upgrade.** The upgrade fills the core with no budget: `initialize_attesting_sets` ranks the non-exiting candidates once and stores the top `CORE_SIZE` as the core of the upgrade epoch and the next (`pq/fork.md:294-332` at b4a00e5ab), and writes a zero carry.

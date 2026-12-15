@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The displacement counts read the churn of a full capped core
+
+pq-orbit-swarm task 464.
+
+- Changed: `displacementThird_386_mainnet`, `displacementTwoThirds_386_mainnet` and their `_tight` forms are renamed `_449` and state 449 ETH an epoch, the exit churn of a full capped core with a 32 ETH orbit; the counts move from 38,026 to 32,691 and from 76,052 to 65,381 epochs. A full capped core cannot read 386 ETH, the churn at 6,144 seats.
+
 ### PQ known answers at 160-bit leanXMSS
 
 pq-orbit-swarm task 452. The spec pin moves to pq-orbit eda0e51e7, which carries e956b70f8, fb56b74f1 and the orbit signature cap.

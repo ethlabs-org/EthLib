@@ -195,29 +195,31 @@ theorem seatPrice_mainnet : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toN
     6144000000000 := by
   decide
 
-/-- The fewest epochs whose 386 ETH budget covers a third of a full mainnet core: 38,026.
+/-- The fewest epochs whose 449 ETH budget covers a third of a full mainnet core: 32,691.
+
+A full core at the cap and a 32 ETH orbit read an exit churn of 449 ETH (`SlashedThird.exitChurn`).
 
 The carry at the start is below three caps.
 
 A third is the smallest set whose loss blocks justification, `CORE_SIZE / 3 + 1`: 2,390 seats.
 
 Each costs three caps. -/
-theorem displacementThird_386_mainnet (carry d : ℕ)
+theorem displacementThird_449_mainnet (carry d : ℕ)
     (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (spent : (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *
         (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      carry + d * 386000000000) :
-    38026 ≤ d := by
+      carry + d * 449000000000) :
+    32691 ≤ d := by
   rw [seatPrice_mainnet] at within spent
   have size : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
   rw [size] at spent
   omega
 
-/-- 38,026 epochs at 386 ETH cover a third with the largest carry: tight for the inequality. -/
-theorem displacementThird_386_tight :
+/-- 32,691 epochs at 449 ETH cover a third with the largest carry: tight for the inequality. -/
+theorem displacementThird_449_tight :
     (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *
         (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 38026 * 386000000000 := by
+      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 32691 * 449000000000 := by
   decide
 
 /-- The fewest epochs whose 512 ETH budget covers a third of a full mainnet core: 28,669.
@@ -241,26 +243,26 @@ theorem displacementThird_512_tight :
       (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 28669 * 512000000000 := by
   decide
 
-/-- The fewest epochs whose 386 ETH budget covers two thirds of a full mainnet core: 76,052.
+/-- The fewest epochs whose 449 ETH budget covers two thirds of a full mainnet core: 65,381.
 
 Two thirds is the smallest set that justifies alone, `(2 * CORE_SIZE + 2) / 3`: 4,779 seats. -/
-theorem displacementTwoThirds_386_mainnet (carry d : ℕ)
+theorem displacementTwoThirds_449_mainnet (carry d : ℕ)
     (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (spent : ((2 * Config.mainnet.CORE_SIZE.toNat + 2) / 3) *
         (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      carry + d * 386000000000) :
-    76052 ≤ d := by
+      carry + d * 449000000000) :
+    65381 ≤ d := by
   rw [seatPrice_mainnet] at within spent
   have size : Config.mainnet.CORE_SIZE.toNat = 7168 := by decide
   rw [size] at spent
   omega
 
-/-- 76,052 epochs at 386 ETH cover two thirds with the largest carry: tight for the inequality.
+/-- 65,381 epochs at 449 ETH cover two thirds with the largest carry: tight for the inequality.
 -/
-theorem displacementTwoThirds_386_tight :
+theorem displacementTwoThirds_449_tight :
     ((2 * Config.mainnet.CORE_SIZE.toNat + 2) / 3) *
         (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
-      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 76052 * 386000000000 := by
+      (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 65381 * 449000000000 := by
   decide
 
 /-- The fewest epochs whose 512 ETH budget covers two thirds of a full mainnet core: 57,337. -/
