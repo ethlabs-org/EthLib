@@ -7,7 +7,7 @@ import PqRing.EnterCoreControl
 
 Shared by the modules of the witness of pq-orbit-swarm task 465.
 
-`q80` is the PQ state that `processUpgrades cfg .bls` gives from `heze` (`QuorumWitnessUpgrade`).
+`q80` is the PQ state that `processUpgrades cfg .bls` gives from `heze`.
 
 `q81` to `q103` are the states of the empty slots after it, one slot each, to the end of epoch 12.
 
@@ -17,7 +17,7 @@ They were printed by `StatePrinter.render` from states computed by compiled code
 
 `base` holds the fields of `q80` that `render` does not print: its fork versions and validators.
 
-Each step is checked in the kernel by its own module, such as `QuorumWitnessEpoch10`.
+`QuorumWitnessRun` checks each step by compiled evaluation, not in the kernel.
 
 Every state's roots are written out, so a step hashes only the state before it, once.
 -/

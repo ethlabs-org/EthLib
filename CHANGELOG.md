@@ -19,6 +19,7 @@ pq-orbit-swarm task 466 adds controls only; no statement changes.
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
 
 - New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and, as arithmetic with one dishonest member, zero carry and `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light meets them in the same arithmetic.
+- New consistency witness under `review/kernel-controls/KernelControls/`: `QuorumWitnessSetup` (a two-constant change of minimal and a constructed Heze state), `QuorumWitnessStates` (24 written states), `QuorumWitnessRun` (the run's steps by compiled evaluation, not kernel-checked) and `QuorumWitnessChecks` (kernel-checked: premises checked on one run's states, conclusions checked directly; universal premises not witnessed). The three headlines stay premises not yet witnessed.
 - No existing statement changes.
 
 ### The window floor holds for a validator that cannot withdraw yet

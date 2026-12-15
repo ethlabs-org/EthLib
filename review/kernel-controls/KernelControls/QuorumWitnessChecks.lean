@@ -42,7 +42,7 @@ The values are read from the states: `R = F = 0`, `N = 1`, `C = 1 ETH`, `M = 32 
 - `conclusions_hold`: the quorum holds at `t1` and `t2`.
 - `control_six`: with six honest members, every margin fails and so does the quorum at both slots.
 
-The steps of the run are checked by the modules `QuorumWitnessUpgrade` to `QuorumWitnessEpoch12`.
+The steps of the run are checked by compiled evaluation in `QuorumWitnessRun`, not in the kernel.
 -/
 
 namespace EthLib.Consensus.QuorumWitness
