@@ -496,7 +496,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
     -- The aggregate passes its signature check, since the filter keeps every single attestation.
     have valid := isValidIndexedAttestation_constructAggregateOfSingleAttestations electra
       (by rw [kept]; exact made) (List.nodup_dedup _)
-      (fun index member => (registered index member).imp fun _ found => ⟨found.1, found.2 beforePq⟩) sum
+      (fun index member => (registered index member).imp fun _ found =>
+        ⟨found.1, found.2 beforePq⟩) sum
       (fun gloas => signersLe.trans (bounded gloas)) built
     -- The bits of the committee mark an honest signer, so the committee has an attester.
     obtain ⟨attesters, attestersOk⟩ := committeeAttesters_ok
