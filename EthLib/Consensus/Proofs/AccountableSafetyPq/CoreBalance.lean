@@ -775,4 +775,91 @@ theorem refKeys_fall_le {g x u : ForkedBeaconState preset}
   rw [least, Option.getD_some]
   omega
 
+/-! ## The rises of the held keys at the end -/
+
+/-- With distinct keys, a key's first position is the one position that holds it. -/
+theorem keyPosition_eq {fork : Fork} {s : BeaconState preset fork} (unique : PubkeysDistinct s)
+    {j : Nat} {v : Validator} (found : s.validators.data[j]? = some v) :
+    keyPosition s v.pubkey = j := by
+  have listed : v ∈ s.validators.data.toList := by simpa using Array.mem_of_getElem? found
+  obtain ⟨w, read, key⟩ := keyPosition_spec ⟨v, listed, rfl⟩
+  have distinct : (s.validators.data.toList.map (·.pubkey)).Nodup := unique
+  rw [← Array.getElem?_toList] at read found
+  obtain ⟨insideF, readEq⟩ := List.getElem?_eq_some_iff.mp read
+  obtain ⟨insideJ, foundEq⟩ := List.getElem?_eq_some_iff.mp found
+  have mappedF : (s.validators.data.toList.map (·.pubkey))[keyPosition s v.pubkey]'(by
+      simpa using insideF) = v.pubkey := by simp [readEq, key]
+  have mappedJ : (s.validators.data.toList.map (·.pubkey))[j]'(by simpa using insideJ) =
+      v.pubkey := by simp [foundEq]
+  exact (List.Nodup.getElem_inj_iff distinct).mp (mappedF.trans mappedJ.symm)
+
+/-- A key that a state's cores hold is a key of its registry. -/
+theorem present_of_held {fork : Fork} {s : BeaconState preset fork} {k : BLSPubkey}
+    (held : k ∈ heldRefKeys s) :
+    ∃ (j : Nat) (v : Validator), s.validators.data[j]? = some v ∧ v.pubkey = k := by
+  classical
+  have ofKeys : ∀ indices : List ValidatorIndex, k ∈ keysAt s indices →
+      ∃ (j : Nat) (v : Validator), s.validators.data[j]? = some v ∧ v.pubkey = k :=
+    fun indices member => by
+    simp only [keysAt, List.mem_toFinset, List.mem_filterMap, Option.map_eq_some_iff] at member
+    obtain ⟨index, -, v, found, key⟩ := member
+    exact ⟨_, v, found, key⟩
+  simp only [heldRefKeys, recentRefKeys, nextRefKeys, justificationKeys, Finset.mem_union,
+    Finset.mem_filter] at held
+  rcases held with ⟨(current | previous), -⟩ | ⟨next, -⟩
+  · exact ofKeys _ current
+  · exact ofKeys _ previous
+  · exact ofKeys _ next
+
+/-- A key that the end of a tail holds has a least held price. -/
+theorem minWeight_isSome_of_held_end {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) {k : BLSPubkey} (held : k ∈ heldRefKeys y.state) :
+    ∃ w, minWeight tail k = some w := by
+  cases tail with
+  | nil => exact ⟨effectiveWeight x.state k, by simp [minWeight, held]⟩
+  | snoc pre step =>
+    exact ⟨((minWeight pre k).map (min · (effectiveWeight y.state k))).getD
+      (effectiveWeight y.state k), by simp only [minWeight, held, ite_true]⟩
+
+/-- From PQ, a key held at the end `u` rises from its least held price by at most its charges.
+
+Each is charged at its first position at `u`.
+
+It pays its credits in the tail's replay, the window term and its opening surplus at `x`.
+
+It also pays the rise of its cap over the tail. -/
+theorem key_rise {g x u : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (unique : PubkeysDistinct x.state) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
+      StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
+        openingSurplusAt x (keyPosition u.state k) +
+          (StakeFall.capAt u (keyPosition u.state k) -
+            StakeFall.capAt x (keyPosition u.state k)) := by
+  obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
+  obtain ⟨m, pre, rest, split, heldM, price⟩ := minWeight_attained tail least
+  obtain ⟨j, v, foundM, key⟩ := present_of_held heldM
+  subst key
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have uniqueM :=
+    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).2 unique
+  obtain ⟨keptU, distinctU⟩ :=
+    validatorKeys_prefix_and_distinct_of_chainSteps rest.chainSteps (.of_pq_le pqM)
+  obtain ⟨vu, foundU, keyU⟩ := validators_getElem?_of_validatorKeys_prefix keptU foundM
+  have position : keyPosition u.state v.pubkey = j := by
+    rw [← keyU]; exact keyPosition_eq (distinctU uniqueM) foundU
+  rw [position, least, Option.getD_some]
+  have atU := effectiveWeight_eq_effectiveAt_of_run pqM rest uniqueM foundM
+  have atM :=
+    effectiveWeight_eq_effectiveAt_of_run pqM (Run.nil : Run config checks m m) uniqueM foundM
+  have insideM : j < m.state.validators.data.size := (Array.getElem?_eq_some_iff.mp foundM).1
+  have rise := position_rise genesis history pre rest pq caps bands insideM cover
+    (by rw [split]; exact replayed)
+  rw [atU, ← price, atM]
+  omega
+
 end EthLib.Consensus.DirectSafety
