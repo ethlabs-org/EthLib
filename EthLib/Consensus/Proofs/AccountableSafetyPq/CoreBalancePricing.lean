@@ -120,8 +120,9 @@ theorem Run.scoresAtMost {checks : SignatureChecks} {x y : ForkedBeaconState pre
 
 /-! ## Deposits: the churn telescopes -/
 
-/-- **The deposits an epoch credits in the churn, plus the churn it carries, are at most the churn
-it was carried plus its churn.** -/
+/-- **An epoch's churned deposits and its carry are at most its carry in plus its churn.**
+
+The churned deposits are those it credits inside the churn. -/
 theorem processPendingDeposits_processed_add_carry_le {fork : Fork} {checks : SignatureChecks}
     {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
     {applyOne : BeaconState preset fork → PendingDeposit →
