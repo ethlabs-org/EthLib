@@ -96,6 +96,27 @@ theorem Run.departureCharge_at {x y : ForkedBeaconState preset} (run : Run confi
           exact ⟨v, read, beq_iff_eq.mp (Bool.and_eq_true _ _ ▸ set).1, rfl⟩
         · cases made
 
+/-- PQ is the last fork. -/
+theorem fork_eq_pq {f : Fork} (late : .pq ≤ f) : f = .pq := by
+  cases f <;> first | rfl | exact absurd late (by decide)
+
+/-- **A departure charge on a key held where it is made costs at least its least held price.**
+
+The charge is made at `m`, where the keys are distinct and a held core has its validator's key. -/
+theorem minWeight_le_charge {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    {charge : DepartureCharge} (member : charge ∈ tail.departureCharges) :
+    ∃ (m : ForkedBeaconState preset) (pre : Run config checks x m) (rest : Run config checks m y)
+      (v : Validator), pre.append rest = tail ∧ m.state.validators.data[charge.index]? = some v ∧
+      v.exitEpoch = FAR_FUTURE_EPOCH ∧
+      (PubkeysDistinct m.state → v.pubkey ∈ heldRefKeys m.state →
+        (minWeight tail v.pubkey).getD 0 ≤ charge.amount) := by
+  obtain ⟨m, pre, rest, split, v, read, unexited, amount⟩ := Run.departureCharge_at tail member
+  refine ⟨m, pre, rest, v, split, read, unexited, fun unique held => ?_⟩
+  subst split
+  rw [amount, ← effectiveWeight_of_member unique (Array.mem_toList_iff.mpr
+    (Array.mem_of_getElem? read))]
+  exact minWeight_le_of_held pre rest held
+
 /-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
 The update at epoch `E` runs `computeCoreIndicesFrom` for `E + 2`, which reads the core of `E + 1`.
