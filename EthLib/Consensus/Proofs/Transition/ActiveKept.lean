@@ -1996,6 +1996,49 @@ private theorem blockExits_processBlock (electra : .pectra ≤ fork) {block : Be
   exact head.trans <| (BlockExits.of_blockKeeps electra (blockKeeps_processOperations operatedOk)
     (marksKept_processOperations operatedOk)).trans tail
 
+/-- **From Electra, an exit that starts now leaves no earlier than the first exit epoch.**
+
+That epoch is the current epoch plus one plus the seed lookahead.
+
+The exit queue spends churn from there, and removing a PQ registration first changes no epoch. -/
+theorem initiateValidatorExit_exitEpoch_first {state after : BeaconState preset fork}
+    (electra : .pectra ≤ fork) {index : ValidatorIndex} {validator : Validator}
+    (found : getValidator state index = .ok validator)
+    (notExiting : validator.exitEpoch = FAR_FUTURE_EPOCH)
+    (computed : initiateValidatorExit config state index = .ok after) :
+    ∃ exited, getValidator after index = .ok exited ∧
+      (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        exited.exitEpoch.toNat := by
+  obtain ⟨read, readOk, ⟨started, _⟩ | ⟨_, queued, exitEpoch, withdrawableEpoch, queue, -,
+    set⟩⟩ := initiateValidatorExit_ok computed
+  · rw [found] at readOk
+    cases readOk
+    exact absurd notExiting started
+  · rw [found] at readOk
+    cases readOk
+    refine ⟨{ validator with exitEpoch, withdrawableEpoch }, getValidator_setValidator_self set, ?_⟩
+    -- The queue reads the state without the registration, whose epoch is the same.
+    unfold exitQueue at queue
+    simp only [electra, ↓reduceDIte] at queue
+    exact (computeExitEpochAndUpdateChurn_first queue).1
+
+/-- **From Electra, a queued consolidation's source leaves no earlier than the first exit epoch.**
+
+The consolidation churn spends from the current epoch plus one plus the seed lookahead. -/
+theorem queueConsolidation_exitEpoch_first {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
+    (computed :
+      queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    ∃ exited, after.validators.data[sourceIndex.toNat]? = some exited ∧
+      (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        exited.exitEpoch.toNat := by
+  obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
+  have firstLe := (computeConsolidationEpochAndUpdateChurn_first run.churned).1
+  obtain ⟨inside, written⟩ := setValidator_ok run.writtenOk
+  refine ⟨{ source with exitEpoch := run.churn.epoch, withdrawableEpoch := run.withdrawal }, ?_,
+    firstLe⟩
+  simp [written, BeaconState.putValidator]
+
 /-- A prefix of the upgrades due at a slot, including the empty prefix. -/
 def DueUpgradePrefix (config : Config) (checks : SignatureChecks) :
     ForkedBeaconState preset → ForkedBeaconState preset → Prop :=

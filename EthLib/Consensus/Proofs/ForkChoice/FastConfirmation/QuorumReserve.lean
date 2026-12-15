@@ -2057,6 +2057,10 @@ It adds the deposit carry at the finalized state, at the largest rise coefficien
 
 It bounds the carry at the split together with the slack of `pinDepartedRise`.
 
+It adds the consolidations that land before the call's epoch end, `pinConsolidationInflow`.
+
+Their coefficient `3 + 6` is A's and B's rise maxima at one end (`PinDeepGeneric.riseShared_le`).
+
 The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     ℕ :=
@@ -2067,7 +2071,8 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     12 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
     pinDepartedRise config preset (pinDepth state finalizedState) +
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
-    (3 + 6) * pinDepositCarry finalizedState
+    (3 + 6) * pinDepositCarry finalizedState +
+    pinConsolidationInflow (3 + 6) state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 

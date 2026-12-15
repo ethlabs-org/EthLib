@@ -3955,6 +3955,66 @@ The producer, part 2, proves `PinDeepBalanceDriftWithin`'s inequality from the r
 - **The separated form's gap, priced.** `(2d − 5) · R`, and `3 · F` more at d5, is a formal end-weight gap of a separated certificate, not a proved lower bound on the allowance. Charging it would cost 885,152.726 ETH at d40 on the Threshold row (R = 11,802.036 ETH per end), 115.72% of the margin, and would lower the last confirming depth from 40 to 34 (97.71%; d35 is 100.71%). So a separated deep fallback is not acceptable without a new ruling: the joint producer has to close, or task 350 stops and reports before any fallback.
 - **What the joint proof must supply** (the other-family review on task 349): the depth-5 fall table (12), not the generic 15; the booked repricing at weight 5, separately; for `keyBridge_le`, the actual event price bounds, a single credit and the classification; for `riseA_at` and `fallA_at`, the placement and membership facts. The per-key price path is the shared `Run.effectiveAt_sub_eq_keyEnd` with `Run.keyEndRise` and `Run.keyEndFall` (`PinKeyPath.lean`, task 349).
 
+### The deep allowance charges consolidations that land before the call's epoch end
+
+**Status: statement change, part 2 of pq-orbit-swarm task 350; cross-family review pending.**
+`pinDeepAllowance` adds `pinConsolidationInflow (3 + 6) state fin`. This replaces the charge for inactive targets ruled first on task 350, which never landed. The definition is shared with task 349 (`PinConsolidationInflow.lean`).
+
+```text
+pinDeepAllowance (QuorumReserve.lean)
+old: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepositCarry finalizedState
+new: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepositCarry finalizedState +
+       pinConsolidationInflow (3 + 6) state finalizedState
+```
+
+- **The gap.** A branch end at epoch `e` processes every queued consolidation whose source is withdrawable by `e + 1` (`Requests.lean`:224). The call's parts read the call's own queue, so a source processed at an end before the call's epoch end is not in them. The target's rise is then in the deep drift, whether or not the target is active, and the call's parts do not pay it. Task 349 found it at depth 4. The deep transport has it at every end before the call's.
+- **The term.** It charges the unslashed sources in `fin`'s queue that are withdrawable by the call's epoch, each at `pinInflowMass fin i = min(max(effective, balance), cap)` at `fin` (ruled on task 349). An exited chained intermediate's balance can exceed its effective balance, so the effective balance alone would undercount a chain. The window is k = d − 2 epochs (fin + 1 … call), as ruled on task 349.
+  - Every such consolidation is already in `fin`'s queue: `Run.consolidationsDue_subset_of_pq`, with cutoff the call's epoch, below `fin`'s epoch plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` at depth ≤ 40.
+  - It charges every due source, not only the queue's due prefix.
+- **The coefficient.** Both branches process a consolidation at the same end, so its target's rise weighs A's rise coefficient and B's together. `PinDeepGeneric.riseShared_le` bounds the sum by 3 + 6. That is a proved upper bound: a joint reach of 9 is not shown to be attained. Since 9 sums the per-branch maxima, it also covers rises that differ between the branches.
+- **No offset.** A due source has `withdrawable = exit + 256`, so it left the active set before any end in the window, and its fall carries coefficient 0. A source merged at the upgrade moves 0, since the merge zeroes its balance. A slashed source is skipped.
+- **Pending targets fall under this term.** `get_consolidation_targets` (PQ fork.md :91–122) accepts a key holder without an activity check. `retarget_pending_operations` (:170–183, `UpgradeMerge.lean`:126–141) then moves queued consolidations onto it. Usually such a target is active by F + 7, plus any epochs of late finality: activation uses no churn from Electra on (`processRegistryUpdates`). At worst it never activates. `review/pq-ring/PqRing/PendingTargetControl.lean` (`registers_pending`, `eligible`, `retarget_pending`) shows a key holder with no activation, `RegisteredValidatorsEligible`, and 21 ETH after the merge. Each such consolidation still leaves the queue at its source's withdrawable epoch: within 2,101 epochs of F on the mainnet queue of slot 15,866,634.
+
+**Price.** These figures are conditional on the booking and chained-inflow invariant, which is in progress. The headline is unconditional in the wait W. The price bound `9 · (k·C + 8,192 + excess)` also needs the reward rise of each source between its request and its exit, bounded by `min(cap − booked, 1 increment + W · creditBound)`. `creditBound` is the reserve's proved per-epoch credit, `reserveCredit` at `pinOrbitScaleAt` (257,355 gwei per ETH per epoch on the Threshold row), and the proposer and sync proposer shares of every epoch of the wait (7.204 ETH per epoch) are charged to the due sources in full. A queued source stays an orbit candidate while it waits (`getAttestingCandidates`). The stated figures assume W ≤ 1,845 epochs, today's longest wait from the beacon API at slot 15,866,634. The cap-only bound, with no W, is beside them. `review/pq-ring-fcr-l8-depth2/deep_pin2.py` prints the table.
+
+- **The price does not cover windows that still hold a source queued before the upgrade (`drained`).** The price lemma takes `drained`: no due source at `fin` has the PQ fork epoch F as its exit. It is a hypothesis of the price lemma only. The headline term reads `fin` exactly and needs neither `drained` nor W.
+  - **Why the price needs it.** The upgrade sets the exit of every unregistered validator to min(exit, F) (`upgradePqValidator`). A source queued before F then keeps no record of its booked exit in the state. Its booking was also made at a Heze churn, read at a Heze total that nothing from PQ bounds, the same gap as `PinUpgradeCarries`. So no PQ churn trace prices it.
+  - **What holds without it.** Every source queued from PQ on is linked to its booking through its withdrawable epoch. `Run.withdrawable_eq_exit_delay_of_ne_fork` (`ActivationExitOrder.lean`) proves that, from genesis, an unslashed validator whose exit is set and is not F withdraws exactly `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after its exit. It needs no W.
+  - **When `drained` holds.** There are two discharges, neither proved yet. Each is its own task, which starts after this one lands: (a) is pq-orbit-swarm task 407 and (b) is task 408.
+    - (a) the clamp: every unslashed validator with exit F withdraws by F + `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, so `drained` holds once epoch(fin) ≥ F + 2^14. That is at most 2^14 epochs, about 73 days, after the fork.
+    - (b) the wait W: a source queued before F is due by F + 1 + `MAX_SEED_LOOKAHEAD` + W + 256. With today's W of 1,845 epochs that is F + 2,106 epochs, about 9 days after the fork. This also makes the clamp the identity (W + 256 ≤ 2^14).
+- **Sources created after the upgrade stay exact, but they are not priced.** `Run.pinConsolidationInflow_le_bookings` (`PinInflowBooking.lean`) splits the run from genesis at its first PQ state `p`, which is at epoch F (`Step.pqCrossing_exits_le`). `p` leaves every assigned exit at or before F (`upgradeNext_pq_exit_le`). So a due source already in `p`'s registry had no exit there, and its booking lies on the run from `p`: its bookings fit `2 · 2,048 ETH + k · (exit churn + consolidation churn)` over the k = epoch(call) − epoch(fin) epochs of the window, plus what `p`'s queues carry above the PQ churns (`pinCarryExcess p`, at most one epoch of the largest Heze churn read), and each such source adds its rise from its booking to `fin`. A due source whose validator was created after the upgrade is not in `p`'s registry, so the theorem counts it at `pinInflowMass` at `fin` with no booking. The headline charge is unchanged and stays exact; only this part of the price is not proved.
+  - **How large it can be on mainnet.** The proved bound for this part is per source: `pinInflowMass` ≤ its cap, 2,048 ETH, with no limit per window on the number of sources. Under the spec rules every queued source is booked through the same consolidation churn, so all due sources together stay within one consolidation churn per epoch: k · 256 ETH plus one 2,048 ETH overshoot on the ring's largest total. That is what the table's `C` rows price. That holds by the spec, not yet by Lean. Today the part is 0 ETH, since no validator can have been created after a fork that has not happened. It grows only as new validators deposit, activate and consolidate after F.
+  - **pq-orbit-swarm task 416 closes it.** It extends the charge lemma to validators created after a split. It also proves that a validator appended from PQ has no activation and an exit that is either unset or the current epoch, and that no pending source is an exit-before-entry validator.
+
+- **Basis.** The headline basis is the pq-orbit line's capped ring with a full core: `CORE_SIZE` = 7,168 keys at the 2,048 ETH cap, with `ORBIT_SIZE` = 1,024 (pq-orbit eda0e51e7). Its core holds 14,680,064 ETH, so its 80% margin is 5,872,025.6 ETH. The 8,192 ETH rows below are the former basis, kept and labelled: rows of the shared calculator `pin_allowance.py` in its default environment, a 6,144-key core of 12,582,912 ETH and the 80% margin 5,033,164.8 ETH. The capped-ring figures are from `deep_pin2_electra.md`, the published capped environment `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`. From PQ the maximum effective balance is Electra's 2,048 ETH (pq-orbit-swarm task 392). The ring row reads the 2,048 ETH cap in either environment, and on it neither the per-block whistleblower bound nor the mask binds; its sizes follow the environment, so `deep_pin2.md` keeps the 6,144-key ring of the former sizes.
+
+These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task 396): the opening bank is three caps and the core churn is the exit churn at the largest PQ total, so 6,144 and 512 ETH on the capped ring. `CORE_SIZE + ORBIT_SIZE` is still 8,192, so the largest PQ total and both churns are unchanged. That rule adds 116,736 ETH at d40 to every capped-ring row (1.99% of the margin) and 466,944 ETH to every 8,192 ETH row (9.28%). The deepest depths are without the rise. The capped ring's rise column is not yet restated for pq-orbit eda0e51e7. The rise reads `creditBound` at `pinOrbitScaleAt`, and the orbit scale grows as `ORBIT_SIZE` falls from 2,048 to 1,024.
+
+| Capped ring, full core (headline, 2,048 ETH cap) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Deepest depth that fits |
+|---|---:|---:|---:|---:|
+| Steady (no queued consolidation) | 0 | 34.09% | 34.09% | 115 |
+| C = 224 ETH (row total / 2^16) | 96,574.5 ETH | 35.74% | not yet restated | 110 |
+| C = 256 ETH (largest consolidation churn at the ring's largest total) | 107,518.5 ETH | 35.92% | not yet restated | 110 |
+| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 37.00% | not yet restated | 111 |
+
+On the capped ring every deep depth up to `pinDeepLimit` fits on every reading without the rise, so the queue costs no depth there.
+
+| Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Cap-only rise | Deepest depth that fits |
+|---|---:|---:|---:|---:|---:|
+| Steady rows (no queued consolidation) | 0 | 107.41% | 107.41% | 107.41% | 37 |
+| C = 192 ETH (row total / 2^16) | 140,926.5 ETH | 110.21% | 114.07% | 1,443% | 36 |
+| C = 1,024 ETH (largest PQ consolidation churn) | 425,470.5 ETH | 115.87% | 122.74% | 4,166% | 34 |
+| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 110.81% | 114.89% | 111.70% | 36 |
+
+- **Two readings of depth 40, on the former 8,192 ETH basis.** From 5f07d0fe8 the steady row already stops at depth 37, so the queue costs at most one more depth there: 36 at C = 192 and on today's queue, and 34 at C = 1,024. With `cap − booked`, every source with 0x01 credentials is at its 32 ETH cap, and 31 compounding sources have 4,960 ETH of room in the fullest window. The churn rows are worst cases: every queued source is in the orbit in every epoch of the wait and takes every proposer reward. They affect liveness only.
+- **`pinDeepLimit` stays 40.** On the former 8,192 ETH basis, d40 fits only while k·C ≤ 2,239 ETH, that is C below about 59 ETH per epoch. The loss on queue-heavy windows is a range of liveness: the theorem holds at every depth, and the reserve is larger while the queue drains.
+- **The excess of the measure over the effective balance is measured, not derived.** The effective-balance update caps the effective balance, not the balance, so no hysteresis band bounds the excess. The measure is capped at the source's cap, which is the ceiling from PQ. At mainnet slot 15,862,059 (epoch 495,689), the queue's 23,957 unslashed sources held 803,146 ETH effective and 170.5 ETH above it in total, at most 1.224 ETH per source (measured on task 349). The churn columns add that total.
+- The other mainnet figures are from the beacon API at slot 15,866,634:
+  - 26,192 queued consolidations, holding 881,471 ETH of effective balance;
+  - withdrawable epochs from 495833 to 497933;
+  - a median of 416 ETH moved per epoch.
+
 ### OPEN: the PQ pin confirms nothing past depth 40
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
@@ -5170,6 +5230,26 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
       + 7 · (A's due) + 5 · (B's due)
 ```
 
+- **Statement change (weaker premise, pq-orbit-swarm task 350): `deepEnds_le` reads only the keys with a positive weight.** It selects them with `Run.endAmount_keys_le`'s risers and fallers, as `PinJointRun.branchEnds_le` does within depth 4. A key with a weight of `0` or below adds nothing to the left side, so it needs no end bound. A selected faller outside `up` may fall by its already-priced `due`.
+
+  ```text
+  deepEnds_le, per key of U at each end z → w
+  old: up z v = false → balanceAt z v ≤ effectiveAt w v
+  new: 0 < φ v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
+  ```
+
+  The case behind it: a key that exits at epoch e is not upcoming at the end of e, yet it was active at e − 1. So it can still pay a penalty there and cross the downward band. The old premise forbade that fall for every key of `U`, whatever its weight.
+
+  `EndsCovered` takes the same selector, and `jointDrift_le_ends` passes it the keys with a positive fall weight, `fallWeightA` on A and `fallWeightB` on B (new, `PinDeepJoint.lean`). These are the weights the proof already used.
+
+  ```text
+  EndsCovered … inflow due run, third conjunct per key of U at each end z → w
+  old: up z v = false → balanceAt z v ≤ effectiveAt w v
+  new: EndsCovered … inflow due sel run;
+       sel v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
+  ```
+
+  Task 350 next proves that a key with a positive weight is upcoming at that end, or still pending.
 - **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
   A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
   The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.

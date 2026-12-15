@@ -56,12 +56,15 @@ At the end from `z` to `w`, the keys that `up` covers rise by at most `restPart`
 
 They fall by at most `fallPart` beyond their due.
 
-A weighed key that `up` does not cover does not fall there. -/
+A key that `sel` selects there and `up` does not cover falls by at most its due.
+
+`jointDrift_le_ends` selects the keys with a positive fall weight at the end's epoch. -/
 def EndsCovered (config : Config) (checks : SignatureChecks) (fin : BeaconState preset .pq)
     (windowEnd : Epoch) (U : Finset ValidatorIndex)
     (up : ForkedBeaconState preset → ValidatorIndex → Bool)
     (restPart fallPart : BeaconState preset .pq → ReserveParts → ℕ)
     (inflow due : ValidatorIndex → ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (sel : ValidatorIndex → ℕ → Bool)
     {x y : ForkedBeaconState preset} (run : Run config checks x y) : Prop :=
   ∀ (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
     (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
@@ -72,7 +75,34 @@ def EndsCovered (config : Config) (checks : SignatureChecks) (fin : BeaconState 
       (∀ C ⊆ U, (∀ v ∈ C, up ⟨.pq, z⟩ v = true) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - due v ⟨.pq, z⟩ w) ≤
           fallPart z (pinEndGainLoss config z fin windowEnd)) ∧
-      ∀ v ∈ U, up ⟨.pq, z⟩ v = false → balanceAt z v.toNat ≤ effectiveAt w v.toNat
+      ∀ v ∈ U, sel v (getCurrentEpoch z).toNat = true → up ⟨.pq, z⟩ v = false →
+        balanceAt z v.toNat ≤ effectiveAt w v.toNat + due v ⟨.pq, z⟩ w
+
+/-- A key's fall weight on branch A at an end of epoch `E`.
+
+It is minus its drift weight before the call's epoch.
+
+It adds `2` while an admission is still to come, and `1` while a displacement is. -/
+def fallWeightA (config : Config) (pq : .pq ≤ fork) (pulled : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  -(if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+    ((2 : ℕ) : ℤ) * PinJoint.bit
+      (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+    ((1 : ℕ) : ℤ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E)
+
+/-- A key's fall weight on branch B at an end of epoch `E`.
+
+It is minus its drift weight before the counted epoch.
+
+It adds `1` while an admission is still to come, and `2` while a displacement is. -/
+def fallWeightB (config : Config) (pq : .pq ≤ fork) (counted : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  -(if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+    ((1 : ℕ) : ℤ) * PinJoint.bit
+      (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+    ((2 : ℕ) : ℤ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E)
 
 /-- A key's rise at an end that its end bound does not cover, else `0`. -/
 def outsideRise (up : ForkedBeaconState preset → ValidatorIndex → Bool) (v : ValidatorIndex)
@@ -114,11 +144,13 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     (endsA : ∀ run : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩,
       EndsCovered config checks fin windowEnd
         (deepKeys config pq pulled counted fin voters updatesA updatesB) up restPart fallPart
-        inflow due run)
+        inflow due (fun v E => decide (0 < fallWeightA config pq pulled voters updatesA v E))
+        run)
     (endsB : ∀ run : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩,
       EndsCovered config checks fin windowEnd
         (deepKeys config pq pulled counted fin voters updatesA updatesB) up restPart fallPart
-        inflow due run) :
+        inflow due (fun v E => decide (0 < fallWeightB config pq counted voters updatesB v E))
+        run) :
     ∃ (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
       (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩),
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
@@ -302,14 +334,16 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       obtain ⟨riseH, fallH, noFall⟩ := endsA runA z w computed member crossing
       have low := lowOf runA member
       exact ⟨riseH, fallH, fun v inside =>
-        ⟨noFall v inside, riseA v _ low, fallA v _ low⟩⟩
+        ⟨fun pos out => noFall v inside (decide_eq_true pos) out, riseA v _ low,
+          fallA v _ low⟩⟩
   have endsB' := deepEnds_le runB U ρB φB (fun e => 3 + PinDeepGeneric.riseExtraB d e)
     (fun e => 2 + fallLastB d e) up restPart fallPart inflow due
     fun z w computed member crossing => by
       obtain ⟨riseH, fallH, noFall⟩ := endsB runB z w computed member crossing
       have low := lowOf runB member
       exact ⟨riseH, fallH, fun v inside =>
-        ⟨noFall v inside, riseB v _ low, fallB v _ low⟩⟩
+        ⟨fun pos out => noFall v inside (decide_eq_true pos) out, riseB v _ low,
+          fallB v _ low⟩⟩
   -- The inflow and uncovered rises at most `3` and `6` per key, the due at most `7` and `5`.
   have conv : ∀ {last : BeaconState preset .pq} (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
       (ρ : ValidatorIndex → ℕ → ℤ) (M : ℕ)
@@ -495,5 +529,431 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
   rw [turnP, turnB]
   simp only [Nat.cast_add, Nat.cast_ofNat] at identity endsA' endsB' inflowA inflowB dueA dueB ⊢
   linarith
+
+/-! ## Where a positive fall weight comes from -/
+
+/-- **A key with a positive fall weight on A has a reason in the call or in a later update.**
+
+It is in one of the call's cores while the drift weight counts.
+
+Otherwise an update at or after the end's epoch admits or displaces it. -/
+theorem fallWeightA_pos {config : Config} {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightA config pq pulled voters updates v E) :
+    (E < (getCurrentEpoch pulled).toNat ∧
+      (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled) ∨
+        v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∨
+        v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) ∨
+      follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true := by
+  unfold fallWeightA PinJointRun.wA PinJoint.weightA PinJoint.bit at pos
+  by_cases early : E < (getCurrentEpoch pulled).toNat
+  · by_cases p : v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)
+    · exact .inl ⟨early, .inl p⟩
+    by_cases c : v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)
+    · exact .inl ⟨early, .inr (.inl c)⟩
+    by_cases n : v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1)
+    · exact .inl ⟨early, .inr (.inr n)⟩
+    refine .inr ?_
+    simp only [early, ↓reduceIte, p, c, n, decide_false, Bool.false_and,
+      Bool.false_eq_true] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;>
+      cases voter : decide (v ∈ voters) <;> simp_all
+  · refine .inr ?_
+    simp only [early, ↓reduceIte] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;> simp_all
+
+/-- **A key with a positive fall weight on B is in the counted core, or a later update moves it.**
+
+It is in the counted current core while the drift weight counts.
+
+Otherwise an update at or after the end's epoch admits or displaces it. -/
+theorem fallWeightB_pos {config : Config} {pq : .pq ≤ fork} {counted : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightB config pq counted voters updates v E) :
+    (E < (getCurrentEpoch counted).toNat ∧
+      v ∈ coreSetAt counted pq (getCurrentEpoch counted)) ∨
+      follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true := by
+  unfold fallWeightB PinJointRun.wB PinJoint.weightB PinJoint.bit at pos
+  by_cases early : E < (getCurrentEpoch counted).toNat
+  · by_cases c : v ∈ coreSetAt counted pq (getCurrentEpoch counted)
+    · exact .inl ⟨early, c⟩
+    refine .inr ?_
+    simp only [early, ↓reduceIte, c, decide_false] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;>
+      cases o : decide (v ∈ quorumVoters counted \ voters) <;> simp_all
+    omega
+  · refine .inr ?_
+    simp only [early, ↓reduceIte] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;> simp_all
+
+/-- **A key active at the previous epoch and again later is active now.**
+
+From PQ, take a run from `x` to `X` and a key active at `X` in an epoch `t` from `x`'s epoch on.
+
+If it was active at `x`'s previous epoch, it is active at `x`'s epoch.
+
+Its activation is assigned and kept, and an assigned exit is kept past `t`.
+
+So a key that the run keeps active is upcoming at an end, or it pays nothing there. -/
+theorem active_now_of_prev_of_later {x X : ForkedBeaconState preset}
+    (holds : Invariant x.state) (run : Run config checks x X) (pq : .pq ≤ x.fork) {i : ℕ}
+    {t : Epoch} (prev : isActiveAt x.state (getPreviousEpoch x.state) i = true)
+    (later : isActiveAt X.state t i = true) (from_ : getCurrentEpoch x.state ≤ t) :
+    isActiveAt x.state (getCurrentEpoch x.state) i = true := by
+  obtain ⟨v, found, active⟩ := isActiveAt_eq_true_iff.mp prev
+  obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active activeW
+  have kept := Run.registryKept holds run (.inr pq)
+  obtain ⟨w', read', life⟩ := kept.life.validators i v found
+  rw [read, Option.some.injEq] at read'
+  subst read'
+  refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨UInt64.le_trans active.1 (getPreviousEpoch_le x.state), ?_⟩
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · -- The current epoch is below the sentinel, as the later epoch `t` is below the exit.
+    rw [far]
+    exact UInt64.lt_of_le_of_lt from_ (UInt64.lt_of_lt_of_le activeW.2 (by
+      rw [UInt64.le_iff_toNat_le]; exact Nat.le_of_lt_succ (w.exitEpoch.toNat_lt)))
+  · rw [← life.exitEpoch far]
+    exact UInt64.lt_of_le_of_lt from_ activeW.2
+
+/-- **A key in a later core is active at the end's epoch, or was not active the epoch before.**
+
+From PQ, take a run from `x` to `X` whose attesting sets are well formed at `X`.
+
+A key in `X`'s core of an epoch `t` from `x`'s epoch on is active at `x`'s epoch.
+
+Otherwise it was not active at `x`'s previous epoch, so the end of `x`'s epoch does not pay it. -/
+theorem active_or_idle_of_core {x X : ForkedBeaconState preset} (holds : Invariant x.state)
+    (run : Run config checks x X) (pq : .pq ≤ x.fork) (pqX : .pq ≤ X.fork)
+    (wf : AttestingSetsWellFormed X.state) {v : ValidatorIndex} {t : Epoch}
+    (member : v ∈ coreSetAt X.state pqX t) (from_ : getCurrentEpoch x.state ≤ t) :
+    isActiveAt x.state (getCurrentEpoch x.state) v.toNat = true ∨
+      isActiveAt x.state (getPreviousEpoch x.state) v.toNat = false := by
+  cases prev : isActiveAt x.state (getPreviousEpoch x.state) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds run pq prev
+      (PinBranchDrift.active_of_coreSetAt pqX wf member) from_)
+
+/-- An update of a branch admits or displaces a key at or after an epoch `E`.
+
+Then the key is active at the branch's last state in an epoch after `E`.
+
+An admitted key is in the next update's read core, or in the last state's core.
+
+A displaced key is in the update's read core. -/
+theorem active_later_of_follows (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (wf : AttestingSetsWellFormed last) {v : ValidatorIndex} {E : ℕ}
+    (moved : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt last t v.toNat = true := by
+  have lengthEq := branch.length_eq
+  have lastBound := getCurrentEpoch_succ_lt_farFuture twoSlots last
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  -- The epoch `split + k`, below the last state's, as an epoch.
+  have epochOf : ∀ k, (getCurrentEpoch split).toNat + k ≤ (getCurrentEpoch last).toNat →
+      ∃ t : Epoch, t.toNat = (getCurrentEpoch split).toNat + k := fun k le =>
+    ⟨UInt64.ofNat ((getCurrentEpoch split).toNat + k), by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]⟩
+  have spanOf : ∀ i, i < updates.length →
+      (getCurrentEpoch split).toNat + i + 2 ≤ (getCurrentEpoch last).toNat := fun i h => by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; omega
+  rcases moved with admitted | displaced
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp admitted
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    have epochJ := branch.epoch_eq j h
+    have written := (Finset.mem_sdiff.mp hx.1).1
+    obtain ⟨t, tNat⟩ := epochOf (j + 2) (by have := spanOf j h; omega)
+    refine ⟨t, by omega, ?_⟩
+    by_cases inner : j + 1 < updates.length
+    · -- The next update reads the core that this one writes.
+      rw [← branch.read_succ j inner] at written
+      exact branch.active_of_read window genesis pre (j + 1) inner written t (by omega)
+    · -- The last update writes the last state's current core.
+      rw [← branch.coreSetAt_eq_written_of_fresh window twoSlots pre j h t (by omega)
+        (by rcases max_choice (getCurrentEpoch split).toNat
+              ((getCurrentEpoch last).toNat - 1) with e | e <;>
+            rw [e] at lengthEq <;> omega)] at written
+      exact PinBranchDrift.active_of_coreSetAt pq wf written
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp displaced
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    have epochJ := branch.epoch_eq j h
+    have read := (Finset.mem_filter.mp hx.1).1
+    obtain ⟨t, tNat⟩ := epochOf (j + 1) (by have := spanOf j h; omega)
+    exact ⟨t, by omega, branch.active_of_read window genesis pre j h read t (by omega)⟩
+
+/-- **A key with a positive fall weight on A at an end is active there, or was idle before it.**
+
+Take an end's input `z` on a run to the call's state, at an epoch `E` from the split's on.
+
+The key's weight comes from a core of the call, or from a later update of branch A.
+
+Either way it is active at the call's state in an epoch from `E` on.
+
+So it is active at `E`, or it was not active at `E - 1` and the end does not pay it. -/
+theorem active_or_idle_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) (holds : Invariant z)
+    (toPulled : Run config checks ⟨.pq, z⟩ ⟨.pq, pulled⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex}
+    (pos : 0 < fallWeightA config pq pulled voters updates v (getCurrentEpoch z).toNat) :
+    isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+  -- An epoch from `E` on at which the call's state has the key active.
+  obtain ⟨t, from_, later⟩ : ∃ t : Epoch, (getCurrentEpoch z).toNat ≤ t.toNat ∧
+      isActiveAt pulled t v.toNat = true := by
+    rcases fallWeightA_pos pos with ⟨early, core⟩ | moved
+    · have prevNat := getPreviousEpoch_toNat pulled
+      have nextBound := getCurrentEpoch_succ_lt_farFuture twoSlots pulled
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      rcases core with p | c | n
+      · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf p⟩
+      · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf c⟩
+      · refine ⟨_, ?_, PinBranchDrift.active_of_coreSetAt pq wf n⟩
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+        omega
+    · exact active_later_of_follows window twoSlots genesis pre branch wf moved
+  cases prev : isActiveAt z (getPreviousEpoch z) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds toPulled (Nat.le_refl _) prev later
+      (UInt64.le_iff_toNat_le.mpr from_))
+
+/-- **A key with a positive fall weight on B at an end is active there, or was idle before it.**
+
+Take an end's input `z` on a run to the counted state, at an epoch `E` from the split's on.
+
+The key's weight comes from the counted core, or from a later update of branch B.
+
+Either way it is active at the counted state in an epoch from `E` on. -/
+theorem active_or_idle_of_fallWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wf : AttestingSetsWellFormed counted) (holds : Invariant z)
+    (toCounted : Run config checks ⟨.pq, z⟩ ⟨.pq, counted⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex}
+    (pos : 0 < fallWeightB config pq counted voters updates v (getCurrentEpoch z).toNat) :
+    isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+  obtain ⟨t, from_, later⟩ : ∃ t : Epoch, (getCurrentEpoch z).toNat ≤ t.toNat ∧
+      isActiveAt counted t v.toNat = true := by
+    rcases fallWeightB_pos pos with ⟨early, core⟩ | moved
+    · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf core⟩
+    · exact active_later_of_follows window twoSlots genesis pre branch wf moved
+  cases prev : isActiveAt z (getPreviousEpoch z) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds toCounted (Nat.le_refl _) prev later
+      (UInt64.le_iff_toNat_le.mpr from_))
+
+/-- A key active at a state's epoch is upcoming there, for a window that reaches that epoch. -/
+theorem pinUpcomingAt_of_active_now {state : BeaconState preset fork} {windowEnd : Epoch} {i : ℕ}
+    (reach : getCurrentEpoch state ≤ windowEnd)
+    (active : isActiveAt state (getCurrentEpoch state) i = true) :
+    pinUpcomingAt state windowEnd i = true := by
+  simp [pinUpcomingAt, reach, active]
+
+/-- **A key with a positive fall weight on A at an end is upcoming there, or was idle before it.**
+
+The window reaches the end's epoch. -/
+theorem upcoming_or_idle_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) (holds : Invariant z)
+    (toPulled : Run config checks ⟨.pq, z⟩ ⟨.pq, pulled⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {windowEnd : Epoch} (reach : getCurrentEpoch z ≤ windowEnd)
+    (pos : 0 < fallWeightA config pq pulled voters updates v (getCurrentEpoch z).toNat) :
+    pinUpcomingAt z windowEnd v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false :=
+  (active_or_idle_of_fallWeightA_pos window twoSlots genesis pre branch wf holds toPulled
+    pos).imp_left (pinUpcomingAt_of_active_now reach)
+
+/-- **A key with a positive fall weight on B at an end is upcoming there, or was idle before it.**
+
+The window reaches the end's epoch. -/
+theorem upcoming_or_idle_of_fallWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wf : AttestingSetsWellFormed counted) (holds : Invariant z)
+    (toCounted : Run config checks ⟨.pq, z⟩ ⟨.pq, counted⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {windowEnd : Epoch} (reach : getCurrentEpoch z ≤ windowEnd)
+    (pos : 0 < fallWeightB config pq counted voters updates v (getCurrentEpoch z).toNat) :
+    pinUpcomingAt z windowEnd v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false :=
+  (active_or_idle_of_fallWeightB_pos window twoSlots genesis pre branch wf holds toCounted
+    pos).imp_left (pinUpcomingAt_of_active_now reach)
+
+/-- **A key active later on a run exits after the run's first epoch.**
+
+From PQ, a key active at `X` in an epoch `t` from `x`'s epoch on has its exit after `x`'s epoch.
+
+An assigned exit at `x` is kept to `X`, where it is after `t`. -/
+theorem exits_after_of_active_later {x X : ForkedBeaconState preset} (holds : Invariant x.state)
+    (run : Run config checks x X) (pq : .pq ≤ x.fork) {i : ℕ} {t : Epoch} {v : Validator}
+    (found : x.state.validators.data[i]? = some v)
+    (later : isActiveAt X.state t i = true) (from_ : getCurrentEpoch x.state ≤ t) :
+    getCurrentEpoch x.state < v.exitEpoch := by
+  obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeW
+  have kept := Run.registryKept holds run (.inr pq)
+  obtain ⟨w', read', life⟩ := kept.life.validators i v found
+  rw [read, Option.some.injEq] at read'
+  subst read'
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · rw [far]
+    refine UInt64.lt_of_le_of_lt from_ (UInt64.lt_of_lt_of_le activeW.2 ?_)
+    rw [UInt64.le_iff_toNat_le]
+    exact Nat.le_of_lt_succ (w.exitEpoch.toNat_lt)
+  · rw [← life.exitEpoch far]
+    exact UInt64.lt_of_le_of_lt from_ activeW.2
+
+/-- A key that a branch update admits or displaces is held along the branch's run.
+
+An admitted key is in the next update's read core, or in the last state's current core.
+
+A displaced key is in its update's read core. -/
+theorem held_of_follows (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (toLast : Run config checks ⟨fork, split⟩ ⟨fork, last⟩) {v : ValidatorIndex} {E : ℕ}
+    (moved : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true) :
+    PinRunHeld config checks pq split last v := by
+  have lengthEq := branch.length_eq
+  rcases moved with admitted | displaced
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp admitted
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    have written := (Finset.mem_sdiff.mp hx.1).1
+    by_cases inner : j + 1 < updates.length
+    · rw [← branch.read_succ j inner] at written
+      exact branch.held_of_read pre (j + 1) inner written
+    · -- The last update writes the last state's current core.
+      have lastBound : (getCurrentEpoch last).toNat < 2 ^ 64 := UInt64.toNat_lt _
+      have spread : (getCurrentEpoch split).toNat + j + 2 = (getCurrentEpoch last).toNat := by
+        rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with
+          e | e <;> rw [e] at lengthEq <;> omega
+      rw [← branch.coreSetAt_eq_written_of_fresh window twoSlots pre j h (getCurrentEpoch last)
+        (by omega) (by omega)] at written
+      exact ⟨last, ⟨toLast⟩, ⟨.nil⟩,
+        Finset.mem_union_left _ (Finset.mem_union_right _ written)⟩
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp displaced
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    exact branch.held_of_read pre j h (Finset.mem_filter.mp hx.1).1
+
+/-- **A key with a positive fall weight on A is held along the run to the call's state.** -/
+theorem held_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split pulled : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightA config pq pulled voters updates v E) :
+    PinRunHeld config checks pq split pulled v := by
+  rcases fallWeightA_pos pos with ⟨-, core⟩ | moved
+  · refine ⟨pulled, ⟨toPulled⟩, ⟨.nil⟩, ?_⟩
+    simp only [heldCoreSets, Finset.mem_union]
+    rcases core with p | c | n
+    · exact .inl (.inl p)
+    · exact .inl (.inr c)
+    · exact .inr n
+  · exact held_of_follows window twoSlots pre branch toPulled moved
+
+/-- **A key with a positive fall weight on B is held along the run to the counted state.** -/
+theorem held_of_fallWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split counted : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
+    {voters : Finset ValidatorIndex} {v : ValidatorIndex} {E : ℕ}
+    (pos : 0 < fallWeightB config pq counted voters updates v E) :
+    PinRunHeld config checks pq split counted v := by
+  rcases fallWeightB_pos pos with ⟨-, core⟩ | moved
+  · exact ⟨counted, ⟨toCounted⟩, ⟨.nil⟩,
+      Finset.mem_union_left _ (Finset.mem_union_right _ core)⟩
+  · exact held_of_follows window twoSlots pre branch toCounted moved
+
+/-- A key's rise weight on branch A at an end of epoch `E`.
+
+It is its drift weight before the call's epoch, plus `3` while a credit is still to come. -/
+def riseWeightA (pq : .pq ≤ fork) (pulled : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  (if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
+
+/-- **A key with a positive rise weight on A is a voter, or a later update credits it.** -/
+theorem riseWeightA_pos {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < riseWeightA pq pulled voters updates v E) :
+    (E < (getCurrentEpoch pulled).toNat ∧ v ∈ voters) ∨
+      follows (creditedAt pq) updates v E = true := by
+  unfold riseWeightA PinJointRun.wA PinJoint.weightA PinJoint.bit at pos
+  cases credit : follows (creditedAt pq) updates v E
+  · refine .inl ?_
+    by_cases early : E < (getCurrentEpoch pulled).toNat
+    · refine ⟨early, ?_⟩
+      by_contra out
+      simp only [early, ↓reduceIte, out, decide_false, credit] at pos
+      split_ifs at pos <;> omega
+    · simp [early, credit] at pos
+  · exact .inr rfl
+
+/-- A key's rise weight on branch B at an end of epoch `E`.
+
+It is its drift weight before the counted epoch, plus `3` while a credit is still to come. -/
+def riseWeightB (pq : .pq ≤ fork) (counted : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  (if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
+
+/-- **A key with a positive rise weight on B is a counted voter, or a later update credits it.** -/
+theorem riseWeightB_pos {pq : .pq ≤ fork} {counted : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < riseWeightB pq counted voters updates v E) :
+    (E < (getCurrentEpoch counted).toNat ∧ v ∈ quorumVoters counted \ voters) ∨
+      follows (creditedAt pq) updates v E = true := by
+  unfold riseWeightB PinJointRun.wB PinJoint.weightB PinJoint.bit at pos
+  cases credit : follows (creditedAt pq) updates v E
+  · refine .inl ?_
+    by_cases early : E < (getCurrentEpoch counted).toNat
+    · refine ⟨early, ?_⟩
+      by_contra out
+      simp only [early, ↓reduceIte, out, decide_false, credit] at pos
+      split_ifs at pos <;> omega
+    · simp [early, credit] at pos
+  · exact .inr rfl
 
 end EthLib.Consensus.Models.Network.PinDeepJoint
