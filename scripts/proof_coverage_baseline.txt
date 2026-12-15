@@ -12579,6 +12579,11 @@ touched fusaka EthLib.Consensus.isEligibleForActivation
 touched glamsterdam EthLib.Consensus.isEligibleForActivation
 touched hegota EthLib.Consensus.isEligibleForActivation
 touched pq EthLib.Consensus.isEligibleForActivation
+touched phase0 EthLib.Consensus.isEligibleForPartialWithdrawals
+touched altair EthLib.Consensus.isEligibleForPartialWithdrawals
+touched bellatrix EthLib.Consensus.isEligibleForPartialWithdrawals
+touched shapella EthLib.Consensus.isEligibleForPartialWithdrawals
+touched dencun EthLib.Consensus.isEligibleForPartialWithdrawals
 touched pectra EthLib.Consensus.isEligibleForPartialWithdrawals
 touched fusaka EthLib.Consensus.isEligibleForPartialWithdrawals
 touched glamsterdam EthLib.Consensus.isEligibleForPartialWithdrawals
