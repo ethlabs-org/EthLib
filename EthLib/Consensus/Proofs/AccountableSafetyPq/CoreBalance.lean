@@ -862,4 +862,24 @@ theorem key_rise {g x u : ForkedBeaconState preset}
   rw [atU, ← price, atM]
   omega
 
+/-- From PQ, any set of keys held at the end rises from their least held prices by their charges.
+
+It applies to the recent voters at `u` and to its boundary keys.
+
+Those are the rise sums of `coreBalanceDrift`. -/
+theorem heldKeys_rise_le {g x u : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (unique : PubkeysDistinct x.state) (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
+      ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
+        openingSurplusAt x (keyPosition u.state k) +
+          (StakeFall.capAt u (keyPosition u.state k) -
+            StakeFall.capAt x (keyPosition u.state k))) :=
+  Finset.sum_le_sum fun _ member =>
+    key_rise genesis history tail pq caps bands unique (sub member) cover replayed
+
 end EthLib.Consensus.DirectSafety
