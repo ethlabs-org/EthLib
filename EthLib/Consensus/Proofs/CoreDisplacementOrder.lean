@@ -5,11 +5,13 @@ public import EthLib.Consensus.Proofs.CoreRankedUpdate
 /-!
 # Proofs: the order of a ranked core update
 
-`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) ranks the retained core and the
-non-exiting candidates, and its target is the first `CORE_SIZE` of them.
+`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) ranks the retained core.
 
-In a ranked update, no target incumbent is displaced, and every admitted entrant ranks before every
-displaced member.
+It ranks the non-exiting candidates with it, and its target is the first `CORE_SIZE` of them.
+
+In a ranked update, no target incumbent is displaced.
+
+Every admitted entrant ranks before every displaced member.
 
 So the new core weighs at least the retained core, in the update's input state.
 
@@ -24,8 +26,9 @@ open Base Uint64 Models
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config}
 
-/-- The retained core of `compute_core_indices_and_update_churn`: the previous core's members that
-are active at the epoch, without repeats. -/
+/-- The retained core of `compute_core_indices_and_update_churn`.
+
+It is the previous core's members that are active at the epoch, without repeats. -/
 def coreRetained (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
     Except AccessorError (List ValidatorIndex) := do
   let previous := (← getAttestingSet state pq (← liftArith (subChecked epoch 1))).core
@@ -33,8 +36,9 @@ def coreRetained (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : 
     return if isActiveValidator (← getValidator state index) epoch then some index else none
   return active.eraseDups
 
-/-- The target of `compute_core_indices_and_update_churn`: the first `CORE_SIZE`, by rank, of the
-retained core and the candidates that are not exiting. -/
+/-- The target of `compute_core_indices_and_update_churn`.
+
+It is the first `CORE_SIZE`, by rank, of the retained core and the non-exiting candidates. -/
 def coreTarget (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (epoch : Epoch) (candidates : List ValidatorIndex) :
     Except AccessorError (List ValidatorIndex) := do
@@ -186,8 +190,9 @@ private theorem admitted_of_new
   · exact absurd (stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_left _ early)) outside
   · exact late
 
-/-- **No target incumbent is displaced.** A retained member that leaves the core is outside
-the target. -/
+/-- **No target incumbent is displaced.**
+
+A retained member that leaves the core is outside the target. -/
 theorem coreUpdate_displaced_not_mem_target
     (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
@@ -201,8 +206,9 @@ theorem coreUpdate_displaced_not_mem_target
   refine outside v (stayingPerm.mem_iff.mpr inRetained) fun stays => gone ?_
   exact corePerm.mem_iff.mpr (List.mem_append_left _ stays)
 
-/-- **Rank order.** Each admitted entrant ranks before each displaced member at the epoch, so it
-weighs at least as much in the update's input state. -/
+/-- **Rank order.** Each admitted entrant ranks before each displaced member at the epoch.
+
+So it weighs at least as much in the update's input state. -/
 theorem coreUpdate_admitted_rankLt
     (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
@@ -211,7 +217,8 @@ theorem coreUpdate_admitted_rankLt
     (ranked : inInactivityLeak state = .ok false ∨ retained = [])
     {e v : ValidatorIndex} (eCore : e ∈ core) (eNew : e ∉ retained)
     (vRetained : v ∈ retained) (vGone : v ∉ core) :
-    RankLt (readRank state epoch) e v ∧ effectiveBalanceNat state v ≤ effectiveBalanceNat state e := by
+    RankLt (readRank state epoch) e v ∧
+      effectiveBalanceNat state v ≤ effectiveBalanceNat state e := by
   have vOut := coreUpdate_displaced_not_mem_target candidatesOk computed retainedOk targetOk ranked
     vRetained vGone
   obtain ⟨sorted, staying, staying', displaced, admitted, -, -, sortedOrder, reads, inSorted, -,
@@ -224,8 +231,9 @@ theorem coreUpdate_admitted_rankLt
   exact ⟨before, effectiveBalanceNat_le_of_rankLt (reads e (List.mem_of_mem_take eTarget))
     (reads v (inSorted v vRetained)) before⟩
 
-/-- **Entrants.** Each admitted entrant is active at the epoch, not slashed and not exiting in the
-update's input state. -/
+/-- **Entrants.** Each admitted entrant is active at the epoch, not slashed and not exiting.
+
+All three are read in the update's input state. -/
 theorem coreUpdate_admitted_facts
     (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
@@ -252,8 +260,9 @@ theorem coreUpdate_admitted_facts
 
 /-- **The new core lies between the target's incumbents and the retained core with the target.**
 
-It holds every retained member in the target, and each of its members is retained or in the
-target. -/
+It holds every retained member in the target.
+
+Each of its members is retained or in the target. -/
 theorem coreUpdate_core_between
     (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
@@ -289,8 +298,9 @@ theorem coreUpdate_retained_mem_target_of_short
   rw [List.take_of_length_le (by omega)]
   exact inSorted v member
 
-/-- A list's sum is at most another's when it is no longer and each of its values is at most each
-of the other's. -/
+/-- A list's sum is at most another's when it is no longer.
+
+Each of its values must be at most each of the other's. -/
 private theorem sum_le_of_each_le (f : ValidatorIndex → ℕ) :
     ∀ (low high : List ValidatorIndex), low.length ≤ high.length →
       (∀ d ∈ low, ∀ a ∈ high, f d ≤ f a) → (low.map f).sum ≤ (high.map f).sum
@@ -300,11 +310,13 @@ private theorem sum_le_of_each_le (f : ValidatorIndex → ℕ) :
     simp only [List.map_cons, List.sum_cons]
     have head := each d List.mem_cons_self a List.mem_cons_self
     have tail := sum_le_of_each_le f low high (by simpa using short)
-      fun d' inLow a' inHigh => each d' (List.mem_cons_of_mem _ inLow) a' (List.mem_cons_of_mem _ inHigh)
+      fun d' inLow a' inHigh =>
+        each d' (List.mem_cons_of_mem _ inLow) a' (List.mem_cons_of_mem _ inHigh)
     omega
 
-/-- **Stake in the selection state.** The new core weighs at least the retained core, both at the
-effective balances of the update's input state.
+/-- **Stake in the selection state.** The new core weighs at least the retained core.
+
+Both are read at the effective balances of the update's input state.
 
 Exits and balance changes can still lower core stake across epochs. -/
 theorem coreUpdate_stake_retained_le
@@ -334,7 +346,8 @@ theorem coreUpdate_stake_retained_le
   have each : ∀ d ∈ displaced, ∀ a ∈ admitted,
       effectiveBalanceNat state d ≤ effectiveBalanceNat state a := by
     intro d inDisplaced a inAdmitted
-    have dRetained : d ∈ retained := stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_right _ inDisplaced)
+    have dRetained : d ∈ retained :=
+      stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_right _ inDisplaced)
     have dGone : d ∉ core := fun inCore => by
       rcases List.mem_append.mp (corePerm.mem_iff.mp inCore) with early | late
       · exact (List.nodup_append.mp stayingNodup).2.2 d early d inDisplaced rfl
@@ -357,8 +370,9 @@ theorem coreUpdate_stake_retained_le
 
 It reads that the retained core has at most `CORE_SIZE` members.
 
-On a run from before PQ, `Run.attestingSetsSized_of_lt` gives that bound for the previous core,
-and the retained core is a part of it. -/
+On a run from before PQ, `Run.attestingSetsSized_of_lt` gives that bound for the previous core.
+
+The retained core is a part of it. -/
 theorem coreUpdate_core_eq_target
     (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
