@@ -421,22 +421,10 @@ def pqReftests (root : System.FilePath) : IO Tally := do
         tally := tally.add case.toString (after == expected)
   return tally
 
-/-- Why a Heze case waits: its state holds a builder registration without the slot it now has. -/
-def builderSlot : String :=
-  "generated before the builder registration slot, so its state does not decode here; " ++
-    "regenerated with the slot by task 388"
+/-- The Heze cases set aside, each with its reason.
 
-/-- The Heze cases set aside until pq-orbit-swarm task 388 regenerates them with the builder slot.
-
-Each one's state holds a builder registration, which gains `slot` from pq-ring's task 377. -/
-def hezePending : List (String × String) := [
-  ("process_builder_pq_registration_request__builder_shares_validator_pubkey", builderSlot),
-  ("process_builder_pq_registration_request__overwrites_registration", builderSlot),
-  ("process_builder_pq_registration_request__pq_data_already_registered", builderSlot),
-  ("process_builder_pq_registration_request__pq_data_registered_by_validator", builderSlot),
-  ("process_builder_pq_registration_request__registrations_for_two_builders", builderSlot),
-  ("process_builder_pq_registration_request__success", builderSlot),
-  ("process_validator_pq_registration_request__pq_data_registered_by_builder", builderSlot)]
+None waits: pq-orbit-swarm task 388 regenerated the cases that hold a builder registration. -/
+def hezePending : List (String × String) := []
 
 /-- The Heze reference tests of registration consolidations, at their pin in the README.
 

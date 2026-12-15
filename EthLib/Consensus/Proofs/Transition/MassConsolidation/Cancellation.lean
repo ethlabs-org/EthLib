@@ -9,7 +9,7 @@ import EthLib.Consensus.Proofs.Transition.Requests
 
 An overwrite, an exit, a slashing or a queued consolidation changes only the entry of its owner.
 
-See heze/beacon-chain.md:315–400 and 725–792 at d6491af02.
+See heze/beacon-chain.md:317–402 and 726–799 at 89dee62f9.
 
 An overwrite replaces that entry exactly (`store`, from Admission).
 
@@ -21,11 +21,11 @@ A validator already exiting keeps every entry.
 
 Every entry of another owner stays, including each consolidation entry that names the owner.
 
-So a consolidation entry goes stale when its target writes other data, or starts to exit.
+So a consolidation entry goes stale when its target registers a consolidation, or starts to exit.
 
 A slashing starts an exit too, unless the target was already exiting.
 
-Nothing marks it. An admitted self-write of the same data and threshold by the target restores it.
+Nothing marks it. An admitted self-write by the target restores it, whatever its data.
 -/
 
 @[expose] public section
@@ -39,16 +39,13 @@ def cancel (entries : Array ValidatorPQRegistration) (index : ValidatorIndex) :
     Array ValidatorPQRegistration :=
   swapRemoveRegistration entries (·.validatorIndex == index)
 
-/-- Whether a self-registration of the entry's target has the entry's data and threshold.
+/-- Whether the entry's target holds a self-registration, whatever its data and threshold.
 
-This is the Heze consolidation guard for a source other than its target and no pending blocker.
+This is the Heze target guard of a consolidation with zero data and threshold and no blocker.
 
-It is not the PQ merge test, which also drops a self-entry whose key is a legacy key.
-
-With repeated self-entries, the merge also takes the last eligible one. -/
+It is not the PQ merge test, which also drops a self-entry whose key is a legacy key. -/
 def matched (entries : Array ValidatorPQRegistration) (r : ValidatorPQRegistration) : Bool :=
-  entries.any fun s => s.validatorIndex == r.targetIndex && s.targetIndex == r.targetIndex &&
-    s.pqData == r.pqData && s.sweepThreshold == r.sweepThreshold
+  entries.any fun s => s.validatorIndex == r.targetIndex && s.targetIndex == r.targetIndex
 
 variable {entries : Array ValidatorPQRegistration} {r item : ValidatorPQRegistration}
   {index : ValidatorIndex}
@@ -113,67 +110,65 @@ theorem store_replaces (distinct : (entries.toList.map (·.validatorIndex)).Nodu
 
 /-! ## Staleness is not permanent -/
 
-/-- For a consolidation entry, the consolidation guard without a pending target is the match. -/
-theorem admits_eq_matched (apart : r.validatorIndex ≠ r.targetIndex) :
+/-- For a consolidation entry with zero data and threshold, the unblocked guard is the match. -/
+theorem admits_eq_matched (apart : r.validatorIndex ≠ r.targetIndex)
+    (zeroed : r.pqData = Vector.replicate 72 0) (unset : r.sweepThreshold = 0) :
     admits entries false r.validatorIndex r.targetIndex r.pqData r.sweepThreshold =
       matched entries r := by
-  simp [admits, matched, apart]
+  simp [admits, matched, apart, zeroed, unset]
 
-/-- A target's self-write with other data or threshold keeps an incoming entry, now unmatched. -/
+/-- A target's consolidation into another validator keeps an incoming entry, now unmatched. -/
 theorem store_stale (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
     (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
-    (differs : pqData ≠ r.pqData ∨ threshold ≠ r.sweepThreshold) :
-    r ∈ store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩ ∧
-      matched (store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩) r =
-        false := by
+    {next : ValidatorIndex} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    (away : next ≠ r.targetIndex) :
+    r ∈ store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩ ∧
+      matched (store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩) r = false := by
   refine ⟨store_keeps member apart, ?_⟩
-  cases hit : matched (store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩) r
+  cases hit : matched (store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩) r
   · rfl
   · simp only [matched, Array.any_eq_true', Bool.and_eq_true, beq_iff_eq] at hit
-    obtain ⟨s, inside, ⟨⟨owner, _⟩, data⟩, same⟩ := hit
+    obtain ⟨s, inside, owner, self⟩ := hit
     rcases (mem_store distinct).mp inside with rfl | ⟨_, other⟩
-    · rcases differs with d | t
-      · exact absurd data d
-      · exact absurd same t
+    · exact absurd self away
     · exact absurd owner other
 
-/-- A target's self-write with the entry's data and threshold keeps it and makes it match again.
+/-- A target's self-write keeps an incoming entry and makes it match, whatever its data.
 
 The entry's own owner sends nothing. -/
 theorem store_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    (slot : Slot) :
-    r ∈ store entries ⟨r.targetIndex, r.targetIndex, r.pqData, r.sweepThreshold, slot⟩ ∧
-      matched (store entries ⟨r.targetIndex, r.targetIndex, r.pqData, r.sweepThreshold, slot⟩)
-        r = true := by
+    (pqData : Vector UInt8 72) (threshold : UInt16) (slot : Slot) :
+    r ∈ store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩ ∧
+      matched (store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩) r =
+        true := by
   exact ⟨store_keeps member apart, Array.any_eq_true'.mpr ⟨_, mem_store_self, by simp⟩⟩
 
-/-- A stale entry matches again once its target's self-write is admitted with the old tuple. -/
+/-- A stale entry matches again once a self-write of its target is admitted. -/
 theorem step_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {pending : Bool}    {slot : Slot}
-    (admitted : admits entries pending r.targetIndex r.targetIndex r.pqData r.sweepThreshold =
-      true) :
-    let after := step entries pending r.targetIndex r.targetIndex r.pqData r.sweepThreshold slot
+    {pending : Bool} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    (admitted : admits entries pending r.targetIndex r.targetIndex pqData threshold = true) :
+    let after := step entries pending r.targetIndex r.targetIndex pqData threshold slot
     r ∈ after ∧ matched after r = true := by
   simp only [step, admitted, ↓reduceIte]
-  exact store_restore member apart slot
+  exact store_restore member apart pqData threshold slot
 
-/-- Two stored writes by the target, other data and then the old tuple, make the entry match again.
+/-- Two stored writes by the target, a consolidation and then a self-write, make the entry match.
 
 These are writes of `store`, not accepted requests: `step_restore` needs the second one admitted.
 
-The target's request can fail, since another self-owner may hold its old key, or it may exit. -/
+The target's request can fail, since another self-owner may hold its key, or it may exit. -/
 theorem stale_then_restore (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
     (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {pqData : Vector UInt8 72} {threshold : UInt16} {slot later : Slot}
-    (differs : pqData ≠ r.pqData ∨ threshold ≠ r.sweepThreshold) :
-    let stale := store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩
+    {next : ValidatorIndex} {pqData pqData' : Vector UInt8 72} {threshold threshold' : UInt16}
+    {slot later : Slot} (away : next ≠ r.targetIndex) :
+    let stale := store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩
     matched stale r = false ∧
-      r ∈ store stale ⟨r.targetIndex, r.targetIndex, r.pqData, r.sweepThreshold, later⟩ ∧
-      matched (store stale ⟨r.targetIndex, r.targetIndex, r.pqData, r.sweepThreshold, later⟩) r =
+      r ∈ store stale ⟨r.targetIndex, r.targetIndex, pqData', threshold', later⟩ ∧
+      matched (store stale ⟨r.targetIndex, r.targetIndex, pqData', threshold', later⟩) r =
         true := by
-  obtain ⟨kept, unmatched⟩ := store_stale distinct member apart (slot := slot) differs
-  exact ⟨unmatched, store_restore kept apart later⟩
+  obtain ⟨kept, unmatched⟩ := store_stale distinct member apart (pqData := pqData)
+    (threshold := threshold) (slot := slot) away
+  exact ⟨unmatched, store_restore kept apart pqData' threshold' later⟩
 
 /-- Cancelling a target keeps each incoming entry, now unmatched. -/
 theorem cancel_stale (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
@@ -183,7 +178,7 @@ theorem cancel_stale (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
   cases hit : matched (cancel entries r.targetIndex) r
   · rfl
   · simp only [matched, Array.any_eq_true', Bool.and_eq_true, beq_iff_eq] at hit
-    obtain ⟨s, inside, ⟨⟨owner, _⟩, _⟩, _⟩ := hit
+    obtain ⟨s, inside, owner, _⟩ := hit
     exact absurd owner ((mem_cancel distinct).mp inside).2
 
 /-! ## The steps that cancel -/
