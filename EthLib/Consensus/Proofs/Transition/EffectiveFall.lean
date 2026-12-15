@@ -751,7 +751,7 @@ private theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
     exact Nat.lt_trans early (by decide)
 
 /-- From Heze, the upgrades of a slot keep every effective balance. -/
-private theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
+theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (heze : s.fork = .hegota) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
   obtain ⟨fork, state⟩ := s
@@ -917,7 +917,7 @@ private def withdrawalState {f : Fork} (before : BeaconState preset f)
 It gives what they pay and how many entries of the queue they read.
 
 From Gloas they follow the queued builder withdrawals, and an empty parent reads nothing. -/
-private def queueRead {f : Fork} (s : BeaconState preset f) (electra : .pectra ≤ f) :
+def queueRead {f : Fork} (s : BeaconState preset f) (electra : .pectra ≤ f) :
     Except TransitionError (Array Withdrawal × ℕ) :=
   if gloas : .glamsterdam ≤ f then
     if isParentBlockFull s gloas then do
@@ -932,14 +932,14 @@ private def queueRead {f : Fork} (s : BeaconState preset f) (electra : .pectra �
     pure (partials, count)
 
 /-- What the queued partial withdrawals of a payload pay a validator. -/
-private def queuePaidAt {f : Fork} (s : BeaconState preset f) (electra : .pectra ≤ f)
+def queuePaidAt {f : Fork} (s : BeaconState preset f) (electra : .pectra ≤ f)
     (v : ValidatorIndex) : ℕ :=
   (((queueRead s electra).map fun read => withdrawnFrom read.1 v).toOption).getD 0
 
 /-- What the queued partial withdrawals of a payload pay a validator, at any fork.
 
 Before Electra there is no queue, so they pay nothing. -/
-private def queuePaidOf {f : Fork} (s : BeaconState preset f) (v : ValidatorIndex) : ℕ :=
+def queuePaidOf {f : Fork} (s : BeaconState preset f) (v : ValidatorIndex) : ℕ :=
   if electra : .pectra ≤ f then queuePaidAt s electra v else 0
 
 /-- The queued partial withdrawals of a payload pay a validator only above the activation balance.
@@ -1153,7 +1153,7 @@ private theorem withdrawals_floor {f : Fork} {s t : BeaconState preset f}
 /-- The execution part of a block keeps the withdrawals' floor.
 
 The registry it starts from must be within its limit. -/
-private theorem execution_floor {f : Fork} {s t : BeaconState preset f}
+theorem processBlockExecution_floor {f : Fork} {s t : BeaconState preset f}
     {engine : ExecutionEngine preset f} {body : BeaconBlockBody preset f}
     {bellatrix : .bellatrix ≤ f} (within : s.RegistryWithinLimit)
     (computed : processBlockExecution config checks engine s body bellatrix = .ok t)
@@ -1323,7 +1323,7 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
 
 The payload of the parent leaves it at least the smaller of its balance and its effective balance.
 -/
-private theorem parent_floor {f : Fork} {s parented t : BeaconState preset f}
+theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconState preset f}
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f} (caps : CapOrder preset)
     (ordered : ExitsOrdered s)
     (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
@@ -1572,8 +1572,8 @@ private theorem block_floor {f : Fork}
       run.parented.slot = s.slot := by
     by_cases gloas : .glamsterdam ≤ f
     · have paid := run.parentedOk gloas
-      obtain ⟨wp, rest⟩ := parent_floor caps ordered paid lifeTail found later
-        capped exiting
+      obtain ⟨wp, rest⟩ := processParentExecutionPayload_floor caps ordered paid lifeTail found
+        later capped exiting
       exact ⟨wp, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2,
         (effectiveKept_parentPayload paid).2, (frame_processParentExecutionPayload paid).slot⟩
     · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
@@ -1602,7 +1602,8 @@ private theorem block_floor {f : Fork}
           min (queuePaidOf run.headed v)
             (wp.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
     by_cases bellatrix : .bellatrix ≤ f
-    · exact execution_floor headedWithin (run.executedOk bellatrix) headedFound headedLater
+    · exact processBlockExecution_floor headedWithin (run.executedOk bellatrix) headedFound
+        headedLater
     · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
       omega
   have queue : blockQueuePaid (config := config) (checks := checks) s block v =
