@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeThresholds
 
 /-!
 # Proofs: the state transition across a fork boundary
@@ -226,7 +227,7 @@ private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch}
   simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok
   have := UInt64.le_iff_toNat_le.mp holds
   cases slashed : v.slashed
-  · by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
+  · by_cases fit : epoch.toNat + delay.toNat < 18446744073709551616 <;>
       simp [slashed, liftAccessor, liftArith, Uint64.addChecked, fit, Except.mapError, bind,
         Except.bind] at ok
     subst ok
@@ -372,7 +373,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
     -- The merge caps an effective balance, or sets a target's to its balance in increments, capped.
     --
     -- Every cap is aligned.
-    aligned := fun maxAligned holds validator member => by
+    aligned := fun maxAligned holds _ validator member => by
       obtain ⟨position, inNew, rfl⟩ := Array.mem_iff_getElem.mp member
       obtain ⟨w, keep, -, effective, -⟩ := each position (size ▸ inNew) inNew
       rw [effective]
@@ -389,6 +390,9 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
         apply UInt64.toNat_inj.mp
         rw [UInt64.toNat_mod, UInt64.toNat_sub_of_le _ _ le, UInt64.toNat_mod]
         simp [Nat.sub_mod_eq_zero_of_mod_eq]
+    -- Each threshold is a registered one, the Heze maximum, or an aligned effective balance.
+    thresholdsAligned := fun maxAligned holds _ =>
+      upgradeToPq_sweepThresholdsAligned maxAligned holds computed
     -- Both lists of flags carry over as the same sequences.
     flags := fun _ current position flagged => by
       obtain ⟨flags, found, set⟩ := flagged

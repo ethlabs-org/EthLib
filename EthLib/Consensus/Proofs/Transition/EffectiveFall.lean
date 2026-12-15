@@ -367,7 +367,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
   have slashedBalance : slashed.balances.data[i]? = registered.balances.data[i]? := by
     have notDue : ∀ epoch, ¬ SlashingPenaltyDue preset epoch atRegistered := fun _ due => by
       have charged := due.1
-      rw [sameRegistered.2.2.2, unslashed] at charged
+      rw [sameRegistered.2.2.2.1, unslashed] at charged
       exact Bool.false_ne_true charged
     by_cases electra : .pectra ≤ f
     · obtain ⟨_, _, _, _, each⟩ :=
@@ -560,7 +560,10 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
       (withdrawalMaxEffectiveBalance preset f raisedKept).toNat := by
     have credentials : raisedKept.withdrawalCredentials = old.withdrawalCredentials := by
       rw [sameRaised]; exact sameKept.2.2.1
-    rw [withdrawalMaxEffectiveBalance_of_credentials credentials, raisedSame, sameKept.2.1]
+    have threshold : raisedKept.sweepThreshold = old.sweepThreshold := by
+      rw [sameRaised]; exact sameKept.2.2.2.2
+    rw [withdrawalMaxEffectiveBalance_of_credentials credentials threshold, raisedSame,
+      sameKept.2.1]
     exact UInt64.le_iff_toNat_le.mp capped
   -- The cap of the update is the largest effective balance, or from PQ a frozen one.
   have sweepCapped : raisedKept.effectiveBalance ≤ cap := by

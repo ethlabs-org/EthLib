@@ -224,7 +224,7 @@ theorem isActiveAt_eq_true_iff {state : BeaconState preset fork} {epoch : Epoch}
 
 Before PQ a compounding validator has the cap `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-From PQ bytes 1 and 2 of its credentials store a cap of up to `MAX_EFFECTIVE_BALANCE_PQ`.
+From PQ its cap is its sweep threshold.
 
 A validator without compounding credentials has `MIN_ACTIVATION_BALANCE` at both forks.
 
@@ -263,28 +263,53 @@ theorem maxEffectiveBalancesAligned_minimal : MaxEffectiveBalancesAligned Preset
   unfold MaxEffectiveBalancesAligned
   decide
 
-/-- With aligned largest values in the preset, the largest of each validator is aligned. -/
+/-- A sweep threshold is a whole number of increments.
+
+It is from `MIN_ACTIVATION_BALANCE` to `MAX_EFFECTIVE_BALANCE_PQ` (pq/beacon-chain.md:1256–1262). -/
+def SweepThresholdWithin (preset : Preset) (threshold : Gwei) : Prop :=
+  threshold % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
+    preset.MIN_ACTIVATION_BALANCE ≤ threshold ∧ threshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
+
+/-- From PQ, every sweep threshold of the registry is a whole number of increments. -/
+def SweepThresholdsAligned (state : BeaconState preset fork) : Prop :=
+  .pq ≤ fork → ∀ validator ∈ state.validators.data,
+    validator.sweepThreshold % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+
+/-- From PQ, every sweep threshold of the registry is at least `MIN_ACTIVATION_BALANCE`. -/
+def SweepThresholdsFloored (state : BeaconState preset fork) : Prop :=
+  .pq ≤ fork → ∀ validator ∈ state.validators.data,
+    preset.MIN_ACTIVATION_BALANCE ≤ validator.sweepThreshold
+
+/-- From PQ, every sweep threshold of the registry is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+def SweepThresholdsBounded (state : BeaconState preset fork) : Prop :=
+  .pq ≤ fork → ∀ validator ∈ state.validators.data,
+    validator.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
+
+/-- With aligned largest values in the preset, the largest of each validator is aligned.
+
+From PQ its sweep threshold must be aligned. -/
 theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
-    (validator : Validator) :
+    (validator : Validator)
+    (stored : .pq ≤ fork → validator.sweepThreshold % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     withdrawalMaxEffectiveBalance preset fork validator % preset.EFFECTIVE_BALANCE_INCREMENT =
       0 := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   split
-  · dsimp only
-    split
-    · -- A stored cap is a whole number of increments, and it fits 64 bits.
-      rename_i within
-      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-      apply UInt64.toNat_inj.mp
-      simp only [UInt64.toNat_mod, UInt64.toNat_ofNat', Nat.toUInt64_eq, UInt64.toNat_zero]
-      rw [Nat.mod_eq_of_lt fits]
-      exact Nat.mul_mod_left _ _
-    · exact maxAligned.2.2.1
+  · rename_i pq
+    exact stored (by simp at pq; exact pq.1)
   · split
     · split
       · exact maxAligned.2.2.1
       · exact maxAligned.2.1
     · exact maxAligned.1
+
+/-- From PQ, a validator from a state with aligned thresholds has an aligned largest. -/
+theorem withdrawalMaxEffectiveBalance_aligned_of_mem
+    (maxAligned : MaxEffectiveBalancesAligned preset) {state : BeaconState preset fork} (thresholds : SweepThresholdsAligned state)
+    {validator : Validator} (member : validator ∈ state.validators.data) :
+    withdrawalMaxEffectiveBalance preset fork validator % preset.EFFECTIVE_BALANCE_INCREMENT =
+      0 :=
+  withdrawalMaxEffectiveBalance_aligned maxAligned validator fun pq => thresholds pq _ member
 
 /-- A registry within the limit of the preset fits 64-bit validator indices. -/
 theorem BeaconState.RegistryWithinLimit.indexable {state : BeaconState preset fork}

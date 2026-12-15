@@ -277,33 +277,63 @@ theorem effectiveBalancesAligned_setValidator {index : ValidatorIndex} {validato
     EffectiveBalancesAligned after :=
   effectiveBalancesAligned_setValidatorAt holds good (by rwa [← setValidator_eq_setValidatorAt])
 
+/-- A validator with the sweep threshold of the one it replaces keeps the thresholds aligned. -/
+theorem sweepThresholdsAligned_setValidatorAt {index : Nat} {validator old : Validator}
+    (holds : SweepThresholdsAligned state)
+    (found : getValidatorAt state index = .ok old)
+    (same : validator.sweepThreshold = old.sweepThreshold)
+    (set : state.setValidatorAt index validator = .ok after) :
+    SweepThresholdsAligned after := by
+  obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
+  intro pq other member
+  simp only [BeaconState.putValidator, RootedForkList.data_set] at member
+  rcases Array.mem_or_eq_of_mem_set (w := inside) member with kept | rfl
+  · exact holds pq other kept
+  · rw [same]
+    exact holds pq old (mem_of_getValidatorAt found)
+
+/-- The update of one effective balance keeps the sweep thresholds aligned. -/
+theorem updateEffectiveBalance_thresholdsAligned {index : Nat}
+    (holds : SweepThresholdsAligned state)
+    (computed : updateEffectiveBalance state index = .ok after) :
+    SweepThresholdsAligned after := by
+  simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
+  obtain ⟨validator, found, _, _, _, _, set⟩ := computed
+  refine sweepThresholdsAligned_setValidatorAt holds found ?_ set
+  rfl
+
 /-- The update of one effective balance keeps them aligned.
 
-The largest effective balances of the preset must be whole numbers of increments. -/
+The largest effective balances of the preset must be whole numbers of increments.
+
+From PQ the sweep thresholds must be too, since they are the caps of compounding validators. -/
 theorem updateEffectiveBalance_aligned {index : Nat}
     (maxAligned : MaxEffectiveBalancesAligned preset)
-    (holds : EffectiveBalancesAligned state)
+    (holds : EffectiveBalancesAligned state) (thresholds : SweepThresholdsAligned state)
     (computed : updateEffectiveBalance state index = .ok after) :
     EffectiveBalancesAligned after := by
   simp only [updateEffectiveBalance, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨validator, found, _, _, effectiveBalance, updated, set⟩ := computed
   refine effectiveBalancesAligned_setValidatorAt holds ?_ set
   have old := holds _ (mem_of_getValidatorAt found)
-  exact updatedEffectiveBalance_aligned (withdrawalMaxEffectiveBalance_aligned maxAligned validator)
-    old updated
+  exact updatedEffectiveBalance_aligned
+    (withdrawalMaxEffectiveBalance_aligned_of_mem maxAligned thresholds
+      (mem_of_getValidatorAt found)) old updated
 
 /-- The update of the effective balances keeps them aligned.
 
-The largest effective balances of the preset must be whole numbers of increments. -/
+The largest effective balances of the preset must be whole numbers of increments.
+
+From PQ the sweep thresholds must be too. -/
 theorem processEffectiveBalanceUpdates_aligned
     (maxAligned : MaxEffectiveBalancesAligned preset)
-    (holds : EffectiveBalancesAligned state)
+    (holds : EffectiveBalancesAligned state) (thresholds : SweepThresholdsAligned state)
     (computed : processEffectiveBalanceUpdates state = .ok after) :
     EffectiveBalancesAligned after := by
   unfold processEffectiveBalanceUpdates at computed
-  exact foldlM_ok_invariant EffectiveBalancesAligned
-    (fun _ _ _ before step => updateEffectiveBalance_aligned maxAligned before step) holds
-    computed
+  exact (foldlM_ok_invariant (fun s => EffectiveBalancesAligned s ∧ SweepThresholdsAligned s)
+    (fun _ _ _ before step => ⟨updateEffectiveBalance_aligned maxAligned before.1 before.2 step,
+      updateEffectiveBalance_thresholdsAligned before.2 step⟩) ⟨holds, thresholds⟩ computed).1
 
 /-- The update of one effective balance keeps the sizes. -/
 theorem sameSizes_updateEffectiveBalance {index : Nat}

@@ -48,6 +48,7 @@ theorem emptyGenesisState_invariant (before : fork < .altair) (genesisTime : UIn
   partialWithdrawalsInside electra :=
     absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) electra))
   registryIndexable := by simp [BeaconState.RegistryIndexable, emptyGenesisState]
+  thresholdsAligned _ pq := absurd before (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
 
 theorem EpochFrameLaws.genesisDeposit
     {R : BeaconState preset fork → BeaconState preset fork → Prop} (laws : EpochFrameLaws R)
@@ -72,7 +73,7 @@ theorem EpochFrameLaws.activateAtGenesis
   simp only [Consensus.activateAtGenesis, bind_ok_iff, liftAccessor_ok] at computed
   obtain ⟨validator, found, _, _, set⟩ := computed
   refine laws.setValidatorAt set found (by split <;> rfl) (by split <;> rfl) (fun ordered => ?_)
-    fun maxAligned _ => ?_
+    fun maxAligned _ _ => ?_
   · have le := ordered validator (mem_of_getValidatorAt found)
     split <;> exact le
   · split <;> exact min_sub_mod_mod_self _ maxAligned.1
@@ -95,7 +96,7 @@ private theorem Invariant.withGenesisValidatorsRoot {root : Root} (holds : Invar
     Invariant { state with genesisValidatorsRoot := root } :=
   ⟨holds.balancesMatch, holds.exitsOrdered, holds.ordered, holds.settled, holds.aligned,
     holds.sweepStartInside, holds.builderSweepStartInside, holds.partialWithdrawalsInside,
-    holds.registryIndexable⟩
+    holds.registryIndexable, holds.thresholdsAligned⟩
 
 /-- The genesis state built from deposits, one stage at a time.
 

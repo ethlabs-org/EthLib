@@ -27,35 +27,38 @@ open Base Uint64
 
 /-- The largest cap on an effective balance, at any fork and for any credentials.
 
-From PQ, compounding credentials can store a cap up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
+From PQ, a compounding validator's cap is its sweep threshold, at most `MAX_EFFECTIVE_BALANCE_PQ`.
+-/
 def Preset.largestEffectiveBalance (preset : Preset) : Nat :=
   max preset.MAX_EFFECTIVE_BALANCE.toNat
     (max preset.MIN_ACTIVATION_BALANCE.toNat
       (max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MAX_EFFECTIVE_BALANCE_PQ.toNat))
 
-/-- The cap on the effective balance of a validator is at most the largest cap. -/
+/-- The cap on the effective balance of a validator is at most the largest cap.
+
+From PQ its sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Preset)
-    (fork : Base.Fork) (validator : Validator) :
+    (fork : Base.Fork) (validator : Validator)
+    (stored : .pq ≤ fork → validator.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤
       preset.largestEffectiveBalance := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance Preset.largestEffectiveBalance
   split
-  · dsimp only
-    split
-    · rename_i within
-      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-      simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-      omega
-    · omega
+  · rename_i pq
+    have le := UInt64.le_iff_toNat_le.mp (stored (by simp at pq; exact pq.1))
+    omega
   · split
     · split <;> omega
     · omega
 
-/-- The bound of the cap law on an effective balance is at most the largest cap. -/
+/-- The bound of the cap law on an effective balance is at most the largest cap.
+
+From PQ the sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem capBoundAt_le_largestEffectiveBalance (preset : Preset) (fork : Base.Fork)
-    (validator : Validator) :
+    (validator : Validator)
+    (stored : .pq ≤ fork → validator.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (capBoundAt preset fork validator).toNat ≤ preset.largestEffectiveBalance := by
-  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator
+  have cap := withdrawalMaxEffectiveBalance_le_largestEffectiveBalance preset fork validator stored
   unfold capBoundAt
   split
   · unfold Preset.largestEffectiveBalance at cap ⊢

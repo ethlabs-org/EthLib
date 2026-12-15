@@ -301,14 +301,9 @@ That one must be at most the largest one for compounding credentials. -/
 theorem upgradeNext_capped {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    -- At the PQ upgrade every registration names a validator with execution credentials.
-    --
-    -- It names one with no assigned exit (spec 50179bbb9).
-    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
-      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state) :
     EffectiveBalancesCapped t.val.state :=
-  CapStep.upgrade_capped caps registered ok capped
+  CapStep.upgrade_capped caps ok capped
 
 /-- The epoch prefix before payments preserves effective-balance caps. -/
 theorem capped_epochBeforePayments

@@ -475,7 +475,8 @@ theorem initializeBeaconStateFromEth1_withinBudget {eth1BlockHash : Hash32}
   -- It comes before Electra, so there are no pending deposits and no balances left to consume.
   refine ⟨activated.validators.bound notGloas, matched, ?_, ?_, ?_,
     fun altair => absurd (Nat.lt_of_lt_of_le before altair) (Nat.lt_irrefl _),
-    fun electra => absurd electra notElectra⟩
+    fun electra => absurd electra notElectra,
+    fun pq => absurd (Nat.lt_of_lt_of_le before (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)⟩
   -- The largest effective balance is the cap before Electra.
   · intro validator member
     obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
