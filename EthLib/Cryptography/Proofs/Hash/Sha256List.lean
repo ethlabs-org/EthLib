@@ -1,7 +1,6 @@
 module
 
 public import EthLib.Cryptography.Hash.Sha256
-import EthLib.Base.Proofs.List
 
 /-!
 # SHA-256 over lists, for the kernel
@@ -112,6 +111,8 @@ It equals the library's `hash` (`hash_eq_hashList`).
 §6.2.1: the message is padded (§5.1.1) and parsed into `N` blocks of `m / 8` bytes (§5.2.1).
 
 The padded message is a list, and each block is taken from its head, so no read walks the message.
+
+§6.2.1: the hash value starts as `H^(0)` (§5.3.3).
 
 §6.2.2: for `i` from 1 to `N`, the compression of the block `M^(i)` gives `H^(i)`.
 

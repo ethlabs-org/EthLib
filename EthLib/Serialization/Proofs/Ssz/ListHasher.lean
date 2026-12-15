@@ -61,10 +61,10 @@ theorem zeroSubtree_eq_combineList (depth : Nat) :
   have same := congrArg (fun hasher : Hasher Id => hasher.zeroSubtree depth) listHasher_eq
   exact same.symm
 
-/-- The 32-byte root of a value of a lawful type, computed with the hasher on lists. -/
-theorem SszType.hashTreeRoot_eq_listHasher {α : Type} [SszType α] [LawfulSszType α] (a : α) :
+/-- The 32-byte root of a value whose root is its codec's, computed with the hasher on lists. -/
+theorem SszType.hashTreeRoot_eq_listHasher {α : Type} [SszType α] [LawfulSszProjection α] (a : α) :
     SszType.hashTreeRoot a =
       (do toChunk (← (hashTreeRootM listHasher (SszType.desc α) (SszType.toValue a)).run)) := by
-  rw [SszType.hashTreeRoot, LawfulSszType.root_eq, Ssz.hashTreeRoot_eq_listHasher]
+  rw [SszType.hashTreeRoot, LawfulSszProjection.root_eq, Ssz.hashTreeRoot_eq_listHasher]
 
 end EthLib.Serialization.Ssz
