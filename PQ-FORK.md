@@ -23,6 +23,15 @@ pq-ring is synced through 0cc049051; 468953003 (PR 201) is deferred to a fixture
 The claim is about pairs; it says nothing about balances.
 Under `late`, `source` is not the target of an applied pair either: that pair would need a finalized self-registration of `source`, by the second conjunct of `appliedConsolidations_finalized`.
 
+### A cap can fall across the upgrade
+
+`StakeFall.capAt_mono` holds on a run that starts at PQ with every threshold floored, and `window_fall_at_cap` on a window that starts at PQ.
+Across the upgrade a compounding validator's cap falls from `MAX_EFFECTIVE_BALANCE_ELECTRA` to its stored threshold, which a self-registration can set from 32 ETH up.
+`PqRing.CapFallControl` checks the cap expressions: 2,048 ETH at Heze, 100 ETH at PQ for a validator with 60 ETH that registers 100 ETH.
+It checks two validator records, not an upgrade step, and witnesses no crossing on a run from genesis.
+An illustration, not checked: a window from Heze, with 1,000 ETH effective that falls to 500 ETH before the upgrade and a registered threshold of 100 ETH, ends at its PQ cap of 500 ETH below where it started.
+From PQ the cap only rises: nothing writes a threshold after the upgrade, and a credential change only switches to compounding (`Run.withdrawalMax_mono_of_pq`).
+
 ### Premises not yet witnessed: `PinUpgradeCarries` (pq-orbit-swarm task 437)
 
 These results still take `carries : PinUpgradeCarries config .bls g` ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)), directly or through their premises.
