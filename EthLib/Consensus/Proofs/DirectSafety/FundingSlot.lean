@@ -218,7 +218,7 @@ private theorem MergeBound.increaseBalance {e : Epoch} {pre b b1 : BeaconState p
 
 /-- A transfer keeps the bound (b2ac52cef).
 
-The target only gains. The source's record is `sourceRecord`.
+The target only gains, and the source's record is `sourceRecord`.
 
 Its effective balance is at most the remainder in whole increments, so at most its balance. -/
 private theorem MergeBound.source_step {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
@@ -242,7 +242,8 @@ private theorem MergeBound.source_step {e : Epoch} {pre b b1 b2 b3 : BeaconState
     rw [read, Option.some.injEq] at wFound
     subst wFound
     refine ⟨sourceRecord preset e bal sv,
-      by simp [BeaconState.putValidator, BeaconState.putBalance], keep.trans (MergeKeep.source e bal sv), .inr ?_⟩
+      by simp [BeaconState.putValidator, BeaconState.putBalance],
+      keep.trans (MergeKeep.source e bal sv), .inr ?_⟩
     -- The effective balance is at most the rounded remainder, which is at most the balance.
     have record : (sourceRecord preset e bal sv).effectiveBalance =
         min sv.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
