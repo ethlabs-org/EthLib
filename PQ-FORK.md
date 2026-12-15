@@ -41,10 +41,13 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 - **`PinJustifiedPq.pinCoreCharge_mainnet_stress` moves deeper.** The charge does not read the sizes: 59,392 / 67,328 / 75,264 / 83,200 / 91,136 / 99,072 ETH at depths 0 to 5.
   The margin of the stress core of `CORE_SIZE` members at 32 ETH, at 80%, does: 78,643.2 ETH at 6,144, 91,750.4 ETH at 7,168.
   Old: below the margin at depth 0 and above it at depth 4 (the core charge alone was below the margin through depth 2 and above it from depth 3). New: below at depth 4 and above at depth 5. Nothing weakens; the theorem bounds the core charge only, not the whole reserve.
-- **Task 414's block budget.** 224 (`7,168 / 32`) is the core's average a slot, and attester slashings and orbit signatures share the 1,024-signature budget with the core.
-  A block holds four slots of average core votes when it carries 128 orbit signatures and no attester slashings (`1,024 − 128 = 896 = 4 × 224`), or 128 slashing signatures under core-first selection; with both, `1,024 − 256 = 768`, it holds three.
+- **Task 414's block budget.** Its four-slot and three-slot figures count average slots of core votes.
+  A slot's 256 seats (8,192 / 32) hold 224 core members on average at 7,168 / 1,024 (`7,168 / 32`), with a standard deviation of about 5, and up to 256.
+  What holds exactly: with no attester slashings, four whole slot committees, `4 × 256 = 1,024` signatures, always fit a block.
+  With a full load of 128 slashing signatures, 896 remain: four average slots of core votes (`4 × 224`), but only three and a half slots whose seats are all core (`3.5 × 256`).
+  Orbit signatures share the same budget: 128 orbit signatures and no slashings also leave 896; with both, `1,024 − 256 = 768` remain, three average slots and three whole slots.
   At 7,168 with the former cap of 256 a full orbit cap left `768 = 3 × 224 + 96`, three slots; at the old sizes `768 = 4 × 192`.
-  `coreFits` reads `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, not the orbit cap, so no Lean statement changes. The [mainnet table](#mainnet-missed-slots-tolerated) rows, old → new:
+  `coreFits` reads the actual core demand against `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, not an average or the orbit cap, so no Lean statement changes. The [mainnet table](#mainnet-missed-slots-tolerated) rows, old → new:
 
   | Row | Old (6,144, 192 a slot) | New (7,168, 224 a slot) |
   |---|---|---|
@@ -758,16 +761,19 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
 ### Mainnet: missed slots tolerated
 
 These figures are conditional on `coreFits`, which tests the actual count of honest voters outside the orbit in the gap. They are not unconditional mainnet tolerances.
-PQ shuffles core and orbit together, so 224 (`CORE_SIZE / SLOTS_PER_EPOCH` = 7,168 / 32, from pq-orbit fb56b74f1) is the core's average a slot, not its maximum. For the whole attesting set of 8,192, 256 members a slot gives conservative gaps of 4 and 3 for budgets of 1,024 and 896.
+PQ shuffles core and orbit together, so 224 (`CORE_SIZE / SLOTS_PER_EPOCH` = 7,168 / 32, from pq-orbit fb56b74f1) is the core's average a slot, with a standard deviation of about 5, not its maximum, which is a slot's 256 seats.
+So the gaps below count average slots of core votes.
+What holds exactly: for the whole attesting set of 8,192, 256 members a slot gives conservative gaps of 4 and 3 for budgets of 1,024 and 896; four whole slot committees always fit a block with no attester slashings, and with a full load of slashings the 896 left hold three and a half slots whose seats are all core.
 The honest block takes the core votes first; a block that also carries the full orbit cap of 128 (pq-orbit eda0e51e7) leaves 896 for the core.
-Orbit signatures and attester slashings share the budget with the core: with 128 orbit signatures and no slashings a block keeps 1,024 − 128 = 896 = 4 × 224 signatures for the core, four slots at the average; with 128 slashing signatures and core-first selection it also keeps four; with both it keeps 768, three. At 7,168 with the former cap of 256 a full orbit cap left 768 = 3 × 224 + 96; at the old sizes 768 = 4 × 192.
+Orbit signatures and attester slashings share the budget with the core: with 128 orbit signatures and no slashings a block keeps 1,024 − 128 = 896 = 4 × 224 signatures for the core, four slots at the average; with 128 slashing signatures and core-first selection it also keeps four at the average; with both it keeps 768, three.
+`coreFits` reads the actual core demand in the gap, not the average, so the Lean statements need no change. At 7,168 with the former cap of 256 a full orbit cap left 768 = 3 × 224 + 96; at the old sizes 768 = 4 × 192.
 Each of the 31 non-last slots needs a proposal at most `g` slots after it in its epoch, so an epoch needs `⌈31 / g⌉` proposals, slot 31 among them.
 The longest run of misses is `g`, slots 0 to `g - 1` after a proposal at slot 31 of the epoch before; inside an epoch it is `g - 1`.
 
 | Block | Signature budget `B` | Largest gap `g` | Proposals needed an epoch | Missed slots tolerated an epoch | Longest run of consecutive misses |
 |---|---|---|---|---|---|
-| No attester slashings, 224 core votes a slot | 1,024 | 4 (896 ≤ 1,024) | 8 | 24 | 4 |
-| Reduced budget, for illustration: attester slashings use 128, 224 core votes a slot | 896 | 4 (896 ≤ 896) | 8 | 24 | 4 |
+| No attester slashings, 224 core votes a slot on average | 1,024 | 4 (896 ≤ 1,024) | 8 | 24 | 4 |
+| Reduced budget, for illustration: attester slashings use 128, 224 core votes a slot on average | 896 | 4 (896 ≤ 896) | 8 | 24 | 4 |
 | Guide order, with orbit votes slot by slot (holds only under the guide's fourth rule, accepted below, with at most 16 waiting slots; or under the current ordering when `(k - 1) * d + 1 ≤ 16` for `k` waiting slots and at most `d` distinct data a slot, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`) | 896 | 3 (3 × 256 = 768; four slots take 4 × 224 + 128 = 1,024) | 11 | 21 | 3 |
 
 ### Spec finding, accepted with a fix: the guide's ordering let single attestations crowd out honest core votes
