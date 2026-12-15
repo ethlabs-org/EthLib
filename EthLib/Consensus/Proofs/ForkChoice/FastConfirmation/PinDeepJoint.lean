@@ -592,4 +592,36 @@ theorem fallWeightB_pos {config : Config} {pq : .pq ≤ fork} {counted : BeaconS
     cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
       cases d : follows (updateDisplaced config pq) updates v E <;> simp_all
 
+/-- **A key active at the previous epoch and again later is active now.**
+
+From PQ, take a run from `x` to `X` and a key active at `X` in an epoch `t` from `x`'s epoch on.
+
+If it was active at `x`'s previous epoch, it is active at `x`'s epoch.
+
+Its activation is assigned and kept, and an assigned exit is kept past `t`.
+
+So a key that the run keeps active is upcoming at an end, or it pays nothing there. -/
+theorem active_now_of_prev_of_later {x X : ForkedBeaconState preset}
+    (holds : Invariant x.state) (run : Run config checks x X) (pq : .pq ≤ x.fork) {i : ℕ}
+    {t : Epoch} (prev : isActiveAt x.state (getPreviousEpoch x.state) i = true)
+    (later : isActiveAt X.state t i = true) (from_ : getCurrentEpoch x.state ≤ t) :
+    isActiveAt x.state (getCurrentEpoch x.state) i = true := by
+  obtain ⟨v, found, active⟩ := isActiveAt_eq_true_iff.mp prev
+  obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active activeW
+  have kept := Run.registryKept holds run (.inr pq)
+  obtain ⟨w', read', life⟩ := kept.life.validators i v found
+  rw [read, Option.some.injEq] at read'
+  subst read'
+  refine isActiveAt_eq_true_iff.mpr ⟨v, found, ?_⟩
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨UInt64.le_trans active.1 (getPreviousEpoch_le x.state), ?_⟩
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · -- The current epoch is below the sentinel, as the later epoch `t` is below the exit.
+    rw [far]
+    exact UInt64.lt_of_le_of_lt from_ (UInt64.lt_of_lt_of_le activeW.2 (by
+      rw [UInt64.le_iff_toNat_le]; exact Nat.le_of_lt_succ (w.exitEpoch.toNat_lt)))
+  · rw [← life.exitEpoch far]
+    exact UInt64.lt_of_le_of_lt from_ activeW.2
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
