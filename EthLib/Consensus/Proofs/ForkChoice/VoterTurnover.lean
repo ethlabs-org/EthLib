@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Accessors
+import EthLib.Consensus.Proofs.Accessors
 
 /-!
 # Proofs: the voters that a core-only read drops
