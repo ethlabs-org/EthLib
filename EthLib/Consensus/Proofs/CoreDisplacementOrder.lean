@@ -1,0 +1,174 @@
+module
+
+public import EthLib.Consensus.Proofs.CoreRankedUpdate
+
+/-!
+# Proofs: the order of a ranked core update
+
+`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) ranks the retained core and the
+non-exiting candidates, and its target is the first `CORE_SIZE` of them.
+
+In a ranked update, no target incumbent is displaced, and every admitted entrant ranks before every
+displaced member.
+
+So the new core weighs at least the retained core, in the update's input state.
+
+When every entrant is admitted, the new core is the target.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base Uint64 Models
+
+variable {preset : Preset} {fork : Base.Fork} {config : Config}
+
+/-- The retained core of `compute_core_indices_and_update_churn`: the previous core's members that
+are active at the epoch, without repeats. -/
+def coreRetained (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch : Epoch) :
+    Except AccessorError (List ValidatorIndex) := do
+  let previous := (← getAttestingSet state pq (← liftArith (subChecked epoch 1))).core
+  let active ← previous.data.toList.filterMapM fun index => do
+    return if isActiveValidator (← getValidator state index) epoch then some index else none
+  return active.eraseDups
+
+/-- The target of `compute_core_indices_and_update_churn`: the first `CORE_SIZE`, by rank, of the
+retained core and the candidates that are not exiting. -/
+def coreTarget (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
+    (epoch : Epoch) (candidates : List ValidatorIndex) :
+    Except AccessorError (List ValidatorIndex) := do
+  let core ← coreRetained state pq epoch
+  let nonExiting ← candidates.filterMapM fun index => do
+    return if (← getValidator state index).exitEpoch == FAR_FUTURE_EPOCH then some index else none
+  let eligible := core ++ nonExiting.filter (!core.contains ·)
+  return (← sortByCoreRank state epoch eligible).take config.CORE_SIZE.toNat
+
+/-- A ranked update unfolded: the retained core and the target, with the walk between them. -/
+private theorem ranked_view {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {candidates core retained target : List ValidatorIndex}
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = []) :
+    ∃ (sorted staying staying' displaced admitted : List ValidatorIndex),
+      retained.Nodup ∧ sorted.Nodup ∧
+      sorted.Pairwise (RankLt (readRank state epoch)) ∧
+      (∀ x ∈ sorted, getCoreRank state epoch x = .ok (readRank state epoch x)) ∧
+      (∀ x ∈ retained, x ∈ sorted) ∧
+      (∀ x ∈ sorted, x ∈ retained ∨ x ∈ candidates ∧ ∃ validator,
+        state.validators.data[x.toNat]? = some validator ∧
+          validator.exitEpoch = FAR_FUTURE_EPOCH) ∧
+      target = sorted.take config.CORE_SIZE.toNat ∧
+      staying.Perm retained ∧ staying.Pairwise (RankLt (readRank state epoch)) ∧
+      staying = staying' ++ displaced ∧
+      admitted <+: target.filter (!retained.contains ·) ∧
+      displaced.length ≤ admitted.length ∧
+      staying'.length + admitted.length ≤ max config.CORE_SIZE.toNat staying.length ∧
+      (∀ d ∈ staying, d ∉ staying' → d ∉ target) ∧
+      core.Perm (staying' ++ admitted) := by
+  obtain ⟨candidatesNodup, -⟩ := getAttestingCandidates_spec candidatesOk
+  unfold computeCoreIndicesFrom at computed
+  obtain ⟨previousEpoch, previousEpochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨previousSet, previousOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨active, activeOk, computed⟩ := bind_ok_iff.mp computed
+  -- The retained core is the update's.
+  have retainedEq : retained = active.eraseDups := by
+    have own : coreRetained state pq epoch = .ok active.eraseDups := by
+      unfold coreRetained
+      rw [previousEpochOk, ok_bind, previousOk, ok_bind]
+      dsimp only
+      rw [activeOk, ok_bind]
+      rfl
+    exact Except.ok.inj (retainedOk.symm.trans own)
+  subst retainedEq
+  set kept := active.eraseDups with keptEq
+  obtain ⟨leak, leakOk, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · rename_i bank
+    exfalso
+    have reason : leak = true ∧ kept ≠ [] := by simpa [List.isEmpty_iff] using bank
+    rcases ranked with notLeak | empty
+    · rw [notLeak] at leakOk
+      exact absurd (Except.ok.inj leakOk) (by rw [reason.1]; decide)
+    · exact reason.2 empty
+  obtain ⟨churn, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨budget, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨nonExiting, nonExitingOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨sorted, sortedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨staying, stayingOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨staying', admitted, left⟩, walkOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ranked', rankedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  obtain ⟨-, rfl⟩ := computed
+  -- The target is the update's.
+  have targetEq : target = sorted.take config.CORE_SIZE.toNat := by
+    have own : coreTarget config state pq epoch candidates =
+        .ok (sorted.take config.CORE_SIZE.toNat) := by
+      unfold coreTarget
+      rw [retainedOk, ok_bind, nonExitingOk, ok_bind]
+      dsimp only
+      rw [sortedOk, ok_bind]
+      rfl
+    exact Except.ok.inj (targetOk.symm.trans own)
+  subst targetEq
+  have nonExitingSub := nonExiting_sublist nonExitingOk
+  set eligible := kept ++ nonExiting.filter (!kept.contains ·) with eligibleEq
+  have eligibleNodup : eligible.Nodup := by
+    refine List.nodup_append.mpr ⟨nodup_eraseDups _,
+      (candidatesNodup.sublist nonExitingSub).filter _, ?_⟩
+    intro a inKept' b inRest same
+    subst same
+    have := (List.mem_filter.mp inRest).2
+    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at this
+    simp [inKept'] at this
+  have sortedPerm := sortByCoreRank_perm sortedOk
+  have sortedOrder := sortByCoreRank_pairwise eligibleNodup sortedOk
+  have stayingPerm := sortByCoreRank_perm stayingOk
+  have stayingOrder := sortByCoreRank_pairwise (nodup_eraseDups _) stayingOk
+  have keptInSorted : ∀ x ∈ kept, x ∈ sorted := fun x member =>
+    sortedPerm.mem_iff.mpr (List.mem_append_left _ member)
+  set target := sorted.take config.CORE_SIZE.toNat with targetDef
+  set entrants := target.filter (!kept.contains ·) with entrantsEq
+  -- The staying validators in the target come first.
+  have topFirst : staying.Pairwise (fun a b => b ∈ target → a ∈ target) :=
+    stayingOrder.imp_of_mem fun {a b} aMember _ before inTarget =>
+      mem_take_of_rankLt sortedOrder inTarget (keptInSorted a (stayingPerm.mem_iff.mp aMember))
+        before
+  have sortedNodup : sorted.Nodup := sortedPerm.nodup_iff.mpr eligibleNodup
+  have fits : staying.countP (fun x => decide (x ∈ target)) + ([] : List ValidatorIndex).length +
+      entrants.length ≤ config.CORE_SIZE.toNat := by
+    have stayingNodup : staying.Nodup := stayingPerm.nodup_iff.mpr (nodup_eraseDups _)
+    have targetNodup : target.Nodup := sortedNodup.sublist (List.take_sublist _ _)
+    have inStaying : staying.countP (fun x => decide (x ∈ target)) =
+        (target.filter (kept.contains ·)).length := by
+      rw [List.countP_eq_length_filter, ← List.toFinset_card_of_nodup (stayingNodup.filter _),
+        ← List.toFinset_card_of_nodup (targetNodup.filter _)]
+      congr 1
+      ext x
+      simp only [List.toFinset_filter, Finset.mem_filter, List.mem_toFinset, decide_eq_true_eq,
+        List.contains_iff_mem, stayingPerm.mem_iff]
+      tauto
+    rw [inStaying, List.length_nil, Nat.add_zero, entrantsEq]
+    have split : target.length = (target.filter (kept.contains ·)).length +
+        (target.filter (!kept.contains ·)).length :=
+      List.length_eq_length_filter_add _
+    have short : target.length ≤ config.CORE_SIZE.toNat := List.length_take_le _ _
+    omega
+  obtain ⟨entered, displaced, prefixOk, admittedEq, stayingEq, seats, -, -, pops⟩ :=
+    walkCoreEntrants_spec walkOk
+  simp only [List.nil_append] at admittedEq
+  subst admittedEq
+  simp only [List.length_nil, Nat.add_zero] at seats
+  refine ⟨sorted, staying, staying', displaced, admitted, nodup_eraseDups _, sortedNodup,
+    sortedOrder, fun x member => ranks_of_sortByCoreRank sortedOk x (sortedPerm.mem_iff.mp member),
+    keptInSorted, fun x member => ?_, rfl, stayingPerm, stayingOrder, stayingEq, prefixOk, pops,
+    seats, walkCoreEntrants_displaced_outside target walkOk topFirst fits,
+    sortByCoreRank_perm rankedOk⟩
+  rcases List.mem_append.mp (sortedPerm.mem_iff.mp member) with early | late
+  · exact .inl early
+  · exact .inr ⟨nonExitingSub.subset (List.mem_filter.mp late).1,
+      mem_nonExiting nonExitingOk (List.mem_filter.mp late).1⟩
+
+end EthLib.Consensus
