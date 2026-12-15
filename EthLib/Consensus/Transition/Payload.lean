@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListEq
 public import EthLib.Consensus.Builders
 public import EthLib.Consensus.Containers.Bid
 public import EthLib.Consensus.Transition.Basic
@@ -206,7 +207,9 @@ def SignedExecutionPayloadBid.signatureEmpty (signed : SignedExecutionPayloadBid
   -- Before PQ: the BLS point at infinity, as EIP-7732 specifies.
   if before : fork < .pq then signed.signature before == Signatures.G2_POINT_AT_INFINITY
   -- From PQ: the leanXMSS signature of zero bytes only.
-  else signed.xmssSignature (Nat.le_of_not_lt before) == Vector.replicate _ 0
+  --
+  -- The 2,264 bytes are compared through their lists, which the kernel reduces cheaply.
+  else Base.vectorBEq (signed.xmssSignature (Nat.le_of_not_lt before)) (Vector.replicate _ 0)
 
 /-- The checks of the builder of a bid. -/
 def checkBidBuilder (config : Config) (checks : SignatureChecks)
@@ -249,14 +252,20 @@ def checkExecutionPayloadBid (config : Config) (checks : SignatureChecks)
   ensure (bid.slot = state.slot) (.bidWrongSlot bid.slot state.slot)
   ensure (GENESIS_SLOT < state.slot) .bidAtGenesis
   -- Its parent block hash is the latest block hash, and its block hash differs from it.
+  --
+  -- Hashes and roots are compared through their lists, which the kernel reduces cheaply.
+  have := Base.vectorDecEq bid.parentBlockHash (state.latestBlockHash gloas)
   ensure (bid.parentBlockHash = state.latestBlockHash gloas)
     (.bidWrongParentHash bid.parentBlockHash (state.latestBlockHash gloas))
+  have := Base.vectorDecEq bid.blockHash bid.parentBlockHash
   ensure (bid.blockHash ≠ bid.parentBlockHash) (.bidRepeatsParentHash bid.blockHash)
   -- Its parent block root is the block root at slot `s - 1`.
   let parentRoot ← liftAccessor (getBlockRootAtSlot state (state.slot - 1))
+  have := Base.vectorDecEq bid.parentBlockRoot parentRoot
   ensure (bid.parentBlockRoot = parentRoot) (.bidWrongParentRoot bid.parentBlockRoot parentRoot)
   -- Its previous RANDAO is the mix of the current epoch.
   let mix ← liftAccessor (getRandaoMix state (getCurrentEpoch state))
+  have := Base.vectorDecEq bid.prevRandao mix
   ensure (bid.prevRandao = mix) (.bidWrongRandao bid.prevRandao mix)
 
 /-- The payment that a bid with a value owes to the proposer of its block. -/

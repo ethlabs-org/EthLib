@@ -1,5 +1,7 @@
 module
 
+public import EthLib.Base.Proofs.ListEq
+public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.Transition.TargetFlags
 public import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 public import EthLib.Consensus.Proofs.Transition.BlockRewards
@@ -245,11 +247,11 @@ private theorem getAttestationParticipationFlagIndices_target {data : Attestatio
   · -- From Gloas the payload vote is read, and it changes only the head flag.
     obtain ⟨matching, matched⟩ := payload gloas
     simp only [getAttestationParticipationFlagIndices, rootOk, headOk, gloas, ↓reduceDIte,
-      matched, ← source]
+      matched, ← source, Base.vectorBEq_eq_beq, checkpointBEq_eq_beq]
     refine ⟨_, rfl, fun same => ?_⟩
     simp [same, onTime]
   · simp only [getAttestationParticipationFlagIndices, rootOk, headOk, gloas, ↓reduceDIte,
-      ← source]
+      ← source, Base.vectorBEq_eq_beq, checkpointBEq_eq_beq]
     refine ⟨_, rfl, fun same => ?_⟩
     simp [same, onTime]
 
