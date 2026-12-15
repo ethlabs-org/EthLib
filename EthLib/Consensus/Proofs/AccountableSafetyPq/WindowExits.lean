@@ -736,6 +736,78 @@ theorem Run.booked_held_or_popped (window : RingWindow preset) (caps : CapOrder 
     exact run_slashed_exit_assigned (shared.append pre) genesis caps delay _ _ read slashed unexited
   · exact .inr popped
 
+/-- **Booked members of `x`'s next core split into keys priced where held, and popped members.**
+
+Take members of `x`'s next core, each with a booking charge of a tail from `x`.
+
+Each has its key at `x`, given by `keyOf`.
+
+The members held by key wherever their bookings can be made cost at least their least held prices.
+
+Each other member was popped by an update of the run from `x` to some state of the tail.
+
+It needs no collision among the legacy keys that the run derives. -/
+theorem Run.bookedKeys_held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    (post : Finset ValidatorIndex) (core : post ⊆ heldCore pq x (getCurrentEpoch x + 1))
+    (keyOf : ValidatorIndex → BLSPubkey)
+    (keyed : ∀ v ∈ post, ∃ old, x.validators.data[v.toNat]? = some old ∧ old.pubkey = keyOf v)
+    (booked : ValidatorIndex → ℕ) (charged : PinPostBooked config checks tail post booked) :
+    ∃ held ⊆ post,
+      ∑ k ∈ held.image keyOf, (minWeight tail k).getD 0 ≤ Models.stake booked held ∧
+      ∀ v ∈ post \ held, ∃ (ms : BeaconState preset fork)
+        (pre : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+        (rest : Run config checks ⟨fork, ms⟩ ⟨fork, u⟩), pre.append rest = tail ∧
+        ∃ updates, Run.CoreLedger pq pre ms (coreEntryChurnCap config preset) updates ∧
+          ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+  classical
+  -- A member is held when, at each split where it has no exit, a held core has its key.
+  let held := post.filter fun v => ∀ (ms : BeaconState preset fork)
+    (pre : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩) (rest : Run config checks ⟨fork, ms⟩ ⟨fork, u⟩)
+    (w : Validator), pre.append rest = tail → ms.validators.data[v.toNat]? = some w →
+      w.exitEpoch = FAR_FUTURE_EPOCH → keyOf v ∈ heldRefKeys ms
+  -- The keys at `x` are distinct, so `keyOf` tells the members apart.
+  have uniqueX : PubkeysDistinct x := by
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis fun bad => ?_
+    refine clear (LegacyKeyCollision.mono ?_ bad)
+    rw [Run.legacyKeys_append]
+    exact List.subset_append_left _ _
+  have distinct : ∀ a ∈ held, ∀ b ∈ held, keyOf a = keyOf b → a = b := by
+    intro a inA b inB same
+    obtain ⟨oldA, foundA, keyA⟩ := keyed a (Finset.mem_filter.mp inA).1
+    obtain ⟨oldB, foundB, keyB⟩ := keyed b (Finset.mem_filter.mp inB).1
+    exact UInt64.toNat_inj.mp (uniqueX.index_eq foundA foundB (keyA.trans (same.trans keyB.symm)))
+  refine ⟨held, Finset.filter_subset _ _, ?_, ?_⟩
+  · refine minWeight_sum_le_booked tail held booked
+      (fun v member => charged v (Finset.mem_filter.mp member).1) keyOf distinct ?_
+    intro v member m pre rest w split read unexited
+    obtain ⟨inPost, always⟩ := Finset.mem_filter.mp member
+    obtain ⟨mf, ms⟩ := m
+    -- The tail stays at PQ, the last fork.
+    obtain rfl : mf = fork :=
+      (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
+        (fork_eq_pq pq).symm
+    obtain ⟨old, found, oldKey⟩ := keyed v inPost
+    obtain ⟨key, unique, -⟩ := Run.booked_held_or_popped window caps twoSlots delay genesis pq
+      shared tail clear (core inPost) found pre rest split read unexited
+    exact ⟨key.trans oldKey, unique, always ms pre rest w split read unexited⟩
+  · intro v member
+    obtain ⟨inPost, notHeld⟩ := Finset.mem_sdiff.mp member
+    simp only [held, Finset.mem_filter, not_and] at notHeld
+    push Not at notHeld
+    obtain ⟨ms, pre, rest, w, split, read, unexited, missing⟩ := notHeld inPost
+    obtain ⟨old, found, oldKey⟩ := keyed v inPost
+    obtain ⟨-, -, heldOr⟩ := Run.booked_held_or_popped window caps twoSlots delay genesis pq
+      shared tail clear (core inPost) found pre rest split read unexited
+    rcases heldOr with inHeld | popped
+    · exact absurd (oldKey ▸ inHeld) missing
+    · exact ⟨ms, pre, rest, split, popped⟩
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
