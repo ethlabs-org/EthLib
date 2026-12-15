@@ -15,7 +15,7 @@ Both figures are the peak of `lake env lean` on a file holding only that compari
 
 That made every PQ block costly to check in the kernel (pq-orbit-swarm task 469).
 
-`Base.vectorBEq` is `==` through the lists of two vectors.
+`Base.vectorBEq` is the Boolean equality of two vectors, through their lists.
 
 `Base.vectorDecEq` decides the equality of two vectors through their lists.
 
@@ -28,7 +28,7 @@ The transition uses them where it compares vectors on the PQ slot and block path
 
 namespace EthLib.Base
 
-/-- `a == b` for two vectors, through their lists. -/
+/-- The Boolean equality of two vectors, through their lists. -/
 def vectorBEq {α : Type u} [BEq α] {n : Nat} (a b : Vector α n) : Bool :=
   a.toList == b.toList
 
