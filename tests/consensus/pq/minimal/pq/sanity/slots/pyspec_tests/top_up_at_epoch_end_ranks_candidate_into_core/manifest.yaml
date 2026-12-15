@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: sanity
+handler: slots
+suite: pyspec_tests
+case: top_up_at_epoch_end_ranks_candidate_into_core
