@@ -104,6 +104,24 @@ def fallWeightB (config : Config) (pq : .pq ≤ fork) (counted : BeaconState pre
       (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
     ((2 : ℕ) : ℤ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E)
 
+/-- A key's rise weight on branch A at an end of epoch `E`.
+
+It is its drift weight before the call's epoch, plus `3` while a credit is still to come. -/
+def riseWeightA (pq : .pq ≤ fork) (pulled : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  (if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
+
+/-- A key's rise weight on branch B at an end of epoch `E`.
+
+It is its drift weight before the counted epoch, plus `3` while a credit is still to come. -/
+def riseWeightB (pq : .pq ≤ fork) (counted : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  (if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
+
 /-- A key's rise at an end that its end bound does not cover, else `0`. -/
 def outsideRise (up : ForkedBeaconState preset → ValidatorIndex → Bool) (v : ValidatorIndex)
     (z w : ForkedBeaconState preset) : ℕ :=
@@ -175,9 +193,13 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
               (fun e => 2 + fallLastB (pinDepth pulled fin) e) runB +
             11 * pinUplift split pulled fin : ℕ) : ℤ) +
         3 * runA.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters
-          updatesA updatesB, ((inflow v z w + outsideRise up v z w : ℕ) : ℤ)) +
+          updatesA updatesB, ((inflow v z w +
+            (if 0 < riseWeightA pq pulled voters updatesA v (getCurrentEpoch z.state).toNat then
+              outsideRise up v z w else 0) : ℕ) : ℤ)) +
         6 * runB.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters
-          updatesA updatesB, ((inflow v z w + outsideRise up v z w : ℕ) : ℤ)) +
+          updatesA updatesB, ((inflow v z w +
+            (if 0 < riseWeightB pq counted voters updatesB v (getCurrentEpoch z.state).toNat then
+              outsideRise up v z w else 0) : ℕ) : ℤ)) +
         7 * runA.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters
           updatesA updatesB, (due v z w : ℤ)) +
         5 * runB.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters
@@ -365,13 +387,31 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     refine Finset.sum_congr rfl fun v _ => ?_
     simp only [outsideRise, keyRise]
     split <;> push_cast <;> ring
-  have inflowA := conv runA ρA 3 (fun v z w => inflow v z w + outsideRise up v z w)
+  -- A key's uncovered rise counts only where its rise weight is positive.
+  have gated : ∀ (ρ : ValidatorIndex → ℕ → ℤ), (fun z w => ∑ v ∈ U,
+      max (ρ v (getCurrentEpoch z.state).toNat) 0 *
+        ((inflow v z w + outsideRise up v z w : ℕ) : ℤ)) =
+      fun z w => ∑ v ∈ U, max (ρ v (getCurrentEpoch z.state).toNat) 0 *
+        ((inflow v z w + (if 0 < ρ v (getCurrentEpoch z.state).toNat then
+          outsideRise up v z w else 0) : ℕ) : ℤ) := fun ρ => by
+    funext z w
+    refine Finset.sum_congr rfl fun v _ => ?_
+    split
+    · rfl
+    · rename_i nonpos
+      rw [max_eq_right (not_lt.mp nonpos), zero_mul, zero_mul]
+  rw [outside] at endsA' endsB'
+  rw [gated ρA] at endsA'
+  rw [gated ρB] at endsB'
+  have inflowA := conv runA ρA 3 (fun v z w => inflow v z w +
+      (if 0 < ρA v (getCurrentEpoch z.state).toNat then outsideRise up v z w else 0))
     fun v E low => by
       have := riseA v E low
       have : PinDeepGeneric.riseExtraA d (E - (getCurrentEpoch split).toNat) ≤ 1 := by
         unfold PinDeepGeneric.riseExtraA; split <;> omega
       push_cast at *; omega
-  have inflowB := conv runB ρB 6 (fun v z w => inflow v z w + outsideRise up v z w)
+  have inflowB := conv runB ρB 6 (fun v z w => inflow v z w +
+      (if 0 < ρB v (getCurrentEpoch z.state).toNat then outsideRise up v z w else 0))
     fun v E low => by
       have := riseB v E low
       have : PinDeepGeneric.riseExtraB d (E - (getCurrentEpoch split).toNat) ≤ 3 := by
@@ -387,7 +427,6 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       have : fallLastB d (E - (getCurrentEpoch split).toNat) ≤ 3 := by
         unfold fallLastB; split_ifs <;> omega
       push_cast at *; omega
-  rw [outside] at endsA' endsB'
   -- The uplift, at most `11` per unit of the cohort's.
   let upA := fun v : ValidatorIndex =>
     -PinJointRun.wA pq pulled voters v +
@@ -527,6 +566,10 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
         2 * stake (fun v => balanceAt pulled v.toNat) (Pc \ Pn) +
         stake (fun v => balanceAt pulled v.toNat) (Pn \ Pc) := rfl
   rw [turnP, turnB]
+  -- The gates read the rise weights of the statement.
+  have weightA : ∀ v E, ρA v E = riseWeightA pq pulled voters updatesA v E := fun _ _ => rfl
+  have weightB : ∀ v E, ρB v E = riseWeightB pq counted voters updatesB v E := fun _ _ => rfl
+  simp only [← weightA, ← weightB]
   simp only [Nat.cast_add, Nat.cast_ofNat] at identity endsA' endsB' inflowA inflowB dueA dueB ⊢
   linarith
 
@@ -904,15 +947,6 @@ theorem held_of_fallWeightB_pos (window : RingWindow preset)
       Finset.mem_union_left _ (Finset.mem_union_right _ core)⟩
   · exact held_of_follows window twoSlots pre branch toCounted moved
 
-/-- A key's rise weight on branch A at an end of epoch `E`.
-
-It is its drift weight before the call's epoch, plus `3` while a credit is still to come. -/
-def riseWeightA (pq : .pq ≤ fork) (pulled : BeaconState preset fork)
-    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
-    (v : ValidatorIndex) (E : ℕ) : ℤ :=
-  (if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
-    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
-
 /-- **A key with a positive rise weight on A is a voter, or a later update credits it.** -/
 theorem riseWeightA_pos {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
     {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
@@ -929,15 +963,6 @@ theorem riseWeightA_pos {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
       split_ifs at pos <;> omega
     · simp [early, credit] at pos
   · exact .inr rfl
-
-/-- A key's rise weight on branch B at an end of epoch `E`.
-
-It is its drift weight before the counted epoch, plus `3` while a credit is still to come. -/
-def riseWeightB (pq : .pq ≤ fork) (counted : BeaconState preset fork)
-    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
-    (v : ValidatorIndex) (E : ℕ) : ℤ :=
-  (if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
-    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
 
 /-- **A key with a positive rise weight on B is a counted voter, or a later update credits it.** -/
 theorem riseWeightB_pos {pq : .pq ≤ fork} {counted : BeaconState preset fork}

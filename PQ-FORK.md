@@ -5448,6 +5448,19 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
 - **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
 
+- **Statement change (tighter conclusion, pq-orbit-swarm task 350): the uncovered rise counts only where the key's rise weight is positive.**
+  `jointDrift_le_ends` charged each deep key's uncovered rise at `3` on A and `6` on B at every end, whatever its rise weight there.
+  It now charges it only at ends where the key's rise weight on that branch, `riseWeightA` or `riseWeightB` (new), is positive, as the falls side already does through `sel`.
+
+  ```text
+  old: 3 * runA.endAmount (Σ v ∈ deepKeys, inflow v z w + outsideRise up v z w) + 6 * runB.endAmount (…)
+  new: 3 * runA.endAmount (Σ v ∈ deepKeys, inflow v z w +
+         if 0 < riseWeightA pq pulled voters updatesA v (epoch z) then outsideRise up v z w else 0) +
+       6 * runB.endAmount (… riseWeightB pq counted voters updatesB …)
+  ```
+
+  The proof already multiplied the term by the weight's positive part, so nothing else changes. The case behind it: an unslashed key that exits at an end still earns its rewards there and is not upcoming, so the producer's `deepUp` misses it. With no positive rise weight, it no longer needs pricing. Every key with a positive rise weight that `deepUp` misses is slashed or idle (`active_or_idle_of_riseWeightA_pos`, `_B_pos`, `slashed_or_idle_of_missed`), and `crossing_rise_sum_of_missed` prices that class. The lemma had no callers yet.
+
 ### `pinDepartedRise` charges every end, for deep keys funded before they activate
 
 **Status: statement change of `pinDeepAllowance`, pq-orbit-swarm task 350, by the integrator's ruling (b) on task 350; cross-family review pending with the PR.**
