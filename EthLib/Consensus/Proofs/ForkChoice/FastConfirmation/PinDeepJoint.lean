@@ -530,4 +530,64 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
   simp only [Nat.cast_add, Nat.cast_ofNat] at identity endsA' endsB' inflowA inflowB dueA dueB ⊢
   linarith
 
+/-! ## Where a positive fall weight comes from -/
+
+/-- **A key with a positive fall weight on A has a reason in the call or in a later update.**
+
+It is in one of the call's cores while the drift weight counts, or an update at or after the
+end's epoch admits or displaces it. -/
+theorem fallWeightA_pos {config : Config} {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightA config pq pulled voters updates v E) :
+    (E < (getCurrentEpoch pulled).toNat ∧
+      (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled) ∨
+        v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∨
+        v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) ∨
+      follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true := by
+  unfold fallWeightA PinJointRun.wA PinJoint.weightA PinJoint.bit at pos
+  by_cases early : E < (getCurrentEpoch pulled).toNat
+  · by_cases p : v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)
+    · exact .inl ⟨early, .inl p⟩
+    by_cases c : v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)
+    · exact .inl ⟨early, .inr (.inl c)⟩
+    by_cases n : v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1)
+    · exact .inl ⟨early, .inr (.inr n)⟩
+    refine .inr ?_
+    simp only [early, ↓reduceIte, p, c, n, decide_false, Bool.false_and,
+      Bool.false_eq_true] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;>
+      cases voter : decide (v ∈ voters) <;> simp_all
+  · refine .inr ?_
+    simp only [early, ↓reduceIte] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;> simp_all
+
+/-- **A key with a positive fall weight on B is in the counted core, or a later update moves it.**
+
+It is in the counted current core while the drift weight counts, or an update at or after the
+end's epoch admits or displaces it. -/
+theorem fallWeightB_pos {config : Config} {pq : .pq ≤ fork} {counted : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightB config pq counted voters updates v E) :
+    (E < (getCurrentEpoch counted).toNat ∧
+      v ∈ coreSetAt counted pq (getCurrentEpoch counted)) ∨
+      follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true := by
+  unfold fallWeightB PinJointRun.wB PinJoint.weightB PinJoint.bit at pos
+  by_cases early : E < (getCurrentEpoch counted).toNat
+  · by_cases c : v ∈ coreSetAt counted pq (getCurrentEpoch counted)
+    · exact .inl ⟨early, c⟩
+    refine .inr ?_
+    simp only [early, ↓reduceIte, c, decide_false] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;>
+      cases o : decide (v ∈ quorumVoters counted \ voters) <;> simp_all
+    omega
+  · refine .inr ?_
+    simp only [early, ↓reduceIte] at pos
+    cases a : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E <;>
+      cases d : follows (updateDisplaced config pq) updates v E <;> simp_all
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
