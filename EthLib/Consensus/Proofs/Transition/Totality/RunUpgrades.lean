@@ -158,9 +158,9 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
   have one : first.pendingPartialWithdrawals = pre.pendingPartialWithdrawals :=
     (applyUpgradeConsolidations_invariant (fun b => b.pendingPartialWithdrawals =
         pre.pendingPartialWithdrawals)
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ _ set => by
         obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-        obtain ⟨_, rfl⟩ := setBalance_ok zero
+        obtain ⟨_, rfl⟩ := decreaseBalance_eq_ok_iff.mp dec
         obtain ⟨_, rfl⟩ := setValidator_ok set
         exact held) zero.1 firstFold).1
   have two : merged.pendingPartialWithdrawals = first.pendingPartialWithdrawals :=
@@ -357,26 +357,27 @@ private theorem balanceSum_putBalance {fork : Fork} {state : BeaconState preset 
 
 /-! ## The merge at the upgrade to PQ keeps each effective balance within its balance -/
 
-/-- A merge of one source keeps each effective balance within a multiple of its balance.
+/-- A transfer keeps each effective balance within a multiple of its balance (b2ac52cef).
 
 That multiple is the hysteresis multiple.
 
-It does not raise the sum of the balances.
+It does not raise the sum of the balances, since the source held at least the amount.
 
-The target gains a balance, and the source ends with no balance and no effective balance. -/
+The target gains the amount, and the source's effective balance ends at most at its remainder. -/
 private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e : Epoch}
-    {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
-    (balance : getBalance b source = .ok d)
-    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    {target source : ValidatorIndex} {a sb bal : Gwei} {sv : Validator}
+    (balance : getBalance b source = .ok sb) (fits : a ≤ sb)
+    (inc : increaseBalance b target a = .ok b1) (dec : decreaseBalance b1 source a = .ok b2)
+    (balOk : getBalance b2 source = .ok bal)
+    (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b3) :
     (EffectiveWithinBalances b → EffectiveWithinBalances b3) ∧ balanceSum b3 ≤ balanceSum b := by
   have readBalance := getBalance_eq_ok_iff.mp balance
-  obtain ⟨insideT, fits, h1⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨insideS, h2⟩ := setBalance_ok zero
+  obtain ⟨insideT, sumFits, h1⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, h2⟩ := decreaseBalance_eq_ok_iff.mp dec
   obtain ⟨insideV, h3⟩ := setValidator_ok set
-  have sum1 := balanceSum_putBalance insideT (b.balances.data[target.toNat] + d)
-  have sum2 := balanceSum_putBalance insideS (0 : Gwei)
+  have sum1 := balanceSum_putBalance insideT (b.balances.data[target.toNat] + a)
+  have sum2 := balanceSum_putBalance insideS
+    (Uint64.saturatingSub b1.balances.data[source.toNat] a)
   rw [← h2] at sum2
   rw [← h1] at sum1
   have sum3 : balanceSum b3 = balanceSum b2 := by rw [h3]; rfl
@@ -384,19 +385,40 @@ private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e 
   have v1 : b1.validators = b.validators := by rw [h1]; rfl
   have v12 : b2.validators = b.validators := v2.trans v1
   have bal1 : b1.balances.data = b.balances.data.set target.toNat
-      (b.balances.data[target.toNat] + d) insideT := by rw [h1]; rfl
-  have bal2 : b2.balances.data = b1.balances.data.set source.toNat 0 insideS := by rw [h2]; rfl
+      (b.balances.data[target.toNat] + a) insideT := by rw [h1]; rfl
+  have bal2 : b2.balances.data = b1.balances.data.set source.toNat
+      (Uint64.saturatingSub b1.balances.data[source.toNat] a) insideS := by rw [h2]; rfl
   have bal3 : b3.balances.data = b2.balances.data := by rw [h3]; rfl
   have v3 : b3.validators.data = b2.validators.data.set source.toNat
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } insideV := by
+      (sourceRecord preset e bal sv) insideV := by
     rw [h3]; rfl
-  have credit : (b.balances.data[target.toNat] + d).toNat =
-      b.balances.data[target.toNat].toNat + d.toNat := by
-    rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+  have credit : (b.balances.data[target.toNat] + a).toNat =
+      b.balances.data[target.toNat].toNat + a.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt sumFits]
+  -- The source's balance after the transfer is `bal`.
+  have balIs : Uint64.saturatingSub b1.balances.data[source.toNat] a = bal := by
+    have read := getBalance_eq_ok_iff.mp balOk
+    rw [bal2, Array.getElem?_set_self] at read
+    exact Option.some.inj read
+  -- Its effective balance is at most the remainder in whole increments, so at most `bal`.
+  have record : (sourceRecord preset e bal sv).effectiveBalance.toNat ≤ bal.toNat := by
+    have eq : (sourceRecord preset e bal sv).effectiveBalance =
+        min sv.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
+      unfold sourceRecord
+      split <;> rfl
+    have le : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+      exact Nat.mod_le _ _
+    have sub : (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ bal.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ le]
+      omega
+    rw [eq]
+    exact Nat.le_trans (UInt64.le_iff_toNat_le.mp Std.min_le_right) sub
   refine ⟨fun held j => ?_, ?_⟩
   · rw [v3, bal3, bal2, Array.getElem?_set, Array.getElem?_set]
     split
-    · simp
+    · simp only [Option.map_some, Option.getD_some, balIs]
+      exact Nat.mul_le_mul record (Nat.sub_le _ _)
     rename_i apart
     rw [v12, bal1, Array.getElem?_set]
     refine (held j).trans (Nat.mul_le_mul_right _ ?_)
@@ -406,20 +428,22 @@ private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e 
       simp only [Array.getElem?_eq_getElem insideT, Option.map_some, Option.getD_some, credit]
       omega
     · exact Nat.le_refl _
-  · -- The target gains `d` and the source gives up at least `d`.
-    have gave : d.toNat ≤ b1.balances.data[source.toNat].toNat := by
+  · -- The target gains `a`, and the source held at least `a`, so it gives up all of `a`.
+    have gave : a.toNat ≤ b1.balances.data[source.toNat].toNat := by
+      have fitsNat : a.toNat ≤ sb.toNat := UInt64.le_iff_toNat_le.mp fits
       by_cases same : target.toNat = source.toNat
-      · have key : b1.balances.data[source.toNat]? = some (b.balances.data[target.toNat] + d) := by
+      · have key : b1.balances.data[source.toNat]? = some (b.balances.data[target.toNat] + a) := by
           rw [bal1, ← same, Array.getElem?_set_self]
         rw [Array.getElem?_eq_getElem insideS, Option.some.injEq] at key
         rw [key, credit]
         omega
-      · have key : b1.balances.data[source.toNat]? = some d := by
+      · have key : b1.balances.data[source.toNat]? = some sb := by
           rw [bal1, Array.getElem?_set_ne insideT same]
           exact readBalance
         rw [Array.getElem?_eq_getElem insideS, Option.some.injEq] at key
         rw [key]
-    simp only [UInt64.toNat_zero, credit] at sum1 sum2
+        exact fitsNat
+    simp only [credit, Uint64.toNat_saturatingSub] at sum1 sum2
     omega
 
 /-- A target's effective balance from its balance is at most that balance. -/
@@ -501,23 +525,24 @@ theorem mergeConsolidationRegistrations_effective_le {pre merged : BeaconState p
     (fun _ _ _ _ _ _ held vOk set written =>
       ((registrationStep_within vOk set written).2.2 (by rw [empty]; exact List.not_mem_nil)).trans
         held) ?_ (Nat.le_refl _) ok).1
-  intro _ _ _ _ _ _ _ _ member
-  rw [empty] at member
-  cases member
+  intro _ _ _ _ _ _ _ _ _ member
+  have pair := mem_appliedConsolidations_of_transfer member
+  rw [empty] at pair
+  cases pair
 
 /-- The merge keeps each effective balance within its balance, and does not raise their sum. -/
 theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     (EffectiveWithinBalances pre → EffectiveWithinBalances merged) ∧
       balanceSum merged ≤ balanceSum pre := by
-  exact (mergeConsolidationRegistrations_invariant
+  exact (mergeConsolidationRegistrations_invariant_fits
     (fun b => (EffectiveWithinBalances pre → EffectiveWithinBalances b) ∧
       balanceSum b ≤ balanceSum pre)
     (fun _ _ _ _ _ _ ⟨within, summed⟩ vOk set written =>
       let kept := registrationStep_within vOk set written
       ⟨kept.1 ∘ within, by unfold balanceSum at summed ⊢; rw [kept.2.1]; exact summed⟩)
-    (fun _ _ _ _ _ _ _ _ _ _ held balance inc zero _ set =>
-      have moved := mergeSource_within balance inc zero set
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ held balance fits inc dec _ balOk _ set =>
+      have moved := mergeSource_within balance fits inc dec balOk set
       ⟨moved.1 ∘ held.1, moved.2.trans held.2⟩)
     ⟨id, Nat.le_refl _⟩ ok).1
 
