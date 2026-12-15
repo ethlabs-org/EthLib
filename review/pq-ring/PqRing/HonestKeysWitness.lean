@@ -1060,4 +1060,138 @@ theorem honestBody_sized (x : BeaconState Preset.minimal .pq) (seed parentRoot m
 
 end BodySized
 
+/-! ## The honest block of the witness is honest -/
+
+/-- The witness's honest block.
+
+It reads the root of the latest header, the root at the slot before, and the mix of the epoch. -/
+def honestBlock (x : BeaconState Preset.minimal .pq) (proposer : ValidatorIndex)
+    (headerRoot parentRoot mix : Bytes32) (attestations : List (Attestation Preset.minimal .pq))
+    (fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat) :
+    BeaconBlock Preset.minimal .pq :=
+  ⟨x.slot, proposer, headerRoot, Vector.replicate 32 0,
+    honestBody x (vrfSeed proposer.toNat) parentRoot mix attestations fits⟩
+
+/-- The witness's block is honest at the upgraded state, for the proposer the state names. -/
+theorem honestBlock_honest {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
+    (proposed : getBeaconProposerIndex x = .ok proposer) (eight : proposer.toNat < 8)
+    {headerRoot parentRoot mix : Bytes32}
+    (headerOk : Serialization.Ssz.SszType.hashTreeRoot x.latestBlockHeader = .ok headerRoot)
+    (parentOk : getBlockRootAtSlot x (x.slot - 1) = .ok parentRoot)
+    (mixOk : getRandaoMix x (getCurrentEpoch x) = .ok mix)
+    (key : Signatures.SecretKey) (attestations : List (Attestation Preset.minimal .pq))
+    (fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat) :
+    HonestBlock BoundaryControl.config x key
+      (honestBlock x proposer headerRoot parentRoot mix attestations fits) := by
+  obtain ⟨v, found, -, vrf⟩ := keys_after ok eight
+  refine {
+    slot := rfl
+    proposer := proposed
+    parent := headerOk
+    reveal := fun before => absurd before (by decide)
+    vrfReveal := fun _ => ⟨vrfSeed proposer.toNat, ?_, rfl⟩
+    eth1 := fun before => absurd before (by decide)
+    proposerSlashings := rfl
+    attesterSlashings := rfl
+    deposits := fun before => absurd before (by decide)
+    voluntaryExits := rfl
+    changes := rfl
+    requests := fun during => absurd during.2 (by decide)
+    syncBits := fun during => absurd during.2 (by decide)
+    syncSignature := fun during => absurd during.2 (by decide)
+    selfBuilt := fun _ => ⟨rfl, rfl, by
+      simp only [SignedExecutionPayloadBid.signatureEmpty, honestBlock, honestBody, selfBid,
+        show ¬Fork.pq < Fork.pq by decide, ↓reduceDIte, beq_self_eq_true]⟩
+    bidSlot := fun _ => rfl
+    bidParentHash := fun _ => .inl rfl
+    bidBlockHash := fun _ => ?_
+    bidParentRoot := fun _ => parentOk
+    bidRandao := fun _ => mixOk
+    bidBlobs := fun _ => Nat.zero_le _
+    parentRequestsRoot := fun _ same => absurd same ?_
+    parentRequests := fun _ => rfl
+    payloadAttestations := rfl }
+  · show (match x.validators.data[proposer.toNat]? with
+      | some validator => validator.vrfRoot
+      | none => Validator.zeroKey) = _
+    rw [found]
+    exact vrf
+  · -- The new block hash differs from the latest one in its first byte.
+    intro same
+    have first := congrArg (fun hash : Vector UInt8 32 => hash[0]) same
+    simp [honestBlock, honestBody, selfBid] at first
+  · exact parent_empty ok
+
+/-- The reads that the honest block takes from the upgraded state succeed. -/
+theorem honestBlock_reads {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (∃ headerRoot, Serialization.Ssz.SszType.hashTreeRoot x.latestBlockHeader = .ok headerRoot) ∧
+      (∃ parentRoot, getBlockRootAtSlot x (x.slot - 1) = .ok parentRoot) ∧
+      ∃ mix, getRandaoMix x (getCurrentEpoch x) = .ok mix := by
+  refine ⟨Serialization.Ssz.SszType.hashTreeRoot_total (BeaconBlockHeader.commitmentSized _),
+    ?_, ⟨_, rfl⟩⟩
+  have slot := slot_after ok
+  refine getBlockRootAtSlot_exists ?_ ?_ ?_ (by decide) <;> rw [slot] <;> decide
+
+/-! ## `complete` at the upgraded state -/
+
+/-- **Every list of attestations that fits completes to an honest block of the proposer.**
+
+This is the `complete` field of `ProposalConditions` at the upgraded state.
+
+The body is the honest body, the block is sized, and so is the state after it. -/
+theorem complete_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
+    (proposed : getBeaconProposerIndex x = .ok proposer) (eight : proposer.toNat < 8)
+    (key : ValidatorIndex → Signatures.SecretKey) {budget : Nat} :
+    ∀ attestations : List (Attestation Preset.minimal .pq),
+      attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat →
+      ∃ (engine : ExecutionEngine Preset.minimal .pq) (block : BeaconBlock Preset.minimal .pq),
+        HonestBlock BoundaryControl.config x (key proposer) block ∧
+        block.body.attestations.data.toList = attestations ∧
+        (Fork.pq < .glamsterdam → ∀ headed, processBlockHeader x block = .ok headed →
+          ∀ bellatrix : .bellatrix ≤ Fork.pq, ∃ executed,
+            processBlockExecution BoundaryControl.config .bls engine headed block.body bellatrix =
+              .ok executed) ∧
+        (∀ (before : Fork.pq < .hegota) (position : Nat)
+          (inside : position < (block.body.deposits before).data.size), ∃ leaf,
+            Serialization.Ssz.SszType.hashTreeRoot
+                (block.body.deposits before).data[position].data = .ok leaf ∧
+            Serialization.Ssz.isValidMerkleBranch leaf
+              (block.body.deposits before).data[position].proof.toList
+              (DEPOSIT_CONTRACT_TREE_DEPTH.toNat + 1)
+              ((x.eth1DepositIndex before).toNat + position)
+              (x.eth1Data before).depositRoot = true) ∧
+        (∀ before : Fork.pq < .hegota, x.validators.data.size +
+          (block.body.deposits before).data.size ≤ Preset.minimal.VALIDATOR_REGISTRY_LIMIT.toNat) ∧
+        (∀ (electra : .pectra ≤ Fork.pq) (before : Fork.pq < .hegota),
+          (x.pendingDeposits electra).data.size + (block.body.deposits before).data.size ≤
+            Preset.minimal.PENDING_DEPOSITS_LIMIT.toNat) ∧
+        (Fork.pq < .pectra → ∀ before : Fork.pq < .hegota,
+          budget + (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat *
+            (x.validators.data.size * (64 * Preset.minimal.baseRewardCeiling) / 448) +
+          ((block.body.deposits before).data.toList.map (·.data.amount.toNat)).sum < 2 ^ 64) ∧
+        (.glamsterdam ≤ Fork.pq → Serialization.Ssz.SszType.Sized block.body) ∧
+        (∀ (gloas : .glamsterdam ≤ Fork.pq) (parented headed : BeaconState Preset.minimal .pq),
+          processParentExecutionPayload BoundaryControl.config .bls x gloas block.body =
+              .ok parented →
+          processBlockHeader parented block = .ok headed → ∃ withdrawn,
+            processWithdrawals headed (Nat.le_trans (by decide) gloas)
+              (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn) ∧
+        (.glamsterdam ≤ Fork.pq → ∀ after,
+          processBlock BoundaryControl.config .bls engine x block = .ok after →
+          Serialization.Ssz.SszType.Sized after) := by
+  intro attestations fits
+  obtain ⟨⟨headerRoot, headerOk⟩, ⟨parentRoot, parentOk⟩, ⟨mix, mixOk⟩⟩ := honestBlock_reads ok
+  refine ⟨.constant true, honestBlock x proposer headerRoot parentRoot mix attestations fits,
+    honestBlock_honest ok proposed eight headerOk parentOk mixOk (key proposer) attestations fits,
+    by simp [honestBlock, honestBody], fun before => absurd before (by decide),
+    fun before => absurd before (by decide), fun before => absurd before (by decide),
+    fun _ before => absurd before (by decide), fun before => absurd before (by decide),
+    fun _ => honestBody_sized _ _ _ _ _ fits,
+    fun _ parented headed parentedOk headedOk =>
+      withdrawals_pass ok (fits := fits) rfl parented headed parentedOk headedOk,
+    fun _ _ processed => sized_after_block ok (fits := fits) rfl processed⟩
+
 end EthLib.Consensus.HonestKeysWitness
