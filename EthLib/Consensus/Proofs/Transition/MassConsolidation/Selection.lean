@@ -269,30 +269,30 @@ theorem getConsolidationTargets_valid {s : BeaconState preset .hegota} {xs : Lis
   rw [rTarget, rSource, same]
 
 /-- The finality filter keeps exactly the entries written at or before its cutoff. -/
-private theorem mem_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
+private theorem mem_removeUnfinalizedPqRegistrations {pre : BeaconState preset .hegota}
     {r : ValidatorPQRegistration} :
-    r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data ↔
+    r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations (by decide)).data ↔
       r ∈ (pre.validatorPqRegistrations (by decide)).data ∧
         r.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat := by
   simp [Array.mem_filter]
 
 /-- The finality filter keeps the owners distinct. -/
-theorem ownersDistinct_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
+theorem ownersDistinct_removeUnfinalizedPqRegistrations {pre : BeaconState preset .hegota}
     (owners : OwnersDistinct pre (by decide)) :
-    OwnersDistinct (removeUnfinalizedRegistrations pre) (by decide) := by
+    OwnersDistinct (removeUnfinalizedPqRegistrations pre) (by decide) := by
   unfold OwnersDistinct at *
   simp only [Array.toList_filter]
   exact owners.sublist (List.filter_sublist.map _)
 
-/-- `get_consolidation_targets` on the output of `remove_unfinalized_registrations`.
+/-- `get_consolidation_targets` on the output of `remove_unfinalized_pq_registrations`.
 
 A pair is selected exactly when its source's entry and its target's self-registration both survive.
 
 Each is last written at or before the finalized slot, as in the theorem above. -/
-theorem mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff
+theorem mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff
     {pre : BeaconState preset .hegota}
     (owners : OwnersDistinct pre (by decide)) {source target : ValidatorIndex} :
-    (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre) ↔
+    (source, target) ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre) ↔
       source ≠ target ∧ ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
         r.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ∧
         r.validatorIndex = source ∧ r.targetIndex = target ∧
@@ -300,37 +300,37 @@ theorem mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff
           t.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ∧
           t.validatorIndex = target ∧ t.targetIndex = target ∧
           (∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) := by
-  rw [mem_getConsolidationTargets_iff (ownersDistinct_removeUnfinalizedRegistrations owners)]
+  rw [mem_getConsolidationTargets_iff (ownersDistinct_removeUnfinalizedPqRegistrations owners)]
   constructor
   · rintro ⟨apart, r, rIn, rSource, rTarget, t, tIn, tail⟩
-    obtain ⟨rIn, rSlot⟩ := mem_removeUnfinalizedRegistrations.mp rIn
-    obtain ⟨tIn, tSlot⟩ := mem_removeUnfinalizedRegistrations.mp tIn
+    obtain ⟨rIn, rSlot⟩ := mem_removeUnfinalizedPqRegistrations.mp rIn
+    obtain ⟨tIn, tSlot⟩ := mem_removeUnfinalizedPqRegistrations.mp tIn
     exact ⟨apart, r, rIn, rSlot, rSource, rTarget, t, tIn, tSlot, tail⟩
   · rintro ⟨apart, r, rIn, rSlot, rSource, rTarget, t, tIn, tSlot, tail⟩
-    exact ⟨apart, r, mem_removeUnfinalizedRegistrations.mpr ⟨rIn, rSlot⟩, rSource, rTarget, t,
-      mem_removeUnfinalizedRegistrations.mpr ⟨tIn, tSlot⟩, tail⟩
+    exact ⟨apart, r, mem_removeUnfinalizedPqRegistrations.mpr ⟨rIn, rSlot⟩, rSource, rTarget, t,
+      mem_removeUnfinalizedPqRegistrations.mpr ⟨tIn, tSlot⟩, tail⟩
 
 /-- `getConsolidationTargets_valid` on the filtered state, from the owners of the Heze state. -/
-theorem getConsolidationTargets_removeUnfinalizedRegistrations_valid
+theorem getConsolidationTargets_removeUnfinalizedPqRegistrations_valid
     {pre : BeaconState preset .hegota} {xs : List ValidatorIndex}
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
-    ∀ e ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre),
+    ∀ e ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre),
       e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 :=
   getConsolidationTargets_valid fun r member =>
-    inside r (mem_removeUnfinalizedRegistrations.mp member).1
+    inside r (mem_removeUnfinalizedPqRegistrations.mp member).1
 
 /-- An entry last written after the finalized slot leaves its validator out of every pair.
 
 Its validator is neither a source nor a target, and no earlier version of its entry counts. -/
-theorem getConsolidationTargets_removeUnfinalizedRegistrations_ne_of_late
+theorem getConsolidationTargets_removeUnfinalizedPqRegistrations_ne_of_late
     {pre : BeaconState preset .hegota} (owners : OwnersDistinct pre (by decide))
     {r : ValidatorPQRegistration} (stored : r ∈ (pre.validatorPqRegistrations (by decide)).data)
     (late : pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < r.slot.toNat)
     {p : ValidatorIndex × ValidatorIndex}
-    (member : p ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre)) :
+    (member : p ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre)) :
     p.1 ≠ r.validatorIndex ∧ p.2 ≠ r.validatorIndex := by
   obtain ⟨-, u, uIn, uSlot, uSource, -, t, tIn, tSlot, tOwner, -⟩ :=
-    (mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff owners).mp member
+    (mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff owners).mp member
   have only (x : ValidatorPQRegistration)
       (xIn : x ∈ (pre.validatorPqRegistrations (by decide)).data)
       (slot : x.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat) :

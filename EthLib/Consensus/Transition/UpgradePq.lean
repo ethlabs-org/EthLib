@@ -493,7 +493,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
   -- Only finalized validator and builder registrations count, consolidations too (ab9d310cc).
   let (merged, sweepThresholds) ←
-    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedRegistrations pre))
+    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre))
   upgradeToPqMerged config sweepThresholds merged
 
 end EthLib.Consensus

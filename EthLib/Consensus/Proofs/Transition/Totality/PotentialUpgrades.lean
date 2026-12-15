@@ -784,13 +784,13 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   -- The merge writes neither the pending deposits nor the slashings.
   have mergedLe : supplyPotential merged epoch ≤ supplyPotential pre epoch := by
     -- The filter of the upgrade keeps a sublist of the registrations, and every other field.
-    have kept : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+    have kept : ∀ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations
         (by decide)).data, isConsolidationEntry r = true → ∀ v,
-        (removeUnfinalizedRegistrations pre).validators.data[r.validatorIndex.toNat]? = some v →
+        (removeUnfinalizedPqRegistrations pre).validators.data[r.validatorIndex.toNat]? = some v →
           v.slashed = false :=
       fun r member => unslashed r (Array.mem_filter.mp member).1
-    show supplyPotential merged epoch ≤ supplyPotential (removeUnfinalizedRegistrations pre) epoch
-    generalize removeUnfinalizedRegistrations pre = filtered at merge kept ⊢
+    show supplyPotential merged epoch ≤ supplyPotential (removeUnfinalizedPqRegistrations pre) epoch
+    generalize removeUnfinalizedPqRegistrations pre = filtered at merge kept ⊢
     have fell := mergeConsolidationRegistrations_shares_le merge kept epoch
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
     rw [supplyPotential_eq_shares, supplyPotential_eq_shares] at *

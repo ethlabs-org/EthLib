@@ -228,9 +228,9 @@ theorem hezeKeyOf_processParentPqRegistrations {state after : BeaconState preset
   rw [data, validators]
 
 /-- The upgrade's finality filter keeps, of the entries naming `i`, those of a finalized slot. -/
-theorem regsNaming_removeUnfinalizedRegistrations (state : BeaconState preset .hegota)
+theorem regsNaming_removeUnfinalizedPqRegistrations (state : BeaconState preset .hegota)
     (i : ValidatorIndex) :
-    regsNaming (removeUnfinalizedRegistrations state) (by decide) i =
+    regsNaming (removeUnfinalizedPqRegistrations state) (by decide) i =
       (regsNaming state (by decide) i).filter fun r => decide (r.slot.toNat ≤
         state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat) := by
   unfold regsNaming
@@ -238,7 +238,7 @@ theorem regsNaming_removeUnfinalizedRegistrations (state : BeaconState preset .h
 
 /-- **#5852 for U4.5, through the filter.** Such a payload keeps the key that the upgrade gives `i`.
 
-The upgrade reads `hezeKeyOf` of the filtered state, `removeUnfinalizedRegistrations`.
+The upgrade reads `hezeKeyOf` of the filtered state, `removeUnfinalizedPqRegistrations`.
 
 The payload writes only the registrations, so it keeps the finalized slot of the filter. -/
 theorem hezeKeyOf_removeUnfinalized_processParentPqRegistrations
@@ -246,25 +246,25 @@ theorem hezeKeyOf_removeUnfinalized_processParentPqRegistrations
     {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)
     (none : ∀ r ∈ (requests.validatorPqRegistrations (by decide)).data,
       ¬ NamesValidator state r.validatorPubkey i) :
-    hezeKeyOf (removeUnfinalizedRegistrations after) i =
-      hezeKeyOf (removeUnfinalizedRegistrations state) i := by
+    hezeKeyOf (removeUnfinalizedPqRegistrations after) i =
+      hezeKeyOf (removeUnfinalizedPqRegistrations state) i := by
   obtain ⟨validators, regs⟩ := processParentPqRegistrations_regsNaming ok none
   have finalized : after.finalizedCheckpoint = state.finalizedCheckpoint := by
     obtain ⟨_, _, rfl⟩ := processParentPqRegistrations_eq ok
     rfl
-  have data : hezePqData (removeUnfinalizedRegistrations after) i =
-      hezePqData (removeUnfinalizedRegistrations state) i := by
+  have data : hezePqData (removeUnfinalizedPqRegistrations after) i =
+      hezePqData (removeUnfinalizedPqRegistrations state) i := by
     rw [hezePqData_eq_regsNaming, hezePqData_eq_regsNaming,
-      regsNaming_removeUnfinalizedRegistrations, regsNaming_removeUnfinalizedRegistrations, regs,
-      finalized]
+      regsNaming_removeUnfinalizedPqRegistrations, regsNaming_removeUnfinalizedPqRegistrations,
+      regs, finalized]
     simp only [validators]
   unfold hezeKeyOf
   rw [data]
-  simp only [removeUnfinalizedRegistrations, validators]
+  simp only [removeUnfinalizedPqRegistrations, validators]
 
 #print axioms processValidatorPqRegistrationRequest_regsNaming
 #print axioms processParentPqRegistrations_regsNaming
-#print axioms regsNaming_removeUnfinalizedRegistrations
+#print axioms regsNaming_removeUnfinalizedPqRegistrations
 #print axioms hezeKeyOf_removeUnfinalized_processParentPqRegistrations
 #print axioms hezeKeyOf_processParentPqRegistrations
 

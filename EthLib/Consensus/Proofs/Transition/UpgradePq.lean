@@ -717,18 +717,18 @@ From spec 1747ff569 nothing restarts the departure queues, so the result is the 
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged mid,
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
-      upgradeToPqMerged config (registrationThresholds (removeUnfinalizedRegistrations pre))
+      mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
+      upgradeToPqMerged config (registrationThresholds (removeUnfinalizedPqRegistrations pre))
         merged = .ok mid ∧ mid = post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, ⟨merged, thresholds⟩, computed, upgraded⟩ := ok
   have pass := mapError_ok_iff.mp computed
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = thresholds := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = thresholds := by
     unfold registrationThresholds
     rw [pass]
   have merge : mergeConsolidationRegistrations
-    (removeUnfinalizedRegistrations pre) = .ok merged := by
+    (removeUnfinalizedPqRegistrations pre) = .ok merged := by
     unfold mergeConsolidationRegistrations
     rw [pass]
     rfl
@@ -766,8 +766,8 @@ theorem upgradeToPq_eq_finalized (config : Config) {pre : BeaconState preset .he
         let _ ← Uint64.divChecked pre.slot preset.SLOTS_PER_EPOCH
         computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
       upgradeToPqMerged config (withFinalizedValidatorRegistrations pre)) := by
-  have same : removeUnfinalizedRegistrations pre = withFinalizedValidatorRegistrations pre := by
-    unfold removeUnfinalizedRegistrations withFinalizedValidatorRegistrations
+  have same : removeUnfinalizedPqRegistrations pre = withFinalizedValidatorRegistrations pre := by
+    unfold removeUnfinalizedPqRegistrations withFinalizedValidatorRegistrations
     have kept : (pre.builderPqRegistrations (by decide)).data.filter
         (fun r => decide (r.slot.toNat ≤
           pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)) =
@@ -1536,9 +1536,9 @@ theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .
 It assigns the validators that `computeValidators` gives on the merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged
-      (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok post.validators.data := by
+      (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
@@ -1548,7 +1548,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
 /-- A successful upgrade to PQ carries the balances of the merged state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
@@ -1567,7 +1567,7 @@ Their pending payments and withdrawals are those of spec ff6b25d3e.
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
       computeBuilderPendingPayments merged = .ok (post.builderPendingPayments (by decide)) ∧
@@ -1601,7 +1601,7 @@ It comes from the one at its index in the merged state.
 `upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, merged.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
@@ -1614,7 +1614,7 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
   cases mok
   subst midPost
   -- The filter keeps the slot, so the epoch.
-  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedRegistrations pre) from rfl,
+  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedPqRegistrations pre) from rfl,
     ← mergeConsolidationRegistrations_epoch merge]
   exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 

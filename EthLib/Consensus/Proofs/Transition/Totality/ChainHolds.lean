@@ -1144,7 +1144,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedRegistrations
+              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedPqRegistrations
             first))
     ⟨rfl, rfl, registered⟩ computed).1
 

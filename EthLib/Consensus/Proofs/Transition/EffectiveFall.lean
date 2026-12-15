@@ -685,7 +685,7 @@ private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
     intro h
     apply Array.eq_empty_iff_forall_not_mem.mpr
     intro r member
-    have old := removeUnfinalizedRegistrations_registrations filtered r member
+    have old := removeUnfinalizedPqRegistrations_registrations filtered r member
     rw [empty] at old
     simp at old
   unfold pqRegisteredIndices upgradeValidatorRegistrations at registered

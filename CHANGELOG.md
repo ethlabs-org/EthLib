@@ -8,6 +8,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 Not yet released.
 
 ### Requests for a moved source of the upgrade change nothing (pq-orbit-swarm task 385, corollary)
+### The upgrade's finality filter takes the specification's name
+
+pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
+
+- Renamed: `removeUnfinalizedRegistrations` is `removeUnfinalizedPqRegistrations`, and each lemma named after it, such as `removeUnfinalizedRegistrations_shape`, follows.
+
 ### From PQ, over any number of epochs, a fall in effective balance is booked
 
 pq-orbit-swarm task 425 adds `Proofs/StakeFall/Ledger.lean` and `Proofs/StakeFall/Window.lean`.

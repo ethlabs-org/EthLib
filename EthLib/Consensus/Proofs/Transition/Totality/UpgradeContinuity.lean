@@ -96,7 +96,7 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
   have epochEq : getCurrentEpoch merged = getCurrentEpoch pre := by
     rw [shape]
     rfl
-  have kept := registered.removeUnfinalizedRegistrations
+  have kept := registered.removeUnfinalizedPqRegistrations
   refine ⟨indices, nodup, many, fun i member => ?_⟩
   obtain ⟨v, found, isRegistered, unslashed, active⟩ := each i member
   have zero : getCurrentEpoch merged + (0 : Nat).toUInt64 = getCurrentEpoch pre := by

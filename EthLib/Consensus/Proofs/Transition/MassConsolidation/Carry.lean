@@ -43,16 +43,16 @@ theorem upgradeToPq_pendingConsolidations {config : Config} {pre : BeaconState p
 private theorem not_mem_getConsolidationTargets {pre : BeaconState preset .hegota}
     {x : ValidatorIndex}
     (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
-    ∀ e ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre), x ≠ e.1 ∧ x ≠ e.2 := by
+    ∀ e ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre), x ≠ e.1 ∧ x ≠ e.2 := by
   -- Both ends of a selected pair own a registration that survives the finality filter.
   have owners := getConsolidationTargets_valid
-    (s := removeUnfinalizedRegistrations pre)
-    (xs := ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+    (s := removeUnfinalizedPqRegistrations pre)
+    (xs := ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations
       (by decide)).data.toList.map (·.validatorIndex))
     (fun r member => List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
   intro e member
   obtain ⟨source, target, -⟩ := owners e member
-  have away : ∀ i ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+  have away : ∀ i ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations
       (by decide)).data.toList.map (·.validatorIndex), x ≠ i := by
     intro i named
     obtain ⟨r, inside, rfl⟩ := List.mem_map.mp named
@@ -65,14 +65,14 @@ private theorem not_mem_getConsolidationTargets {pre : BeaconState preset .hegot
 /-- The merge keeps the effective balance and the slashed flag of an unregistered validator.
 -/
 private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {x : ValidatorIndex}
     (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
     (merged.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) =
       (pre.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) := by
   have outside := fun e member => not_mem_getConsolidationTargets unregistered e
     ((appliedConsolidations_sublist _).subset member)
-  refine (mergeConsolidationRegistrations_invariant (pre := removeUnfinalizedRegistrations pre)
+  refine (mergeConsolidationRegistrations_invariant (pre := removeUnfinalizedPqRegistrations pre)
     (fun b => (b.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) =
       (pre.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)))
     (fun _ i v w _ _ held vOk set written => ?_) ?_ rfl ok).1

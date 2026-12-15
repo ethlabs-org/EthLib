@@ -977,7 +977,7 @@ def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
 
 It first drops the validator and builder registrations last written after the finalized slot.
 
-That is EthLib's `removeUnfinalizedRegistrations` (fork.md:353–359 at ab9d310cc).
+That is EthLib's `removeUnfinalizedPqRegistrations` (fork.md:353–359 at ab9d310cc).
 
 Every reader below reads the filtered state, as `upgradeToPq` does.
 
@@ -1019,7 +1019,7 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch
   -- Only finalized validator and builder registrations count (fork.md:353–359 at ab9d310cc).
-  let pre := removeUnfinalizedRegistrations pre
+  let pre := removeUnfinalizedPqRegistrations pre
   let (pre, sweepThresholds) ← accessor (processValidatorPqRegistrations pre)
   let validators ← computeValidators config sweepThresholds pre
   -- The builders that did not register exit (as in EIP-8530).

@@ -175,7 +175,7 @@ variable {config : Config} {pre merged : BeaconState preset .hegota}
 
 /-- The filter and the registration pass keep what the two steps read, but for the quorum. -/
 private theorem merged_reads
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     upgradeClears merged = upgradeClears pre ∧ upgradePayments merged = upgradePayments pre ∧
       merged.builderPendingWithdrawals = pre.builderPendingWithdrawals ∧
       merged.builders = pre.builders := by
@@ -200,7 +200,7 @@ theorem upgradeToPq_builderPendingPayments_getElem (ok : upgradeToPq config pre 
 /-- A successful upgrade reads a quorum on the merged Heze state. -/
 theorem upgradeToPq_quorum (ok : upgradeToPq config pre = .ok post) :
     ∃ merged quorum,
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
+      mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
         getBuilderPaymentQuorumThreshold merged = .ok quorum := by
   obtain ⟨m, mid, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨-, -, -, -, withdrawn, -⟩ := upgradeToPq_builderFields ok merge
@@ -211,7 +211,7 @@ theorem upgradeToPq_quorum (ok : upgradeToPq config pre = .ok post) :
 
 Then come the withdrawals of the positions appended at the quorum of the merged state, in order. -/
 theorem upgradeToPq_builderPendingWithdrawals_toList (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {quorum : Gwei} (quorumOk : getBuilderPaymentQuorumThreshold merged = .ok quorum) :
     (post.builderPendingWithdrawals (by decide)).data.toList =
       (pre.builderPendingWithdrawals (by decide)).data.toList ++
@@ -237,7 +237,7 @@ theorem upgradeToPq_builderPendingWithdrawals_getElem?_of_lt
 There is no entry past the last appended position. -/
 theorem upgradeToPq_builderPendingWithdrawals_getElem?_add
     (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {quorum : Gwei} (quorumOk : getBuilderPaymentQuorumThreshold merged = .ok quorum) (k : Nat) :
     (post.builderPendingWithdrawals (by decide)).data[
         (pre.builderPendingWithdrawals (by decide)).data.size + k]? =
@@ -248,7 +248,7 @@ theorem upgradeToPq_builderPendingWithdrawals_getElem?_add
 
 /-- After a successful upgrade, the builder withdrawals grow by one entry per appended position. -/
 theorem upgradeToPq_builderPendingWithdrawals_size (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {quorum : Gwei} (quorumOk : getBuilderPaymentQuorumThreshold merged = .ok quorum) :
     (post.builderPendingWithdrawals (by decide)).data.size =
       (pre.builderPendingWithdrawals (by decide)).data.size +

@@ -909,19 +909,19 @@ The payload timeliness committees of those epochs are drawable after the propose
 
 The merge reads the state without its unfinalized registrations. -/
 def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
-  ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+  ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
     (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
     (∀ delay out, computeValidators delay m
-        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+        (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
     ∀ post, upgradeToPqMergedLookahead config
-        (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
+        (registrationThresholds (removeUnfinalizedPqRegistrations pre)) m = .ok post →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)
 

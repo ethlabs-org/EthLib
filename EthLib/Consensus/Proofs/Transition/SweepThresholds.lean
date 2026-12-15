@@ -275,13 +275,13 @@ theorem upgradeToPq_sweepThresholdsWithin (caps : CapOrder preset)
     SweepThresholdsWithin post := by
   obtain ⟨merged, _, mergeOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   rw [named] at upgraded
   exact computeValidators_sweepThresholdsWithin caps aligned
     (processValidatorPqRegistrations_sweepThresholdsWithin
-    (pre := removeUnfinalizedRegistrations pre)
+    (pre := removeUnfinalizedPqRegistrations pre)
       caps aligned (fun v member => effectiveWithin_heze caps aligned holds capped v member) pass)
     (upgradeToPqMerged_validators upgraded)
 

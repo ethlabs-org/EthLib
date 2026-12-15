@@ -153,7 +153,7 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
       ∀ delay out, computeValidators delay pre
-        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+        (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ∀ post : BeaconState preset .pq, post.validators.data = out →
             post.randaoMixes.elements = pre.randaoMixes.elements →
@@ -312,7 +312,7 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
   | ⟨.hegota, pre⟩ =>
     PqUpgradeReady pre ∧
       ∀ delay out, computeValidators delay pre
-        (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+        (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
           --

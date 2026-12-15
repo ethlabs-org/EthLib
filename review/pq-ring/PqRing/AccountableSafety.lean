@@ -715,7 +715,7 @@ theorem accountable_safety_from_upgrade {config : Config} {rc : RingConfig}
     {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ} {L₁ L₂ : ValidatorIndex → Prop}
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
     (ok : upgradeToPqRing config rc pre = .ok r)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     (branch₁ : KChain r.beacon s₁.beacon (upgradeLegacy merged) L₁)
     (branch₂ : KChain r.beacon s₂.beacon (upgradeLegacy merged) L₂)
     (late : (getCurrentEpoch pre).toNat ≤ e₁.toNat)

@@ -40,8 +40,8 @@ def balanceOf (s : BeaconState preset .hegota) (i : ValidatorIndex) : Nat :=
   ((s.balances.data[i.toNat]?).getD 0).toNat
 
 /-- The finality filter writes only the registrations. -/
-theorem balanceOf_removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
-    balanceOf (removeUnfinalizedRegistrations pre) = balanceOf pre :=
+theorem balanceOf_removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
+    balanceOf (removeUnfinalizedPqRegistrations pre) = balanceOf pre :=
   rfl
 
 /-- Writing a validator keeps every balance. -/
@@ -164,9 +164,9 @@ So the upgrade moves balances only along `appliedConsolidations`, the pairs it a
 private theorem appliedConsolidations_valid {pre : BeaconState preset .hegota}
     {xs : List ValidatorIndex}
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
-    ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+    ∀ e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre),
       e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 := fun e member =>
-  getConsolidationTargets_removeUnfinalizedRegistrations_valid inside e
+  getConsolidationTargets_removeUnfinalizedPqRegistrations_valid inside e
     ((appliedConsolidations_sublist _).subset member)
 
 /-- After the registration pass, each index of `xs` holds the balances that applied pairs end there.
@@ -177,10 +177,10 @@ A skipped pair itself transfers nothing. -/
 theorem upgradeTransfers_credit {pre merged : BeaconState preset .hegota}
     {xs : List ValidatorIndex} (unique : xs.Nodup)
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {j : ValidatorIndex} (hj : j ∈ xs) :
     balanceOf merged j = (xs.map fun i =>
-      if destination (appliedConsolidations (removeUnfinalizedRegistrations pre)) i = j then
+      if destination (appliedConsolidations (removeUnfinalizedPqRegistrations pre)) i = j then
         balanceOf pre i else 0).sum := by
   rw [balanceOf_mergeConsolidationRegistrations ok]
   exact credit xs unique _ _ (appliedConsolidations_valid inside) j hj
@@ -193,7 +193,7 @@ A skipped pair moves nothing, and an applied pair moves its source's balance to 
 theorem upgradeTransfers_conserved {pre merged : BeaconState preset .hegota}
     {xs : List ValidatorIndex} (unique : xs.Nodup)
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     (xs.map (balanceOf merged)).sum = (xs.map (balanceOf pre)).sum := by
   rw [balanceOf_mergeConsolidationRegistrations ok]
   exact conserved xs unique _ _ (appliedConsolidations_valid inside)
@@ -206,21 +206,21 @@ Which pairs apply still depends on the order in which the cap reads them. -/
 theorem upgradeTransfers_perm {pre merged second : BeaconState preset .hegota}
     {xs : List ValidatorIndex} (unique : xs.Nodup) (owners : OwnersDistinct pre (by decide))
     (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (ok : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {fs : List (ValidatorIndex × ValidatorIndex)}
-    (perm : (appliedConsolidations (removeUnfinalizedRegistrations pre)).Perm fs)
+    (perm : (appliedConsolidations (removeUnfinalizedPqRegistrations pre)).Perm fs)
     (okF : fs.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2)
-      (removeUnfinalizedRegistrations pre) = .ok second)
+      (removeUnfinalizedPqRegistrations pre) = .ok second)
     {j : ValidatorIndex} (hj : j ∈ xs) : balanceOf merged j = balanceOf second j := by
   -- A target at 8,191 ETH with sources at 2 and 1 ETH, under the cap 8,193 ETH, applies only one.
   --
   -- In that order the 2 ETH source applies at exactly 8,193 ETH; reversed, the 1 ETH source does.
-  have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
+  have sub := appliedConsolidations_sublist (removeUnfinalizedPqRegistrations pre)
   rw [balanceOf_mergeConsolidationRegistrations ok, balanceOf_foldlM_applyUpgradeConsolidation okF]
   refine orderIndependent xs unique _ perm (appliedConsolidations_valid inside)
     ((getConsolidationTargets_sources_nodup _).sublist (sub.map _)) (fun e member named => ?_) j hj
   exact getConsolidationTargets_target_not_mem_sources
-    (ownersDistinct_removeUnfinalizedRegistrations owners) e (sub.subset member)
+    (ownersDistinct_removeUnfinalizedPqRegistrations owners) e (sub.subset member)
     ((sub.map _).subset named)
 
 end EthLib.Consensus.MassConsolidation

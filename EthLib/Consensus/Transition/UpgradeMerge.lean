@@ -222,7 +222,11 @@ def raiseThresholds (targets : List ValidatorIndex) (thresholds : Std.TreeMap Na
     Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) :=
   thresholds.toList.foldlM (raiseThresholdStep targets) (pre, thresholds)
 
-/-- The first step of PQ `upgrade_to_pq`, at pq-orbit ab9d310cc: only finalized registrations stay.
+/-- Only finalized registrations stay.
+
+This is `remove_unfinalized_pq_registrations` in the PQ fork document at pq-orbit c9ff9d9a8.
+
+`upgrade_to_pq` calls it first.
 
 It removes each validator and each builder registration last written after the finalized slot.
 
@@ -234,7 +238,7 @@ Registrations into another validator are removed by the same rule.
 
 Before ab9d310cc only the validator registrations were filtered (spec cf754297d).
  -/
-abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
+abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
     BeaconState preset .hegota :=
   -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.
   --

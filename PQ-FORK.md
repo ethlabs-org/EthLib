@@ -279,7 +279,7 @@ The three listed documentation commits between them (`5e6d4d8fd`, `3aa8c09c6`, `
 
 ### What the library mirrors
 
-- `removeUnfinalizedRegistrations` filters both lists; `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`, as before.
+- `removeUnfinalizedPqRegistrations` filters both lists; `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedPqRegistrations pre)`, as before.
 - `upgradeValidatorRegistrations` is renamed `getValidatorPqRegistrations`, the name of the specification.
 - The builder readers at the upgrade keep their text and now read only finalized builder registrations; the CHANGELOG lists each with its old and new meaning.
 - **Bridge:** `upgradeToPq_eq_finalized` proves that, when every builder registration of `pre` is finalized (`BuilderRegistrationsFinalized`), the upgrade equals that of task 391, which filtered only the validator registrations.
@@ -307,7 +307,7 @@ pq-orbit-swarm task 421 closes that gap.
 
 **What changes in the model.**
 `upgradeToPqRing` now runs the checks of `upgradeToPq`, the epoch and then the finalized slot (`compute_start_slot_at_epoch`, fork.md:353 at ab9d310cc).
-Then it binds `removeUnfinalizedRegistrations pre`, the library's filter, not a copy, and every reader reads that state.
+Then it binds `removeUnfinalizedPqRegistrations pre`, the library's filter, not a copy, and every reader reads that state.
 Those readers are `computeValidators`, `computeBuilders`, the two builder payment functions and the base `upgradeToPqMerged`.
 The ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to the library's through `transition`, which maps the library's errors to the ring's.
 So the two payment functions test `isRegisteredBuilder`, which reads `get_builder_pq_registrations` (fork.md:76–87).
@@ -325,7 +325,7 @@ The ring's `paymentBuilder` is gone.
   So a builder whose only registration named its derived key was exited by the model's `computeBuilders` while its payments were kept and never settled.
 
 **Statements that change.**
-Write `F pre` for `removeUnfinalizedRegistrations pre`.
+Write `F pre` for `removeUnfinalizedPqRegistrations pre`.
 Each statement keeps its hypotheses, with `pre` replaced by `F pre`; no premise is added.
 The build checks each one.
 
@@ -735,7 +735,7 @@ The library mirrors the loops as `upgradeCredentials`, `applyCappedConsolidation
 
 `processValidatorPqRegistrations_sweepThresholdsWithin` proves each returned threshold in range on a Heze state whose effective balances are whole increments at most `MAX_EFFECTIVE_BALANCE_PQ`. Along a run, `Run.sweepThresholdsWithin` reads that from the invariant and from the cap law `Run.effectiveBalance_le_capBoundAt`, on the Heze state before the upgrade only.
 This is the premise of `computeValidators_sweepThresholdsWithin` that stage 1 of task 395 leaves to this part, so `Run.sweepThresholdsWithin` keeps its statement and takes no new premise.
-The readers that stage 1 specializes to the empty map read `registrationThresholds (removeUnfinalizedRegistrations pre)` instead; CHANGELOG lists each one.
+The readers that stage 1 specializes to the empty map read `registrationThresholds (removeUnfinalizedPqRegistrations pre)` instead; CHANGELOG lists each one.
 
 `Ranked.mergeConsolidationRegistrations_credentials` now states that byte 0 stays or turns `0x01` into `0x02`, and that bytes 3 to 31 stay: a registered `0x01` validator at the minimum threshold keeps `0x01`, so the old conclusion that every registered validator ends compounding is false. `Ranked.mergeConsolidationRegistrations_ownCap` is removed; `Ranked.processValidatorPqRegistrations_thresholds` proves each returned threshold at least its validator's effective balance, and the own cap reads the field in task 395, stage 2.
 
@@ -1065,7 +1065,7 @@ Only an applied deposit adds a validator, at the end of the registry, under the 
 
 A holder from the upgrade holds a derived key or a registered key (`upgradePqKeys`).
 A derived key is SHAKE256 of 49 bytes and the bound key SHAKE256 of 81, so that arm is a proved collision (`BoundKeyHolder.credentialsFrom`).
-The registered arm is the one premise, `RegisteredKeysSeparated pre d`: no registration of `removeUnfinalizedRegistrations pre` that registers a key, rather than a consolidation target, registers the bound key of `d`.
+The registered arm is the one premise, `RegisteredKeysSeparated pre d`: no registration of `removeUnfinalizedPqRegistrations pre` that registers a key, rather than a consolidation target, registers the bound key of `d`.
 Why it matters: a registration's `pqKey` is chosen by its registrant, while the bound key is SHAKE256 of public inputs, the BLS key, the credentials and the domain byte.
 A registrant that could register the bound key of someone else's legacy deposit would have that deposit top up the registrant's validator.
 The Heze predeploy checks a proof of possession of a registered key, so a registrant cannot register it by copying the public bytes alone ([heze/beacon-chain.md:613–618 at `9b46ad6ce`](https://github.com/ethlabs-org/consensus-specs/blob/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8/specs/heze/beacon-chain.md#L613-L618)).
@@ -1837,7 +1837,7 @@ fork.md:48 says "at least one validator whose registration is finalized", which 
 
 ### The upgrade selects stars (mass consolidation: Selection)
 
-The port of [pq-orbit-swarm#284](https://github.com/ethlabs-org/pq-orbit-swarm/issues/284) reads `getConsolidationTargets` (fork.md:88–109) on the output of `removeUnfinalizedRegistrations` (fork.md:178–189) at `d6491af02`.
+The port of [pq-orbit-swarm#284](https://github.com/ethlabs-org/pq-orbit-swarm/issues/284) reads `getConsolidationTargets` (fork.md:88–109) on the output of `removeUnfinalizedPqRegistrations` (fork.md:178–189) at `d6491af02`.
 The new module `MassConsolidation/Selection.lean` adds statements only; no existing statement changes.
 All except source uniqueness and the `valid` corollaries take `OwnersDistinct` of the Heze state, which `Run.validatorPqOwnersDistinct` gives for a run from genesis (heze/beacon-chain.md:86–88).
 Without it, `get_consolidation_targets` reads the last eligible self-registration of a target by validator index, and keeps the last successful write per source, so the characterization below would depend on list order.
@@ -1847,14 +1847,14 @@ They neither assume nor prove that this checkpoint is final, or that the product
 | New public statement | What it says |
 | --- | --- |
 | `mem_getConsolidationTargets_iff` | A pair `(s, t)` is selected exactly when `s ≠ t`, an entry of `s` names `t`, and `t` holds a self-registration with the same data and threshold whose key no validator's derived key equals |
-| `mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff` | The same on the filtered state, stated on the Heze state: both entries last written at or before the finalized slot |
-| `getConsolidationTargets_removeUnfinalizedRegistrations_ne_of_late` | A validator whose entry was last written after the finalized slot is neither a source nor a target; no earlier version of its entry counts |
-| `ownersDistinct_removeUnfinalizedRegistrations` | The filter keeps the owners distinct |
+| `mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff` | The same on the filtered state, stated on the Heze state: both entries last written at or before the finalized slot |
+| `getConsolidationTargets_removeUnfinalizedPqRegistrations_ne_of_late` | A validator whose entry was last written after the finalized slot is neither a source nor a target; no earlier version of its entry counts |
+| `ownersDistinct_removeUnfinalizedPqRegistrations` | The filter keeps the owners distinct |
 | `getConsolidationTargets_sources_nodup` | Each source appears once, with no premise |
 | `getConsolidationTargets_target_not_mem_sources`, `getConsolidationTargets_target_ne_source` | No selected target is a selected source, so no two pairs form a path |
 | `ranked_getConsolidationTargets` | The selected pairs satisfy `MassConsolidation.Ranked`, with sources at rank 0 and targets at rank 1 |
 | `destination_getConsolidationTargets` | Discharges `oneHop`'s two premises: each selected source's balance reaches its own target |
-| `getConsolidationTargets_valid`, `getConsolidationTargets_removeUnfinalizedRegistrations_valid` | Given every registration owner in `xs`, each selected pair has distinct endpoints, both in `xs`: the `valid` premise of `weighted`, `conserved`, `credit` and `orderIndependent`. Distinct owners alone do not give it: an empty registry with finalized entries 1 → 2 and 2 → 2 of equal data and threshold selects (1, 2) |
+| `getConsolidationTargets_valid`, `getConsolidationTargets_removeUnfinalizedPqRegistrations_valid` | Given every registration owner in `xs`, each selected pair has distinct endpoints, both in `xs`: the `valid` premise of `weighted`, `conserved`, `credit` and `orderIndependent`. Distinct owners alone do not give it: an empty registry with finalized entries 1 → 2 and 2 → 2 of equal data and threshold selects (1, 2) |
 
 Checked cases, minimal, at `d6491af02`, already in `pq-reftests`:
 
@@ -1870,16 +1870,16 @@ The port of [pq-orbit-swarm#287](https://github.com/ethlabs-org/pq-orbit-swarm/i
 The new module `MassConsolidation/Bridge.lean` adds statements only; no existing statement changes.
 `balanceOf` reads a balance as a natural number, and zero past the balances.
 The transfer and merge results assume success; none proves that a call succeeds, so the totality theorems of the upgrade are unchanged.
-`balanceOf_removeUnfinalizedRegistrations` holds unconditionally.
+`balanceOf_removeUnfinalizedPqRegistrations` holds unconditionally.
 
 | New public statement | What it says |
 | --- | --- |
 | `balanceOf_applyUpgradeConsolidation` | A successful transfer is `move` on the balances. The checked addition succeeded, so no sum wraps. It takes no premise on the endpoints: when they are equal, both give that balance zero |
 | `balanceOf_foldlM_applyUpgradeConsolidation` | A successful fold of transfers is the fold of `move`, in the same order |
 | `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` | Accounting's `credit`, `conserved` and `orderIndependent` for successful folds, under their premises |
-| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for a successful registration pass, over `appliedConsolidations` after the finality filter (pq-orbit-swarm task 372). `getConsolidationTargets_removeUnfinalizedRegistrations_valid` with `appliedConsolidations_sublist` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
+| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for a successful registration pass, over `appliedConsolidations` after the finality filter (pq-orbit-swarm task 372). `getConsolidationTargets_removeUnfinalizedPqRegistrations_valid` with `appliedConsolidations_sublist` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
 | `balanceOf_mergeConsolidationRegistrations` | After a successful `process_validator_pq_registrations`, the balances are the fold of `move` over `appliedConsolidations`, since its threshold pass writes only validators |
-| `balanceOf_removeUnfinalizedRegistrations` | The finality filter keeps every balance |
+| `balanceOf_removeUnfinalizedPqRegistrations` | The finality filter keeps every balance |
 
 The checked cases of the Selection subsection also exercise these transfers: in `fork_consolidation_into_consolidating_validator_not_applied` validator 0 ends with its balance plus 1's, and 1 with zero.
 
@@ -2377,57 +2377,57 @@ Consolidation entries pass the same filter before the merge reads them.
 
 - `ValidatorPQRegistration` (`Containers/Requests.lean`) gains the field `slot`, the third SSZ field, so the Heze state root changes.
   `processValidatorPqRegistrationRequest` writes `state.slot` there, for a new entry and for a rewrite.
-- `removeUnfinalizedRegistrations` (`Transition/UpgradeMerge.lean`) keeps the registrations with `slot ≤ e · SLOTS_PER_EPOCH`, for the finalized epoch `e`.
+- `removeUnfinalizedPqRegistrations` (`Transition/UpgradeMerge.lean`) keeps the registrations with `slot ≤ e · SLOTS_PER_EPOCH`, for the finalized epoch `e`.
   It compares in `Nat`, so it cannot fail.
   It is an `abbrev`: a field read of the filtered state other than the registrations reduces to the read of `pre`, and proofs pass from one to the other by `rfl`.
-- `upgradeToPq` (`Transition/UpgradePq.lean`) merges `removeUnfinalizedRegistrations pre` in place of `pre`.
+- `upgradeToPq` (`Transition/UpgradePq.lean`) merges `removeUnfinalizedPqRegistrations pre` in place of `pre`.
   Its first check now also computes the finalized slot with `computeStartSlotAtEpoch`, so the upgrade fails where the specification raises on a 64-bit overflow of that product.
   The check sits in the same bind as the epoch of the upgrade, so the shape of the upgrade, and every proof that unfolds it, keeps its steps.
 
 ### Statements that change
 
-Each change replaces the merge of `pre` by the merge of `removeUnfinalizedRegistrations pre`, the state that the upgrade now merges, or adds the open premise `PqFinalizedNotAhead`.
+Each change replaces the merge of `pre` by the merge of `removeUnfinalizedPqRegistrations pre`, the state that the upgrade now merges, or adds the open premise `PqFinalizedNotAhead`.
 The filter forces each one: without it the statement no longer describes `upgradeToPq`.
 Each is proved; the build checks it.
 
 ```text
 upgradeToPq_merged (Proofs/Transition/UpgradePq.lean):
   old: ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧ …
-  new: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧ …
+  new: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧ …
 
 upgradeToPq_validators, upgradeToPq_balances, upgradeToPq_builderFields,
 upgradeToPq_validator_bounds (Proofs/Transition/UpgradePq.lean),
 effectiveBalanceSum_merged_le, mergedDraws
 (Proofs/Transition/Totality/UpgradePqRun.lean):
   old: (merge : mergeConsolidationRegistrations pre = .ok merged)
-  new: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+  new: (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
 
 upgradeToPq_ne_ok_of_no_candidate (Proofs/Transition/Totality/UpgradePqRun.lean):
   old: (none : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
-  new: (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+  new: (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …)
 
 upgradeNext_validators_of_pq (Proofs/Transition/ActiveKept.lean):
   old: ∃ state merged, … ∧ mergeConsolidationRegistrations state = .ok merged ∧ …
-  new: ∃ state merged, … ∧ mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧ …
+  new: ∃ state merged, … ∧ mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations state) = .ok merged ∧ …
 
 MergeKeepsAt (Proofs/Transition/UpgradeMergeFacts.lean), a definition:
   old: ∀ merged, mergeConsolidationRegistrations pre = .ok merged → …
-  new: ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged → …
+  new: ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged → …
 
 upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead (Proofs/Transition/Totality/UpgradeNext.lean):
   old: (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
-  new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+  new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …)
        (finalized : PqFinalizedNotAhead pre)
 
 PqUpgradeTotal (Totality/UpgradeNext.lean), PqUpgradeObligations (Totality/RunStep.lean), definitions:
   old: … ∧ (∀ m, mergeConsolidationRegistrations pre = .ok m → …)
-  new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+  new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …) ∧
        PqFinalizedNotAhead pre
 
 PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
   old: ∀ m, mergeConsolidationRegistrations pre = .ok m → …
   new: PqFinalizedNotAhead pre ∧
-       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
 ```
 
 ### OPEN: `PqFinalizedNotAhead` is a premise of the upgrade's success
@@ -2459,8 +2459,8 @@ Each change is proved; the build checks it.
 ```text
 PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
   old: PqFinalizedNotAhead pre ∧
-       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
-  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
 
 PqUpgradesDrawEnd (Totality/ChainHolds.lean), a definition; its text is unchanged:
   old: … → PqUpgradeDrawsEnd pre, with the finalized conjunct
@@ -2480,9 +2480,9 @@ mergedDraws (Totality/UpgradePqRun.lean); its text is unchanged:
   new: (draws : PqUpgradeDrawsEnd pre), the draws alone → … ProposersDrawable post …, the same conclusion
 
 PqUpgradeObligations (Totality/RunStep.lean), a definition:
-  old: (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+  old: (∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …) ∧
        PqFinalizedNotAhead pre
-  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
 
 PqUpgradeTotal.obligations (Totality/RunStep.lean); its text is unchanged:
   old: (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre, the obligations with the bound
@@ -2544,12 +2544,12 @@ No statement of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `
 ### Lemmas and edits
 
 **New lemmas.**
-`RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
+`RegisteredValidatorsEligible.Eligible.removeUnfinalizedPqRegistrations` and `PqKeysDistinct.removeUnfinalizedPqRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
 
 **Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot` and `Totality/ChainHolds`.
 `Apriori/Ownership` (`upgradeNext_exitsFall`), `ExitReserveBound` (`Step.appended_exits`) and `PinDriftBound/ExitCharges` (`processUpgrades_credentials`) instead derive their bounds from the shared upgrade laws `registryLifecycleTo_upgradeToPq`, `upgradeToPq_exit_of_far` and `processUpgrades_validators_of_electra`; their statements are unchanged.
 Their public statements are unchanged.
-The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
+The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedPqRegistrations pre` in place of the merge of `pre`.
 
 ### The key model
 
@@ -2561,7 +2561,7 @@ The filter bears on the shared-prefix premise `PqInSharedPrefix` of the six dire
 Validator 1 registered key A on one branch and key B on the other, each at slot 80.
 Under the filter both entries have `80 > 40`, so both upgrades drop them: validator 1 takes its derived key on both branches, which no one can sign with, and exits at the upgrade.
 Its conclusions `keyOf postA 1 = some keyA` and `keyOf postB 1 = some keyB` are therefore false.
-This is a reading of the removed proof's data against `removeUnfinalizedRegistrations`, not a kernel check.
+This is a reading of the removed proof's data against `removeUnfinalizedPqRegistrations`, not a kernel check.
 The statement that does hold under the filter, that branches agreeing on finality give each index the same key or the derived key on one of them, is the first step of the `PqInSharedPrefix` follow-up task.
 
 **Correction.** Heze also removes a validator's registration when its exit starts and when it becomes a consolidation source (`remove_validator_pq_registration`).
@@ -6739,7 +6739,7 @@ A registry index alone guarantees neither read succeeds.
 - Upgrade totality (`Totality.UpgradeNext`, R1; accepted with changes by a cross-family review, record not public; corrected by item 6 of the cross-family verdicts on pq-orbit-swarm task 367):
   - The records step is gone, and three steps can fail where it could not. `upgradeToPqMerged_exists_ok` drops the records' registry premise and takes the conditions of the new steps: every nonzero pending payment names a builder (`named`), the payment quorum is computed (`quorum`), and the conditions of the attesting sets below. The two builder steps are proved: `computeBuilderPendingPayments_exists_ok`, `computeBuilderPendingWithdrawals_exists_ok`. Without `named` the upgrade fails: a nonzero payment whose builder index is past the registry stops `computeBuilderPendingPayments` with `builderIndexOutOfRange`, while every old premise holds.
   - The attesting sets are proved, not assumed (`upgradeAttestingSets_exists_ok`, `Transition.UpgradeAttestingSetsTotal`; the F−1 write that runs first, `writeUpgradePreviousSet_exists_ok`, needs only the positive ring length), historically from four facts, as listed here; the current `upgradeAttestingSets_exists_ok` also takes `lookahead : MIN_SEED_LOOKAHEAD < EPOCHS_PER_HISTORICAL_VECTOR` and `cap`, every effective balance at most `MAX_EFFECTIVE_BALANCE_PQ` (item 6 of the cross-family verdicts on pq-orbit-swarm task 367). The four: room for the seed of the epoch after the upgrade, `epoch + 1 + EPOCHS_PER_HISTORICAL_VECTOR < 2^64`, which the generic lookahead premises do not give when `MIN_SEED_LOOKAHEAD = 0` (with a lookahead of one epoch or more, as on mainnet and minimal, `nextSeedRoom_of_lookahead` derives it and `upgradeToPq_exists_ok_of_lookahead` drops it); the registry fits the shuffle, `≤ 2^40`, read from the drawable proposers of the upgrade epoch (`ProposersDrawable.few`); `AttestingSetFits` (proved for both presets); and `ATTESTING_SET_EPOCHS ≠ 0`, which `writeCircular` needs and no other premise gives. The orbit is a bounded shuffle, so no search can fail.
-  - Historical: `upgradeToPq_exists_ok` read `named`, `quorum` and the drawable proposers on the merged state, and `PqUpgradeTotal` collected what `UpgradeReady` does not give, including the restart. Today `upgradeToPq_exists_ok` (`Proofs/Transition/Totality/UpgradeNext.lean`) reads the filtered registrations (`removeUnfinalizedRegistrations`), the merged state's named payments and quorum, proposer and PTC drawability on each output epoch, and `PqFinalizedNotAhead pre`, with no queue restart premise (item 6 of the cross-family verdicts on pq-orbit-swarm task 367). `upgradeNext_exists_ok` takes it as `pqTotal` beside `delayRoom`, and takes the registrations in range, the payload committee bound and the three epoch bounds from `UpgradeReady`.
+  - Historical: `upgradeToPq_exists_ok` read `named`, `quorum` and the drawable proposers on the merged state, and `PqUpgradeTotal` collected what `UpgradeReady` does not give, including the restart. Today `upgradeToPq_exists_ok` (`Proofs/Transition/Totality/UpgradeNext.lean`) reads the filtered registrations (`removeUnfinalizedPqRegistrations`), the merged state's named payments and quorum, proposer and PTC drawability on each output epoch, and `PqFinalizedNotAhead pre`, with no queue restart premise (item 6 of the cross-family verdicts on pq-orbit-swarm task 367). `upgradeNext_exists_ok` takes it as `pqTotal` beside `delayRoom`, and takes the registrations in range, the payload committee bound and the three epoch bounds from `UpgradeReady`.
   - **Open:** `UpgradeReady.of_run` (Totality/RunStep) neither gives `pqTotal` nor needs changing to compile, but its Heze witness is stale. `UpgradeDrawsEnd` reads `PqUpgradeReady`, which names a registered validator active after the upgrade through `computeRegisteredValidator`. On the ring that is the identity, so a registered validator whose activation is still ahead no longer counts as active at the upgrade, as it did when eligibility was finalized (spec 488ade24c). The witness must now be registered and already active. **Superseded:** a run gives every part of `PqUpgradeTotal` except `PqUpgradeObligations`. `upgradeToPq_exists_ok_of_run` (Totality/RunStep) derives the slots, the increment, `BalancesMatch`, the registry size, the balance sum, the epoch room, the payload committee bound and the ring size from the run's conditions, bounds and shape, and reads the stored cap and `AttestingSetFits` as preset facts. What remains open is `PqUpgradeObligations`: the builder indices of the merged payments, the quorum, drawability on the merged registry and the restart. **Closed:** `PqUpgradeObligations.of_run` (Totality/UpgradePqRun) proves the payments, the quorum and the restart from the run and the builder debt invariant, and the draw from `PqUpgradeDrawsEnd`, the one premise that stays open ([entry](#the-upgrade-to-pq-needs-a-registered-validator-a-named-premise)).
 - Fork choice: `getSlotCommittee` reads a slot's committees from the head's ancestor at the slot, processed to the start of the slot's epoch.
 - Static validators (`ForkChoice.StaticValidators`, R1): from PQ a node's supporters are the unslashed voters of `getForkChoiceIndices`, which depend on the store's epoch: on time the attesting sets of the state's epoch and the next, and when delayed the core of its epoch. Attesting at the state's epoch characterizes them in neither direction: a validator only in the next epoch's set supports without attesting, and when delayed an orbit validator attests without supporting. So `StaticPair`, `StaticStore` and `Execution.Static` count by `Store.VoteCounted store config state v validator`: active in the state's epoch before PQ, a member of `getForkChoiceIndices` from PQ. They take the store and config, and the two stake theorems keep their conclusions. The section "The static validator set counts the active stake" below records the pre-ring rule.

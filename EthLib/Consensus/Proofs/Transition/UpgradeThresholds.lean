@@ -208,12 +208,12 @@ theorem upgradeToPq_sweepThresholdsAligned {config : Config}
     SweepThresholdsAligned post := by
   obtain ⟨merged, _, mergeOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   rw [named] at upgraded
   have below := processValidatorPqRegistrations_sweepThresholdsAligned
-    (pre := removeUnfinalizedRegistrations pre) aligned (fun v member => effective v member) pass
+    (pre := removeUnfinalizedPqRegistrations pre) aligned (fun v member => effective v member) pass
   intro _ validator member
   exact computeValidators_sweepThreshold (property := fun t =>
       t % preset.EFFECTIVE_BALANCE_INCREMENT = 0) aligned.2.2.1 below
