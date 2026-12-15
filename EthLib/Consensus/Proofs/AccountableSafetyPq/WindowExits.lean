@@ -1098,4 +1098,61 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
   rw [Nat.mul_add]
   omega
 
+/-- **The window's exits from `x`'s next core, by key, against the exit and partials churn.**
+
+Take members of `x`'s next core with no exit at `x`, each with one at a tail's end `u`.
+
+Each lands after the epoch of `x` plus the seed lookahead, and by the epoch of `u`.
+
+Their booked prices and the window's partial withdrawals fit `Run.windowExitsPartials_le`.
+
+The members held by key wherever their bookings can be made cost at least their least held prices.
+
+Each other member was popped by an update of the run from `x` to a state of the tail.
+
+It needs no collision among the legacy keys that the run derives. -/
+theorem Run.windowKeyExits_le (window : RingWindow preset) (caps : CapOrder preset)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    (post : Finset ValidatorIndex) (core : post ⊆ heldCore pq x (getCurrentEpoch x + 1))
+    (fresh : ∀ v ∈ post, ∃ old w, x.validators.data[v.toNat]? = some old ∧
+      old.exitEpoch = FAR_FUTURE_EPOCH ∧ u.validators.data[v.toNat]? = some w ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ (getCurrentEpoch u).toNat)
+    (keyOf : ValidatorIndex → BLSPubkey)
+    (keyed : ∀ v ∈ post, ∃ old, x.validators.data[v.toNat]? = some old ∧ old.pubkey = keyOf v) :
+    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      (∃ exits : List (IndexedDepartureCall preset config),
+        DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
+          (u.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (u.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+        let H := (getCurrentEpoch u).toNat
+        let partials := exits.filter fun p =>
+          p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
+          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+            pinCarryExcess (config := config) x) ∧
+      ∃ held ⊆ post,
+        ∑ k ∈ held.image keyOf, (minWeight tail k).getD 0 ≤ Models.stake booked held ∧
+        ∀ v ∈ post \ held, ∃ (ms : BeaconState preset fork)
+          (pre : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+          (rest : Run config checks ⟨fork, ms⟩ ⟨fork, u⟩), pre.append rest = tail ∧
+          ∃ updates, Run.CoreLedger pq pre ms (coreEntryChurnCap config preset) updates ∧
+            ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+  obtain ⟨booked, charged, bound⟩ :=
+    Run.windowExitsPartials_le genesis caps order fits pq shared tail post fresh
+  exact ⟨booked, charged, bound, Run.bookedKeys_held_or_popped window caps twoSlots delay genesis
+    pq shared tail clear post core keyOf keyed booked charged⟩
+
 end EthLib.Consensus.DirectSafety
