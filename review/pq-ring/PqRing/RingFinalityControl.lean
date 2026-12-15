@@ -25,6 +25,16 @@ Before task 421 the ring read the unfiltered registrations.
 
 There builder 1 kept its registration and its withdrawable epoch, so the statement was false.
 
+The theorem holds vacuously if the ring upgrade of `hezeBuilders` fails.
+
+The kernel does not reduce that upgrade, so no kernel-checked witness of its success is given.
+
+An executable check below runs it in compiled code at every `lake build PqRing` instead.
+
+It fails the build when the upgrade errors, or when builder 0 or 1 has another withdrawable epoch.
+
+That check is a regression test, not a kernel witness.
+
 The state is constructed, not a run from genesis.
 -/
 
@@ -45,5 +55,17 @@ theorem ring_unfinalized_builder_exited {r : RingState Preset.minimal}
   exact BuilderFinalityControl.unfinalized_builder_exited (post := post) libOk
 
 #print axioms ring_unfinalized_builder_exited
+
+/-! The executable check, not a kernel witness: compiled code runs the ring upgrade.
+
+`#guard_msgs` fails the build unless it succeeds with withdrawable epochs `FAR_FUTURE_EPOCH`, 10. -/
+
+/-- info: true -/
+#guard_msgs in
+#eval match upgradeToPqRing config RingConfig.minimal hezeBuilders with
+  | .ok r =>
+    ((r.beacon.builders (by decide)).data.map Builder.withdrawableEpoch).toList ==
+      [FAR_FUTURE_EPOCH, 10]
+  | .error _ => false
 
 end EthLib.Consensus.RingFinalityControl
