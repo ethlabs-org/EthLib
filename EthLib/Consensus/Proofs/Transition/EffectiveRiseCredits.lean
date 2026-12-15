@@ -651,7 +651,6 @@ theorem effectiveRise_le_pq_credits
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∃ processed : ℕ,
       (∀ (electra : .pectra ≤ P.fork) (electraY : .pectra ≤ y.fork),
         processed + (y.state.depositBalanceToConsume electraY).toNat ≤
