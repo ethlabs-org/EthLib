@@ -534,8 +534,9 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
 
 /-- **A key with a positive fall weight on A has a reason in the call or in a later update.**
 
-It is in one of the call's cores while the drift weight counts, or an update at or after the
-end's epoch admits or displaces it. -/
+It is in one of the call's cores while the drift weight counts.
+
+Otherwise an update at or after the end's epoch admits or displaces it. -/
 theorem fallWeightA_pos {config : Config} {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
     {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
     {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightA config pq pulled voters updates v E) :
@@ -566,8 +567,9 @@ theorem fallWeightA_pos {config : Config} {pq : .pq ≤ fork} {pulled : BeaconSt
 
 /-- **A key with a positive fall weight on B is in the counted core, or a later update moves it.**
 
-It is in the counted current core while the drift weight counts, or an update at or after the
-end's epoch admits or displaces it. -/
+It is in the counted current core while the drift weight counts.
+
+Otherwise an update at or after the end's epoch admits or displaces it. -/
 theorem fallWeightB_pos {config : Config} {pq : .pq ≤ fork} {counted : BeaconState preset fork}
     {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
     {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightB config pq counted voters updates v E) :
