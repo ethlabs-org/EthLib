@@ -66,6 +66,36 @@ theorem minWeight_sum_le_held {x y : ForkedBeaconState preset} (tail : Run confi
   rw [eq]
   exact minWeight_le_of_held pre rest held
 
+/-- **A departure charge of a run is charged at a state of the run.**
+
+The run splits at the charging step's input `m`.
+
+The charge's amount is the effective balance of its validator at `m`. -/
+theorem Run.departureCharge_at {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    {charge : DepartureCharge} (member : charge ∈ run.departureCharges) :
+    ∃ (m : ForkedBeaconState preset) (pre : Run config checks x m) (rest : Run config checks m y),
+      pre.append rest = run ∧ ∃ v, m.state.validators.data[charge.index]? = some v ∧
+        v.exitEpoch = FAR_FUTURE_EPOCH ∧ charge.amount = v.effectiveBalance.toNat := by
+  induction run with
+  | nil => simp [Run.departureCharges] at member
+  | @snoc middle last pre step ih =>
+    rcases List.mem_append.mp member with earlier | here
+    · obtain ⟨m, pre', rest, split, found⟩ := ih earlier
+      exact ⟨m, pre', rest.snoc step, by rw [← split]; rfl, found⟩
+    · refine ⟨middle, pre, Run.nil.snoc step, rfl, ?_⟩
+      unfold Step.departureCharges at here
+      obtain ⟨⟨v, i⟩, inList, made⟩ := List.mem_filterMap.mp here
+      have read : middle.state.validators.data[i]? = some v := by
+        simpa using List.mem_zipIdx_iff_getElem?.mp inList
+      dsimp only at made
+      split at made
+      · cases made
+      · split at made
+        · rename_i set
+          cases Option.some.inj made
+          exact ⟨v, read, beq_iff_eq.mp (Bool.and_eq_true _ _ ▸ set).1, rfl⟩
+        · cases made
+
 /-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
 The update at epoch `E` runs `computeCoreIndicesFrom` for `E + 2`, which reads the core of `E + 1`.
