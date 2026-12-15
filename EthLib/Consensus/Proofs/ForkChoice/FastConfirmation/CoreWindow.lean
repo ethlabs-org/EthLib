@@ -622,8 +622,8 @@ theorem processAttestingSetUpdate_removed {config : Config}
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨previousEpoch, previous, previousEpochOk, previousOk, -, -⟩ :=
     computeCoreIndicesFrom_bounds coreOk
   -- The epoch written is the current one plus two, and the one read is one before it.
