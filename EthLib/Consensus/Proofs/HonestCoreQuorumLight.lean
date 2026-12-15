@@ -180,4 +180,49 @@ theorem quorum_next_epoch_top {checks : SignatureChecks}
     simpa [C] using (Finset.mem_filter.mp member).2
   exact quorum_of_margin_excluded sub (rise_of_subsetRise subsetRise) fall excluded margin
 
+/-- **The core read at `e + 1`, in a later slot's committees, weighs at most `top_x + R`.**
+
+Take a state `after` at `e + 1` reached from `x`, and members `T` of at most `N`.
+
+`after` reads `x`'s core of `e + 1` as its own, so the per-subset rise from `x` applies to it. -/
+theorem stake_read_inter_le {x after : BeaconState preset .pq}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩)
+    (moved : (getCurrentEpoch after).toNat = (getCurrentEpoch x).toNat + 1) {R N : Nat}
+    (subsetRises : ∀ attestingSet : AttestingSet preset,
+      getAttestingSet after (by decide) (getCurrentEpoch after) = .ok attestingSet →
+      ∀ S ⊆ attestingSet.core.data.toList.toFinset,
+        stake (fun v => balanceAt after v.toNat) S ≤ stake (fun v => balanceAt x v.toNat) S + R)
+    (T : Finset ValidatorIndex) (small : T.card ≤ N) :
+    stake (fun v => balanceAt after v.toNat)
+        (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1) ∩ T) ≤
+      topStake (fun v => balanceAt x v.toNat)
+        (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N + R := by
+  classical
+  have epochAfter : getCurrentEpoch x + 1 = getCurrentEpoch after := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, UInt64.toNat_one,
+      Nat.mod_eq_of_lt (moved ▸ (getCurrentEpoch after).toNat_lt)]
+    omega)
+  have sameSet := Models.Network.Run.getAttestingSet_next (e := getCurrentEpoch after) lookahead
+    three toAfter (Nat.le_refl _) (Nat.le_refl _) moved (Nat.le_succ_of_le (Nat.le_of_eq moved))
+  rw [epochAfter]
+  cases readX : getAttestingSet x (by decide) (getCurrentEpoch after) with
+  | error _ =>
+    have empty : Models.Network.heldCore (by decide) x (getCurrentEpoch after) = ∅ := by
+      unfold Models.Network.heldCore
+      rw [readX]
+    rw [empty]
+    simp [stake]
+  | ok attestingSet =>
+    have readAfter : getAttestingSet after (by decide) (getCurrentEpoch after) = .ok attestingSet :=
+      sameSet.trans readX
+    rw [Models.Network.heldCore_of_ok readX]
+    have rise := subsetRises attestingSet readAfter (attestingSet.core.data.toList.toFinset ∩ T)
+      Finset.inter_subset_left
+    have top := stake_le_topStake (w := fun v => balanceAt x v.toNat)
+      (C := attestingSet.core.data.toList.toFinset)
+      (S := attestingSet.core.data.toList.toFinset ∩ T)
+      Finset.inter_subset_left ((Finset.card_le_card Finset.inter_subset_right).trans small)
+    omega
+
 end EthLib.Consensus
