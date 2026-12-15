@@ -26,6 +26,7 @@ pq-orbit-swarm task 453 ports pq-orbit fb56b74f1 and eda0e51e7.
   new: displacementThird_386_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 386 ETH) : 38026 ≤ d
   ```
 - Changed: `pinCoreCharge_mainnet_stress` states the stress core at 7,168 members below the margin at depth 4 and above it at depth 5, from 6,144 members at depths 0 and 4.
+- Changed: the control `honestCoreMargin_mainnet` (task 429) states the sizes it reads; old `c = 6144 ∧ o = 2048`, new `c = 7168 ∧ o = 1024`, with `N` = 256, 1,586,176 ETH and 1,572,864 ETH unchanged.
 
 ### PQ keys and registration data are 40 and 80 bytes, with an 8-byte deposit prefix
 

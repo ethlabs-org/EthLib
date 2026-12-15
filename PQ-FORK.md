@@ -42,6 +42,8 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 - **`PinJustifiedPq.pinCoreCharge_mainnet_stress` moves deeper.** The charge does not read the sizes: 59,392 / 67,328 / 75,264 / 83,200 / 91,136 / 99,072 ETH at depths 0 to 5.
   The margin of the stress core of `CORE_SIZE` members at 32 ETH, at 80%, does: 78,643.2 ETH at 6,144, 91,750.4 ETH at 7,168.
   Old: below the margin at depth 0 and above it at depth 4 (the core charge alone was below the margin through depth 2 and above it from depth 3). New: below at depth 4 and above at depth 5. Nothing weakens; the theorem bounds the core charge only, not the whole reserve.
+- **Task 429's control moves to the new sizes.** `honestCoreMargin_mainnet` (`review/pq-ring/PqRing/HonestCoreQuorumControl.lean`) states the sizes it reads from `Config.mainnet`: old `c = 6144 ∧ o = 2048`, new `c = 7168 ∧ o = 1024`.
+  Its other figures read only `CORE_SIZE + ORBIT_SIZE` and the cap, so `N` = 256, 1,586,176 ETH and 1,572,864 ETH stay; `last_slot_term_needed` still decides, with `h` = 4,781.
 - **Task 414's block budget.** Its four-slot and three-slot figures count average slots of core votes.
   A slot's 256 seats (8,192 / 32) hold 224 core members on average at 7,168 / 1,024 (`7,168 / 32`), with a standard deviation of about 5, and up to 256.
   What holds exactly: with no attester slashings, four whole slot committees, `4 × 256 = 1,024` signatures, always fit a block.
@@ -183,13 +185,13 @@ The conservative figures below take `R = F = 0` and the worst carry. They are ar
 | 80% | at least 3,965,440 ETH |
 | 75% | at least 6,344,704 ETH |
 
-A full core at the cap needs `h ≥ 70.869%` at 12,582,912 ETH (`CORE_SIZE = 6,144`, this base) and `h ≥ 70.268%` at 14,680,064 ETH (`CORE_SIZE = 7,168`, pq-orbit fb56b74f1, not yet ported). `N = 256` at both sizes. The bare two thirds is 66.7%.
-`honestCoreMargin_mainnet` checks the constants these figures use (`N`, the cap, `coreEntryChurnCap` and the 1,586,176 ETH worst-carry sum) from `Config.mainnet`. Its statement pins `CORE_SIZE = 6,144` and `ORBIT_SIZE = 2,048`, so it must be updated when those sizes change.
+A full core at the cap needs `h ≥ 70.268%` at 14,680,064 ETH (`CORE_SIZE = 7,168`, pq-orbit fb56b74f1) and needed `h ≥ 70.869%` at 12,582,912 ETH (`CORE_SIZE = 6,144`, the former size). `N = 256` at both sizes. The bare two thirds is 66.7%.
+`honestCoreMargin_mainnet` checks the constants these figures use (`N`, the cap, `coreEntryChurnCap` and the 1,586,176 ETH worst-carry sum) from `Config.mainnet`, at `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024` (pq-orbit-swarm task 453; landed at 6,144 / 2,048).
 
 ### Controls
 
 `review/pq-ring/PqRing/HonestCoreQuorumControl.lean` has two controls, both by `decide` on `Config.mainnet`:
-- `last_slot_term_needed` is an arithmetic separator. With `h = ⌊2c/3⌋ + 3` honest members of a full core (4,099 at `c = 6,144`), `h` meets the margin without the last slot's term, and `h − 4 = 4,095 < 4,096` falls below two thirds. It shows that some last-slot charge is needed. It does not show that the whole `3NM` term is needed.
+- `last_slot_term_needed` is an arithmetic separator. With `h = ⌊2c/3⌋ + 3` honest members of a full core (4,781 at `c = 7,168`; 4,099 at 6,144), `h` meets the margin without the last slot's term, and `h − 4` falls below two thirds: `3 · 4,777 = 14,331 < 14,336 = 2 · 7,168` (at 6,144, `4,095 < 4,096`). It shows that some last-slot charge is needed. It does not show that the whole `3NM` term is needed.
 - `honestCoreMargin_mainnet` checks constants only.
 
 Neither is a reached state, and no control witnesses that the premises hold together on a run; the entry is in the task 438 register as not yet witnessed.
