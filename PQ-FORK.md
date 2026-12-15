@@ -14,12 +14,12 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 At `pq-orbit` [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) the first step of `upgrade_to_pq` drops each validator and each builder registration last written after the finalized slot.
 `get_validator_pq_registrations` keeps only its derived-key test.
 `67c2e66c5` had moved the validator filter into that getter; `ab9d310cc` replaces it, so this port follows `ab9d310cc` and the filter stays one step at the top of the upgrade, as at `dcf80de99`.
-The commits between them change notes and citations only (`5e6d4d8fd`, `3aa8c09c6`, `456516592`), and no EthLib citation reads the text they change.
+The three listed documentation commits between them (`5e6d4d8fd`, `3aa8c09c6`, `456516592`) change notes and citations only, and no EthLib citation reads the text they change.
 
 | Registration | Before ab9d310cc | From ab9d310cc |
 |---|---|---|
 | Validator, last written after the finalized slot | Unregistered: derived key, exited at the upgrade epoch | Unchanged |
-| Builder, last written after the finalized slot | Registered: its XMSS key, keeps its epochs and payments | Unregistered: derived key, withdrawable at the upgrade epoch, payments settled or cleared |
+| Builder, otherwise eligible, last written after the finalized slot | Registered: its XMSS key, keeps its epochs and payments | Unregistered: derived key, withdrawable by the upgrade epoch, payments settled or cleared |
 
 ### What the library mirrors
 
@@ -38,16 +38,18 @@ The state is constructed, not a run from genesis.
 ### Known answers
 
 At ab9d310cc the pyspec tests of the eleven kept fork cases, the three Heze `builder_pq_registration_request` cases and the new `fork_drops_unfinalized_builder_registrations` pass.
-The fork cases there also carry later rules of the line that EthLib does not mirror yet, so the new case's bytes come from `dcf80de99` with the change of `ab9d310cc` applied, where the eleven kept cases regenerate byte for byte (`tests/consensus/pq/README.md`).
+The fork cases there also carry later rules of the line that EthLib does not mirror yet.
+So `ab9d310cc` is the new case's test and patch pin, and `dcf80de99` its generation base: its bytes come from `dcf80de99` with the change of `ab9d310cc` applied, where the eleven kept cases regenerate byte for byte (`tests/consensus/pq/README.md`, `tests/sources.toml`).
 `lake exe known-answers` agrees on all 54 reference cases, the new one included.
 
 ### The ring model reads the unfiltered state
 
 `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) reads the validator and builder registrations of the Heze state with no finality filter, as it did before this change for validators.
-This port leaves the model as it is; it differs from the specification for any registration written after the finalized slot.
+This port leaves the model as it is; a late write of an otherwise eligible registration can change the specification's output and not the model's.
+pq-orbit-swarm task 421 tracks the gap.
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
-**Status: ported; cross-family review pending.**
+**Status: ported and landed (EthLib PR 185); cross-family review clean.**
 At `pq-orbit` 5f07d0fe8 (head 8474b4377) a core member stays while it is active, and a departure no longer funds entry.
 Entry is charged by quorum drift against `get_core_entry_churn_limit`, which is now the exit churn.
 The port is exact, and it costs fast confirmation: the pin's core charge grows, and on the Threshold row the deep pin stops confirming at depth 37, not 40.

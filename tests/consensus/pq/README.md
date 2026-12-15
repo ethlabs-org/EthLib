@@ -204,7 +204,7 @@ From `dcf80de991b39b547e913441b86db00fafdf687a` the upgrade no longer merges con
 At that commit the same commands pass and write every kept case of `minimal/pq/fork/fork/` and `minimal/heze/` byte for byte as committed.
 They are `make test reftests=true preset=minimal debug=true`, with `fork=pq` and the eleven kept fork tests as `k`, then with `fork=heze` and the three `builder_pq_registration_request` tests.
 
-`fork_drops_unfinalized_builder_registrations` comes from `ab9d310cc46eaeaf88d643bf84853e96185a856a`, where the upgrade drops unfinalized builder registrations too.
+`fork_drops_unfinalized_builder_registrations` takes its test and its patch from `ab9d310cc46eaeaf88d643bf84853e96185a856a`, where the upgrade drops unfinalized builder registrations too, and its bytes from the generation base `dcf80de991b39b547e913441b86db00fafdf687a`.
 At that commit its pyspec test passes, and so do the eleven kept fork tests and the three Heze tests.
 The fork cases there also carry later rules that EthLib does not mirror yet, so the bytes come from `dcf80de991b39b547e913441b86db00fafdf687a` with the change of `ab9d310cc` applied.
 In a checkout of `dcf80de99`, add the builder filter of `ab9d310cc` to `remove_unfinalized_registrations` in `fork.md`, apply the diff of `ab9d310cc` to `tests/core/pyspec/eth_consensus_specs/test/helpers/pq/fork.py` and `test/pq/fork/test_pq_fork_finalized_registrations.py`, with `register_xmss_pubkeys` imported from `helpers/pq/fork.py`, and run `make build`.

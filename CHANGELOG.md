@@ -25,13 +25,16 @@ The specification pin moves to ab9d310cc.
   old: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations }
   new: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations, builderPqRegistrations := finalized builder registrations }
   ```
-  A builder whose registration was last written after the finalized slot counts as unregistered: it takes the key derived from its BLS key, becomes withdrawable at the upgrade epoch, and its pending payments are settled or cleared as for a builder that never registered.
+  A builder whose otherwise eligible registration was last written after the finalized slot counts as unregistered: it takes the key derived from its BLS key, becomes withdrawable by the upgrade epoch (an earlier withdrawable epoch is kept), and its pending payments are settled or cleared as for a builder that never registered.
+  A registration of a derived key was already ignored, so only an otherwise eligible one changes the output.
 - **Behaviour change, same text:** the statements below read the builder registrations of the filtered state, which now holds only finalized ones.
   Each keeps its text; its meaning changes from "the builder registrations of `pre`" to "the finalized builder registrations of `pre`".
   - `upgradeToPq_builderFields`: `post.builders _ = computeBuilders merged`, and the payments and withdrawals of `computeBuilderPendingPayments merged` and `computeBuilderPendingWithdrawals merged`.
-    Old meaning: a builder with any registration keeps its epochs and its payments. New meaning: only a builder with a finalized registration does.
-  - `upgradeToPqMerged_builderFields`, `computeBuilders`, `isRegisteredBuilder`, `upgradeBuilderPqData`, `upgradeBuilderRegistrations`, `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals`, when applied to `removeUnfinalizedRegistrations pre`, as the upgrade applies them.
-  - `mergedPayments_named`, `PqUpgradeObligations`, the obligation field of `PqUpgradeTotal`, and the `merged` premise of `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`: their payment and quorum conjuncts quantify over the filtered state, whose builder list is unchanged; the payments that the upgrade settles now include those of builders with an unfinalized registration.
+    Old meaning: a builder with an otherwise eligible registration keeps its epochs and its payments. New meaning: only a builder with a finalized, otherwise eligible registration does.
+  - `upgradeToPqMerged_builderFields`, `upgradeToPqMergedLookahead_steps`, `computeBuilders`, `isRegisteredBuilder`, `isRegisteredBuilder_eq_isSome`, `upgradeBuilderPqData`, `upgradeBuilderRegistrations`, `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals`, when applied to `removeUnfinalizedRegistrations pre`, as the upgrade applies them.
+  - `mergedPayments_named`, `PqUpgradeObligations`, the obligation field of `PqUpgradeTotal`, and the `merged` premise of `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`: their payment and quorum conjuncts quantify over the filtered state, which changes.
+    The requirements themselves do not: they check payment builder indices and the quorum, which read the builder list and the balances, not registration status.
+    What changes is settlement: the payments that the upgrade settles or clears now include those of builders with an unfinalized registration.
   The statements on `pre` and `post` alone, such as `BuilderDebtCovered.upgradeToPq`, `paymentAt_upgradeToPq` and `upgradeToPq_registryKeysAt`, keep their text and their meaning.
 - **Statement change:** `removeUnfinalizedRegistrations_shape` names the builder registrations it writes.
 
@@ -42,7 +45,7 @@ The specification pin moves to ab9d310cc.
 - **Renamed:** `upgradeValidatorRegistrations` is `getValidatorPqRegistrations`, the name of the specification, and `upgradeValidatorRegistrations_eq_filter` is `getValidatorPqRegistrations_eq_filter`; both keep their statements.
 - New: `BuilderRegistrationsFinalized`, `withFinalizedValidatorRegistrations` and `upgradeToPq_eq_finalized` (`Proofs/Transition/UpgradePq.lean`).
   `upgradeToPq_eq_finalized` is the bridge to task 391: when every builder registration of `pre` is finalized, `upgradeToPq` equals the upgrade of task 391, which filtered the validator registrations only.
-- Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
+- Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot, with no earlier withdrawable epoch, withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
 - Known answers: the new fork case `fork_drops_unfinalized_builder_registrations`; no other case changes.
 
 ### The core charges entry by quorum drift and keeps members until exit
