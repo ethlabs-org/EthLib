@@ -340,4 +340,187 @@ theorem subsetRise_le_charges {g : ForkedBeaconState preset}
   show effectiveAt ⟨.pq, t⟩ v.toNat ≤ effectiveAt ⟨.pq, s⟩ v.toNat + _
   omega
 
+/-! ## The fall of the honest members of a core -/
+
+/-- The penalties and partials of the middle of three runs are at most those of all three. -/
+theorem charged_middle_le {g a b c d : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g a) (first : Run config checks a b)
+    (middle : Run config checks b c) (last : Run config checks c d) {high : Nat}
+    {events inner : List (BalanceEvent preset)}
+    (replayed : (first.append (middle.append last)).balanceEvents high = .ok events)
+    (innerOk : middle.balanceEvents high = .ok inner) (i : Nat) :
+    StakeFall.penalties i inner ≤ StakeFall.penalties i events ∧
+      StakeFall.partials i inner ≤ StakeFall.partials i events := by
+  obtain ⟨one, oneOk, -⟩ := history.balanceEvents_bounded first genesis high
+  obtain ⟨three, threeOk, -⟩ :=
+    (history.append (first.append middle)).balanceEvents_bounded last genesis high
+  have two := Apriori.Internal.balanceEvents_append middle last high innerOk threeOk
+  have whole := Apriori.Internal.balanceEvents_append first (middle.append last) high oneOk two
+  rw [replayed, Except.ok.injEq] at whole
+  subst whole
+  simp only [StakeFall.penalties, StakeFall.partials, List.map_append, List.sum_append]
+  omega
+
+/-- From PQ, a position falls from a state `s` of a tail from `x` to its end `t` by its charges.
+
+They are its penalties and partials in the tail's replay, the window term and its deficit at `x`.
+
+This is task 381's `position_fall`, started at a later state `s`.
+
+At the first state of `t`'s epoch the position is present and cannot withdraw.
+
+The registry there is within its limit. -/
+theorem position_fall_between {g x s t : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    {i : Nat} (insideS : i < s.state.validators.data.size)
+    {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : (pre.append rest).balanceEvents high = .ok events)
+    (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R t →
+      getCurrentEpoch R.state = getCurrentEpoch t.state →
+      i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
+        getCurrentEpoch R.state < w.withdrawableEpoch ∧
+          (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
+        R.state.RegistryWithinLimit) :
+    effectiveAt s i ≤ effectiveAt t i + StakeFall.penalties i events +
+      StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i := by
+  by_cases laterS : getCurrentEpoch x.state < getCurrentEpoch s.state
+  · -- The epoch of `s` starts at `Rs` inside the tail, where the bands hold.
+    obtain ⟨s', Rs, p1, okS, p2, splitP, enteredS, epochRs⟩ := pre.lastEpochEntry laterS
+    have pqS' : .pq ≤ s'.fork := Nat.le_trans pq (fork_le_of_chainSteps p1.chainSteps)
+    have pqRs : .pq ≤ Rs.fork :=
+      Nat.le_trans pq (fork_le_of_chainSteps (p1.snoc (.slot okS)).chainSteps)
+    have atR := StakeFall.hysteresis_of_pq_boundary okS pqS' bands enteredS
+    have reachRs := history.append (p1.snoc (.slot okS))
+    have matchedRs := (reachRs.invariant genesis.invariant).balancesMatch
+    have insideRs : i < Rs.state.validators.data.size :=
+      Nat.lt_of_lt_of_le insideS (size_le_of_same_epoch p2 pqRs epochRs.symm)
+    have keptS : effectiveAt s i = effectiveAt Rs i :=
+      p2.effectiveKept_of_same_epoch epochRs.symm i insideRs
+    have down := StakeFall.effectiveAt_le_of_hysteresis atR matchedRs i
+    obtain ⟨R, seg, post, inner, splitM, innerOk, fall⟩ := position_fall genesis reachRs
+      (p2.append rest) pqRs caps bands (d := 0) (by omega) insideRs cover
+      (fun first second same => entry ((p1.snoc (.slot okS)).append first) second same)
+    have whole : (p1.snoc (.slot okS)).append (seg.append post) = pre.append rest := by
+      rw [splitM, Run.append_assoc, splitP]
+    obtain ⟨pen, par⟩ := charged_middle_le genesis history (p1.snoc (.slot okS)) seg post
+      (by rw [whole]; exact replayed) innerOk i
+    omega
+  · -- `s` is in the epoch of `x`, so the fall starts at `x` with its deficit.
+    have sameS : getCurrentEpoch s.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (UInt64.not_lt.mp laterS) (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have inside : i < x.state.validators.data.size :=
+      Nat.lt_of_lt_of_le insideS (size_le_of_same_epoch pre pq sameS)
+    have keptS : effectiveAt s i = effectiveAt x i := pre.effectiveKept_of_same_epoch sameS i inside
+    obtain ⟨R, seg, post, inner, splitM, innerOk, fall⟩ := position_fall genesis history
+      (pre.append rest) pq caps bands (d := openingDeficitAt x i)
+      (by unfold openingDeficitAt; omega) inside cover entry
+    have whole : (Run.nil : Run config checks x x).append (seg.append post) = pre.append rest := by
+      rw [Run.nil_append, splitM]
+    obtain ⟨pen, par⟩ := charged_middle_le genesis history .nil seg post
+      (by rw [whole]; exact replayed) innerOk i
+    omega
+
+/-- From PQ, a member of the core of `t` meets the entry condition of `position_fall_between`.
+
+At the first state `R` of `t`'s epoch it is present and active.
+
+Exits are ordered, so it cannot withdraw there.
+
+The registry at `R` fits the limit by `x`'s room. -/
+theorem core_entry {g : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) {x t : BeaconState preset .pq}
+    (history : Run config checks g ⟨.pq, x⟩)
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (sets : AttestingSetsWellFormed t)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : (getCurrentEpoch t).toNat ≤ horizon.toNat)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {v : ValidatorIndex} (member : v ∈ attestingSet.core.data)
+    {R : ForkedBeaconState preset} (first : Run config checks ⟨.pq, x⟩ R)
+    (second : Run config checks R ⟨.pq, t⟩) (same : getCurrentEpoch R.state = getCurrentEpoch t) :
+    v.toNat < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[v.toNat]? = some w →
+      getCurrentEpoch R.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
+      R.state.RegistryWithinLimit := by
+  have pqR : .pq ≤ R.fork := fork_le_of_chainSteps first.chainSteps
+  have listed : v ∈ attestingSet.members := by
+    unfold AttestingSet.members
+    exact Base.mem_mergeSort.mpr (List.mem_append_left _ (by simpa using member))
+  have insideT := sets.inRange (by decide) _ attestingSet read v listed
+  obtain ⟨w, foundT⟩ : ∃ w, t.validators.data[v.toNat]? = some w :=
+    ⟨_, Array.getElem?_eq_getElem insideT⟩
+  have activeT : isActiveAt t (getCurrentEpoch t) v.toNat = true :=
+    isActiveAt_eq_true_iff.mpr
+      ⟨w, foundT, sets.active (by decide) _ attestingSet read v listed w foundT⟩
+  have activeR := second.isActiveAt_of_late pqR seedLookahead (by rw [same]; omega) activeT
+  rw [← same] at activeR
+  obtain ⟨wR, foundR, isActive⟩ := isActiveAt_eq_true_iff.mp activeR
+  have ordered := ((history.append first).invariant genesis.invariant).exitsOrdered wR
+    (Array.mem_of_getElem? foundR)
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
+  refine ⟨(Array.getElem?_eq_some_iff.mp foundR).1, fun w' found' => ?_, ?_⟩
+  · rw [foundR, Option.some.injEq] at found'
+    subst found'
+    exact ⟨UInt64.lt_of_lt_of_le isActive.2 ordered, fun _ => isActive.2⟩
+  · have forkLe : R.fork ≤ Fork.pq := by
+      have atR := pqR
+      revert atR
+      cases R.fork <;> decide
+    have size := (run_validators_size_le_of_gloas (x := ⟨.pq, x⟩)
+      (show Fork.glamsterdam ≤ Fork.pq by decide) first forkLe).2
+    have epochs : (getCurrentEpoch R.state).toNat ≤ horizon.toNat := by rw [same]; exact inHorizon
+    have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        ((getCurrentEpoch R.state).toNat - (getCurrentEpoch x).toNat) ≤
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * (horizon.toNat - (getCurrentEpoch x).toNat) :=
+      Nat.mul_le_mul_left _ (by omega)
+    unfold AnchorRegistryRoom at room
+    show R.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
+    simp only at size
+    omega
+
+/-- The charges of the fall of the members `S`, per `position_fall_between`.
+
+Each member pays its penalties, its partials, the window term and its opening deficit at `x`. -/
+noncomputable def subsetFallCharges (x : BeaconState preset .pq)
+    (events : List (BalanceEvent preset)) (S : Finset ValidatorIndex) : Nat :=
+  ∑ v ∈ S, (StakeFall.penalties v.toNat events + StakeFall.partials v.toNat events +
+    StakeFall.windowTerm preset + openingDeficitAt ⟨.pq, x⟩ v.toNat)
+
+/-- From PQ, each subset `S` of the core of `t` falls from `s` by at most its charges from `x`.
+
+`s` is on a run from `x` and `t` on a run from `s`, by epoch `horizon`, with `x`'s registry room.
+
+`S` as the honest members of the core gives the premise `falls` of `quorum_of_x`. -/
+theorem subsetFall_le_charges {g : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) {x s t : BeaconState preset .pq}
+    (history : Run config checks g ⟨.pq, x⟩) (pre : Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩)
+    (rest : Run config checks ⟨.pq, s⟩ ⟨.pq, t⟩) (caps : CapOrder preset)
+    (bands : preset.IncrementWithinUpwardBand)
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (sets : AttestingSetsWellFormed t)
+    (early : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch s).toNat + 2)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : (getCurrentEpoch t).toNat ≤ horizon.toNat)
+    {high : Nat} (cover : (getCurrentEpoch t).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : (pre.append rest).balanceEvents high = .ok events)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {S : Finset ValidatorIndex} (sub : ∀ v ∈ S, v ∈ attestingSet.core.data) :
+    stake (fun v => balanceAt s v.toNat) S ≤
+      stake (fun v => balanceAt t v.toNat) S + subsetFallCharges x events S := by
+  unfold stake subsetFallCharges
+  rw [← Finset.sum_add_distrib]
+  refine Finset.sum_le_sum fun v member => ?_
+  have inside := rest.core_lt_size seedLookahead sets early read (sub v member)
+  have one := position_fall_between genesis history pre rest (Nat.le_refl _) caps bands inside
+    cover replayed fun first second same =>
+      core_entry genesis history seedLookahead sets room inHorizon read (sub v member) first
+        second same
+  show effectiveAt ⟨.pq, s⟩ v.toNat ≤ effectiveAt ⟨.pq, t⟩ v.toNat + _
+  omega
+
 end EthLib.Consensus
