@@ -20,6 +20,18 @@ pq-orbit-swarm task 453 ports pq-orbit fb56b74f1 and eda0e51e7.
   new: displacementThird_386_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 386 ETH) : 38026 ≤ d
   ```
 - Changed: `pinCoreCharge_mainnet_stress` states the stress core at 7,168 members below the margin at depth 4 and above it at depth 5, from 6,144 members at depths 0 and 4.
+- Changed: the control `honestCoreMargin_mainnet` (task 429) states the sizes it reads; old `c = 6144 ∧ o = 2048`, new `c = 7168 ∧ o = 1024`, with `N` = 256, 1,586,176 ETH and 1,572,864 ETH unchanged.
+
+### The honest core quorum of plausible liveness from one margin
+
+pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.
+
+- New: `quorum_of_x` and `quorum_of_genesis`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the core's rise `R` and the honest fall `F` between states reached from `x`, by `e + 2`, as open premises.
+- New: `quorum_of_margins`, `quorum_next_epoch`, `quorum_two_epochs`, `quorum_of_margin`, `updateMargin_of_x`, `Run.core_two_epochs`, `heldCore_of_run_next`, `Run.UpdateAt.honestQuorum`, `Run.UpdateAt.heldCore_after`, `Run.UpdateAt.within`, `Run.UpdateAt.coreEntryBalance_eq`, `Run.coreEntryBalance_le_of_same_epoch`.
+- New: `computeCoreIndicesFrom_honestQuorum` and `updateWritten_honestQuorum`: one core update keeps the honest two thirds given twice its budget, with a slack.
+- New: `stake_le_sdiff_add_card`, `stake_balanceAt_of_validators`, `committees_card_le_slotCommitteeMembers`, `committees_card_le_of_sized`, `count_of_run`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumControl.lean`): `last_slot_term_needed` and `honestCoreMargin_mainnet`.
+- No existing statement changes.
 
 ### The crossing carry bounds hold on every successful run
 
