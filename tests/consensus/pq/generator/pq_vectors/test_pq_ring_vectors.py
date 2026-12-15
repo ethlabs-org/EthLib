@@ -96,8 +96,8 @@ def _set_max_balance(spec, state, index):
     Give the validator compounding credentials and that balance.
     Its sweep threshold is `MAX_EFFECTIVE_BALANCE_PQ`, so the cap is there.
 
-    It mirrors `set_max_balance` of `test/pq/epoch_processing/test_process_attesting_set_update.py`
-    at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2, lines 536-547.
+    It mirrors the helper `set_max_balance` of the spec's attesting-set update tests.
+    That helper is at lines 536-547 of the file at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2.
     """
     max_eth = spec.MAX_EFFECTIVE_BALANCE_PQ // ETH
     validator = state.validators[index]
