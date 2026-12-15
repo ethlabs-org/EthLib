@@ -90,8 +90,11 @@ theorem _root_.EthLib.Consensus.Run.lastEpochEntry {x : ForkedBeaconState preset
 
 /-- `StakeFall.window_fall_charged` from a start inside an epoch, with its deficit `d`.
 
-The start need not be within its bands: its effective balance may exceed the balance and the
-downward band by `d`, as after a payment earlier in its epoch. The fall then takes `d` more. -/
+The start need not be within its bands.
+
+Its effective balance may exceed the balance and the downward band by `d`.
+
+That happens after a payment earlier in its epoch, and the fall then takes `d` more. -/
 theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
@@ -128,8 +131,11 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
 
 The events are those of the run from `x` to the first state `R` of the epoch of `m`.
 
-That run is a prefix of the run to `m`. The fall is at most the position's penalties and
-partial withdrawals there, the window term, and the deficit `d` at `x`.
+That run is a prefix of the run to `m`.
+
+The fall is at most the position's penalties and partial withdrawals there.
+
+It also takes the window term and the deficit `d` at `x`.
 
 The position must be in the registry and active at `R`, whose registry is within its limit.
 
