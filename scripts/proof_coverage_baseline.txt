@@ -8491,6 +8491,9 @@ touched pq EthLib.Consensus.Store.payloadTimeliness
 touched glamsterdam EthLib.Consensus.Store.previousPayloadAttestationDueMs
 touched hegota EthLib.Consensus.Store.previousPayloadAttestationDueMs
 touched pq EthLib.Consensus.Store.previousPayloadAttestationDueMs
+touched glamsterdam EthLib.Consensus.Store.ptcTimely
+touched hegota EthLib.Consensus.Store.ptcTimely
+touched pq EthLib.Consensus.Store.ptcTimely
 touched phase0 EthLib.Consensus.Store.recordBlockPtcVotes
 touched altair EthLib.Consensus.Store.recordBlockPtcVotes
 touched bellatrix EthLib.Consensus.Store.recordBlockPtcVotes
