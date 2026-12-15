@@ -10,9 +10,13 @@ public import EthLib.Cryptography.Wots
 /-!
 # Single-tree leanXMSS verification
 
-Source: the [leanXMSS draft][spec], Details steps 1, 2, 4, 6, 7 and 9.
+Source: leanVM [`bindings-v0.24.0-beta.1`][leanvm] (bf2fbc096), the crate `lean_xmss`.
 
-[spec]: https://github.com/leanEthereum/leanVM/blob/c61a17c4349fc810cb3715cf6d7ae71a871da365/doc/lean_xmss/main.tex
+Its `lib.rs` fixes the parameters, `hash.rs` the tweakable hash and `scheme.rs` the encodings.
+
+py-lean-pq 0.24.0b1 is built from it.
+
+[leanvm]: https://github.com/leanEthereum/leanVM/tree/bf2fbc09607809b6f000755e0a2d435c1005b074/crates/lean_xmss/src
 -/
 
 @[expose] public section
