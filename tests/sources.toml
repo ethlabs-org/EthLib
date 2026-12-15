@@ -91,7 +91,7 @@ directories = ["tests/consensus/pq"]
 # unfinalized builder registrations, as it does validator registrations.
 # The case's bytes are generated on the base below with this commit's change applied.
 # `tests/consensus/pq/README.md` gives the recipe.
-[repositories."ethlabs-org/consensus-specs (PQ builder registration finality)"]
+[repositories."ethlabs-org/consensus-specs (PQ builder registration finality, test and patch pin)"]
 commit = "ab9d310cc46eaeaf88d643bf84853e96185a856a"
 directories = ["tests/consensus/pq"]
 
