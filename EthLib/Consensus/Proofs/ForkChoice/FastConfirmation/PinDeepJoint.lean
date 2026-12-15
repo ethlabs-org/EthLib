@@ -698,4 +698,44 @@ theorem active_later_of_follows (window : RingWindow preset)
     obtain ⟨t, tNat⟩ := epochOf (j + 1) (by have := spanOf j h; omega)
     exact ⟨t, by omega, branch.active_of_read window genesis pre j h read t (by omega)⟩
 
+/-- **A key with a positive fall weight on A at an end is active there, or was idle before it.**
+
+Take an end's input `z` on a run to the call's state, at an epoch `E` from the split's on.
+
+The key's weight comes from a core of the call, or from a later update of branch A.
+
+Either way it is active at the call's state in an epoch from `E` on.
+
+So it is active at `E`, or it was not active at `E - 1` and the end does not pay it. -/
+theorem active_or_idle_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) (holds : Invariant z)
+    (toPulled : Run config checks ⟨.pq, z⟩ ⟨.pq, pulled⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex}
+    (pos : 0 < fallWeightA config pq pulled voters updates v (getCurrentEpoch z).toNat) :
+    isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+  -- An epoch from `E` on at which the call's state has the key active.
+  obtain ⟨t, from_, later⟩ : ∃ t : Epoch, (getCurrentEpoch z).toNat ≤ t.toNat ∧
+      isActiveAt pulled t v.toNat = true := by
+    rcases fallWeightA_pos pos with ⟨early, core⟩ | moved
+    · have prevNat := getPreviousEpoch_toNat pulled
+      have nextBound := getCurrentEpoch_succ_lt_farFuture twoSlots pulled
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      rcases core with p | c | n
+      · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf p⟩
+      · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf c⟩
+      · refine ⟨_, ?_, PinBranchDrift.active_of_coreSetAt pq wf n⟩
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+        omega
+    · exact active_later_of_follows window twoSlots genesis pre branch wf moved
+  cases prev : isActiveAt z (getPreviousEpoch z) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds toPulled (Nat.le_refl _) prev later
+      (UInt64.le_iff_toNat_le.mpr from_))
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
