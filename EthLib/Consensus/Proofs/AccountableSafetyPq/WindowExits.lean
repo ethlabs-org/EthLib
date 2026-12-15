@@ -3406,4 +3406,59 @@ theorem Run.UpdateAt.setExit_later (window : RingWindow preset) {fork : Fork} (p
       change (getCurrentEpoch n).toNat ≤ _ at this
       omega
 
+/-- **An admitted member's key is held where its charging step starts.**
+
+Take a member that the `i`-th update of the tail's ledger admits, with task 473's booked case.
+
+The member has no exit at the update's input (`updateEntrant_unexited`).
+
+So any step of the tail that sets its exit starts after the update's epoch.
+
+That is `Run.UpdateAt.setExit_later`, and the held clause applies there.
+
+Its key there is its key at `y`, and keys there are distinct. -/
+theorem admitted_held_at_step (window : RingWindow preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    {churn : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn long) {i : ℕ} (hi : i < long.length)
+    {v : ValidatorIndex} (entered : v ∈ updateWritten config pq long[i] \ updateRead pq long[i])
+    {wy : Validator} (read : y.validators.data[v.toNat]? = some wy)
+    (heldAfter : ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+      (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+      pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+        w'.exitEpoch = FAR_FUTURE_EPOCH →
+        (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+          wy.pubkey ∈ heldRefKeys ms)
+    (m a : ForkedBeaconState preset) (pre : Run config checks ⟨fork, x⟩ m)
+    (step : Step config checks m a) (rest : Run config checks a ⟨fork, y⟩) (w w' : Validator)
+    (split : (pre.snoc step).append rest = tail) (atM : m.state.validators.data[v.toNat]? = some w)
+    (unexited : w.exitEpoch = FAR_FUTURE_EPOCH) (atA : a.state.validators.data[v.toNat]? = some w')
+    (setA : w'.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    w.pubkey = wy.pubkey ∧ PubkeysDistinct m.state ∧ wy.pubkey ∈ heldRefKeys m.state := by
+  obtain ⟨mf, ms⟩ := m
+  have forkEq : mf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  subst forkEq
+  -- The member has no exit at the update's input.
+  obtain ⟨after, computed⟩ := coreLedger_update_ok ledgerTail (List.getElem_mem hi)
+  obtain ⟨wu, atU, unsetU⟩ := updateEntrant_unexited window.lookahead computed v entered
+  obtain ⟨mid, onRun, -, -⟩ := ledgerTail.onRun i hi
+  have later := Run.UpdateAt.setExit_later window pq onRun atU unsetU pre step rest split atA setA
+  -- The position keeps its key from `ms` to `y`.
+  let restRun := (Run.nil.snoc step).append rest
+  have splitM : pre.append restRun = tail := by rw [← split, Run.snoc_append_eq]
+  obtain ⟨current, readY, key⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps restRun.chainSteps (.of_pq_le pq)).1 atM
+  rw [read] at readY
+  cases readY
+  refine ⟨key.symm, ?_, heldAfter ms pre restRun w splitM atM unexited later⟩
+  refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+  refine clear (LegacyKeyCollision.mono ?_ bad)
+  rw [← splitM, Run.append_assoc, Run.legacyKeys_append _ restRun]
+  exact List.subset_append_left _ _
+
 end EthLib.Consensus.DirectSafety
