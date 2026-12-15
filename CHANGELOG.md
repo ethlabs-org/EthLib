@@ -7,6 +7,25 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade fills a target to the PQ cap (pq-orbit-swarm task 460)
+
+- **Behaviour change:** at the upgrade to PQ, the merge loop moves `min(balance[S], MAX_EFFECTIVE_BALANCE_PQ − balance[T])`, and skips a target at or above the cap (consensus-specs `work/pq-orbit-upstream-ready` b2ac52cef).
+  The source's effective balance becomes `min(old, rem − rem % INC)`.
+  Only a source left with nothing exits in the merge.
+- **BREAKING CHANGE, statement change:**
+  - `applyUpgradeConsolidation` takes the amount, and `appliedTransfers` lists the applied `(S, T, amount)` triples;
+  - the merge's transfer and invariant statements, `cappedSelect` and its readers, `balanceOf_mergeConsolidationRegistrations`, `upgradeTransfers_conserved`, `upgradeTransfers_perm`, `cappedSelect_target_le` and `upgradeToPq_balance_of_source` restate over transfers;
+  - `Hysteresis.upgrade` takes `bands`.
+  PQ-FORK lists each, old → new.
+- **BREAKING CHANGE, provisional until the owners confirm:**
+  - `movedAt`, `upgradeToPq_epochs_of_moved` and `upgradeToPq_exiting_of_moved` cover only a drained source;
+  - `upgradeToPq_exitingAt_of_moved` and the eight Run wrappers of `ExitedRequests.lean` take `registeredAt pre S = false`.
+- **Removed:** `appliedConsolidations_eq_cappedSelect`, `mergeLimit`, `mergeLimit_presets`, `inflow`, `foldl_move_apply`, `foldl_move_perm`, `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` and `upgradeTransfers_credit`.
+- **New:** the transfer accounting (`transfer`, `inflowOf`, `outflowOf` and their laws), `appliedTransfers_eq_cappedSelect`, `mem_appliedTransfers_iff`, `appliedTransfers_active`, `appliedTransfers_source_lt`, `cappedSelect_amount_le`, `mergeConsolidationRegistrations_invariant_fits`, `sourceRecord_effectiveBalance`, `upgradeToPq_exit_of_applied`, `upgradeToPq_epochs_of_partial` and `registeredAt_eq_false_of_source`.
+- **New control:** `PqRing.PartialFillControl`: the partial fill at both stages, the skip at the cap and the collision; the code before b2ac52cef skips the partial pair.
+- **Unverified:** `PqRing.ReservedCrossingControl` changes one line and needs more memory than the author's machine; it is unverified until the integrator's isolated run passes.
+- **Fixtures:** pending pq-orbit-swarm task 454.
+
 ### Registrations and pending consolidations may overlap (pq-orbit-swarm task 401)
 
 - **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation whose source is the target of a pending consolidation, and `processConsolidationRequest` accepts a request into a target that registered a consolidation into another validator (consensus-specs `work/pq-orbit-upstream-ready` 233021b4f).

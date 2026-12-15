@@ -7,8 +7,118 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-**Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
+**Consolidation pin:** the merge loop of the upgrade and `apply_upgrade_consolidation` follow `work/pq-orbit-upstream-ready` at [b2ac52cef](https://github.com/ethlabs-org/consensus-specs/blob/b2ac52cefa9b731da6d68b789627faa7bfc39ec6/specs/_features/pq/fork.md) ([pq-orbit-swarm task 460](#the-upgrade-fills-a-target-to-the-pq-cap-pq-orbit-swarm-task-460)).
+The rest of the merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
 The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
+
+## The upgrade fills a target to the PQ cap (pq-orbit-swarm task 460)
+
+**Status: draft. The Lean, the controls and these rows are in place.**
+**The fixtures wait for pq-orbit-swarm task 454.**
+**`PqRing.ReservedCrossingControl` is unverified until the integrator's isolated run passes.**
+**The rows marked provisional wait for the owners' confirmation.**
+
+From b2ac52cef (fork.md :104–123, :129–138, :186–193) the merge loop moves part of a source.
+- It skips a pair whose target holds at least `MAX_EFFECTIVE_BALANCE_PQ`, 8,192 ETH, after the transfers before it.
+- Otherwise `apply_upgrade_consolidation` moves `min(balance[S], MAX_EFFECTIVE_BALANCE_PQ − balance[T])` from `S` to `T`.
+- The `+ EFFECTIVE_BALANCE_INCREMENT` allowance of 60f972c2b is gone.
+- The source's effective balance becomes `min(old, rem − rem % INC)`, where `rem` is what it keeps.
+- Only a source left with nothing exits and becomes withdrawable at the upgrade epoch `F` in the merge.
+  One that keeps a remainder keeps its epochs there.
+
+### The library
+
+- `applyUpgradeConsolidation` takes the amount, and `applyCappedConsolidation` passes the fill (`Transition/UpgradeMerge.lean`).
+- `appliedTransfers pre` (`Proofs/Transition/UpgradePq.lean`) lists the applied `(S, T, amount)` triples in order.
+  The amount stays on the event and is never rebuilt from final balances.
+  An applied source with no balance moves nothing; a skipped pair is absent.
+  `appliedConsolidations` is their projection to pairs.
+- `sourceRecord` is the record that a transfer writes over its source.
+- The accounting (`MassConsolidation/Accounting.lean`) folds `transfer`: the target gains the amount, then the source loses it, stopping at zero.
+  `inflowOf` and `outflowOf` sum the amounts into and out of an index.
+
+### Separate claims
+
+- **Balance conservation.** `upgradeTransfers_conserved` keeps the sum of the balances over any duplicate-free list of indices that contains every transfer's source and target.
+  It needs distinct owners.
+  Each amount is at most its source's Heze balance (`cappedSelect_amount_le`).
+  It says nothing about effective balances.
+- **Active effective stake.** `FundingSlot`'s `MergeBound` bounds each merged effective balance by the old one or by the balance.
+  The source's effective balance is at most its remainder.
+  A bound on the source's record alone does not give how much effective stake stays active after the fork.
+- **Target balance and target effective balance.** A transfer raises the target's balance.
+  The third loop then reprices an applied target's effective balance from that balance (`PqRing.PartialFillControl`, `partial_merged`).
+- **Supply and the aggregate comparison.** `Totality.PotentialUpgrades` shows that the upgrade does not raise the supply potential.
+  `Totality.RunUpgrades` keeps each effective balance within the hysteresis multiple of its balance, and does not raise the balance sum.
+- **Finite exit and the exact epoch.** These are separate facts.
+  - `Ranked.upgradeToPq_exit_of_applied`: an applied source with no surviving self-registration exits at or before `F`, so below `FAR_FUTURE_EPOCH`.
+    A drained source exits at `F` in the merge; one with a remainder exits at `min(old, F)` in `compute_validators`.
+  - `Ranked.upgradeToPq_epochs_of_partial`: a source with a remainder and no surviving self-registration exits exactly at `F`.
+    The merge checked it active at `F` (`appliedTransfers_active`), so its old exit is after `F`, and no caller adds an activity premise.
+    Its withdrawable epoch is stated in two cases.
+    A slashed one keeps its own.
+    An unslashed one gets `min(old, F + delay)`, which can be earlier than `F + delay`.
+- **No surviving self-registration.** `registeredAt pre S = false` comes from registration-index uniqueness, `OwnersDistinct` (`Ranked.registeredAt_eq_false_of_source`).
+  The source owns its consolidation entry, so no self-registration of it survives.
+  That is separate from validators sharing a withdrawal address.
+  Each Run wrapper below takes it as a premise, and a caller in a Run context with distinct owners derives it there.
+
+### The effective balance of a source
+
+`Ranked.sourceRecord_effectiveBalance` splits the source's effective balance into two arms.
+- **Old arm.** It stays at the old effective balance, which is at most the rounded remainder.
+  Nothing bounds the remainder above it.
+  `sourceRecord_kept_witness`: an effective balance of 32 ETH with a balance of 35 ETH that moves 1 ETH keeps 32 ETH, 2 ETH below the remainder.
+- **Rounded arm.** It is the rounded remainder, which the remainder exceeds by less than one increment.
+  This needs a positive increment, which `applyUpgradeConsolidation_ok` gives.
+
+### Statements that change
+
+| Public statement | Old → new | Why |
+| --- | --- | --- |
+| `applyUpgradeConsolidation`, `applyUpgradeConsolidation_ok` | moves the whole balance and exits the source → takes `amount`; the source's record is `sourceRecord`, and the increment is positive | The partial fill |
+| `applyCappedConsolidation_ok`, `foldlM_applyCappedConsolidation_ok` | skip above `MAX_PQ + INC`, append the pair → skip at `MAX_PQ` or above, move the fill, append the triple | The partial fill |
+| `mergeConsolidationRegistrations_invariant` and the transfer invariant | the move step zeroes the source → it raises the target by `amount`, lowers the source by it, and writes `sourceRecord` | The partial fill |
+| `MassConsolidation.balanceOf_mergeConsolidationRegistrations` | the fold of `move` over `appliedConsolidations` → the fold of `transfer` over `(appliedTransfers pre).map transferEvent` | The amount stays on the event |
+| `MassConsolidation.upgradeTransfers_conserved` | the sum over `xs` after the pair fold → after the registration pass, over `xs` that holds every transfer's ends, with distinct owners | Each amount is at most its source's balance |
+| `MassConsolidation.upgradeTransfers_perm` | a permutation of the applied pairs → of the applied transfers | The amounts travel with the transfers |
+| `cappedSelect` | over pairs, with `limit` on the sum → over triples, with `cap` on the target and the fill as amount | The partial fill |
+| `appliedConsolidations_eq_cappedSelect` → `appliedTransfers_eq_cappedSelect` | the applied pairs → the applied transfers, amounts included | As above |
+| `mem_appliedConsolidations_iff` | `S + T + inflow ≤ MAX_PQ + INC` → `T + inflowOf < MAX_PQ` | The cap reads only the target |
+| `foldlM_applyCappedConsolidation_interleave` | the applied pairs are a permutation → the applied transfers are, amounts included | As above |
+| `cappedSelect_order_witness` | only the first source applies → the first source fills the target, and the other is skipped | 8,191 ETH with sources of 2 and 1 ETH |
+| `mergeLimit_presets` → `mergeCap_presets` | 8,193 ETH → 8,192 ETH on both presets | The allowance is gone |
+| `cappedSelect_target_le` | `T + inflow ≤ MAX_PQ + INC` → `T + inflowOf ≤ MAX_PQ` | A target never receives more than its room |
+| `Ranked.upgradeToPq_balance_of_source` | an applied source ends with 0 → it ends with its balance less its amount | A partial source keeps a remainder |
+| `Ranked.movedAt`, `upgradeToPq_epochs_of_moved` (**provisional**) | any applied source → a drained source (`drainedAt`) | Only a drained source exits in the merge |
+| `Ranked.upgradeToPq_exiting_of_moved` (**provisional**) | `selected : (S, T) ∈ appliedConsolidations …` → `moved : movedAt pre S = true` | As `movedAt` |
+| `upgradeToPq_exitingAt_of_moved` and the eight Run wrappers (**provisional**) | `selected` → `selected` and `unregistered : registeredAt pre S = false` | A partial source exits only without a surviving self-registration |
+| `Hysteresis.upgrade` | — → takes `bands : preset.IncrementWithinUpwardBand` | A source's effective balance can fall within one increment |
+| `mergeConsolidationRegistrations_exists_ok` | reads `stored` → keeps `stored` in its bundle, unread | Totality now needs only `T + amount < 2^64` |
+
+The eight Run wrappers are `Run.processWithdrawalRequest_unchanged_of_moved`, `processConsolidationRequest_unchanged_of_source_moved`, `_of_target_moved`, `processVoluntaryExitRequest_unchanged_of_moved` and their `_xmss_` forms.
+**Premises not yet witnessed** for them (pq-orbit-swarm task 440): no control meets every premise on one post-upgrade state reached by a run.
+
+**Removed:** `appliedConsolidations_eq_cappedSelect`, `mergeLimit`, `mergeLimit_presets`, `inflow`, `foldl_move_apply`, `foldl_move_perm`, `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` and `upgradeTransfers_credit`.
+None had a reader outside the merge files.
+
+### Controls
+
+`PqRing.PartialFillControl` checks two stages by `decide +kernel`, on constructed minimal Heze states at epoch 10, not runs from genesis.
+The stages are the merge, then `upgradePqValidator`, the step of `compute_validators` for one validator.
+- **Partial fill.**
+  `T` is at 8,191 ETH with effective balance 64 ETH, and `S` at 32.5 ETH with effective balance 32 ETH.
+  The merge moves 1 ETH, and `S` keeps 31.5 ETH at effective balance 31 ETH with both epochs far.
+  `T`'s effective balance is repriced to 8,192 ETH.
+  `compute_validators` exits the unregistered `S` at 10, withdrawable at `10 + 2^14`.
+  Before b2ac52cef the pair is skipped, so `partial_transfer` fails there.
+- **Skip at the cap.**
+  `T` is at 8,192 ETH with a lower effective balance of 64 ETH.
+  No transfer applies, and `T` keeps 64 ETH through both stages.
+- **Collision.**
+  A self-registration of `S` as well keeps `S` registered, so `compute_validators` keeps its epochs far.
+
+`PqRing.ActiveMergeControl` reads the applied transfer with its amount.
 
 ## The consolidation pin moves to 60f972c2b (pq-orbit-swarm task 382)
 
@@ -205,6 +315,8 @@ All come from 60f972c2b, the builder registration cases and `pq_data_registered_
 `consolidation_nonzero_sweep_threshold` sends zero data and threshold 64 into a self-registered target, and the Python test `test_consolidation_request_needs_zero_threshold` sends the same request with threshold 1: each is rejected only by the threshold check.
 
 ## The upgrade skips a consolidation above the PQ cap (pq-orbit-swarm task 382)
+
+**Superseded for the cap and the amount by [pq-orbit-swarm task 460](#the-upgrade-fills-a-target-to-the-pq-cap-pq-orbit-swarm-task-460) (b2ac52cef).**
 
 **Status: the whole of `process_validator_pq_registrations` follows the pin, 60f972c2b (fork.md :162–203), from the second part of the task.
 That part lands only together with task 395, stage 2: see [the deferred declarations](#deferred-to-task-395-stage-2).**
