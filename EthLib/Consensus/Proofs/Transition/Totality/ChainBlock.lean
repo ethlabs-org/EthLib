@@ -912,8 +912,7 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
   have le : (getCurrentEpoch advanced).toNat - startEpoch ≤ epochs := by omega
   have baseRun := conditions.at (elapsed := (getCurrentEpoch advanced).toNat - startEpoch)
     (Nat.le_of_succ_le raised) (by omega)
-  have shaped := stateTransitionAcross_shaped conditions.run.caps
-    computed holds.shaped holds.registrations
+  have shaped := stateTransitionAcross_shaped conditions.run.caps computed holds.shaped
   have budgeted : max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (effectiveBalanceSum advanced) ≤
       budget :=
     max_le ((le_max_left _ _).trans baseRun.effectiveStart)

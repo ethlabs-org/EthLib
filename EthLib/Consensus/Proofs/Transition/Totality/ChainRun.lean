@@ -1199,8 +1199,7 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
         cases Except.ok.inj (advancedOk.symm.trans read)
         exact ⟨scenarioCap advancedHolds.shaped, floor pq _ advancedOk, budget⟩
       · intro pq
-        refine ⟨scenarioCap (stateTransitionAcross_shaped .mainnet ok before.shaped
-          before.registrations), ?_,
+        refine ⟨scenarioCap (stateTransitionAcross_shaped .mainnet ok before.shaped), ?_,
           fun t read => budget t ((processBlock_baseRewardTotal blockOk) ▸ read)⟩
         -- A block keeps the epoch, both attesting sets and the reward curve.
         intro late epoch which set total read based
