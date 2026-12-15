@@ -14,7 +14,7 @@ Before that entry, `ProposalConditions.registered` asked for `Signatures.skToPk`
 - `compress_head_ne_zero`: byte 0 of a compressed `G1` point is never zero.
   The compression flag `0x80` is set, and the point at infinity starts with `0xc0`.
 - `skToPk_ne_requestPubkey`: so no BLS public key is the request form of an XMSS key.
-  The request form starts with the twelve zero bytes of `XMSS_DEPOSIT_PREFIX`.
+  The request form starts with the eight zero bytes of `XMSS_DEPOSIT_PREFIX`.
 - `old_registered_false`: from PQ, on a state of a run from genesis, the old premise is false.
   `Run.validators_keysAt` gives each key field the request form.
 -/
@@ -37,12 +37,12 @@ theorem compress_head_ne_zero (p : G1) : (G1.compress p)[0] ≠ 0 := by
       exact (by decide : ∀ b : UInt8, b ||| 128 ≠ 0) _
 
 /-- No BLS public key is the request form of an XMSS key. -/
-theorem skToPk_ne_requestPubkey (sk : Signatures.SecretKey) (key : Vector UInt8 36) :
+theorem skToPk_ne_requestPubkey (sk : Signatures.SecretKey) (key : XMSSPubkey) :
     Signatures.skToPk sk ≠ requestPubkey key := by
   intro same
   have head := congrArg (fun pubkey : BLSPubkey => pubkey.bytes[0]) same
   simp only [Signatures.skToPk, Signatures.pointToPubkey, requestPubkey, XMSS_DEPOSIT_PREFIX,
-    Vector.getElem_append_left (by decide : 0 < 12), Vector.getElem_replicate] at head
+    Vector.getElem_append_left (by decide : 0 < 8), Vector.getElem_replicate] at head
   exact compress_head_ne_zero _ head
 
 /-- From PQ, on a state reached from a genesis state, the old honest-key premise is false.

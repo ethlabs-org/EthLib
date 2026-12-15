@@ -693,7 +693,7 @@ theorem openingDeficit_eq_zero_of_epochStart {x : ForkedBeaconState preset}
 /-- Within its bands, as at the first state of an epoch, a state has no opening surplus. -/
 theorem openingSurplus_eq_zero_of_epochStart {x : ForkedBeaconState preset}
     (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingSurplus x = 0 :=
-  Finset.sum_eq_zero fun k _ => by
+  Finset.sum_eq_zero fun i _ => by
     unfold openingSurplusAt
     split
     · rename_i below
@@ -804,7 +804,7 @@ Each is charged at its first position at `u`.
 
 It pays its credits in the tail's replay, the window term and its opening surplus at `x`.
 
-It also pays the rise of its cap over the tail. -/
+It also pays the rise of its cap over the tail, at most its effective balance at `u`. -/
 theorem key_rise {g x u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
@@ -815,8 +815,8 @@ theorem key_rise {g x u : ForkedBeaconState preset}
     effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
       StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
         openingSurplusAt x (keyPosition u.state k) +
-          (StakeFall.capAt u (keyPosition u.state k) -
-            StakeFall.capAt x (keyPosition u.state k)) := by
+          min (StakeFall.capAt u (keyPosition u.state k) -
+            StakeFall.capAt x (keyPosition u.state k)) (effectiveAt u (keyPosition u.state k)) := by
   obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
   obtain ⟨m, pre, rest, split, heldM, price⟩ := minWeight_attained tail least
   obtain ⟨j, v, foundM, key⟩ := present_of_held heldM
@@ -854,8 +854,8 @@ theorem heldKeys_rise_le {g x u : ForkedBeaconState preset}
     ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
       ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
         openingSurplusAt x (keyPosition u.state k) +
-          (StakeFall.capAt u (keyPosition u.state k) -
-            StakeFall.capAt x (keyPosition u.state k))) :=
+          min (StakeFall.capAt u (keyPosition u.state k) -
+            StakeFall.capAt x (keyPosition u.state k)) (effectiveAt u (keyPosition u.state k))) :=
   Finset.sum_le_sum fun _ member =>
     key_rise genesis history tail pq caps bands unique (sub member) cover replayed
 
@@ -900,5 +900,12 @@ theorem coreBalanceLaw :
   unfold coreBalanceDrift coreBalanceBudget balanceChargesAt riseChargesAt
   rw [tailEv]
   omega
+
+/-- The a priori bound from PQ at the observed balance budget, from the membership law alone. -/
+theorem accountableDriftBoundPq_of_membership
+    (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks)) :
+    AccountableDriftBoundPq (preset := preset) (config := config) (checks := checks)
+      coreBalanceBudget :=
+  accountableDriftBoundPq_of_laws membership coreBalanceLaw
 
 end EthLib.Consensus.DirectSafety

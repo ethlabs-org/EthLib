@@ -65,7 +65,7 @@ There `omitted_exceeds_reserve` omits 32 ETH at a window epoch while this reserv
 
 Not shown: that a run state at that epoch holds the set the update wrote.
 
-Not shown either: the same redraw at the minimal and mainnet orbit size of 2048.
+Not shown either: the same redraw at the minimal and mainnet orbit size of 1024.
 
 A redraw drops an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`.
 

@@ -425,9 +425,11 @@ def openingSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
 noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
   ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
 
-/-- The opening surplus of `x`: each held key's surplus at its first position. -/
+/-- The opening surplus of `x`: the surplus of every position of its registry.
+
+It covers keys that a core holds only after `x`, which the rise charges also read. -/
 noncomputable def openingSurplus (x : ForkedBeaconState preset) : Nat :=
-  ∑ k ∈ heldRefKeys x.state, openingSurplusAt x (keyPosition x.state k)
+  ∑ i ∈ Finset.range x.state.validators.data.size, openingSurplusAt x i
 
 /-- The events of a tail's balance replay to epoch `high + 1`, or none if it fails. -/
 noncomputable def tailEvents {x y : ForkedBeaconState preset} (tail : Run config checks x y)
@@ -442,12 +444,15 @@ noncomputable def fallChargesAt (x : ForkedBeaconState preset)
 
 /-- The charges of the rises of the keys `S` held at `u`, each at its first position at `u`.
 
-Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise. -/
+Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise.
+
+The cap's rise counts at most the key's effective balance at `u`, as for a key absent at `x`. -/
 noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
     openingSurplusAt x (keyPosition u.state k) +
-      (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k)))
+      min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
+        (effectiveAt u (keyPosition u.state k)))
 
 /-- The balance charges a tail observes, at the weights of `coreBalanceDrift`.
 
@@ -498,26 +503,21 @@ noncomputable def coreBalanceBudget (x : ForkedBeaconState preset) (_high : Nat)
 
 The balance drift fits `balance x high` and the balance charges the tail observes.
 
-Its premises are the run's genesis, the cap order, the ring window and the band.
-
-They also take the upgrade's delays, a withdrawal delay of one epoch or more, two slots an epoch.
-
-The registry has room up to the horizon, and the upgrade is in the prefix.
-
-`¬ LegacyKeyCollision` is a random-oracle (hash) premise, not a chain fact.
-
-Two keys of the run that derive one legacy key at the upgrade are a SHAKE256 collision.
-
 The charges stay observed until pq-orbit-swarm task 459 prices them a priori. -/
 def CoreBalanceLaw (balance : ForkedBeaconState preset → Nat → Nat) : Prop :=
   ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
+  -- The run starts at genesis, and the preset orders its caps and keeps its ring window.
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  -- The band, the upgrade's delays, a withdrawal delay of an epoch or more, two slots an epoch.
   preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
   1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  -- The registry at `x` has room up to a horizon past the window.
   ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
-  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
-  (getCurrentEpoch u.state).toNat ≤ high + 1 →
+  -- A random-oracle (hash) premise: no two keys of the run derive one legacy key (SHAKE256).
+  ¬ LegacyKeyCollision shared.legacyKeys →
+  -- The upgrade is in the shared prefix, and the tail ends in the window.
+  PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreBalanceDrift tail ≤ balance x high + balanceChargesAt tail high
 
 /-- The a priori core drift of a window: the membership budget and a balance budget. -/
