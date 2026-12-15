@@ -721,6 +721,78 @@ theorem cappedSelect_target_le (b : ValidatorIndex → Nat) (eligible : Validato
         omega
     · exact cappedSelect_target_le b eligible limit acc l within
 
+/-- **A validator in no applied pair keeps its effective balance through the pass.**
+
+The first loop writes only credentials.
+
+A transfer rewrites only its source, and the third loop writes only applied targets. -/
+theorem processValidatorPqRegistrations_effectiveBalance {pre merged : BeaconState preset .hegota}
+    {out : Std.TreeMap Nat Gwei} (ok : processValidatorPqRegistrations pre = .ok (merged, out))
+    {i : ValidatorIndex}
+    (outside : ∀ e ∈ appliedConsolidations pre, i ≠ e.1 ∧ i ≠ e.2) :
+    (merged.validators.data[i.toNat]?).map (·.effectiveBalance) =
+      (pre.validators.data[i.toNat]?).map (·.effectiveBalance) := by
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, fold⟩ :=
+    processValidatorPqRegistrations_ok ok
+  -- The first loop keeps every effective balance.
+  have one : (creds.validators.data[i.toNat]?).map (·.effectiveBalance) =
+      (pre.validators.data[i.toNat]?).map (·.effectiveBalance) := by
+    unfold upgradeCredentials at credsOk
+    rw [← Array.foldlM_toList] at credsOk
+    refine foldlM_ok_invariant
+      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+        (st.1.validators.data[i.toNat]?).map (·.effectiveBalance) =
+          (pre.validators.data[i.toNat]?).map (·.effectiveBalance))
+      (fun st r st' held step => ?_) rfl credsOk
+    obtain ⟨b, th⟩ := st
+    obtain ⟨b', th'⟩ := st'
+    obtain ⟨v, -, vOk, -, ⟨-, -, rfl, -⟩ | ⟨-, switched, kept, -⟩⟩ := upgradeCredentialsStep_ok step
+    · exact held
+    cases eth1 : hasEth1WithdrawalCredential v
+    · rw [kept eth1]; exact held
+    · have set := switched eth1
+      by_cases same : r.validatorIndex.toNat = i.toNat
+      · dsimp only at held ⊢
+        rw [← same] at held ⊢
+        rw [setValidator_getElem?_self set, ← held, getValidator_eq_ok_iff.mp vOk]
+        simp [upgradeCompoundingCredentials, eth1]
+      · dsimp only at held ⊢
+        rw [setValidator_getElem?_ne set same]
+        exact held
+  -- A transfer rewrites only its source.
+  have two : first.validators.data[i.toNat]? = creds.validators.data[i.toNat]? := by
+    refine foldlM_ok_invariant_of_mem
+      (fun b : BeaconState preset .hegota =>
+        b.validators.data[i.toNat]? = creds.validators.data[i.toNat]?)
+      (fun b e b' member held step => ?_) rfl firstFold
+    obtain ⟨_, _, _, _, -, inc, zero, -, set⟩ := applyUpgradeConsolidation_ok step
+    obtain ⟨_, set'⟩ := increaseBalance_ok inc
+    obtain ⟨_, rfl⟩ := setBalance_ok set'
+    obtain ⟨_, rfl⟩ := setBalance_ok zero
+    have apart : e.1.toNat ≠ i.toNat := fun same =>
+      (outside e member).1 (UInt64.toNat_inj.mp same).symm
+    rw [setValidator_getElem?_ne set apart]
+    simpa [BeaconState.putBalance] using held
+  -- The third loop writes only applied targets.
+  have three : merged.validators.data[i.toNat]? = first.validators.data[i.toNat]? := by
+    unfold raiseThresholds at fold
+    refine foldlM_ok_invariant
+      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+        st.1.validators.data[i.toNat]? = first.validators.data[i.toNat]?)
+      (fun st e st' held step => ?_) rfl fold
+    obtain ⟨b, th⟩ := st
+    obtain ⟨b', th'⟩ := st'
+    obtain ⟨j, t⟩ := e
+    obtain ⟨v, -, ⟨-, same, -⟩ | ⟨isTarget, bal, -, written, -⟩⟩ := raiseThresholdStep_ok step
+    · subst same; exact held
+    have apart : j.toUInt64.toNat ≠ i.toNat := fun same => by
+      obtain ⟨e, member, named⟩ := List.mem_map.mp isTarget
+      exact (outside e member).2 (named.trans (UInt64.toNat_inj.mp same)).symm
+    dsimp only at held ⊢
+    rw [setValidator_getElem?_ne written apart]
+    exact held
+  rw [three, two, one]
+
 /-! ## Excess -/
 
 /-- The excess of a validator with balance `balance` at `fork`: what lies above its cap.
@@ -888,11 +960,13 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
 
 /-- **A keyed validator in no applied pair: its excess is at most balance − effective balance.**
 
-Its threshold is raised to at least its effective balance.
+Both are the Heze ones: no applied pair moves its balance, and the pass keeps its effective balance.
+
+Its threshold is raised to at least that effective balance.
 
 It is compounding, so the threshold is its cap.
 
-Its balance is the Heze balance, since no applied pair moves it. -/
+So its excess is at most `max(excess before, balance − effective balance)`, the plan's form. -/
 theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
     {v : Validator} (found : pre.validators.data[i.toNat]? = some v) {t : Gwei}
@@ -901,7 +975,8 @@ theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .he
       i ≠ e.1 ∧ i ≠ e.2) :
     ∃ w, post.validators.data[i.toNat]? = some w ∧
       ((post.balances.data[i.toNat]?).getD 0).toNat = balanceOf pre i ∧
-      excess preset .pq w (balanceOf pre i) ≤ balanceOf pre i - w.effectiveBalance.toNat := by
+      w.effectiveBalance = v.effectiveBalance ∧
+      excess preset .pq w (balanceOf pre i) ≤ balanceOf pre i - v.effectiveBalance.toNat := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
   have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
@@ -924,7 +999,11 @@ theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .he
     simpa [Array.getElem?_eq_getElem (sizes ▸ inMerged : i.toNat < post.validators.data.size)]
       using wFound
   rw [mergedRead, postRead] at effective
-  refine ⟨w, wFound, upgradeToPq_balance_of_unrelated ok outside, ?_⟩
+  have kept := processValidatorPqRegistrations_effectiveBalance pass outside
+  rw [uFound] at kept
+  change some u.effectiveBalance = (pre.validators.data[i.toNat]?).map (·.effectiveBalance) at kept
+  rw [found, Option.map_some, Option.some.injEq] at kept
+  refine ⟨w, wFound, upgradeToPq_balance_of_unrelated ok outside, effective.trans kept, ?_⟩
   have cap : withdrawalMaxEffectiveBalance preset .pq w = w.sweepThreshold := by
     unfold withdrawalMaxEffectiveBalance
     have : hasCompoundingWithdrawalCredential w = true := by
@@ -938,7 +1017,7 @@ theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .he
     · rename_i h
       rw [UInt64.le_iff_toNat_le] at h ⊢
       omega
-  rw [excess, cap]
+  rw [excess, cap, ← kept, ← effective]
   omega
 
 end EthLib.Consensus.MassConsolidation.Ranked
