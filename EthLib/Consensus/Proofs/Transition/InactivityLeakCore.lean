@@ -543,7 +543,9 @@ The steps between transitions keep the current epoch and the ring (`kept`).
 
 At its start the cores of the previous, current and next epochs must be nested.
 
-That holds once the leak has lasted two epochs.
+The writes at `e` and `e + 1` must leak, keep survivors without refill and keep the ring.
+
+Then `C(e + 3) ⊆ C(e + 2) ⊆ C(e + 1)`, and the state at `e + 2` is nested.
 
 Then at some transition no member of the next core is active two epochs on, before any refill.
 
@@ -631,7 +633,9 @@ The run is that of `twoThirds_of_leakRun`, with its steps between transitions fo
 
 At its start the cores of the previous, current and next epochs must be nested.
 
-That holds once the leak has lasted two epochs.
+The writes at `e` and `e + 1` must leak, keep survivors without refill and keep the ring.
+
+Then `C(e + 3) ⊆ C(e + 2) ⊆ C(e + 1)`, and the state at `e + 2` is nested.
 
 Then at some transition no member of the next core is active two epochs on, before any refill.
 
@@ -743,7 +747,7 @@ Take `MIN_SEED_LOOKAHEAD = 1` and three slots in the ring, as on mainnet and min
 
 The run and the absent validators are those of `twoThirds_of_leakRun`, with these changes:
 - At the start the previous, current and next cores are nested (`CoreNested`).
-  That holds after two epochs of a leak.
+  The writes at `e` and `e + 1` must leak, keep survivors without refill and keep the ring.
 - The absent validators are members of the core read at the end.
   Their eligibility then follows from the frozen core (`coreFrozen_of_leakRun`).
   It is not assumed.
@@ -755,7 +759,9 @@ A slashed member stays in the core until its exit epoch, and in its total.
 
 It counts among the absent validators only when it meets `missing`, a clear target bit.
 
-A member that voted and was then slashed has its bit set, so it is neither covered nor counted.
+A member that voted and was then slashed keeps its bit.
+
+It fails `missing` if that bit is read above the threshold before the end.
 
 The voters are meant to be the core's unslashed members with the previous epoch's target flag.
 
@@ -1141,7 +1147,7 @@ theorem twoThirds_of_coreTarget_leakRun (pq : .pq ≤ fork)
   · exact absurd stop emptied
   · exact done
 
-/-! ## The orbit: an undrawn validator is not touched -/
+/-! ## The orbit: an ineligible validator keeps its score and its reward balance -/
 
 /-- From PQ, an ineligible validator keeps its score in the inactivity updates.
 
@@ -1149,7 +1155,7 @@ It keeps its balance in the rewards and penalties; other stages of the epoch can
 
 A validator outside the previous attesting set is ineligible, unless it is slashed.
 
-A slashed one stays eligible until it can withdraw after the next epoch.
+A slashed one stays eligible while `previous + 1 < withdrawable`.
 
 So an unslashed offline validator outside the core gains the bias only after a drawn epoch.
 
