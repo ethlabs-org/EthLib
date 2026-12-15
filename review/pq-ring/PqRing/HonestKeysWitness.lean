@@ -105,4 +105,109 @@ theorem legacy_ne_xmssKey {i j : Nat} (hi : i < 8) (hj : j < 8) :
   rw [keyTail, param, legacy] at tail
   exact paramList_ne i hi j hj tail.symm
 
+/-! ## The Heze state and its upgrade -/
+
+/-- The registrations of the eight validators. -/
+def registrations : Array ValidatorPQRegistration :=
+  #[registration 0, registration 1, registration 2, registration 3, registration 4,
+    registration 5, registration 6, registration 7]
+
+/-- `BoundaryControl.heze` with the registrations of the XMSS keys of the seeds. -/
+def heze : BeaconState Preset.minimal .hegota :=
+  { BoundaryControl.heze with validatorPqRegistrations := fun _ => ⟨registrations⟩ }
+
+/-- A registration of the list is one of the eight. -/
+theorem mem_registrations {r : ValidatorPQRegistration} (member : r ∈ registrations) :
+    ∃ i < 8, r = registration i := by
+  simp only [registrations, List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false]
+    at member
+  rcases member with h | h | h | h | h | h | h | h <;> exact ⟨_, by decide, h⟩
+
+/-- The upgrade keeps every registration: each is finalized, and none names a derived key. -/
+theorem registrations_kept :
+    getValidatorPqRegistrations (removeUnfinalizedPqRegistrations heze) = registrations := by
+  rw [getValidatorPqRegistrations_eq_filter]
+  -- Each registration is written at slot 0, the finalized slot.
+  have finalized : registrations.filter (fun r : ValidatorPQRegistration =>
+      r.slot.toNat ≤ heze.finalizedCheckpoint.epoch.toNat * Preset.minimal.SLOTS_PER_EPOCH.toNat) =
+      registrations := by
+    refine Array.filter_eq_self.mpr fun r member => ?_
+    obtain ⟨i, -, rfl⟩ := mem_registrations member
+    simp [registration]
+  show (registrations.filter _).filter _ = registrations
+  rw [finalized]
+  refine Array.filter_eq_self.mpr fun r member => ?_
+  obtain ⟨i, hi, rfl⟩ := mem_registrations member
+  have keyed : pqKey (registration i).pqData = xmssKey i := pqKey_pqData i
+  rw [keyed, Bool.not_eq_true']
+  cases contained : (heze.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+    (xmssKey i) with
+  | false => rfl
+  | true =>
+    exfalso
+    obtain ⟨v, listed, same⟩ := Array.mem_map.mp (Array.mem_of_contains_eq_true contained)
+    have members : v = BoundaryControl.member (0 + 1).toUInt8 ∨ v = BoundaryControl.member (1 + 1).toUInt8 ∨
+        v = BoundaryControl.member (2 + 1).toUInt8 ∨ v = BoundaryControl.member (3 + 1).toUInt8 ∨
+        v = BoundaryControl.member (4 + 1).toUInt8 ∨ v = BoundaryControl.member (5 + 1).toUInt8 ∨
+        v = BoundaryControl.member (6 + 1).toUInt8 ∨ v = BoundaryControl.member (7 + 1).toUInt8 := by
+      simpa [heze, BoundaryControl.heze, List.mem_toArray] using listed
+    rcases members with h | h | h | h | h | h | h | h <;> subst h <;>
+      exact legacy_ne_xmssKey hi (by decide) same
+
+/-- The state after the registration filter has the facts that `BoundaryControl.upgrade_ok` reads.
+
+It keeps the validators of `BoundaryControl.heze`, registers all eight, and settles no payment. -/
+theorem mergedFacts : BoundaryControl.MergedFacts (removeUnfinalizedPqRegistrations heze) := by
+  refine ⟨rfl, ?_, ?_, ?_⟩
+  · unfold pqRegisteredIndices
+    rw [registrations_kept]
+    decide +kernel
+  · decide +kernel
+  · decide +kernel
+
+/-- The upgrade from `heze` succeeds. -/
+theorem upgrade_ok : ∃ x, upgradeToPq BoundaryControl.config heze = .ok x :=
+  BoundaryControl.upgrade_ok (by decide +kernel) (by decide +kernel)
+    (by unfold PqFinalizedNotAhead; decide +kernel) mergedFacts
+
+/-! ## The validators after the upgrade -/
+
+/-- The filtered state registers each of the eight indices. -/
+theorem registered_all {i : Nat} (hi : i < 8) :
+    (pqRegisteredIndices (removeUnfinalizedPqRegistrations heze)).contains i = true :=
+  mergedFacts.2.1 i hi
+
+/-- The PQ data that the upgrade reads for index `i` is the data that `i` registered. -/
+theorem upgradePqData_eq {i : Nat} (hi : i < 8) :
+    upgradePqData (removeUnfinalizedPqRegistrations heze) i = some (pqData i) := by
+  unfold upgradePqData
+  rw [registrations_kept]
+  interval_cases i <;> rfl
+
+/-- After the upgrade, validator `i` is validator `i` of `heze` with the keys of its data. -/
+theorem validator_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8) :
+    x.validators.data[i]? = some (upgradePqKeys (some (pqData i)) (heze.validators.data[i]'(by
+      have : heze.validators.data.size = 8 := by decide
+      omega))) := by
+  have computed := upgradeToPq_validators ok rfl
+  have found : (removeUnfinalizedPqRegistrations heze).validators.data[i]? =
+      some (heze.validators.data[i]'(by
+        have : heze.validators.data.size = 8 := by decide
+        omega)) := Array.getElem?_eq_getElem _
+  rw [computeValidators_registered computed found (registered_all hi), upgradePqData_eq hi]
+  rfl
+
+/-- After the upgrade, validator `i` holds the XMSS key of seed `i` and the VRF root of seed `i`. -/
+theorem keys_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8) :
+    ∃ v, x.validators.data[i]? = some v ∧ v.xmssPubkey = xmssKey i ∧
+      v.vrfRoot = computeVrfRoot (vrfSeed i) := by
+  refine ⟨_, validator_after ok hi, pqKey_pqData i, ?_⟩
+  apply Vector.ext
+  intro j hj
+  simp only [upgradePqKeys, pqData]
+  rw [Vector.getElem_extract, Vector.getElem_append_right (by omega) (by omega)]
+  simp
+
 end EthLib.Consensus.HonestKeysWitness
