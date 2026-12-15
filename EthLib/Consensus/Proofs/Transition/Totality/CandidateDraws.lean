@@ -582,12 +582,12 @@ theorem seedLookaheadLonger_minimal :
     Preset.minimal.MIN_SEED_LOOKAHEAD.toNat < Preset.minimal.MAX_SEED_LOOKAHEAD.toNat := by
   decide
 
-/-- On mainnet the orbit, 2048, is at least the 32 slots of an epoch. -/
+/-- On mainnet the orbit, 1024, is at least the 32 slots of an epoch. -/
 theorem orbitFillsSlots_mainnet :
     Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ Config.mainnet.ORBIT_SIZE.toNat := by
   decide
 
-/-- On minimal the orbit, 2048, is at least the 8 slots of an epoch. -/
+/-- On minimal the orbit, 1024, is at least the 8 slots of an epoch. -/
 theorem orbitFillsSlots_minimal :
     Preset.minimal.SLOTS_PER_EPOCH.toNat ≤ Config.minimal.ORBIT_SIZE.toNat := by
   decide

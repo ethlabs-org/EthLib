@@ -921,8 +921,10 @@ theorem orbitRoom_pqChainMainnet (startEpoch : Nat) {spent : ChainSpend}
   decide
 
 /-- PQ `get_base_reward_per_increment` reads all active stake.
+
 The scored state keeps the reward reads, so one pair of witnesses covers every successful trace.
-At the top registry load of 21,004,288, the 2048-seat orbit needs scale at most 10,256. -/
+
+At the top registry load of 21,004,288, the 1024-seat orbit needs scale at most 20,512. -/
 theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Preset.mainnet fork}
     {startEpoch blocks : Nat} {spent : ChainSpend} (early : startEpoch ≤ 2 ^ 40)
     (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
@@ -990,7 +992,7 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
     exact le
   · intro set read
     obtain ⟨countLe, drawn⟩ := holds.orbitSizes pq _ set read
-    change set.orbit.data.size = min 2048 set.orbitCandidateCount.toNat at drawn
+    change set.orbit.data.size = min 1024 set.orbitCandidateCount.toNat at drawn
     omega
 
 open EpochStage EpochTrace in
@@ -1127,7 +1129,7 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
     exact ⟨_, _, _, ⟨rewardsFitRoot_pqChainMainnet _ _ _, horizon.1, horizon.2,
       orbitRoom_pqChainMainnet _ spentLe, head, inputs.fits,
       ends.flagNumerator lt ok boundary rd pq cond cached time,
-      scaledRewardsFit_pqChainMainnet _ (by decide : 10256 ≤ _),
+      scaledRewardsFit_pqChainMainnet _ (by decide : 20512 ≤ _),
       fun _ => cached.movedRoom_pqMainnet early spentLe time pq inputs⟩⟩
 
 /-- Mainnet histories record bounded blocks and the floors where the orbit reads the curve. -/

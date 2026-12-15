@@ -395,7 +395,7 @@ These are pyspec cases at d6491af02 (minimal, one `upgrade_to_pq`); the library 
 ## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
 
 **Status: OPEN for review; same-family (Claude) reading and cross-family review pending.**
-At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`).
+At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`); from pq-orbit eda0e51e7 the cap is 128 on mainnet and 16 on minimal ([entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 `get_orbit_attestation_signature_count` (`:1565–1574`) counts, for each attestation, its attesters in the orbit of the attesting set of its target epoch.
 `process_operations` asserts the count within the cap right after the attestations, on the state they leave (`:2441–2443`).
 A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`; the stateless count check and gossip do not change.
@@ -422,7 +422,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
          ≤ |flagged gap voters|
   ```
 
-  The old statement is false under the skip, by the collector's packing: on mainnet, for a gap with 100 core and 300 orbit voters, the block admits at most 100 + 256 = 356 of them, not 400.
+  The old statement is false under the skip, by the collector's packing: on mainnet, for a gap with 100 core and 300 orbit voters, the block admits at most 100 + 128 = 228 of them, not 400 (100 + 256 = 356 at the cap before eda0e51e7).
   That is the admission ceiling when none of them already holds the target flag and nothing else credits one; `GathersVotesPq` also counts flags already present. It separates the two bounds by packing and is not a checked counterexample from a reached state.
   The orbit is read at the attesting set of the current epoch (`InCurrentOrbit`). The honest proposer takes the core voters of the gap first, so the bound keeps both the core and the orbit guarantee.
 - `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
@@ -446,7 +446,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
 ### Evidence
 
 - The spec's two new tests are unit tests and write no vectors. The collector calls of both, `stop_at_orbit_limit_0` and `invalid_block_over_orbit_limit_0`, are known answers under `tests/consensus/pq/minimal/pq/validator/block_attestations/`, written at `f48ccf95a` by the EthLib generator. The eleven earlier collector cases keep their bytes there.
-- The family `pq-orbit-cap` runs the attestations of both cases as a block's operations, one slot later. `stop_at_orbit_limit_0` passes at an orbit limit of 2. `invalid_block_over_orbit_limit_0` passes at 32 and fails with `tooManyOperations 3 2` at 2, so it fails without the rule.
+- The family `pq-orbit-cap` runs the attestations of both cases as a block's operations, one slot later. `stop_at_orbit_limit_0` passes at an orbit limit of 2. `invalid_block_over_orbit_limit_0` passes at the minimal cap, 16 from eda0e51e7 and 32 before, and fails with `tooManyOperations 3 2` at 2, so it fails without the rule.
 
 ## A Heze builder PQ registration records the slot of its last write (pq-orbit-swarm task 377)
 
@@ -2468,7 +2468,7 @@ The proof has three steps:
   A run from genesis keeps each effective balance at most `capMaxAt`, which is `MAX_EFFECTIVE_BALANCE_PQ` from PQ (`Run.effectiveBalance_capped`).
   It reads `caps : CapOrder preset`, which the headline already takes.
 
-On mainnet and minimal the bound is `(6,144 + 2,048) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`.
+On mainnet and minimal the bound is `(7,168 + 1,024) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`.
 The SSZ limit of a set does not give the ceiling: two lists of `ATTESTING_SET_LIMIT` = `2^14` members at 8,192 ETH hold about `2.68 · 10^17` Gwei.
 
 `stakeFits` is a fact of the preset and the configuration, not an assumption on the run.
@@ -2798,7 +2798,7 @@ It adds the nonnegative queue envelope to recover the stated law without changin
 Below the depth guard a call meets its count only if `C0 > charge / 0.4` at 80% participation.
 At depth 4 that is 629,760 ETH with an empty cohort, 1,776,640 ETH with the 32 × 2,048 cohort and 5,217,280 ETH with the 32 × 8,192 cohort, plus `pinTurnover / 0.4`.
 The depth-0 part is `5 * 8,192 + 7 * 16,384 = 155,648` ETH, the opening and the two overshoots, and it does not shrink with a smaller core.
-So for the stress core of 6,144 × 32 ETH, a margin of 78,643.2 ETH, the theorem confirms nothing at any depth (`pinCoreCharge_mainnet_stress`).
+So for the stress core of 6,144 × 32 ETH, a margin of 78,643.2 ETH, the theorem confirms nothing at any depth (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the stress core confirms through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 That is sound: such a call never meets its count.
 
 #### The assembly
@@ -3590,7 +3590,7 @@ An integer model of `quorumReserve`, written apart from the code, gives these fi
 | Slack at 90% | 8,580,492.811 | −84,888.080 | −134,045.844 | −122,627.980 | 457,193.230 |
 
 **The three rows of a 6,144 × 32 ETH core are non-confirming because of the core charge.**
-The core charge alone exceeds their margins, 78,643.2 ETH at 80% and 137,625.6 ETH at 90%, at every depth (`pinCoreCharge_mainnet_stress`).
+The core charge alone exceeds their margins, 78,643.2 ETH at 80% and 137,625.6 ETH at 90%, at every depth (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the stress core confirms through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 So route (b) costs no row that confirmed before in the slack of `pinReserve` against the margin; the threshold and free-seat rows keep slack at both depths and both shares.
 That is not coverage: with `BridgeFits` as the premise, a call before its epoch's last slot fails it in every row (the finding above).
 **Route (b) adds a second obstruction.**
@@ -3793,7 +3793,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 
 - **Confirming, steady:** the threshold row at both depths and shares; the free-seat row at both depths and shares (at depth 4 and 80%, +38,782.148 ETH).
 - **With the trace queued:** the threshold row still confirms; the free-seat row confirms only at 90%.
-- **Not confirming:** the three rows of a 6,144 × 32 ETH core everywhere, because of the core charge (`pinCoreCharge_mainnet_stress`).
+- **Not confirming:** the three rows of a 6,144 × 32 ETH core everywhere, because of the core charge (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the stress core confirms through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 - The overlay is a stress overlay, not a reachable witness.
 - No run is known in which the partials due in the depth-4 window exceed the trace's; the 12.5M ETH order of magnitude stays an estimate.
 
@@ -4116,7 +4116,7 @@ These figures equal EthLib PR 77's landed `pin_allowance.md` in every row, depth
 | Free seat | 4 | 38,782.148 | 333,646.148 | **−114,817.852** | 180,046.148 | n/a | n/a |
 | Free seat | 2 | 162,329.230 | 457,193.230 | **−32,742.770** | 262,121.230 | n/a | n/a |
 
-**Non-confirming rows:** quiet, 512 compounding and both orbits of 8,192 ETH at every depth and share, because of the core charge (`pinCoreCharge_mainnet_stress`); and the free-seat row at 80% with the trace queued, at both depths.
+**Non-confirming rows:** quiet, 512 compounding and both orbits of 8,192 ETH at every depth and share, because of the core charge (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the stress core confirms through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)); and the free-seat row at 80% with the trace queued, at both depths.
 **Steady rows confirm:** the threshold row at both depths and shares, with and without the trace, and the free-seat row at both depths and shares as stated and at 90% with the trace.
 So this computation does not show that no steady row confirms.
 
@@ -4931,7 +4931,7 @@ So at mainnet scale the key-split alternative can be vacuous: the other terms of
 Take a state `y` of a tail, from PQ and inside the drift window, with distinct keys.
 Let `R` be the unslashed reference stake at `x`, `C` the reference stake that the cores read at `y` can hold, and `S` the reference stake outside those cores that `y` holds slashed.
 `positionLoss` skips the slashed positions, so the drift is at least 4 · max(0, R − C − S), and those positions count 3 · S through `SlashedOnTail` instead.
-The upgrade core has at most `CORE_SIZE` = 6144 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so one core holds C ≤ 12,582,912 ETH, and the current and the previous core at a later state hold at most twice that.
+The upgrade core has at most `CORE_SIZE` = 7168 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so one core holds C ≤ 14,680,064 ETH, and the current and the previous core at a later state hold at most twice that.
 - With S = 0 the drift alone reaches `R` once R ≥ 4C/3: 16,777,216 ETH (2^24) for an upgrade inside the window, and 33,554,432 ETH (2^25) at a later state with two cores.
 - For any `S` the drift and the slashed positions together reach `R` once R ≥ 3C/2: 18,874,368 ETH for an upgrade inside the window, and 37,748,736 ETH with two cores.
 
@@ -5642,12 +5642,12 @@ For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100
 The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit.
 
 - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/OrbitRedrawControl.lean` and `OrbitRedrawDraws.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 355).
-  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 6,144, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
+  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 7,168, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
   The core stays empty, because validator 1, the only candidate with no exit, needs 32 ETH and the entry budget is 0.5 ETH (`entrant_unfunded`).
   Each set of the ring is tagged with its epoch and is the set the orbit draw gives for it (`drawn_10`, `drawn_11`, `drawn_12`). The PQ attesting-set update succeeds and writes the set of epoch 13, with an empty core (`redrawn_ok`, `redrawn_ring`, `redrawn_core`).
   Validator 1 is the set of epoch 11 and is in neither set of epochs 12 and 13 (`redraw_drops`). So epoch 13 omits 32 ETH of source stake, while the near exit reserve over two epochs is 0 (`omitted_exceeds_reserve`).
   `dropped_voter_unreserved` holds at every fork, configuration and core size: a source voter that a later read omits, and that has no exit, adds its whole stake to the omitted stake and nothing to the near exit reserve. The control is its instance (`redraw_instance`).
-- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 2,048. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 2,048 nothing drops; on mainnet the candidates outside the core of 6,144 far exceed 2,048.
+- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 1,024. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 1,024 nothing drops; on mainnet the candidates outside the core of 7,168 far exceed 1,024.
 
 The source-read proofs, `ExitReserveBound`, `ConfirmedCalls` and `ReceiverExits` elaborate in the library build.
 `ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/Proofs/ForkChoice/FastConfirmation.lean:10`).
@@ -5660,7 +5660,7 @@ The rest are four named run reserves, read at the update inputs (`UpdateInputWit
 For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lean` produces three of them (FCR leaf L9), with `CapOrder` as the only other premise:
 - `runCoreOpeningWithin_of_run` gives `RunCoreOpeningWithin` at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH on mainnet), through `Run.coreEntryWithin`: the update keeps less than a waiting entrant's effective balance, or at most the cap in a leak, and the upgrade writes 0;
 - `runCoreChurnWithin_of_run` gives `RunCoreChurnWithin` at `coreEntryChurnCap`, from PQ: the churn reads the current attesting set of at most `CORE_SIZE + ORBIT_SIZE` members at the cap, so on mainnet 8,192 · 8,192 ETH / 65,536 / 2 = 512 ETH;
-- `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (50,331,648 ETH on mainnet).
+- `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (58,720,256 ETH on mainnet at 7,168 seats).
 
 No churn limits the core stake that leaves the candidates in one update, since one block can slash many core validators, so a tighter departed bound needs a premise on the run.
 Each is a proof, not a changed statement.
@@ -6065,7 +6065,7 @@ Both weigh exit churn 1, activation churn 1/3, consolidation churn 1 and core en
 Each total is a `getTotalBalance`, which returns `max(EFFECTIVE_BALANCE_INCREMENT, summed stake)`, even for an empty set.
 So for the same positive churn, the model's churn term before the floor is the pin's times the ratio of the two returned totals; `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` does not scale.
 For the disjoint core and orbit, that ratio is (core + orbit) / core, by stake, when the core's stake is at least one positive increment.
-On mainnet, with `CORE_SIZE` = 6,144 and `ORBIT_SIZE` = 2,048 seats full and every member at one effective balance, the ratio is 4/3.
+On mainnet, with `CORE_SIZE` = 7,168 and `ORBIT_SIZE` = 1,024 seats full and every member at one effective balance, the ratio is 8/7 (4/3 at the sizes before pq-orbit fb56b74f1).
 The ratio moves with balances, and exceeds 4/3 when orbit members hold more than core members.
 Do not quote the model's period as pq-orbit's: at the pin it would overstate the churn epochs by that ratio, up to rounding.
 The library already follows the pin: from PQ `computeWeakSubjectivityPeriodGloas` (`WeakSubjectivity.lean`) takes `getTotalCoreBalance` as its total, which the proofs name `wsBalance`.
@@ -6093,7 +6093,7 @@ Whether to port the model's total to the core balance is a separate decision.
   - **One scaling per key.** The entry `delta * C / K` assumes an orbit without duplicates.
     The exact equalities read `orbitScaleAt` (`Proofs/Transition/InactivityLeak.lean`:123–130), which scales once per occurrence of the key in the orbit.
     The PQ bounds take `AttestingSetsWellFormed`, whose sets repeat no member.
-  - **Mainnet factor.** `K = min(ORBIT_SIZE, C) = min(2048, C)`, and `C` is the count of active, unslashed validators outside the core of `CORE_SIZE = 6144`. With `A` such validators and a full core, `C = A - 6144` and `C / K = (A - 6144) / 2048` once `A ≥ 8192`. At about 1.06 million 32 ETH validators (34M ETH), `C / K ≈ 516`. In the scenario where every stake sits at 2048 ETH, about 16,600 validators give `C ≈ 10,458` and `C / K ≈ 5.106`. At the PQ maximum `MAX_EFFECTIVE_BALANCE_PQ = 8192` ETH, 34M ETH is about 4,150 validators, fewer than a full core of 6,144, so the full-core formula `C = A - 6144` does not apply. No protocol fact bounds `C` at this pin, so the uplift terms keep the factor on the orbit's own stake or rewards only.
+  - **Mainnet factor.** `K = min(ORBIT_SIZE, C) = min(1024, C)`, and `C` is the count of active, unslashed validators outside the core of `CORE_SIZE = 7168`. With `A` such validators and a full core, `C = A - 7168` and `C / K = (A - 7168) / 1024` once `A ≥ 8192`. At about 1.06 million 32 ETH validators (34M ETH), `C / K ≈ 1,031`. In the scenario where every stake sits at 2048 ETH, about 16,600 validators give `C ≈ 9,434` and `C / K ≈ 9.213`. At the PQ maximum `MAX_EFFECTIVE_BALANCE_PQ = 8192` ETH, 34M ETH is about 4,150 validators, fewer than a full core of 7,168, so the full-core formula `C = A - 7168` does not apply. No protocol fact bounds `C` at this pin, so the uplift terms keep the factor on the orbit's own stake or rewards only.
   In the 34M ETH scenario with 1,062,500 active 32 ETH validators, `C = 1,056,356` and `K = 2048`.
   The current and previous attesting sets are full and hold equal stake: each totals 262,144 ETH, while all active stake is 34M ETH.
   So `perIncrement`, at the current attesting total, is `10^9 * 64 / isqrt(262,144 * 10^9)` = 3,952 Gwei, while the base rewards pay `10^9 * 64 / isqrt(34 * 10^15)` = 347 Gwei per increment.
@@ -7967,7 +7967,7 @@ Scaling the registry room by `scale` instead is vacuous at a realistic `scale` o
     So the fit at `scale` fails when one set read counts `2^26` candidates or more, or more than `scale * ORBIT_SIZE`.
   - **Sufficient: the test on the registry.** A registry below `2^26` and at most `scale * ORBIT_SIZE` gives both bounds on the counts, because each `C` is at most the registry.
     The test is not necessary: `C` counts only the candidates outside the core, and the registry counts every entry, exited validators included.
-    The steps of a run bound its registry by neither, so the registry test stays a run input. `ChainHolds.scoredHead_pqMainnet` reads the previous fit at `scale` 10,256 from the mainnet chain's load in the same way.
+    The steps of a run bound its registry by neither, so the registry test stays a run input. `ChainHolds.scoredHead_pqMainnet` reads the previous fit at `scale` 20,512 (10,256 before the orbit fell to 1,024 seats) from the mainnet chain's load in the same way.
   - **`room` is cumulative.** `run.loadBound` sums every deposit, and every deposit and consolidation request, since the run's start, top-ups included. So it measures lifetime intake, not the registry's size.
     It weighs each deposit twice and each request once: `registryLoadFactor` is 2 before Electra, and `blockLoadBound` counts a deposit twice from Electra.
     A caller that bounds the registry of the last state itself uses `Run.orbitScaleFitAt_of_lt`.
@@ -7975,7 +7975,7 @@ Scaling the registry room by `scale` instead is vacuous at a realistic `scale` o
     At `scale = 16,939`, the largest for which the room of this entry holds at zero budget, the ceiling is 34,691,072 entries, below `2^26` = 67,108,864.
     That is 14.32 times mainnet's registry of 2,422,160 entries, pending and exited ones included, at finalized slot 15,847,616 on 2026-12-11 (the integrator's reading).
     The supply's root bound admits `scale ≤ 65,704` (`orbitIssuanceRoot_mainnet_epochs`), above 16,939, so it does not lower this ceiling. At 65,704 the bound `2^26` binds, since `65,704 * 2048` is above it.
-    At `scale = 10,256`, which the mainnet chain uses (`ChainHolds.scoredHead_pqMainnet`), the same test allows 21,004,288 entries, 8.67 times that registry.
+    At `scale = 20,512`, which the mainnet chain uses (`ChainHolds.scoredHead_pqMainnet`), the same test allows 21,004,288 entries over the 1,024-seat orbit, 8.67 times that registry.
     These bounds count exited entries, and the room shrinks as the registry grows.
     The margins are for the direct form `Run.orbitScaleFitAt_of_lt`, which reads the registry of the last state; the cumulative `room` is used up sooner.
     The test is coarse at small scales. `C / K ≈ 516` is derived from the 34M ETH, 32 ETH scenario of the mainnet factor ([Open mirror gaps](#open-mirror-gaps)), not measured on a PQ chain.
