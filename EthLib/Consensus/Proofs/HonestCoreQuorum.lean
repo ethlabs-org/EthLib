@@ -402,4 +402,58 @@ theorem quorum_of_margin {a t : ValidatorIndex → Nat} {C K T : Finset Validato
   have cut := stake_le_sdiff_add_card bounded K T
   omega
 
+/-- **The quorum premise at the end of `e + 1`, from `x`.**
+
+Take a PQ run from `x` in epoch `e` to `t` in epoch `e + 1`.
+
+The core that `t` reads for its epoch is the core of `e + 1` that `x` holds.
+
+That is `Run.getAttestingSet_next`.
+
+Weigh it at `x`, with the honest members of `x`'s core of `e + 1` that are in it.
+
+With the margin of `quorum_of_margin`, the premise of `plausible_liveness_pq` holds at `t`.
+
+`R`, `F` and `M` bound the core's rise, the honest fall and each weight.
+
+`N` bounds the committee members. -/
+theorem quorum_next_epoch {checks : SignatureChecks} (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) {x t : BeaconState preset .pq}
+    (run : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    (next : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 1)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F M N : Nat}
+    (rise : stake (fun v => balanceAt t v.toNat) attestingSet.core.data.toList.toFinset ≤
+      stake (fun v => balanceAt x v.toNat) attestingSet.core.data.toList.toFinset + R)
+    (fall : stake (fun v => balanceAt x v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+      stake (fun v => balanceAt t v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (bounded : ∀ v : ValidatorIndex, balanceAt t v.toNat ≤ M)
+    (count : (committees.flatMap Array.toList).toFinset.card ≤ N)
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch t)) +
+        2 * R + 3 * F + 3 * (N * M) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch t)))) :
+    2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+      3 * stake (fun index => balanceAt t index.toNat)
+        (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
+    := by
+  classical
+  -- `x` holds the core that `t` reads.
+  have held : Models.Network.heldCore (by decide) x (getCurrentEpoch t) =
+      attestingSet.core.data.toList.toFinset := by
+    have same := Models.Network.Run.getAttestingSet_next (e := getCurrentEpoch t) lookahead three
+      run (Nat.le_refl _) (Nat.le_refl _) next (Nat.le_trans (Nat.le_of_eq next) (Nat.le_succ _))
+    unfold Models.Network.heldCore
+    rw [← same, read]
+  have filterEq : honest.filter (· ∈ attestingSet.core.data.toList.toFinset) =
+      honest.filter (· ∈ attestingSet.core.data) := by
+    ext v
+    simp
+  rw [held, filterEq] at margin
+  refine quorum_of_margin rise fall bounded (Nat.le_trans ?_ margin)
+  have := Nat.mul_le_mul_right M count
+  omega
+
 end EthLib.Consensus
