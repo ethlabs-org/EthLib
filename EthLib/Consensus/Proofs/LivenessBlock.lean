@@ -45,9 +45,17 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
     (payloadVote : Slot → UInt64) (key : ValidatorIndex → Signatures.SecretKey)
     (budget scoreBound gap : Nat)
     (state : BeaconState preset fork) (proposer : ValidatorIndex) : Prop where
-  /-- Each honest validator holds the public key of its secret key. -/
-  registered : ∀ index ∈ honest, ∃ validator,
-    getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index)
+  /-- Each honest validator is in the registry and holds its keys.
+
+  Before PQ its key field is the public key of its BLS secret key.
+
+  From PQ its XMSS key is that of a seed it holds, in the form that the signing premises read. -/
+  registered : ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+    (fork < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
+    ∀ pq : .pq ≤ fork, ∃ (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32),
+      packBytes (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) index) =
+        Cryptography.Xmss.SingleTree.encodePublicKey
+          (Cryptography.Xmss.SingleTree.publicKey privkey leaves)
   /-- The proposer is not slashed. -/
   unslashed : ∀ validator, getValidator state proposer = .ok validator →
     validator.slashed = false
@@ -500,9 +508,11 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
     fun block honestBlock => Except.ok.inj (honestBlock.proposer.symm.trans proposed)
   have registered : ∀ index ∈ insert proposer honest, ∃ validator,
       getValidator state index = .ok validator ∧
-        validator.pubkey = Signatures.skToPk (key index) := by
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)) := by
     rw [Finset.insert_eq_of_mem honestProposer]
-    exact conditions.registered
+    intro index member
+    obtain ⟨validator, found, pubkey, -⟩ := conditions.registered index member
+    exact ⟨validator, found, pubkey⟩
   by_cases electra : .pectra ≤ fork
   · -- From Electra the block carries one honest aggregate per slot with an honest member.
     obtain ⟨datas, datasMem, datasLength⟩ : ∃ datas : List AttestationData,
@@ -672,7 +682,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       (by rw [carried]; exact made)
     refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
       honestBlock'
-      (fun _ => registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _))
+      (fun before => (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)).imp
+        fun _ found => ⟨found.1, found.2 before⟩)
       (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) notDue processed
       (fun gloas => afterSized gloas after processed) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
@@ -841,7 +852,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       (by rw [carried]; exact made)
     refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
       honestBlock'
-      (fun _ => registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _))
+      (fun before => (registered _ (by rw [proposerIs]; exact Finset.mem_insert_self _ _)).imp
+        fun _ found => ⟨found.1, found.2 before⟩)
       (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) notDue processed
       (fun gloas => absurd gloas beforeGloas) ?_ ?_
     · -- Each vote of the block is that of an honest member of a committee of the gap.
@@ -1400,13 +1412,13 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     Except.ok.inj (honestBlock.proposer.symm.trans proposed)
   have carriedArray : block.body.attestations.data = out := Array.toList_inj.mp carried
   rw [← carriedArray] at collected
-  obtain ⟨validator, found, pubkey⟩ := conditions.registered proposer honestProposer
+  obtain ⟨validator, found, -⟩ := conditions.registered proposer honestProposer
   -- The groups hold at most the signature cap of members.
   have signers := Nat.mul_le_mul_right (64 * (preset.baseRewardCeiling * max 1 scale))
     (Nat.le_of_add_right_le collected.2.1)
   have shares := Nat.div_le_div_right (c := 448) signers
   obtain ⟨after, processed, flagged⟩ := processBlock_honestBlock_collected apart honestBlock
-    ⟨validator, by rw [proposerIs]; exact found, pubkey, conditions.unslashed _ found⟩
+    ⟨validator, by rw [proposerIs]; exact found, conditions.unslashed _ found⟩
     fresh inTree periodFits conditions.scores (bodySized (by decide))
     (withdraws (by decide)) roots gloasRoots conditions.slotRoom increment scaled incrementLe
     conditions.holds conditions.participation (conditions.paymentRoom (by decide)) pqRoom

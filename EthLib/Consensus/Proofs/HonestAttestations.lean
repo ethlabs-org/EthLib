@@ -410,7 +410,9 @@ The data and the state meet the checks of the attestation step, and the state is
 
 The committee index is below the count of committees of a slot in the target epoch.
 
-The registry holds the key of each honest member, and their secret keys must not sum to zero.
+The registry holds each honest member, with its BLS key before PQ.
+
+Their secret keys must not sum to zero.
 
 From Gloas the index of the data is the payload vote, 0 for a vote at its own slot.
 
@@ -450,7 +452,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
         state.currentJustifiedCheckpoint
       else state.previousJustifiedCheckpoint)
     (registered : ∀ index ∈ honestSigners honest committee, ∃ validator,
-      getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
+      getValidator state index = .ok validator ∧
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     (sum : (((honestSigners honest committee).map key).map (·.val)).sum ≠ 0)
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size)
@@ -492,7 +495,8 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
       mem_getAttestingIndices_constructAggregateOfSingleAttestations electra built
     -- The aggregate passes its signature check, since the filter keeps every single attestation.
     have valid := isValidIndexedAttestation_constructAggregateOfSingleAttestations electra
-      (by rw [kept]; exact made) (List.nodup_dedup _) registered sum
+      (by rw [kept]; exact made) (List.nodup_dedup _)
+      (fun index member => (registered index member).imp fun _ found => ⟨found.1, found.2 beforePq⟩) sum
       (fun gloas => signersLe.trans (bounded gloas)) built
     -- The bits of the committee mark an honest signer, so the committee has an attester.
     obtain ⟨attesters, attestersOk⟩ := committeeAttesters_ok
@@ -559,7 +563,9 @@ theorem processAttestation_honestAttestation {budget scoreBound : Nat}
     obtain ⟨indices, computed, members⟩ := mem_getAttestingIndices_constructAggregate built
     -- The aggregate passes its signature check, since the filter keeps every attestation.
     have valid := isValidIndexedAttestation_constructAggregate (by rw [kept]; exact made)
-      (List.nodup_dedup _) registered sum built
+      (List.nodup_dedup _)
+      (fun index member => (registered index member).imp fun _ found => ⟨found.1, found.2 beforePq⟩)
+      sum built
     -- The count of committees has a value, the index is below it, and the bits fit.
     have committees : checkAttestationCommittees state attestation = .ok () := by
       unfold checkAttestationCommittees

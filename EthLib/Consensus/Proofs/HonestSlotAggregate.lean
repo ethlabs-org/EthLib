@@ -899,7 +899,7 @@ The active validators of the epoch times its committees must fit in 64 bits.
 
 Then the committees of the slot do not overlap.
 
-The registry holds the key of each honest validator.
+The registry holds each honest validator, with its BLS key before PQ.
 
 The secret keys of the honest members of the committees of the slot must not sum to zero.
 
@@ -944,7 +944,8 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
         state.currentJustifiedCheckpoint
       else state.previousJustifiedCheckpoint)
     (registered : ∀ index ∈ honest, ∃ validator,
-      getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
+      getValidator state index = .ok validator ∧
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     (sum : (((committees.flatMap (honestSigners honest)).map key).map (·.val)).sum ≠ 0)
     (proposer : ∃ index, getBeaconProposerIndex state = .ok index ∧
       index.toNat < state.validators.data.size)
@@ -1015,8 +1016,9 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
   have valid := isValidIndexedAttestation_of_fastAggregateVerify
     (lt_pq_of_honestSlotAggregate built) computed sameData permuted
     signersNonempty (fun gloas => signersLe.trans (bounded gloas))
-    (fun index member => registered index
-      (mem_honestSigners.mp (List.mem_flatMap.mp member).choose_spec.2).2)
+    (fun index member => (registered index
+      (mem_honestSigners.mp (List.mem_flatMap.mp member).choose_spec.2).2).imp fun _ found =>
+        ⟨found.1, found.2 (lt_pq_of_honestSlotAggregate built)⟩)
     domained rooted (by simpa only [List.map_map] using verifies)
   -- From Electra the deadline of the inclusion window is gone.
   have deadline : fork < .dencun →

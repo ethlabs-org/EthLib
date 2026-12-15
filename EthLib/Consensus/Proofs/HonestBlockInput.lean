@@ -574,7 +574,8 @@ private theorem withinBudget_kept {state input : BeaconState preset fork} {budge
 
 They need these facts:
 
-- The proposer must hold the public key of the secret key, and must not be slashed.
+- The proposer must be in the registry and not slashed.
+  Before PQ it must hold the public key of the secret key.
 - The state must hold no block at its slot yet.
 - From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
   The honest reveal of a later slot opens no leaf, so it cannot pass.
@@ -599,7 +600,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (honest : HonestBlock config state key block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false)
+      (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
     (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
@@ -757,7 +758,7 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
         rw [← honest.reveal before]
         unfold getEpochSignature signAtEpoch getDomain
         rw [versionsE, rootE, epochE]
-      exact randaoRevealValid_honest_bls before pubkey current signed
+      exact randaoRevealValid_honest_bls before (pubkey before) current signed
     · have pq : .pq ≤ fork := Nat.le_of_not_lt before
       obtain ⟨seed, root, reveal⟩ := honest.vrfReveal pq
       refine randaoRevealValid_honest_vrf pq (seed := seed) ?_ ?_ ?_
@@ -869,7 +870,8 @@ theorem stateBeforeOperations_honestBlock_deposits [LawfulSszType (BeaconBlockBo
 
 They need these facts:
 
-- The proposer must hold the public key of the secret key, and must not be slashed.
+- The proposer must be in the registry and not slashed.
+  Before PQ it must hold the public key of the secret key.
 - The state must hold no block at its slot yet.
 - From PQ the slot must be a leaf of the VRF tree, below `2 ^ VRF_TREE_DEPTH`.
   The honest reveal of a later slot opens no leaf, so it cannot pass.
@@ -898,7 +900,7 @@ theorem stateBeforeOperations_honestBlock [LawfulSszType (BeaconBlockBody preset
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (honest : HonestBlock config state key block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false)
+      (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
     (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
