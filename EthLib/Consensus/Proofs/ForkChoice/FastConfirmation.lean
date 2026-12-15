@@ -12,6 +12,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedRoot
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.ConfirmedWalk
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreReserves
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreSpend
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutySupport
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.DutyWindows

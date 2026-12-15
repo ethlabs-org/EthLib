@@ -246,7 +246,7 @@ theorem coreKept_epochTrace {stages : List EpochStage}
 /-- The two stages after the update keep the budget.
 
 They are the PTC window and the expiry of preregistrations. -/
-private theorem coreEntryBalance_of_tail {stage : EpochStage}
+theorem coreEntryBalance_of_tail {stage : EpochStage}
     (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate) {state after : BeaconState preset fork}
     (computed : EpochStage.action config checks stage state = .ok after) :
     after.coreEntryBalance = state.coreEntryBalance := by
