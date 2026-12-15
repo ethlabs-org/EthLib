@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [dcf80de99](https://github.com/ethlabs-org/consensus-specs/tree/dcf80de991b39b547e913441b86db00fafdf687a/specs/_features/pq), which removes the mass consolidation at the upgrade from `abe21137e`; that commit merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/tree/ab9d310cc46eaeaf88d643bf84853e96185a856a/specs/_features/pq), which drops unfinalized validator and builder registrations at the upgrade, after the removal of the mass consolidation at `dcf80de99`; that line merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 The core update and the weak subjectivity churn follow [5f07d0fe8](https://github.com/ethlabs-org/consensus-specs/commit/5f07d0fe810852a439a70c73069e56220b63ff34) at head 8474b4377 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)); the Electra cap of c49bb00df is not ported yet.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
@@ -8,9 +8,162 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Justification and fork-choice weights read only their core's votes (pq-orbit ff59f2288, pq-orbit-swarm task 412)
+
+**Status: OPEN for review.**
+Each justification test and each fork-choice weight reads vote data only through one core, which differs from function to function.
+No single theorem says "votes outside the current core change nothing", and such a theorem would be false.
+Take a previous core of A, B and C at 32 ETH each, and a current core of B and C after A exits.
+With only B's previous-epoch flag, the previous test reads 3 · 32 < 2 · 64 and fails; adding A's flag gives 3 · 64 ≥ 2 · 64, and it passes.
+A is outside the current core, yet its flag decides the previous test.
+So each theorem below holds every other input fixed, asks for equal vote data on the indices that its function reads, and concludes an equal result of the EthLib function, errors included.
+Where the spec raises on a state with an attesting-set member outside the registry, its errors can differ from EthLib's; the [divergences](#known-divergences-members-outside-the-registry) say where.
+Spec lines are cited at `pq-orbit` ff59f2288, since b4a00e5ab moved the line numbers of pq/beacon-chain.md.
+
+### The reads and their theorems
+
+The justification theorems are in `Proofs/Transition/JustificationCoreReads.lean`, and the fork-choice theorems in `Proofs/ForkChoice/CoreVoteReads.lean`.
+The vote data of justification is the timely target flag; balances and slashed flags come from the evaluated state and stay fixed.
+The vote data of fork choice is the latest messages and the equivocating indices; `Store.withVotes` changes only those, and keeps the blocks, the states, the clock and the payload committee's votes.
+
+| Spec, at ff59f2288 | Read | Theorem |
+|---|---|---|
+| `process_justification_and_finalization`, pq/beacon-chain.md:1862-1870 | the previous test reads the previous epoch's core, the current test the current epoch's core; both divide by the current core's stake | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff` |
+| `get_core_target_balance`, pq/beacon-chain.md:1384-1391 | the target flags of the epoch's core | `getCoreTargetBalance_withParticipation` |
+| `get_total_core_balance`, pq/beacon-chain.md:1372-1376 | no flag | `getTotalCoreBalance_withParticipation` |
+| `get_attestation_score`, pq/fork-choice.md:345-365 | the unslashed current core of the state it is given | `Store.getAttestationScore_withVotes` |
+| `calculate_committee_fraction`, pq/fork-choice.md:375-384 | no vote: `calculateCommitteeFraction` takes a state and no store | none needed |
+| `is_head_weak`, pq/fork-choice.md:391-416 | the score reads the unslashed justified core; the extra weight reads the justified core's members in the head's committees, which come from the state after the head | `Store.isHeadWeak_withVotes` |
+| `compute_committee_weight_between_slots`, pq/fork-choice.md:499-529 | no vote | `Store.computeCommitteeWeightBetweenSlots_withVotes` |
+| `get_node_support_between_slots`, pq/fork-choice.md:452-488 | the unslashed members of the balance source's core in the committees | `Store.getNodeSupportBetweenSlots_withVotes` |
+| `get_equivocation_score`, pq/fork-choice.md:536-565 | the members of the balance source's core in the committees | `Store.getEquivocationScore_withVotes`, `Store.getEquivocationScoreOf_withVotes` |
+| `get_current_target_score`, pq/fork-choice.md:575-604 | the unslashed members of the pulled-up head state's core, with the same target | `Store.getCurrentTargetScore_withVotes` |
+
+The justification theorems ask for two things of the two flag lists, through `TargetFlagsAgree`.
+Each attesting-set member, core or orbit, has an entry in both or in neither, because EthLib indexes the flags of every member before it keeps the core (altair/beacon-chain.md:408-412 at ff59f2288 does the same).
+The timely target flag agrees at each core member that is registered and unslashed, since a slashed or missing member reads the same in both.
+Equal lengths plus target-bit agreement on the whole core imply the new premise (`TargetFlagsAgree.of_size`); equal lengths are not needed.
+`Store.getAncestor_congr_blocks` shows that a walk to an ancestor reads only the blocks, with the error equal too.
+
+### No theorem at the head
+
+These theorems are not composed into a theorem about the head.
+`get_slot_committee` calls `get_head` (pq/fork-choice.md:433 at ff59f2288), and the pulled-up head state and the current target also follow the head.
+EthLib takes the head as an argument, and `Store.onFastConfirmation` computes it once with `getHead`, which reads the votes of the justified state's core.
+Votes can move the head, and with it the committees and the states that these functions read.
+So the fast-confirmation theorems above fix the head, and a theorem that the derived inputs stay the same is a separate step.
+
+### The test of justification
+
+Let `I` be one effective balance increment, `B` the raw stake of the current core with its slashed members, and `V` the raw stake of the tested epoch's core members that are unslashed and have the timely target flag.
+After the genesis skip, with its reads successful, the test is `3 * max(I, V) ≥ 2 * max(I, B)` (`stepJustifies_iff_stake`).
+It is stated about the test, `StepJustifies`, and not about a justification bit that may have shifted into place.
+
+```text
+stepJustifies_iff_stake : StepJustifies state recent ↔ GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
+  2 * max I (coreStake state now) ≤ 3 * max I (coreTargetStake state pq tested_epoch tested)
+stepJustifies_iff_of_two_increments_le (2 * I ≤ B) : … ↔ late ∧ 2 * B ≤ 3 * V
+stepJustifies_iff_of_coreTargetStake_eq_zero (V = 0) : … ↔ late ∧ 2 * B ≤ 3 * I
+stepJustifies_iff_of_coreTargetStake_eq_zero_of_aligned (V = 0) (EffectiveBalancesAligned state) (0 < I) :
+  … ↔ late ∧ B < 2 * I
+```
+
+With no target stake, the test passes exactly when `2B ≤ 3I`.
+The form `B < 2I` needs effective balances that are whole increments: with `I` = 1 ETH and one core member at 1.6 ETH, `B < 2I` holds but the test fails, since 3.2 ETH > 3 ETH.
+`process_effective_balance_updates` writes whole increments, and the aligned form takes `EffectiveBalancesAligned` as a premise.
+
+### Known divergences: members outside the registry
+
+`get_attestation_score` and `calculate_committee_fraction` read `state.validators[index].slashed` for each core member (pq/fork-choice.md:350 and 379 at ff59f2288), which raises for an index outside the registry.
+`unslashedBalancesOf` leaves such an index out instead.
+The two agree when every attesting set is in the registry: `mem_unslashedBalancesOf_core_iff` shows that then each core member names a validator, and that the list holds exactly the unslashed core members.
+
+`get_unslashed_participating_indices` reads the slashed flag only of the members whose flag is set (altair/beacon-chain.md:408-414 at ff59f2288).
+EthLib's step reads the validator of every member, whatever its flag.
+Take a constructed state with core {0}, orbit {1}, a registry that holds only validator 0, and flag lists of length 2.
+Flipping only the orbit member's timely target flag makes the spec succeed with the flag unset and raise with it set, while EthLib raises in both cases.
+So the justification theorems state an equality of the EthLib reads, which holds there too.
+With every attesting-set member in the registry (`AttestingSetsInRange`), neither reads a missing validator, and this difference does not arise.
+The construction claims no run reaches such a state.
+
+### Statement changes after review
+
+```text
+TargetFlagsAgree
+  old: first.size = second.size ∧ ∀ index ∈ core, target flag of first = of second
+  new: (∀ index ∈ attestingSet.members, first[index]?.isSome = second[index]?.isSome) ∧
+       ∀ index ∈ core, registered and unslashed in state → target flag of first = of second
+Store.isHeadWeak_withVotes, its equivocation premise
+  old: EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)
+  new: EquivocatorsAgreeOn equivocators (InCurrentCore justified pq ∧ InHeadCommittees headRoot)
+```
+
+Both premises are weaker, so each theorem that takes them is stronger.
+The first takes the state whose registry it reads; equal lengths plus target-bit agreement on the whole core imply it (`TargetFlagsAgree.of_size`).
+
+### What reads the orbit
+
+These reads include the orbit by design, and no theorem above covers them.
+
+- **Committees.** `get_beacon_committee` (phase0/beacon-chain.md:1527-1540 at ff59f2288) shuffles `get_active_validator_indices`, the core and the orbit (pq/beacon-chain.md:1303-1309).
+  `get_slot_committee` (pq/fork-choice.md:427-442) returns those committees, and the weights above keep only the core's members.
+- **The payload timeliness committee.** `compute_ptc` (pq/beacon-chain.md:1045-1066) draws from those committees.
+  `on_payload_attestation_message` (pq/fork-choice.md:120-167) records the vote of each member, and `should_extend_payload` (pq/fork-choice.md:302-322) reads them through `has_payload_vote_margin` (pq/fork-choice.md:277-291).
+  The payload votes of orbit members choose the payload by design, so no claim about the LMD weights covers them.
+- **The builder payment weight and its quorum.** `process_attestation` adds the effective balance of a same-slot attester, core or orbit, that sets a new flag, had no participation before, and votes on a payment with a nonzero withdrawal (pq/beacon-chain.md:2487-2493).
+  The quorum, `get_builder_payment_quorum_threshold` (gloas/beacon-chain.md:1474-1480), reads `get_total_active_balance` (phase0/beacon-chain.md:1576), which from PQ is the attesting set's stake.
+  `process_builder_pending_payments` (gloas/beacon-chain.md:1760) applies it, from `process_epoch` (pq/beacon-chain.md:1837).
+- **Rewards.** `get_flag_index_deltas` (pq/beacon-chain.md:1883-1922) rewards orbit flags, divides by the previous attesting set's stake (1903-1905) and scales the orbit (1916-1921).
+  `get_eligible_validator_indices` (pq/beacon-chain.md:1317-1327) includes the orbit, and `get_attester_base_reward` (pq/beacon-chain.md:1550-1559) scales the proposer reward of an orbit attestation (pq/beacon-chain.md:2480).
+  The base reward per increment (pq/beacon-chain.md:1533-1538) divides by the integer square root of `get_total_active_stake` (pq/beacon-chain.md:1351-1364), which counts every active validator, inside the attesting set or not.
+  That total differs from the attesting-set stake that `get_flag_index_deltas` divides by.
+- **The churn limits.** `get_balance_churn_limit` (electra/beacon-chain.md:764), `get_activation_churn_limit` (gloas/beacon-chain.md:1493), `get_exit_churn_limit` (gloas/beacon-chain.md:1509) and `get_consolidation_churn_limit` (gloas/beacon-chain.md:1526) read `get_total_active_balance`.
+  `get_core_entry_churn_limit` (pq/beacon-chain.md:1421-1425) is the exit churn limit.
+- **The slashing total.** `process_slashings` (electra/beacon-chain.md:1105-1107) takes `get_total_active_balance` as its total, from `process_epoch` (pq/beacon-chain.md:1834).
+
+## The upgrade to PQ drops unfinalized builder registrations (pq-orbit ab9d310cc, pq-orbit-swarm task 403)
+
+**Status: OPEN for review.**
+At `pq-orbit` [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) the first step of `upgrade_to_pq` drops each validator and each builder registration last written after the finalized slot.
+`get_validator_pq_registrations` keeps only its derived-key test.
+`67c2e66c5` had moved the validator filter into that getter; `ab9d310cc` replaces it, so this port follows `ab9d310cc` and the filter stays one step at the top of the upgrade, as at `dcf80de99`.
+The three listed documentation commits between them (`5e6d4d8fd`, `3aa8c09c6`, `456516592`) change notes and citations only, and no EthLib citation reads the text they change.
+
+| Registration | Before ab9d310cc | From ab9d310cc |
+|---|---|---|
+| Validator, last written after the finalized slot | Unregistered: derived key, exited at the upgrade epoch | Unchanged |
+| Builder, otherwise eligible, last written after the finalized slot | Registered: its XMSS key, keeps its epochs and payments | Unregistered: derived key, withdrawable by the upgrade epoch, payments settled or cleared |
+
+### What the library mirrors
+
+- `removeUnfinalizedRegistrations` filters both lists; `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`, as before.
+- `upgradeValidatorRegistrations` is renamed `getValidatorPqRegistrations`, the name of the specification.
+- The builder readers at the upgrade keep their text and now read only finalized builder registrations; the CHANGELOG lists each with its old and new meaning.
+- **Bridge:** `upgradeToPq_eq_finalized` proves that, when every builder registration of `pre` is finalized (`BuilderRegistrationsFinalized`), the upgrade equals that of task 391, which filtered only the validator registrations.
+
+### Control
+
+`review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`: on BoundaryControl's Heze state, finalized at slot 0, builder 0 registers at slot 0 and builder 1 at slot 1.
+`unfinalized_builder_exited`: after any successful upgrade builder 0 has no withdrawable epoch and builder 1 is withdrawable at the upgrade epoch, 10; `unfinalized_builder_exited_exists` shows such an upgrade.
+Before this change the filter kept builder 1's registration, so builder 1 kept `FAR_FUTURE_EPOCH` and the statement was false.
+The state is constructed, not a run from genesis.
+
+### Known answers
+
+At ab9d310cc the pyspec tests of the eleven kept fork cases, the three Heze `builder_pq_registration_request` cases and the new `fork_drops_unfinalized_builder_registrations` pass.
+The fork cases there also carry later rules of the line that EthLib does not mirror yet.
+So `ab9d310cc` is the new case's test and patch pin, and `dcf80de99` its generation base: its bytes come from `dcf80de99` with the change of `ab9d310cc` applied, where the eleven kept cases regenerate byte for byte (`tests/consensus/pq/README.md`, `tests/sources.toml`).
+`lake exe known-answers` agrees on all 54 reference cases, the new one included.
+
+### The ring model reads the unfiltered state
+
+`upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) reads the validator and builder registrations of the Heze state with no finality filter, as it did before this change for validators.
+This port leaves the model as it is; a late write of an otherwise eligible registration can change the specification's output and not the model's.
+pq-orbit-swarm task 421 tracks the gap.
+
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
-**Status: ported; cross-family review pending.**
+**Status: ported and landed (EthLib PR 185); cross-family review clean.**
 At `pq-orbit` 5f07d0fe8 (head 8474b4377) a core member stays while it is active, and a departure no longer funds entry.
 Entry is charged by quorum drift against `get_core_entry_churn_limit`, which is now the exit churn.
 The port is exact, and it costs fast confirmation: the pin's core charge grows, and on the Threshold row the deep pin stops confirming at depth 37, not 40.
@@ -169,24 +322,23 @@ Heze's `process_validator_pq_registration_request` returns to its upstream form:
   `removeUnfinalizedRegistrations` moves to `Transition/UpgradePq.lean`.
 - `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`.
   The names `upgradeToPqMerged` and `upgradeToPqMergedLookahead` stay.
+  From ab9d310cc the filter also drops unfinalized builder registrations ([entry](#the-upgrade-to-pq-drops-unfinalized-builder-registrations-pq-orbit-ab9d310cc-pq-orbit-swarm-task-403)).
 - `processValidatorPqRegistrationRequest` has no consolidation branch, and `validatorPqKeys` reads the key of every registration.
 - In the ring model, `upgradeToPqRing` and `hezePqData` read the Heze state directly.
 
-### What now holds outright
+### What holds without the merge
 
 - **The upgrade keeps every effective balance** (`upgradeToPq_effectiveBalance`, `Proofs/Transition/UpgradeFilterFacts.lean`).
-  `MergeKeepsAt pre i` now compares the reads across the filter, and `mergeKeepsAt_always` proves it for every state and position.
-  The statements that took it as a premise keep it, so their callers change nothing.
-- **No run is in the merge exception:** `Run.not_reserveOn` (`EffectiveKept.lean`) refutes `Run.ReserveOn` on every run.
-  The two lower-side run results and the floor family keep their `∨ tail.ReserveOn i` disjunct; with `Run.not_reserveOn` it is always false.
-- **No upgrade raises an effective balance:** `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`).
-  So `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`) prove the rise estimate's merge term zero.
-  Removing the term from `effectiveRise_le` is pq-orbit-swarm task 393.
-- **No step loses effective balance at its upgrades:** `Step.mergeLoss_eq_zero` and `Run.mergeLoss_eq_zero_always` (`EffectiveFall.lean`) prove the fall estimate's merge term zero.
+  `balanceDrift_upgrades_active` keeps an activated validator's effective balance across the upgrades of a slot, with no premise on the upgrade.
+- **The lower-side run results have no merge case** (pq-orbit-swarm task 393): `Run.effectiveAt_eq_of_balanceBand` keeps the effective balance, `Run.effectiveAt_ge_of_noEscape` and the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`) bound it below or by a cap on the path.
+  `Run.ReserveOn`, `UpgradesMerge`, `UpgradesReach` and `MergeKeepsAt` are gone.
+- **No upgrade raises an effective balance** (`processUpgrades_effectiveAt_le`, `EffectiveKept.lean`), so `effectiveRise_le` and its PQ forms bound the rise with no upgrade term.
+- **No step loses effective balance at its upgrades,** so `effectiveFall_le` and its scaled forms bound the fall with no upgrade term.
   A slot whose upgrades reach PQ either starts at Heze, and then runs only the upgrade to PQ, which keeps every effective balance.
   Or it starts earlier and runs the upgrade to Heze first, which leaves no validator registration.
   The upgrade to PQ then has no registered candidate to draw and fails (`upgradeToPq_ne_ok_of_no_candidate`), so no such step exists.
-  Removing both merge terms from `effectiveFall_le` and `effectiveRise_le` is pq-orbit-swarm task 393.
+  The proofs still account for the term through `Step.mergeLoss` and `Step.mergeGain`, which `Run.mergeLoss_eq_zero_always` and `Run.mergeGain_eq_zero_always` set to 0.
+- **The cap lemmas take no registration premise** (task 393): `CapStep.run`, `CapStep.upgrade` and `CapStep.processUpgrades` read none since the merge went.
 - **Exceptions to keys and owners:** `RegisteredKeysSeparated` loses its consolidation guard, and the registration keys are distinct over every registration.
 
 ### Statements that change
@@ -6099,7 +6251,7 @@ In it the exit comes before the activation and the eligibility, and the withdraw
 
 ## The per-validator fall and rise estimates break at the crossing for a merged validator
 
-**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `Run.mergeGain_eq_zero_always` and `Run.mergeLoss_eq_zero_always` prove both terms zero, and pq-orbit-swarm task 393 removes them.
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `effectiveFall_le` and `effectiveRise_le` carry no upgrade term since pq-orbit-swarm task 393.
 
 - **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
 - **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
@@ -6119,7 +6271,7 @@ Integrator ruling and cross-family review pending.
 
 ## The consolidation merge can move an effective balance at the PQ upgrade
 
-**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade keeps every effective balance; `mergeKeepsAt_always` and `Run.not_reserveOn` prove the exceptions below empty.
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade keeps every effective balance, and since pq-orbit-swarm task 393 the results below carry no `ReserveOn` case.
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`: `balanceDrift_upgrades_upper`, `balanceDrift_upgrades_active`, `UpgradesReach`, `UpgradesMerge`, `Run.ReserveOn`, `Run.not_reserveOn_of_lt`, `Run.outsideAll_of_invariant`, the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`), and the gain and admission results (`effective_gain_from_balance`, `joining_growth_from_admission`, `Run.effective_origin`). In `Proofs/Transition/UpgradeMergeFacts`: `MergeKeepsAt`, `upgradeToPq_effectiveBalance_cases`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `mergedEffective_toNat`, `mergeConsolidationRegistrations_rounded` and `upgradeToPq_effectiveBalance_rounded`.
 - **Why:** the merge sets an activated source's effective balance to 0 and recounts a target's from its merged balance. A source and a compounding target, each with 32 ETH of balance and effective balance, end at 0 and 64 (UpgradeMerge:42–51, 59–70). Heze registration checks an unexited validator and its credentials, not inactivity, so activation does not prevent it. Amendment 2 was ruled and then refined (confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367).

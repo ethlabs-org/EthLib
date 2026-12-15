@@ -92,7 +92,7 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
   have computed := upgradeToPq_validators ok merge
   obtain ⟨indices, nodup, many, each⟩ := (draws merged merge).1 0 (Nat.zero_le _)
   -- The merge and the filter keep the slot.
-  obtain ⟨vs, bs, regs, cons, ws, shape⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨vs, bs, regs, _, cons, ws, shape⟩ := removeUnfinalizedRegistrations_shape merge
   have epochEq : getCurrentEpoch merged = getCurrentEpoch pre := by
     rw [shape]
     rfl
