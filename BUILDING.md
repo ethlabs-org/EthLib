@@ -272,6 +272,17 @@ An earlier run of the same proof at 2e85072f1 took 1 min 56 s and peaked at 22.9
 `SelfBuildBidControl` was measured on a 32 GiB machine at 51ce25928, with `lake env lean` on the file, the library already built.
 A gate that checks these controls runs `lake build KernelControls` alone, after the other targets, with at least 30 GiB of memory.
 
+pq-orbit-swarm task 469 routes the vector comparisons of the PQ slot and block through lists.
+The landing gate measured two kernel checks on a server before and after it, each as its own job:
+
+| Check | Before (pq-ring 568fe826e, or 442's 2877f7af1) | After (469's 1050d2d52, or its merge into 442) |
+|---|---|---|
+| `EpochCrossingControl.crosses` | 1 min 49 s, 22.8 GiB | 2 min 06 s, 21.9 GiB |
+| the bid stage of the PQ block in task 442's witness (`LeakWitnessBidStage`) | killed at 30.0 GiB | 3.2 s, 2.4 GiB |
+
+The crossing barely changes, since its cost lies elsewhere.
+The bid stage changes because a self-built bid's 2,264-byte signature is now compared as a list.
+
 ## API documentation
 
 [doc-gen4](https://github.com/leanprover/doc-gen4) renders the doc comments of the specification as HTML, one page per module.
