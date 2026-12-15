@@ -495,7 +495,7 @@ theorem RequestSteps.queueHolds (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILIT
 
 /-- From empty registrations, EL and PQ requests in any order keep a pending source unregistered.
 
-They keep each registration of a pending target a self-registration.
+`QueueExcluded` covers only sources: a pending target may hold any registration.
 
 Every source of the starting queue must be exiting, and the withdrawal delay positive. -/
 theorem queueHolds_of_empty (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
