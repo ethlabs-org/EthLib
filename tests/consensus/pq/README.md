@@ -209,21 +209,27 @@ The family `heze-registrations` runs them, on the Heze `BeaconState` of the mini
 A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no state after when the case has no `post.ssz_snappy`.
 
 - `validator_pq_registration_request`: all 50 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_after_target_update` of `test_heze_consolidation_kills.py`.
-  They pin the 190-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 36 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
+  They pin the 198-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 40 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, and overwriting the source's entry.
+  Three cases of `generator/pq_vectors/test_heze_registration_width_vectors.py` separate the 40-byte key from the earlier 36-byte key and the 80-byte data from the earlier 72 bytes:
+  `key_differs_only_in_bytes_36_to_39` registers a second key that shares its first 36 bytes with the first, `same_key_other_vrf_root` ignores a second key whose VRF root differs only in byte 40, and `consolidation_last_byte_nonzero` ignores a consolidation whose data is zero except byte 79.
   `consolidation_pq_data_of_target`, `consolidation_nonzero_first_part` and `consolidation_nonzero_second_part` reject a consolidation whose data is not zeroed, even when it repeats the target's data.
   `consolidation_nonzero_sweep_threshold` and `consolidation_sweep_threshold_of_target` reject a consolidation with zero data and a nonzero threshold.
-- `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a target which registered a consolidation into another validator is ignored.
+- `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a consolidation into a target which registered a consolidation into another validator is applied.
   It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
 - `builder_pq_registration_request`: the 12 Heze cases of `test/heze/block_processing/test_process_builder_pq_registration_request.py`.
   The three that pin the builder registration `slot` (`records_slot`, `overwrite_updates_slot`, `resubmission_keeps_slot`) were generated at `pq-orbit` 621f48f1c, and their bytes are the same at the pin below.
 
-They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` (pq-orbit-swarm task 388), with:
+They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `3cfe84014b5f785fea3c65697a07b7ad7394751e` (pq-orbit-swarm tasks 388 and 454), with:
 
 ```text
 make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request or test_heze_consolidation_kills"
 ```
 
 All cases here come from that pin; the builder registration cases and `pq_data_registered_by_builder` moved to it once this branch had the builder `slot` (pq-orbit-swarm task 394).
+At `3cfe84014` the validator request holds 80 bytes of PQ data, a 40-byte key and a 40-byte VRF root, and the builder request 40 bytes, so the records are 198 and 108 bytes.
+The same pin also drops the pending-consolidation guards on Heze registrations and consolidation requests, so three cases that were ignored before are now applied:
+`consolidation_request__target_registered_pq_consolidation`, `consolidation_request__target_pq_consolidation_any_preset` and `validator_pq_registration_request__consolidation_pending_consolidation_target`.
+EthLib agrees with them only with that change of its handlers, the one of EthLib PR 212.
 
 The reference-test plugin writes the four cases of `test_heze_consolidation_kills.py` under a handler named after that file.
 They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
