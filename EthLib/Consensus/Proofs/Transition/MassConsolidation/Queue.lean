@@ -514,6 +514,64 @@ theorem queueHolds_upgradeToHeze {pre : BeaconState preset .glamsterdam}
   obtain rfl := upgradeToHeze_ok_iff.mp ok
   exact queueHolds_of_empty_registrations rfl exiting
 
+/-! ## The two orders can differ
+
+From 233021b4f neither request reads the other's guard, but they still interact.
+
+The EL request `source → target` cancels the source's entry.
+
+A PQ consolidation `target → source` needs the source's self-entry.
+
+So when `other` is the source, the two orders end in different entries, with the same queue. -/
+
+/-- The self-registration of a validator with data `d` at slot 0. -/
+def orderSelfEntry (index : ValidatorIndex) (d : UInt8) : ValidatorPQRegistration :=
+  ⟨index, index, Vector.replicate 72 d, 64, 0⟩
+
+/-- Validators 1 and 2 hold self-registrations, and the queue is empty. -/
+def orderEntries : Array ValidatorPQRegistration := #[orderSelfEntry 1 1, orderSelfEntry 2 2]
+
+/-- **The two orders differ** when the target's consolidation names the source.
+
+EL first: the source's entry goes, so the PQ consolidation `2 → 1` finds no self-entry of 1.
+
+PQ first: `2 → 1` is stored over 2's self-entry, and the EL request removes only 1's entry.
+
+Both orders queue `1 → 2`; the entry `2 → 1` is in one result and not in the other. -/
+theorem enqueue_step_orders_differ :
+    (⟨2, 1, Vector.replicate 72 0, 0, 5⟩ : ValidatorPQRegistration) ∉
+        step (enqueue orderEntries #[] 1 2).1 2 1 (Vector.replicate 72 0) 0 5 ∧
+      (⟨2, 1, Vector.replicate 72 0, 0, 5⟩ : ValidatorPQRegistration) ∈
+        (enqueue (step orderEntries 2 1 (Vector.replicate 72 0) 0 5) #[] 1 2).1 ∧
+      (enqueue orderEntries #[] 1 2).2 = #[⟨1, 2⟩] ∧
+      (enqueue (step orderEntries 2 1 (Vector.replicate 72 0) 0 5) #[] 1 2).2 = #[⟨1, 2⟩] := by
+  have distinct : (orderEntries.toList.map (·.validatorIndex)).Nodup := by
+    simp [orderEntries, orderSelfEntry]
+  have apart : (1 : ValidatorIndex) ≠ 2 := by decide
+  -- EL first: no entry of 1 is left, so the consolidation into 1 is not admitted.
+  have gone : admits (cancel orderEntries 1) 2 1 (Vector.replicate 72 0) 0 = false := by
+    simp only [admits, beq_iff_eq, show (2 : ValidatorIndex) ≠ 1 by decide, ↓reduceIte,
+      Bool.and_eq_false_imp]
+    intro _
+    rw [Bool.eq_false_iff]
+    intro hit
+    obtain ⟨r, member, owner⟩ := Array.any_eq_true'.mp hit
+    have := ((mem_cancel distinct).mp member).2
+    simp_all
+  -- PQ first: 1's self-entry admits the consolidation.
+  have found : admits orderEntries 2 1 (Vector.replicate 72 0) 0 = true := by
+    simp only [admits, beq_iff_eq, show (2 : ValidatorIndex) ≠ 1 by decide, ↓reduceIte,
+      Bool.and_eq_true, true_and]
+    exact Array.any_eq_true'.mpr ⟨orderSelfEntry 1 1, by simp [orderEntries],
+      by simp [orderSelfEntry]⟩
+  refine ⟨?_, ?_, by simp [enqueue, apart], by simp [enqueue, apart]⟩
+  · simp only [enqueue, apart, ↓reduceIte, step, gone, Bool.false_eq_true]
+    intro member
+    have := ((mem_cancel distinct).mp member).1
+    simp [orderEntries, orderSelfEntry] at this
+  · simp only [enqueue, apart, ↓reduceIte, step, found]
+    exact cancel_keeps mem_store_self (by decide)
+
 /-! ## The switch -/
 
 /-- The switch exception: a request with one key keeps the entries and the queue.
