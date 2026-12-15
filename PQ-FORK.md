@@ -42,12 +42,12 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 | `hysteresisUnraised_of_run_slot` | differs: concludes `HysteresisUnraisedExcept last.state (SlotCapGap config checks middle last)` | reads `Hysteresis.upgrade` above |
 | `OwnersDistinct`, `Run.validatorPqOwnersDistinct` | same as pq-ring | PR 158 did not change them |
 
-### Known answers wait for pyspec at 60f972c2b
+### Known answers come from pyspec at 60f972c2b (pq-orbit-swarm task 395)
 
-`scripts/KnownAnswers.lean` (`pqPending`) sets 22 of the 27 fork cases of `minimal/pq/fork/fork/` aside, each with its reason; `pq-reftests` runs the other 45 cases, all agreeing.
-- 19 cases from d6491af02 differ from the result only in `ptc_window`: put the expected `ptc_window` in the result and it matches byte for byte.
-- `fork_ptc_redrawn_without_merged_sources`, `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations` come from pq-ring at 196f71028; their Heze states predate the registration target and threshold, so they do not decode here.
-- No case is pending for the deposit binding: in each of the 24 cases whose state decodes, the pending deposits after the upgrade equal the expected ones, `fork_deposit_to_merged_validator` included.
+Every PQ known answer whose bytes hold a PQ `Validator` is regenerated at 60f972c2b, from the pyspec test that writes it there, which passed; `tests/consensus/pq/README.md` names the tests and commands.
+`scripts/KnownAnswers.lean` (`pqPending`) sets 3 of the 27 fork cases of `minimal/pq/fork/fork/` aside; `pq-reftests` runs the other 64 cases, all agreeing.
+- `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` have no test at 60f972c2b, so they keep their bytes from d6491af02.
+- The 19 fork cases that waited for the PTC redraw or for the consolidation design's Heze state now run, and agree.
 - Every other family runs in full, and no case is regenerated from the code.
 
 ## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)

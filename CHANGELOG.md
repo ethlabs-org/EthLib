@@ -98,7 +98,10 @@ The helpers among them forward the floor to each other internally (`capCeil_path
   `PendingFacts` takes the threshold map; `pending_caps` and `pending_upgraded` state the cap from the field (8,192 ETH, was 2,100 ETH from bytes 1 and 2); `raised`, `storedCapCredentials` and `raisedCapCredentials` are removed.
 - `PqRing.TargetExitControl`: the PQ target and source hold a sweep threshold of 8,192 ETH, which is now their cap; `storedCap` is renamed `compoundingCredentials`. The theorems keep their statements.
 - `tests/kernel/KernelVectors/CapBound.lean`: `capBoundKey` takes the sweep threshold; new `capBound_pq_reads_field` and `capBound_below_electra_pq`; `capBound_eq_cap_pq_cases` ranges over thresholds.
-- **Known answers:** the PQ fixtures whose roots change with the field follow in a later change, each from the pyspec test that generates it at 60f972c2b.
+- **Known answers (stage 3):** every PQ known answer whose bytes hold a PQ `Validator` is regenerated at 60f972c2b, each from the pyspec test that generates it there, which passed: the `pq-reftests` cases, the attesting set, withdrawal, signature, signing, block attestation and slashing-limit block cases.
+  The generator's `_set_max_balance` now mirrors the spec helper `set_max_balance` at 60f972c2b (test_process_attesting_set_update.py:536–547), which sets `sweep_threshold`; before, it wrote bytes 1–2 and `test_leak_banks_at_most_max_effective_balance` failed there.
+  `pqPending` drops from 22 fork cases to 3: `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` have no test at 60f972c2b and keep their bytes from d6491af02.
+  The 19 other fork cases that waited now run and agree.
 
 ### The upgrade records sweep thresholds in its registration pass (pq-orbit-swarm task 382, second part)
 
