@@ -239,7 +239,6 @@ theorem inflow_rise {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
@@ -263,7 +262,7 @@ theorem inflow_rise {g : ForkedBeaconState preset}
     have zero : ∀ v, pinInflowRead pulled fin v ⟨.pq, z⟩ w = 0 := fun v => by
       simp [pinInflowRead, guarded]
     simp only [zero, Nat.sub_zero, pinRestRise, guarded, ↓reduceIte]
-    exact (PinBranchDrift.end_bounds (anc := fin) genesis bands withdrawDelay caps activation capsAligned window
+    exact (PinBranchDrift.end_bounds (anc := fin) genesis bands withdrawDelay caps activation window
       delays toB toSplit hysteresis startSlot splitEpoch fixedB run computed member cross
       within).1 V risers
   -- Before the call's epoch, the end's start reads each riser's inflow.
@@ -329,7 +328,6 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -407,10 +405,10 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     have zLt := UInt64.lt_iff_toNat_lt.mp crossing
     dsimp only at wLe
     have registry := within z ⟨pre⟩ (by omega)
-    exact inflow_rise genesis bands withdrawDelay caps activation capsAligned window delays toB toSplit
+    exact inflow_rise genesis bands withdrawDelay caps activation window delays toB toSplit
       hysteresis startSlot splitEpoch fixedB history fromFin depth finPulled run computed member
       crossing registry V risers
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation capsAligned
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation
     window delays twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS finSplit later
     near shallow within pq voters voting cleanA cleanB branchA branchB creditsA creditsB
     (pinRestRise config pulled) (pinInflowRead pulled fin)
@@ -627,7 +625,7 @@ theorem pinBalanceDriftWithin_of_transport {anchor : Store preset fork}
     fun z ⟨run⟩ le => Run.registryWithinLimit_of_room ((anchorToFin.append fromFin).append run)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
   have shallowD : pinDepth pulled fin ≤ 4 := shallow
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_inflowEnds genesis bands (by omega) caps activation capsAligned
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_inflowEnds genesis bands (by omega) caps activation
     ringWindow delays twoSlots toB toSplit banded startSlot epochB.symm fixedB fixedS finSplit
     pulledCounted near (by omega) within pq' voters (fun v member => (voting v member).2.1)
     cleanA cleanB branchA branchB creditsA creditsB toFin fromFin (by omega) ringWindow.seedRoom

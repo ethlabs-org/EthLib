@@ -194,7 +194,7 @@ theorem pinJointWithin_of_run {anchor : Store preset fork} {g : ForkedBeaconStat
       (getCurrentEpoch z).toNat ≤ (getCurrentEpoch pulled).toNat → z.RegistryWithinLimit :=
     fun z ⟨run⟩ le => Run.registryWithinLimit_of_room ((anchorToFin.append fromFin).append run)
       (UInt64.le_trans (UInt64.le_iff_toNat_le.mpr le) pulledInside) fun _ => room
-  exact PinJointRun.jointDrift_le_keptEnds genesis bands withdrawDelay caps activation capsAligned ringWindow
+  exact PinJointRun.jointDrift_le_keptEnds genesis bands withdrawDelay caps activation ringWindow
     delays twoSlots toB toSplit banded startSlot epochB.symm fixedB fixedS finSplit pulledCounted
     near (by omega) within pq' voters (fun v member => (voting v member).2.1) cleanA cleanB
     branchA branchB creditsA creditsB

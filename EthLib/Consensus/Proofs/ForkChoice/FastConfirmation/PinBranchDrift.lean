@@ -391,8 +391,6 @@ A riser may be pending, so a key of a later core of the call is covered. -/
 theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     {z anc : BeaconState preset fork} {windowEnd : Epoch} (pq : .pq ≤ fork)
     (genesis : Genesis config checks g) (history : Run config checks g ⟨fork, z⟩)
-    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     -- The slot that ends the epoch leads to `z'`, and a run inside the next epoch to `y`.
     (ok : advanceSlotAcross config checks ⟨fork, z⟩ = .ok z') (rest : Run config checks z' y)
     (same : getCurrentEpoch y.state = getCurrentEpoch z'.state)
@@ -445,8 +443,9 @@ theorem pinEndFall_le_falls {g z' y : ForkedBeaconState preset}
     obtain ⟨old, found, isActive⟩ := isActiveAt_eq_true_iff.mp activeZ
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
     have exits : getCurrentEpoch z < old.exitEpoch := UInt64.lt_of_le_of_lt low isActive.2
-    have capped := effectiveWithinOwnCap capsAligned history genesis caps pq old
-        (Array.mem_of_getElem? found) (.inr exits)
+    -- From PQ every validator keeps within its own cap, exited or not (pq-orbit-swarm task 398).
+    have capped := effectiveWithinThreshold history genesis caps pq old
+      (Array.mem_of_getElem? found)
     have unslashed := PinDrift.Internal.unslashed_of_run (edge.append rest) found
       fun w read => by simpa [read] using clean v key
     have inside := (Array.getElem?_eq_some_iff.mp found).1
@@ -586,6 +585,8 @@ private theorem crossing_slot {x y : ForkedBeaconState preset}
   rw [moved] at outside
   simp [outside] at more
 
+-- The binder `capsAligned` stays, unused, so that the statement and its callers keep their form.
+set_option linter.unusedVariables false in
 /-- From PQ, a branch's keys rise and fall over its epoch ends by at most its kept rises and falls.
 
 The keys of `V` and `C` are risers at each end, and those of `C` are unslashed at the last state.
@@ -713,7 +714,7 @@ theorem branch_ends {g : ForkedBeaconState preset} {b split last anc : BeaconSta
           simpa [slashedFlagAt, read] using this
         simp [flat]
     have fallC := pinEndFall_le_falls (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis
-      (toSt.append fromSt) capsAligned ok .nil rfl (by rw [nextNat, epochM]) withinZ bands
+      (toSt.append fromSt) ok .nil rfl (by rw [nextNat, epochM]) withinZ bands
           withdrawDelay
       caps
       window delays (keys := C) (fun v key => riseKeys v (Finset.mem_union_right _ key)) cleanAs

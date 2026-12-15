@@ -218,7 +218,6 @@ theorem branchEnds_le {g : ForkedBeaconState preset} {b split last fin : BeaconS
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
@@ -278,7 +277,7 @@ theorem branchEnds_le {g : ForkedBeaconState preset} {b split last fin : BeaconS
       subst zPq
       obtain ⟨within, riseB, keys⟩ := ends zs w computed member crossing
       obtain ⟨-, fallB⟩ := PinBranchDrift.end_bounds genesis bands withdrawDelay caps
-        activation capsAligned window delays toB toSplit hysteresis startSlot splitEpoch fixed run computed
+        activation window delays toB toSplit hysteresis startSlot splitEpoch fixed run computed
         member crossing within (anc := fin)
       have selected : ∀ v ∈ U.filter (fun v => sel v ⟨.pq, zs⟩ = true),
           pinUpcomingAt zs windowEnd v.toNat = true ∧
@@ -697,7 +696,6 @@ theorem branchA_ends {g : ForkedBeaconState preset} {b split pulled fin : Beacon
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -755,7 +753,7 @@ theorem branchA_ends {g : ForkedBeaconState preset} {b split pulled fin : Beacon
   have voterHeld : ∀ v ∈ voters, v ∈ heldCoreSets pulled pq := fun v member => by
     simp only [heldCoreSets, Finset.mem_union]
     exact .inl (.inr (voting member))
-  refine branchEnds_le genesis bands withdrawDelay caps activation capsAligned window delays toB toSplit
+  refine branchEnds_le genesis bands withdrawDelay caps activation window delays toB toSplit
     hysteresis startSlot splitEpoch fixedB runA U _ _ _ restPart a
     fun z w computed member crossing => ?_
   have riseEnd := rise z w computed member crossing
@@ -959,7 +957,6 @@ theorem branchB_ends {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -1036,7 +1033,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
   have otherIn : ∀ v ∈ O, v ∈ Cc ∨ v ∈ prevC := fun v member => by
     have := quorumVoters_subset_pq pq counted (Finset.mem_sdiff.mp member).1
     simpa [Finset.mem_union] using this
-  refine branchEnds_le genesis bands withdrawDelay caps activation capsAligned window delays toB toSplit
+  refine branchEnds_le genesis bands withdrawDelay caps activation window delays toB toSplit
     hysteresis startSlot splitEpoch fixedB runB U _ _ _ restPart a
     fun z w computed member crossing => ?_
   have riseEnd := rise z w computed member crossing
@@ -1817,7 +1814,6 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -2024,12 +2020,12 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     simp only [← hPp, ← hPc, ← hPn, ← hO, ← hCc] at keyA keyB ⊢
     linarith
   -- The ends of each branch, at the joint weights.
-  have endsA := branchA_ends (fin := fin) genesis bands withdrawDelay caps activation capsAligned window delays
+  have endsA := branchA_ends (fin := fin) genesis bands withdrawDelay caps activation window delays
     twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS runA
     (fun z run lt => within z run (UInt64.le_iff_toNat_le.mp (UInt64.le_of_lt lt))) U voters pq
     restPart a (riseA runA) voting updatesA shA
     fun v held => cleanA v (Finset.mem_union_right _ held)
-  have endsB := branchB_ends (fin := fin) genesis bands withdrawDelay caps activation capsAligned window delays
+  have endsB := branchB_ends (fin := fin) genesis bands withdrawDelay caps activation window delays
     twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS near runB
     (fun z run lt => within z run (by have := UInt64.lt_iff_toNat_lt.mp lt; omega)) U voters pq
     restPart a (riseB runB) updatesB shB cleanB
@@ -2333,8 +2329,7 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     {b split pulled counted fin : BeaconState preset .pq}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (caps : CapOrder preset) (activation capsAligned : ActivationWithinMaxEffective preset)
-    (capsAligned : MaxEffectiveBalancesAligned preset)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -2401,9 +2396,9 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     dsimp only at wLe
     have registry := within z ⟨pre⟩ (by omega)
     simpa only [Nat.sub_zero] using (PinBranchDrift.end_bounds genesis bands withdrawDelay caps
-      activation capsAligned window delays toB toSplit hysteresis startSlot splitEpoch fixedB run computed
+      activation window delays toB toSplit hysteresis startSlot splitEpoch fixedB run computed
       member crossing registry (anc := fin)).1 V risers
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation capsAligned
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation
     window delays twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS finSplit later
     near shallow within pq voters voting cleanA cleanB branchA branchB creditsA creditsB
     (fun _ => (·.keptRise)) (fun _ _ _ => 0) (fun _ _ _ _ => rfl) (rise (by omega))
