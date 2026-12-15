@@ -118,15 +118,15 @@ structure RingConfig where
 def RingConfig.Valid (rc : RingConfig) : Prop :=
   rc.CORE_SIZE.toNat + rc.ORBIT_SIZE.toNat ≤ ATTESTING_SET_LIMIT
 
-/-- The mainnet ring configuration: `CORE_SIZE = 6 * 2^10` and `ORBIT_SIZE = 2 * 2^10`.
+/-- The mainnet ring configuration: `CORE_SIZE = 7 * 2^10` and `ORBIT_SIZE = 2^10`.
 
-These are 6,144 and 2,048, the values of configs/mainnet.yaml. -/
-def RingConfig.mainnet : RingConfig := ⟨6144, 2 ^ 11⟩
+These are 7,168 and 1,024, the values of configs/mainnet.yaml at pq-orbit fb56b74f1. -/
+def RingConfig.mainnet : RingConfig := ⟨7168, 2 ^ 10⟩
 
 /-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
-def RingConfig.minimal : RingConfig := ⟨6144, 2 ^ 11⟩
+def RingConfig.minimal : RingConfig := ⟨7168, 2 ^ 10⟩
 
-/-- The mainnet ring configuration meets the spec's requirement: 6144 + 2048 ≤ 16384. -/
+/-- The mainnet ring configuration meets the spec's requirement: 7168 + 1024 ≤ 16384. -/
 theorem RingConfig.mainnet_valid : RingConfig.mainnet.Valid := by
   unfold RingConfig.Valid; decide
 

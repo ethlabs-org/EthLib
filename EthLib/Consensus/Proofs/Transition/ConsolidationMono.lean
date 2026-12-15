@@ -1074,7 +1074,7 @@ A request then charges at most `requestChargeCapped`, 64 epochs on mainnet.
 
 A block charges at most `blockChargeCapped`, 128 epochs on mainnet.
 
-The epoch side is `epochConsolidationChargeCapped`, 394,240 epochs on mainnet.
+The epoch side is `epochConsolidationChargeCapped`, 459,776 epochs on mainnet.
 
 An epoch of 32 blocks then charges the queue at most 398,336 epochs.
 
@@ -1093,9 +1093,9 @@ def blockChargeCapped (preset : Preset) : Nat :=
 /-- On mainnet a block charges the queue at most 128 epochs with capped balances. -/
 theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 128 := by decide
 
-/-- On mainnet an epoch charges the queue at most 394,240 epochs with capped balances. -/
+/-- On mainnet an epoch charges the queue at most 459,776 epochs with capped balances. -/
 theorem epochConsolidationChargeCapped_mainnet :
-    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 394240 := by decide
+    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 459776 := by decide
 
 /-- From Electra, an effective balance within its credential cap is at most `bidCapAt .pq`. -/
 private theorem effectiveBalance_le_bidCapAt {s : BeaconState preset fork}
