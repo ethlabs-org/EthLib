@@ -285,17 +285,34 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.heldCore_after
       (pre : Run config checks first ⟨fork, mid⟩) (post : Run config checks ⟨fork, after⟩ last),
       run = (pre.snoc (Step.slot computed)).append post ∧
       after.validators = update.validators ∧
+      (getCurrentEpoch after).toNat = (getCurrentEpoch update).toNat + 1 ∧
       Models.Network.heldCore pq after (getCurrentEpoch update + 2) =
         Models.Network.updateWritten config pq update := by
   obtain ⟨after, computed, pre, post, split, same⟩ := input.validators_eq
-  obtain ⟨slotRun, next, computed', -, -, epochOk, head, updated⟩ := input
+  obtain ⟨slotRun, next, computed', -, lastSlot, epochOk, head, updated⟩ := input
   -- The slot step is a function, so both splits end at the same state.
   have result : after = slotRun.result := by
     have := Except.ok.inj (computed.symm.trans computed')
     cases this
     rfl
   subst result
-  refine ⟨_, computed, pre, post, split, same, ?_⟩
+  -- The slot step moves to the next epoch, and the update input keeps `mid`'s slot.
+  have moved : (getCurrentEpoch slotRun.result).toNat = (getCurrentEpoch update).toNat + 1 := by
+    have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+    obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
+    have cachedSlot : slotRun.cached.slot = mid.slot := by rw [cachedEq]
+    have slot := (stepKeeps_epochTrace altair head).2.1
+    have updateSlot : update.slot = mid.slot := slot.trans cachedSlot
+    have nextSlot := slotRun.next_toNat
+    have divides : preset.SLOTS_PER_EPOCH.toNat ∣ slotRun.next.toNat := by
+      have := congrArg UInt64.toNat lastSlot
+      rw [UInt64.toNat_mod] at this
+      exact Nat.dvd_of_mod_eq_zero this
+    have resultSlot : slotRun.result.slot = slotRun.next := rfl
+    rw [getCurrentEpoch_toNat slotRun.result, getCurrentEpoch_toNat update, resultSlot,
+      updateSlot, nextSlot, Nat.succ_div]
+    simp only [nextSlot ▸ divides, ↓reduceIte]
+  refine ⟨_, computed, pre, post, split, same, moved, ?_⟩
   obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epochOk
   have sameInput : update = before := by
     have := (EpochTrace.run_ok_iff.mpr head).symm.trans (EpochTrace.run_ok_iff.mpr head')
@@ -314,5 +331,25 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.heldCore_after
   apply Models.Network.heldCore_congr
   rw [(SetsKept.of_eq (state := slotRun.epoched) (after := slotRun.result)).getAttestingSet_eq,
     tailSets.getAttestingSet_eq]
+
+/-- A run from the state after an update slot keeps its core of `E + 2` through epoch `E + 2`.
+
+The state after the slot is at `E + 1`, so `E + 2` is its next epoch (`Run.getAttestingSet_next`).
+-/
+theorem heldCore_of_run_next (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) {after : BeaconState preset fork}
+    {last : ForkedBeaconState preset} {checks : SignatureChecks}
+    (post : Run config checks ⟨fork, after⟩ last) (pq : .pq ≤ fork) (pqLast : .pq ≤ last.fork)
+    {E : Epoch} (moved : (getCurrentEpoch after).toNat = E.toNat + 1)
+    (fits : E.toNat + 2 < 2 ^ 64)
+    (high : (getCurrentEpoch last.state).toNat ≤ E.toNat + 2) :
+    Models.Network.heldCore pqLast last.state (E + 2) =
+      Models.Network.heldCore pq after (E + 2) := by
+  have plusTwo : (E + 2).toNat = E.toNat + 2 := by
+    rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt fits]
+  unfold Models.Network.heldCore
+  rw [Models.Network.Run.getAttestingSet_next lookahead three post pq pqLast
+    (by change (E + 2).toNat = (getCurrentEpoch after).toNat + 1; omega)
+    (by change _ ≤ (getCurrentEpoch after).toNat + 2; omega)]
 
 end EthLib.Consensus
