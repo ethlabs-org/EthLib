@@ -548,4 +548,33 @@ theorem follows_placed {pq : .pq ≤ fork} {split last : BeaconState preset fork
   rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with m | m <;>
     rw [m] at lengthEq <;> omega
 
+/-- A list has at most one element of a property when no two of its elements have it. -/
+private theorem filter_length_le_one {α : Type} (P : α → Bool) :
+    ∀ (l : List α), l.Pairwise (fun x y => ¬(P x = true ∧ P y = true)) →
+      (l.filter P).length ≤ 1
+  | [], _ => by simp
+  | x :: rest, pairwise => by
+    obtain ⟨head, tail⟩ := List.pairwise_cons.mp pairwise
+    by_cases px : P x = true
+    · have empty : rest.filter P = [] := List.filter_eq_nil_iff.mpr fun y member py =>
+        head y member ⟨px, by simpa using py⟩
+      simp [px, empty]
+    · simpa [List.filter_cons, px] using filter_length_le_one P rest tail
+
+/-- **A branch credits a key at most once**, when the key is unslashed at the branch's end. -/
+theorem credited_once (window : RingWindow preset) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates) (v : ValidatorIndex)
+    (clean : (slashedFlagAt last v.toNat).getD false = false) :
+    (eventPrices (creditedAt pq) updates v).length ≤ 1 := by
+  unfold eventPrices
+  rw [List.length_map]
+  refine filter_length_le_one _ _ (List.pairwise_iff_getElem.mpr fun i j hi hj lt => ?_)
+  rintro ⟨first, second⟩
+  obtain ⟨read, left⟩ := Finset.mem_filter.mp (of_decide_eq_true first)
+  have readJ := (Finset.mem_filter.mp (of_decide_eq_true second)).1
+  exact branch.not_read_of_left window genesis pre i hi read left clean j hj lt readJ
+
 end EthLib.Consensus.Models.Network.PinDeepKeyPath

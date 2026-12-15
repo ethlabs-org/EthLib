@@ -263,6 +263,92 @@ theorem inactive_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
     · exact Nat.le_of_not_lt fun lt => notBefore (UInt64.lt_iff_toNat_lt.mpr lt)
   exact .inr fun lt => by have := UInt64.lt_iff_toNat_lt.mp lt; omega
 
+/-- **A member of a branch update's read core is active at the last state, one epoch on.**
+
+The `i`-th update reads the core of the split's epoch plus `i + 1`. -/
+theorem active_of_read (window : RingWindow preset) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (i : ℕ) (h : i < updates.length) {v : ValidatorIndex}
+    (read : v ∈ updateRead pq updates[i]) (t : Epoch)
+    (same : t.toNat = (getCurrentEpoch split).toNat + i + 1) :
+    isActiveAt last t v.toNat = true := by
+  have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  have lengthEq := branch.length_eq
+  have lastBound : (getCurrentEpoch last).toNat < 2 ^ 64 := UInt64.toNat_lt _
+  have spread : (getCurrentEpoch split).toNat + i + 2 ≤ (getCurrentEpoch last).toNat := by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; omega
+  obtain ⟨m, epochM, ⟨toM⟩, -, ⟨toLastM⟩, sets, -, -⟩ := branch.update_facts pre i h
+  have epochU := branch.epoch_eq i h
+  have seed := window.seedRoom
+  rw [window.lookahead, UInt64.toNat_one] at seed
+  unfold updateRead heldCore at read
+  rw [sets] at read
+  have e1 : getCurrentEpoch updates[i] + 1 = t := by
+    apply UInt64.toNat_inj.mp
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [e1] at read
+  have fixedNat := activityFixedEpoch_toNat m
+  have tFixed : t ≤ activityFixedEpoch m := UInt64.le_iff_toNat_le.mpr (by
+    rw [fixedNat]
+    exact Nat.le_min.mpr ⟨by omega, by omega⟩)
+  have wellFormed := toM.attestingSetsWellFormed window.seedRoom
+    (AttestingSetsWellFormed.of_lt early g.state)
+  have activeM : isActiveAt m t v.toNat = true := by
+    cases readOk : getAttestingSet m pq t with
+    | error _ =>
+      rw [readOk] at read
+      simp at read
+    | ok set =>
+      rw [readOk] at read
+      have inMembers : v ∈ set.members := by
+        unfold AttestingSet.members
+        exact (List.mergeSort_perm _ _).mem_iff.mpr
+          (List.mem_append_left _ (List.mem_toFinset.mp read))
+      have inside := wellFormed.inRange pq t set readOk v inMembers
+      have found := Array.getElem?_eq_getElem inside
+      exact isActiveAt_eq_true_iff.mpr ⟨_, found,
+        wellFormed.active pq t set readOk v inMembers _ found⟩
+  rw [activeKept_of_chainSteps_of_pq toLastM.chainSteps pq t tFixed]
+  exact activeM
+
+/-- **A branch credits a key at most once.**
+
+A key credited at the `i`-th update is inactive at the last state from two epochs on.
+
+A later update reads a core one epoch after its own, so the key is not in it. -/
+theorem not_read_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (i : ℕ) (h : i < updates.length) {v : ValidatorIndex}
+    (read : v ∈ updateRead pq updates[i])
+    (left : leftCandidates updates[i] (getCurrentEpoch updates[i] + 2) v = true)
+    (clean : (slashedFlagAt last v.toNat).getD false = false)
+    (j : ℕ) (hj : j < updates.length) (later : i < j) :
+    v ∉ updateRead pq updates[j] := by
+  intro readJ
+  have lastBound : (getCurrentEpoch last).toNat < 2 ^ 64 := UInt64.toNat_lt _
+  have lengthEq := branch.length_eq
+  have small : (getCurrentEpoch split).toNat + j + 1 < 2 ^ 64 := by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; omega
+  have tNat : (UInt64.ofNat ((getCurrentEpoch split).toNat + j + 1) : Epoch).toNat =
+      (getCurrentEpoch split).toNat + j + 1 := by
+    simp only [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+  have active := branch.active_of_read window genesis pre j hj readJ _ tNat
+  have inactive := branch.inactive_of_left window genesis pre i h read left clean _
+    (by rw [tNat]; omega)
+  rw [active] at inactive
+  exact absurd inactive (by decide)
+
 end PinBranchUpdates
 
 end EthLib.Consensus.Models.Network
