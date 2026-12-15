@@ -645,7 +645,8 @@ theorem processBlock_shaped {fork : Fork} {engine : ExecutionEngine preset fork}
   have listed := processBlock_listed computed
     ⟨shaped.participationMatches, shaped.inactivityScoresMatch, shaped.inside⟩
   exact ⟨(frame_processBlock computed).balancesMatch shaped.balancesMatch, listed.1, listed.2.1,
-    processBlock_capped caps computed shaped.capped, listed.2.2⟩
+    processBlock_capped caps computed shaped.capped, listed.2.2,
+    processBlock_sweepThresholdsBounded caps computed shaped.capped shaped.bounded⟩
 
 /-- A run of slots across the forks keeps the shape, with the upgrades on the way. -/
 private theorem advanceSlotsAcross_shaped
@@ -673,7 +674,7 @@ private theorem advanceSlotsAcross_shaped
       advancedHeld upgraded
     exact advanceSlotsAcross_shaped caps rest
       (processUpgrades_shaped (forked := ⟨forked.fork, advanced⟩) caps upgraded
-        (advanceSlot_shaped advancedOk shaped)) nextHeld
+        (advanceSlot_shaped caps advancedOk shaped)) nextHeld
 
 /-- A block that the transition accepts keeps the shape, from a state of an earlier fork or not.
 

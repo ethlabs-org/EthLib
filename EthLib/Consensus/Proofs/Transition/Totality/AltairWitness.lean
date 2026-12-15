@@ -199,7 +199,8 @@ theorem runHolds_altairWitnessState :
       rw [witness_validators, Array.mem_singleton] at member
       subst member
       decide
-  · refine ⟨?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, ?_, fun electra => (notElectra electra).elim⟩
+  · refine ⟨?_, fun _ => ⟨rfl, rfl⟩, fun _ => rfl, ?_, fun electra => (notElectra electra).elim,
+    fun pq => absurd pq (by decide)⟩
     · unfold BalancesMatch
       rw [witness_balances, witness_validators]
       rfl

@@ -324,6 +324,43 @@ theorem upgradeNext_capped {s : ForkedBeaconState preset}
     EffectiveBalancesCapped t.val.state :=
   CapStep.upgrade_capped caps ok capped
 
+/-- One epoch keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem processEpoch_sweepThresholdsBounded {f : Fork} {s t : BeaconState preset f}
+    (caps : CapOrder preset) (ok : processEpoch config checks s = .ok t)
+    (capped : EffectiveBalancesCapped s) (bounded : SweepThresholdsBounded s) :
+    SweepThresholdsBounded t :=
+  (CapStep.epoch ok).1.bounded caps capped bounded
+
+/-- One slot keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem advanceSlot_sweepThresholdsBounded {f : Fork} {s t : BeaconState preset f}
+    (caps : CapOrder preset) (ok : advanceSlot config checks s = .ok t)
+    (capped : EffectiveBalancesCapped s) (bounded : SweepThresholdsBounded s) :
+    SweepThresholdsBounded t :=
+  (CapStep.slot ok).1.bounded caps capped bounded
+
+/-- A block keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem processBlock_sweepThresholdsBounded {f : Fork} {s t : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
+    (ok : processBlock config checks engine s block = .ok t)
+    (capped : EffectiveBalancesCapped s) (bounded : SweepThresholdsBounded s) :
+    SweepThresholdsBounded t :=
+  (CapStep.block caps ok).1.bounded caps capped bounded
+
+/-- An upgrade keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem upgradeNext_sweepThresholdsBounded {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (caps : CapOrder preset)
+    (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state)
+    (bounded : SweepThresholdsBounded s.state) : SweepThresholdsBounded t.val.state :=
+  CapStep.upgrade_bounded caps ok capped bounded
+
 /-- The epoch prefix before payments preserves effective-balance caps. -/
 theorem capped_epochBeforePayments
     {fork : Fork} {s t : BeaconState preset fork}

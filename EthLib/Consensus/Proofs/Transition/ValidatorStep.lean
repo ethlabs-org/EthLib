@@ -7223,6 +7223,28 @@ theorem CapStep.upgrade_capped {s : ForkedBeaconState preset}
   · exact (CapStep.upgrade caps (fun reached => absurd reached pq) ok
       (fun reached => absurd reached pq)).1.capped capped
 
+/-- An upgrade keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds.
+
+The upgrade to PQ needs no other premise: it writes thresholds within that maximum. -/
+theorem CapStep.upgrade_bounded {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
+    (caps : CapOrder preset)
+    (ok : upgradeNext config checks s = .ok t)
+    (capped : ∀ v ∈ s.state.validators.data, v.effectiveBalance ≤ capBoundAt preset s.fork v)
+    (bounded : SweepThresholdsBounded s.state) : SweepThresholdsBounded t.val.state := by
+  by_cases pq : t.val.fork = .pq
+  · obtain ⟨fork, state⟩ := s
+    cases fork <;>
+      simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+        throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
+    all_goals obtain ⟨_, upgraded, rfl⟩ := ok
+    all_goals try (simp at pq; done)
+    exact upgradeToPq_sweepThresholdsBounded caps capped upgraded
+  · exact (CapStep.upgrade caps (fun reached => absurd reached pq) ok
+      (fun reached => absurd reached pq)).1.bounded caps capped bounded
+
 /-- Along a run, each step is a cap step, and the invariant of the transition is kept.
 
 Proved only before Gloas: the queued partial withdrawals stay assigned.

@@ -127,8 +127,8 @@ theorem Run.pqBlocksCharged_of_floored {start : RunStart} {step : BlockStep}
         · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some,
             Option.getD_some]
           exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
-            ((UInt64.le_iff_toNat_le.mp
-              (capBoundAt_le_capMaxAt conditions.run.caps fork _)).trans
+            ((UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt_of_mem conditions.run.caps
+              shaped.bounded (Array.getElem_mem inside))).trans
               (capMaxAt_le_pq conditions.run.caps fork))
         · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
       have afterFloor : TotalActiveFloor config blockRun.result := floored.2

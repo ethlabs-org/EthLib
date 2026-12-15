@@ -287,16 +287,21 @@ private theorem processPendingDeposits_effectiveBalance_lt {config : Config}
 
 The caps of the preset must be ordered. -/
 private theorem withdrawalMaxEffectiveBalance_le_drawCap (order : CapOrder preset)
-    (validator : Validator) :
+    (validator : Validator)
+    (stored : .pq ≤ fork → validator.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
   rw [drawCap_eq_capMaxAt]
-  exact UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator)
+  exact UInt64.le_iff_toNat_le.mp
+    (withdrawalMaxEffectiveBalance_le_capMaxAt order fork validator stored)
 
-/-- The cap law of a validator is at most the cap of the draws. -/
-private theorem capBoundAt_le_drawCap (order : CapOrder preset) (validator : Validator) :
+/-- The cap law of a validator is at most the cap of the draws.
+
+From PQ its sweep threshold must be at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+private theorem capBoundAt_le_drawCap (order : CapOrder preset) (validator : Validator)
+    (stored : .pq ≤ fork → validator.sweepThreshold ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) :
     (capBoundAt preset fork validator).toNat ≤ drawCap preset fork := by
   rw [drawCap_eq_capMaxAt]
-  exact UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt order fork validator)
+  exact UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt order fork validator stored)
 
 /-- From Electra, the pending deposit stage succeeds, at PQ with the PQ applicator. -/
 private theorem pendingDepositsStage_total {config : Config} {checks : SignatureChecks}
@@ -360,16 +365,6 @@ private theorem pendingDepositsStage_total {config : Config} {checks : Signature
       consolidations, fun old => processPendingDeposits_effectiveBalance_lt ok old (by omega),
       (processPendingDeposits_history ok).2.2, processPendingDeposits_effectiveSupply_le ok⟩
 
-/-- From Electra, the cap of the sweep is at most the cap of the draws.
-
-From PQ the cap can be the effective balance itself, which must then be within the cap. -/
-private theorem sweepMaxEffectiveBalance_le_drawCap (order : CapOrder preset)
-    (validator : Validator) (_own : validator.effectiveBalance.toNat ≤ drawCap preset fork) :
-    (sweepMaxEffectiveBalance preset fork validator).toNat ≤ drawCap preset fork := by
-  -- The cap of the sweep is the largest effective balance of the fork, at every fork.
-  unfold sweepMaxEffectiveBalance
-  exact withdrawalMaxEffectiveBalance_le_drawCap order validator
-
 /-- From Electra and before PQ, the epoch transition succeeds under bounds on the state. -/
 private theorem processEpoch_total_core {config : Config} {checks : SignatureChecks}
     {cap budget scoreBound ceiling : Nat}
@@ -388,8 +383,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       RewardsFitRoot preset config cap budget (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) 0)
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
-    -- The cap bounds the largest effective balance of each validator.
-    (capFits : ∀ validator, (capBoundAt preset fork validator).toNat ≤ cap)
+    -- The cap bounds the largest effective balance of each validator of the state.
+    (capFits : ∀ validator ∈ state.validators.data, (capBoundAt preset fork validator).toNat ≤ cap)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (members : fork < .pq → preset.SYNC_COMMITTEE_SIZE ≠ 0)
@@ -415,6 +410,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     -- Each effective balance is at most the largest one its credentials allow.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance ≤ capBoundAt preset fork validator)
+    -- From PQ each sweep threshold, the cap of a compounding validator, is within the PQ maximum.
+    (bounded : SweepThresholdsBounded state)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- That sum plus one increment, times three, fits in 64 bits.
@@ -568,7 +565,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     omega
   have largest : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance.toNat ≤ cap := fun validator member =>
-    Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped validator member)) (capFits validator)
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped validator member)) (capFits validator member)
   -- From PQ the members of the sets are in the registry, and the ring holds the window.
   have inRange0 : AttestingSetsInRange state := fun pq => (pqInputs pq).inRange pq
   have ring0 : RingHolds state (getCurrentEpoch state).toNat := fun pq => (pqInputs pq).ring pq
@@ -995,6 +992,15 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       rw [processPendingConsolidations_validators consolidatedOk] at member
       exact effective7 validator member)
   have frame10 := processEffectiveBalanceUpdates_frame updatedOk
+  -- The stages up to the payments keep each sweep threshold within the PQ maximum.
+  have bounded9 : SweepThresholdsBounded paid :=
+    (Internal.CapStep.epochTrace (stages := prefixStages ++ [.payments])
+      (.cons (action_cases.mpr justifiedOk)
+        (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
+        (.cons (action_cases.mpr rewardedOk)
+        (.cons registeredAction (.cons slashedAction
+        (.cons resetOk (.cons depositedAction (.cons consolidatedAction
+        (.cons paidAction .nil)))))))))).bounded order capped bounded
   -- Each effective balance stays or moves to at most its largest one, so to the cap of the draws.
   have capped10 : ∀ validator ∈ updated.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset fork := by
@@ -1012,7 +1018,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
     have old := Nat.le_trans (UInt64.le_iff_toNat_le.mp (capped8 paid.validators.data[i] (by
         rw [← validators9]
         exact Array.getElem_mem insidePaid)))
-      (capBoundAt_le_drawCap order paid.validators.data[i])
+      (capBoundAt_le_drawCap order paid.validators.data[i]
+        fun pq => bounded9 pq _ (Array.getElem_mem insidePaid))
     rcases updatedEffectiveBalance_eq_or_le computed with same | ⟨-, le⟩
     · rw [same]
       exact old
@@ -1022,7 +1029,8 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le) old
       · rw [largest] at le
         exact Nat.le_trans (UInt64.le_iff_toNat_le.mp le)
-          (withdrawalMaxEffectiveBalance_le_drawCap order _)
+          (withdrawalMaxEffectiveBalance_le_drawCap order _
+            fun pq => bounded9 pq _ (Array.getElem_mem insidePaid))
   have size10 : updated.validators.data.size ≤ registryLoad state := by
     rw [(sameSizes_processEffectiveBalanceUpdates updatedOk).1, validators9, size8]
     exact size7Load
@@ -1467,7 +1475,8 @@ theorem processEpoch_total_of_electra {config : Config} {checks : SignatureCheck
     (active := active) (weighed := weighed) (keys := fun _ => keys)
     (syncEnds := fun _ => syncEnds beforePq) (members := fun _ => members)
     (syncRoom := fun _ => syncRoom) (ptcEnd := fun gloas => ptcEnd gloas.1)
-    (capFits := fun validator => capBoundAt_of_lt_pq beforePq validator ▸ capFits validator)
+    (capFits := fun validator _ => capBoundAt_of_lt_pq beforePq validator ▸ capFits validator)
+    (bounded := fun pq => absurd pq (Nat.not_le_of_lt beforePq))
     (capped := fun validator member =>
       capBoundAt_of_lt_pq beforePq validator ▸ capped validator member)
   all_goals assumption
@@ -1494,8 +1503,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
       (scoreBound + config.INACTIVITY_SCORE_BIAS.toNat) 0)
     -- The ceiling on the balances after the rewards is below `2^63`.
     (half : preset.rewardsCeiling budget cap < 2 ^ 63)
-    -- The cap bounds the largest effective balance of each validator.
-    (capFits : ∀ validator, (capBoundAt preset fork validator).toNat ≤ cap)
+    -- The cap bounds the largest effective balance of each validator of the state.
+    (capFits : ∀ validator ∈ state.validators.data, (capBoundAt preset fork validator).toNat ≤ cap)
     -- The seed lookahead is shorter than the history of mixes, and a sync committee is not empty.
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The step runs at the last slot of an epoch.
@@ -1516,6 +1525,8 @@ theorem processEpoch_total_of_pq {config : Config} {checks : SignatureChecks}
     -- Each effective balance is at most the largest one its credentials allow.
     (capped : ∀ validator ∈ state.validators.data,
       validator.effectiveBalance ≤ capBoundAt preset fork validator)
+    -- Each sweep threshold, the cap of a compounding validator, is within the PQ maximum.
+    (bounded : SweepThresholdsBounded state)
     -- The sum of the effective balances is at most the budget.
     (summed : effectiveBalanceSum state ≤ budget)
     -- That sum plus one increment, times three, fits in 64 bits.

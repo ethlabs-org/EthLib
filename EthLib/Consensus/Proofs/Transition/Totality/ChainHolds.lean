@@ -1388,7 +1388,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     rw [stateEpoch]
     exact (Nat.div_le_div_right (Nat.le_succ _)).trans within)
   have invariant := (advanceSlot_invariant holds.invariant computed).1
-  have shaped := advanceSlot_shaped computed holds.shaped
+  have shaped := advanceSlot_shaped conditions.run.caps computed holds.shaped
   have wellFormed := holds.wellFormed.of_advanceSlot computed
   have flagged := holds.flagged.of_advanceSlot computed
   have resolved := holds.resolved.of_advanceSlot run.apart holds.wellFormed computed
