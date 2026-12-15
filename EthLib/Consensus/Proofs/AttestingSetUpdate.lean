@@ -779,9 +779,9 @@ theorem computeCoreIndicesFrom_cases {state after : BeaconState preset fork} {pq
 
 /-- `computeCoreIndicesFrom` writes only `coreEntryBalance`.
 
-Each validator of its core is a candidate, or a previous core validator.
+Each validator of its core is a candidate, or a member of the core it read for the epoch before.
 
-Such a previous core validator is in the registry and active at the epoch.
+Such a previous core member is in the registry and active at the epoch.
 
 Such a validator need not be a candidate: a slashed core validator stays until its exit epoch.
 
@@ -792,10 +792,25 @@ theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq 
     (∃ kept, after = { state with coreEntryBalance := fun _ => kept }) ∧
       (candidates.Nodup → AttestingSetsNodup state → core.Nodup) ∧
       ∀ index ∈ core, index ∈ candidates ∨
-        ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+        ∃ (previousEpoch : Epoch) (previousSet : AttestingSet preset) (validator : Validator),
+          liftArith (subChecked epoch 1) = .ok previousEpoch ∧
+          getAttestingSet state pq previousEpoch = .ok previousSet ∧
+          index ∈ previousSet.core.data.toList ∧
+          state.validators.data[index.toNat]? = some validator ∧
           isActiveValidator validator epoch = true := by
-  obtain ⟨previousEpoch, previousSet, active, -, previousOk, activeSub, activeMem, cases⟩ :=
-    computeCoreIndicesFrom_cases computed
+  obtain ⟨previousEpoch, previousSet, active, previousEpochOk, previousOk, activeSub, activeMem,
+    cases⟩ := computeCoreIndicesFrom_cases computed
+  -- A retained member is in the previous core, in the registry and active.
+  have retained : ∀ index ∈ active, ∃ (previousEpoch' : Epoch)
+      (previousSet' : AttestingSet preset) (validator : Validator),
+      liftArith (subChecked epoch 1) = .ok previousEpoch' ∧
+      getAttestingSet state pq previousEpoch' = .ok previousSet' ∧
+      index ∈ previousSet'.core.data.toList ∧
+      state.validators.data[index.toNat]? = some validator ∧
+      isActiveValidator validator epoch = true := fun index inActive => by
+    obtain ⟨inPrevious, validator, found, isActive⟩ := (activeMem index).mp inActive
+    exact ⟨previousEpoch, previousSet, validator, previousEpochOk, previousOk, inPrevious, found,
+      isActive⟩
   rcases cases with ⟨-, -, rfl, rfl⟩ |
     ⟨churn, budget, entrants, staying, staying', displaced, admitted, left, -, -, entrantsIn,
       entrantsNodup, -, stayingPerm, -, prefixOk, stayingEq, -, -, -, rfl, corePerm⟩
@@ -807,7 +822,7 @@ theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq 
         (List.sublist_append_left _ _))).filter _
     · have inKept := (List.mem_filter.mp member).2
       simp only [List.contains_iff_mem] at inKept
-      exact ((activeMem index).mp (List.mem_eraseDups.mp (by simpa using inKept))).2
+      exact retained index (List.mem_eraseDups.mp (by simpa using inKept))
   refine ⟨⟨_, rfl⟩, fun distinct _ => ?_, fun index member => ?_⟩
   · -- The staying validators and the entrants admitted repeat no index, and are apart.
     have stayingNodup : staying.Nodup := stayingPerm.nodup_iff.mpr (nodup_eraseDups _)
@@ -822,7 +837,7 @@ theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq 
   · rcases List.mem_append.mp (corePerm.mem_iff.mp member) with inStaying | inAdmitted
     · have inActive : index ∈ active := List.mem_eraseDups.mp (stayingPerm.mem_iff.mp
         (stayingEq ▸ List.mem_append_left _ inStaying))
-      exact .inr ((activeMem index).mp inActive).2
+      exact .inr (retained index inActive)
     · exact .inl (entrantsIn index (prefixOk.subset inAdmitted)).1
 
 /-- Each core member that `computeCoreIndicesFrom` returns was in the previous core or has no exit.
@@ -1415,7 +1430,8 @@ theorem processAttestingSetUpdate_spec {state after : BeaconState preset fork} {
     · rcases coreInside index inCore with inCandidates | stays
       · obtain ⟨validator, found, isActive, -⟩ := active index inCandidates
         exact ⟨validator, found, isActive⟩
-      · exact stays
+      · obtain ⟨-, -, validator, -, -, -, found, isActive⟩ := stays
+        exact ⟨validator, found, isActive⟩
     · obtain ⟨validator, found, isActive, -⟩ := active index inCandidates
       exact ⟨validator, found, isActive⟩
   intro late read attestingSet readOk
