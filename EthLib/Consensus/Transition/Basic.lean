@@ -414,13 +414,13 @@ structure SignatureChecks where
   /-- The check of one signature by several keys on one message. -/
   fastAggregateVerify :
     Array Cryptography.Bls.BLSPubkey → ByteArray → Cryptography.Bls.BLSSignature → Bool
-  /-- From PQ: `xmss_verify`, the check of one leanXMSS signature by one key on 36 bytes.
+  /-- From PQ: `xmss_verify`, the check of one leanXMSS signature by one key on 40 bytes.
 
   By default it rejects every signature, so checks that omit it accept no PQ signature. -/
-  xmssVerify : XMSSPubkey → Vector UInt8 36 → XMSSSignature → Bool := fun _ _ _ => false
+  xmssVerify : XMSSPubkey → Vector UInt8 40 → XMSSSignature → Bool := fun _ _ _ => false
 
 /-- PQ `xmss_verify` checks a signature at the leaf that it carries, whatever that leaf is. -/
-def leanXmssVerify (pubkey : XMSSPubkey) (message : Vector UInt8 36)
+def leanXmssVerify (pubkey : XMSSPubkey) (message : Vector UInt8 40)
     (signature : XMSSSignature) : Bool :=
   match Cryptography.Xmss.SingleTree.decodePublicKey (packBytes pubkey),
       Cryptography.Xmss.SingleTree.decodeSignature (packBytes signature) with

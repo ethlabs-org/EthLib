@@ -93,7 +93,7 @@ Its sweep threshold 0 is out of range.
 
 So the upgrade keeps the Heze maximum, raised to the balance. -/
 def registration (i : Nat) : ValidatorPQRegistration :=
-  ⟨i.toUInt64, i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0, 0⟩
+  ⟨i.toUInt64, i.toUInt64, Vector.replicate 80 (100 + i).toUInt8, 0, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where

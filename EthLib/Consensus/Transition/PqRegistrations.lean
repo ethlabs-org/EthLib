@@ -22,7 +22,7 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The first 36 bytes of the PQ data of a validator, meant for a PQ public key. -/
+/-- The first 40 bytes of the PQ data of a validator, meant for a PQ public key. -/
 def pqKey (pqData : PQData) : XMSSPubkey :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
@@ -72,13 +72,13 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   if sourceIndex == targetIndex then
     -- A self-registration carries a key, whose possession the predeploy contract has checked.
     --
-    -- No self-registration of another validator has the same first 36 bytes of PQ data.
+    -- No self-registration of another validator has the same first 40 bytes of PQ data.
     if registrations.any fun r => r.validatorIndex != sourceIndex && !isConsolidationEntry r &&
         pqKey r.pqData == pqKey request.pqData then
       return state
   else
     -- The PQ data is zeroed: a consolidation registers no PQ material.
-    unless request.pqData == Vector.replicate 72 0 do return state
+    unless request.pqData == Vector.replicate 80 0 do return state
     -- The sweep threshold is zero: a consolidation sets no threshold.
     unless request.sweepThreshold == 0 do return state
     -- The source is not the target of a pending consolidation.

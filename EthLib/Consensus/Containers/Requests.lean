@@ -141,7 +141,7 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address of a source, to register PQ data for it.
 
-The data has 72 bytes, room for a post-quantum public key and a RANDAO commitment.
+The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment.
 
 A target other than the source asks to consolidate the source into it at the PQ fork.
 
@@ -199,7 +199,7 @@ instance : SszType ValidatorPQRegistration :=
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 
-The data has 36 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
+The data has 40 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
 structure BuilderPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress

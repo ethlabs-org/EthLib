@@ -420,7 +420,7 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     (merge : mergeConsolidationRegistrations pre = .ok merged)
     (inside : i.toNat < r.beacon.validators.data.size) (notLegacy : ¬ upgradeLegacy merged i) :
     ∃ reg ∈ upgradeValidatorRegistrations merged, reg.validatorIndex.toNat = i.toNat ∧
-      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72) := by
+      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 40 80) := by
   obtain ⟨merged', _, _, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   rw [merge] at mergedOk
   cases mergedOk

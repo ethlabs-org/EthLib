@@ -28,7 +28,7 @@ variable {preset : Preset} {fork : Fork}
 
 Whatever leaf the signature carries, a leaf below `2^15` included, the answer is that of `verify`.
 -/
-theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 36}
+theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 40}
     {signature : XMSSSignature} {key : PublicKey} {decoded : Signature}
     (keyOk : decodePublicKey (packBytes pubkey) = some key)
     (signatureOk : decodeSignature (packBytes signature) = some decoded) :
@@ -40,7 +40,7 @@ theorem leanXmssVerify_eq_verify {pubkey : XMSSPubkey} {message : Vector UInt8 3
 
 The key must be the encoding of that public key. Any leaf of the key verifies. -/
 theorem leanXmssVerify_xmssSign {leaves : KeyLeaves} {privkey : Bytes32} {leafIndex : UInt64}
-    {message : Vector UInt8 36} {signature : XMSSSignature} {pubkey : XMSSPubkey}
+    {message : Vector UInt8 40} {signature : XMSSSignature} {pubkey : XMSSPubkey}
     (registered : packBytes pubkey = encodePublicKey (publicKey privkey leaves))
     (signed : xmssSign leaves privkey leafIndex message = .ok signature) :
     leanXmssVerify pubkey message signature = true := by

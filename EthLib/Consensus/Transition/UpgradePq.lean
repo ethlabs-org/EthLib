@@ -70,7 +70,7 @@ def upgradePqKeys (pqData : Option (PQData)) (v : Validator) : Validator :=
     | some data => pqKey data
     | none => computeLegacyXmssPubkey v.pubkey.bytes
   let root := match pqData with
-    | some data => data.extract 36 72
+    | some data => data.extract 40 80
     | none => computeLegacyVrfRoot v.pubkey.bytes
   { v with pubkey := requestPubkey key, xmssPubkey := key, vrfRoot := root }
 

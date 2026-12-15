@@ -53,7 +53,7 @@ inductive XmssSignError where
   | noCodeword (leafIndex : UInt64)
   deriving DecidableEq, Repr
 
-/-- PQ `xmss_sign`, the leanXMSS signature of 36 bytes at a leaf of the key of a seed.
+/-- PQ `xmss_sign`, the leanXMSS signature of 40 bytes at a leaf of the key of a seed.
 
 It is `xmss.Sign(privkey, leaf_index, message)` (beacon-chain.md:996–1010 at `196f71028`).
 
@@ -63,7 +63,7 @@ The consensus test keys are pruned to the leaves from 32,256 to 33,279, so their
 
 The library refuses an index at or above `2^32`, which no key holds, and does not wrap it. -/
 def xmssSign (leaves : Cryptography.Xmss.SingleTree.KeyLeaves) (privkey : Bytes32)
-    (leafIndex : UInt64) (message : Vector UInt8 36) : Except XmssSignError XMSSSignature :=
+    (leafIndex : UInt64) (message : Vector UInt8 40) : Except XmssSignError XMSSSignature :=
   -- The library takes a 32-bit leaf index, and the key must hold the leaf.
   if leafIndex.toNat < 2 ^ 32 ∧ leaves.contains leafIndex.toNat then
     match Cryptography.Xmss.SingleTree.sign privkey leaves (UInt32.ofNat leafIndex.toNat)

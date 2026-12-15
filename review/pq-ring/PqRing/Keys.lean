@@ -795,7 +795,7 @@ theorem addValidatorPq_notLegacy (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     ∃ (index : ValidatorIndex) (w : Validator), index.toNat = s.validators.data.size ∧
       t.validators.data[index.toNat]? = some w ∧
       w.xmssPubkey = requestXmssPubkey deposit.pubkey.bytes ∧
-      w.vrfRoot = deposit.signature.extract 0 36 ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
+      w.vrfRoot = deposit.signature.extract 0 40 ∧ w.exitEpoch = FAR_FUTURE_EPOCH ∧
       legacyNext s t L = L := by
   obtain ⟨index, indexAt, -, -, -, -, w, found, key, root, -, -, far⟩ := addValidatorPq_summary ok
   have notLegacy : isLegacyPubkey deposit.pubkey.bytes = false := fresh
