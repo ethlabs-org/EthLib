@@ -57,14 +57,14 @@ The margin beyond twice the core is `2(3w + coreEntryChurnCap) + 3Nw`, with `w` 
 
 That is 1,586,176 ETH, of which 1,572,864 ETH is the last slot's term.
 
-At the sizes of this base, `CORE_SIZE = 6,144` and `ORBIT_SIZE = 2,048`. -/
+At the sizes of this base, `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024`. -/
 theorem honestCoreMargin_mainnet :
     let c := Config.mainnet.CORE_SIZE.toNat
     let o := Config.mainnet.ORBIT_SIZE.toNat
     let slots := Preset.mainnet.SLOTS_PER_EPOCH.toNat
     let w := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     let n := (c + o + (slots - 1)) / slots
-    c = 6144 ∧ o = 2048 ∧ n = 256 ∧
+    c = 7168 ∧ o = 1024 ∧ n = 256 ∧
       2 * (3 * w + Models.Network.coreEntryChurnCap Config.mainnet Preset.mainnet) + 3 * (n * w) =
         1586176 * 10 ^ 9 ∧
       3 * (n * w) = 1572864 * 10 ^ 9 := by

@@ -4108,7 +4108,7 @@ private theorem funding_append {fork : Fork} {s t : BeaconState preset fork}
 
 /-- Adding a validator raises the potential by at most its amount. -/
 theorem funding_registration {fork : Fork} {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (queue : List PendingConsolidation) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (matched : BalancesMatch s)
@@ -4513,7 +4513,7 @@ private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState prese
     change ¬ (2 ^ 64 - 1 < nextEpoch.toNat)
     omega
   have older {added : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
-      {xmssPubkey vrfRoot : Vector UInt8 36}
+      {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
       (computed : addValidatorToRegistry s key deposit.withdrawalCredentials
         deposit.amount xmssPubkey vrfRoot = .ok added) {v : Validator}
       (read : added.validators.data[i]? = some v) :

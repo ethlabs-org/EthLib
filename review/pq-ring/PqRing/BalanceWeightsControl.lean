@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
   A boundary key, a recent voter outside the current core, counts its rise 3.
 - `three_keys`: one key falls, one rises in the core and one rises at the boundary.
   They enter at exactly 2, 1 and 3.
+- `bands_mainnet`: the window terms at 7,168 seats, 21,504 ETH in the budget, 43,008 in the rises.
 -/
 
 namespace EthLib.Consensus.BalanceWeightsControl
@@ -56,5 +57,15 @@ theorem three_keys {x u : ForkedBeaconState preset} (tail : Run config checks x 
   refine ⟨?_, by simp [fallChargesAt, start]⟩
   rw [weighted, recent, core, Finset.sum_pair distinct]
   simp [distinct.symm, add_assoc]
+
+/-- The window terms at mainnet's core size, in Gwei: 2 · 1.5 · 7,168 ETH in the budget.
+
+The rises add 1.5 ETH per recent voter and 3 ETH per boundary key, at most 43,008 ETH. -/
+theorem bands_mainnet :
+    2 * StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat = 21504 * 10 ^ 9 ∧
+    StakeFall.windowTerm Preset.mainnet * (2 * Config.mainnet.CORE_SIZE.toNat) +
+        2 * StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat =
+      43008 * 10 ^ 9 := by
+  decide
 
 end EthLib.Consensus.BalanceWeightsControl

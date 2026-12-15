@@ -55,7 +55,7 @@ A keyed validator, with a registration that the upgrade reads, takes its key and
 Any other takes the derived key and an exit at the upgrade epoch `F` at the latest.
 
 Unless slashed, it takes a withdrawable epoch at `F + delay` at the latest. -/
-def upgradedValidator (delay epoch : Epoch) (registered : Bool) (data : Option (Vector UInt8 72))
+def upgradedValidator (delay epoch : Epoch) (registered : Bool) (data : Option (PQData))
     (v : Validator) : Validator :=
   if registered then upgradePqKeys data v
   else upgradePqKeys none
@@ -66,7 +66,7 @@ def upgradedValidator (delay epoch : Epoch) (registered : Bool) (data : Option (
 
 /-- `upgradedValidator` keeps the balance fields, the credentials and the activation epochs. -/
 theorem upgradedValidator_kept (delay epoch : Epoch) (registered : Bool)
-    (data : Option (Vector UInt8 72)) (v : Validator) :
+    (data : Option (PQData)) (v : Validator) :
     let w := upgradedValidator delay epoch registered data v
     w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed ∧
       w.withdrawalCredentials = v.withdrawalCredentials ∧
@@ -80,7 +80,7 @@ theorem upgradedValidator_kept (delay epoch : Epoch) (registered : Bool)
 /-- Without a registration, `upgradedValidator` lowers the exit and the withdrawable epoch.
 
 A slashed validator keeps its withdrawable epoch. -/
-theorem upgradedValidator_unkeyed (delay epoch : Epoch) (data : Option (Vector UInt8 72))
+theorem upgradedValidator_unkeyed (delay epoch : Epoch) (data : Option (PQData))
     (v : Validator) :
     let w := upgradedValidator delay epoch false data v
     w.exitEpoch = min v.exitEpoch epoch ∧
@@ -168,7 +168,7 @@ theorem upgradeToPq_conserved {pre : BeaconState preset .hegota} {post : BeaconS
 /-- From the upgrade epoch on, a validator is active after the upgrade iff keyed and active before.
 -/
 theorem isActiveValidator_upgradedValidator {delay epoch e : Epoch} {registered : Bool}
-    {data : Option (Vector UInt8 72)} {v : Validator} (late : epoch ≤ e) :
+    {data : Option (PQData)} {v : Validator} (late : epoch ≤ e) :
     isActiveValidator (upgradedValidator delay epoch registered data v) e =
       (registered && isActiveValidator v e) := by
   unfold upgradedValidator

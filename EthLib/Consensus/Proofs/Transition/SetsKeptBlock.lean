@@ -293,7 +293,7 @@ private theorem setsSame_processAttestation {attestation : Attestation preset fo
     rw [← rest]
 
 private theorem setsSame_addValidatorToRegistry {pubkey : BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :

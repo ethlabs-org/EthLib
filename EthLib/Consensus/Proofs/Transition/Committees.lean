@@ -915,7 +915,7 @@ private theorem pendingFrame_processAttesterSlashing {slashing : AttesterSlashin
 
 /-- A validator from a deposit is active in no epoch. -/
 theorem isActiveValidator_getValidatorFromDeposit {pubkey : Cryptography.Bls.BLSPubkey}
-    {withdrawalCredentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {withdrawalCredentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (epoch : Epoch) :
     isActiveValidator (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount
       xmssPubkey vrfRoot) epoch = false := by
@@ -929,7 +929,7 @@ theorem isActiveValidator_getValidatorFromDeposit {pubkey : Cryptography.Bls.BLS
 
 Its index is the size of the registry, so it replaces no validator. -/
 theorem activeStep_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -946,7 +946,7 @@ theorem activeStep_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
 
 /-- Before Altair, a new validator is never active, so adding it keeps activity. -/
 private theorem keeps_addValidatorToRegistry (before : fork < .altair)
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot

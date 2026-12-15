@@ -444,12 +444,15 @@ noncomputable def fallChargesAt (x : ForkedBeaconState preset)
 
 /-- The charges of the rises of the keys `S` held at `u`, each at its first position at `u`.
 
-Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise. -/
+Each key pays its credits, the window term, its opening surplus at `x` and its cap's rise.
+
+The cap's rise counts at most the key's effective balance at `u`, as for a key absent at `x`. -/
 noncomputable def riseChargesAt (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
     (events : List (BalanceEvent preset)) : Nat :=
   ∑ k ∈ S, (StakeFall.credits (keyPosition u.state k) events + StakeFall.windowTerm preset +
     openingSurplusAt x (keyPosition u.state k) +
-      (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k)))
+      min (StakeFall.capAt u (keyPosition u.state k) - StakeFall.capAt x (keyPosition u.state k))
+        (effectiveAt u (keyPosition u.state k)))
 
 /-- The balance charges a tail observes, at the weights of `coreBalanceDrift`.
 

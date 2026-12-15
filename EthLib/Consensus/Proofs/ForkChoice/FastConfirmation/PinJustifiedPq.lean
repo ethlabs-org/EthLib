@@ -1812,16 +1812,16 @@ theorem pinCoreCharge_mainnet_control_lt_margin :
       2 * (12300000 * 10 ^ 9) := by
   decide
 
-/-- For the stress core of 6,144 members at 32 ETH, the charge is below the margin at depth 0.
+/-- For the stress core of 7,168 members at 32 ETH, the charge is below the margin to depth 4.
 
-The margin at 80% participation is 78,643.2 ETH.
+The margin at 80% participation is 91,750.4 ETH.
 
-The charge is 59,392 ETH at depth 0, below it, and 91,136 ETH at depth 4, above it.
+The charge is 91,136 ETH at depth 4, below it, and 99,072 ETH at depth 5, above it.
 
 With the 8,192 ETH cap it was 237,568 ETH at depth 0, so no depth confirmed there. -/
 theorem pinCoreCharge_mainnet_stress :
-    5 * pinCoreCharge Config.mainnet Preset.mainnet 0 0 < 2 * (6144 * 32 * 10 ^ 9) ∧
-      2 * (6144 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 4 0 := by
+    5 * pinCoreCharge Config.mainnet Preset.mainnet 4 0 < 2 * (7168 * 32 * 10 ^ 9) ∧
+      2 * (7168 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 5 0 := by
   decide
 
 end EthLib.Consensus.Models.Network
