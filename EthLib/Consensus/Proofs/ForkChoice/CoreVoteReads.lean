@@ -32,7 +32,7 @@ def InCurrentCore (state : BeaconState preset fork) (pq : .pq ≤ fork) (index :
     index ∈ attestingSet.core.data.toList
 
 /-- A validator of a state's registry that is not slashed. -/
-def UnslashedAt (state : BeaconState preset fork) (index : ValidatorIndex) : Prop :=
+def RegisteredUnslashed (state : BeaconState preset fork) (index : ValidatorIndex) : Prop :=
   ∃ validator, state.validators.data[index.toNat]? = some validator ∧ validator.slashed = false
 
 /-- A read of the fork-choice voters gives the current core of the state. -/
@@ -52,7 +52,7 @@ private theorem getForkChoiceIndices_ok {pq : .pq ≤ fork} {state : BeaconState
 theorem voter_of_mem_unslashedBalancesOf {state : BeaconState preset fork}
     {voters : List ValidatorIndex} {entry : ValidatorIndex × Gwei}
     (member : entry ∈ unslashedBalancesOf state (some voters)) :
-    entry.1 ∈ voters ∧ UnslashedAt state entry.1 := by
+    entry.1 ∈ voters ∧ RegisteredUnslashed state entry.1 := by
   simp only [unslashedBalancesOf_eq, List.mem_filterMap, Option.ite_none_right_eq_some,
     Option.some.injEq, Prod.exists] at member
   obtain ⟨validator, position, inZip, flags, rfl⟩ := member
@@ -81,7 +81,7 @@ theorem mem_unslashedBalancesOf_core_iff (pq : .pq ≤ fork) {state : BeaconStat
     (index ∈ attestingSet.core.data.toList →
         ∃ validator, state.validators.data[index.toNat]? = some validator) ∧
       (index ∈ (unslashedBalancesOf state (some attestingSet.core.data.toList)).map (·.1) ↔
-        index ∈ attestingSet.core.data.toList ∧ UnslashedAt state index) := by
+        index ∈ attestingSet.core.data.toList ∧ RegisteredUnslashed state index) := by
   have inside : index ∈ attestingSet.core.data.toList →
       index.toNat < state.validators.data.size := fun member =>
     inRange pq _ _ held index (List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member)))
@@ -234,7 +234,7 @@ theorem getAttestationScore_withVotes (pq : .pq ≤ fork) (store : Store preset 
     (equivocators : List ValidatorIndex) (node : ForkChoiceNode)
     (state : BeaconState preset fork)
     (agree : store.VotesAgreeOn messages equivocators
-      fun index => InCurrentCore state pq index ∧ UnslashedAt state index) :
+      fun index => InCurrentCore state pq index ∧ RegisteredUnslashed state index) :
     (store.withVotes messages equivocators).getAttestationScore node state =
       store.getAttestationScore node state := by
   rw [getAttestationScore_eq_fold, getAttestationScore_eq_fold]
@@ -267,7 +267,7 @@ theorem isHeadWeak_withVotes (pq : .pq ≤ fork) (config : Config) (store : Stor
     (agree : ∀ justified,
       store.getCheckpointState config store.justifiedCheckpoint = .ok justified →
       store.VotesAgreeOn messages equivocators
-          (fun index => InCurrentCore justified pq index ∧ UnslashedAt justified index) ∧
+          (fun index => InCurrentCore justified pq index ∧ RegisteredUnslashed justified index) ∧
         store.EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)) :
     (store.withVotes messages equivocators).isHeadWeak config headRoot =
       store.isHeadWeak config headRoot := by
@@ -321,7 +321,7 @@ theorem getNodeSupportBetweenSlots_withVotes (pq : .pq ≤ fork) (config : Confi
     (agree : ∀ participants,
       store.getCommitteesBetweenSlots config head startSlot endSlot = .ok participants →
       store.VotesAgreeOn messages equivocators fun index => index ∈ participants ∧
-        InCurrentCore balanceSource pq index ∧ UnslashedAt balanceSource index) :
+        InCurrentCore balanceSource pq index ∧ RegisteredUnslashed balanceSource index) :
     (store.withVotes messages equivocators).getNodeSupportBetweenSlots config head balanceSource
         nodes startSlot endSlot =
       store.getNodeSupportBetweenSlots config head balanceSource nodes startSlot endSlot := by
@@ -414,7 +414,7 @@ theorem getCurrentTargetScore_withVotes (pq : .pq ≤ fork) (config : Config)
     (equivocators : List ValidatorIndex) (head : Root)
     (agree : ∀ state, store.getPulledUpHeadState config head = .ok state →
       store.VotesAgreeOn messages equivocators
-        fun index => InCurrentCore state pq index ∧ UnslashedAt state index) :
+        fun index => InCurrentCore state pq index ∧ RegisteredUnslashed state index) :
     (store.withVotes messages equivocators).getCurrentTargetScore config head =
       store.getCurrentTargetScore config head := by
   unfold getCurrentTargetScore
