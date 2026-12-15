@@ -1472,12 +1472,12 @@ private theorem eventSum_congr (S : BeaconState preset fork → Finset Validator
   simp only [PinJointKeys.eventSum, same]
 
 /-- The drift weight on A of `PinBranchDrift` is that of `PinJoint`. -/
-private theorem weightA_eq (prev cur next voter : Bool) :
+theorem weightA_eq (prev cur next voter : Bool) :
     PinBranchDrift.weightA prev cur next voter = PinJoint.weightA prev cur next voter := by
   decide +revert
 
 /-- The drift weight on B of `PinBranchDrift` is that of `PinJoint`. -/
-private theorem weightB_eq (other counted : Bool) :
+theorem weightB_eq (other counted : Bool) :
     PinBranchDrift.weightB other counted = PinJoint.weightB other counted := by
   decide +revert
 
