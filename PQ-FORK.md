@@ -21,7 +21,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
     - at the last slot of an epoch, the honest core quorum: without the committees of that slot, the honest core members hold two thirds of the core's stake (`quorum`).
   - A target vote counts when it is included by the last slot of its epoch.
 - **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own.
-- **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With raw core stake `B` and one increment `I`, the justification test passes with no votes when `2 * B ≤ 3 * I`. So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content.
+- **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content.
 - **Assembled from:**
   - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
   - `exists_epochContinuation`, through the PQ stage `exists_epochStagePq`;
@@ -68,6 +68,119 @@ The design lead accepted it with the fix proposed here. A text-only draft, conse
   - After a long run of missed slots more than 16 slots can wait. The `MAX_ATTESTATIONS_PQ` data limit then bounds the worst case, which the fix does not remove: only 16 slots' data fit in one block.
 - **Not stated here:** a corollary for a proposer that follows the guide, which is a separate task after the draft lands.
 
+## Justification and fork-choice weights read only their core's votes (pq-orbit ff59f2288, pq-orbit-swarm task 412)
+
+**Status: OPEN for review.**
+Each justification test and each fork-choice weight reads vote data only through one core, which differs from function to function.
+No single theorem says "votes outside the current core change nothing", and such a theorem would be false.
+Take a previous core of A, B and C at 32 ETH each, and a current core of B and C after A exits.
+With only B's previous-epoch flag, the previous test reads 3 · 32 < 2 · 64 and fails; adding A's flag gives 3 · 64 ≥ 2 · 64, and it passes.
+A is outside the current core, yet its flag decides the previous test.
+So each theorem below holds every other input fixed, asks for equal vote data on the indices that its function reads, and concludes an equal result of the EthLib function, errors included.
+Where the spec raises on a state with an attesting-set member outside the registry, its errors can differ from EthLib's; the [divergences](#known-divergences-members-outside-the-registry) say where.
+Spec lines are cited at `pq-orbit` ff59f2288, since b4a00e5ab moved the line numbers of pq/beacon-chain.md.
+
+### The reads and their theorems
+
+The justification theorems are in `Proofs/Transition/JustificationCoreReads.lean`, and the fork-choice theorems in `Proofs/ForkChoice/CoreVoteReads.lean`.
+The vote data of justification is the timely target flag; balances and slashed flags come from the evaluated state and stay fixed.
+The vote data of fork choice is the latest messages and the equivocating indices; `Store.withVotes` changes only those, and keeps the blocks, the states, the clock and the payload committee's votes.
+
+| Spec, at ff59f2288 | Read | Theorem |
+|---|---|---|
+| `process_justification_and_finalization`, pq/beacon-chain.md:1862-1870 | the previous test reads the previous epoch's core, the current test the current epoch's core; both divide by the current core's stake | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff` |
+| `get_core_target_balance`, pq/beacon-chain.md:1384-1391 | the target flags of the epoch's core | `getCoreTargetBalance_withParticipation` |
+| `get_total_core_balance`, pq/beacon-chain.md:1372-1376 | no flag | `getTotalCoreBalance_withParticipation` |
+| `get_attestation_score`, pq/fork-choice.md:345-365 | the unslashed current core of the state it is given | `Store.getAttestationScore_withVotes` |
+| `calculate_committee_fraction`, pq/fork-choice.md:375-384 | no vote: `calculateCommitteeFraction` takes a state and no store | none needed |
+| `is_head_weak`, pq/fork-choice.md:391-416 | the score reads the unslashed justified core; the extra weight reads the justified core's members in the head's committees, which come from the state after the head | `Store.isHeadWeak_withVotes` |
+| `compute_committee_weight_between_slots`, pq/fork-choice.md:499-529 | no vote | `Store.computeCommitteeWeightBetweenSlots_withVotes` |
+| `get_node_support_between_slots`, pq/fork-choice.md:452-488 | the unslashed members of the balance source's core in the committees | `Store.getNodeSupportBetweenSlots_withVotes` |
+| `get_equivocation_score`, pq/fork-choice.md:536-565 | the members of the balance source's core in the committees | `Store.getEquivocationScore_withVotes`, `Store.getEquivocationScoreOf_withVotes` |
+| `get_current_target_score`, pq/fork-choice.md:575-604 | the unslashed members of the pulled-up head state's core, with the same target | `Store.getCurrentTargetScore_withVotes` |
+
+The justification theorems ask for two things of the two flag lists, through `TargetFlagsAgree`.
+Each attesting-set member, core or orbit, has an entry in both or in neither, because EthLib indexes the flags of every member before it keeps the core (altair/beacon-chain.md:408-412 at ff59f2288 does the same).
+The timely target flag agrees at each core member that is registered and unslashed, since a slashed or missing member reads the same in both.
+Equal lengths plus target-bit agreement on the whole core imply the new premise (`TargetFlagsAgree.of_size`); equal lengths are not needed.
+`Store.getAncestor_congr_blocks` shows that a walk to an ancestor reads only the blocks, with the error equal too.
+
+### No theorem at the head
+
+These theorems are not composed into a theorem about the head.
+`get_slot_committee` calls `get_head` (pq/fork-choice.md:433 at ff59f2288), and the pulled-up head state and the current target also follow the head.
+EthLib takes the head as an argument, and `Store.onFastConfirmation` computes it once with `getHead`, which reads the votes of the justified state's core.
+Votes can move the head, and with it the committees and the states that these functions read.
+So the fast-confirmation theorems above fix the head, and a theorem that the derived inputs stay the same is a separate step.
+
+### The test of justification
+
+Let `I` be one effective balance increment, `B` the raw stake of the current core with its slashed members, and `V` the raw stake of the tested epoch's core members that are unslashed and have the timely target flag.
+After the genesis skip, with its reads successful, the test is `3 * max(I, V) ≥ 2 * max(I, B)` (`stepJustifies_iff_stake`).
+It is stated about the test, `StepJustifies`, and not about a justification bit that may have shifted into place.
+
+```text
+stepJustifies_iff_stake : StepJustifies state recent ↔ GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
+  2 * max I (coreStake state now) ≤ 3 * max I (coreTargetStake state pq tested_epoch tested)
+stepJustifies_iff_of_two_increments_le (2 * I ≤ B) : … ↔ late ∧ 2 * B ≤ 3 * V
+stepJustifies_iff_of_coreTargetStake_eq_zero (V = 0) : … ↔ late ∧ 2 * B ≤ 3 * I
+stepJustifies_iff_of_coreTargetStake_eq_zero_of_aligned (V = 0) (EffectiveBalancesAligned state) (0 < I) :
+  … ↔ late ∧ B < 2 * I
+```
+
+With no target stake, the test passes exactly when `2B ≤ 3I`.
+The form `B < 2I` needs effective balances that are whole increments: with `I` = 1 ETH and one core member at 1.6 ETH, `B < 2I` holds but the test fails, since 3.2 ETH > 3 ETH.
+`process_effective_balance_updates` writes whole increments, and the aligned form takes `EffectiveBalancesAligned` as a premise.
+
+### Known divergences: members outside the registry
+
+`get_attestation_score` and `calculate_committee_fraction` read `state.validators[index].slashed` for each core member (pq/fork-choice.md:350 and 379 at ff59f2288), which raises for an index outside the registry.
+`unslashedBalancesOf` leaves such an index out instead.
+The two agree when every attesting set is in the registry: `mem_unslashedBalancesOf_core_iff` shows that then each core member names a validator, and that the list holds exactly the unslashed core members.
+
+`get_unslashed_participating_indices` reads the slashed flag only of the members whose flag is set (altair/beacon-chain.md:408-414 at ff59f2288).
+EthLib's step reads the validator of every member, whatever its flag.
+Take a constructed state with core {0}, orbit {1}, a registry that holds only validator 0, and flag lists of length 2.
+Flipping only the orbit member's timely target flag makes the spec succeed with the flag unset and raise with it set, while EthLib raises in both cases.
+So the justification theorems state an equality of the EthLib reads, which holds there too.
+With every attesting-set member in the registry (`AttestingSetsInRange`), neither reads a missing validator, and this difference does not arise.
+The construction claims no run reaches such a state.
+
+### Statement changes after review
+
+```text
+TargetFlagsAgree
+  old: first.size = second.size ∧ ∀ index ∈ core, target flag of first = of second
+  new: (∀ index ∈ attestingSet.members, first[index]?.isSome = second[index]?.isSome) ∧
+       ∀ index ∈ core, registered and unslashed in state → target flag of first = of second
+Store.isHeadWeak_withVotes, its equivocation premise
+  old: EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)
+  new: EquivocatorsAgreeOn equivocators (InCurrentCore justified pq ∧ InHeadCommittees headRoot)
+```
+
+Both premises are weaker, so each theorem that takes them is stronger.
+The first takes the state whose registry it reads; equal lengths plus target-bit agreement on the whole core imply it (`TargetFlagsAgree.of_size`).
+
+### What reads the orbit
+
+These reads include the orbit by design, and no theorem above covers them.
+
+- **Committees.** `get_beacon_committee` (phase0/beacon-chain.md:1527-1540 at ff59f2288) shuffles `get_active_validator_indices`, the core and the orbit (pq/beacon-chain.md:1303-1309).
+  `get_slot_committee` (pq/fork-choice.md:427-442) returns those committees, and the weights above keep only the core's members.
+- **The payload timeliness committee.** `compute_ptc` (pq/beacon-chain.md:1045-1066) draws from those committees.
+  `on_payload_attestation_message` (pq/fork-choice.md:120-167) records the vote of each member, and `should_extend_payload` (pq/fork-choice.md:302-322) reads them through `has_payload_vote_margin` (pq/fork-choice.md:277-291).
+  The payload votes of orbit members choose the payload by design, so no claim about the LMD weights covers them.
+- **The builder payment weight and its quorum.** `process_attestation` adds the effective balance of a same-slot attester, core or orbit, that sets a new flag, had no participation before, and votes on a payment with a nonzero withdrawal (pq/beacon-chain.md:2487-2493).
+  The quorum, `get_builder_payment_quorum_threshold` (gloas/beacon-chain.md:1474-1480), reads `get_total_active_balance` (phase0/beacon-chain.md:1576), which from PQ is the attesting set's stake.
+  `process_builder_pending_payments` (gloas/beacon-chain.md:1760) applies it, from `process_epoch` (pq/beacon-chain.md:1837).
+- **Rewards.** `get_flag_index_deltas` (pq/beacon-chain.md:1883-1922) rewards orbit flags, divides by the previous attesting set's stake (1903-1905) and scales the orbit (1916-1921).
+  `get_eligible_validator_indices` (pq/beacon-chain.md:1317-1327) includes the orbit, and `get_attester_base_reward` (pq/beacon-chain.md:1550-1559) scales the proposer reward of an orbit attestation (pq/beacon-chain.md:2480).
+  The base reward per increment (pq/beacon-chain.md:1533-1538) divides by the integer square root of `get_total_active_stake` (pq/beacon-chain.md:1351-1364), which counts every active validator, inside the attesting set or not.
+  That total differs from the attesting-set stake that `get_flag_index_deltas` divides by.
+- **The churn limits.** `get_balance_churn_limit` (electra/beacon-chain.md:764), `get_activation_churn_limit` (gloas/beacon-chain.md:1493), `get_exit_churn_limit` (gloas/beacon-chain.md:1509) and `get_consolidation_churn_limit` (gloas/beacon-chain.md:1526) read `get_total_active_balance`.
+  `get_core_entry_churn_limit` (pq/beacon-chain.md:1421-1425) is the exit churn limit.
+- **The slashing total.** `process_slashings` (electra/beacon-chain.md:1105-1107) takes `get_total_active_balance` as its total, from `process_epoch` (pq/beacon-chain.md:1834).
+
 ## The upgrade to PQ drops unfinalized builder registrations (pq-orbit ab9d310cc, pq-orbit-swarm task 403)
 
 **Status: OPEN for review.**
@@ -107,6 +220,7 @@ So `ab9d310cc` is the new case's test and patch pin, and `dcf80de99` its generat
 `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) reads the validator and builder registrations of the Heze state with no finality filter, as it did before this change for validators.
 This port leaves the model as it is; a late write of an otherwise eligible registration can change the specification's output and not the model's.
 pq-orbit-swarm task 421 tracks the gap.
+
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
 **Status: ported and landed (EthLib PR 185); cross-family review clean.**
