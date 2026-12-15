@@ -65,6 +65,27 @@ theorem outsideRise_deep_pq (z : BeaconState preset .pq) (v : ValidatorIndex)
   cases pinUpcomingAt z (activityFixedEpoch z) v.toNat <;>
     cases (slashedFlagAt z v.toNat).getD false <;> simp
 
+/-- **A core member withdraws more than the delay after the core's epoch.**
+
+Take a PQ state reached from genesis, with well-formed attesting sets.
+
+A member of its core at an epoch at or after the PQ fork epoch is active then.
+
+So it withdraws more than `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` after that epoch, or never.
+
+Deposits to it are then not credited outside the churn before that. -/
+theorem withdrawable_gt_of_coreSetAt {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (run : Run config checks g ⟨.pq, x⟩) (fits : config.UpgradeDelayFits)
+    (wf : AttestingSetsWellFormed x) {ep : Epoch} (late : config.PQ_FORK_EPOCH ≤ ep)
+    {v : ValidatorIndex} (member : v ∈ coreSetAt x (Nat.le_refl _) ep) :
+    ∃ w, x.validators.data[v.toNat]? = some w ∧
+      (ep.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < w.withdrawableEpoch.toNat ∨
+        w.withdrawableEpoch = FAR_FUTURE_EPOCH) := by
+  obtain ⟨w, found, active⟩ :=
+    isActiveAt_eq_true_iff.mp (PinBranchDrift.active_of_coreSetAt (Nat.le_refl _) wf member)
+  exact ⟨w, found, run.withdrawable_gt_of_active genesis fits (fun _ => late) _ w found active⟩
+
 -- The first two conjuncts are `end_bounds_own_window`; the third is `balanceAt_le_idleFall`.
 /-- **The deep producer's choice covers every end of a branch run.**
 
