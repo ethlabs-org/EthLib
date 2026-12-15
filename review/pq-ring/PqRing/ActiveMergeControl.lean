@@ -19,7 +19,7 @@ The state `heze` is a constructed minimal Heze state at slot 80, epoch 10, not a
 The control runs one pass of the merge loop, `applyCappedConsolidation`, on each pair into `T`.
 
 - `pending_skipped`: the pass skips `P → T`, and the state stays.
-- `active_applied`: the pass applies `S → T`, so `T` holds 96 ETH.
+- `active_applied`: the pass applies `S → T` with all 32 ETH of `S`, so `T` holds 96 ETH.
   It shows that the skip in `pending_skipped` comes from `P`'s activity.
 
 The code before fe6624861 applies `P → T`, so `pending_skipped` fails there.
@@ -46,10 +46,12 @@ def heze : BeaconState Preset.minimal .hegota :=
 /-- `T`'s position, 0, recorded a threshold of 2,048 ETH. -/
 def thresholds : Std.TreeMap Nat Gwei := (∅ : Std.TreeMap Nat Gwei).insert 0 2048000000000
 
-/-- What a pass leaves: the applied pairs and `T`'s balance. -/
+/-- What a pass leaves: the applied transfers and `T`'s balance.
+
+From b2ac52cef a transfer carries its amount. -/
 def reads (result : Except AccessorError
-    (BeaconState Preset.minimal .hegota × List (ValidatorIndex × ValidatorIndex))) :
-    List (ValidatorIndex × ValidatorIndex) × Option Gwei :=
+    (BeaconState Preset.minimal .hegota × List (ValidatorIndex × ValidatorIndex × Gwei))) :
+    List (ValidatorIndex × ValidatorIndex × Gwei) × Option Gwei :=
   match result with
   | .ok (after, applied) => (applied, after.balances.data[0]?)
   | .error _ => ([], none)
@@ -59,10 +61,10 @@ theorem pending_skipped :
     reads (applyCappedConsolidation thresholds (heze, []) (1, 0)) = ([], some 64000000000) := by
   decide +kernel
 
-/-- The pass applies the active source `S`, and `T` holds 96 ETH. -/
+/-- The pass applies the active source `S`, moving its 32 ETH, and `T` holds 96 ETH. -/
 theorem active_applied :
     reads (applyCappedConsolidation thresholds (heze, []) (2, 0)) =
-      ([(2, 0)], some 96000000000) := by
+      ([(2, 0, 32000000000)], some 96000000000) := by
   decide +kernel
 
 end EthLib.Consensus.ActiveMergeControl
