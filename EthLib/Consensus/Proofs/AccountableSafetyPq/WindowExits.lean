@@ -794,7 +794,7 @@ Let the member's key at `y` be unslashed there and outside `y`'s current and pre
 
 Then its exit at `y` was set by the tail, lands by `y`'s epoch and was charged.
 
-Or its exit was set at `x`, or an update of the run to `z` popped it. -/
+Or its exit was set at `x` and lands by `y`'s epoch, or an update of the run to `z` popped it. -/
 theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
@@ -809,7 +809,7 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
     (old.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
         ∃ charge ∈ (pre.append rest).departureCharges, charge.index = v.toNat) ∨
-      old.exitEpoch ≠ FAR_FUTURE_EPOCH ∨
+      (old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat) ∨
       ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
         ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
   classical
@@ -861,7 +861,7 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
         departure_charge_of_assigned_lowered (pre.append rest) v.toNat old w found read set
           assigned
       exact .inl ⟨set, assigned, landed, charge, charged, index⟩
-    · exact .inr (.inl set)
+    · exact .inr (.inl ⟨set, landed⟩)
 
 /-- **Within `x`'s epoch no unslashed reference key leaves the recent cores.**
 
@@ -899,7 +899,7 @@ Take a state `y` of a tail from `x`, in a later epoch, where the key is unslashe
 
 Its member at `x` had its exit set by the tail, landing by `y`'s epoch and charged.
 
-Or its exit was already set at `x`.
+Or its exit was already set at `x`, landing by `y`'s epoch.
 
 Or an update of the run from `x` to a state of the tail popped it. -/
 theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
@@ -915,7 +915,7 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
       ((∃ w, y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
           w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
           ∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∨
-        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∨
+        (old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat) ∨
         ∃ (z : BeaconState preset fork) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
           (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩), pre.append rest = tail ∧
           ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
@@ -944,7 +944,12 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
       start found read (sameKey.trans key ▸ departed) (sameKey.trans key ▸ unslashed) with
     ⟨unset, assigned, landed, charge, charged, index⟩ | set | popped
   · exact .inl ⟨w, read, unset, assigned, landed, charge, split ▸ charged, index⟩
-  · exact .inr (.inl set)
+  · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
+    obtain ⟨set, landed⟩ := set
+    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq pq).validators _ old found
+    rw [read] at atY
+    cases atY
+    exact .inr (.inl ⟨set, life.exitEpoch set ▸ landed⟩)
   · exact .inr (.inr ⟨z, pre', rest', split.symm, popped⟩)
 
 /-- **At each booking of a tail from `x`, a member of `x`'s next core is held by key or popped.**
@@ -1457,5 +1462,24 @@ theorem departed_sum_le_next {x y : ForkedBeaconState preset} (tail : Run config
     exact le
   · obtain ⟨inDeparted, outside⟩ := Finset.mem_filter.mp member
     exact Finset.mem_sdiff.mpr ⟨sub inDeparted, outside⟩
+
+/-- **Departed keys whose exits were queued at `x` cost at most the window's queued exits.**
+
+Each is a next key of `x` whose member at `x` has an exit set there, landing by `high + 1`.
+
+Its least held price is at most its price at `x`, which holds it. -/
+theorem queued_sum_le {x y : ForkedBeaconState preset} (tail : Run config checks x y) (high : Nat)
+    (queued : Finset BLSPubkey) (next : queued ⊆ nextRefKeys x.state)
+    (set : ∀ k ∈ queued, ∃ old ∈ x.state.validators.data.toList, old.pubkey = k ∧
+      old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ high + 1) :
+    ∑ k ∈ queued, (minWeight tail k).getD 0 ≤ windowQueuedCoreExitStake x high := by
+  classical
+  unfold windowQueuedCoreExitStake Models.stake
+  refine (Finset.sum_le_sum fun k member => ?_).trans
+    (Finset.sum_le_sum_of_subset fun k member => ?_)
+  · obtain ⟨w, eq, le⟩ := minWeight_le_start tail (Finset.mem_union_right _ (next member))
+    rw [eq, Option.getD_some]
+    exact le
+  · exact Finset.mem_filter.mpr ⟨Finset.mem_union_right _ (next member), set k member⟩
 
 end EthLib.Consensus.DirectSafety
