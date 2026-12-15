@@ -1663,7 +1663,7 @@ Only the address in the validator's credentials can write it (r2180); this file 
 
 Its validator is in `L₀`, and the upgrade exits it without exit churn (`upgradeToPq_exited`).
 
-No lemma here bounds that stake; H2 bounds only the first two cases' losses before the upgrade. -/
+No lemma here bounds that stake; H2 bounds only arm 2's pre-upgrade losses. -/
 theorem registration_crossing {f : Fork} {x : BeaconState preset f}
     {pre : BeaconState preset .hegota} {t z : BeaconState preset .pq} {L : ValidatorIndex → Prop}
     (upgraded : upgradeToPq config pre = .ok t)
