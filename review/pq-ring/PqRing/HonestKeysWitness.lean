@@ -3,6 +3,8 @@ import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 import EthLib.Consensus.HonestVrf
 import EthLib.Consensus.Proofs.LivenessBlock
 import EthLib.Consensus.Proofs.Transition.Totality.Shape
+import EthLib.Consensus.Proofs.Transition.RunAttestingSets
+import EthLib.Consensus.Proofs.Transition.RingHolds
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -324,5 +326,25 @@ theorem upgradeNext_of_upgradeToPq {config : Config} {pre : BeaconState Preset.m
 theorem shaped_after {x : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config heze = .ok x) : Shaped x :=
   upgradeNext_shaped ⟨by decide, by decide⟩ (upgradeNext_of_upgradeToPq ok) shaped_heze
+
+/-! ## The attesting sets of the upgraded state -/
+
+/-- The attesting sets of the upgraded state are well formed. -/
+theorem sets_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : AttestingSetsWellFormed x :=
+  upgradeToPq_attestingSetsWellFormed ok
+
+/-- The upgraded state holds the attesting sets of its current and its previous epoch. -/
+theorem held_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    AttestingSetHeld x (getCurrentEpoch x) ∧ AttestingSetHeld x (getPreviousEpoch x) := by
+  have ring := RingHolds.of_upgradeToPq (by decide) ok
+  have epoch : getCurrentEpoch x = 10 := by
+    simp only [getCurrentEpoch, computeEpochAtSlot, slot_after ok]; rfl
+  have previous : getPreviousEpoch x = 9 := by
+    unfold getPreviousEpoch; rw [epoch]; rfl
+  refine ⟨fun pq => (ring pq _).mpr ?_, fun pq => (ring pq _).mpr ?_⟩
+  · rw [epoch]; unfold inWindow; decide
+  · rw [previous, epoch]; unfold inWindow; decide
 
 end EthLib.Consensus.HonestKeysWitness
