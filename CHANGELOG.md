@@ -18,6 +18,13 @@ pq-orbit-swarm task 434, part 2.
 - New control: `HonestKeysWitness.pqProposalConditions_after` (`review/pq-ring/PqRing/HonestKeysWitness.lean`): `PqProposalConditions` at a state upgraded from a constructed Heze state, under one signing premise on the proposer's key.
 - New: `BeaconState.sized_of_counts` (`Proofs/ForkChoice/FastConfirmation/HeldStatesSized.lean`): from PQ a state whose twelve progressive lists count below `2^256` is sized. `ChainHolds.sized` now ends with it, with no change in statement.
 
+### The balance charge weights on one real crossing
+
+pq-orbit-swarm task 466 adds controls only; no statement changes.
+
+- New control (`review/pq-ring/PqRing/BalanceWeightsWitness.lean`): `WeightsWitnessed`, which shows positive fall and credit charges on one real crossing; effective balances unchanged, and `witness_of_check`, which derives it from `check = true`.
+- New kernel control (`review/kernel-controls/KernelControls/BalanceWeightsWitnessControl.lean`): `check_true` and `witness`. Its measured peak is in BUILDING.md; build it alone with at least 30 GiB.
+
 ### The honest core quorum premises on minimal
 
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
