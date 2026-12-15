@@ -409,7 +409,7 @@ theorem jointDrift_le_inflowEnds {g : ForkedBeaconState preset}
     exact inflow_rise genesis bands withdrawDelay caps activation capsAligned window delays toB toSplit
       hysteresis startSlot splitEpoch fixedB history fromFin depth finPulled run computed member
       crossing registry V risers
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation capsAligned
     window delays twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS finSplit later
     near shallow within pq voters voting cleanA cleanB branchA branchB creditsA creditsB
     (pinRestRise config pulled) (pinInflowRead pulled fin)

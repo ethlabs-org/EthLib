@@ -1817,6 +1817,7 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
@@ -2332,7 +2333,7 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     {b split pulled counted fin : BeaconState preset .pq}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (caps : CapOrder preset) (activation capsAligned : ActivationWithinMaxEffective preset)
     (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -2402,7 +2403,7 @@ theorem jointDrift_le_keptEnds {g : ForkedBeaconState preset}
     simpa only [Nat.sub_zero] using (PinBranchDrift.end_bounds genesis bands withdrawDelay caps
       activation capsAligned window delays toB toSplit hysteresis startSlot splitEpoch fixedB run computed
       member crossing registry (anc := fin)).1 V risers
-  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation
+  obtain ⟨runA, runB, joint⟩ := jointDrift_le_ends genesis bands withdrawDelay caps activation capsAligned
     window delays twoSlots toB toSplit hysteresis startSlot splitEpoch fixedB fixedS finSplit later
     near shallow within pq voters voting cleanA cleanB branchA branchB creditsA creditsB
     (fun _ => (·.keptRise)) (fun _ _ _ => 0) (fun _ _ _ _ => rfl) (rise (by omega))
