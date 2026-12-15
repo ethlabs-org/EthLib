@@ -603,7 +603,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     have listed := List.mem_toFinset.mp (voting v voter).1
     simpa only [justificationVoters, dite_eq_left pq, curOk] using listed
   have voterMember : ∀ v ∈ voters, v ∈ cur.members := fun v voter =>
-    (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ (voterCore v voter))
+    (Base.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ (voterCore v voter))
   have voterInside : ∀ v ∈ voters, v.toNat < pulled.validators.data.size := fun v voter =>
     wfP.inRange pq _ cur curOk v (voterMember v voter)
   have voterActive : ∀ v ∈ voters,
@@ -640,7 +640,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
         (getTotalBalance_ok_iff_stake.mp curTotal).2.2]
       congr 1
       exact Finset.sum_congr rfl fun v member => weightEq v
-        ((List.mergeSort_perm _ _).mem_iff.mpr
+        ((Base.mergeSort_perm _ _).mem_iff.mpr
           (List.mem_append_left _ (List.mem_toFinset.mp member)))
     have stakes : stake (fun v => balanceAt state v.toNat) voters =
         stake (fun v => balanceAt pulled v.toNat) voters :=
@@ -698,7 +698,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     obtain ⟨v, -, rfl⟩ := Finset.mem_image.mp key
     rw [UInt64.ofNat_toNat] at core
     have inSet : v ∈ nextSet.members :=
-      (List.mergeSort_perm _ _).mem_iff.mpr
+      (Base.mergeSort_perm _ _).mem_iff.mpr
         (List.mem_append_left _ (Array.mem_toList_iff.mpr core))
     have inside := wfP.inRange pq _ nextSet nextOk v inSet
     obtain ⟨validator, found⟩ : ∃ w, pulled.validators.data[v.toNat]? = some w :=

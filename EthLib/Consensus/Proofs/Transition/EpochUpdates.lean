@@ -31,6 +31,15 @@ open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork} {state after : BeaconState preset fork}
 
+/-- The activation queue, by Lean core's sort. -/
+theorem activationQueue_eq (state : BeaconState preset fork) :
+    activationQueue state =
+      ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+        if isEligibleForActivation state validator then
+          some (validator.activationEligibilityEpoch, index.toUInt64)
+        else none).mergeSort fun a b => a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)).map (·.2) := by
+  rw [activationQueue, Base.mergeSort_eq]
+
 /-! ## Effective balances
 
 The effective balances are aligned when each is a whole number of increments.
@@ -388,7 +397,7 @@ theorem activationEpochAt_setValidatorAt {index : Nat} {validator : Validator}
 theorem activationEpochAt_of_mem_activationQueue (within : state.RegistryWithinLimit)
     {index : ValidatorIndex} (member : index ∈ activationQueue state) :
     activationEpochAt state index = .ok FAR_FUTURE_EPOCH := by
-  simp only [activationQueue, List.mem_map] at member
+  simp only [activationQueue_eq, List.mem_map] at member
   obtain ⟨⟨eligibility, found⟩, sorted, rfl⟩ := member
   have inEligible := (List.mergeSort_perm _ _).mem_iff.mp sorted
   simp only [List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq,

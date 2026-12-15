@@ -21,6 +21,9 @@ def shared():
 
 
 PA = shared()
+# This tool is historical: it prices the former 8,192 ETH cap at sizes 6,144 and 2,048 only.
+# Its own constants are at those values, so it rejects other parameters rather than print a hybrid.
+PA.require("deep_pin.py", [{}], [()])
 GWEI = PA.GWEI
 # The opening bank and the core entry churn per epoch on mainnet, in ETH.
 OPENING, CHURN = 8192, 512

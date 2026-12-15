@@ -203,7 +203,7 @@ def getIndexedPayloadAttestation (config : Config) (state : BeaconState preset f
   -- The attesters of the committee of the slot of the vote, sorted, with their repeats.
   let committee ← getPtc config state gloas attestation.data.slot
   let attesters := ptcAttesters committee attestation.aggregationBits
-  let sorted := attesters.mergeSort (· ≤ ·)
+  let sorted := Base.mergeSort attesters (· ≤ ·)
   return ⟨⟨sorted.toArray, by simpa [sorted] using length_ptcAttesters_le committee _⟩,
     attestation.data, attestation.signature⟩
 
@@ -215,7 +215,7 @@ def isValidIndexedPayloadAttestation (config : Config) (checks : SignatureChecks
     Except TransitionError Bool := do
   let indices := attestation.attestingIndices.data.toList
   -- The indices are nonempty and sorted, repeats allowed.
-  if indices = [] ∨ indices ≠ indices.mergeSort (· ≤ ·) then return false
+  if indices = [] ∨ indices ≠ Base.mergeSort indices (· ≤ ·) then return false
   -- The signature is the aggregate of the keys of the signers over the vote.
   --
   -- The domain is that of the committee, at the epoch of the slot of the vote.

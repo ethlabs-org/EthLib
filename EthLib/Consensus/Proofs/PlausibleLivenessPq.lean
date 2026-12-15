@@ -82,7 +82,7 @@ theorem not_mem_orbit_of_mem_core {attestingSet : AttestingSet preset}
     (nodup : attestingSet.members.Nodup) {index : ValidatorIndex}
     (core : index ∈ attestingSet.core.data) : index ∉ attestingSet.orbit.data := by
   intro orbit
-  have whole := (List.mergeSort_perm _ _).nodup_iff.mp nodup
+  have whole := (Base.mergeSort_perm _ _).nodup_iff.mp nodup
   exact List.disjoint_of_nodup_append whole (Array.mem_toList_iff.mpr core)
     (Array.mem_toList_iff.mpr orbit)
 
@@ -310,7 +310,7 @@ theorem exists_counted_quorumPq {z : BeaconState preset .pq} {honest : Finset Va
     intro i member
     have core := (Finset.mem_filter.mp member).2
     simp only [getActiveValidatorIndices, show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte,
-      setOk, AttestingSet.members, List.mem_mergeSort, List.mem_append]
+      setOk, AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
     exact .inl (Array.mem_toList_iff.mpr core)
   have targets := targetIndices_of_votesGathered (by decide) last shuffleRoom gatheredCore active
     (fun i member => unslashed i (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
@@ -581,7 +581,7 @@ theorem plausible_liveness_pq
       (quorum u pre honestPre blocksPre low high last attestingSet setOk list listOk)⟩
     show i ∈ getActiveValidatorIndices u (getCurrentEpoch u)
     simp only [getActiveValidatorIndices, show Fork.pq ≤ Fork.pq from Nat.le_refl _,
-      ↓reduceDIte, setOk, AttestingSet.members, List.mem_mergeSort, List.mem_append]
+      ↓reduceDIte, setOk, AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
     exact .inl (Array.mem_toList_iff.mpr core)
   -- The first epoch of the continuation gathers its core votes.
   obtain ⟨z1, q1, honestQ1, blocksQ1, forkZ1, epochZ1, lastZ1, behindZ1, justifiedZ1, bitsZ1,

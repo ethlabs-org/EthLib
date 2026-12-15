@@ -135,7 +135,7 @@ theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq �
   · obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    rw [List.length_mergeSort]
+    rw [Base.length_mergeSort]
     omega
   · obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
@@ -145,7 +145,7 @@ theorem updateCore_length_le {state after : BeaconState preset fork} {pq : .pq �
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
     have := admitEntrants_length_le pairOk
-    rw [List.length_mergeSort]
+    rw [Base.length_mergeSort]
     omega
 
 /-! ## The sets that are written -/
@@ -180,7 +180,7 @@ theorem computeAttestingSet_sizes {state : BeaconState preset fork} {epoch : Epo
     simp only [pure, Except.pure, Except.ok.injEq] at orbitOk
     subst orbitOk
     obtain ⟨length, -⟩ := mapM_eq_ok_iff.mp drawnOk
-    simp only [List.length_mergeSort, length, List.length_range]
+    simp only [Base.length_mergeSort, length, List.length_range]
     exact Nat.min_le_left _ _
 
 /-- The update keeps the sets within the sizes.

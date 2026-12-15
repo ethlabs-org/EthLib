@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Proofs.List
+public import EthLib.Base.Proofs.Sort
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Accessors
 public import EthLib.Consensus.Credentials
@@ -27,6 +28,17 @@ namespace EthLib.Consensus
 open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork}
+
+/-- The members of an attesting set, by Lean core's sort. -/
+theorem AttestingSet.members_eq_mergeSort {preset : Preset} (attestingSet : AttestingSet preset) :
+    attestingSet.members =
+      (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList).mergeSort := by
+  rw [AttestingSet.members, Base.mergeSort_eq]
+
+/-- The set of a list, by Lean core's sort. -/
+theorem sortedSet_eq (indices : List ValidatorIndex) :
+    sortedSet indices = ((indices.mergeSort (· ≤ ·)).foldl keepNew []).reverse := by
+  rw [sortedSet, Base.mergeSort_eq]
 
 /-- Before PQ, the active-index test uses only the activation and exit epochs. -/
 @[simp] theorem isActiveValidatorAtFork_before_pq (_early : fork < .pq) (v : Validator)
@@ -564,7 +576,7 @@ theorem getActiveValidatorIndices_sorted_pq (pq : .pq ≤ fork) {state : BeaconS
     (fun a b => by simp only [Bool.or_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]; omega)
     (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
   have nodup := nodup pq epoch attestingSet read
-  unfold AttestingSet.members at nodup ⊢
+  simp only [AttestingSet.members_eq_mergeSort] at nodup ⊢
   refine (sorted.and nodup).imp fun {a b} both => ?_
   obtain ⟨le, ne⟩ := both
   simp only [decide_eq_true_eq] at le
@@ -1979,13 +1991,13 @@ theorem sortedSet_spec (indices : List ValidatorIndex) :
 /-- The set of a list has the same members as the list. -/
 theorem mem_sortedSet {indices : List ValidatorIndex} {index : ValidatorIndex} :
     index ∈ sortedSet indices ↔ index ∈ indices := by
-  rw [sortedSet, List.mem_reverse, (sortedSet_spec indices).2, List.mem_mergeSort]
+  rw [sortedSet_eq, List.mem_reverse, (sortedSet_spec indices).2, List.mem_mergeSort]
   simp
 
 /-- The set of a list increases strictly, so it holds each index once. -/
 theorem sortedSet_sorted (indices : List ValidatorIndex) :
     (sortedSet indices).Pairwise (· < ·) := by
-  rw [sortedSet, List.pairwise_reverse]
+  rw [sortedSet_eq, List.pairwise_reverse]
   exact (sortedSet_spec indices).1
 
 /-- Each attester of a committee is a member of it. -/
@@ -2048,7 +2060,7 @@ theorem getAttestingIndices_of_attesterShuffle {state : BeaconState preset fork}
   split
   · rename_i unnamed
     obtain ⟨electra, empty⟩ := unnamed
-    simp [attestingIndicesOf, electra, empty, committeesAttestersOf, sortedSet, Functor.map,
+    simp [attestingIndicesOf, electra, empty, committeesAttestersOf, sortedSet_eq, Functor.map,
       Except.map]
   · simp only [shuffleOk, getCommitteeCountPerSlotChecked_of_attesterShuffle shuffleOk, bind,
       Except.bind]
@@ -2220,7 +2232,7 @@ theorem length_foldl_keepNew_le (indices kept : List ValidatorIndex) :
 theorem length_sortedSet_le (indices : List ValidatorIndex) :
     (sortedSet indices).length ≤ indices.length := by
   have := length_foldl_keepNew_le (indices.mergeSort (· ≤ ·)) []
-  simpa [sortedSet, List.length_mergeSort] using this
+  simpa [sortedSet_eq, List.length_mergeSort] using this
 
 /-- The attesters of a committee read one bit each, from an offset.
 

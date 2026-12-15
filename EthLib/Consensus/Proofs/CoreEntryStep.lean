@@ -83,7 +83,7 @@ theorem sum_nextCore_le_upcoming (pq : .pq ≤ fork) {pulled : BeaconState prese
     obtain ⟨v, listed, rfl⟩ := Finset.mem_image.mp member
     -- A core member is a member of its set.
     have inSet : v ∈ set.members :=
-      (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ (List.mem_toFinset.mp listed))
+      (Base.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ (List.mem_toFinset.mp listed))
     have inside := sets.inRange pq _ set read v inSet
     obtain ⟨validator, found⟩ : ∃ validator, pulled.validators.data[v.toNat]? = some validator :=
       ⟨_, Array.getElem?_eq_getElem inside⟩
@@ -140,7 +140,7 @@ theorem Run.coreTotal_le_coreJoining_add_rises (window : RingWindow preset)
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom toPulled genesisBefore
   have inside : ∀ v ∈ held.core.data.toList, v.toNat < pulled.validators.data.size :=
     fun v listed => sets.inRange pq _ held heldOk v
-      ((List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ listed))
+      ((Base.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ listed))
   have capped : ∀ index, balanceAt pulled index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
     intro index
     unfold balanceAt

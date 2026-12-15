@@ -17,6 +17,62 @@ pq-orbit-swarm task 434, part 2.
 - New: `upgradeToPq_hashAndDeposits` (`Proofs/Transition/Totality/RunUpgrades.lean`): the upgrade keeps the latest block hash, and at most the pending deposits.
 - New: `BeaconState.sized_of_counts` (`Proofs/ForkChoice/FastConfirmation/HeldStatesSized.lean`): from PQ a state whose twelve progressive lists count below `2^256` is sized. `ChainHolds.sized` now ends with it, with no change in statement.
 
+### The honest core quorum premises on minimal
+
+pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
+
+- New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and, as arithmetic with one dishonest member, zero carry and `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light meets them in the same arithmetic.
+- No existing statement changes.
+
+### The window floor holds for a validator that cannot withdraw yet
+
+pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, where it is no longer active, so the floor lemmas now need only that it cannot withdraw in full.
+
+- New: `run_floor_of_withdrawable` and `unwithdrawn_after` (`StakeFall/Attribution.lean`), `block_floor_of_withdrawable` and `boundary_floor_of_withdrawable` (`StakeFall/Floor.lean`), `processParentExecutionPayload_floor_of_later` (`Transition/EffectiveFall.lean`), and `livesStep_processOperations` (`Transition/BranchLedger.lean`).
+  Old hypothesis at the window's end: the validator exits after the epoch. New: it cannot withdraw in full in the epoch, and if it is slashed there it also exits after the epoch.
+- Unchanged statements: `run_floor`, `block_floor`, `boundary_floor`, `boundary_fall` and `processParentExecutionPayload_floor` keep their statements, now as corollaries.
+
+### The core balance law from PQ, with observed tail charges
+
+pq-orbit-swarm task 381 proves leaf 3 of the a priori bound at PQ in `AccountableSafetyPq/CoreBalance.lean`.
+
+- New: `coreBalanceLaw : CoreBalanceLaw coreBalanceBudget`, and `accountableDriftBoundPq_of_membership`, which gives `AccountableDriftBoundPq coreBalanceBudget` from `CoreMembershipLaw` alone.
+- New in `DriftBoundPq.lean`: `keyPosition`, `openingDeficitAt`, `openingSurplusAt`, `openingDeficit`, `openingSurplus`, `tailEvents`, `fallChargesAt`, `riseChargesAt`, `balanceChargesAt`, `derivedBalanceCharges`, `coreBalanceBudget`, `balanceChargesAt_le_derived` and `derivedBalanceCharges_le_snoc`.
+- In `riseChargesAt`, a key's cap rise counts at most its effective balance at the tail's end, so a key absent at `x` does not pay its whole cap.
+- Changed: `CoreBalanceLaw balance` now bounds the drift by `balance x high + balanceChargesAt tail high`, the charges the tail observes. It adds the premises `preset.IncrementWithinUpwardBand`, `config.UpgradeDelayFits`, `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, `2 ≤ SLOTS_PER_EPOCH` and `AnchorRegistryRoom` up to the horizon.
+- Changed: `AccountableDriftBoundPq` adds the same premises, with the room at `fin(b) + 1`, and the term `2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`. `derivedDrift_le_coreDrift` and `accountableDriftBoundPq_of_laws` change with it.
+  The charges stay observed until pq-orbit-swarm task 459 prices them a priori.
+- New lemmas outside the file: `Run.previousSet_empty_of_genesis` (`Transition/FfgSlackActive.lean`), and `run_validators_size_le_of_gloas` (`ForkChoice/BlockRuns.lean`) is now public.
+- New controls: `mid_epoch`, `bands_fail` and `surplus_eq` (`review/pq-ring/PqRing/OpeningSurplusControl.lean`), and `weighted` and `three_keys` (`review/pq-ring/PqRing/BalanceWeightsControl.lean`).
+
+### The transition sorts with a merge sort the kernel reduces
+
+pq-orbit-swarm task 443 adds `Base/Sort.lean`.
+Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck on every sort of two items, and so on every PQ epoch boundary.
+
+- New: `Base.merge` and `Base.mergeSort`, with `Base.mergeAux_eq`, `Base.merge_eq` and `Base.mergeSort_eq` (equal to Lean core's), `Base.mergeSort_perm`, `Base.mem_mergeSort`, `Base.pairwise_mergeSort`, `Base.length_mergeSort` and `Base.length_merge`.
+- Changed: `AttestingSet.members`, `sortedSet`, `activationQueue`, the entrant, core, rank and orbit sorts of the attesting sets, and the two payload attestation sorts call `Base.mergeSort`.
+  A proof that unfolded one of them reaches Lean core's sort through `AttestingSet.members_eq_mergeSort`, `sortedSet_eq`, `activationQueue_eq` or `Base.mergeSort_eq`.
+- Changed: the proofs of `AttesterActivityControl` and `EntryCreditControl` read the sort through `AttestingSet.members_eq_mergeSort` and `Base.mergeSort_eq`.
+- New control (`review/kernel-controls/KernelControls/EpochCrossingControl.lean`, target `KernelControls`): `crosses`, one slot across an epoch boundary of an eight-validator minimal PQ state, by `decide +kernel`.
+  It took 2 min 33 s and peaked at 22.8 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
+- No existing statement changes.
+### The displacement counts read the churn of a full capped core
+
+pq-orbit-swarm task 464.
+
+- Changed: `displacementThird_386_mainnet`, `displacementTwoThirds_386_mainnet` and their `_tight` forms are renamed `_449` and state 449 ETH an epoch. That is the exit churn of a full capped core with 1,024 orbit members at 32 ETH; the counts bound a spend over `d` epochs whose update limits sum to at most `d` × 449 ETH, for example with a full capped core and an orbit under 65,536 ETH at every update. The counts move from 38,026 to 32,691 and from 76,052 to 65,381 epochs. A full capped core reads at least 448 ETH, so it cannot read 386 ETH, the churn at 6,144 seats.
+
+### The honest core quorum for light cores
+
+pq-orbit-swarm task 458 adds `Proofs/HonestCoreQuorumLight.lean`.
+
+- New: `quorum_of_genesis_top`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the last slot's excluded core stake read from the weights at `x` in place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA`; it charges less than `quorum_of_genesis` only when the `N` heaviest members are light. It takes a per-subset rise premise `subsetRises`. `quorum_of_genesis` is unchanged.
+- New: `quorum_next_epoch_top`, `quorum_two_epochs_top`, `quorum_of_margin_excluded`, `stake_read_inter_le`, `updateWritten_admitted_le`, `topStake`, `stake_le_topStake`, `topStake_le_mul`, `rise_of_subsetRise`.
+- New: `updateWritten_cases` and `Run.UpdateAt.active_of_x` (`Proofs/HonestCoreQuorum.lean`), now used by the proofs of `updateWritten_honestQuorum` and `quorum_of_x`, whose statements do not change.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean`): `light_core_mainnet` and `mixed_core_mainnet` at the sizes of `Config.mainnet` (7,168 / 1,024), and `light_core_6144` at the former sizes.
+- No existing statement changes.
+
 ### PQ known answers at 160-bit leanXMSS
 
 pq-orbit-swarm task 452. The spec pin moves to pq-orbit eda0e51e7, which carries e956b70f8, fb56b74f1 and the orbit signature cap.

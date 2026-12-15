@@ -1240,9 +1240,9 @@ theorem isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature
   rw [mapError_ok_iff] at domained rooted signs
   have verifies := Signatures.fastAggregateVerify_sign key (packBytes root) signs
   unfold isValidIndexedPayloadAttestation
-  simp only [List.mergeSort_singleton, List.toArray, ne_eq, not_true_eq_false, or_false,
-    reduceCtorEq, ite_false, liftAccessor, liftSsz, domained, rooted, Except.mapError, bind,
-    Except.bind, pure, Except.pure, List.mapM_toArray]
+  simp only [Base.mergeSort_eq, List.mergeSort_singleton, List.toArray, ne_eq, not_true_eq_false,
+    or_false, reduceCtorEq, ite_false, liftAccessor, liftSsz, domained, rooted, Except.mapError,
+    bind, Except.bind, pure, Except.pure, List.mapM_toArray]
   simp only [List.mapM_cons, List.mapM_nil, found, keyed, bind, Except.bind, pure, Except.pure,
     SignatureChecks.bls]
   exact congrArg Except.ok verifies
