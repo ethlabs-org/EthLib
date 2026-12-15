@@ -10,7 +10,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The attesting candidates fall only as fast as the departure queues and slashings allow (pq-orbit-swarm task 422)
 
-**Status: OPEN for review: same-family reader and cross-family review pending.**
+**Status: proved; cross-family review done; premises not yet witnessed (pq-orbit-swarm task 438).**
 Spec: pq-orbit b4a00e5ab; no spec change and no new fixture.
 `Proofs/Transition/CandidateDecay.lean` (new) bounds how fast the attesting candidates of a run from PQ fall.
 From PQ, `get_attesting_candidates` returns the active, unslashed validators, and the proposer draws read them.
@@ -39,8 +39,7 @@ The registry pass ejects a validator only once its effective balance is at most 
 The effective balance update later in the same epoch can lower it further.
 Before the next pass, a voluntary exit, a full withdrawal request, a consolidation source or the ejection itself books the exit at that lower price, even at 0.
 That one-epoch lag is why no floor near `EJECTION_BALANCE` holds, and a booking at price 0 spends no churn at all.
-Along a run, a booking below 16 ETH needs a balance loss of more than 0.75 ETH in one epoch, because of the downward hysteresis.
-The theorem starts at an arbitrary PQ state and assumes no balance history, though, so a candidate may already hold less than 16 ETH at `x` and book its exit cheaply with no loss in the run.
+The theorem starts at an arbitrary PQ state and assumes no balance history, so a candidate may already hold less than 16 ETH at `x` and book its exit cheaply with no loss in the run.
 `cheap_bookings_spend_no_churn` (below) is a queue witness: bookings at price 0 leave the exit queue unchanged, so no queue budget can price them.
 The theorem therefore takes `p` as a parameter and counts the cheaper bookings; `p = EJECTION_BALANCE` is the natural choice.
 
@@ -54,6 +53,7 @@ The queue window counts from each queue's stored epoch at `x`, not from `current
 The PQ seat traces record each call's first epoch, but the seats theorem gives no lower bound tying it to `x`, so the proof passes the lower bound 0.
 A stored epoch can lie far before the current epoch, and then the budget counts those epochs too: with `current(x) = 100`, a stored epoch of 10 and `high = 105`, it counts 95 caps (`stale_queue_counts_more`).
 `Run.candidates_decay_elapsed` counts from the current epoch instead, under the named premise that both stored epochs of `x` are at least `current(x)` (`queueBudget_le_elapsed`).
+It takes two such premises, one per cap: `current(x) ≤ earliest_exit_epoch(x)` for the exit cap and `current(x) ≤ earliest_consolidation_epoch(x)` for the consolidation cap.
 A sharper bound from the first epoch of each booking would need the seat traces to carry those epochs; it is not proved.
 
 ### Slashing stays a term
