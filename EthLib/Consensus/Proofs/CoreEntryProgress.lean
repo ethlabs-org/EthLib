@@ -39,7 +39,9 @@ variable {preset : Preset} {fork : Fork} {config : Config}
 
 The cost is at most `3 * B` when every effective balance read is at most `B`.
 
-With no staying member and `0 < CORE_SIZE` the first entrant takes a free seat.
+With no staying member a successful walk does not displace: displacing then errors.
+
+So the first entrant takes a free seat.
 
 Then its cost is its effective balance, at most `B`. -/
 theorem walkCoreEntrants_stall {state : BeaconState preset fork}
@@ -50,7 +52,7 @@ theorem walkCoreEntrants_stall {state : BeaconState preset fork}
       (∀ B, (∀ index balance, effectiveBalanceAt state index = .ok balance →
           balance.toNat ≤ B) →
         budget.toNat < 3 * B ∧
-          (staying = [] → 0 < config.CORE_SIZE.toNat → budget.toNat < B)) := by
+          (staying = [] → budget.toNat < B)) := by
   obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil waiting
   unfold walkCoreEntrants at walked
   obtain ⟨balance, balanceOk, walked⟩ := bind_ok_iff.mp walked
@@ -61,7 +63,7 @@ theorem walkCoreEntrants_stall {state : BeaconState preset fork}
     rename_i waits
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at walked
     obtain ⟨rfl, -, rfl⟩ := walked
-    refine ⟨rfl, rfl, fun B bounded => ⟨?_, fun empty positive => ?_⟩⟩
+    refine ⟨rfl, rfl, fun B bounded => ⟨?_, fun empty => ?_⟩⟩
     · have below := UInt64.lt_iff_toNat_lt.mp waits
       have own := bounded first balance balanceOk
       cases displaces :
@@ -74,12 +76,14 @@ theorem walkCoreEntrants_stall {state : BeaconState preset fork}
     · subst empty
       have below := UInt64.lt_iff_toNat_lt.mp waits
       have own := bounded first balance balanceOk
-      have open' : decide (config.CORE_SIZE.toNat ≤
-          ([] : List ValidatorIndex).length + ([] : List ValidatorIndex).length) = false := by
-        simp only [List.length_nil, Nat.add_zero, decide_eq_false_iff_not, Nat.not_le]
-        exact positive
-      rw [free open'] at below
-      omega
+      -- With nobody staying the first entrant cannot displace, so it takes a free seat.
+      cases displaces :
+          decide (config.CORE_SIZE.toNat ≤
+            ([] : List ValidatorIndex).length + ([] : List ValidatorIndex).length)
+      · rw [free displaces] at below
+        omega
+      · obtain ⟨front, lowest, split, -⟩ := displacing displaces
+        exact absurd split.symm (by simp)
   · -- The first entrant enters, so the walk admits someone.
     have spec := walkCoreEntrants_spec walked
     obtain ⟨entered, -, -, admittedEq, -⟩ := spec
@@ -165,7 +169,7 @@ The carry it writes is the carry it read plus the churn it read.
 
 That carry is below `3 * B` when every effective balance it reads is at most `B`.
 
-With an empty retained core and `0 < CORE_SIZE` it is below `B`. -/
+With an empty retained core it is below `B`. -/
 theorem RankedWithEntrant.stall {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {core : List ValidatorIndex} {churn : Gwei} {retained : List ValidatorIndex}
     (ranked : RankedWithEntrant config state after pq epoch core churn retained)
@@ -174,8 +178,7 @@ theorem RankedWithEntrant.stall {state after : BeaconState preset fork} {pq : .p
       ∀ B, (∀ index balance, effectiveBalanceAt state index = .ok balance →
           balance.toNat ≤ B) →
         (after.coreEntryBalance pq).toNat < 3 * B ∧
-          (retained = [] → 0 < config.CORE_SIZE.toNat →
-            (after.coreEntryBalance pq).toNat < B) := by
+          (retained = [] → (after.coreEntryBalance pq).toNat < B) := by
   obtain ⟨budget, nonExiting, sorted, staying, staying', admitted, left, -, -, budgetNat, -,
     stayingOk, waiting, walkOk, rfl, coreOk⟩ := ranked
   -- An admitted entrant is in the core and outside the retained core, so there is none.
@@ -203,32 +206,31 @@ theorem RankedWithEntrant.stall {state after : BeaconState preset fork} {pq : .p
     | nil => exact absurd h waiting
     | cons _ _ => simp
   simp only [longer, ↓reduceIte]
-  refine ⟨budgetNat, fun B bounded => ⟨(bounds B bounded).1, fun empty positive => ?_⟩⟩
+  refine ⟨budgetNat, fun B bounded => ⟨(bounds B bounded).1, fun empty => ?_⟩⟩
   have stayingNil : staying = [] := by
     subst empty
     exact List.Perm.nil_eq ((sortByCoreRank_perm stayingOk).symm) |>.symm
-  exact (bounds B bounded).2 stayingNil positive
+  exact (bounds B bounded).2 stayingNil
 
 /-- **Progress in one update.** A ranked update with a waiting entrant admits someone.
 
 That holds when its budget, the carry it reads plus its churn, reaches `3 * B`.
 
-With an empty retained core and `0 < CORE_SIZE` it holds once the budget reaches `B`. -/
+With an empty retained core it holds once the budget reaches `B`. -/
 theorem RankedWithEntrant.admits {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {core : List ValidatorIndex} {churn : Gwei} {retained : List ValidatorIndex}
     (ranked : RankedWithEntrant config state after pq epoch core churn retained) (B : Nat)
     (bounded : ∀ index balance, effectiveBalanceAt state index = .ok balance → balance.toNat ≤ B)
     (reached : 3 * B ≤ (state.coreEntryBalance pq).toNat + churn.toNat ∨
-      (retained = [] ∧ 0 < config.CORE_SIZE.toNat ∧
-        B ≤ (state.coreEntryBalance pq).toNat + churn.toNat)) :
+      (retained = [] ∧ B ≤ (state.coreEntryBalance pq).toNat + churn.toNat)) :
     ∃ index ∈ core, index ∉ retained := by
   by_contra nobody
   simp only [not_exists, not_and, not_not] at nobody
   obtain ⟨grows, below⟩ := ranked.stall nobody
   obtain ⟨three, one⟩ := below B bounded
-  rcases reached with high | ⟨empty, positive, high⟩
+  rcases reached with high | ⟨empty, high⟩
   · omega
-  · have := one empty positive
+  · have := one empty
     omega
 
 /-- **An entrant waits (task 411, item 5, the bridge).** The ranked entrant list is non-empty.
@@ -460,7 +462,7 @@ theorem Stalls.carry {pq : .pq ≤ fork} {states afters : Nat → BeaconState pr
       ∀ B, (∀ index balance, effectiveBalanceAt (states k) index = .ok balance →
           balance.toNat ≤ B) →
         ((afters k).coreEntryBalance pq).toNat < 3 * B ∧
-          (retained k = [] → 0 < config.CORE_SIZE.toNat →
+          (retained k = [] →
             ((afters k).coreEntryBalance pq).toNat < B) := by
   intro k
   induction k with
@@ -484,7 +486,7 @@ Admitting means its core has a member outside its retained core.
 
 That holds once the churns of the `n` stalls and of the update reach `3 * B`.
 
-It holds once they reach `B` when the update's retained core is empty and `0 < CORE_SIZE`. -/
+It holds once they reach `B` when the update's retained core is empty. -/
 theorem Stalls.progress {pq : .pq ≤ fork} {states afters : Nat → BeaconState preset fork}
     {epochs : Nat → Epoch} {cores retained : Nat → List ValidatorIndex} {churns : Nat → Gwei}
     {n : Nat} (stalls : Stalls config pq states afters epochs cores retained churns n)
@@ -495,7 +497,7 @@ theorem Stalls.progress {pq : .pq ≤ fork} {states afters : Nat → BeaconState
     (bounded : ∀ index balance, effectiveBalanceAt (states n) index = .ok balance →
       balance.toNat ≤ B)
     (reached : 3 * B ≤ churnsRead churns (n + 1) ∨
-      (retained n = [] ∧ 0 < config.CORE_SIZE.toNat ∧ B ≤ churnsRead churns (n + 1))) :
+      (retained n = [] ∧ B ≤ churnsRead churns (n + 1))) :
     ∃ index ∈ cores n, index ∉ retained n := by
   -- The carry the update reads is at least the churns of the stalls before it.
   have carried : churnsRead churns n ≤ ((states n).coreEntryBalance pq).toNat := by
@@ -508,9 +510,9 @@ theorem Stalls.progress {pq : .pq ≤ fork} {states afters : Nat → BeaconState
       omega
   rw [churnsRead_succ] at reached
   refine last.admits B bounded ?_
-  rcases reached with high | ⟨empty, positive, high⟩
+  rcases reached with high | ⟨empty, high⟩
   · exact .inl (by omega)
-  · exact .inr ⟨empty, positive, by omega⟩
+  · exact .inr ⟨empty, by omega⟩
 
 /-! ## The churn floor and the figures -/
 
@@ -619,7 +621,7 @@ theorem Stalls.progress_mainnet {fork : Fork} {pq : .pq ≤ fork}
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (show 48 ≤ n + 1 by omega)
     omega
-  · refine .inr ⟨empty, by decide, ?_⟩
+  · refine .inr ⟨empty, ?_⟩
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (show 16 ≤ n + 1 by omega)
     omega
@@ -649,7 +651,7 @@ theorem Stalls.progress_minimal {fork : Fork} {pq : .pq ≤ fork}
     have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (show 96 ≤ n + 1 by omega)
     omega
-  · refine .inr ⟨empty, by decide, ?_⟩
+  · refine .inr ⟨empty, ?_⟩
     have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (show 32 ≤ n + 1 by omega)
     omega
