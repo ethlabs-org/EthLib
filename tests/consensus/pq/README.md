@@ -24,7 +24,7 @@ It calls `validateAttesterSlashing` and compares the reason `too many attester s
 These inputs follow the sum bound in `p2p-interface.md` at `55b1cd6c3` and the at-limit and one-over test in `test/pq/unittests/test_attester_slashing_gossip.py` at `60cdd0746`.
 The last input checks an uneven split of the same sum; neither list alone exceeds 64.
 Signatures retain the template bytes because these tests check only the budget reason, before structure and signature checks, and do not claim acceptance.
-Every case whose bytes hold a PQ `Validator` was regenerated at `60f972c2b`, as the section on the sweep threshold field below records.
+Every nonpending case whose bytes hold a PQ `Validator` was regenerated at `60f972c2b`; three pending fork cases keep older bytes, as the section on the sweep threshold field below records.
 
 `general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
 The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
@@ -268,15 +268,16 @@ Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `work/pq-orbit-upstream-ready`
-- Generation commit: `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` for every case whose bytes hold a PQ `Validator`; the cases that hold none keep the pins named below.
+- Generation commit: `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` for every nonpending case whose bytes hold a PQ `Validator`; the three pending fork cases and the cases that hold none keep the pins named below.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
 ### The sweep threshold field
 
 At `60f972c2b` the PQ `Validator` gains a tenth field, `sweep_threshold`, so every PQ state and block root changes (pq-orbit-swarm task 395).
-Every case whose bytes hold a PQ `Validator` was regenerated there:
+Every nonpending case whose bytes hold a PQ `Validator` was regenerated there:
 
-- the reference cases of `minimal/pq/<runner>/<handler>/pyspec_tests/`, except three fork cases named below, and the three slashing-limit block cases;
+- the 64 reference cases that `pq-reftests` runs: 24 of the 27 fork cases, 25 operations cases and 15 epoch processing cases;
+- the three slashing-limit block cases of `sanity/blocks`, which `pq-slashing-blocks` runs;
 - the attesting set, withdrawal, signature and signing cases, and the block attestation cases, from the generator.
 
 Each test that writes them passed at `60f972c2b`, and two runs of the generator gave the same bytes.
@@ -313,15 +314,29 @@ PQ_VECTORS_OUT="$OUT" PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovide
 
 Then copy the cases named above from the `minimal` directory of `$OUT` here.
 
-The reference cases come from one run, with `-k` naming every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` with the prefix `test_`, and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`:
+The reference cases come from one run of the spec's own tests, on `test/pq` and the two Gloas files that hold the builder deposit and pending deposit cases.
+First apply the one test-file change above, the yields around the reward step of `test_orbit_flag_deltas_scaled_inactivity_not`.
+The selector names each tracked case directory under `minimal/pq/*/*/pyspec_tests/` with the prefix `test_`; the three pending fork cases match no test and write nothing.
 
 ```bash
+CASES="$ETHLIB/tests/consensus/pq/minimal/pq"
+K=$(for d in "$CASES"/*/*/pyspec_tests/*/; do echo "test_$(basename "$d")"; done | sort -u | paste -sd'|' | sed 's/|/ or /g')
+T=tests/core/pyspec/eth_consensus_specs/test
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
-  --reftests --reftests-output="$REF" -k "<the case names>" \
-  tests/core/pyspec/eth_consensus_specs/test/pq
+  --reftests --reftests-output="$REF" -k "$K" \
+  "$T/pq" "$T/gloas/epoch_processing/test_process_pending_deposits.py" \
+  "$T/gloas/block_processing/test_process_builder_deposit_request.py"
 ```
 
-Copy `$REF/minimal/pq/{operations,epoch_processing,fork,sanity}` under `minimal/pq/`.
+Then copy each tracked case from the case of the same name in `$REF`.
+This moves `orbit_flag_deltas_scaled_inactivity_not`, which the run writes under `attesting_set_update`, to `rewards_and_penalties`, skips the cases that `-k` also matches by substring, and leaves the three pending fork cases as they are:
+
+```bash
+for d in "$CASES"/*/*/pyspec_tests/*/; do
+  src=$(find "$REF/minimal/pq" -type d -path "*/pyspec_tests/$(basename "$d")")
+  [ -n "$src" ] && rsync -a --delete "$src/" "$d"
+done
+```
 
 The three Heze `builder_pq_registration_request` cases use `621f48f1c7ee707eff97cd5f0300d0cac26a6b57`.
 Run the reference-test command above in a checkout of that commit, after `make build`, with `--fork=heze` in place of `--fork=pq`, `-k "records_slot or overwrite_updates_slot or resubmission_keeps_slot"` and the test path `tests/core/pyspec/eth_consensus_specs/test/heze/block_processing/test_process_builder_pq_registration_request.py`.

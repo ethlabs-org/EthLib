@@ -44,8 +44,10 @@ For example, a registered merge target whose balance after the transfer is 41 ET
 
 ### Known answers come from pyspec at 60f972c2b (pq-orbit-swarm task 395)
 
-Every PQ known answer whose bytes hold a PQ `Validator` is regenerated at 60f972c2b, from the pyspec test that writes it there, which passed; `tests/consensus/pq/README.md` names the tests and commands.
-`scripts/KnownAnswers.lean` (`pqPending`) sets 3 of the 27 fork cases of `minimal/pq/fork/fork/` aside; `pq-reftests` runs the other 64 cases, all agreeing.
+Every nonpending PQ known answer whose bytes hold a PQ `Validator` is regenerated at 60f972c2b, from the pyspec test that writes it there, which passed; `tests/consensus/pq/README.md` names the tests and commands.
+`scripts/KnownAnswers.lean` (`pqPending`) sets 3 of the 27 fork cases of `minimal/pq/fork/fork/` aside, whose retained states after the upgrade still hold the older PQ `Validator`.
+`pq-reftests` runs 64 cases, all agreeing: the other 24 fork cases, 25 operations cases and 15 epoch processing cases.
+The three regenerated slashing-limit block cases run separately, under `pq-slashing-blocks`.
 - `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` have no test at 60f972c2b, so they keep their bytes from d6491af02.
 - The 19 fork cases that waited for the PTC redraw or for the consolidation design's Heze state now run, and agree.
 - Every other family runs in full, and no case is regenerated from the code.
