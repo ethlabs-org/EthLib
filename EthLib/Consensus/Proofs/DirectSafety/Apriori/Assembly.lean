@@ -242,7 +242,8 @@ private theorem NewCohortCuts.loss_boundary_pre {g x y : ForkedBeaconState prese
         cohort.charged_cohort unique early member
       exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen ⟨v, initial, active⟩
           (by simpa only [final, Option.any_some] using inactive)
-          (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩) _ partials
+          (tail.chargesExact_of_noCrossing (.inl (Nat.lt_trans early (by decide))) i)).trans
+            endpoint⟩) _ partials
   have debits := cohort.debit_budget_of_penaltyProducer (penaltyProducer_pre before) shared tail
     supported ledger twoSlots replayed parts reads
   have boundarySubset : cohort.boundary ⊆ cohort.cohort := by

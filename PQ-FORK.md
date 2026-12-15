@@ -8,6 +8,142 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Mainnet and minimal PQ theorems take a configuration with a finite schedule (pq-orbit-swarm task 436)
+
+`Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), and so do the forks from Gloas on.
+No run from genesis reaches PQ under them: `upgradeDue` (`Transition/ForkBoundary.lean`) fires only at a slot whose epoch equals the fork epoch, and a slot's epoch is at most (2^64 − 1) / `SLOTS_PER_EPOCH`, below the sentinel.
+`ScheduledConfigControl.mainnet_never_upgraded` and `minimal_never_upgraded` show the weaker fact that no epoch is strictly past the disabled default.
+A theorem stated for them with a PQ state reached from genesis, or with `PQ_FORK_EPOCH < getCurrentEpoch state`, had premises nothing satisfies.
+
+Status: since pq-orbit-swarm task 437 the four fast-confirmation forms no longer take `PinUpgradeCarries`; the reserve charges the inherited carry instead, and their remaining premises are still not yet witnessed (task 437's entry). `voterLossIn_le_capacity_mainnet` never took it.
+
+### The family
+
+`Config.withForkEpochs base altair … pq` is `base` with the first epochs of its nine consensus forks replaced, and nothing else.
+`config.ScheduledFrom base` asks that `config` be such a variant, that its fork epochs be ordered (`ForkEpochsOrdered`), and that PQ's be below the sentinel (`PQ_FORK_EPOCH < FAR_FUTURE_EPOCH`).
+Every fork then has an epoch below the sentinel (`ScheduledFrom.altair_lt`).
+That does not make PQ reachable: with minimal's 8 slots per epoch the last reachable epoch is 2^61 − 1, so fork epochs 1, …, 8 and 2^63 make a member whose PQ never starts.
+The family stays broad; a restated theorem that needs a PQ state takes it as a premise, as `upgraded` does.
+Overriding `PQ_FORK_EPOCH` alone is not a member: with Gloas and Heze at `FAR_FUTURE_EPOCH` the forks are out of order.
+A fact about `base` that reads no fork epoch holds for every member, by unfolding (`ScheduledFrom.eq`).
+The members do not need `ForkEpochsSeparated`: no restated theorem reads it.
+
+### Restated theorems
+
+| Declaration | Change |
+|---|---|
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead` | any member of the mainnet family; `upgraded` stays strict |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet` | the same |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead` | any member of the minimal family; `upgraded` stays strict |
+| `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` | the same |
+| `voterLossIn_le_capacity_mainnet` | any member of the mainnet family; its run from before PQ to a PQ anchor is now possible |
+| `Run.admits_mainnet` | any member of the mainnet family |
+| `Run.admits_minimal` | any member of the minimal family |
+
+The configuration facts they pass (`UpgradeDelayFits`, `HeadWeightsFit`, `ExitChurnOrder`, the slot share and the decided delay) read no fork epoch, so they hold for every member.
+Task 411's `Run.admits_mainnet` and `Run.admits_minimal` also take any member of their family.
+Their churn floor, core size and preset facts read no fork epoch, so each holds for the member.
+
+### Declarations that are unaffected
+
+The scan behind this list takes each declaration whose statement, before `:=`, names `Config.mainnet` or `Config.minimal` (directly, in `Run`, `ChainRun` or `Genesis`, or in `mainnet.PQ_FORK_EPOCH`).
+It keeps those that also mention `.pq`, `PQ_FORK_EPOCH`, `Run`, `ChainRun`, `Reaches`, `Genesis`, or a name ending in `Pq` or `_pq`.
+It finds the first five theorems restated above, 14 more in the library and 6 in the review controls.
+Task 411's two corollaries were not on the scanned base; they joined with EthLib PR 199.
+It misses named PQ predicates, scenario chains and controls typed at PQ, so the list is not exhaustive; each category below names what it covers, with the examples the scan missed.
+A declaration in these categories reads no run from genesis under the fixed configuration, so it is unaffected:
+
+- A decided figure about constants, with no state: `exitReserveBoundWithin_mainnet_pq`, `BlockStep.orbit_pqMainnet`, and in the controls `mainnet_core_headroom`.
+- A successful step on any state, with a variable configuration: `attestationBudget_floor_mainnet` takes a successful PQ block, and mainnet enters only in the figure.
+- A statement about one PQ state, or a predicate on one state: `size_slotCommitteeMembers_le_of_sized`, `size_slotCommitteeMembers_le_mainnet`, `epochOrbitFits_of_floor_pqMainnet`, `ChainHolds.movedRoom_pqMainnet` and `ChainHolds.scoredHead_pqMainnet` (`ChainHolds` is a predicate on one state), `RunBounded.flagNumerator_mainnet` (`RunBounded` likewise), and in the controls `mainnet_period_eq`, `mainnet_period` and `mainnet_period_full_orbit`.
+  A constructed PQ state meets such premises.
+- Runs and scenario chains from an arbitrary start: `ScenarioEnds.flagNumerator` (any start `f`), `processSlotsAcross_exists_ok_of_chain_pqMainnet` (a `ScenarioChain` from any `forked`), and `Store.Reachable.chainHolds_of_blockState_pqMainnet` (a store reached from any anchor).
+- A run before PQ: `processSlotsAcross_exists_ok_of_chain_mainnet`, `processSlotsAcross_exists_ok_of_chain_altairWitnessState` and `processSlotsAcross_exists_ok_mainnet` (each takes `EpochsBeforePq`), and `processSlotsAcross_exists_ok_emptyGenesisState` (Phase 0 genesis).
+- A control on a constructed PQ state: `TargetExitControl.pqBooked_ok` and `pq_target_books_32`, at `BeaconState Preset.minimal .pq`.
+- An explicit override: `computeSubscribedSubnets_mainnet_pq` reads `{ Config.mainnet with PQ_FORK_EPOCH := 0 }` on one epoch, and the controls `BoundaryControl.config` (`PQ_FORK_EPOCH := 10`, a constructed Heze state) and `RegistryElectraPqControl.old_statement_false` (a refutation) need no run.
+
+### Control
+
+`review/pq-ring/PqRing/ScheduledConfigControl.lean` checks in the kernel:
+- that no epoch is strictly past the PQ fork epoch of mainnet or minimal, the disabled default;
+- that `member`, minimal with the forks at epochs 1 to 8 and PQ at epoch 10, is in the minimal family and keeps minimal's core, orbit, churn floor and slot duration;
+- that the constructed PQ state `OrbitRedrawControl.source`, at epoch 11, meets `upgraded` under it.
+That state is not a run from genesis: a genesis run under `member` passes through each fork's upgrade, which this control does not build.
+
+## What `process_slashings` charges a slashed validator from PQ (pq-orbit c9ff9d9a8, pq-orbit-swarm task 428)
+
+**Status: proved; cross-family review (GPT-6.3) findings addressed.**
+This describes the current rule, and changes nothing.
+The spec is `pq-orbit` at c9ff9d9a8: `slash_validator` (Gloas), `process_slashings` (Electra), `process_slashings_reset` (Phase 0), and `get_total_active_balance`, which from PQ is the attesting set's stake.
+The theorems are in `Proofs/Transition/SlashingAssessment.lean`, `Proofs/Transition/SlashingRetention.lean` and `Proofs/Transition/SlashedThird.lean`.
+Below, `V` is `EPOCHS_PER_SLASHINGS_VECTOR`, `W` is `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, `s` the slashing epoch, `d` the delay to its exit epoch and `w` its withdrawable epoch.
+
+- **One due epoch, assessed if processing reaches it.**
+  The penalty of a slashed validator is due at the slashings stage of epoch `a` exactly when `a + floor(V / 2) = w` (`SlashingPenaltyDue`).
+  That epoch exists: after a successful slashing at `s`, `w ≥ s + V`, so `a = w - floor(V / 2) ≥ s + floor(V / 2)` is due (`slashingPenaltyDue_at`, `slashValidator_exists_due`).
+  Nothing here says that processing reaches `a`, so the charge is assessed there only if it does; it is not a guaranteed debit.
+  Along a run from any state, with `CapOrder`, a slashed validator with an assigned exit keeps `w`, and so stays due at the same epoch (`Run.slashingPenaltyDue_iff_of_slashed`, from `Run.slashed_withdrawable_eq_of_assigned`).
+  Two due epochs are equal, since the addition is one-to-one on 64-bit epochs (`slashingPenaltyDue_epoch_unique`).
+- **The withdrawable epoch.**
+  A slashing of a validator that has not started to exit sets `w = max(s + V, x + W)`, with `x` the exit epoch that the exit queue gives (`slashValidator_withdrawableEpoch_of_fresh`).
+  A slashing of a validator already exiting keeps its exit and sets `w = max(s + V, w₀)`, with `w₀` its withdrawable epoch before (`slashValidator_withdrawableEpoch_of_exiting`).
+  Every exit path sets `w₀ = x + W`, so an invariant saying so would remove the premise that the validator has not started to exit; that invariant does not exist yet.
+- **Retention.**
+  The bucket of `s` is still in the vector at the charge exactly when `d + W + 1 ≤ V + floor(V / 2)` (`assessment_lt_iff`, `exists_reset_iff`).
+  The reset of epoch `e` clears position `(e + 1) mod V` after the slashings stage, so the first reset to clear the bucket of `s` is that of epoch `s + V - 1`.
+  On mainnet the bound is `d ≤ 8,192 + 4,096 - 1 - 256 = 12,031` (`slashingRetentionBound_mainnet`, `slashingRetained_iff_mainnet`).
+  On minimal `V + floor(V / 2) = 96 ≤ W = 256`, so no delay `d ≥ 0` keeps the bucket (`slashingNeverRetained_minimal`).
+  That covers a validator that had not started to exit, and one whose exit is at or after `s` with `w = max(s + V, x + W)`.
+  It does not cover a validator that had already exited: exit normally at `x` on minimal, then include evidence of an earlier double vote at `s = x + 200`.
+  The validator is still slashable since `s < w₀ = x + 256`, its `w` becomes `max(s + 56, s + 64) = s + 64`, and the charge at `s + 32` keeps the bucket (`slashingRetained_minimal_late_evidence`).
+  For such an already-exiting validator the test is `max(w₀, s + V) < s + V + floor(V / 2)` (`assessment_lt_iff_of_exiting`); no invariant on unslashed exits can make `x ≥ s` hold.
+  This narrows the task's "on minimal never retained" to validators that had not exited before the slashing.
+  Along a run, blocks only raise the vector (`processBlock_slashingsEntry_le`), the slot that ends epoch `e` clears position `(e + 1) mod V` and nothing else (`advanceSlotAcross_slashingsEntry`), and upgrades keep it (`upgradeNext_slashings`).
+  So at a charge within the bound the bucket of `s` has not fallen since the slashing (`Run.slashingsEntry_le_of_early`), and past it the run has passed the slot that emptied it (`Run.slashingsEntry_cleared`); `Run.slashingBucket_at_charge` puts the two together.
+  Past the bound the vector holds no slashing of epoch `s`: the validator is charged only for slashings in later buckets.
+- **The charge.**
+  From PQ the charge per increment is `floor(min(3 S, T) / floor(T / I))`, with `S` the vector's sum, `I` the increment and `T` the stake of the current attesting set, core and orbit, at least `I` (`processSlashings_charge_of_pq`, `getTotalActiveBalance_ok_iff_of_pq`, `parameters_multiplier_of_pq`).
+  `T` is read in the epoch of the charge, not of the slashing.
+  The charge is `floor(min(3 S, T) / floor(T / I)) · floor(b / I)`, for the effective balance `b` at the charge; the debit is that charge taken from the actual balance, stopping at zero.
+  For a due validator with a positive aligned effective balance, and aligned balances, the whole effective balance is charged exactly when `3 S ≥ T` (`slashingCharge_whole_iff`, `processSlashings_whole_iff_of_pq`).
+  Alignment is needed: with `floor(T / I) · I ≤ 3 S < T` the rounding would charge the whole balance.
+- **A slashed third of a full core, on mainnet, decided.**
+  A full core is 6,144 members at 2,048 ETH, and only its slashed third, 4,194,304 ETH, is in the vector, so `3 S` is the core's stake (`SlashedThird.third_eq`).
+  When `T` at the charge is the full core and the orbit, the charge per increment is exactly 750,000,000 Gwei (75%) with a 2,048 ETH orbit, and 994,818,652 Gwei (about 99.48%, the core being 192/193 of `T`) with a 32 ETH orbit (`charge_heavyOrbit`, `charge_lightOrbit`).
+  The exit churn is 386 ETH an epoch with the 32 ETH orbit and 512 ETH with the 2,048 ETH orbit (`SlashedThird.exitChurn`).
+  On a fresh queue at 386 ETH the third books 10,867 epochs from `s + 5`; its first member exits at `s + 10` and its last at `s + 10,871`, within the bound (`SlashedThird.freshQueue`).
+  From the queue's own fields, `earliest_exit_epoch` and `exit_balance_to_consume`, an amount leaves by epoch `L` exactly when the churn up to `L` covers it (`churnQueue_epoch_le_iff`, `churnQueue_foldlM_epoch_le_iff`, `SlashedThird.member_exit_le_iff`).
+  The whole third is retained exactly when it fits by `s + 12,031`; on a queue open at `E ≥ s + 5` with `R ≤ 386 ETH` left, that is an exit stake ahead of `(E + 1 - (s + 5)) · 386 ETH - R ≤ 448,118 ETH` (`SlashedThird.third_retained_iff`, `SlashedThird.stakeAhead`).
+  In that scenario, 386 ETH of churn at booking, the first charge is at `s + 4,096` for the 1,494 members with `x + W ≤ s + V`, and by then 771 members have exited and so left the core (`SlashedThird.freshQueue`).
+  With 512 ETH at booking, the 2,048 ETH orbit, member `k` exits at `s + 4 + 4 k`: 1,023 have exited by `s + 4,096`, and 1,983 are charged there (`SlashedThird.freshQueue_heavy`).
+  These are snapshots, not predictions: if no one refills the exited seats and the other weights stay, the charge is as follows.
+  After the 771 exits of the 386 ETH scenario it is 827,920,765 Gwei (about 82.8%) with the 2,048 ETH orbit, and the whole effective balance with the 32 ETH orbit, where `T` falls below `3 S` (`charge_heavyOrbit_unrefilled`, `charge_lightOrbit_unrefilled`).
+  With the 2,048 ETH orbit at booking and at the charge, after its 1,023 exits, it is 857,023,294 Gwei (about 85.7%) (`charge_heavyOrbit_heavyChurn_unrefilled`).
+  Neither accounts for leak penalties, and no theorem bounds every change to the weights before the charge.
+  The initial penalty of `b / 4,096` comes off the actual balance, not the effective balance, so it need not lower `b`: 2,049 ETH actual at 2,048 ETH effective leaves 2,048.5 ETH.
+- **Slashed members block justification.**
+  A slashed member stays in its core's stake and is not a target voter (`coreTargetStake_le_unslashedCoreStake`, `slashed_add_unslashed_le`).
+  Both statements need the current core's stake `B` to be at least two increments: at `B = I` a test with no votes passes the floored inequality.
+  With task 412's exact test, a test is not passed while the tested core's unslashed members hold less than two thirds of the current core's stake (`not_stepJustifies_of_unslashed`).
+  In particular the current epoch's test fails while slashed members hold strictly more than a third of the current core's stake (`not_stepJustifies_current_of_slashed`).
+  That rules out the current test only; the previous test needs its own bound on the previous core's unslashed stake against the current `B`, which the current slashed share does not give.
+  Exactly a third does not block: 4,096 votes of 6,144 equal members meet `2 B ≤ 3 V` (`slashedThird_votes_suffice`), so the slashed third above does not block on its own.
+  A slashed member is in one computed core only if it was in the previous core and is still active, so it is out by its exit epoch (`computeCoreIndicesAndUpdateChurn_slashed_mem`).
+  In one leak update no one enters a nonempty core, so a slashed member of the previous core stays exactly while it is active (`computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff`); over a leak it stays until its exit epoch, and outside a leak an entrant can displace it earlier.
+  The exit queue gives the scheduled exit, member `k` of a batch at `f + ceil((B' + k b) / C) - 1` with `B'` the stake ahead, `b` its effective balance and `C` the churn; that is not necessarily its departure from the core.
+  So the slashed-stake obstruction ends at the latest once the exits leave the slashed members with no more than a third of the core; justification then still needs the votes.
+  Leak penalties also lower the slashed members' effective balances, so the obstruction can end sooner.
+- **A witness for the premises.**
+  No public premise is contradictory; this family meets them, as a description and not an executed trace.
+  Take either preset unchanged except ordered finite fork epochs, leaving Heze time to finalize distinct registrations.
+  Start with 64 active 32 ETH validators with execution credentials, register all, keep finalizing, and upgrade with all 64 non-exiting.
+  After epoch 1, slash 22 equal core members by a valid double-vote intersection; before the effective balance update, the current test reads `3 · 22 > 64` with 42 unslashed and no spare entrants.
+  Withhold finality into a leak, keeping the others active; for the leak branch use a member with a later scheduled exit, or slash one more fresh member during the leak.
+  For the exiting branch use a separate voluntary exit and delayed evidence, as in the minimal example above.
+  Continue with participation for the assessment and reset controls, and use the post-slash suffix of the run, not genesis itself.
+  The numeric facts are pure; the queue fold is exercised in the kernel at `s = 10`, `f = 15`, 386 ETH (`SlashedThird.foldControls`).
+  From `E = R = 0` the third's last exit is `f + 10,866` with 358 ETH left; from `E = f + 1,160`, `R = 28 ETH`, exactly 448,118 ETH wait ahead and the last exit is `s + 12,031`; with one Gwei less in `R` it is `s + 12,032`.
+
 ## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
 
 `Proofs/CoreEntryProgress.lean` proves that core entry admits within a bounded number of updates once an entrant waits, for `compute_core_indices_and_update_churn` at 5f07d0fe8.
@@ -33,7 +169,7 @@ That budget is below the first entrant's cost.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
 - `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
   The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
-  `Config.mainnet` and `Config.minimal` have `PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, so these two corollaries apply on runs from genesis only after pq-orbit-swarm task 436.
+  They take any configuration in the family of `Config.mainnet` or `Config.minimal` (`Config.ScheduledFrom`, pq-orbit-swarm task 436), since those two never start PQ.
 - `coreEntry_figures` (item 3), decided: the least count of updates that reaches the cost from zero at a uniform rate.
   At `B` = 2,048 ETH that is 16 updates at 384 ETH, 48 at 128 ETH and 96 at 64 ETH, and 6, 16 and 32 with an empty retained core.
   A starting carry, a cheaper entrant or a higher churn each admit sooner.
@@ -130,8 +266,102 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Ring keys K0 to K2](#ring-k0-reads-a-ghost-legacy-set) | `legacy_not_active`, `KChain.legacy_not_active` | not yet witnessed |
 | [Ring accountable safety](#ring-accountable-safety-counts-the-core-only) | `accountable_safety_next`, `accountable_safety_next_of_indexable` | not yet witnessed |
 | [Split core exits](#the-split-cores-scheduled-exits) | `Run.splitCore_exitWeights_le`, `pinExitEnvelopeLaw_of_run` | not yet witnessed |
+| [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
+| | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
+
+## The attesting candidates fall only as fast as the departure queues and slashings allow (pq-orbit-swarm task 422)
+
+**Status: proved; cross-family review done; premises not yet witnessed (pq-orbit-swarm task 438).**
+Spec: pq-orbit b4a00e5ab; no spec change and no new fixture.
+`Proofs/Transition/CandidateDecay.lean` (new) bounds how fast the attesting candidates of a run from PQ fall.
+From PQ, `get_attesting_candidates` returns the active, unslashed validators, and the proposer draws read them.
+A candidate stops being one only when it reaches its exit epoch or is slashed.
+Its exit epoch comes from the exit queue (voluntary exits, full withdrawal requests, ejection, slashing) or from the consolidation queue.
+
+### The bound
+
+Take a run from a PQ state `x`, whose current epoch is at least `PQ_FORK_EPOCH`, to `y`.
+An open candidate is a candidate with no exit assigned.
+`Run.candidates_decay`: the open candidates of `x` that are not candidates of an epoch `high` at `y` number at most the sum of three terms.
+
+- The candidates of `x` that are slashed at `y` (`slashedCandidates`).
+- The departures of the run by `high` booked at a price below `p` (`cheapDepartures`), where the price is the effective balance before the booking step.
+- The two queue budgets through `high`, divided by `p` (`queueBudget`): each queue's carry at `x`, plus its churn cap for each of the `high - earliest(x)` epochs from its stored epoch `earliest(x)` to `high`.
+
+The churn caps `exitCap` and `cap` are parameters, as in the departure-window theorems before PQ.
+From PQ the total active balance is the attesting set's, at most `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_ELECTRA` (`pinCoreTotal_bounds`).
+So `pinExitChurn` and `pinConsolidationChurn` serve as the caps on a run from genesis: 512 and 256 ETH per epoch on mainnet (`pinExitChurn_mainnet`, `pinConsolidationChurn_mainnet`).
+The proof matches each dropped, unslashed candidate to its departure charge (`departure_charge_of_assigned_lowered`), and the charge to its queue call (`Run.departureCallTraces_seatsLowered`).
+Distinct validators have distinct calls, and the calls of each queue fit its trace (`trace_window_envelope_from`).
+
+### No price floor holds; the cheap bookings are a term
+
+The registry pass ejects a validator only once its effective balance is at most `EJECTION_BALANCE`.
+The effective balance update later in the same epoch can lower it further.
+Before the next pass, a voluntary exit, a full withdrawal request, a consolidation source or the ejection itself books the exit at that lower price, even at 0.
+That one-epoch lag is why no floor near `EJECTION_BALANCE` holds, and a booking at price 0 spends no churn at all.
+The theorem starts at an arbitrary PQ state and assumes no balance history, so a candidate may already hold less than 16 ETH at `x` and book its exit cheaply with no loss in the run.
+`cheap_bookings_spend_no_churn` (below) is a queue witness: bookings at price 0 leave the exit queue unchanged, so no queue budget can price them.
+The theorem therefore takes `p` as a parameter and counts the cheaper bookings; `p = EJECTION_BALANCE` is the natural choice.
+
+### The lookahead
+
+`activeKept_of_chainSteps_of_pq` keeps each open candidate of `x` active through `current(x) + MAX_SEED_LOOKAHEAD`.
+A candidate whose exit is already scheduled at `x` can reach it inside the lookahead, so the statement counts open candidates only.
+`Run.candidates_kept_lookahead`: up to that epoch, only slashed open candidates drop.
+The same law places every exit that a dropped candidate reached after the current epoch of `x`, hence after `PQ_FORK_EPOCH`, so none comes from the upgrade.
+The queue window counts from each queue's stored epoch at `x`, not from `current(x) + MAX_SEED_LOOKAHEAD + 1`.
+The PQ seat traces record each call's first epoch, but the seats theorem gives no lower bound tying it to `x`, so the proof passes the lower bound 0.
+A stored epoch can lie far before the current epoch, and then the budget counts those epochs too: with `current(x) = 100`, a stored epoch of 10 and `high = 105`, it counts 95 caps (`stale_queue_counts_more`).
+`Run.candidates_decay_elapsed` counts from the current epoch instead, under the named premise that both stored epochs of `x` are at least `current(x)` (`queueBudget_le_elapsed`).
+It takes two such premises, one per cap: `current(x) ≤ earliest_exit_epoch(x)` for the exit cap and `current(x) ≤ earliest_consolidation_epoch(x)` for the consolidation cap.
+A sharper bound from the first epoch of each booking would need the seat traces to carry those epochs; it is not proved.
+
+### Slashing stays a term
+
+A block slashes at most `MAX_PROPOSER_SLASHINGS = 16` proposers, plus at most 64 validators through attester slashings.
+Each validator that an attester slashing slashes signs both of its indexed attestations, and `has_valid_signature_counts` allows `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK = 128` signatures of attester slashings per block.
+So a block slashes at most 80 validators.
+Slashings can still empty the draws at small counts, as the pyspec trace with eight registered validators of the [task 335 entry](#without-blocks-the-floor-follows-up-to-f--4-after-that-and-with-blocks-it-is-a-named-liveness-assumption) shows.
+This theorem bounds how fast, and does not exclude it.
+
+### The draws and core entry
+
+`Run.candidatesFill_of_decay`: if `x` has at least `SLOTS_PER_EPOCH` plus the bound open candidates, then `CandidatesFill y high` holds.
+With `high = current(y) + MIN_SEED_LOOKAHEAD + 1` it is the floor that `CandidatesFillAtEnds` asks at an epoch end `y`.
+Discharging the premises of tasks 413 and 414 from it is a follow-up.
+
+Let `n` bound each `high - earliest(x)`, or, under the premise of `Run.candidates_decay_elapsed`, `high - current(x)`.
+With no slashing, no cheap booking and no carry, at `p = 16 ETH`, the draws fill while `n ≤ (N - SLOTS_PER_EPOCH) * p / (exitCap + consolidation cap)`, for `N` open candidates at `x`:
+
+| Caps per epoch | Validators per epoch | N = 8,192 | N = 100,000 |
+|---|---|---|---|
+| 512 + 256 ETH (this base, Electra's maximum effective balance of 2,048 ETH) | 48 | 170 epochs (about 18 hours) | 2,082 epochs (about 9.3 days) |
+
+These are worst cases, when the attesting set holds its maximum total; each block's slashings remove at most 80 more.
+`candidateHorizon_mainnet` checks the figures from `pinExitChurn` and `pinConsolidationChurn`, so a cap change breaks it.
+
+The core admits only candidates with no exit assigned (`compute_core_indices_and_update_churn`).
+`Run.openCandidates_decay` bounds the open candidates of `x` that close by `y`, slashed or given an exit at any epoch, through the later of the two queue epochs at `y`.
+`Run.coreEntrant_of_decay`: while the open candidates of `x` exceed `CORE_SIZE` plus that bound, any core of at most `CORE_SIZE` misses an open candidate of `y`, so the entry progress of task 411 has an entrant whenever a seat is free.
+
+### Controls
+
+`review/pq-ring/PqRing/CandidateDecayControl.lean` checks both terms in the kernel, on states at the PQ rules, minimal preset.
+Both start from `p0` of `TargetExitControl`, at epoch 10, whose exit churn is 64 ETH and consolidation churn is 0.
+`stale_queue_counts_more` checks by `decide` that `queueBudget_le_elapsed` needs its premise.
+
+- `cheap_bookings_spend_no_churn`: two open candidates with no effective balance book their exits at epoch 20, and the exit queue stays at epoch 20 with nothing left.
+  Both queue budgets through epoch 20 are 0, and neither validator is slashed, so only the cheap term counts the two.
+- `slashing_drops_within_lookahead`: `slash_validator` removes an open candidate from the candidates of epoch 14, which is `10 + MAX_SEED_LOOKAHEAD`, and books its exit at 21.
+  Both queue budgets through epoch 14 are 0, so only the slashing term counts it.
+
+The controls apply the spec functions to one state each, not a run of blocks.
+The task 335 trace shows, in pyspec, that slashings can also empty the draws.
+
+Old → new: no existing statement changes.
 
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
@@ -214,6 +444,46 @@ Each of those deposits is credited to its target validator after that validator 
 Getting the principal back needs control of that validator's payout address, and then its processing and the sweep.
 The 1 ETH minimum is taken from the deposit contract, not from the consensus specification.
 
+## From PQ an honest proposer holds an XMSS key, not a BLS key (pq-orbit-swarm task 434)
+
+From PQ the liveness premises ask for the honest validators' XMSS keys. Before, they asked for BLS keys, which no PQ state of a run holds, so `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` were vacuous on every run from genesis with a non-empty `honest`.
+
+- **The contradiction:** on a run from a genesis state, `Run.validators_keysAt` gives every key field of a PQ state the request form `XMSS_DEPOSIT_PREFIX ++ xmssPubkey`, whose byte 0 is zero. Byte 0 of a compressed BLS key is never zero: the compression flag `0x80` is set, and the point at infinity is `0xc0`. So the old `registered` premise, `validator.pubkey = Signatures.skToPk (key index)` at every fork, has no PQ state of a run with a non-empty `honest`. `PqProposalConditions.propose` puts the proposer in `honest`. The control `PqHonestKeysControl.old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) proves this.
+- **`ProposalConditions.registered`** (`Proofs/LivenessBlock.lean`):
+
+  ```text
+  old: ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+         validator.pubkey = Signatures.skToPk (key index)
+  new: ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+         (fork < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
+         ∀ pq : .pq ≤ fork, ∃ leaves privkey,
+           packBytes (getValidatorXmssPubkey state _ index) =
+             encodePublicKey (publicKey privkey leaves)
+  ```
+
+  Before PQ it means what it meant. From PQ it asks for the form that `xmssSigns` reads.
+- **The helper chain:** from PQ the RANDAO reveal is a VRF reveal, so only the check of a BLS reveal before PQ reads the proposer's BLS key (`randaoRevealValid_honest_bls`). Each premise below keeps the successful lookup and the unslashed status, and asks for the BLS key only before PQ:
+
+  ```text
+  old: owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+         validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false
+  new: owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+         (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false
+  ```
+
+  - `stateBeforeOperations_honestBlock_deposits`, `stateBeforeOperations_honestBlock` (`HonestBlockInput`) and the private `processBlock_honestBlock_of_attested` (`HonestBlock`) take this form.
+  - `processBlock_honestBlock_collected` (`HonestBlock`) and `processBlock_honestBlock_gathersTimely` (`HonestBlockAttestationOrder`) are stated on a `.pq` state. Their `owned` drops the BLS conjunct: `∃ validator, getValidator state block.proposerIndex = .ok validator ∧ validator.slashed = false`.
+  - The `registered` premises of `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate` (`HonestBlock`), `foldlM_processAttestation_honestAttestation`, `foldlM_processAttestation_honestSlotAggregate` (`HonestAttestationList`), `processAttestation_honestAttestation` (`HonestAttestations`) and `processAttestation_honestSlotAggregate` (`HonestSlotAggregate`) take the guard `fork < .pq →` on the key equality. Both block theorems admit a PQ state, whose honest block carries no attestation, and there their old premise was false on a run. An honest attestation or aggregate exists only before PQ (`lt_pq_of_honestAttestation`, `lt_pq_of_honestSlotAggregate`), so each signature check still reads the BLS key.
+  - The XMSS key of the proposer is not read by these steps. The signature of the block is checked outside them, from `xmssSigns`.
+  - `ProposalConditions.committeeKeys` and `slotKeys`, which ask that the BLS keys of the honest signers of the gap do not cancel, take the guard `fork < .pq →`. From PQ no honest vote is a BLS signature, and their only readers are before PQ.
+- **Unchanged, and why:** the other BLS-key premises over a generic fork already have another premise that holds only before PQ: a `before : fork < .pq` premise (`HonestAggregateSignatures`, `HonestAggregation`, `HonestBuilder`, `applySignedBlock_of_processBlock`, `verifyBlockSignature_of_getBlockSignature`, `processRandao_ne_invalidRandaoReveal`, the proposer preferences and PTC theorems of `HonestValidator`), a fork before Electra (`aggregateAttestation_valid_of_lt_electra`), or a construction that fails from PQ (`aggregateAttestation_valid_of_electra` builds single attestations, and `isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature` signs with BLS). The sync committee theorems of `HonestContributionSignatures` and `HonestValidator` read a sync committee, which PQ does not have. `plausible_liveness_beacon` asks for a state before Gloas.
+- **Consistency of the new premise:** `Run.validators_keysAt` constrains only the key field, which the new premise no longer reads from PQ. The XMSS key field holds the key of the validator's registration or of its PQ deposit, so a validator whose key comes from a seed it holds meets the premise. That a PQ state of a run from a Phase 0 genesis has such a validator, active and proposing, is argued, not proved:
+  - A validator already active at the upgrade stays active only with a registration finalized in Heze that survives the legacy-key filter, since the upgrade exits every other validator (`compute_validators`; `removeUnfinalizedPqRegistrations` and `getValidatorPqRegistrations`, `Transition/UpgradePq.lean`).
+  - A validator that deposits from PQ with a key that is not legacy joins with the keys its deposit names (`applyPendingDeposit`, `Transition/Operations.lean`). It becomes active only through the deposit queue and the activation churn of a live chain, so it does not avoid the need for registered validators at the upgrade.
+  - A run that shows either would finalize a Heze epoch with BLS-signed blocks from genesis, and its VRF root, a tree of 2^32 leaves, is beyond kernel evaluation. That witness is estimated at well over 10,000 lines and is not required.
+  - `Run`'s genesis is built by `initializeBeaconStateFromEth1` and is at Phase 0 (`Genesis.phase0`), so no run starts at a PQ genesis.
+  - A witness on a state upgraded from a constructed Heze state is open as the second part of this task.
+
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
 **Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 434 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
@@ -228,7 +498,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
     - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`).
   - The honest core quorum (`quorum`), at the last slots of `e + 1` and `e + 2` only: without the committees of that slot, the honest core members hold two thirds of the core's stake. The proof uses only slot success in `e`; the continuation premise still applies there, but no honest-core quorum is required.
   - A target vote counts when it is included by the last slot of its epoch.
-- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
+- **Added conclusion:** prefixes of the finalizing run reach the last slots of `e + 1` and `e + 2` (pq-orbit-swarm task 434: before, they were the ends of other honest runs from `x`). At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
 - **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content. The exception is a core of no stake, `B = 0`: there the added conclusion reads `0 ≤ 0` and asks for no vote either. The statement keeps no premise on the core's size.
 - **Assembled from:**
   - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
@@ -240,7 +510,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
   - `exists_epochContinuation` takes an implicit set `voters`, apart from `honest`: the honest run is by `honest`, and `GathersVotes`, `VotesGathered` read `voters`. Callers that pass one set unify both.
   - `runKept_of_pq` (`PlausibleLivenessSteps`) and `advanceSlotAcross_justification` (`FfgSlotSteps`) are no longer private.
 - **Next step, out of scope here:** derive the honest core quorum at each epoch end from the state `x`, through the core entry churn bound of `compute_core_indices_and_update_churn`. Until then the quorum is a premise at each checked epoch.
-- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427); that the epoch ends of the added conclusion lie on the finalizing run.
+- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427).
 
 ### Mainnet: missed slots tolerated
 
@@ -444,13 +714,41 @@ The timely target flag agrees at each core member that is registered and unslash
 Equal lengths plus target-bit agreement on the whole core imply the new premise (`TargetFlagsAgree.of_size`); equal lengths are not needed.
 `Store.getAncestor_congr_blocks` shows that a walk to an ancestor reads only the blocks, with the error equal too.
 
-### No theorem at the head
+### The head and fast confirmation read the votes of four cores (pq-orbit c9ff9d9a8, pq-orbit-swarm task 427)
 
-These theorems are not composed into a theorem about the head.
-`get_slot_committee` calls `get_head` (pq/fork-choice.md:433 at ff59f2288), and the pulled-up head state and the current target also follow the head.
-EthLib takes the head as an argument, and `Store.onFastConfirmation` computes it once with `getHead`, which reads the votes of the justified state's core.
-Votes can move the head, and with it the committees and the states that these functions read.
-So the fast-confirmation theorems above fix the head, and a theorem that the derived inputs stay the same is a separate step.
+The theorems above fix the head, and the head itself reads votes.
+`get_slot_committee`, `get_pulled_up_head_state` and `get_current_target` each call `get_head` (pq/fork-choice.md:433 and phase0/fast-confirmation.md:173-179 and 243-254 at c9ff9d9a8).
+`Proofs/ForkChoice/HeadVoteReads.lean` and `Proofs/ForkChoice/FastConfirmation/VoteReads.lean` close that step, with spec lines at `pq-orbit` c9ff9d9a8.
+
+**The head.**
+`Store.getHead_withVotes` gives the same head on a store whose latest messages and equivocators change, under two premises.
+`JustifiedVotesAgree` asks the messages and equivocations to agree at the unslashed members of the justified state's current core; the weights read them through the justified tally (gloas/fork-choice.md:572-594, pq/fork-choice.md:345-364).
+`BoostEquivocatorsAgree` asks the equivocations to agree at the justified core's members in the committees of the boosted block's parent, slashed members included.
+`should_apply_proposer_boost` asks `is_head_weak` of that parent (gloas/fork-choice.md:536-566), and `is_head_weak` adds every equivocator of the justified core in the parent's committees with no slashed filter (pq/fork-choice.md:403-412).
+That is not a spec defect: those members are in the justified core, and upstream Gloas `is_head_weak` counts slashed equivocators too.
+The control `HeadWeakSlashedControl.boost_needed` shows that agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
+Two stores agree on the unslashed justified core, which is empty, and differ only in one slashed core member of the head's committee, and `isHeadWeak` decides differently.
+It separates `isHeadWeak` only: its boost root names no stored block, so on it `BoostEquivocatorsAgree` holds vacuously and `getHead` returns before testing weakness.
+The rest of the walk holds no vote: the viable-leaf filter, the children, the tiebreaker and its payload-committee votes, the boost root and timeliness, and the unrealized justifications are kept by `Store.withVotes`.
+The walk is proved by strong induction on `nodeRank`, through `filterNodeTree_withVotes`, `getWeight_withVotes`, `heaviestChild_withVotes` and `getHeadFrom_withVotes`.
+So the inputs derived from the head are equal too: `getSlotCommittee_ofHead_withVotes`, `getPulledUpHeadState_ofHead_withVotes` and `getCurrentTarget_ofHead_withVotes`.
+
+**Fast confirmation.**
+`Store.onFastConfirmation_withVotes` gives the same result when the votes agree on the union of four cores.
+
+| Core | State | Read by |
+|---|---|---|
+| J | the justified checkpoint's state | the head, as above |
+| C | the state of `currentEpochObservedJustifiedCheckpoint` after the update | `findLatestConfirmedDescendant`, through `isOneConfirmed` (phase0/fast-confirmation.md:273-275, 585-591) |
+| Pv | the state of `previousEpochObservedJustifiedCheckpoint` after the update | `isConfirmedChainSafe`, only at an epoch's start slot (phase0/fast-confirmation.md:265-267, 609-646) |
+| P | the head's state pulled up to the current epoch | `getCurrentTargetScore` and `computeHonestFfgSupportForCurrentTarget`, which take it as the balance source (phase0/fast-confirmation.md:658-684, 694-725) |
+
+On C, Pv and P, `CoreVotesAgree` asks the messages to agree at the members unslashed in that state, and the equivocations at every member, since `getEquivocationScoreOf` counts slashed members.
+The premise on Pv is asked only when the current slot starts an epoch.
+The premise on P is asked on every path, so its necessity on each path is not claimed.
+So a vote outside this union changes no result, and no spec finding arises.
+The union is wider than "the justified core and the balance source's core": the previous balance source and the pulled-up head state are read too.
+The per-function theorems at a fixed head are `computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`.
 
 ### The test of justification
 
@@ -9400,16 +9698,35 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Reason:** from PQ the upgrade can exit a key that never activated, so a pending activation alone no longer keeps its funding.
 - **Callers:** the `Producers` funding proofs, which read the support from the registry lifecycle.
 
-## A departure charge needs a run that does not cross into PQ
+## A departure charge is exact unless the upgrade lowered its exit
 
-- **Declarations:** `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
-- **Before:** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run.
-- **After:** each takes `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
-  A run that stays before PQ keeps each assigned exit by `Run.registryLifecycle`, and a run inside PQ by `Run.registryLifecycle_of_pq`.
-- **Reason:** the upgrade to PQ lowers an assigned exit after the fork epoch to the fork epoch (`upgradePqValidator`).
+**Premises:** not yet witnessed (pq-orbit-swarm task 438; [premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
+- **Declarations:** `Stop.charge_endpoint`, `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
+- **Before (first form):** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run, with no premise.
+  That fails across the upgrade to PQ, which lowers an assigned exit after the fork epoch to the fork epoch (`upgradePqValidator`).
   For a charge at an exit `E` with `PQ_FORK_EPOCH < E` and cutoff `PQ_FORK_EPOCH`, the endpoint is within the cutoff but the charge is not.
-  This is read from the definitions; there is no kernel-checked control.
-- **Callers:** `Penalties:1805`, `Contracts/Cohorts:1596` and `Assembly:243` pass the left disjunct before Gloas.
+- **Before (second form):** each took `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
+- **After (pq-orbit-swarm task 433):** each takes `exact : tail.ChargesExact i`, that each departure charge of `i` on the run ends at its epoch.
+  `Run.chargesExact_of_noCrossing` gives it from `noCrossing`, so the old statements follow.
+  `Run.chargesExact_of_active` gives it, across the upgrade, for a validator active at a PQ state `R` of the run.
+  A lowered charge needs a run that crosses into PQ, and then `R` has reached `PQ_FORK_EPOCH` (`Run.pq_or_pqForkEpoch_le`).
+- **Why it holds.** `Run.departureCharge_endpoint`: along any run, a charge's validator ends at the charge's epoch, or the run crossed the upgrade and its exit fell to `PQ_FORK_EPOCH` from after it.
+  A lowered exit is at most the epoch of every PQ state, so a validator active at a PQ state was not lowered.
+  Inside PQ each assigned exit is kept (`Run.registryLifecycle_of_pq`).
+- **At the upgrade.** `upgradeToPq_exitEpoch_of_active`: a validator active at the epoch of the first PQ state has the exit epoch it had before.
+  `upgradeToPq_exit_far_of_active`: with each registration naming an unexited validator (`RegisteredValidatorsEligible.Eligible`, which every reachable state has), that exit is unassigned before and after.
+  So of the two cases, an unassigned exit and an assigned exit that the upgrade keeps, only the first occurs.
+  `upgradeToPq_inactive_of_assigned` states the exclusion: a validator with an exit assigned before the upgrade is not active after it.
+  Since a booking sets a finite exit that stays set (`Run.exitsFall`), no validator active at a reachable PQ state has a booking before the upgrade.
+  Heze removes a validator's registration when its exit or consolidation starts, and an unregistered validator's exit falls to the upgrade epoch.
+- **What is not covered.** A validator whose exit the run booked before the upgrade at an epoch after `PQ_FORK_EPOCH`, and which the upgrade lowers to it.
+  For such a booking `noCrossing` is false, so it is no remedy: the exact endpoint and cutoff fail there.
+  It is unregistered at the upgrade, and leaves the active set there; pq-orbit-swarm task 432 describes these validators and their queue entries.
+  For it the booked epoch is later than its exit, and the endpoint disjunction of `Run.departureCharge_endpoint` still holds and states the gap.
+  `upgradePqValidator_lowers_control` checks only a local lowering in the kernel: one `upgradePqValidator` call takes an exit at 10 to 5 at an upgrade at epoch 5.
+  It is not a booking or a crossing run.
+- **Callers:** `Penalties`, `Contracts/Cohorts` and `Assembly` pass `Run.chargesExact_of_noCrossing` with the left disjunct before Gloas; `bookedPrice_spec` reads `exact` (see the attribution section).
 
 ## The epoch prefix keeps the exit delays up to an unqueued PQ exit
 
@@ -10523,8 +10840,11 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   It is the open law `rises`; from PQ the cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`, since PQ keeps Electra's cap (pq-orbit-swarm task 392).
 - **Exits booked before the run.** `bookedPrice_spec` gives each leaver a booking on the run, a departure charge whose epoch is its exit at `y`, or no booking.
   With no booking the exit is priced at the run's first state `x`, and its rise is measured from `x`.
-  `exit_assigned_of_unbooked` shows that an unbooked validator of `x` with an exit at `y` already had it assigned at `x`.
-  The exact pre-PQ price needs the lemma that a validator active after `upgradeToPq` keeps its exit; that is left to the follow-up that needs it.
+  `exit_assigned_of_unbooked` shows, at every fork, that an unbooked validator of `x` with an exit at `y` already had it assigned at `x`.
+- **A history that starts before PQ (pq-orbit-swarm task 433).** The first state `x` may come before the upgrade to PQ: the two theorems take `pq : .pq ≤ m.fork`, for the input `m` of the slot that enters `R`, in place of `pq : .pq ≤ x.fork`.
+  A leaver is active at `R`, so each of its bookings ends at its exit (`bookedPrice_spec_of_leaver`, through `Run.chargesExact_of_active`).
+  On reachable states no leaver has a booking before the upgrade (`upgradeToPq_inactive_of_assigned`), so the gain is the earlier start of the history, not an exact price for a pre-upgrade booking.
+  `bookedPrice_spec` takes `exact : run.ChargesExact i` in place of `pq : .pq ≤ x.fork`.
 - **The exceptions.** The validator of a legacy deposit is created with its exit at the current epoch and is never active (`pq/beacon-chain.md:1986`), so it counts on neither side.
   Exits that the upgrade assigns at the fork epoch (`PqUnqueuedExit`) leave the active set at the upgrade, before the first PQ epoch, so no step here sees them.
 - **The floors.** Inside the epoch, `block_floor` and `run_floor` keep the smaller of the balance and the effective balance, less what the steps charge.
@@ -10550,7 +10870,7 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   The count of validators whose effective balance can fall is read from the spec, not proved.
 - **Rounding over a window.** pq-orbit-swarm task 425 bounds the fall over any number of epochs; see the next section.
 - **Scope.** The window-ledger callers of `Stop.charge_cutoff` and the three theorems of `StakeMovement` keep their pre-Gloas statements: lifting them is the a priori drift at PQ.
-  The departure accounting that this theorem reads, `Stop` and `Stop.charge_endpoint`, holds inside PQ with `noCrossing` as it was.
+  The departure accounting that this theorem reads, `Stop` and `Stop.charge_endpoint`, holds inside PQ, and across the upgrade for a validator active at a PQ state ([entry](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit)).
   The upgrade step itself is out of scope.
 
 ## From PQ, over any number of epochs, a fall in effective balance is booked

@@ -23,6 +23,76 @@ pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it i
   Task 374's restated budget moves the weight 5 to 2.
 - On mainnet the term is at most 825 ETH when every covered pre-PQ total is at most 34.8M ETH, 524 ETH at the counterexample (its exit part; the consolidation part is zero there), and 0 once the queues moved under PQ.
 
+### A departure charge is exact across the upgrade for a validator active after it
+
+pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
+
+- New: `upgradeToPq_exitEpoch_of_active` (a validator active at the first PQ state keeps its exit epoch), `upgradeToPq_exit_far_of_active` (with eligible registrations, that exit is unassigned before and after) and `upgradeToPq_inactive_of_assigned` (a validator with an exit assigned before the upgrade is not active after it).
+- New: `Run.departureCharge_endpoint` (along any run a charge ends at its epoch, or the upgrade lowered it to `PQ_FORK_EPOCH`), `Run.ChargesExact`, `Run.chargesExact_of_noCrossing`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, and the control `upgradePqValidator_lowers_control`.
+- Newly public, moved from `ForkChoice/FastConfirmation/QuorumDrift.lean` to `Transition/UpgradeActiveExit.lean`: `processUpgrades_epoch_of_crossing` and `advanceSlotAcross_epoch_of_crossing`.
+- New: `StakeFall.bookedPrice_spec_of_leaver`: each leaver's bookings end at its exit, on a run that may start before PQ.
+  On reachable states a leaver has no booking before the upgrade (`upgradeToPq_inactive_of_assigned`), so the gain is the earlier start of the run, not the price of a pre-upgrade booking.
+- Changed, stronger: `Stop.charge_endpoint`, `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff`.
+  ```text
+  old: … (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork)
+  new: … (exact : tail.ChargesExact i)        -- Run.chargesExact_of_noCrossing tail noCrossing i
+  ```
+- Changed, stronger: `StakeFall.bookedPrice_spec`.
+  ```text
+  old: bookedPrice_spec run (pq : .pq ≤ x.fork) i
+  new: bookedPrice_spec run i (exact : run.ChargesExact i)
+  ```
+- Changed, stronger: `StakeFall.activeStakeSum_fall_attributed` and `activeStake_fall_attributed` take `pq : .pq ≤ m.fork` in place of `pq : .pq ≤ x.fork`; `exit_assigned_of_unbooked` drops `pq : .pq ≤ x.fork`.
+- Not covered: a validator whose exit was booked before the upgrade after `PQ_FORK_EPOCH` and which the upgrade lowers.
+  For it `noCrossing` is false, so the exact endpoint and cutoff fail; the endpoint disjunction of `Run.departureCharge_endpoint` still holds.
+  The control checks only the local lowering of one `upgradePqValidator` call, from 10 to 5, not a booking or a crossing run.
+
+### Mainnet and minimal PQ theorems take a configuration with a finite schedule
+
+pq-orbit-swarm task 436. `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH`, so a theorem stated for them with a PQ state reached from genesis, or with `PQ_FORK_EPOCH < getCurrentEpoch state`, had premises no state meets.
+
+- New: `Config.withForkEpochs`, `Config.ScheduledFrom`, `Config.ScheduledFrom.eq` and `Config.ScheduledFrom.altair_lt` (`Proofs/ForkSchedule.lean`): a configuration equal to a base except for its nine consensus fork epochs, which are ordered, with PQ at a finite epoch.
+- **BREAKING CHANGE, statement change:** the four fast-confirmation forms take any member of the family of `Config.mainnet` (or `Config.minimal`) in place of that configuration. Every premise that read the fixed configuration reads `config`, and `upgraded` keeps its strict inequality.
+
+  ```text
+  old: Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead (pq : .pq ≤ fork)
+         (upgraded : Config.mainnet.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+         (pre : Run Config.mainnet .bls g ⟨fork, anchorState⟩) (genesis : Genesis Config.mainnet .bls g) ...
+  new: Execution.confirmedWalk_end_on_honest_heads_pq_mainnet_of_windowsRead
+         (scheduled : config.ScheduledFrom Config.mainnet) (pq : .pq ≤ fork)
+         (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState)
+         (pre : Run config .bls g ⟨fork, anchorState⟩) (genesis : Genesis config .bls g) ...
+  ```
+
+  The same change applies to `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`, `…_pq_minimal_of_windowsRead` and `…_pq_minimal`; the execution `e` reads `honestForkChoice config`.
+- **BREAKING CHANGE, statement change:** `voterLossIn_le_capacity_mainnet` takes `(scheduled : config.ScheduledFrom Config.mainnet)` and a run `pre : Run config checks g ⟨.pq, anchor⟩` from a state before PQ, with the store and the loss read under `config`.
+- **BREAKING CHANGE, statement change:** `Run.admits_mainnet` and `Run.admits_minimal` (pq-orbit-swarm task 411) take any member of their family.
+
+  ```text
+  old: Run.admits_mainnet {checks} {x y} (pq : .pq ≤ x.fork) (run : Run Config.mainnet checks x y) ...
+         (input : UpdateInput Config.mainnet checks y.state before) ...
+  new: Run.admits_mainnet {checks} {config} (scheduled : config.ScheduledFrom Config.mainnet) {x y}
+         (pq : .pq ≤ x.fork) (run : Run config checks x y) ...
+         (input : UpdateInput config checks y.state before) ...
+  ```
+
+  Every other `Config.mainnet` in the statement, including `CORE_SIZE` in `entrant` and the computation in the conclusion, reads `config`; `Run.admits_minimal` changes the same way.
+- New control: `review/pq-ring/PqRing/ScheduledConfigControl.lean`.
+
+### What the slashings charge a slashed validator from PQ
+
+pq-orbit-swarm task 428 adds `Proofs/Transition/SlashingAssessment.lean`, `Proofs/Transition/SlashingRetention.lean` and `Proofs/Transition/SlashedThird.lean`, at pq-orbit c9ff9d9a8.
+
+- New: `Run.slashingPenaltyDue_iff_of_slashed`, `slashingPenaltyDue_epoch_unique`, `slashingPenaltyDue_at` and `slashValidator_exists_due`: a slashed validator has one due epoch, `a + floor(V / 2) = w`, assessed if processing reaches it, and nothing moves `w`.
+- New: `slashValidator_withdrawableEpoch_of_fresh`, `slashValidator_withdrawableEpoch_of_exiting` and `slashValidator_slashingsEntry`: what a slashing writes.
+- New: `assessment_lt_iff`, `exists_reset_iff`, `slashingRetentionBound` with `slashingRetentionBound_mainnet` (12,031), `slashingRetained_iff_mainnet`, `slashingNeverRetained_minimal` (for validators that had not exited before the slashing), `assessment_lt_iff_of_exiting` and `slashingRetained_minimal_late_evidence`.
+- New: `slashingsEntry`, `processEpoch_slashingsEntry`, `advanceSlotAcross_slashingsEntry`, `processBlock_slashingsEntry_le`, `Step.slashingsEntry_le`, `Run.slashingsEntry_le`, `Run.slashingsEntry_le_of_early`, `Run.slashingsEntry_cleared` and `Run.slashingBucket_at_charge`: the bucket of a slashing along a run.
+- New: `attestingStake`, `slashingPerIncrement`, `getTotalActiveBalance_ok_iff_of_pq`, `processSlashings_charge_of_pq`, `slashingCharge_whole_iff` and `processSlashings_whole_iff_of_pq`: the charge from PQ.
+- New: `churnQueue_epoch_le_iff` and `churnQueue_foldlM_epoch_le_iff`: when a booking leaves, from the queue's own fields.
+- New: `SlashedThird.*`: decided mainnet facts for a slashed third of a full core, with `freshQueue_heavy`, `charge_heavyOrbit_heavyChurn_unrefilled` and the kernel-evaluated `foldControls`.
+- New: `unslashedCoreStake`, `slashedCoreStake`, `not_stepJustifies_of_unslashed`, `not_stepJustifies_current_of_slashed`, `computeCoreIndicesAndUpdateChurn_slashed_mem` and `computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff`.
+- New: `processBlock_slashings_folds` (`Proofs/Transition/Totality/SlashedBlock.lean`) and `upgradeNext_slashings` (`Proofs/Transition/Totality/RunUpgrades.lean`).
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
@@ -41,6 +111,39 @@ pq-orbit-swarm task 431 adds `Proofs/ForkChoice/FastConfirmation/CoreSpend.lean`
 - New: `Run.coreSpend_of_genesis`, `coreAdmittedIn`, `coreAdmittedInSum`, `coreAdmittedInSum_le`, `Run.CoreLedger.gain_le` and `Run.CoreLedger.gain_covered`: a holder's core gain, priced at admission.
 - New: the pricing control `endPriceGain_exceeds`, and the mainnet figures `fullCore_mainnet` and `seatPrice_mainnet`.
 - New: the four displacement counts `displacementThird_386_mainnet`, `displacementThird_512_mainnet`, `displacementTwoThirds_386_mainnet` and `displacementTwoThirds_512_mainnet`, each with its `_tight` lemma, tight for the inequality.
+
+### The head and fast confirmation read the votes of four cores
+
+pq-orbit-swarm task 427: from PQ, the head and each fast-confirmation function give the same result on two stores that differ only in latest messages and equivocator membership outside the cores they read, with payload-committee votes fixed.
+
+- New (`Proofs/ForkChoice/HeadVoteReads.lean`): `Store.JustifiedVotesAgree` and `Store.BoostEquivocatorsAgree`, with `Store.getHead_withVotes`, `Store.getWeight_withVotes`, `Store.weighNode_withVotes`, `Store.heaviestChild_withVotes`, `Store.getHeadFrom_withVotes` and `Store.shouldApplyProposerBoost_withVotes`.
+- New: `Store.getSlotCommittee_ofHead_withVotes`, `Store.getPulledUpHeadState_ofHead_withVotes` and `Store.getCurrentTarget_ofHead_withVotes`: the inputs that follow the head.
+- New: the frame simp lemmas `Store.filterNodeTree_withVotes`, `getFilteredNodeTree_withVotes`, `isViableLeaf_withVotes`, `getNodeChildren_withVotes`, `nodeRank_withVotes`, `tiebreaker_withVotes`, `isPreviousSlotPayloadDecision_withVotes`, `ptcTimely_withVotes`, `getProposerScore_withVotes`, `getCheckpointBlock_withVotes`, `getVotingSource_withVotes`, `unrealizedJustification_withVotes`, `getCurrentSlot_withVotes`, `getCurrentStoreEpoch_withVotes`, `proposerBoostRoot_withVotes`, `blocks_withVotes`, `finalizedCheckpoint_withVotes` and `unrealizedJustifiedCheckpoint_withVotes`.
+- New (`Proofs/ForkChoice/FastConfirmation/VoteReads.lean`): `Store.CoreVotesAgree`, `Store.VotesAgreeOn.mono` and `Store.EquivocatorsAgreeOn.mono`, with `Store.onFastConfirmation_withVotes` over the four cores of the justified state, the two balance sources and the pulled-up head state.
+- New: `Store.computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`, and the frame simp lemmas `getBlockEpoch_withVotes`, `computeCommitteeWeightAndMembers_withVotes`, `getAncestorRoots_withVotes` and `updateFastConfirmationVariables_withVotes`.
+- New control (`review/pq-ring/PqRing/HeadWeakSlashedControl.lean`): `boost_needed`, agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
+
+### From PQ the liveness premises read an honest XMSS key
+
+pq-orbit-swarm task 434. From PQ no state of a run from genesis holds a BLS public key, so premises that asked for one at every fork made the PQ liveness theorems vacuous. PQ-FORK gives the contradiction.
+
+- Changed: `ProposalConditions.registered` asks for the BLS key `Signatures.skToPk (key index)` only before PQ. From PQ it asks for the XMSS key of a seed: `packBytes (getValidatorXmssPubkey state _ index) = encodePublicKey (publicKey privkey leaves)` for some `leaves` and `privkey`. `exists_honestBlock_gathersVotes`, `exists_honestBlock_gathersVotesPq`, `plausible_liveness_beacon` and `plausible_liveness_pq` read it through the structure.
+- Changed: `ProposalConditions.committeeKeys` and `slotKeys` hold only when `fork < .pq`.
+- Changed: the `owned` premise of `stateBeforeOperations_honestBlock_deposits` and `stateBeforeOperations_honestBlock` asks for the proposer's BLS key only when `fork < .pq`. On a `.pq` state, the `owned` premise of `processBlock_honestBlock_collected` and `processBlock_honestBlock_gathersTimely` drops the key and keeps the lookup and the unslashed status.
+- Changed: the `registered` premises of `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate`, `foldlM_processAttestation_honestAttestation`, `foldlM_processAttestation_honestSlotAggregate`, `processAttestation_honestAttestation` and `processAttestation_honestSlotAggregate` ask for the key equality only when `fork < .pq`. A caller passes `fun _ => keyed` where it held `keyed`.
+- Changed: the last conjunct of `plausible_liveness_pq` gives each epoch end `z` as a prefix of the finalizing run: `∃ z (start : Run config .bls ⟨.pq, x⟩ z) (rest : Run config .bls z y), start.append rest = run ∧ …`, where `y` and `run` are the finalizing state and run.
+- New control: `PqHonestKeysControl.compress_head_ne_zero`, `skToPk_ne_requestPubkey` and `old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`).
+
+### From PQ, the attesting candidates fall only as fast as the queues and slashings allow
+
+pq-orbit-swarm task 422 adds `Proofs/Transition/CandidateDecay.lean`.
+
+- New: `Run.candidates_decay`: along a run from a PQ state, the open candidates (no exit assigned) that are no longer candidates number at most the candidates slashed, the departures booked below a price `p`, and the two queue budgets divided by `p`.
+- New: `Run.candidates_kept_lookahead` (within `MAX_SEED_LOOKAHEAD` epochs only slashings remove open candidates), `Run.openCandidates_decay` (the same bound for open candidates that close, through the later queue epoch at the end), `Run.candidatesFill_of_decay` (the draws fill while the open candidates outlast `SLOTS_PER_EPOCH` plus the bound) and `Run.coreEntrant_of_decay` (a core of at most `CORE_SIZE` misses an open candidate while they outlast `CORE_SIZE` plus the bound).
+- New: `Run.candidates_decay_elapsed` and `queueBudget_le_elapsed`: the bound counted from the current epoch, given both stored queue epochs of `x` reach it.
+- New: `exitUnsetAt`, `openCandidates`, `droppedCandidates`, `closedCandidates`, `slashedCandidates`, `queueBudget` and `cheapDepartures`.
+- New control (`review/pq-ring/PqRing/CandidateDecayControl.lean`): `cheap_bookings_spend_no_churn` and `slashing_drops_within_lookahead`, kernel witnesses that neither the cheap term nor the slashing term can be dropped; `stale_queue_counts_more`; and the figure check `candidateHorizon_mainnet`, from the named caps.
+- No existing statement changes.
 
 ### A ranked core update is ordered
 
