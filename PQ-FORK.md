@@ -19,7 +19,7 @@ Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 `quorum_of_genesis` bounds the stake of the honest core members in the last slot's committees by `N · M`. `quorum_of_genesis_top` bounds it from the weights at `x`:
 
 - At `e + 1` the core is `x`'s core of `e + 1`, so the excluded members weigh at most `top_x(C(e+1), N) + R` (`quorum_next_epoch_top`). `top_x(C, N)` is `topStake`, the largest stake of `N` members of `C` at `x`.
-- At `e + 2` the core is the one the update at `e` writes. Its excluded members were in `C(e+1)`, weighing at most `top_x + 2R` (`stake_read_inter_le`), or the update admitted them, within the carry and the entry churn by task 396's spend inequality (`updateWritten_admitted_le`). So they weigh at most `L = top_x(C(e+1), N) + 2R + carry_x + C` (`quorum_two_epochs_top`).
+- At `e + 2` the core is the one the update at `e` writes. At the update slot, its excluded members that were in `C(e+1)` weigh at most `top_x + R` (`stake_read_inter_le`), and the ones the update admitted weigh at most the carry and the entry churn, by task 396's spend inequality (`updateWritten_admitted_le`). One more rise `R` to the read state covers all of them, so they weigh at most `L = top_x(C(e+1), N) + 2R + carry_x + C` (`quorum_two_epochs_top`).
 
 The margin is task 429's with `3L` in place of `3NM`:
 
@@ -28,6 +28,8 @@ The margin is task 429's with `3L` in place of `3NM`:
 ```
 
 At `R = F = 0` the charge beyond twice the core is `K' = 5a + 5C + 3 · top_x`, against `K_x = 2a + 2C + 3NM` for the cap form.
+
+The rise terms are `10R` here against `4R` in the cap form, so the top form charges less exactly when `top_x < NM − (a + C + 2R)`. Otherwise `quorum_of_genesis` gives the lower charge, and a reader takes whichever form charges less.
 
 ### `subsetRises`
 
@@ -46,8 +48,8 @@ With no rise and no fall, an honest share `h` meets the margin when `(3h − 2) 
 | 10% of members at the cap, the rest at 32 ETH | 7,168 / 1,024 | 1,672,832 ETH | 98.1% | 98.7% |
 
 For the all-32 ETH core the last slot's part is `3 · 256 · 32 = 24,576 ETH`, against 1,572,864 ETH in the cap form.
-The mixed core gains nothing: its capped members outnumber a slot's 256 members, so `top_x` is 256 members at the cap, as in the cap form, and its stake `B` is too small for that charge.
-That is not slack in the bound. The shuffle mixes core and orbit, so on some run all 256 seats can be honest members at the cap, and a statement over every run must pay for them. The source weights help only a core whose `N` heaviest members are light.
+The mixed core gains nothing: its capped members outnumber a slot's 256 members, so `top_x` is 256 members at the cap, as in the cap form, and the extra carry and churn terms make the top form charge more. At 7,168 the cap form needs 98.1% with no carry and 98.3% at the carry bound, so `quorum_of_genesis` is the better form there. At 6,144 its stake `B` is too small for either charge.
+We argue, without a proof, that this is not slack in the bound: the seed of `e + 2` is not fixed at `x`, so some run can seat 256 honest members at the cap in the last slot, and a statement over every run must pay for them. The source weights help only a core whose `N` heaviest members are light.
 
 ### Controls
 

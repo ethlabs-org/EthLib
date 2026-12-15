@@ -233,7 +233,9 @@ This is the `e + 2` case of `quorum_of_x`, with `L` in place of `N · M`.
 
 The excluded core members were in `x`'s core of `e + 1`, or the update at `e` admitted them.
 
-The first weigh at most `top_x + 2R`, and the second at most the carry and the churn. -/
+At the update slot the first weigh at most `top_x + R`, and the second at most carry plus churn.
+
+One more rise `R` to `t` covers all of them. -/
 theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {x t : BeaconState preset .pq} (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩)

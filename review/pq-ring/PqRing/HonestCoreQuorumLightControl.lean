@@ -37,6 +37,10 @@ def slotMembers (core : Nat) : Nat :=
   (core + Config.mainnet.ORBIT_SIZE.toNat + (Preset.mainnet.SLOTS_PER_EPOCH.toNat - 1)) /
     Preset.mainnet.SLOTS_PER_EPOCH.toNat
 
+/-- The cap form's charge (task 429), at no rise and no fall, for carry `a` and cap stake `top`. -/
+def capCharge (a top : Nat) : Nat :=
+  2 * a + 2 * Models.Network.coreEntryChurnCap Config.mainnet Preset.mainnet + 3 * top
+
 /-- Whether an honest share of `p` per mille of core stake `B` meets the charge `K`. -/
 def meets (p B K : Nat) : Bool :=
   decide (2000 * B + 1000 * K ≤ 3 * p * B)
@@ -78,9 +82,11 @@ theorem light_core_7168 :
 
 The capped members outnumber a slot's members, so the top stake is `N` members at the cap.
 
-At `CORE_SIZE = 6,144` from `Config.mainnet` no honest share meets the charge, even with no carry.
+At `CORE_SIZE = 6,144` from `Config.mainnet` no honest share meets either charge, with no carry.
 
-At `CORE_SIZE = 7,168` it needs 98.1% with no carry.
+At `CORE_SIZE = 7,168` it needs 98.1% with no carry and 98.7% at the carry bound.
+
+There the cap form of `quorum_of_genesis` needs 98.1% and 98.3%, so it charges less.
 
 So the source weights help only a core whose heaviest `N` members are light. -/
 theorem mixed_core_mainnet :
@@ -90,11 +96,17 @@ theorem mixed_core_mainnet :
     let B := heavy * cap + (c - heavy) * (32 * 10 ^ 9)
     let top := slotMembers c * cap
     c = 6144 ∧ slotMembers c ≤ heavy ∧ meets 1000 B (charge 0 top) = false ∧
+      meets 1000 B (capCharge 0 top) = false ∧
       (let c' := 7168
        let heavy' := c' / 10
        let B' := heavy' * cap + (c' - heavy') * (32 * 10 ^ 9)
        let top' := (c' + 1024 + 31) / 32 * cap
-       meets 981 B' (charge 0 top') = true ∧ meets 980 B' (charge 0 top') = false) := by
+       meets 981 B' (charge 0 top') = true ∧ meets 980 B' (charge 0 top') = false ∧
+         meets 987 B' (charge (6144 * 10 ^ 9) top') = true ∧
+         meets 986 B' (charge (6144 * 10 ^ 9) top') = false ∧
+         meets 981 B' (capCharge 0 top') = true ∧ meets 980 B' (capCharge 0 top') = false ∧
+         meets 983 B' (capCharge (6144 * 10 ^ 9) top') = true ∧
+         meets 982 B' (capCharge (6144 * 10 ^ 9) top') = false) := by
   decide +kernel
 
 #print axioms mixed_core_mainnet
