@@ -1680,14 +1680,14 @@ private theorem contains_foldl_insert {α : Type} (key : α → Nat) :
 
 /-- An index that the PQ upgrade registers is named by a registration that the upgrade reads.
 
-That registration is one of `upgradeValidatorRegistrations pre`.
+That registration is one of `getValidatorPqRegistrations pre`.
 
 Those are the registrations that `get_validator_pq_registrations` keeps.
 
 It is the converse of `pqRegisteredIndices_contains`. -/
 theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i : Nat}
     (found : (pqRegisteredIndices pre).contains i) :
-    ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i := by
+    ∃ r ∈ getValidatorPqRegistrations pre, r.validatorIndex.toNat = i := by
   unfold pqRegisteredIndices at found
   rw [← Array.foldl_toList] at found
   rcases contains_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ _ i
@@ -1794,7 +1794,7 @@ private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .heg
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst midPost
-  obtain ⟨_, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
   unfold upgradeToPqMergedLookahead at upgraded

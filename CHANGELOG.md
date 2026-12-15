@@ -7,6 +7,47 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ participation flag weights have names
+
+`pq-orbit` b4a00e5ab names the weights that PQ gives the participation flags; no value or behaviour changes.
+
+- New: `TIMELY_SOURCE_WEIGHT_PQ` (15), `TIMELY_HEAD_WEIGHT_PQ` (15) and `PARTICIPATION_FLAG_WEIGHTS_PQ` (`[15, 26, 15]`) in `Consensus/Constants.lean`, which `participationFlagWeight` reads from PQ in place of the inline list.
+  Altair's `TIMELY_SOURCE_WEIGHT`, `TIMELY_HEAD_WEIGHT` and `PARTICIPATION_FLAG_WEIGHTS` keep 14, 14 and `[14, 26, 14]`.
+
+### The upgrade to PQ drops unfinalized builder registrations too
+
+`pq-orbit` ab9d310cc makes the first step of `upgrade_to_pq` drop the validator and the builder registrations last written after the finalized slot, and `get_validator_pq_registrations` keeps only its derived-key test (pq-orbit-swarm task 403).
+The specification pin moves to ab9d310cc.
+
+- **Behaviour change, definition change:** `removeUnfinalizedRegistrations` also filters `builderPqRegistrations`, by the same test as the validator registrations.
+
+  ```text
+  old: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations }
+  new: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations, builderPqRegistrations := finalized builder registrations }
+  ```
+  A builder whose otherwise eligible registration was last written after the finalized slot counts as unregistered: it takes the key derived from its BLS key, becomes withdrawable by the upgrade epoch (an earlier withdrawable epoch is kept), and its pending payments are settled or cleared as for a builder that never registered.
+  A registration of a derived key was already ignored, so only an otherwise eligible one changes the output.
+- **Behaviour change, same text:** the statements below read the builder registrations of the filtered state, which now holds only finalized ones.
+  Each keeps its text; its meaning changes from "the builder registrations of `pre`" to "the finalized builder registrations of `pre`".
+  - `upgradeToPq_builderFields`: `post.builders _ = computeBuilders merged`, and the payments and withdrawals of `computeBuilderPendingPayments merged` and `computeBuilderPendingWithdrawals merged`.
+    Old meaning: a builder with an otherwise eligible registration keeps its epochs and its payments. New meaning: only a builder with a finalized, otherwise eligible registration does.
+  - `upgradeToPqMerged_builderFields`, `upgradeToPqMergedLookahead_steps`, `computeBuilders`, `isRegisteredBuilder`, `isRegisteredBuilder_eq_isSome`, `upgradeBuilderPqData`, `upgradeBuilderRegistrations`, `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals`, when applied to `removeUnfinalizedRegistrations pre`, as the upgrade applies them.
+  - `mergedPayments_named`, `PqUpgradeObligations`, the obligation field of `PqUpgradeTotal`, and the `merged` premise of `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`: their payment and quorum conjuncts quantify over the filtered state, which changes.
+    The requirements themselves do not: they check payment builder indices and the quorum, which read the builder list and the balances, not registration status.
+    What changes is settlement: the payments that the upgrade settles or clears now include those of builders with an unfinalized registration.
+  The statements on `pre` and `post` alone, such as `BuilderDebtCovered.upgradeToPq`, `paymentAt_upgradeToPq` and `upgradeToPq_registryKeysAt`, keep their text and their meaning.
+- **Statement change:** `removeUnfinalizedRegistrations_shape` names the builder registrations it writes.
+
+  ```text
+  old: ∃ vs bs registrations consolidations withdrawals, merged = { pre with validators := vs, balances := bs, validatorPqRegistrations := registrations, pendingConsolidations := consolidations, pendingPartialWithdrawals := withdrawals }
+  new: ∃ vs bs registrations builderRegistrations consolidations withdrawals, merged = { pre with …, builderPqRegistrations := builderRegistrations, … }
+  ```
+- **Renamed:** `upgradeValidatorRegistrations` is `getValidatorPqRegistrations`, the name of the specification, and `upgradeValidatorRegistrations_eq_filter` is `getValidatorPqRegistrations_eq_filter`; both keep their statements.
+- New: `BuilderRegistrationsFinalized`, `withFinalizedValidatorRegistrations` and `upgradeToPq_eq_finalized` (`Proofs/Transition/UpgradePq.lean`).
+  `upgradeToPq_eq_finalized` is the bridge to task 391: when every builder registration of `pre` is finalized, `upgradeToPq` equals the upgrade of task 391, which filtered the validator registrations only.
+- Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot, with no earlier withdrawable epoch, withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
+- Known answers: the new fork case `fork_drops_unfinalized_builder_registrations`; no other case changes.
+
 ### The core charges entry by quorum drift and keeps members until exit
 
 `pq-orbit` 5f07d0fe8 (head 8474b4377) replaces the core entry rule, and the specification pin moves to it (pq-orbit-swarm task 396).
@@ -92,6 +133,61 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
 - **Statement change:** `computeCoreIndicesFrom_removed_left` and `computeCoreIndicesFrom_ledger` keep their statements; their size and repeat premises are no longer read.
 - `review/pq-ring`: `EntryCredit.Trace` reads `getCoreEntryChurnLimitBeforeDrift`; `EntryCredit.mainnet_period` and `mainnet_period_full_orbit` go from 1,150 and 705 to 1,291 and 775 epochs; `OrbitRedrawControl.small` sets `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` to 1 ETH, so its entry budget is 2 ETH, still below the 32 ETH entrant.
 - Known answers: the seven EthLib `attesting_set_update` cases and the family `pq-attesting-set-update` are removed; the 14 reference cases of pq-orbit 8474b4377 replace the six before, and `pq-reftests` runs them.
+
+### The readers drop the empty merge terms
+
+Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.
+Each change removes a premise, a disjunct or a summand that is always absent or 0, so callers supply fewer assumptions or read a shorter conclusion.
+
+- **Statement change:** the upgrade term leaves the fall and rise estimates.
+
+  ```text
+  old: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat + …
+  new: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + …
+  old: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…) + ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+  new: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…)
+  old: rise_edge … : … effectiveAt z' i - (Step.slot ok).mergeGain i ≤ …
+  new: rise_edge … : … effectiveAt z' i ≤ …
+  ```
+  The same holds for `effectiveFall_le_of_scales`, `effectiveFall_le_of_scales_risers`, `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` (both conjuncts) and `effectiveRise_le_pq_credits`.
+  `Step`/`Run.mergeLoss` and `Step`/`Run.mergeGain` stay, as the accounting inside the proofs, with their lemmas.
+- **Removed:** `PinUpgradeWindow.mergeGain_eq_zero_of_window`, which only dropped the term for the pin.
+- **Statement change:** the `ReserveOn` case leaves the lower-side run results.
+
+  ```text
+  old: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i ∨ tail.ReserveOn i
+  new: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i
+  old: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ tail.ReserveOn i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
+  new: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
+  old: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  old: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨ tail.ReserveOn i ∧ …
+  new: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
+  old: effective_loss_from_floor … : … ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ …
+  new: effective_loss_from_floor … : … ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  ```
+- **Removed:** `Run.ReserveOn`, `UpgradesMerge`, `UpgradesReach`, `processUpgrades_reach`, `Run.not_reserveOn`, `Run.not_reserveOn_of_lt` and `Run.outsideAll_of_not`.
+- **Statement change:** `PinBridgePrice.effective_loss_le_of_payment_floor` and `effective_kept_of_constant_balance` drop `pq : .pq ≤ fork`, which only refuted `ReserveOn`.
+- **Statement change:** `balanceDrift_upgrades_active` drops `unmerged`.
+
+  ```text
+  old: balanceDrift_upgrades_active ok i v found activated (unmerged : ∀ heze, UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true → MergeKeepsAt heze i)
+  new: balanceDrift_upgrades_active ok i v found activated
+  ```
+- **Removed:** `MergeKeepsAt`, `mergeKeepsAt_always`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `upgradeToPq_effectiveBalance_rounded` and `upgradeToPq_effectiveBalance_cases`; `upgradeToPq_effectiveBalance` states the kept effective balance.
+- **Statement change:** the cap-step lemmas drop the registration premise, which no branch read since task 391.
+
+  ```text
+  old: CapStep.run run caps (registered : .pq ≤ t.fork → ∀ heze before, RegisteredValidatorsEligible s.state ⟨heze, before⟩)
+  new: CapStep.run run caps
+  old: CapStep.upgrade caps (registered : t.val.fork = .pq → ∀ heze before, RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩) ok due
+  new: CapStep.upgrade caps ok due
+  old: CapStep.processUpgrades caps (registered : .pq ≤ t.fork → ∀ heze before, …) ok
+  new: CapStep.processUpgrades caps ok
+  ```
+  So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
+  `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
 
 ### The upgrade to PQ no longer merges consolidation registrations
 

@@ -191,7 +191,7 @@ theorem hezePqData_eq_regsNaming (pre : BeaconState preset .hegota) (i : Validat
         !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
           (pqKey r.pqData)).getLast?).map (·.pqData) := by
   unfold hezePqData regsNaming
-  rw [upgradeValidatorRegistrations_eq_filter]
+  rw [getValidatorPqRegistrations_eq_filter]
   rw [Array.toList_filter, List.filter_filter, List.filter_filter]
   congr 3
   funext r

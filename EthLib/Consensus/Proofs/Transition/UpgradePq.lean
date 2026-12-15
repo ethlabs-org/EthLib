@@ -29,12 +29,12 @@ open Base Uint64
 /-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
 
 They are those whose key is the derived key of no validator. -/
-theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegota) :
-    upgradeValidatorRegistrations pre =
+theorem getValidatorPqRegistrations_eq_filter (pre : BeaconState preset .hegota) :
+    getValidatorPqRegistrations pre =
       (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
         !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
           (pqKey r.pqData) := by
-  simp [upgradeValidatorRegistrations, Std.TreeSet.contains_ofList]
+  simp [getValidatorPqRegistrations, Std.TreeSet.contains_ofList]
 
 /-- A fold of first positions from `start` adds the first position of each key that it lacks. -/
 private theorem foldl_insertIfNew_getElem? (key : Cryptography.Bls.BLSPubkey) :
@@ -137,7 +137,7 @@ theorem upgradePqDataMap_getElem? (pre : BeaconState preset .hegota) (index : Na
   suffices step : ∀ (l : List ValidatorPQRegistration) (m : Std.TreeMap Nat (Vector UInt8 72)),
       (l.foldl (fun data r => data.insert r.validatorIndex.toNat r.pqData) m)[index]? =
         ((l.reverse.find? (·.validatorIndex.toNat == index)).map (·.pqData)).or m[index]? by
-    simpa [← Array.foldl_toList] using step (upgradeValidatorRegistrations pre).toList {}
+    simpa [← Array.foldl_toList] using step (getValidatorPqRegistrations pre).toList {}
   intro l
   induction l with
   | nil => intro m; simp
@@ -598,7 +598,9 @@ theorem computePendingDeposits_size_le (pre : BeaconState preset .hegota) :
 
 /-- A successful upgrade to PQ filters the registrations, then upgrades the filtered state.
 
-The filter removes the registrations written after the finalized slot (spec cf754297d).
+The filter removes the validator and builder registrations written after the finalized slot.
+
+That is pq-orbit ab9d310cc; spec cf754297d removed only validator registrations.
 
 From spec 1747ff569 nothing restarts the departure queues, so that upgrade is the result. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
@@ -610,6 +612,47 @@ theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   exact ⟨_, post, rfl, upgraded, rfl⟩
+
+/-- Every builder registration of a Heze state was last written by its finalized slot. -/
+def BuilderRegistrationsFinalized (pre : BeaconState preset .hegota) : Prop :=
+  ∀ r ∈ (pre.builderPqRegistrations (by decide)).data,
+    r.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+
+/-- The Heze state with only its finalized validator registrations, the filter of task 391.
+
+pq-orbit cf754297d to 8474b4377 filtered only the validator registrations. -/
+def withFinalizedValidatorRegistrations (pre : BeaconState preset .hegota) :
+    BeaconState preset .hegota :=
+  let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+  { pre with validatorPqRegistrations := fun _ =>
+      ⟨(pre.validatorPqRegistrations (by decide)).data.filter (·.slot.toNat ≤ finalizedSlot)⟩ }
+
+/-- **The bridge to task 391.** With every builder registration finalized, nothing else changes.
+
+There `upgradeToPq` at pq-orbit ab9d310cc equals the upgrade of task 391.
+
+That upgrade ran the same checks.
+
+Then it upgraded the state with its finalized validator registrations only.
+
+So each statement of task 391 about validators carries over; builders are the behaviour change. -/
+theorem upgradeToPq_eq_finalized (config : Config) {pre : BeaconState preset .hegota}
+    (finalized : BuilderRegistrationsFinalized pre) :
+    upgradeToPq config pre = (do
+      let _ ← liftAccessor (liftArith do
+        let _ ← Uint64.divChecked pre.slot preset.SLOTS_PER_EPOCH
+        computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
+      upgradeToPqMerged config (withFinalizedValidatorRegistrations pre)) := by
+  have same : removeUnfinalizedRegistrations pre = withFinalizedValidatorRegistrations pre := by
+    unfold removeUnfinalizedRegistrations withFinalizedValidatorRegistrations
+    have kept : (pre.builderPqRegistrations (by decide)).data.filter
+        (fun r => decide (r.slot.toNat ≤
+          pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)) =
+        (pre.builderPqRegistrations (by decide)).data :=
+      Array.filter_eq_self.mpr fun r member => decide_eq_true (finalized r member)
+    simp only [kept]
+  unfold upgradeToPq
+  rw [same]
 
 /-- The lookahead of proposers does not read the departure queues. -/
 theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState preset fork)
