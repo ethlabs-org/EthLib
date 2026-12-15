@@ -472,8 +472,8 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
     set C₁ := Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)
     set W := attestingSet.core.data.toList.toFinset
     set H := honest.filter (· ∈ C₁)
-    have topH := topStake_le_mul_of (C := H) (fun v member => dCore v (Finset.mem_filter.mp member).2)
-      N
+    have topH := topStake_le_mul_of (C := H)
+      (fun v member => dCore v (Finset.mem_filter.mp member).2) N
     -- The core `t` reads has at most `CORE_SIZE` members.
     have sizedT :=
       run.attestingSetsSized sized (Nat.le_refl _) (getCurrentEpoch t) attestingSet read
