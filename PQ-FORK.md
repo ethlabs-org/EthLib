@@ -10355,7 +10355,7 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   The exact pre-PQ price needs the lemma that a validator active after `upgradeToPq` keeps its exit; that is left to the follow-up that needs it.
 - **The exceptions.** The validator of a legacy deposit is created with its exit at the current epoch and is never active (`pq/beacon-chain.md:1986`), so it counts on neither side.
   Exits that the upgrade assigns at the fork epoch (`PqUnqueuedExit`) leave the active set at the upgrade, before the first PQ epoch, so no step here sees them.
-- **The floors.** Inside the epoch, `block_floor` and `epoch_floor` keep the smaller of the balance and the effective balance, less what the steps charge.
+- **The floors.** Inside the epoch, `block_floor` and `run_floor` keep the smaller of the balance and the effective balance, less what the steps charge.
   The sweep pays only above the validator's own cap, and the switch to compounding leaves the activation balance, which is the cap of a validator that did not compound, so neither is charged.
   A consolidation source is not active when it pays, and the pending deposits only credit.
   At the slot that ends the epoch, `boundary_fall` reads the update: a fall below the read balance is less than one increment.
@@ -10376,8 +10376,61 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   At 1.249999999 ETH each, the residual is at most 10,559.999991552 ETH per epoch (`residualPerEpoch_mainnet`), against an exit churn of 512 to 2,048 ETH.
   Each slashed validator still active outside the attesting set adds 1.249999999 ETH.
   The count of validators whose effective balance can fall is read from the spec, not proved.
-- **Next step: rounding over a window.** Rounding does not compound for one validator: over any number of epochs its total fall should be at most its charged debits, plus the downward band and the upward band, less its credits.
-  That needs a two-sided ledger of each validator's credits and is not proved here.
+- **Rounding over a window.** pq-orbit-swarm task 425 bounds the fall over any number of epochs; see the next section.
 - **Scope.** The window-ledger callers of `Stop.charge_cutoff` and the three theorems of `StakeMovement` keep their pre-Gloas statements: lifting them is the a priori drift at PQ.
   The departure accounting that this theorem reads, `Stop` and `Stop.charge_endpoint`, holds inside PQ with `noCrossing` as it was.
   The upgrade step itself is out of scope.
+
+## From PQ, over any number of epochs, a fall in effective balance is booked
+
+pq-orbit-swarm task 425 proves the window form of the residual of task 419, per validator and over a set, on the base branch.
+`StakeFall/Ledger.lean` holds the two-sided ledger of a run, and `StakeFall/Window.lean` holds the bounds.
+
+- **The window.** It runs from a state `R` to a later state `y` along a run from PQ, any number of epochs apart.
+  Both ends are within their hysteresis bands (`Hysteresis`), as at the first state of an epoch entered by a PQ slot (`hysteresis_of_pq_boundary`).
+  The events are the run's replay (`Run.balanceEvents`) with every step included.
+- **The ledger.** `run_level`: from PQ, the balance at a position moves by exactly what the events credit and debit there.
+  `credits` and `debits` read each event's balances before and after, so no source is filtered out.
+  The passes that a step does not record keep every balance: the header, the randao, the payment of the builder, the deposit, withdrawal and builder requests, the preregistrations, the exit requests, the record of the payload, and the epoch's justification, inactivity scores, registry updates and reset (`parent_level`, `block_level`, `epoch_level`, `slot_level`).
+  From PQ no upgrade is due, so the upgrades after a slot record nothing (`upgradeBalanceReplay_of_pq`).
+- **Rounding does not compound.** At `R` the effective balance lies at most the downward band above the balance.
+  At `y`, below its cap, the balance lies at most the upward band above the effective balance.
+  So `window_fall` bounds the effective balance at `R` plus the credits by the effective balance at `y`, plus the penalties, the queued partial withdrawals, the other debits and `windowTerm`, the downward band plus the upward band.
+  A validator that ends at its cap has not fallen (`window_fall_at_cap`), since its cap only rises.
+- **The debits are within three parts** (`debits_le`): `penalties`, the recorded penalty passes; `partials`, the queued partial withdrawals, each booked through the exit churn as in task 419; and `otherDebits`.
+  `P + W + X` is a proved upper bound on the debits, distinct from the exact per-event net ledger of `run_level`.
+  The other debits are validator sweep payouts (including full withdrawals of exited validators), the switch excess and consolidation-source transfers.
+  At an arbitrary position they can be the whole balance: a fully withdrawable validator with 32 ETH, no queued partial and no penalty is swept to zero, so its other debits are 32 ETH.
+  `window_fall_charged` asks for activity at `y`, which rules out that full sweep.
+- **Statement change F1: the sweep's payout is a debit.** The task counted only penalties and queued partial withdrawals as debits, and rewards, deposits and consolidation receipts as credits.
+  That fails: at its cap the sweep pays every credit away, and the effective balance never rises.
+  A compounding validator at 2,048 ETH of balance and effective balance gets a top-up of 10 ETH, which the sweep pays back.
+  A queued partial withdrawal of 10 ETH that matures after that sweep is paid in a later payload, since within one payload the queued partials precede the sweep; it leaves 2,038 ETH, and the update lowers the effective balance to 2,038 ETH (`sweep_witness_lowered`).
+  Its penalties and queued partial withdrawals less its credits are 0, but it fell 10 ETH (`sweep_witness_exceeds`).
+  A credit that the sweep pays away above the cap appears on both sides, as a credit and as an other debit, so the other debits do not inflate the net fall of a validator below its cap.
+- **Statement change F2: the term is the two bands, not one Gwei less.** The update keeps an effective balance whose balance is exactly the upward band above it.
+  At `R` a validator has 64 ETH of effective balance over 63.75 ETH of balance, which the update keeps (`residual_witness_kept`).
+  A queued partial withdrawal of 0.750000001 ETH leaves 62.999999999 ETH, lowered to 62 ETH (`residual_witness_lowered`).
+  Then a block pays a separately matured partial of 0.749999999 ETH, which leaves 62.25 ETH.
+  At the next epoch transition an already eligible 1 ETH deposit is credited before the effective-balance updates, which read 63.25 ETH and keep 62 ETH (`window_witness_kept`).
+  The order matters: a top-up credited first, at an earlier transition, would show the update 63.999999999 ETH and raise 62 ETH to 63 ETH before the partial.
+  The fall is 2 ETH against 0.5 ETH of debits less credits: the two bands, 1.5 ETH on mainnet, exactly (`window_witness_tight`).
+  The path uses an old, non-legacy, active and unexited compounding key outside the attesting set, so with no rewards or other debits in between, that books its partial withdrawals in advance with distinct maturities (`pq/beacon-chain.md:2751-2789`); each is paid in full once mature (`electra/beacon-chain.md:1393-1405` at b4a00e5ab), and the deposit needs enough deposit churn and finality.
+  Both controls check arithmetic and the update's results; they are not reached runs.
+- **The rise side.** `window_rise`: below its cap at `R`, the effective balance at `y` plus the debits is at most the effective balance at `R`, the credits and the two bands.
+  At its cap at `R` it rises by at most the rise of its cap (`window_rise_at_cap`).
+  A cap rises when a switch to compounding raises it from the activation balance; the switch queues the balance above the activation balance again, which returns as a deposit credit.
+- **Over a set.** For any set of positions `S`, `window_fall_sum` bounds the total at `R` plus the fallers' credits by the total at `y`, the fallers' penalties, queued partial withdrawals and other debits, and `windowTerm` per faller (`fallersIn`).
+  `window_rise_sum` is the same shape over the risers below their cap at `R` (`risersIn`), plus the rise in cap of those at it (`cappedRisersIn`).
+  No term grows with the number of epochs.
+- **Without credits or other debits.** `window_fall_charged`: a validator active at `y` falls by at most its penalties, its queued partial withdrawals and the two bands.
+  The proof tracks the smaller of its balance and its cap at `R` (`run_floor`): a credit never lowers it, the sweep pays only above the cap, a switch to compounding leaves the activation balance, the old cap, and a consolidation source pays only once it has exited.
+  No other debit lowered that floor for an active validator.
+  `window_fall_charged_sum` is its set form, over members active at `y`: the form for the stayers of a core, which tasks 381 and 415 read.
+- **Premises.** The main bounds take a run from genesis, PQ at `R`, and the bands at both ends; the cap cases and the set forms also take `CapOrder`.
+  `window_fall_charged` and `window_fall_charged_sum` also take `RegistryWithinLimit` at `y`, which the sweep reads, as in task 419; the main bounds do not.
+  A reader supplies it from the room an anchor leaves with `Run.registryWithinLimit_of_room` (`ForkChoice/BlockRuns.lean`).
+- **The mainnet figure.** For `CORE_SIZE` = 6,144 members the one-time term is at most 6,144 × 1.5 ETH = 9,216 ETH (`windowTerm_core_mainnet`).
+  It replaces the per-epoch residual of up to 10,559.999991552 ETH of task 419, which grows with each epoch of a window.
+- **Scope.** Leavers are priced by task 419 at booking and by the core membership law at their exit; the bounds hold for any position, but their use is the members that stay.
+  The upgrade step is out of scope.
