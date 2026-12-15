@@ -755,4 +755,21 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := by simp only [inflowDef]; omega
 
+/-- **Under ordered exits, a validator with no exit is not withdrawn at any epoch.**
+
+Its withdrawable epoch is at least its exit, `FAR_FUTURE_EPOCH`, so it is that too. -/
+theorem not_withdrawn_of_exit_far {f : Fork} {s : BeaconState preset f} (ordered : ExitsOrdered s)
+    {i : ℕ} {v : Validator} (found : s.validators.data[i]? = some v)
+    (far : v.exitEpoch = FAR_FUTURE_EPOCH) (epoch : Epoch) :
+    ¬ v.withdrawableEpoch < epoch := by
+  have le := ordered v (Array.mem_of_getElem? found)
+  rw [far] at le
+  intro early
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have bounded := epoch.toNat_lt
+  change epoch.toNat < 2 ^ 64 at bounded
+  have := UInt64.le_iff_toNat_le.mp le
+  have := UInt64.lt_iff_toNat_lt.mp early
+  omega
+
 end EthLib.Consensus.Models.Network
