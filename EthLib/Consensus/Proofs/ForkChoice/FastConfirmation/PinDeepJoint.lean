@@ -767,4 +767,47 @@ theorem active_or_idle_of_fallWeightB_pos (window : RingWindow preset)
   · exact .inl (active_now_of_prev_of_later holds toCounted (Nat.le_refl _) prev later
       (UInt64.le_iff_toNat_le.mpr from_))
 
+/-- A key active at a state's epoch is upcoming there, for a window that reaches that epoch. -/
+theorem pinUpcomingAt_of_active_now {state : BeaconState preset fork} {windowEnd : Epoch} {i : ℕ}
+    (reach : getCurrentEpoch state ≤ windowEnd)
+    (active : isActiveAt state (getCurrentEpoch state) i = true) :
+    pinUpcomingAt state windowEnd i = true := by
+  simp [pinUpcomingAt, reach, active]
+
+/-- **A key with a positive fall weight on A at an end is upcoming there, or was idle before it.**
+
+The window reaches the end's epoch. -/
+theorem upcoming_or_idle_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) (holds : Invariant z)
+    (toPulled : Run config checks ⟨.pq, z⟩ ⟨.pq, pulled⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {windowEnd : Epoch} (reach : getCurrentEpoch z ≤ windowEnd)
+    (pos : 0 < fallWeightA config pq pulled voters updates v (getCurrentEpoch z).toNat) :
+    pinUpcomingAt z windowEnd v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false :=
+  (active_or_idle_of_fallWeightA_pos window twoSlots genesis pre branch wf holds toPulled
+    pos).imp_left (pinUpcomingAt_of_active_now reach)
+
+/-- **A key with a positive fall weight on B at an end is upcoming there, or was idle before it.**
+
+The window reaches the end's epoch. -/
+theorem upcoming_or_idle_of_fallWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wf : AttestingSetsWellFormed counted) (holds : Invariant z)
+    (toCounted : Run config checks ⟨.pq, z⟩ ⟨.pq, counted⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {windowEnd : Epoch} (reach : getCurrentEpoch z ≤ windowEnd)
+    (pos : 0 < fallWeightB config pq counted voters updates v (getCurrentEpoch z).toNat) :
+    pinUpcomingAt z windowEnd v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false :=
+  (active_or_idle_of_fallWeightB_pos window twoSlots genesis pre branch wf holds toCounted
+    pos).imp_left (pinUpcomingAt_of_active_now reach)
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
