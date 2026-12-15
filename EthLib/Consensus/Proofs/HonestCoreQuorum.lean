@@ -64,7 +64,9 @@ Stakes are effective balances at `state`.
 
 During a leak with a nonempty core nothing enters, so the margin is not used.
 
-A slack `S` added to the margin carries over to the result. -/
+A slack `S` added to the margin carries over to the result.
+
+`C` bounds the core entry churn, wherever it is read. -/
 theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {candidates core : List ValidatorIndex}
     {previousSet : AttestingSet preset}
@@ -75,10 +77,11 @@ theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fo
     (members : ∀ v ∈ honest, v ∈ previousSet.core.data.toList)
     (active : ∀ v ∈ honest, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       isActiveValidator validator epoch = true)
-    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn)
+    {C : Nat}
+    (churnLe : ∀ churn, getCoreEntryChurnLimit config state = .ok churn → churn.toNat ≤ C)
     (S : Nat)
     (margin : 2 * stake (effectiveBalanceNat state) previousSet.core.data.toList.toFinset +
-        2 * ((state.coreEntryBalance pq).toNat + churn.toNat) + S ≤
+        2 * ((state.coreEntryBalance pq).toNat + C) + S ≤
       3 * stake (effectiveBalanceNat state) honest) :
     2 * stake (effectiveBalanceNat state) core.toFinset + S ≤
       3 * stake (effectiveBalanceNat state) (honest.filter (· ∈ core)) := by
@@ -135,9 +138,7 @@ theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fo
     have noDisplaced : stake w Dset = 0 := by simp [Dset, stake]
     have noAdmitted : stake w ([] : List ValidatorIndex).toFinset = 0 := by simp [stake]
     omega
-  · obtain rfl : churn' = churn := by
-      rw [churnOk] at churnOk'
-      exact (Except.ok.inj churnOk').symm
+  · have bound := churnLe churn' churnOk'
     change (admitted.map w).sum + 2 * (displaced.map w).sum + _ ≤ _ at budget
     omega
 
@@ -158,10 +159,11 @@ theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq 
     (honest : Finset ValidatorIndex) (members : honest ⊆ Models.Network.updateRead pq update)
     (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
       isActiveValidator validator (getCurrentEpoch update + 2) = true)
-    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config update = .ok churn)
+    {C : Nat}
+    (churnLe : ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
     (S : Nat)
     (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) + S ≤
+        2 * ((update.coreEntryBalance pq).toNat + C) + S ≤
       3 * stake (effectiveBalanceNat update) honest) :
     2 * stake (effectiveBalanceNat update) (Models.Network.updateWritten config pq update) + S ≤
       3 * stake (effectiveBalanceNat update)
@@ -226,7 +228,7 @@ theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq 
     simp
   rw [filterEq]
   exact computeCoreIndicesFrom_honestQuorum coreOk previousEpochOk previousOk
-    honest (fun v member => List.mem_toFinset.mp (members member)) active churnOk S margin
+    honest (fun v member => List.mem_toFinset.mp (members member)) active churnLe S margin
 
 /-- Two states with the same validators weigh every set alike. -/
 theorem stake_balanceAt_of_validators {fork' : Fork} {state : BeaconState preset fork}
@@ -256,10 +258,11 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
     (honest : Finset ValidatorIndex) (members : honest ⊆ Models.Network.updateRead pq update)
     (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
       isActiveValidator validator (getCurrentEpoch update + 2) = true)
-    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config update = .ok churn)
+    {C : Nat}
+    (churnLe : ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
     (S : Nat)
     (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) + S ≤
+        2 * ((update.coreEntryBalance pq).toNat + C) + S ≤
       3 * stake (effectiveBalanceNat update) honest) :
     ∃ (after : BeaconState preset fork)
       (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩)
@@ -273,7 +276,7 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
   have updatedPq : processAttestingSetUpdate config update pq = .ok next := by
     have edge := EpochStage.action_cases.mp updated
     simpa only [EpochStage.Edge, pq, ↓reduceDIte] using edge
-  have quorum := updateWritten_honestQuorum lookahead updatedPq honest members active churnOk
+  have quorum := updateWritten_honestQuorum lookahead updatedPq honest members active churnLe
     S margin
   refine ⟨after, computed, pre, post, split, ?_⟩
   rw [stake_balanceAt_of_validators (congrArg (·.data) same),
@@ -577,16 +580,16 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
     (two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2)
     {attestingSet : AttestingSet preset}
     (read : getAttestingSet t pq (getCurrentEpoch t) = .ok attestingSet)
-    {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F M N : Nat}
+    {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F M N C : Nat}
     (atUpdate : ∀ mid update, Models.Network.Run.UpdateAt run mid update →
       getCurrentEpoch update = getCurrentEpoch x →
       Models.Network.updateRead pq update = Models.Network.heldCore pq x (getCurrentEpoch x + 1) →
       (∀ v ∈ honest.filter (· ∈ Models.Network.updateRead pq update), ∃ validator,
         update.validators.data[v.toNat]? = some validator ∧
           isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
-      ∃ churn, getCoreEntryChurnLimit config update = .ok churn ∧
+      (∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C) ∧
         2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-            2 * ((x.coreEntryBalance pq).toNat + churn.toNat) +
+            2 * ((x.coreEntryBalance pq).toNat + C) +
             (2 * R + 3 * F + 3 * (N * M)) ≤
           3 * stake (effectiveBalanceNat update)
             (honest.filter (· ∈ Models.Network.updateRead pq update)))
@@ -605,9 +608,9 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
   classical
   obtain ⟨mid, update, after, input, updateEpoch, readEq, coreEq, same, -, ⟨post⟩, carry⟩ :=
     Run.core_two_epochs lookahead three pq run sized nodup two
-  obtain ⟨active, churn, churnOk, marginX⟩ := atUpdate mid update input updateEpoch readEq
+  obtain ⟨active, churnLe, marginX⟩ := atUpdate mid update input updateEpoch readEq
   have margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-      2 * ((update.coreEntryBalance pq).toNat + churn.toNat) + (2 * R + 3 * F + 3 * (N * M)) ≤
+      2 * ((update.coreEntryBalance pq).toNat + C) + (2 * R + 3 * F + 3 * (N * M)) ≤
       3 * stake (effectiveBalanceNat update)
         (honest.filter (· ∈ Models.Network.updateRead pq update)) := by
     omega
@@ -617,7 +620,7 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
     simpa only [EpochStage.Edge, pq, ↓reduceDIte] using this
   have quorum := updateWritten_honestQuorum lookahead edge
     (honest.filter (· ∈ Models.Network.updateRead pq update))
-    (fun _ member => (Finset.mem_filter.mp member).2) active churnOk _ margin
+    (fun _ member => (Finset.mem_filter.mp member).2) active churnLe _ margin
   -- The written core is the one `t` reads.
   have epochT : getCurrentEpoch x + 2 = getCurrentEpoch t := UInt64.toNat_inj.mp (by
     rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl,
@@ -658,7 +661,7 @@ Its carry term reads `x`'s carry. -/
 theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {x : BeaconState preset .pq}
     (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
-    (honest : Finset ValidatorIndex) {R F M N : Nat}
+    (honest : Finset ValidatorIndex) {R F M N C : Nat}
     (rises : ∀ (s t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, t⟩) →
       ∀ attestingSet : AttestingSet preset,
         getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
@@ -688,9 +691,9 @@ theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       (∀ v ∈ honest.filter (· ∈ Models.Network.updateRead (by decide) update), ∃ validator,
         update.validators.data[v.toNat]? = some validator ∧
           isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
-      ∃ churn, getCoreEntryChurnLimit config update = .ok churn ∧
+      (∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C) ∧
         2 * stake (effectiveBalanceNat update) (Models.Network.updateRead (by decide) update) +
-            2 * ((x.coreEntryBalance (by decide)).toNat + churn.toNat) +
+            2 * ((x.coreEntryBalance (by decide)).toNat + C) +
             (2 * R + 3 * F + 3 * (N * M)) ≤
           3 * stake (effectiveBalanceNat update)
             (honest.filter (· ∈ Models.Network.updateRead (by decide) update))) :
