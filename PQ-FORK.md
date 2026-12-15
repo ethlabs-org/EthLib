@@ -1111,7 +1111,7 @@ At f66bfa8c9, `attester_slashings_of_one_validator_at_count_limit` agrees, and E
 The two invalid cases fail on the slashing-signature count before the state root is read, so they agree with either type.
 The generator's cases, among them the block attestation cases, have the same bytes at f66bfa8c9 and at its parent `585ec6e07`.
 
-`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) is 1,894, and a signature is that many bytes, as `pq-orbit` declares at f66bfa8c9 and at `21ca930a0`.
+`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) was 1,894 at f66bfa8c9 and `21ca930a0`, and a signature is that many bytes; from pq-orbit-swarm task 450 it is 2,264.
 The test signatures come from `py-lean-pq` 0.23.0b3, the version that both commits lock.
 
 The spec sites read the list:
@@ -4755,7 +4755,7 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   A new builder needs no signature, holds the XMSS key, and a legacy deposit starts its exit at once.
   Before, an XMSS-prefixed deposit pushed a `BuilderPQRegistration` and other new builders exited by the `bda788d40` rule.
   `addBuilderToRegistry` takes the XMSS key of the new builder, by default `Validator.zeroKey`; the PQ layout stores it, so a new PQ builder with the zero key gave a wrong state root.
-- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[12:]`, legacy or not.
+- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[8:]` (`pubkey[12:]` at the pin), legacy or not.
 - **Validator preregistrations** (`:3043–3068`) refuse the key of a validator and a key that a pending deposit names through `compute_deposit_pubkey` (`is_pending_validator`, `:1285`).
   Before, EthLib compared the raw 48-byte key of each pending deposit, so a pending legacy deposit of the derived key did not block the request, and it also refused keys that Heze registrations named.
 - **Builder preregistrations** (`:3078–3099`) refuse only a preregistered key and the key of a builder.
@@ -4767,7 +4767,7 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
 - **Withdrawal and consolidation requests** (`:2862`, `:2971`) return at once on a legacy key, as the pin's first lines do (`:2864–2865`, `:2976–2979`).
   The guards come before the switch check and the consolidation churn, so EthLib no longer fails where the pin returns.
   Past the guards, EthLib keeps the Electra lookup, which compares the whole 48-byte key.
-  `LegacyRequests` proves that it agrees with the pin's `pubkey[12:]` lookup on a registry in request form:
+  `LegacyRequests` proves that it agrees with the spec's `pubkey[8:]` lookup (`pubkey[12:]` at the pin) on a registry in request form:
   - `processWithdrawalRequest_legacy` and `processConsolidationRequest_legacy`: a request with a legacy key returns `.ok state`, with no premise on the registry;
   - `findValidatorByPubkey_legacy`: a legacy key names no validator in request form;
   - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 40 bytes.
@@ -5304,7 +5304,7 @@ The checks below all failed on that head.
   L0 owns the follow-up to route the affected protocols and test the spec's fork contexts.
 
 The assembly's only failure absent from the baseline used old Heze registration widths.
-The proposer test uses the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
+The proposer test used the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
 
 ## PQ flag rewards use the previous attesting set
 
