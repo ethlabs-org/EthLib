@@ -2979,4 +2979,71 @@ theorem Run.CoreLedger.lastRead (window : RingWindow preset) {fork : Fork} (pq :
     exact absurd (UInt64.lt_of_le_of_lt low high) (UInt64.lt_irrefl _)
   rw [heldCore_congr (kept.attesting pq _ apart), same, coreN]
 
+/-- **A member of a later state's previous core, not held at `x`, was admitted early enough.**
+
+Take a state `y` of a tail from `x`, in a later epoch, and a ledger of the tail.
+
+Take a member of `y`'s previous core that no core of `x` holds.
+
+An update of the ledger before its last admitted it: that is task 473's `early` premise.
+
+The ledger to `y`'s previous epoch admitted it, and its last update reads that epoch's core. -/
+theorem previousCore_admitted_early (window : RingWindow preset) (caps : CapOrder preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
+    {churn : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn long) {v : ValidatorIndex}
+    (previous : v ∈ heldCore pq y (getPreviousEpoch y)) (notHeld : v ∉ heldCores pq x) :
+    ∃ i, ∃ hi : i < long.length, i + 1 < long.length ∧
+      v ∈ updateWritten config pq long[i] \ updateRead pq long[i] := by
+  -- Split the tail at its last epoch before `y`'s.
+  obtain ⟨z', pre, rest, epochZ, split⟩ :=
+    Run.exists_epoch_split tail ((getCurrentEpoch y).toNat - 1)
+      (by change (getCurrentEpoch x).toNat ≤ _; omega)
+      (by change _ ≤ (getCurrentEpoch y).toNat; omega)
+  obtain ⟨zf, z⟩ := z'
+  obtain rfl : zf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  change (getCurrentEpoch z).toNat = _ at epochZ
+  -- `y`'s previous core is `z`'s current core, which no transition between them writes.
+  have previousEq : getPreviousEpoch y = getCurrentEpoch z :=
+    UInt64.toNat_inj.mp (by rw [getPreviousEpoch_toNat]; omega)
+  obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq rest
+  cases eq
+  have apart : RingApart z y (getCurrentEpoch z) :=
+    RingApart.of_window window.lookahead window.three (by omega) (by omega)
+  rw [previousEq, heldCore_congr (kept.attesting pq _ apart)] at previous
+  -- The ledger to `z` admitted the member.
+  obtain ⟨short, ledger, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
+  have heldZ : v ∈ heldCores pq z := by
+    unfold heldCores
+    exact Finset.mem_union_left _ (Finset.mem_union_right _ previous)
+  rcases coreLedger_joined window.lookahead ledger heldZ with old | ⟨u, inShort, entered, -⟩
+  · exact absurd old notHeld
+  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem inShort
+  -- Not by its last update, which reads `z`'s current core.
+  have notLast : j + 1 < short.length := by
+    by_contra last
+    have jEq : j = short.length - 1 := by omega
+    subst jEq
+    rw [← Run.CoreLedger.lastRead window pq ledger (by omega)] at entered
+    exact (Finset.mem_sdiff.mp entered).2 previous
+  -- The tail's ledger has that update at the same index.
+  have lengthShort := ledger.length
+  have lengthLong := ledgerTail.length
+  have hi : j < long.length := by omega
+  obtain ⟨mid, onRun, -, -⟩ := ledger.onRun j hj
+  have input : Run.UpdateAt tail mid short[j] := by
+    obtain ⟨slotRun, next, computed, contains, more⟩ := onRun
+    exact ⟨slotRun, next, computed,
+      split ▸ (Run.contains_append pre rest _).mpr (.inl contains), more⟩
+  obtain ⟨mid', onRun', -, -⟩ := ledgerTail.onRun j hi
+  have same := Run.UpdateAt.unique pq input onRun' (UInt64.toNat_inj.mp
+    ((ledger.epochAt j hj).trans (ledgerTail.epochAt j hi).symm))
+  exact ⟨j, hi, by omega, same ▸ entered⟩
+
 end EthLib.Consensus.DirectSafety
