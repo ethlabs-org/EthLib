@@ -5,14 +5,14 @@ public import EthLib.Base.ListEq
 /-!
 # Proofs: `ListEq`
 
-The comparisons of `Base.ListEq` agree with Lean core's `==` and `decide (=)` on vectors.
+The comparisons of `Base.ListEq` agree with Lean core's Boolean and decided equality on vectors.
 -/
 
 @[expose] public section
 
 namespace EthLib.Base
 
-/-- `vectorBEq` is Lean core's `==` on vectors. -/
+/-- `vectorBEq` is Lean core's Boolean equality on vectors. -/
 @[simp] theorem vectorBEq_eq_beq {α : Type u} [BEq α] {n : Nat} (a b : Vector α n) :
     vectorBEq a b = (a == b) := by
   rcases a with ⟨a, rfl⟩
@@ -20,7 +20,7 @@ namespace EthLib.Base
   simp only [vectorBEq, Vector.toList_mk, Vector.mk_beq_mk]
   exact Array.beq_toList a b
 
-/-- With a lawful `==`, `vectorBEq` holds exactly when the vectors are equal. -/
+/-- With a lawful Boolean equality, `vectorBEq` holds exactly when the vectors are equal. -/
 theorem vectorBEq_iff_eq {α : Type u} [BEq α] [LawfulBEq α] {n : Nat} {a b : Vector α n} :
     vectorBEq a b = true ↔ a = b := by
   rw [vectorBEq_eq_beq, beq_iff_eq]

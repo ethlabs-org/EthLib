@@ -177,7 +177,7 @@ def payloadMatches (state : BeaconState preset fork) (gloas : .glamsterdam ≤ f
     | throw (.bitOutOfRange position)
   return data.index == if available then 1 else 0
 
-/-- `c == d` for checkpoints, with the roots compared through their lists. -/
+/-- The Boolean equality of two checkpoints, with the roots compared through their lists. -/
 def checkpointBEq (c d : Checkpoint) : Bool :=
   c.epoch == d.epoch && Base.vectorBEq c.root d.root
 
