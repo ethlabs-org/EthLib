@@ -4384,7 +4384,8 @@ The Python suite checks the periods against the three tables of the rule, except
 ### Inactivity leak
 
 `Consensus/Proofs/Transition/InactivityLeakBound.lean` bounds the number of epochs after which a leak brings the effective balance of an absent validator to a threshold.
-`InactivityLeakStake.lean` deduces that the voters then hold two thirds of the active stake.
+`InactivityLeakStake.lean` deduces that the voters then hold two thirds of the active stake, before PQ.
+From PQ the active stake is the core and the orbit while justification counts the core, so these theorems and `twoThirds_of_leakRun` take `fork < .pq`; `InactivityLeakCore.lean` has the core forms.
 Both take the balance, the score and the effective balance of each epoch as given sequences.
 
 `InactivityLeakEpoch.lean` proves one link of that derivation: the leak lasts from one slot or epoch transition to the next, unless finality advances.

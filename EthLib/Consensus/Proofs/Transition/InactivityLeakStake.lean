@@ -6,7 +6,13 @@ public import EthLib.Consensus.Proofs.Transition.FfgStake
 /-!
 # Proofs: the voters hold two thirds of the active stake after a leak
 
-Justification needs the voters to hold two thirds of the active balance.
+Before PQ, justification needs the voters to hold two thirds of the active balance.
+
+From PQ it counts the core, and two thirds of the core and the orbit need not be two thirds of it.
+
+`InactivityLeakCore` has the core forms, so the theorems here hold before PQ only.
+
+`orbitVoters_mainnet` is the mainnet control.
 
 The trace bound caps the effective balance of an absent validator after the epochs of a leak.
 
@@ -31,16 +37,20 @@ open Base Uint64 Models
 
 variable {preset : Preset} {fork : Base.Fork} {state : BeaconState preset fork}
 
-/-- The voters hold two thirds of the active balance when the absent stake is small.
+/-- Before PQ, the voters hold two thirds of the active balance when the absent stake is small.
 
 That happens once a leak brings the effective balance of each absent validator low enough.
+
+From PQ the active balance is the core and the orbit, while justification counts the core.
+
+There `twoThirds_of_coreBalance_le` is the form to use.
 
 Twice the active balance is then at most three times the balance of the voters. -/
 theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents : List Nat}
     -- The registry must stay within its limit, so that each position is its own index.
     {threshold : Nat} {total voterTotal : Gwei} (within : state.RegistryWithinLimit)
-    -- From PQ the active balance counts the attesting set, whose members are registered and active.
-    (inRange : AttestingSetsInRange state) (activeSets : AttestingSetsActive state)
+    -- The state is before PQ, where the active balance counts every active validator.
+    (before : fork < .pq)
     -- The active balance counts the effective balance of each active validator.
     (active : getTotalActiveBalance state = .ok total)
     (voting : getTotalBalance state voters = .ok voterTotal)
@@ -55,6 +65,9 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
     (strong : 2 * absents.length * threshold ≤ voterTotal.toNat) :
     2 * total.toNat ≤ 3 * voterTotal.toNat := by
   classical
+  -- Before PQ no attesting set is read.
+  have inRange := AttestingSetsInRange.of_lt before state
+  have activeSets : AttestingSetsActive state := fun pq => absurd pq (Nat.not_le_of_lt before)
   obtain ⟨-, -, activeEq⟩ := getTotalBalance_ok_iff_stake.mp (getTotalActiveBalance_ok active)
   obtain ⟨-, -, voterEq⟩ := getTotalBalance_ok_iff_stake.mp voting
   set weight : ValidatorIndex → ℕ := fun index => balanceAt state index.toNat with hweight
@@ -98,7 +111,7 @@ theorem twoThirds_of_effectiveBalance_le {voters : List ValidatorIndex} {absents
   simp only [Nat.max_def] at strong ⊢
   split_ifs at strong ⊢ <;> omega
 
-/-- After an explicit number of leak epochs, the voters hold two thirds of the active balance.
+/-- Before PQ, after a number of leak epochs, the voters hold two thirds of the active balance.
 
 Each absent validator follows a trace of the leak, as in the bound on its effective balance.
 
@@ -115,8 +128,8 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     --
     -- Each total balance is at least one increment, as in the justification test.
     (within : state.RegistryWithinLimit)
-    -- From PQ the active balance counts the attesting set, whose members are registered and active.
-    (inRange : AttestingSetsInRange state) (activeSets : AttestingSetsActive state)
+    -- The state is before PQ, where the active balance counts every active validator.
+    (before : fork < .pq)
     (active : getTotalActiveBalance state = .ok total)
     -- The voters are meant to be the unslashed attesters of the target, but any list works.
     --
@@ -178,7 +191,7 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     --
     -- It is at most three times the balance of the voters.
     2 * total.toNat ≤ 3 * voterTotal.toNat := by
-  refine twoThirds_of_effectiveBalance_le (threshold := threshold) within inRange activeSets
+  refine twoThirds_of_effectiveBalance_le (threshold := threshold) within before
     active voting covered
     (fun j absent inside => ?_) strong
   rw [final j absent inside]
@@ -188,5 +201,18 @@ theorem twoThirds_of_leak {voters : List ValidatorIndex} {absents : List Nat}
     (largestAligned j absent) thresholdAligned (startAbove j absent) (stays j absent)
     (scored j absent) (penalized j absent) (updated j absent) (between j absent)
     (Nat.le_trans (leakEpochs_mono (by omega)) long)
+
+/-- Two thirds of the core and the orbit need not be two thirds of the core.
+
+With equal weights, the whole orbit of 2,048 and 3,414 of the 6,144 core seats vote.
+
+They are 5,462 of 8,192, at least two thirds; the core seats are below two thirds of 6,144.
+
+So `twoThirds_of_leakRun` and the theorems of `InactivityLeakStake` hold before PQ only. -/
+theorem orbitVoters_mainnet :
+    2 * (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORBIT_SIZE.toNat) ≤
+        3 * (Config.mainnet.ORBIT_SIZE.toNat + 3414) ∧
+      3 * 3414 < 2 * Config.mainnet.CORE_SIZE.toNat := by
+  decide
 
 end EthLib.Consensus
