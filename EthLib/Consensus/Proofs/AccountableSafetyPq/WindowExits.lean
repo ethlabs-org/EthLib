@@ -603,6 +603,39 @@ theorem isActiveAt_of_unexited {fork : Fork} {s : BeaconState preset fork} {v : 
     simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨activated, unexited ▸ before⟩⟩
 
+/-- **A member still active at a later state is held there, or a given ledger popped it.**
+
+Take a member of the source's next core that is still active at `m`, one epoch after `m`'s.
+
+It is in `m`'s next core, or an update of the ledger dropped it while it was still active. -/
+theorem held_or_popped_in (window : RingWindow preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    {pq : .pq ≤ fork} {source m : BeaconState preset fork}
+    (toSource : Run config checks g ⟨fork, source⟩)
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq run m churn updates)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
+    (room : (getCurrentEpoch m).toNat + 1 < 2 ^ 64)
+    (active : isActiveAt m (getCurrentEpoch m + 1) v.toNat = true) :
+    v ∈ heldCore pq m (getCurrentEpoch m + 1) ∨
+      ∃ i, ∃ h : i < updates.length,
+        v ∈ updateRead pq updates[i] ∧ v ∉ updateWritten config pq updates[i] ∧
+        ∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true := by
+  by_cases stays : v ∈ heldCore pq m (getCurrentEpoch m + 1)
+  · exact .inl stays
+  right
+  obtain ⟨i, h, read, notWritten, split⟩ :=
+    Run.CoreLedger.leaves window genesis toSource ledger start stays
+  refine ⟨i, h, read, notWritten, split.resolve_right fun inactive => ?_⟩
+  -- The update ran before `m`'s epoch, so `m`'s next epoch is past the one it wrote.
+  have length := ledger.length
+  have late : (getCurrentEpoch source).toNat + i + 2 ≤ (getCurrentEpoch m + 1).toNat := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+    omega
+  rw [inactive _ late] at active
+  cases active
+
 /-- **A member still active at a later state is held there, or was popped on the way.**
 
 Take a member of the source's next core that is still active at `m`, one epoch after `m`'s.
@@ -622,22 +655,10 @@ theorem held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
           v ∈ updateRead pq updates[i] ∧ v ∉ updateWritten config pq updates[i] ∧
           ∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
             isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true := by
-  by_cases stays : v ∈ heldCore pq m (getCurrentEpoch m + 1)
-  · exact .inl stays
-  right
   obtain ⟨updates, ledger, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis toSource run
-  refine ⟨updates, ledger, ?_⟩
-  obtain ⟨i, h, read, notWritten, split⟩ :=
-    Run.CoreLedger.leaves window genesis toSource ledger start stays
-  refine ⟨i, h, read, notWritten, split.resolve_right fun inactive => ?_⟩
-  -- The update ran before `m`'s epoch, so `m`'s next epoch is past the one it wrote.
-  have length := ledger.length
-  have late : (getCurrentEpoch source).toNat + i + 2 ≤ (getCurrentEpoch m + 1).toNat := by
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
-    omega
-  rw [inactive _ late] at active
-  cases active
+  exact (held_or_popped_in window genesis toSource ledger start room active).imp_right
+    fun popped => ⟨updates, ledger, popped⟩
 
 /-- **A member of a PQ state's next core is activated by that core's epoch at any later state.**
 
@@ -763,26 +784,27 @@ Take a state `y` of a tail from `x`, at least one epoch on.
 
 The member is active, at `y`'s epoch, at the tail's last state `z` before `y`'s epoch boundary.
 
-Then it is in `y`'s current core, or an update of the run from `x` to `z` popped it. -/
-theorem held_current_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+Then it is in `y`'s current core, or an update of a ledger of the run from `x` to `z` popped it. -/
+theorem held_current_or_popped (window : RingWindow preset)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
-    (shared : Run config checks g ⟨fork, x⟩) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
+    (shared : Run config checks g ⟨fork, x⟩) {pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩}
+    {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre z churn updates)
     (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
     (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
     {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
     (active : isActiveAt z (getCurrentEpoch z + 1) v.toNat = true) :
     v ∈ heldCore pq y (getCurrentEpoch y) ∨
-      ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
-        ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+      ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
   have room : (getCurrentEpoch z).toNat + 1 < 2 ^ 64 := by
     have := (getCurrentEpoch y).toNat_lt_size
     simp only [UInt64.size] at this
     omega
-  rcases held_or_popped window caps genesis pq shared pre start room active with
-    held | ⟨updates, ledger, i, h, inRead, notWritten, validator, found, stillActive⟩
+  rcases held_or_popped_in window genesis shared ledger start room active with
+    held | ⟨i, h, inRead, notWritten, validator, found, stillActive⟩
   · exact .inl (heldCore_current_of_run window pq rest next ▸ held)
-  · refine .inr ⟨updates, ledger, i, h, ?_⟩
+  · refine .inr ⟨i, h, ?_⟩
     unfold updatePopped
     exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
       validator, found, stillActive⟩
@@ -795,12 +817,14 @@ Let the member's key at `y` be unslashed there and outside `y`'s current and pre
 
 Then its exit at `y` was set by the tail, lands by `y`'s epoch and was charged.
 
-Or its exit was set at `x` and lands by `y`'s epoch, or an update of the run to `z` popped it. -/
-theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+Or its exit was set at `x` and lands by `y`'s epoch, or an update of the ledger popped it. -/
+theorem departed_booked_or_popped (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
     (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
+    {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre z churn updates)
     (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
     (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
     {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
@@ -811,8 +835,7 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
         w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
         ∃ charge ∈ (pre.append rest).departureCharges, charge.index = v.toNat) ∨
       (old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat) ∨
-      ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
-        ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+      ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
   classical
   have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
   change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch z).toNat at later
@@ -823,7 +846,7 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
     rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
   by_cases active : isActiveAt z (getCurrentEpoch z + 1) v.toNat = true
   · -- Still active at `y`'s epoch at `z`: held in `y`'s current core, or popped.
-    rcases held_current_or_popped window caps genesis pq shared pre rest next start active with
+    rcases held_current_or_popped window genesis pq shared ledger rest next start active with
       held | popped
     · refine absurd ?_ departed
       unfold recentRefKeys
@@ -941,8 +964,10 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
   have nextEpoch : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1 := by
     change (getCurrentEpoch z).toNat = _ at epochZ
     omega
-  rcases departed_booked_or_popped window caps twoSlots genesis pq shared pre' rest' nextEpoch
-      start found read (sameKey.trans key ▸ departed) (sameKey.trans key ▸ unslashed) with
+  obtain ⟨updates, ledger, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre'
+  rcases departed_booked_or_popped window twoSlots genesis pq shared pre' ledger rest'
+      nextEpoch start found read (sameKey.trans key ▸ departed) (sameKey.trans key ▸ unslashed) with
     ⟨unset, assigned, landed, charge, charged, index⟩ | set | popped
   · exact .inl ⟨w, read, unset, assigned, landed, charge, split ▸ charged, index⟩
   · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
@@ -951,7 +976,7 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
     rw [read] at atY
     cases atY
     exact .inr (.inl ⟨set, life.exitEpoch set ▸ landed⟩)
-  · exact .inr (.inr ⟨z, pre', rest', split.symm, popped⟩)
+  · exact .inr (.inr ⟨z, pre', rest', split.symm, updates, ledger, popped⟩)
 
 /-- **At each booking of a tail from `x`, a member of `x`'s next core is held by key or popped.**
 
