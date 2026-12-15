@@ -129,7 +129,7 @@ theorem getIndexedPayloadAttestation_spec {config : Config} {state : BeaconState
       indexed.attestingIndices.data.toList =
         (ptcAttesters committee attestation.aggregationBits).mergeSort (· ≤ ·) ∧
       indexed.data = attestation.data ∧ indexed.signature = attestation.signature := by
-  simp only [getIndexedPayloadAttestation, bind_ok_iff, pure, Except.pure,
+  simp only [getIndexedPayloadAttestation, Base.mergeSort_eq, bind_ok_iff, pure, Except.pure,
     Except.ok.injEq] at computed
   obtain ⟨committee, found, rfl⟩ := computed
   exact ⟨committee, found, by simp, rfl, rfl⟩
@@ -164,7 +164,7 @@ theorem isValidIndexedPayloadAttestation_eq_false {config : Config} {checks : Si
       ¬attestation.attestingIndices.data.toList.Pairwise (· ≤ ·)) :
     isValidIndexedPayloadAttestation config checks state attestation = .ok false := by
   have guard := malformed.imp id fun unsorted same => unsorted (eq_mergeSort_iff_pairwise.mp same)
-  simp only [isValidIndexedPayloadAttestation, ite_eq_left guard]
+  simp only [isValidIndexedPayloadAttestation, Base.mergeSort_eq, ite_eq_left guard]
   rfl
 
 /-- An indexed vote fails with the first of its indices past the registry.
@@ -185,7 +185,7 @@ theorem isValidIndexedPayloadAttestation_eq_error {config : Config} {checks : Si
     rintro (empty | unsorted)
     · simp [split] at empty
     · exact unsorted (eq_mergeSort_iff_pairwise.mpr sorted)
-  simp only [isValidIndexedPayloadAttestation, ite_eq_right guard]
+  simp only [isValidIndexedPayloadAttestation, Base.mergeSort_eq, ite_eq_right guard]
   rw [Array.mapM_eq_mapM_toList, List.toList_toArray, split, List.mapM_append]
   -- The keys of the indices before the first one past the registry are read.
   obtain ⟨keys, read⟩ := mapM_exists_ok (xs := before) (f := fun index =>
@@ -270,7 +270,7 @@ theorem isValidIndexedPayloadAttestation_eq_ok_true_iff {config : Config}
       guard (.inl empty)
     have sorted := eq_mergeSort_iff_pairwise.mp (Classical.not_not.mp fun unsorted =>
       guard (.inr unsorted))
-    simp only [isValidIndexedPayloadAttestation, ite_eq_right guard]
+    simp only [isValidIndexedPayloadAttestation, Base.mergeSort_eq, ite_eq_right guard]
     simp only [Array.mapM_eq_mapM_toList, ne_eq, nonempty, not_false_eq_true, sorted, true_and]
     cases read : attestation.attestingIndices.data.toList.mapM (fun index =>
         liftAccessor (getValidator state index) >>= fun validator => pure validator.pubkey) with

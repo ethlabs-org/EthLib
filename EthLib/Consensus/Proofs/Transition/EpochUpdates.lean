@@ -388,7 +388,7 @@ theorem activationEpochAt_setValidatorAt {index : Nat} {validator : Validator}
 theorem activationEpochAt_of_mem_activationQueue (within : state.RegistryWithinLimit)
     {index : ValidatorIndex} (member : index ∈ activationQueue state) :
     activationEpochAt state index = .ok FAR_FUTURE_EPOCH := by
-  simp only [activationQueue, List.mem_map] at member
+  simp only [activationQueue_eq, List.mem_map] at member
   obtain ⟨⟨eligibility, found⟩, sorted, rfl⟩ := member
   have inEligible := (List.mergeSort_perm _ _).mem_iff.mp sorted
   simp only [List.mem_filterMap, Option.ite_none_right_eq_some, Option.some.injEq,

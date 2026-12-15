@@ -125,7 +125,7 @@ theorem Run.splitCore_exitWeights_le {g : ForkedBeaconState preset}
   have inside : departures ⊆ nearExitCore source core d := by
     intro i hi
     have mem : i ∈ core.members := by
-      simp only [AttestingSet.members, List.mem_mergeSort, List.mem_append]
+      simp only [AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
       exact Or.inl (List.mem_toFinset.mp (members hi))
     have small := sets.inRange pq _ _ held i mem
     have read := Array.getElem?_eq_getElem small
@@ -167,7 +167,7 @@ private theorem held_active {s : BeaconState preset fork} {pq : .pq ≤ fork}
     split at h
     next set ok =>
       have mem : i ∈ set.members := by
-        simp only [AttestingSet.members, List.mem_mergeSort, List.mem_append]
+        simp only [AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
         exact Or.inl (List.mem_toFinset.mp h)
       have read := Array.getElem?_eq_getElem (sets.inRange pq _ _ ok i mem)
       simpa [isActiveAt, read] using sets.active pq _ _ ok i mem _ read

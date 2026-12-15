@@ -865,7 +865,7 @@ theorem mem_getActiveValidatorIndices_of_held (pq : .pq ≤ fork)
     v ∈ getActiveValidatorIndices state epoch ↔
       v ∈ attestingSet.core.data.toList ∨ v ∈ attestingSet.orbit.data.toList := by
   unfold getActiveValidatorIndices
-  simp only [pq, ↓reduceDIte, held, AttestingSet.members]
+  simp only [pq, ↓reduceDIte, held, AttestingSet.members_eq_mergeSort]
   rw [(List.mergeSort_perm _ _).mem_iff, List.mem_append]
 
 /-- A window voter that a later set omits is charged to the turnover, an orbit, or `removed`.
