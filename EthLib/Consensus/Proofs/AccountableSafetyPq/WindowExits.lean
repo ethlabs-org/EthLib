@@ -2449,4 +2449,152 @@ theorem admitted_sum_le (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
         obtain ⟨inA, uk⟩ := Finset.mem_filter.mp inK
         exact uk ▸ inAdmitted k inA
 
+/-- The core of a state's previous epoch is one of the cores it holds. -/
+theorem heldCore_previous_subset {fork : Fork} (pq : .pq ≤ fork) (s : BeaconState preset fork) :
+    heldCore pq s (getPreviousEpoch s) ⊆ heldCores pq s := by
+  intro v member
+  have previous := getPreviousEpoch_toNat s
+  unfold heldCores
+  by_cases zero : (getCurrentEpoch s).toNat = 0
+  · have same : getPreviousEpoch s = getCurrentEpoch s := UInt64.toNat_inj.mp (by omega)
+    rw [same] at member
+    exact Finset.mem_union_left _ (Finset.mem_union_right _ member)
+  · have same : getPreviousEpoch s = getCurrentEpoch s - 1 := by
+      apply UInt64.toNat_inj.mp
+      rw [previous, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        have : (1 : UInt64).toNat = 1 := rfl
+        omega))]
+      rfl
+    rw [same] at member
+    exact Finset.mem_union_left _ (Finset.mem_union_left _ member)
+
+open Classical in
+/-- **Keys that join the recent cores cost at most `x`'s other held stake and the admitted stake.**
+
+Take the recent keys of the tail's end `y` outside `x`'s reference keys.
+
+Each is held at `x` under the same position, in its previous or next core, priced at `x`.
+
+Or an update of the tail's ledger admitted its position. -/
+theorem joined_sum_le (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long) :
+    ∑ k ∈ (recentRefKeys y).filter (· ∉ refKeys x), (minWeight tail k).getD 0 ≤
+      Models.stake (effectiveWeight x) ((recentRefKeys x ∪ nextRefKeys x) \ refKeys x) +
+        coreAdmittedSum config pq long := by
+  classical
+  have sets : AttestingSetsWellFormed x := Run.attestingSetsWellFormed window.seedRoom
+    shared (.of_lt (by rw [genesis.phase0]; decide) _)
+  set J := (recentRefKeys y).filter (· ∉ refKeys x)
+  let A := J.filter fun k => ∃ u ∈ long, ∃ v ∈ updateWritten config pq u \ updateRead pq u,
+    ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k
+  let H := J.filter fun k => k ∈ (recentRefKeys x ∪ nextRefKeys x) \ refKeys x
+  -- Every joined key is held at `x` outside its current core, or admitted.
+  have cover : J ⊆ H ∪ A := by
+    intro k inJ
+    obtain ⟨inRecent, notRef⟩ := Finset.mem_filter.mp inJ
+    unfold recentRefKeys at inRecent
+    obtain ⟨inKeys, unslashed⟩ := Finset.mem_filter.mp inRecent
+    -- The key is a member's key in `y`'s current or previous core.
+    obtain ⟨v, held, w, read, key⟩ : ∃ v ∈ heldCores pq y, ∃ w,
+        y.validators.data[v.toNat]? = some w ∧ w.pubkey = k := by
+      rcases Finset.mem_union.mp inKeys with current | previous
+      · obtain ⟨v, inCore, w, read, key⟩ := mem_keysAt_justificationVoters pq current
+        exact ⟨v, Finset.mem_union_left _ (Finset.mem_union_right _ inCore), w, read, key⟩
+      · obtain ⟨v, inCore, w, read, key⟩ := mem_keysAt_justificationVoters pq previous
+        exact ⟨v, heldCore_previous_subset pq y inCore, w, read, key⟩
+    rcases coreLedger_joined_key window.lookahead ledgerTail held read with
+      ⟨heldX, sameKey⟩ | ⟨u, inLong, entered, validator, atU, -⟩
+    · refine Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inJ, ?_⟩)
+      obtain ⟨old, found⟩ := heldCores_registered sets.inRange heldX
+      have oldKey : old.pubkey = k := (sameKey old found).trans key
+      -- Slashing persists, so the key is unslashed at `x` too.
+      have unslashedX : ¬ SlashedAt x k := fun slashed =>
+        unslashed (slashedAt_forward tail (.of_pq_le pq) slashed)
+      refine Finset.mem_sdiff.mpr ⟨?_, notRef⟩
+      unfold heldCores at heldX
+      rcases Finset.mem_union.mp heldX with early | next
+      · rcases Finset.mem_union.mp early with previous | current
+        · refine Finset.mem_union_left _ ?_
+          unfold recentRefKeys
+          refine Finset.mem_filter.mpr ⟨Finset.mem_union_right _ ?_, unslashedX⟩
+          rw [← oldKey]
+          by_cases zero : (getCurrentEpoch x).toNat = 0
+          · -- At epoch 0 the epoch before wraps far past the ring, which holds no such set.
+            exfalso
+            unfold heldCore at previous
+            split at previous
+            · rename_i attestingSet readOk
+              have tagged := sets.tagged pq _ attestingSet readOk (by
+                intro empty
+                unfold AttestingSet.members at empty
+                rw [Base.mergeSort_eq] at empty
+                have := List.mem_toFinset.mp previous
+                have perm := List.mergeSort_perm
+                  (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
+                  (fun a b => decide (a ≤ b))
+                rw [empty] at perm
+                exact absurd (perm.symm.subset (List.mem_append_left _ this)) (by simp))
+              rw [getAttestingSet_epoch readOk, window.lookahead] at tagged
+              have wrap : (getCurrentEpoch x - 1).toNat = 2 ^ 64 - 1 := by
+                rw [UInt64.toNat_sub, zero]
+                rfl
+              have : (1 : UInt64).toNat = 1 := rfl
+              omega
+            · simp at previous
+          · have same : getCurrentEpoch x - 1 = getPreviousEpoch x := by
+              apply UInt64.toNat_inj.mp
+              rw [getPreviousEpoch_toNat, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+                have : (1 : UInt64).toNat = 1 := rfl
+                omega))]
+              rfl
+            rw [same] at previous
+            exact mem_keysAt_of_heldCore pq previous found
+        · refine Finset.mem_union_left _ ?_
+          unfold recentRefKeys
+          refine Finset.mem_filter.mpr ⟨Finset.mem_union_left _ ?_, unslashedX⟩
+          rw [← oldKey]
+          exact mem_keysAt_of_heldCore pq current found
+      · refine Finset.mem_union_right _ ?_
+        unfold nextRefKeys
+        refine Finset.mem_filter.mpr ⟨?_, unslashedX⟩
+        rw [← oldKey]
+        exact mem_keysAt_of_heldCore pq next found
+    · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inJ, u, inLong, v, entered, ?_⟩)
+      -- The run after the update keeps the position's key to `y`.
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem inLong
+      obtain ⟨mid, onRun, -, -⟩ := ledgerTail.onRun i hi
+      obtain ⟨n, validatorsEq, -, -, -, post, -⟩ := Run.UpdateAt.written pq onRun
+      have atN : n.validators.data[v.toNat]? = some validator := by rw [validatorsEq]; exact atU
+      obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
+        (validatorKeys_prefix_and_distinct_of_chainSteps post.chainSteps (.of_pq_le pq)).1 atN
+      rw [read] at readY
+      cases readY
+      exact ⟨validator, atU, keyY.symm.trans key⟩
+  have unslashedJ : ∀ k ∈ J, ¬ SlashedAt y k := fun k inJ => by
+    have inRecent := (Finset.mem_filter.mp inJ).1
+    unfold recentRefKeys at inRecent
+    exact (Finset.mem_filter.mp inRecent).2
+  have heldPart : ∑ k ∈ H, (minWeight tail k).getD 0 ≤
+      Models.stake (effectiveWeight x) ((recentRefKeys x ∪ nextRefKeys x) \ refKeys x) := by
+    unfold Models.stake
+    refine (Finset.sum_le_sum fun k member => ?_).trans
+      (Finset.sum_le_sum_of_subset fun k member => (Finset.mem_filter.mp member).2)
+    obtain ⟨w, eq, le⟩ := minWeight_le_start tail
+      (Finset.mem_sdiff.mp (Finset.mem_filter.mp member).2).1
+    rw [eq, Option.getD_some]
+    exact le
+  have admittedPart := admitted_sum_le twoSlots genesis pq shared tail clear ledgerTail A
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member => unslashedJ k (Finset.mem_filter.mp member).1)
+  have split := (Finset.sum_le_sum_of_subset (f := fun k => (minWeight tail k).getD 0) cover).trans
+    (Models.stake_union_le (w := fun k => (minWeight tail k).getD 0) H A)
+  unfold Models.stake at split
+  simp only at split
+  omega
+
 end EthLib.Consensus.DirectSafety
