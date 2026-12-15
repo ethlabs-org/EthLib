@@ -2022,6 +2022,22 @@ theorem initiateValidatorExit_exitEpoch_first {state after : BeaconState preset 
     simp only [electra, ↓reduceDIte] at queue
     exact (computeExitEpochAndUpdateChurn_first queue).1
 
+/-- **From Electra, a queued consolidation's source leaves no earlier than the first exit epoch.**
+
+The consolidation churn spends from the current epoch plus one plus the seed lookahead. -/
+theorem queueConsolidation_exitEpoch_first {state after : BeaconState preset fork}
+    {electra : .pectra ≤ fork} {sourceIndex targetIndex : ValidatorIndex} {source : Validator}
+    (computed : queueConsolidation config state electra sourceIndex source targetIndex = .ok after) :
+    ∃ exited, after.validators.data[sourceIndex.toNat]? = some exited ∧
+      (getCurrentEpoch state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        exited.exitEpoch.toNat := by
+  obtain ⟨run, rfl⟩ := queueConsolidation_steps computed
+  have firstLe := (computeConsolidationEpochAndUpdateChurn_first run.churned).1
+  obtain ⟨inside, written⟩ := setValidator_ok run.writtenOk
+  refine ⟨{ source with exitEpoch := run.churn.epoch, withdrawableEpoch := run.withdrawal }, ?_,
+    firstLe⟩
+  simp [written, BeaconState.putValidator]
+
 /-- A prefix of the upgrades due at a slot, including the empty prefix. -/
 def DueUpgradePrefix (config : Config) (checks : SignatureChecks) :
     ForkedBeaconState preset → ForkedBeaconState preset → Prop :=
