@@ -3,6 +3,8 @@ module
 public import EthLib.Consensus.Proofs.CoreRankedUpdate
 public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 public import EthLib.Consensus.Proofs.Churn
+public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+public import EthLib.Consensus.Proofs.Transition.ActiveKept
 import Batteries.Data.UInt
 
 /-!
@@ -229,6 +231,183 @@ theorem RankedWithEntrant.admits {state after : BeaconState preset fork} {pq : .
   · have := one empty positive
     omega
 
+/-- **An entrant waits (task 411, item 5, the bridge).** The ranked entrant list is non-empty.
+
+That holds when the retained core has fewer than `CORE_SIZE` members, without repeats.
+
+Some non-exiting candidate must also lie outside it.
+
+pq-orbit-swarm task 422 (`Run.coreEntrant_of_decay`) supplies such a candidate along a run.
+
+Here that candidate is a premise. -/
+theorem rankedEntrants_ne_nil {state : BeaconState preset fork} {epoch : Epoch}
+    {retained nonExiting sorted : List ValidatorIndex} {candidate : ValidatorIndex}
+    (computed : sortByCoreRank state epoch (retained ++ nonExiting.filter (!retained.contains ·)) =
+      .ok sorted)
+    (distinct : retained.Nodup) (short : retained.length < config.CORE_SIZE.toNat)
+    (open_ : candidate ∈ nonExiting) (outside : candidate ∉ retained) :
+    rankedEntrants config sorted retained ≠ [] := by
+  have perm := sortByCoreRank_perm computed
+  intro none
+  -- Every ranked validator in the first `CORE_SIZE` is retained.
+  have inside : ∀ index ∈ sorted.take config.CORE_SIZE.toNat, index ∈ retained := by
+    intro index member
+    by_contra out
+    have : index ∈ rankedEntrants config sorted retained :=
+      List.mem_filter.mpr ⟨member, by simpa using out⟩
+    simp [none] at this
+  by_cases fits : sorted.length ≤ config.CORE_SIZE.toNat
+  · rw [List.take_of_length_le fits] at inside
+    have : candidate ∈ sorted :=
+      perm.mem_iff.mpr
+        (List.mem_append_right _ (List.mem_filter.mpr ⟨open_, by simpa using outside⟩))
+    exact outside (inside _ this)
+  · -- The first `CORE_SIZE` are distinct: a retained index is read once.
+    have once : (sorted.take config.CORE_SIZE.toNat).Nodup := by
+      rw [List.nodup_iff_count_le_one]
+      intro index
+      by_cases member : index ∈ sorted.take config.CORE_SIZE.toNat
+      · have kept := inside _ member
+        have le := (List.take_sublist config.CORE_SIZE.toNat sorted).count_le index
+        have fresh : (nonExiting.filter (!retained.contains ·)).count index = 0 :=
+          List.count_eq_zero.mpr fun m => by
+            have := (List.mem_filter.mp m).2
+            simp [kept] at this
+        rw [perm.count_eq, List.count_append, fresh] at le
+        have := List.nodup_iff_count_le_one.mp distinct index
+        omega
+      · rw [List.count_eq_zero.mpr member]
+        omega
+    have := once.length_le_of_subset inside
+    rw [List.length_take] at this
+    omega
+
+/-! ## The carry inside one epoch -/
+
+/-- From PQ the core entry carry of a state is `carry`. -/
+def CarryIs (carry : Gwei) (forked : ForkedBeaconState preset) : Prop :=
+  ∀ pq : .pq ≤ forked.fork, forked.state.coreEntryBalance pq = carry
+
+/-- **A run inside one epoch keeps the core entry carry.**
+
+Its blocks keep it (`processBlock_coreEntryBalance`).
+
+Its slots cross no epoch boundary, so each only caches the slot and sets it.
+
+Neither writes the carry.
+
+This is the stretch of the run link (`CarryLinked`) between two epoch boundaries. -/
+theorem Run.carry_of_same_epoch {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    {carry : Gwei} (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (carried : CarryIs carry x) :
+    CarryIs carry y := by
+  refine Run.induction_of_same_epoch (fun z _ => CarryIs carry z) carried ?_ ?_ tail same
+  · intro _ _ _ _ _ _ ok _ prior pq
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have kept := processBlock_coreEntryBalance run.processedOk
+    simp only [ApplySignedBlockRun.result, kept]
+    exact prior pq
+  · intro middle _ cached _ _ _ lastEq cachedOk _ prior
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior
+
+/-- **A slot that crosses an epoch runs the update.**
+
+The update reads the carry before the slot and writes the carry after it.
+
+The stages of the epoch before the update keep the carry (`coreKept_epochTrace`).
+
+So do the two stages after it.
+
+This is the boundary stretch of the run link (`CarryLinked`). -/
+theorem advanceSlot_carry_crossing {checks : SignatureChecks}
+    {state after : BeaconState preset fork} (pq : .pq ≤ fork)
+    (computed : advanceSlot config checks state = .ok after)
+    (crossing : getCurrentEpoch state < getCurrentEpoch after) :
+    ∃ before next : BeaconState preset fork,
+      EpochStage.action config checks .attestingSetUpdate before = .ok next ∧
+      before.coreEntryBalance pq = state.coreEntryBalance pq ∧
+      after.coreEntryBalance pq = next.coreEntryBalance pq := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cached : run.cached.coreEntryBalance = state.coreEntryBalance := by
+    rw [cachedEq]
+  obtain ⟨_, epochedOk⟩ | ⟨inside, -⟩ := epochIfLast_cases run.epochedOk
+  · obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate epochedOk
+    refine ⟨before, next, updated, ?_, ?_⟩
+    · rw [coreKept_epochTrace (by decide) head, cached]
+    · have kept : run.epoched.coreEntryBalance = next.coreEntryBalance :=
+        tail.transport (fun a b => b.coreEntryBalance = a.coreEntryBalance) (fun _ => rfl)
+          (fun {a b c : BeaconState preset fork} (one : b.coreEntryBalance = a.coreEntryBalance)
+            (two : c.coreEntryBalance = b.coreEntryBalance) => two.trans one)
+          (fun _ member _ _ ok => coreEntryBalance_of_tail member ok)
+      exact congrFun kept pq
+  · -- Inside an epoch the next slot keeps the epoch, against the crossing.
+    exfalso
+    have sum := run.next_toNat
+    have rem : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat ≠ 0 := fun zero =>
+      inside (UInt64.toNat_inj.mp (by simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using zero))
+    have lt := UInt64.lt_iff_toNat_lt.mp crossing
+    simp only [getCurrentEpoch_toNat] at lt
+    rw [sum, Nat.succ_div] at lt
+    rw [sum] at rem
+    split at lt
+    · rename_i divides
+      exact rem (Nat.mod_eq_zero_of_dvd divides)
+    · omega
+
+/-- From PQ a slot step is its slot: no upgrade is due (`processUpgrades_eq_of_pq`). -/
+theorem advanceSlotAcross_of_pq {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork) (computed : advanceSlotAcross config checks x = .ok y) :
+    ∃ after, advanceSlot config checks x.state = .ok after ∧ y = ⟨x.fork, after⟩ := by
+  obtain ⟨after, afterOk, upgraded⟩ := bind_ok_iff.mp computed
+  exact ⟨after, afterOk, processUpgrades_eq_of_pq pq upgraded⟩
+
+/-- From PQ the update stage is a core update.
+
+It writes the carry that `computeCoreIndicesFrom` writes, from the carry it reads. -/
+theorem attestingSetUpdate_core {checks : SignatureChecks} {before next : BeaconState preset fork}
+    (pq : .pq ≤ fork)
+    (updated : EpochStage.action config checks .attestingSetUpdate before = .ok next) :
+    ∃ (epoch : Epoch) (candidates : List ValidatorIndex) (after : BeaconState preset fork)
+      (core : List ValidatorIndex),
+      computeCoreIndicesFrom config before pq epoch candidates = .ok (after, core) ∧
+      next.coreEntryBalance pq = after.coreEntryBalance pq := by
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  rw [processAttestingSetUpdate_eq] at edge
+  obtain ⟨epoch, -, edge⟩ := bind_ok_iff.mp edge
+  obtain ⟨candidates, -, edge⟩ := bind_ok_iff.mp edge
+  obtain ⟨⟨after, core⟩, coreOk, edge⟩ := bind_ok_iff.mp edge
+  obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+  obtain ⟨_, -, edge⟩ := bind_ok_iff.mp edge
+  simp only [pure, Except.pure, Except.ok.injEq] at edge
+  subst edge
+  exact ⟨epoch, candidates, after, core, coreOk, rfl⟩
+
+/-- **The run link between two updates.**
+
+From PQ, the carry the update of an epoch writes is the carry the next epoch's update reads.
+
+`rest` runs inside the epoch after one update, from the state the crossing slot reached.
+
+`ok` is the slot that crosses into the next epoch. -/
+theorem Run.carry_link {checks : SignatureChecks} {n z last : ForkedBeaconState preset}
+    {carry : Gwei} (pq : .pq ≤ z.fork) (rest : Run config checks n z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch n.state)
+    (ok : advanceSlotAcross config checks z = .ok last)
+    (crossing : getCurrentEpoch z.state < getCurrentEpoch last.state)
+    (carried : CarryIs carry n) :
+    ∃ before next : BeaconState preset z.fork,
+      EpochStage.action config checks .attestingSetUpdate before = .ok next ∧
+      before.coreEntryBalance pq = carry ∧ CarryIs (next.coreEntryBalance pq) last := by
+  obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pq ok
+  obtain ⟨before, next, updated, read, written⟩ := advanceSlot_carry_crossing pq afterOk crossing
+  refine ⟨before, next, updated, read.trans ((rest.carry_of_same_epoch same carried) pq), ?_⟩
+  intro pq'
+  exact written
+
 /-! ## Consecutive stalls -/
 
 /-- The churns of the first `n` updates of a sequence, summed. -/
@@ -252,11 +431,17 @@ def Stalls (config : Config) (pq : .pq ≤ fork) (states afters : Nat → Beacon
 
 /-- Each update reads the carry that the one before it wrote.
 
-Between two set updates the carry is kept: blocks keep it (`processBlock_coreEntryBalance`).
+Along a run from PQ, `Run.carry_link` proves this for each two consecutive updates.
 
-So do the epoch stages before the update (`coreKept_epochTrace`) and the two after it.
+Blocks and slots inside an epoch keep the carry (`Run.carry_of_same_epoch`).
 
-This premise names that link; the run form is not proved here. -/
+A crossing slot reads it before its update and writes it after (`advanceSlot_carry_crossing`).
+
+What this premise still stands for is the indexing of the updates along a run.
+
+That is, taking the `k`-th crossing of a run (`Run.cross_split`) as `states k` and `afters k`.
+
+Those families have one fork type. -/
 def CarryLinked (pq : .pq ≤ fork) (states afters : Nat → BeaconState preset fork) (n : Nat) :
     Prop :=
   ∀ k, k + 1 < n → (states (k + 1)).coreEntryBalance pq = (afters k).coreEntryBalance pq
@@ -437,6 +622,36 @@ theorem Stalls.progress_mainnet {fork : Fork} {pq : .pq ≤ fork}
   · refine .inr ⟨empty, by decide, ?_⟩
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
       (show 16 ≤ n + 1 by omega)
+    omega
+
+/-- **On minimal an entrant is admitted by the 96th ranked update with an entrant.**
+
+That is after at most 95 stalls, at the floor of 64 ETH.
+
+It is 32 updates when the retained core of the last one is empty. -/
+theorem Stalls.progress_minimal {fork : Fork} {pq : .pq ≤ fork}
+    {states afters : Nat → BeaconState Preset.minimal fork} {epochs : Nat → Epoch}
+    {cores retained : Nat → List ValidatorIndex} {churns : Nat → Gwei} {n : Nat}
+    (stalls : Stalls Config.minimal pq states afters epochs cores retained churns n)
+    (linked : CarryLinked pq states afters (n + 1))
+    (last : RankedWithEntrant Config.minimal (states n) (afters n) pq (epochs n) (cores n)
+      (churns n) (retained n))
+    (bounded : ∀ index balance, effectiveBalanceAt (states n) index = .ok balance →
+      balance.toNat ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (floor : ∀ j, Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat ≤ (churns j).toNat)
+    (late : 95 ≤ n ∨ (retained n = [] ∧ 31 ≤ n)) :
+    ∃ index ∈ cores n, index ∉ retained n := by
+  have read := churnsRead_ge floor (n + 1)
+  obtain ⟨-, -, a, -, -, b, -, -, -, -, -, -, -, -⟩ := coreEntry_figures
+  refine stalls.progress linked last _ bounded ?_
+  rcases late with high | ⟨empty, high⟩
+  · refine .inl ?_
+    have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      (show 96 ≤ n + 1 by omega)
+    omega
+  · refine .inr ⟨empty, by decide, ?_⟩
+    have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      (show 32 ≤ n + 1 by omega)
     omega
 
 end EthLib.Consensus
