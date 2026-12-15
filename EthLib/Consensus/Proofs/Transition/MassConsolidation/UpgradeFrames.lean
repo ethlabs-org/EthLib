@@ -628,8 +628,9 @@ theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState prese
 
 /-- **Each applied target of the merge loop ends within the limit.**
 
-Each pair applies only when its target's balance, with the sources applied into it so far and its
-own source, fits `limit`; a later pair into the same target applies only under the same check. -/
+A pair applies only when its target's balance, with its own source and earlier inflows, fits.
+
+A later pair into the same target applies only under the same check. -/
 theorem cappedSelect_target_le (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
     (limit : Nat) :
     ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
