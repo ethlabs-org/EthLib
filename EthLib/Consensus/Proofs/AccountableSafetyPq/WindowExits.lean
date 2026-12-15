@@ -1328,7 +1328,9 @@ private theorem le_foldr_max : ∀ (l : List ℕ) (a : ℕ), a ∈ l → a ≤ l
 
 /-- **The exits and the partial withdrawals booked in a window share one exit churn.**
 
-Each key has a departure charge of the tail after `x`'s epoch plus the seed lookahead, by `u`'s.
+Each key has a departure charge of the tail landing in the window from `x` to `u`.
+
+The window starts after `x`'s epoch plus the seed lookahead and ends at `u`'s epoch.
 
 Nothing is read at `x` for the keys, so a key may be absent from `x`'s registry. -/
 theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fork : Fork}
@@ -1357,9 +1359,7 @@ theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fo
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   classical
-  -- The exit queue books the keys' exits and the partials: one exit churn per epoch and one
-  -- overshoot. The consolidations take their own churn and overshoot. Both queues add, once,
-  -- what they carry at `x` above the PQ churns. It is `Run.windowBookings_le` with the partials.
+  -- Each queue takes its churn per epoch, one overshoot and its carry at `x` above the PQ churn.
   set c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
   set H := (getCurrentEpoch u).toNat
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -1469,8 +1469,8 @@ theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fo
   have : Nonempty (IndexedDepartureCall preset config) := ⟨y0⟩
   choose! call callIn callIndex callAfter callWithin callAmount callCharge using pick
   refine ⟨fun v => (call v).call.amount.toNat, fun v member => ?_, exitsBefore, exitTrace, ?_⟩
-  · obtain ⟨charge, charged, index, amount⟩ := callCharge v member
-    exact ⟨charge, charged, index, amount⟩
+  · obtain ⟨charge, inTail, index, amount⟩ := callCharge v member
+    exact ⟨charge, inTail, index, amount⟩
   have injective : ∀ a ∈ post, ∀ b ∈ post, call a = call b → a = b := by
     intro a inA b inB same
     have indices :=
@@ -1565,15 +1565,7 @@ theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fo
 
 /-- **The exits and the partial withdrawals booked from `x` share one exit churn in a window.**
 
-The exit queue books both.
-
-So the window's exits from `x` and its partial withdrawals fit one exit churn per epoch.
-
-They also fit one overshoot of the exit queue, at most the cap or the largest partial.
-
-The consolidations from `x` fit their own churn and one overshoot.
-
-Both queues add, once, what they carry at `x` above the PQ churns, `pinCarryExcess`.
+Each key has no exit at `x` and one at `u` that lands in the window from `x` to `u`.
 
 It is `Run.windowExitsPartials_le_of_charges`, with each key's charge read from its exit at `u`. -/
 theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
