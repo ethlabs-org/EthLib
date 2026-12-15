@@ -987,4 +987,77 @@ theorem withdrawals_pass {x : BeaconState Preset.minimal .pq}
   refine ⟨_, processWithdrawals_of_parentEmpty _ (by decide) ?_⟩
   simpa only [isParentBlockFull, beq_eq_false_iff_ne] using empty
 
+/-! ## The body of the honest block is sized
+
+At PQ every list type of a body bounds its counts, except the deposit requests.
+
+From Gloas those have no limit, and the honest body leaves them empty. -/
+
+section BodySized
+
+open Serialization.Ssz
+
+/-- Execution requests at PQ whose deposit requests fit a 256-bit count are sized. -/
+theorem requests_sized (r : ExecutionRequests Preset.minimal .pq)
+    (deposits : r.deposits.data.size < 2 ^ 256) : SszType.Sized r := by
+  have fit := Serialization.Ssz.LawfulSszProjection.fits r
+  unfold Serialization.Ssz.SszType.Sized SszType.desc SszType.toValue ExecutionRequests.instSszType
+    SszType.forkContainer at fit ⊢
+  simp only [show Fork.glamsterdam ≤ Fork.pq by decide, ↓reduceIte, SszType.progressiveContainer]
+    at fit ⊢
+  cases fit with
+  | progressiveContainer _ each =>
+    refine .progressiveContainer fun pair member => ?_
+    by_cases bounded : pair.1.countsBounded = true
+    · exact commitmentSized_of_countsBounded bounded (each pair member)
+    · have fitted := each pair member
+      simp only [SszFields.descs, SszFields.toValues, show Fork.glamsterdam ≤ Fork.pq by decide,
+        show Fork.hegota ≤ Fork.pq by decide, show Fork.pq ≤ Fork.pq by decide, ↓reduceIte,
+        ↓reduceDIte, List.zip_cons_cons, List.mem_cons] at member
+      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | member
+      rotate_left 10
+      · simp at member
+      all_goals first
+        | (exfalso; apply bounded; dsimp only; decide)
+        | (dsimp only at fitted ⊢
+           simp only [SszType.desc, SszType.toValue, show Fork.glamsterdam ≤ Fork.pq by decide,
+             ↓reduceIte] at fitted ⊢
+           refine commitmentSized_progressiveList fitted ?_ (by decide)
+           simpa using deposits)
+
+/-- A body at PQ whose parent requests are sized is sized: no other field of it is unbounded. -/
+theorem body_sized (body : BeaconBlockBody Preset.minimal .pq)
+    (requests : SszType.Sized (body.parentExecutionRequests (by decide))) :
+    SszType.Sized body := by
+  have fit := Serialization.Ssz.LawfulSszProjection.fits body
+  unfold Serialization.Ssz.SszType.Sized SszType.desc SszType.toValue BeaconBlockBody.instSszType
+    SszType.forkContainer at fit ⊢
+  simp only [show Fork.glamsterdam ≤ Fork.pq by decide, ↓reduceIte, SszType.progressiveContainer]
+    at fit ⊢
+  cases fit with
+  | progressiveContainer _ each =>
+    refine .progressiveContainer fun pair member => ?_
+    by_cases bounded : pair.1.countsBounded = true
+    · exact commitmentSized_of_countsBounded bounded (each pair member)
+    · simp only [SszFields.descs, SszFields.toValues, show Fork.glamsterdam ≤ Fork.pq by decide,
+        show Fork.pq ≤ Fork.pq by decide,
+        show Fork.altair ≤ Fork.pq by decide, show Fork.bellatrix ≤ Fork.pq by decide,
+        show Fork.shapella ≤ Fork.pq by decide, show Fork.dencun ≤ Fork.pq by decide,
+        show Fork.pectra ≤ Fork.pq by decide, show ¬Fork.pq < Fork.pq by decide,
+        show ¬Fork.pq < Fork.hegota by decide, show ¬Fork.pq < Fork.glamsterdam by decide,
+        ↓reduceIte, ↓reduceDIte, and_false, List.zip_cons_cons, List.mem_cons] at member
+      repeat' rcases member with rfl | member
+      all_goals first
+        | (exfalso; apply bounded; dsimp only; decide)
+        | exact requests
+
+/-- The honest body is sized: its parent requests are empty. -/
+theorem honestBody_sized (x : BeaconState Preset.minimal .pq) (seed parentRoot mix : Bytes32)
+    (attestations : List (Attestation Preset.minimal .pq))
+    (fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat) :
+    Serialization.Ssz.SszType.Sized (honestBody x seed parentRoot mix attestations fits) :=
+  body_sized _ (requests_sized noRequests (by decide))
+
+end BodySized
+
 end EthLib.Consensus.HonestKeysWitness
