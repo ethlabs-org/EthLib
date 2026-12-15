@@ -711,11 +711,15 @@ theorem upgradeToPq_keyOf {config : Config} {pre : BeaconState preset .hegota}
 
 It has exited by the upgrade epoch, where `L₀` is read on the merged Heze state.
 
+That merged state is the one the upgrade computes; the only premise is the upgrade's success.
+
 That is the ring's `upgradeToPqRing_exited`, on EthLib's post-state. -/
-theorem upgradeToPq_exited {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
-    LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) post := by
+theorem upgradeToPq_exited {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    ∃ merged, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
+      LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) post := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  refine ⟨merged, merge, ?_⟩
   have validators := upgradeToPq_validators ok merge
   obtain ⟨slot, -⟩ := upgradeToPq_builderFields ok merge
   have mergedEpoch : getCurrentEpoch merged = getCurrentEpoch pre := by

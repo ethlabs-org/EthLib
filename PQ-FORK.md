@@ -12,8 +12,32 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
 ## The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)
 
-**Status: in progress.**
+**Status: merged and built; review pending.**
 pq-ring is synced through 0cc049051; 468953003 (PR 201) is deferred to a fixture sync, since its state fixtures use the layout without `sweep_threshold`.
+c2524660c, part 1 of pq-orbit-swarm task 434, landed on pq-ring after the pin; its XMSS change belongs to a later sync.
+The consolidation rules follow `work/pq-orbit-upstream-ready` at a38bf7c07, and the PQ known answers were regenerated there.
+This line builds only with EthLib PR 200 (pq-orbit-swarm task 398): the own-cap reads below use its `effectiveWithinThreshold`, and the line merges it when it lands.
+
+### Where pq-ring and the consolidation specification meet
+
+Where they differ, the consolidation specification wins; each resolution names the side it takes.
+
+- **Merges kept only as records.** The merges of 20e2ced5d (EthLib PR 179), b9460af8d (PR 184) and ee2348ddc (PR 189) keep this line's tree, each after a normal merge of its first parent.
+  They port pq-orbit-swarm tasks 391, 392 and 393, which this line does not take: it keeps the merge, the 8,192 ETH cap and `sweep_threshold` as the last `Validator` field (consolidation side).
+- **The getter.** `getValidatorPqRegistrations` follows a38bf7c07's `get_validator_pq_registrations`: it keeps every registration whose key is not a derived key (consolidation side).
+  `upgradeValidatorRegistrations` is its self-registrations, which `compute_validators` and the threshold loop read.
+  `getConsolidationTargets` folds over the getter: a source's entry key must not be a derived key, the new test, and the target's self-registration must hold none, the existing test.
+- **The finality filter.** `removeUnfinalizedPqRegistrations` runs first, then the registration pass (both sides agree); the ring's upgrade and its statements read the filtered state, as pq-ring's do.
+- **The builder reads.** BuilderQueue's `upgradeClears`, `upgradeAppended` and `isRegisteredBuilder` read the state after the filter (pq-ring side, which the consolidation specification shares).
+- **The own cap.** pq-ring's StakeFall and PinInflow readers read `capBoundAt` as the own cap, which is false here; they read the own cap from `effectiveWithinThreshold` instead (consolidation side).
+- **`BuilderFinalityControl`.** pq-ring's 2181ce210 reads the upgrade from a module this line does not have; the control reads it from `ReservedCrossingControl.upgrade_ok` instead, and evaluates the merge through its `passWith`.
+- **The deposit ledger.** `upgradeToPq_depositLedger` keeps pq-ring's equality `balanceSum post = balanceSum pre`: the registration pass moves each applied source's balance to a distinct target (`mergeConsolidationRegistrations_balanceSum`).
+
+### Proof-only changes and statement changes
+
+The CHANGELOG entry of pq-orbit-swarm task 405 lists each statement change.
+These read through the registration pass with unchanged statements: `upgradeToPq_coreEntryWithin`, `upgradeToPq_eq_finalized`, `upgradeToPq_keyOf`, `upgradeToPqRing_agrees`, `window_rise_at_cap` and `run_floor`.
+`upgradeToPq_exited` concludes that a merged state exists, with the upgrade's success its only premise.
 
 ### Which consolidations the upgrade applies, and their finality
 
@@ -31,6 +55,31 @@ Across the upgrade a compounding validator's cap falls from `MAX_EFFECTIVE_BALAN
 It checks two validator records, not an upgrade step, and witnesses no crossing on a run from genesis.
 An illustration, not checked: a window from Heze, with 1,000 ETH effective that falls to 500 ETH before the upgrade and a registered threshold of 100 ETH, ends at its PQ cap of 500 ETH below where it started.
 From PQ the cap only rises: nothing writes a threshold after the upgrade, and a credential change only switches to compounding (`Run.withdrawalMax_mono_of_pq`).
+
+### Witnesses of the premises (pq-orbit-swarm task 438)
+
+Each new or changed headline has a checked witness of its premises, or is marked not yet witnessed.
+The checked witnesses are on constructed Heze states, not runs from genesis, and this line gives no reachability argument for them.
+So they show that the premises hold together on some state, not on a reachable one; reachability is not yet witnessed, and [pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441) tracks it.
+
+- **Checked on a constructed state:**
+  - `appliedConsolidations_finalized`: `AppliedFinalityControl.applied_heze`, the pass applies the pair (8, 0) to the filtered `ReservedCrossingControl.heze`.
+  - `appliedConsolidations_unfinalized`: `late_hezeLate`, a real entry of source 8 at slot 40, after the finalized slot 0; `applied_hezeLate_unfiltered` shows the pass would apply it without the filter.
+  - The headlines whose premise is a successful upgrade: `upgradeToPq_depositLedger`, `mergeConsolidationRegistrations_balanceSum`, `upgradeToPq_keyOf`, `upgradeToPq_exited`, and BuilderQueue's `upgradeClears`, `upgradeAppended` and `isRegisteredBuilder`.
+    `ReservedCrossingControl.upgradeToPq_heze_ok`, `BoundaryControl.upgradeToPq_heze_ok` and `BuilderFinalityControl.unfinalized_builder_exited_exists` give such upgrades.
+- **Premises not yet witnessed** ([pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441)): the readers discharge these from a run, but no control constructs a PQ state where they hold.
+  - `StakeFall.boundary_fall`, with its new `caps`, `floored` and `own`.
+  - `StakeFall.block_floor` and `processParentExecutionPayload_floor`, with `floored`.
+  - `StakeFall.capAt_mono`, with `pq` and `floored`, and `StakeFall.window_fall_at_cap`, with `pq`.
+  - `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot`, with `thresholds : SweepThresholdsBounded`.
+  - `upgradeToPqRing_keyOf`: no control shows a successful ring upgrade.
+- The getter lemmas, the membership forms of `getConsolidationTargets` and the `ConsolidationSourcesUnslashed` rename have no premise to witness; `pinEndFall_le_falls` only loses one.
+
+### Coverage caveat: a BLS key at a PQ proposal
+
+At this line's head `ProposalConditions.registered` still asks for a BLS key at PQ.
+So `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` do not count as reachable coverage for a nonempty honest set.
+Part 1 of pq-orbit-swarm task 434 (pq-ring c2524660c) changes this to the XMSS key, after this sync's pin.
 
 ### Premises not yet witnessed: `PinUpgradeCarries` (pq-orbit-swarm task 437)
 
