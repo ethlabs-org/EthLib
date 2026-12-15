@@ -15,6 +15,18 @@ pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, wh
   Old hypothesis at the window's end: the validator exits after the epoch. New: it cannot withdraw in full in the epoch, and if it is slashed there it also exits after the epoch.
 - Unchanged statements: `run_floor`, `block_floor`, `boundary_floor`, `boundary_fall` and `processParentExecutionPayload_floor` keep their statements, now as corollaries.
 
+### The core balance law from PQ, with observed tail charges
+
+pq-orbit-swarm task 381 proves leaf 3 of the a priori bound at PQ in `AccountableSafetyPq/CoreBalance.lean`.
+
+- New: `coreBalanceLaw : CoreBalanceLaw coreBalanceBudget`, and `accountableDriftBoundPq_of_membership`, which gives `AccountableDriftBoundPq coreBalanceBudget` from `CoreMembershipLaw` alone.
+- New in `DriftBoundPq.lean`: `keyPosition`, `openingDeficitAt`, `openingSurplusAt`, `openingDeficit`, `openingSurplus`, `tailEvents`, `fallChargesAt`, `riseChargesAt`, `balanceChargesAt`, `derivedBalanceCharges`, `coreBalanceBudget`, `balanceChargesAt_le_derived` and `derivedBalanceCharges_le_snoc`.
+- Changed: `CoreBalanceLaw balance` now bounds the drift by `balance x high + balanceChargesAt tail high`, the charges the tail observes. It adds the premises `preset.IncrementWithinUpwardBand`, `config.UpgradeDelayFits`, `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, `2 ≤ SLOTS_PER_EPOCH` and `AnchorRegistryRoom` up to the horizon.
+- Changed: `AccountableDriftBoundPq` adds the same premises, with the room at `fin(b) + 1`, and the term `2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`. `derivedDrift_le_coreDrift` and `accountableDriftBoundPq_of_laws` change with it.
+  The charges stay observed until pq-orbit-swarm task 459 prices them a priori.
+- New lemmas outside the file: `Run.previousSet_empty_of_genesis` (`Transition/FfgSlackActive.lean`), and `run_validators_size_le_of_gloas` (`ForkChoice/BlockRuns.lean`) is now public.
+- New controls: `mid_epoch`, `bands_fail` and `surplus_eq` (`review/pq-ring/PqRing/OpeningSurplusControl.lean`), and `weighted` and `three_keys` (`review/pq-ring/PqRing/BalanceWeightsControl.lean`).
+
 ### The honest core quorum of plausible liveness from one margin
 
 pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.

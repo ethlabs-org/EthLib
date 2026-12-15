@@ -4,7 +4,7 @@ import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 /-!
 # A mid-epoch state whose balance lies above its effective balance and the upward band
 
-The core balance law (pq-orbit-swarm task 381) charges `openingSurplus x` as observed at `x`.
+The core balance law (pq-orbit-swarm task 381) charges a rising key its `openingSurplusAt` at `x`.
 
 Effective balances move only at an epoch's boundary.
 

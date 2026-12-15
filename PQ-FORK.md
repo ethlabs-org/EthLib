@@ -21,6 +21,91 @@ Every step reads only the withdrawable epoch, except one. In the block, the swee
 
 The exception is the payload of the parent. It can assign an exit, and a slashing later in the same block can then raise the withdrawable epoch. The withdrawable epoch at the block's end then says nothing about the record after the payload. So a slashed validator keeps the exit hypothesis. An unslashed one needs only its withdrawable epoch, which only a slashing raises (`WithdrawableKept`). The old forms remain as corollaries with their statements unchanged.
 
+## The core balance law holds from PQ, with its tail charges observed (pq-orbit-swarm task 381)
+
+`coreBalanceLaw` ([CoreBalance](EthLib/Consensus/Proofs/AccountableSafetyPq/CoreBalance.lean)) proves `CoreBalanceLaw coreBalanceBudget`, leaf 3 of [the a priori bound](#the-a-priori-bound-at-pq-rests-on-two-open-laws).
+**Its budget contains an observed tail term until pq-orbit-swarm task 459 lands.**
+Task 459 prices that term a priori over the window; until then the bound reads the charges each tail observes, as it reads the refills.
+`accountableDriftBoundPq_of_membership` gives `AccountableDriftBoundPq coreBalanceBudget` from `CoreMembershipLaw` alone.
+
+```text
+coreBalanceDrift tail ≤ coreBalanceBudget x high + balanceChargesAt tail high
+coreBalanceBudget x high = 2 * (windowTerm * |refKeys x| + openingDeficit x)
+balanceChargesAt tail high = 2 * falls(refKeys x)
+                             + rises(recentRefKeys u) + 2 * rises(recentRefKeys u \ refKeys u)
+```
+
+### What the terms count
+
+- `windowTerm` is the downward band plus the upward band, 1.5 ETH on mainnet.
+- `openingDeficit x` sums, over the reference keys at `x`, how far each effective balance lies above its balance and the downward band.
+- A key's fall charge is its penalties and partial withdrawals in the tail's balance replay, read at its first position at `x` (`fallChargesAt`).
+- A key's rise charge is read at its first position at the tail's end `u` (`riseChargesAt`).
+  It is the key's credits in the replay, the window term, its opening surplus at `x` and its cap's rise over the tail.
+  The cap's rise reads the cap at `x` at the key's position at `u`, which is 0 for a key that joined after `x`. **So a new entrant pays its whole cap,** for example 2,048 ETH for a compounding entrant that holds 32 ETH; task 459 must price that or tighten the charge.
+  The opening surplus is how far the balance lies above the effective balance and the upward band, and it counts zero for a position at its cap.
+- `openingSurplus x` sums the opening surplus over every registry position at `x`, so it covers keys that a core holds only after `x`. The law reads the surplus per key at `u`, and task 459 can bound it by `openingSurplus x`.
+- `derivedBalanceCharges` is the largest `balanceChargesAt` over the in-horizon prefixes of a tail.
+
+### How it is proved
+
+- **Fall.** A reference key's least held price sits at some state of the tail. `window_fall_charged` from `x` to that state bounds the fall by the penalties and partials there, the window term and the opening deficit (`key_fall_of_run`, `refKeys_fall_le`).
+  The price can fall in the key's exit epoch, where the key is no longer active. So the floor lemmas now need only that the key cannot withdraw in full ([entry](#the-window-floor-needs-only-that-a-validator-cannot-withdraw-yet-pq-orbit-swarm-task-381)).
+- **Rise.** From that state to `u` a held key rises by at most its credits, the window term and its opening surplus, or by its cap's rise at its cap (`position_rise`, `key_rise`, `heldKeys_rise_le`).
+  From PQ the registry does not grow within an epoch (`size_le_of_same_epoch`), so keys that joined after `x` are covered.
+- **No split at the upgrade.** The law takes the upgrade in the shared prefix, so the whole tail is at PQ.
+  A key held by a core cannot carry an unqueued exit (`PqUnqueuedExit`): a validator that exits before it enters, or that never activates, is not active.
+  A key whose exit the upgrade set at `PQ_FORK_EPOCH` is never held either. It is not active from that epoch, so no current or next core holds it, and the previous core read in the fork epoch is the empty core of the epoch before (`Run.previousSet_empty_of_genesis`).
+
+### The weights
+
+**Final form:** `coreBalanceDrift tail ≤ coreBalanceBudget x high + balanceChargesAt tail high`, with the charges at the drift's own weights.
+It replaces the form of the integrator's (B) ruling, `balance x high + 2 · coreBalanceCharges high tail`, and the integrator accepted the replacement.
+
+`coreBalanceDrift` counts each reference key's fall twice and each recent voter's rise at `u` once. A boundary key at `u`, a recent voter outside the current core, is in both rise sets, so its rise counts 1 + 2 = 3 times.
+A single `2 · charges` cannot give those weights: it counts every rise twice, so a recent voter in the core is over-charged by one, and a boundary key's surplus would be charged 4 times rather than 3.
+So `balanceChargesAt` charges the falls at 2, the rises of `u`'s recent voters at 1 and those of its boundary keys at 2 more. The headline `AccountableDriftBoundPq` adds it once on each tail, as `2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`.
+In the headline the opening deficit counts 4, a fall 4, a rise 2 in the core and 6 at the boundary.
+`BalanceWeightsControl.weighted` states these weights on every tail, and `three_keys` shows them on a tail where one key falls, one rises in the core and one rises at the boundary.
+
+The opening surplus and the window term of the rises sit in the charges, not in `coreBalanceBudget`.
+They are observed at `x` but indexed by the keys held at `u`, which `x` does not determine.
+
+### Premises
+
+Each premise of the law below is also a premise of `AccountableDriftBoundPq`.
+
+| Premise | Mainnet value |
+|---|---|
+| `Genesis g`, `CapOrder preset`, `RingWindow preset` | as before |
+| `preset.IncrementWithinUpwardBand`: `0 < EFFECTIVE_BALANCE_INCREMENT ≤` the upward band | 1 ETH ≤ 1.25 ETH (`Preset.incrementWithinUpwardBand_mainnet`) |
+| `config.UpgradeDelayFits`: `MIN_VALIDATOR_WITHDRAWABILITY_DELAY ≤ UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, and the second is positive | 2^8 ≤ 2^14 (`Config.upgradeDelayFits_mainnet`) |
+| `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` | 256 epochs |
+| `2 ≤ SLOTS_PER_EPOCH` | 32 |
+| `AnchorRegistryRoom preset x.state horizon` with `high + 1 ≤ horizon`: the registry at `x` plus `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch to the horizon fits `VALIDATOR_REGISTRY_LIMIT` | 16 per epoch against 2^40; pq-orbit-swarm task 448 is to derive it on runs |
+| `¬ LegacyKeyCollision shared.legacyKeys` | a random-oracle (hash) premise: two keys of the run that derive one legacy key at the upgrade are a SHAKE256 collision |
+| `PqInSharedPrefix x`, and `u` at most one epoch past `high` | as before |
+
+The headline takes the room premise at `fin(b) + 1`, and `fin(b) + 1` does not overflow, since `fin(b)` is at most `b`'s current epoch.
+
+### Mainnet figures are provisional
+
+The figures quoted for pq-orbit-swarm tasks 374 and 381 assume task 459's a priori price of the charges, so they are provisional until it lands.
+They take CORE_SIZE 6,144 and ORBIT_SIZE 2,048 at the 2,048 ETH cap: C = 12,582,912 ETH of core and 16,777,216 ETH of ring.
+At those sizes the accountable stake left, 1/3 − (2/3) · coreDrift / C, is 11.61% of C at one week with no leak and 1.75% with one.
+That is arithmetic posted on pq-orbit-swarm task 374, not a checked bound. It takes an empty queue and inactivity score 0 at `x`, and zero opening rotation, refills, departure rises and `pinCarryExcess`. Its balance part is task 381's planned a priori price, which task 459 replaces.
+pq-orbit fb56b74f1 changes the defaults to 7,168 core and 1,024 orbit seats; the figures are not recomputed at those sizes.
+
+For scale, one epoch of block credits at a 16.8M ETH ring is roughly 1 ETH of proposer rewards, plus whistleblower rewards.
+That is an estimate, not a checked bound.
+
+### Controls
+
+`BalanceWeightsControl` (`review/pq-ring/PqRing/BalanceWeightsControl.lean`) checks the weights above.
+
+`OpeningSurplusControl` (`review/pq-ring/PqRing/OpeningSurplusControl.lean`) shows that the opening surplus is needed.
+At a mid-epoch `x` a key's balance can lie above its effective balance and the upward band (`mid_epoch`), so the bands fail there (`bands_fail`), and the surplus is 6.75 ETH (`surplus_eq`).
+
 ## The honest core quorum of plausible liveness follows from one margin at `x` (pq-orbit-swarm task 429)
 
 **Status: proved with open premises `F` and `R` (pq-orbit-swarm task 457); heavy cores only (pq-orbit-swarm task 458); premises not yet witnessed; cross-family review done, findings addressed.**
@@ -474,6 +559,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438 |
 | [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores cannot meet the margin (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only |
+| [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
@@ -11004,7 +11090,7 @@ A window that crosses the upgrade stays true, because its drift charges the keys
 ### The a priori bound at PQ rests on two open laws
 
 `accountableDriftBoundPq_of_laws` ([DriftBoundPq](EthLib/Consensus/Proofs/AccountableSafetyPq/DriftBoundPq.lean), pq-orbit-swarm task 374, step 1) proves `AccountableDriftBoundPq balance` from `CoreMembershipLaw` and `CoreBalanceLaw balance`.
-Both laws are premises of this theorem only, as the fast confirmation headline carries `PinDeepBalanceDriftWithin`; no theorem derives them yet.
+Both laws are premises of this theorem, as the fast confirmation headline carries `PinDeepBalanceDriftWithin`. `coreBalanceLaw` derives the balance law at `coreBalanceBudget` (pq-orbit-swarm task 381); the membership law is still open.
 The module sits in its own directory because the membership law reads predicates of `ForkChoice/FastConfirmation`, which imports `DirectSafety`.
 
 ```text
@@ -11012,6 +11098,8 @@ stake (refKeys x) ≤ 3 * stake (accountableKeys) + 2 * coreDrift balance x fin(
                     + 2 * openingRotation x
                     + 6 * max (derivedRefills fin(b) left) (derivedRefills fin(b) right)
                     + 6 * max (derivedDepartureRise fin(b) left) (derivedDepartureRise fin(b) right)
+                    + 10 * pinCarryExcess x
+                    + 2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)
   ∨ HashEvidence  ∨ LegacyKeyCollision
 coreDrift balance x high = coreMembershipBudget x high + balance x high
 coreMembershipBudget x high = coreChurnBudget (high + 1 - epoch x)
@@ -11020,7 +11108,8 @@ openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
                     + stake (nextRefKeys x \ refKeys x)
 ```
 
-- **Premises.** They are those of the pre-Gloas form, less the withdrawal-delay, `SLOTS_PER_EPOCH` and `MaxEffectiveBalancesAligned` premises, which no proof here needs.
+- **Premises.** They are those of the pre-Gloas form, less `MaxEffectiveBalancesAligned`, which no proof here needs.
+  - For the balance law (pq-orbit-swarm task 381) it adds the band, the upgrade's delays, a withdrawal delay of one epoch or more, two slots an epoch, and room in the registry at `x` up to `fin(b) + 1` ([entry](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381)).
   - `a.fork < .glamsterdam` and `b.fork < .glamsterdam` become `PqInSharedPrefix x`.
   - The form adds `RingWindow preset`; `PqInSharedPrefix x` (`Settled.lean`) gives the PQ gate.
   - For the membership law it adds `ExitChurnOrder config` (`ExitReserveBound.lean`) and `RingStakeFits config preset`. Task 437 removed `PinUpgradeCarries`: the membership budget adds `5 * pinCarryExcess x.state`, and the bound `10 * pinCarryExcess x.state` ([entry](#the-carries-that-pq-inherits-are-charged-not-assumed)).
@@ -11058,7 +11147,7 @@ openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
   - a per-landing-epoch exit bound past depth 40, which reads the carried exit churn state (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577) through `pinCarryExcess x.state` (task 437);
   - the weight-3 bound on slashed departures;
   - that `windowQueuedCoreExitStake x high` pays the exits booked before `x` that land in the window, including their rise from booking balance to `x`. It prices them at `x`, so the rise after `x` that funds displacements is in the observed departure rise.
-- **Open, leaf 3 (pq-orbit-swarm task 381): `CoreBalanceLaw`**, at any depth, after pq-orbit-swarm task 350. Its budget `balance` is a parameter until then.
+- **Leaf 3 (pq-orbit-swarm task 381): `CoreBalanceLaw coreBalanceBudget` is proved**, with the tail's balance charges observed until pq-orbit-swarm task 459 prices them ([entry](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381)). The headline adds them as `2 * max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`.
 
 `coreChurnBudget` counts a departure five times: it leaves, and its effective balance pays for an entrant and for a displacement.
 At pq-orbit f48ccf95a, `compute_core_indices_and_update_churn` (`beacon-chain.md` L1771–1810) funds the entry budget with the carry, the core entry churn and the effective balance of the members that left. It admits entrants in rank order, and each one takes a free seat or displaces the lowest-ranked member.

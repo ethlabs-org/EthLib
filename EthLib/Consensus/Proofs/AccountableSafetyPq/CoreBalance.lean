@@ -693,7 +693,7 @@ theorem openingDeficit_eq_zero_of_epochStart {x : ForkedBeaconState preset}
 /-- Within its bands, as at the first state of an epoch, a state has no opening surplus. -/
 theorem openingSurplus_eq_zero_of_epochStart {x : ForkedBeaconState preset}
     (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingSurplus x = 0 :=
-  Finset.sum_eq_zero fun k _ => by
+  Finset.sum_eq_zero fun i _ => by
     unfold openingSurplusAt
     split
     · rename_i below
@@ -900,5 +900,12 @@ theorem coreBalanceLaw :
   unfold coreBalanceDrift coreBalanceBudget balanceChargesAt riseChargesAt
   rw [tailEv]
   omega
+
+/-- The a priori bound from PQ at the observed balance budget, from the membership law alone. -/
+theorem accountableDriftBoundPq_of_membership
+    (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks)) :
+    AccountableDriftBoundPq (preset := preset) (config := config) (checks := checks)
+      coreBalanceBudget :=
+  accountableDriftBoundPq_of_laws membership coreBalanceLaw
 
 end EthLib.Consensus.DirectSafety
