@@ -1074,11 +1074,11 @@ A request then charges at most `requestChargeCapped`, 256 epochs on mainnet.
 
 A block charges at most `blockChargeCapped`, 512 epochs on mainnet.
 
-The epoch side is `epochConsolidationChargeCapped`, 1,576,960 epochs on mainnet.
+The epoch side is `epochConsolidationChargeCapped`, 1,839,104 epochs on mainnet.
 
-An epoch of 32 blocks then charges the queue at most 1,593,344 epochs.
+An epoch of 32 blocks then charges the queue at most 1,855,488 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.2e13` epochs away, about `1.4e8` years.
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `9.9e12` epochs away, about `1.2e8` years.
 
 Every state that a run from genesis reaches has capped effective balances. -/
 
@@ -1093,9 +1093,9 @@ def blockChargeCapped (preset : Preset) : Nat :=
 /-- On mainnet a block charges the queue at most 512 epochs with capped balances. -/
 theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 512 := by decide
 
-/-- On mainnet an epoch charges the queue at most 1,576,960 epochs with capped balances. -/
+/-- On mainnet an epoch charges the queue at most 1,839,104 epochs with capped balances. -/
 theorem epochConsolidationChargeCapped_mainnet :
-    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 1576960 := by decide
+    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 1839104 := by decide
 
 /-- From Electra, an effective balance within its credential cap is at most `bidCapAt .pq`.
 
@@ -1565,11 +1565,11 @@ It is `max (queueEnd x) (epochOf y + 1 + MAX_SEED_LOOKAHEAD)`, plus the charges.
 
 The second term of the `max` is read at the final state, so it can advance by one each epoch.
 
-On mainnet, with the capped charges and 32 blocks an epoch, its charges add 1,593,344 per epoch.
+On mainnet, with the capped charges and 32 blocks an epoch, its charges add 1,855,488 per epoch.
 
-From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `1.75e13` epochs.
+From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `9.9e12` epochs.
 
-That is about 213 million years at 384 seconds an epoch.
+That is about 121 million years at 384 seconds an epoch.
 
 There is no uniform horizon from an arbitrary reached anchor, whose queue end may be near FAR. -/
 def runCeilingCapped (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=
