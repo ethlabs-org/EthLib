@@ -17,6 +17,8 @@ Run them under `#eval` on states computed by compiled code, then paste the outpu
 
 `stateEq` compares two states on every field but the state roots.
 
+It compares arrays and vectors through their lists, which the kernel reduces cheaply.
+
 The kernel reduces it on a computed state, which it does not for a derived `DecidableEq`.
 
 The state roots are left out: comparing them makes the kernel hash a whole state.
@@ -31,6 +33,18 @@ namespace EthLib.Consensus.StatePrinter
 open Base
 
 /-! ## Decidable equality of states -/
+
+/-- Arrays compared through their lists.
+
+Lean core compares arrays by well-founded recursion on the index, which the kernel reduces only at
+a cost of gigabytes for a few thousand bytes. Lists compare by structural recursion. -/
+instance (priority := high) instDecidableEqArrayOfList {α : Type} [DecidableEq α] :
+    DecidableEq (Array α) := fun a b => decidable_of_iff (a.toList = b.toList) Array.toList_inj
+
+/-- Vectors compared through their lists, as arrays are. -/
+instance (priority := high) instDecidableEqVectorOfList {α : Type} [DecidableEq α] {n : Nat} :
+    DecidableEq (Vector α n) := fun a b =>
+  decidable_of_iff (a.toList = b.toList) ⟨Vector.toList_inj.mp, fun h => h ▸ rfl⟩
 
 /-- A function from a decidable proposition is equal to another when their values agree. -/
 instance {p : Prop} [Decidable p] {α : Type} [DecidableEq α] : DecidableEq (p → α) := fun f g =>
