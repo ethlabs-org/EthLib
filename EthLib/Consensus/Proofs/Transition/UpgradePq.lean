@@ -1583,6 +1583,45 @@ theorem appliedConsolidations_recorded {pre creds : BeaconState preset .hegota}
     exact recorded t tIn
   · simp
 
+/-- Each applied transfer's source is in the registry: the loop read its record. -/
+theorem appliedTransfers_source_lt {pre : BeaconState preset .hegota}
+    {t : ValidatorIndex × ValidatorIndex × Gwei} (member : t ∈ appliedTransfers pre) :
+    t.1.toNat < pre.validators.data.size := by
+  unfold appliedTransfers at member
+  split at member
+  · rename_i creds thresholds credsOk
+    obtain ⟨-, -, -, size, -, -⟩ := upgradeCredentials_frame credsOk
+    split at member
+    · rename_i st applied fold
+      refine size ▸ (foldlM_ok_invariant
+        (fun st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei) =>
+          st.1.validators.data.size = creds.validators.data.size ∧
+            ∀ u ∈ st.2, u.1.toNat < creds.validators.data.size)
+        (fun st p st' ⟨sized, inside⟩ step => ?_) ⟨rfl, by simp⟩ fold).2 t member
+      obtain ⟨b, acc⟩ := st
+      obtain ⟨b', acc'⟩ := st'
+      dsimp only at sized inside ⊢
+      rcases applyCappedConsolidation_ok step with
+        ⟨rfl, rfl⟩ | ⟨-, ⟨u, uOk, -⟩, -, tb, sb, -, -, -, moved, rfl⟩
+      · exact ⟨sized, inside⟩
+      have read := getValidator_eq_ok_iff.mp uOk
+      have here : p.1.toNat < b.validators.data.size := (Array.getElem?_eq_some_iff.mp read).1
+      -- A transfer writes balances and one record, so it keeps the registry's size.
+      obtain ⟨_, _, _, _, inc, dec, -, -, -, set⟩ := applyUpgradeConsolidation_ok moved
+      obtain ⟨_, set1⟩ := increaseBalance_ok inc
+      obtain ⟨_, rfl⟩ := setBalance_ok set1
+      obtain ⟨_, set2⟩ := decreaseBalance_ok dec
+      obtain ⟨_, rfl⟩ := setBalance_ok set2
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      refine ⟨by simpa [BeaconState.putValidator, BeaconState.putBalance] using sized,
+        fun u uIn => ?_⟩
+      rcases List.mem_append.mp uIn with old | new
+      · exact inside u old
+      · rw [List.mem_singleton.mp new]
+        exact sized ▸ here
+    · cases member
+  · cases member
+
 /-- `target_of[source] = target` keeps each other pair and adds the new one. -/
 theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × ValidatorIndex)}
     {source target : ValidatorIndex} {p : ValidatorIndex × ValidatorIndex}

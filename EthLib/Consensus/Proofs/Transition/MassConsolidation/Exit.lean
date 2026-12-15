@@ -134,8 +134,9 @@ private abbrev kept (v : Validator) : Cryptography.Bls.BLSPubkey × Epoch × Epo
 
 /-- A successful transfer rewrites only its source's record, as `sourceRecord` does.
 
-It keeps the key and the slashed flag. A drained source exits at the current epoch; one with a
-remainder keeps both epochs. -/
+It keeps the key and the slashed flag.
+
+A drained source exits at the current epoch, and one with a remainder keeps both epochs. -/
 private theorem applyUpgradeConsolidation_validators {b b' : BeaconState preset .hegota}
     {source target : ValidatorIndex} {amount : Gwei}
     (ok : applyUpgradeConsolidation b source target amount = .ok b') :
@@ -169,8 +170,11 @@ private theorem applyUpgradeConsolidation_validators {b b' : BeaconState preset 
 
 /-- A successful fold of transfers exits each source it drains at the epoch `F` it runs at.
 
-It keeps the key, both epochs and the slashed flag of every other record, a source that keeps a
-remainder included, and the registrations and the size of the registry. -/
+It keeps the key, both epochs and the slashed flag of every other record.
+
+That includes a source that keeps a remainder.
+
+It also keeps the registrations and the size of the registry. -/
 private theorem foldlM_applyUpgradeConsolidation_validators {F : Epoch} :
     ∀ {es : List (ValidatorIndex × ValidatorIndex × Gwei)} {b b' : BeaconState preset .hegota},
       getCurrentEpoch b = F →
@@ -195,11 +199,13 @@ private theorem foldlM_applyUpgradeConsolidation_validators {F : Epoch} :
     obtain ⟨regs, size, keys, moved, keptRest⟩ :=
       foldlM_applyUpgradeConsolidation_validators (midEpoch.trans epoch) rest
     have drained : drainedFold b (t :: es) =
-        (if (mid.balances.data[t.1.toNat]?).getD 0 = 0 then [t.1] else []) ++ drainedFold mid es := by
+        (if (mid.balances.data[t.1.toNat]?).getD 0 = 0 then [t.1] else []) ++
+          drainedFold mid es := by
       simp [drainedFold, step]
     rw [drained]
-    -- The step writes only the source, as `sourceRecord`: the key stays, and the epochs stay or
-    -- become `F`.
+    -- The step writes only the source, as `sourceRecord`, so the key stays.
+    --
+    -- The epochs stay or become `F`.
     have sourceKey : (sourceRecord preset (getCurrentEpoch b)
         ((mid.balances.data[t.1.toNat]?).getD 0) v).pubkey = v.pubkey := by
       unfold sourceRecord; split <;> rfl
@@ -275,8 +281,9 @@ private theorem KeptFrom.write {targets : List ValidatorIndex}
 
 It keeps the keys, the registrations and the size of the registry.
 
-It keeps the epochs and the slashed flag of every other validator, a source with a remainder
-included. -/
+It keeps the epochs and the slashed flag of every other validator.
+
+That includes a source with a remainder. -/
 private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     merged.validatorPqRegistrations = pre.validatorPqRegistrations ∧
@@ -568,5 +575,71 @@ theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState pr
     ↓reduceIte] at exit withdrawable
   exact ⟨_, w, Array.getElem?_eq_getElem inRange, found, UInt64.toNat_inj.mp exit,
     UInt64.toNat_inj.mp withdrawable⟩
+
+/-! ## A source that keeps a remainder (b2ac52cef)
+
+A drained source exits at the upgrade epoch `F` (`upgradeToPq_epochs_of_moved`).
+
+A source that keeps a remainder keeps its epochs through the merge.
+
+Without a surviving self-registration, `compute_validators` then exits it at `min(old, F)`.
+
+That gives a finite exit. The exact epoch `F` needs its old exit to be after `F`.
+
+A source with a surviving self-registration is kept registered, and nothing here covers it. -/
+
+/-- **An applied source without a surviving self-registration exits after the upgrade.**
+
+Its exit epoch is at most the upgrade epoch `F`, so below `FAR_FUTURE_EPOCH`.
+
+This covers a drained source and one that keeps a remainder alike. -/
+theorem upgradeToPq_exit_of_applied {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {t : ValidatorIndex × ValidatorIndex × Gwei}
+    (applied : t ∈ appliedTransfers (removeUnfinalizedRegistrations pre))
+    (unregistered : registeredAt pre t.1.toNat = false) :
+    ∃ w, post.validators.data[t.1.toNat]? = some w ∧
+      w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  have below := upgradeToPq_epoch_lt ok
+  have finite : ∀ w : Validator, w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun w le far => by
+    have := congrArg UInt64.toNat far
+    simp only [FAR_FUTURE_EPOCH] at this
+    rw [this] at le
+    simp at le
+    omega
+  cases moved : movedAt pre t.1.toNat
+  · have inRange : t.1.toNat < pre.validators.data.size :=
+      appliedTransfers_source_lt (pre := removeUnfinalizedRegistrations pre) applied
+    obtain ⟨w, found, exit, -⟩ :=
+      upgradeToPq_epochs_of_unregistered ok inRange unregistered moved
+    have le : w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat := by
+      rw [exit]
+      exact Nat.min_le_right _ _
+    exact ⟨w, found, le, finite w le⟩
+  · obtain ⟨w, found, exit, -⟩ := upgradeToPq_epochs_of_moved ok moved
+    have le : w.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat := by rw [exit]; exact Nat.le_refl _
+    exact ⟨w, found, le, finite w le⟩
+
+/-- **With distinct owners, a source of the upgrade's pairs has no surviving self-registration.**
+
+It owns its consolidation entry, so it owns no self-registration. -/
+theorem registeredAt_eq_false_of_source {pre : BeaconState preset .hegota}
+    (owners : OwnersDistinct pre (by decide)) {source target : ValidatorIndex}
+    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre)) :
+    registeredAt pre source.toNat = false := by
+  rw [Bool.eq_false_iff]
+  intro registered
+  obtain ⟨r, rIn, entry, rSource, -⟩ := getConsolidationTargets_mem rfl _ selected
+  obtain ⟨t, tIn, named⟩ := mem_of_registeredAt registered
+  rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at tIn
+  obtain ⟨stored, keep⟩ := tIn
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at keep
+  have same : r = t := List.inj_on_of_nodup_map
+    (ownersDistinct_removeUnfinalizedRegistrations owners) (Array.mem_toList_iff.mpr rIn)
+    (Array.mem_toList_iff.mpr stored) (rSource.trans (UInt64.toNat_inj.mp named).symm)
+  subst same
+  rw [entry] at keep
+  exact Bool.noConfusion keep.1
 
 end EthLib.Consensus.MassConsolidation.Ranked
