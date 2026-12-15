@@ -36,7 +36,7 @@ With a consolidation queue, on the same row: the inflow term `9 * ((d - 2) * C +
 
 The deepest depth below the margin: 104 (C = 192), 103 (C = 256), 104 (observed).
 
-## The 8,192 ETH basis (former, labelled)
+## The shared rows at the 8,192 ETH cap (the former basis, labelled)
 
 The shared Threshold row, whose keys hold 2,048 ETH under a 8,192 ETH cap.
 

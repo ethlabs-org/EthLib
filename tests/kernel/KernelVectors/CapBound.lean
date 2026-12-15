@@ -9,6 +9,8 @@ Each case is a mainnet compounding key whose credentials store a count of increm
 
 Bytes 1 and 2 of the credentials hold the count.
 
+From pq-orbit c49bb00df PQ keeps Electra's cap and no longer reads the count.
+
 The kernel computes the caps, so a case holds only if the definitions give the stated values.
 -/
 
@@ -37,16 +39,26 @@ theorem capBound_pre_pq_reading_fails :
       withdrawalMaxEffectiveBalance Preset.mainnet .hegota (capBoundKey 0x20 8192000000000) := by
   decide
 
-/-- The same key meets its cap at PQ, 8,192 ETH. -/
-theorem capBound_pq_reading_holds :
-    (capBoundKey 0x20 8192000000000).effectiveBalance ≤
+/-- From PQ the key keeps Electra's cap, 2,048 ETH, and exceeds it: PQ reads no stored count.
+
+Before c49bb00df the PQ cap read the stored 8,192 ETH, and the key met it. -/
+theorem capBound_pq_reading_fails :
+    ¬ (capBoundKey 0x20 8192000000000).effectiveBalance ≤
       withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey 0x20 8192000000000) := by
   decide
 
-/-- At PQ the bound equals the cap for a stored 8,192 ETH, 2,048 ETH, zero and 0xff00 increments.
+/-- A key at 2,048 ETH meets the PQ cap, whatever count it stores. -/
+theorem capBound_pq_electra_holds :
+    (capBoundKey 0x20 2048000000000).effectiveBalance ≤
+      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey 0x20 2048000000000) := by
+  decide
 
-The last two are out of range and read back as `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+/-- At PQ the bound and the cap are 2,048 ETH for each of four stored counts.
+
+The counts are 8,192 ETH, 2,048 ETH, zero and 0xff00 increments.
+
+Before c49bb00df the first case read 8,192 ETH. -/
 theorem capBound_eq_cap_pq_cases : ∀ high ∈ [0x20, 0x08, 0x00, 0xff],
-    capBoundAt Preset.mainnet .pq (capBoundKey high 0) =
-      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey high 0) := by
+    capBoundAt Preset.mainnet .pq (capBoundKey high 0) = 2048000000000 ∧
+      withdrawalMaxEffectiveBalance Preset.mainnet .pq (capBoundKey high 0) = 2048000000000 := by
   decide

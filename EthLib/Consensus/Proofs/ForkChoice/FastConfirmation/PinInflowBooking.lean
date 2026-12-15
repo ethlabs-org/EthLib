@@ -108,7 +108,7 @@ It is `Run.pinPostBookings_le` with the window's bounds free; one overshoot per 
 theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (carries : PinInheritedCarries (fork := fork) config checks g) (pq : .pq ≤ fork)
     {split last : BeaconState preset fork}
     (toSplit : Run config checks g ⟨fork, split⟩)
@@ -118,10 +118,10 @@ theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genes
       old.exitEpoch = FAR_FUTURE_EPOCH ∧ last.validators.data[v.toNat]? = some w ∧
       w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ c < w.exitEpoch.toNat ∧ w.exitEpoch.toNat ≤ H) :
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks toLast post booked ∧
-      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) := by
   classical
-  set M := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
   -- An exit outside the queues is at the PQ fork epoch, at or before the split's.
   have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch split).toNat :=
@@ -166,7 +166,7 @@ theorem Run.pinWindowBookings_le {g : ForkedBeaconState preset} (genesis : Genes
     have amount : charge.amount ≤ M := by
       have bound := charge_amount_le genesis caps (toSplit.append toLast) charge
         (by rw [Run.departureCharges_append]; exact List.mem_append_right _ charged)
-      simpa [capMaxAt, pq] using bound
+      simpa [capMaxAt_of_pq pq] using bound
     rcases matched charge charged with ⟨x, xIn, xIndex, xEpoch, xAmount⟩ | ⟨-, atFork⟩
     · refine ⟨x, xIn, by rw [xIndex, index], by omega, by omega, by omega,
         charge, charged, index, xAmount.symm⟩
@@ -251,7 +251,7 @@ So each booked exit is the exit at `fin`, the withdrawal delay before its withdr
 theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (carries : PinInheritedCarries (fork := .pq) config checks g)
     (delays : config.UpgradeDelayFits)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -265,7 +265,7 @@ theorem Run.pinConsolidationInflow_le_bookings {g : ForkedBeaconState preset}
       let sources := ((pinInflowQueue call fin).map (·.sourceIndex)).toFinset
       let post := sources.filter fun v => v.toNat < split.validators.data.size
       PinPostBooked config checks toFin post booked ∧
-      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+      stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         ((getCurrentEpoch call).toNat - (getCurrentEpoch fin).toNat) *
           (pinExitChurn config preset + pinConsolidationChurn config preset) ∧
       pinConsolidationInflow 1 call fin ≤ stake booked post +

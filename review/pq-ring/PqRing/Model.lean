@@ -429,7 +429,7 @@ During an inactivity leak (9bc9e0553) no validator enters.
 
 Then `core_entry_balance` gains the departed balance, so the freed seats refill after the leak.
 
-It gains at most up to `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
+It gains at most up to one cap (56c37e91b), `MAX_EFFECTIVE_BALANCE_ELECTRA` since c49bb00df.
 
 The core is sorted. -/
 def updateCore (config : Config) (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
@@ -442,7 +442,7 @@ def updateCore (config : Config) (rc : RingConfig) (s : RingState preset) (epoch
   -- No entrants while finality is stalled.
   if ← transition (isInInactivityLeak s.beacon) then
     let kept ← arith (addChecked s.coreEntryBalance departed)
-    return ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_PQ },
+    return ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_ELECTRA },
       core.mergeSort (· ≤ ·))
   let budget ← arith (addChecked s.coreEntryBalance (← getCoreEntryChurnLimit config s))
   let budget ← arith (addChecked budget departed)
@@ -457,7 +457,7 @@ The core is that set's core less the validators that are no longer candidates, s
 
 The entry budget is not reset: `core_entry_balance` gains the departed balance (b46f3d41e).
 
-It keeps at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b). -/
+It keeps at most one cap (56c37e91b), `MAX_EFFECTIVE_BALANCE_ELECTRA` since c49bb00df. -/
 theorem updateCore_of_leak {config : Config} {rc : RingConfig} {s : RingState preset}
     {epoch : Epoch} {candidates : List ValidatorIndex}
     (leak : isInInactivityLeak s.beacon = .ok true) {result}
@@ -468,7 +468,7 @@ theorem updateCore_of_leak {config : Config} {rc : RingConfig} {s : RingState pr
       departedBalance s previousSet.core
         ((previousSet.core.filter (candidates.contains ·)).dedup) = .ok departed ∧
       addChecked s.coreEntryBalance departed = .ok kept ∧
-      result = ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_PQ },
+      result = ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_ELECTRA },
         ((previousSet.core.filter (candidates.contains ·)).dedup).mergeSort (· ≤ ·)) := by
   unfold updateCore at ok
   simp only [transition, leak, Except.mapError, bind, Except.bind, pure, Except.pure,
@@ -952,43 +952,31 @@ A registered one keeps its epochs; any other one is withdrawable at the upgrade 
 def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   EthLib.Consensus.computeBuilders pre
 
-/-- The builder that pays a pending payment, `pre.builders[payment.withdrawal.builder_index]`. -/
-def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :
-    Except RingError Builder :=
-  let index := payment.withdrawal.builderIndex
-  match (pre.builders (by decide)).data[index.toNat]? with
-  | some builder => .ok builder
-  | none => .error (.positionOutOfRange index (pre.builders (by decide)).data.size)
+/-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md), as EthLib computes it.
 
-/-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md): the builder withdrawals.
+The pending payments of unregistered builders that reached the quorum are appended.
 
-The pending payments of unregistered builders that reached the quorum are appended. -/
+A builder is registered when `isRegisteredBuilder` holds: `get_builder_pq_registrations` names it.
+
+That getter drops each registration of a builder's derived key (fork.md:76–87 at ab9d310cc). -/
 def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
-    Except RingError BuilderPendingWithdrawals := do
-  let builderPubkeys := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
-  let quorum ← accessor (getBuilderPaymentQuorumThreshold pre)
-  let paid ← (pre.builderPendingPayments (by decide)).elements.toList.filterMapM fun payment => do
-    if payment.withdrawal.amount == 0 then return none
-    let builder ← paymentBuilder pre payment
-    if !builderPubkeys.contains builder.pubkey && quorum ≤ payment.weight then
-      return some payment.withdrawal
-    return none
-  return ⟨(pre.builderPendingWithdrawals (by decide)).data ++ paid.toArray⟩
+    Except RingError BuilderPendingWithdrawals :=
+  transition (EthLib.Consensus.computeBuilderPendingWithdrawals pre)
 
-/-- `compute_builder_pending_payments` [New in PQ:EIP8530] (fork.md): the builder pending payments.
+/-- `compute_builder_pending_payments` [New in PQ:EIP8530] (fork.md), as EthLib computes it.
 
-Those of unregistered builders are cleared. -/
+Those of unregistered builders are cleared, by the test of `computeBuilderPendingWithdrawals`. -/
 def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
-    Except RingError (BuilderPendingPayments preset) := do
-  let builderPubkeys := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
-  let payments ← (pre.builderPendingPayments (by decide)).elements.mapM fun payment => do
-    if payment.withdrawal.amount == 0 then return payment
-    let builder ← paymentBuilder pre payment
-    if !builderPubkeys.contains builder.pubkey then return BuilderPendingPayment.empty
-    return payment
-  return .ofVector payments
+    Except RingError (BuilderPendingPayments preset) :=
+  transition (EthLib.Consensus.computeBuilderPendingPayments pre)
 
-/-- `upgrade_to_pq` (fork.md at 1747ff569), line for line.
+/-- `upgrade_to_pq` (fork.md at ab9d310cc), line for line.
+
+It first drops the validator and builder registrations last written after the finalized slot.
+
+That is EthLib's `removeUnfinalizedRegistrations` (fork.md:353–359 at ab9d310cc).
+
+Every reader below reads the filtered state, as `upgradeToPq` does.
 
 From pq-orbit dcf80de99 nothing is merged before `compute_validators`.
 
@@ -1020,7 +1008,13 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
   -- `epoch = heze.get_current_epoch(pre)` comes first.
   --
   -- It fails for `SLOTS_PER_EPOCH = 0`.
-  let _ ← arith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
+  --
+  -- The finalized slot of the filter comes next, and fails when it overflows 64 bits.
+  let _ ← arith do
+    let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
+    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch
+  -- Only finalized validator and builder registrations count (fork.md:353–359 at ab9d310cc).
+  let pre := removeUnfinalizedRegistrations pre
   let validators ← computeValidators config pre
   -- The builders that did not register exit (as in EIP-8530).
   let builders := computeBuilders pre

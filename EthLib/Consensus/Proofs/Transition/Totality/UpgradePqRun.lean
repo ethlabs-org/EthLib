@@ -581,8 +581,8 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
   have mergedSize : m.validators.data.size = pre.validators.data.size :=
     (removeUnfinalizedRegistrations_positions merge).1
   have mergedCapped : (∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) →
-      ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) →
+      ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
     subst merge
     exact id
   have size := (computeValidators_spec outOk).1
@@ -591,14 +591,12 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     exact holds.size_le.trans conditions.load.2.2
   -- Each effective balance of the Heze state is at most the cap of a compounding validator.
   have cap : ∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
     intro v member
     have bounded := shaped.le_drawCap_of_electra (by decide) (by decide)
       conditions.caps.compounding v member
-    have notPq : ¬Fork.pq ≤ Fork.hegota := by decide
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceIte, drawMax, notPq]
-      at bounded
-    exact UInt64.le_iff_toNat_le.mpr (bounded.trans (UInt64.le_iff_toNat_le.mp conditions.caps.pq))
+    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceIte] at bounded
+    exact UInt64.le_iff_toNat_le.mpr bounded
   -- The upgrade keeps each effective balance, so the cap of the PQ draw holds.
   have capped : ∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
     intro validator member
@@ -606,8 +604,7 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     have hi : i < m.validators.data.size := size ▸ ho
     rw [(computeValidators_kept outOk i hi ho).2.1]
     have := UInt64.le_iff_toNat_le.mp (mergedCapped cap _ (Array.getElem_mem hi))
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte, drawMax,
-      (by decide : Fork.pq ≤ Fork.pq)]
+    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte]
     exact this
   have ends := drawn delay out outOk offset within (live offset within) capped few post
     validators mixes
@@ -636,8 +633,8 @@ theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
   have mergedSize : m.validators.data.size = pre.validators.data.size :=
     (removeUnfinalizedRegistrations_positions merge).1
   have mergedCapped : (∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) →
-      ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) →
+      ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
     subst merge
     exact id
   obtain ⟨-, -, computed, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps ok
@@ -646,16 +643,14 @@ theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
     rw [size, mergedSize]
     exact holds.size_le
   have few : post.validators.data.size ≤ 2 ^ 40 := sizeLe.trans conditions.load.2.2
-  -- Each effective balance of the Heze state is at most the cap of the PQ draw, as for proposers.
+  -- Each effective balance of the Heze state is at most the cap of the draw, as for proposers.
   have cap : ∀ v ∈ pre.validators.data,
-      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+      v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
     intro v member
     have bounded := shaped.le_drawCap_of_electra (by decide) (by decide)
       conditions.caps.compounding v member
-    have notPq : ¬Fork.pq ≤ Fork.hegota := by decide
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceIte, drawMax, notPq]
-      at bounded
-    exact UInt64.le_iff_toNat_le.mpr (bounded.trans (UInt64.le_iff_toNat_le.mp conditions.caps.pq))
+    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.hegota), ↓reduceIte] at bounded
+    exact UInt64.le_iff_toNat_le.mpr bounded
   have capped : ∀ validator ∈ post.validators.data,
       validator.effectiveBalance.toNat ≤ drawCap preset .pq := by
     intro validator member
@@ -663,8 +658,7 @@ theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
     have hi : i < m.validators.data.size := size ▸ ho
     rw [(computeValidators_kept computed i hi ho).2.1]
     have := UInt64.le_iff_toNat_le.mp (mergedCapped cap _ (Array.getElem_mem hi))
-    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte, drawMax,
-      (by decide : Fork.pq ≤ Fork.pq)]
+    simp only [drawCap, (by decide : Fork.pectra ≤ Fork.pq), ↓reduceIte]
     exact this
   have wellFormed := upgradeToPqMergedLookahead_attestingSetsWellFormed ok
   obtain ⟨ring, nextFits⟩ := RingHolds.of_upgradeToPqMergedLookahead conditions.ring.three ok

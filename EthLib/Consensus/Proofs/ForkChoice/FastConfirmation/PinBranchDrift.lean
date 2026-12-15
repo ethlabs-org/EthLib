@@ -367,22 +367,9 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
 /-! ## The fall at one branch end, within the end's loss -/
 
 /-- From PQ a validator's bound is its own cap: a compounding cap is at least Electra's. -/
-private theorem capBoundAt_eq_of_pq (pq : .pq ≤ fork) (v : Validator) :
-    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v := by
-  unfold capBoundAt
-  split
-  · rename_i both
-    refine Std.LawfulOrderLeftLeaningMax.max_eq_left _ _ ?_
-    rw [UInt64.le_iff_toNat_le]
-    unfold withdrawalMaxEffectiveBalance
-    simp only [both.2, decide_eq_true pq, Bool.and_self, ↓reduceIte]
-    split
-    · rename_i range
-      have fits := Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-      exact range.1
-    · exact Nat.le_refl _
-  · rfl
+private theorem capBoundAt_eq_of_pq (_pq : .pq ≤ fork) (v : Validator) :
+    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v :=
+  capBoundAt_eq_withdrawalMaxEffectiveBalance v
 
 /-- A balance rounded down to an increment grows with the balance. -/
 private theorem floor_mono {a b inc : ℕ} (le : a ≤ b) : a - a % inc ≤ b - b % inc := by
@@ -738,7 +725,7 @@ theorem branch_ends {g : ForkedBeaconState preset} {b split last anc : BeaconSta
     have first : as.slot % preset.SLOTS_PER_EPOCH = 0 :=
       UInt64.toNat_inj.mp (by rw [UInt64.toNat_mod, Nat.mod_eq_zero_of_dvd divides]; rfl)
     have bandedAs := hysteresis_of_run_slot genesis bands caps activation (toSt.append fromSt) ok
-      first fun early => (Nat.lt_irrefl _ early).elim
+      first
     refine ⟨as, ⟨(toSt.append fromSt).snoc (.slot ok)⟩, ⟨.nil⟩, bandedAs, ?_, rfl,
       UInt64.le_trans fixedSt (activityFixedEpoch_mono (UInt64.le_iff_toNat_le.mpr (by omega))),
       ?_, ?_⟩
@@ -865,13 +852,9 @@ theorem boundary_of_run {g : ForkedBeaconState preset} (genesis : Genesis config
     cases step with
     | slot ok =>
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
-      · refine ⟨last.state, first, rfl,
-          hysteresis_of_run_slot genesis bands caps activation pre ok first fun early late => ?_,
+      · exact ⟨last.state, first, rfl,
+          hysteresis_of_run_slot genesis bands caps activation pre ok first,
           ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
-        obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
-        have epoch := upgrades_epoch_of_crossing upgraded early late
-        simp only [getCurrentEpoch, processUpgrades_slot upgraded] at settled
-        exact absurd (epoch ▸ settled) (UInt64.lt_irrefl _)
       · have next := (advanceSlotAcross_cases ok).1
         have notFirst : ¬ preset.SLOTS_PER_EPOCH.toNat ∣ middle.state.slot.toNat + 1 := by
           rw [Nat.dvd_iff_mod_eq_zero, ← next]

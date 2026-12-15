@@ -1,6 +1,8 @@
 """Price the PQ pin past depth 5 (pq-orbit-swarm task 338) on the mainnet rows."""
 
 # `python3 deep_pin2.py > deep_pin2.md` writes the committed output.
+# Its first section is the capped ring of pq-orbit c49bb00df at any `PIN_CAP`.
+# `PIN_CAP=2048 python3 deep_pin2.py > deep_pin2_electra.md` reprices the shared rows on it too.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
 # The rows are stress rows, not reached states.
@@ -25,8 +27,9 @@ PA = shared()
 GWEI = PA.GWEI
 # The cap `MAX_EFFECTIVE_BALANCE_PQ` in ETH, on each basis.
 # The pq-orbit line keeps Electra's 2,048 ETH: the capped ring is the headline basis.
-# The 8,192 ETH basis is the former one, kept as a labelled row.
-RING_CAP, WIDE_CAP = 2048, 8192
+# The shared rows read the cap of `pin_allowance.py`: 8,192 ETH, the former basis, by default.
+# `PIN_CAP=2048` reprices them on the capped ring too.
+RING_CAP, WIDE_CAP = 2048, PA.CAP
 # Mainnet `CORE_SIZE + ORBIT_SIZE`, and the churn quotients of exits and consolidations.
 RING_SIZE, EXIT_QUOTIENT, CONSOLIDATION_QUOTIENT = 6144 + 2048, 2**15, 2**16
 
@@ -198,12 +201,21 @@ def total(depth, allowance, surcharge, row=0, cap=WIDE_CAP):
 
 
 def last_depth(allowance, surcharge, margin, row=0, cap=WIDE_CAP):
-    """The deepest depth at which a row's reserve is below the margin."""
+    """
+    The deepest depth from 5 at which a row's reserve is below the margin, or 4 if none.
+
+    Depth 4 is not tested here; `pin_allowance.py` prices it.
+    """
     last = 4
     for depth in range(5, 257):
         if total(depth, allowance, surcharge, row, cap) < margin:
             last = depth
     return last
+
+
+def shown(depth):
+    """A deepest depth as printed; at another cap than 8,192 ETH, 4 reads as none from 5."""
+    return "none from 5" if depth == 4 and PA.CAP != 8192 else str(depth)
 
 
 def row_margin(row):
@@ -300,7 +312,8 @@ def main():
     out += ring_section(margin)
     out += [
         "",
-        f"## The {WIDE_CAP:,} ETH basis (former, labelled)",
+        f"## The shared rows at the {WIDE_CAP:,} ETH cap"
+        + (" (the former basis, labelled)" if WIDE_CAP == 8192 else ""),
         "",
         f"The shared Threshold row, whose keys hold 2,048 ETH under a {WIDE_CAP:,} ETH cap.",
         "",
@@ -324,10 +337,10 @@ def main():
         "",
         "| Form | With the rise charged | Without it |",
         "|---|---:|---:|",
-        f"| Parts | {last_depth(parts_allowance, True, margin)} |"
-        f" {last_depth(parts_allowance, False, margin)} |",
-        f"| Former interim | {last_depth(interim_allowance, True, margin)} |"
-        f" {last_depth(interim_allowance, False, margin)} |",
+        f"| Parts | {shown(last_depth(parts_allowance, True, margin))} |"
+        f" {shown(last_depth(parts_allowance, False, margin))} |",
+        f"| Former interim | {shown(last_depth(interim_allowance, True, margin))} |"
+        f" {shown(last_depth(interim_allowance, False, margin))} |",
         "",
         "The booking repricing is `5 * F * (d - 1)` on rows whose falls per end `F` are not 0."
         " The deepest depth below each row's 80% margin, with every charge:",
@@ -337,11 +350,11 @@ def main():
     ]
     for row, entry in enumerate(PA.ROWS):
         out.append(
-            f"| {entry[0]} | {last_depth(parts_allowance, True, row_margin(row), row)} |"
-            f" {last_depth(interim_allowance, True, row_margin(row), row)} |"
+            f"| {entry[0]} | {shown(last_depth(parts_allowance, True, row_margin(row), row))} |"
+            f" {shown(last_depth(interim_allowance, True, row_margin(row), row))} |"
         )
     # A check row with falls: the Threshold row with each key 1 ETH below its effective balance.
-    falling = [PA.group(6144, 2048, 2047 * GWEI, 8192)]
+    falling = [PA.group(6144, 2048, 2047 * GWEI, PA.CAP)]
     parts = {}
     PA.gain_loss(falling, churn, core_joining, pin=True, parts=parts)
     falls = parts["falls"]

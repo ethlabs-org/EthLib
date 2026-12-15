@@ -75,11 +75,11 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   numerator : ∀ scored,
     EpochTrace (action config checks) [.justification, .inactivity] state scored →
       PqFlagNumeratorFits config scored cap
-  coreEntry : (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  coreEntry : (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   movedRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
-      3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + exitChurnCeiling config moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling config moved < 2 ^ 64
   ptcEnd : ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -1207,7 +1207,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
           rw [validatorsMovedU]
           intro v member
           apply UInt64.le_iff_toNat_le.mpr
-          simpa only [drawCap_eq_capMaxAt, capMaxAt, pq, ↓reduceIte] using capped10 v member)
+          simpa only [drawCap_eq_capMaxAt, capMaxAt_of_pq pq] using capped10 v member)
         churnOk (by omega) (by omega)
       obtain ⟨validatorsU, -⟩ := processAttestingSetUpdate_spec updOk
       have setOk : action config checks .attestingSetUpdate moved = .ok upd :=

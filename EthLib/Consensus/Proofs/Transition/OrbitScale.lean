@@ -457,7 +457,9 @@ theorem length_le_of_nodup {l : List ValidatorIndex} {n : Nat} (nodup : l.Nodup)
 
 The base reward is `b = ⌊eb / INC⌋ · ⌊INC · BASE_REWARD_FACTOR / isqrt total⌋`.
 
-Assume the effective balance is at most `MAX_EFFECTIVE_BALANCE_PQ` (8192 ETH).
+Assume the effective balance is at most 8192 ETH.
+
+That is above `MAX_EFFECTIVE_BALANCE_ELECTRA` (2048 ETH), so the bound covers every fork's cap.
 
 Assume also a total of at least one increment.
 

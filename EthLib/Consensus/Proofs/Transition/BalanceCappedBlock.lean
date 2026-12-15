@@ -427,7 +427,7 @@ private theorem rise_processBlsToExecutionChange {signed : SignedBLSToExecutionC
   refine ⟨rfl, ?_⟩
   simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
     hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
-    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding, Bool.and_false,
+    executionCredentials_prefix, bls, bls_ne_compounding, eth1_ne_compounding,
     Bool.false_eq_true, ↓reduceIte]
 
 /-! ## Steps that keep the validator and its balance -/

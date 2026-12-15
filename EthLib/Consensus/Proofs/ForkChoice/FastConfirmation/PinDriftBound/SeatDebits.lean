@@ -108,16 +108,13 @@ private theorem NoSync.record {fork : Fork} {source : BalanceSource}
   · rw [new]
     exact notSync
 
-/-- Before PQ, the top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) (early : fork < .pq) :
+/-- The top cap of a fork is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps. -/
+theorem capMaxAt_le_electra {fork : Fork} (caps : CapOrder preset) :
     (capMaxAt preset fork).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  have after : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt early
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold capMaxAt
-  split
-  · exact absurd ‹_› after
-  · split <;> omega
+  split <;> omega
 
 /-- The effective balance of a key at a run state from genesis is at most its fork's top cap. -/
 theorem effectiveAt_le_capMax {g m : ForkedBeaconState preset}

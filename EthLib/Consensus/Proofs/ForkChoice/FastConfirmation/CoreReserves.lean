@@ -15,9 +15,9 @@ From PQ the near window charges three reserves at each update input (`UpdateInpu
 They are the opening `core_entry_balance`, the core entry churn and the departed core stake.
 
 A source that a run from genesis reaches meets each of them at a fixed bound:
-- the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_PQ`;
+- the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`;
 - the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap;
-- the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_PQ`.
+- the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost.
 
@@ -38,7 +38,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The core entry budget along a run -/
 
-/-- One step keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_PQ`, or at 0.
+/-- One step keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or at 0.
 
 The effective balances of the state before the step must be within their caps.
 
@@ -76,7 +76,7 @@ theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState p
       · exact held
     | block => exact absurd late early
 
-/-- A run from genesis keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_PQ`, or at 0.
+/-- A run from genesis keeps the core entry budget below three Electra caps, or at 0.
 -/
 theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x) :
@@ -129,23 +129,23 @@ theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset) {g : ForkedBe
 /-- From PQ, a validator of a state with capped balances weighs at most the PQ cap. -/
 theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state) (index : ℕ) :
-    balanceAt state index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    balanceAt state index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   cases found : state.validators.data[index]? with
   | none => simp [balanceAt, found]
   | some validator =>
     have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
       (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
-    simpa only [balanceAt, found, Option.map_some, Option.getD_some, capMaxAt, pq,
+    simpa only [balanceAt, found, Option.map_some, Option.getD_some, capMaxAt_of_pq pq,
       ↓reduceIte] using top
 
 /-! ## The three producers -/
 
-/-- `RunCoreOpeningWithin` at `3 * MAX_EFFECTIVE_BALANCE_PQ`, for a source reached from genesis.
+/-- `RunCoreOpeningWithin` at three Electra caps, for a source reached from genesis.
 -/
 theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {source : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩) :
-    RunCoreOpeningWithin config checks source (3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) :=
+    RunCoreOpeningWithin config checks source (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :=
   fun _ input pq => (input.coreEntryWithin caps genesis pre).le pq
 
 /-- The core entry churn of a set of `CORE_SIZE + ORBIT_SIZE` members at the PQ cap.
@@ -162,7 +162,8 @@ The total reads the attesting set of the current epoch, and is at least one incr
 abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
   max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
     (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) /
+      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
       config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
 
 /-- From PQ, `RunCoreChurnWithin` at `coreEntryChurnCap`, for a source reached from genesis.
@@ -193,12 +194,13 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     have := List.toFinset_card_le attestingSet.members
     omega
   have weight : stake (fun index => balanceAt update index.toNat) attestingSet.members.toFinset ≤
-      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
+      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     (Finset.sum_le_card_nsmul _ _ _ fun index _ => balanceAt_le_pq caps pq capped index.toNat).trans
       (Nat.mul_le_mul_right _ count)
   have totalLe : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) := by
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) := by
     rw [totalEq]
     exact max_le_max (Nat.le_refl _) weight
   -- Rounding down to an increment keeps the order.
@@ -208,7 +210,7 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
 
 /-- `RunCoreDepartedWithin` at a full core's stake, for a source reached from genesis.
 
-A full core weighs `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_PQ`.
+A full core weighs `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 The departed validators are members of the core that the update reads.
 
@@ -217,7 +219,7 @@ theorem runCoreDepartedWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconS
     (genesis : Genesis config checks g) {source : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩) :
     RunCoreDepartedWithin config checks source
-      (config.CORE_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) := by
+      (config.CORE_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) := by
   intro update input pq previous readOk
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis pre
@@ -230,7 +232,7 @@ theorem runCoreDepartedWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconS
     have := (sized pq _ _ readOk).1
     simp only [Array.length_toList] at *
     omega
-  refine (Finset.sum_le_card_nsmul _ _ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  refine (Finset.sum_le_card_nsmul _ _ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     fun index _ => ?_).trans (Nat.mul_le_mul_right _ count)
   rw [effectiveBalanceNat_eq_balanceAt]
   exact balanceAt_le_pq caps pq capped index.toNat
