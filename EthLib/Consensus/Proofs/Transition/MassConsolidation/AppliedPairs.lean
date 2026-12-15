@@ -6,7 +6,7 @@ import Mathlib.Data.List.Induction
 /-!
 # Which consolidations the PQ upgrade applies, and in which order
 
-The merge loop of `process_validator_pq_registrations` is at 60f972c2b, fork.md :184–192.
+The merge loop of `process_validator_pq_registrations` is at b2ac52cef.
 
 It reads the pairs of `get_consolidation_targets` in registration order.
 
@@ -14,11 +14,13 @@ A pair applies when its target is compounding after the credential switch.
 
 Its source and its target must be active at the upgrade epoch (fe6624861).
 
-The two balances must also be at most `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
+Its target must also be below `MAX_EFFECTIVE_BALANCE_PQ`, counting what it has received.
 
-`cappedSelect` is that loop on natural balances, with the limit as a parameter.
+The pair then moves the source's balance, or the target's room below the cap if smaller.
 
-`appliedConsolidations_eq_cappedSelect` shows that the library's pass applies exactly its pairs.
+`cappedSelect` is that loop on natural balances, with the cap as a parameter.
+
+`appliedTransfers_eq_cappedSelect` shows that the library's pass applies exactly its transfers.
 
 That pass is the port of task 382's second part; these facts claim nothing beyond it.
 
@@ -33,218 +35,163 @@ open Base
 
 variable {preset : Preset}
 
-/-! ## A fold of `move` with distinct sources and terminal targets -/
-
-/-- The sum of the starting balances of the sources of `acc` whose pairs end at `x`. -/
-def inflow (b : ValidatorIndex → Nat) (acc : List (ValidatorIndex × ValidatorIndex))
-    (x : ValidatorIndex) : Nat :=
-  ((acc.filter fun q => decide (q.2 = x)).map fun q => b q.1).sum
-
-/-- A fold of `move` with distinct sources and no target among them.
-
-After it a source holds nothing.
-
-Any other index holds its balance plus the balances of the sources that end there. -/
-theorem foldl_move_apply {b : ValidatorIndex → Nat} :
-    ∀ {acc : List (ValidatorIndex × ValidatorIndex)}, (acc.map Prod.fst).Nodup →
-      (∀ q ∈ acc, q.2 ∉ acc.map Prod.fst) → ∀ x,
-        acc.foldl move b x = if x ∈ acc.map Prod.fst then 0 else b x + inflow b acc x := by
-  intro acc
-  induction acc using List.reverseRecOn with
-  | nil => intro _ _ x; simp [inflow]
-  | append_singleton acc q ih =>
-    intro sources terminal x
-    have sources' : (acc.map Prod.fst).Nodup := by
-      simp only [List.map_append, List.map_cons, List.map_nil] at sources
-      exact sources.sublist (List.sublist_append_left _ _)
-    have terminal' : ∀ r ∈ acc, r.2 ∉ acc.map Prod.fst := fun r member named =>
-      terminal r (List.mem_append_left _ member)
-        (by simp only [List.map_append]; exact List.mem_append_left _ named)
-    have fresh : q.1 ∉ acc.map Prod.fst := by
-      simp only [List.map_append, List.map_cons, List.map_nil] at sources
-      exact fun named =>
-        (List.nodup_append.mp sources).2.2 _ named _ (List.mem_singleton_self _) rfl
-    have qTerminal : q.2 ∉ (acc ++ [q]).map Prod.fst := terminal q (by simp)
-    have notTarget : ∀ r ∈ acc, r.2 ≠ q.1 := fun r member same =>
-      terminal r (List.mem_append_left _ member) (by simp [same])
-    rw [List.foldl_append, List.foldl_cons, List.foldl_nil, move]
-    rw [ih sources' terminal' x, ih sources' terminal' q.1]
-    simp only [fresh, ↓reduceIte, List.map_append, List.map_cons, List.map_nil, List.mem_append,
-      List.mem_singleton]
-    have noInflow : inflow b acc q.1 = 0 := by
-      unfold inflow
-      rw [List.filter_eq_nil_iff.mpr (fun r member => by simpa using notTarget r member)]
-      rfl
-    by_cases hx : x = q.1
-    · subst hx; simp
-    · have split : inflow b (acc ++ [q]) x =
-          inflow b acc x + if q.2 = x then b q.1 else 0 := by
-        unfold inflow
-        rw [List.filter_append]
-        split <;> simp_all
-      by_cases ht : x = q.2
-      · subst ht
-        have notSource : q.2 ∉ acc.map Prod.fst := fun named =>
-          qTerminal (by simp only [List.map_append]; exact List.mem_append_left _ named)
-        simp [hx, notSource, split, noInflow, Nat.add_assoc]
-      · by_cases src : x ∈ acc.map Prod.fst
-        · simp [hx, ht, src]
-        · simp [hx, ht, src, split, Ne.symm ht]
-
 /-! ## The merge loop on natural balances -/
 
-/-- The merge loop on balances `b`, from the applied pairs `acc`, over the pairs `l` in order.
+/-- An applied transfer on natural balances: its source, its target and the amount moved. -/
+abbrev Transfer := ValidatorIndex × ValidatorIndex × Nat
 
-A pair applies when `eligible` holds for it, and the balances add up to `limit` or less.
+/-- The pair of a transfer: its source and its target. -/
+def Transfer.pair (e : Transfer) : ValidatorIndex × ValidatorIndex := (e.1, e.2.1)
 
-They are the source's, the target's, and those of the sources applied into the target so far. -/
+/-- The merge loop on balances `b`, from the transfers `acc`, over the pairs `l` (b2ac52cef).
+
+A pair applies when `eligible` holds for it and its target is below `cap`.
+
+The target's balance counts the amounts moved into it so far.
+
+It moves the source's balance, or the target's room below `cap` if smaller. -/
 def cappedSelect (b : ValidatorIndex → Nat) (eligible : ValidatorIndex × ValidatorIndex → Bool)
-    (limit : Nat) :
-    List (ValidatorIndex × ValidatorIndex) → List (ValidatorIndex × ValidatorIndex) →
-      List (ValidatorIndex × ValidatorIndex)
+    (cap : Nat) : List Transfer → List (ValidatorIndex × ValidatorIndex) → List Transfer
   | acc, [] => acc
   | acc, p :: l =>
-    if eligible p = true ∧ b p.1 + b p.2 + inflow b acc p.2 ≤ limit then
-      cappedSelect b eligible limit (acc ++ [p]) l
-    else cappedSelect b eligible limit acc l
+    if eligible p = true ∧ b p.2 + inflowOf acc p.2 < cap then
+      cappedSelect b eligible cap
+        (acc ++ [(p.1, p.2, min (b p.1) (cap - (b p.2 + inflowOf acc p.2)))]) l
+    else cappedSelect b eligible cap acc l
 
-/-- The loop keeps the pairs applied so far, and appends some of `l`, in order. -/
+/-- The loop keeps the transfers so far, and appends transfers of some of `l`, in order. -/
 theorem cappedSelect_eq_append (b : ValidatorIndex → Nat)
-    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat) :
-    ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
-      ∃ new, new.Sublist l ∧ cappedSelect b eligible limit acc l = acc ++ new
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat) :
+    ∀ (acc : List Transfer) (l : List (ValidatorIndex × ValidatorIndex)),
+      ∃ new : List Transfer, (new.map Transfer.pair).Sublist l ∧
+        cappedSelect b eligible cap acc l = acc ++ new
   | acc, [] => ⟨[], .slnil, by simp [cappedSelect]⟩
   | acc, p :: l => by
     unfold cappedSelect
     split
-    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b eligible limit (acc ++ [p]) l
-      exact ⟨p :: new, sub.cons_cons p, by simp [eq]⟩
-    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b eligible limit acc l
+    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b eligible cap _ l
+      refine ⟨(p.1, p.2, min (b p.1) (cap - (b p.2 + inflowOf acc p.2))) :: new,
+        sub.cons_cons p, by rw [eq]; simp⟩
+    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b eligible cap acc l
       exact ⟨new, sub.cons p, eq⟩
 
 /-- Running the loop over two lists in turn is running it over their concatenation. -/
 theorem cappedSelect_append (b : ValidatorIndex → Nat)
-    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat) :
-    ∀ (acc first second : List (ValidatorIndex × ValidatorIndex)),
-      cappedSelect b eligible limit acc (first ++ second) =
-        cappedSelect b eligible limit (cappedSelect b eligible limit acc first) second
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat) :
+    ∀ (acc : List Transfer) (first second : List (ValidatorIndex × ValidatorIndex)),
+      cappedSelect b eligible cap acc (first ++ second) =
+        cappedSelect b eligible cap (cappedSelect b eligible cap acc first) second
   | acc, [], second => rfl
   | acc, p :: first, second => by
     simp only [List.cons_append, cappedSelect]
-    split <;> exact cappedSelect_append b eligible limit _ first second
+    split <;> exact cappedSelect_append b eligible cap _ first second
 
-/-- Only the pairs into `x` count towards the inflow at `x`. -/
-private theorem inflow_filter (b : ValidatorIndex → Nat)
-    (acc : List (ValidatorIndex × ValidatorIndex)) (x : ValidatorIndex) :
-    inflow b (acc.filter fun q => decide (q.2 = x)) x = inflow b acc x := by
-  unfold inflow
+/-- Only the transfers into `x` count towards the inflow at `x`. -/
+private theorem inflowOf_filter (acc : List Transfer) (x : ValidatorIndex) :
+    inflowOf (acc.filter fun q => decide (q.2.1 = x)) x = inflowOf acc x := by
+  unfold inflowOf
   rw [List.filter_filter]
   simp
 
-/-- **A target's pairs depend only on its own sources, in their order.**
+/-- **A target's transfers depend only on its own sources, in their order.**
 
-The pairs that the loop applies into `t` are those it applies on the pairs into `t` alone. -/
+The transfers that the loop applies into `t` are those it applies on the pairs into `t` alone.
+
+The amounts read only the source's balance and the target's inflow, so they agree too. -/
 theorem cappedSelect_filter (b : ValidatorIndex → Nat)
-    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat) (t : ValidatorIndex) :
-    ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
-      (cappedSelect b eligible limit acc l).filter (fun q => decide (q.2 = t)) =
-        cappedSelect b eligible limit (acc.filter fun q => decide (q.2 = t))
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat) (t : ValidatorIndex) :
+    ∀ (acc : List Transfer) (l : List (ValidatorIndex × ValidatorIndex)),
+      (cappedSelect b eligible cap acc l).filter (fun q => decide (q.2.1 = t)) =
+        cappedSelect b eligible cap (acc.filter fun q => decide (q.2.1 = t))
           (l.filter fun q => decide (q.2 = t))
   | acc, [] => by simp [cappedSelect]
   | acc, p :: l => by
     by_cases into : p.2 = t
     · subst into
-      simp only [cappedSelect, List.filter_cons, decide_true, ↓reduceIte, inflow_filter]
+      simp only [cappedSelect, List.filter_cons, decide_true, ↓reduceIte, inflowOf_filter]
       split
-      · rw [cappedSelect_filter b eligible limit p.2 (acc ++ [p]) l]
+      · rw [cappedSelect_filter b eligible cap p.2 _ l]
         simp
-      · exact cappedSelect_filter b eligible limit p.2 acc l
+      · exact cappedSelect_filter b eligible cap p.2 acc l
     · simp only [cappedSelect, List.filter_cons, into, decide_false, Bool.false_eq_true,
         ↓reduceIte]
       split
-      · rw [cappedSelect_filter b eligible limit t (acc ++ [p]) l]
+      · rw [cappedSelect_filter b eligible cap t _ l]
         simp [into]
-      · exact cappedSelect_filter b eligible limit t acc l
+      · exact cappedSelect_filter b eligible cap t acc l
 
-/-- **Order corollary.** Two lists that keep each target's sources in order apply the same pairs.
+/-- **Order corollary.** Two lists that keep each target's sources in order agree.
 
-The applied pairs are a permutation of each other. -/
+They apply the same transfers, with the same amounts.
+
+The transfers are a permutation of each other. -/
 theorem cappedSelect_perm_of_filter (b : ValidatorIndex → Nat)
-    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat)
     {l₁ l₂ : List (ValidatorIndex × ValidatorIndex)}
     (same : ∀ t, l₁.filter (fun q => decide (q.2 = t)) = l₂.filter fun q => decide (q.2 = t)) :
-    (cappedSelect b eligible limit [] l₁).Perm (cappedSelect b eligible limit [] l₂) := by
+    (cappedSelect b eligible cap [] l₁).Perm (cappedSelect b eligible cap [] l₂) := by
   rw [List.perm_iff_count]
-  intro p
-  have one := cappedSelect_filter b eligible limit p.2 [] l₁
-  have two := cappedSelect_filter b eligible limit p.2 [] l₂
-  rw [same p.2] at one
-  rw [← List.count_filter (p := fun q => decide (q.2 = p.2)) (by simp), one, ← two,
+  intro e
+  have one := cappedSelect_filter b eligible cap e.2.1 [] l₁
+  have two := cappedSelect_filter b eligible cap e.2.1 [] l₂
+  rw [same e.2.1] at one
+  rw [← List.count_filter (p := fun q => decide (q.2.1 = e.2.1)) (by simp), one, ← two,
     List.count_filter (by simp)]
 
-/-- A sum over a list is the same over any permutation of it. -/
-private theorem sum_perm {xs ys : List (ValidatorIndex × ValidatorIndex)} (h : xs.Perm ys)
-    (f : ValidatorIndex × ValidatorIndex → Nat) : (xs.map f).sum = (ys.map f).sum := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-  | swap => simp [Nat.add_left_comm]
-  | trans _ _ h1 h2 => exact h1.trans h2
+/-- **Applied iff.** Take distinct sources. The pair `p` applies with amount `a` exactly when:
 
-/-- Two permuted folds of `move`, with distinct sources and no target among them, agree. -/
-theorem foldl_move_perm {b : ValidatorIndex → Nat} {a₁ a₂ : List (ValidatorIndex × ValidatorIndex)}
-    (perm : a₁.Perm a₂) (sources : (a₁.map Prod.fst).Nodup)
-    (terminal : ∀ q ∈ a₁, q.2 ∉ a₁.map Prod.fst) : a₁.foldl move b = a₂.foldl move b := by
-  have sources₂ : (a₂.map Prod.fst).Nodup := (perm.map _).nodup_iff.mp sources
-  have terminal₂ : ∀ q ∈ a₂, q.2 ∉ a₂.map Prod.fst := fun q member named =>
-    terminal q (perm.mem_iff.mpr member) ((perm.map _).mem_iff.mpr named)
-  funext x
-  rw [foldl_move_apply sources terminal, foldl_move_apply sources₂ terminal₂]
-  have mem : x ∈ a₁.map Prod.fst ↔ x ∈ a₂.map Prod.fst := (perm.map _).mem_iff
-  have flow : inflow b a₁ x = inflow b a₂ x := sum_perm (perm.filter _) _
-  simp only [mem, flow]
-
-/-- **Applied iff.** With distinct sources, a pair applies exactly when two things hold.
-
-It is eligible.
-
-Its balances, with the sources applied into its target before it, are at most `limit`. -/
+`eligible` holds, its target is below `cap` after the earlier transfers, and `a` is the fill. -/
 theorem mem_cappedSelect_iff (b : ValidatorIndex → Nat)
-    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat)
     {before after : List (ValidatorIndex × ValidatorIndex)}
-    {p : ValidatorIndex × ValidatorIndex}
+    {p : ValidatorIndex × ValidatorIndex} {a : Nat}
     (sources : ((before ++ p :: after).map Prod.fst).Nodup) :
-    p ∈ cappedSelect b eligible limit [] (before ++ p :: after) ↔
+    (p.1, p.2, a) ∈ cappedSelect b eligible cap [] (before ++ p :: after) ↔
       eligible p = true ∧
-        b p.1 + b p.2 + inflow b (cappedSelect b eligible limit [] before) p.2 ≤ limit := by
+        b p.2 + inflowOf (cappedSelect b eligible cap [] before) p.2 < cap ∧
+        a = min (b p.1) (cap - (b p.2 + inflowOf (cappedSelect b eligible cap [] before) p.2)) := by
   rw [cappedSelect_append]
-  obtain ⟨earlier, earlierSub, earlierEq⟩ := cappedSelect_eq_append b eligible limit [] before
+  obtain ⟨earlier, earlierSub, earlierEq⟩ := cappedSelect_eq_append b eligible cap [] before
   simp only [List.nil_append] at earlierEq
   simp only [List.map_append, List.map_cons] at sources
-  have notBefore : p ∉ earlier := fun member =>
-    (List.nodup_append.mp sources).2.2 _ (List.mem_map_of_mem (earlierSub.subset member)) _
-      List.mem_cons_self rfl
-  have notAfter : ∀ q ∈ after, q ≠ p := fun q member same => by
-    subst same
-    exact (List.nodup_cons.mp (List.nodup_append.mp sources).2.1).1 (List.mem_map_of_mem member)
+  have notBefore : ∀ x, (p.1, p.2, x) ∉ earlier := fun x member =>
+    (List.nodup_append.mp sources).2.2 _
+      (List.mem_map_of_mem (f := Prod.fst) (earlierSub.subset
+        (List.mem_map_of_mem (f := Transfer.pair) member))) _ List.mem_cons_self rfl
+  have notAfter : ∀ q ∈ after, q.1 ≠ p.1 := fun q member same =>
+    (List.nodup_cons.mp (List.nodup_append.mp sources).2.1).1 (same ▸ List.mem_map_of_mem member)
   rw [earlierEq]
   unfold cappedSelect
   split
   · rename_i holds
-    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b eligible limit (earlier ++ [p]) after
-    simp only [newEq, List.mem_append, List.mem_singleton, true_or, or_true, true_iff]
-    exact holds
+    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b eligible cap _ after
+    rw [newEq]
+    simp only [List.mem_append, List.mem_singleton]
+    constructor
+    · rintro ((old | same) | late)
+      · exact absurd old (notBefore a)
+      · simp only [Prod.mk.injEq, true_and] at same
+        exact ⟨holds.1, holds.2, same⟩
+      · exact absurd rfl
+          (notAfter _ (newSub.subset (List.mem_map_of_mem (f := Transfer.pair) late)))
+    · rintro ⟨-, -, rfl⟩
+      exact .inl (.inr rfl)
   · rename_i fails
-    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b eligible limit earlier after
-    simp only [newEq, List.mem_append, notBefore, false_or]
-    exact ⟨fun member => absurd rfl (notAfter p (newSub.subset member)), fun holds =>
-      absurd holds fails⟩
+    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b eligible cap earlier after
+    simp only [newEq, List.mem_append]
+    constructor
+    · rintro (old | late)
+      · exact absurd old (notBefore a)
+      · exact absurd rfl
+          (notAfter _ (newSub.subset (List.mem_map_of_mem (f := Transfer.pair) late)))
+    · rintro ⟨e, lt, -⟩
+      exact absurd ⟨e, lt⟩ fails
 
 /-! ## The merge loop of the upgrade is `cappedSelect` -/
 
-/-- The limit of the merge loop, `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`. -/
-def mergeLimit (preset : Preset) : Nat :=
-  preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+/-- The cap of the merge loop, `MAX_EFFECTIVE_BALANCE_PQ` (b2ac52cef). -/
+def mergeCap (preset : Preset) : Nat :=
+  preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
 
 /-- A balance that `getBalance` reads is `balanceOf`. -/
 private theorem balanceOf_of_getBalance {s : BeaconState preset .hegota} {i : ValidatorIndex}
@@ -257,14 +204,21 @@ private theorem balanceOf_of_getBalance {s : BeaconState preset .hegota} {i : Va
 def activeAt (s : BeaconState preset .hegota) (i : ValidatorIndex) : Bool :=
   (s.validators.data[i.toNat]?).any fun v => isActiveValidator v (getCurrentEpoch s)
 
-/-- One successful pass of the merge loop, on natural balances and activity. -/
+/-- One successful pass of the merge loop, on natural balances and activity.
+
+It applies the pair when its target recorded a threshold and both ends are active.
+
+The target must also be below the cap.
+
+The amount is then the fill. -/
 private theorem applyCappedConsolidation_step {thresholds : Std.TreeMap Nat Gwei}
-    {s s' : BeaconState preset .hegota} {acc acc' : List (ValidatorIndex × ValidatorIndex)}
+    {s s' : BeaconState preset .hegota} {acc acc' : List (ValidatorIndex × ValidatorIndex × Gwei)}
     {p : ValidatorIndex × ValidatorIndex}
     (ok : applyCappedConsolidation thresholds (s, acc) p = .ok (s', acc')) :
     if thresholds.contains p.2.toNat = true ∧ activeAt s p.1 = true ∧ activeAt s p.2 = true ∧
-        balanceOf s p.1 + balanceOf s p.2 ≤ mergeLimit preset then
-      applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p]
+        balanceOf s p.2 < mergeCap preset then
+      ∃ amount : Gwei, amount.toNat = min (balanceOf s p.1) (mergeCap preset - balanceOf s p.2) ∧
+        applyUpgradeConsolidation s p.1 p.2 amount = .ok s' ∧ acc' = acc ++ [(p.1, p.2, amount)]
     else s' = s ∧ acc' = acc := by
   unfold applyCappedConsolidation at ok
   dsimp only at ok
@@ -297,62 +251,79 @@ private theorem applyCappedConsolidation_step {thresholds : Std.TreeMap Nat Gwei
     obtain ⟨rfl, rfl⟩ := ok
     simp [wRead, no]
   simp only [wOn, ↓reduceIte, bind_ok_iff] at ok
-  obtain ⟨x, xOk, y, yOk, c, cOk, limit, limitOk, ok⟩ := ok
-  simp only [liftArith, mapError_ok_iff, Uint64.addChecked_ok_iff] at cOk limitOk
-  rw [balanceOf_of_getBalance xOk, balanceOf_of_getBalance yOk]
-  unfold mergeLimit
+  obtain ⟨tb, tbOk, ok⟩ := ok
+  rw [balanceOf_of_getBalance tbOk]
+  unfold mergeCap
   split at ok
-  · rename_i over
-    have above : ¬ x.toNat + y.toNat ≤
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-      rw [GT.gt, UInt64.lt_iff_toNat_lt] at over
-      omega
+  · rename_i full
+    have above : ¬ tb.toNat < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+      rw [← UInt64.lt_iff_toNat_lt]; exact UInt64.not_lt.mpr full
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    simp [above, ok.1, ok.2]
-  · rename_i within
-    have below : x.toNat + y.toNat ≤
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-      rw [GT.gt, UInt64.lt_iff_toNat_lt] at within
-      omega
+    obtain ⟨rfl, rfl⟩ := ok
+    simp [above]
+  · rename_i below
+    have below' : tb.toNat < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+      rw [← UInt64.lt_iff_toNat_lt]; exact UInt64.not_le.mp below
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
-    obtain ⟨_, applied, rfl, rfl⟩ := ok
-    simp [contains, uRead, uOn, wRead, wOn, below, applied]
+    obtain ⟨sb, sbOk, _, applied, rfl, rfl⟩ := ok
+    rw [ite_eq_left_of_eq_true _ _
+      (eq_true ⟨contains, by rw [uRead]; exact uOn, by rw [wRead]; exact wOn, below'⟩)]
+    refine ⟨_, ?_, applied, rfl⟩
+    have minNat : ∀ x y : UInt64, (min x y).toNat = min x.toNat y.toNat := fun x y => by
+      rw [UInt64.min_def]
+      split <;> rename_i h <;> rw [UInt64.le_iff_toNat_le] at h <;> omega
+    rw [balanceOf_of_getBalance sbOk, minNat,
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt (UInt64.not_le.mp below))]
 
-/-- **A move keeps the activity of every validator but its source.**
+/-- **A transfer keeps the activity of every validator but its source.**
 
-It writes the source's epochs, and only balances besides, and it keeps the slot. -/
+It writes only the source's record, and balances besides, and it keeps the slot. -/
 private theorem activeAt_applyUpgradeConsolidation {s m : BeaconState preset .hegota}
-    {source target i : ValidatorIndex} (ok : applyUpgradeConsolidation s source target = .ok m)
+    {source target i : ValidatorIndex} {amount : Gwei}
+    (ok : applyUpgradeConsolidation s source target amount = .ok m)
     (other : i ≠ source) : activeAt m i = activeAt s i := by
-  obtain ⟨_, _, _, _, -, inc, zero, -, set⟩ := applyUpgradeConsolidation_ok ok
+  obtain ⟨_, _, _, _, inc, dec, -, -, -, set⟩ := applyUpgradeConsolidation_ok ok
   obtain ⟨_, set'⟩ := increaseBalance_ok inc
   obtain ⟨_, rfl⟩ := setBalance_ok set'
+  unfold decreaseBalance at dec
+  simp only [bind_ok_iff] at dec
+  obtain ⟨_, -, zero⟩ := dec
   obtain ⟨_, rfl⟩ := setBalance_ok zero
   obtain ⟨_, rfl⟩ := setValidator_ok set
   have apart : source.toNat ≠ i.toNat := fun same => other (UInt64.toNat_inj.mp same).symm
   simp [activeAt, getCurrentEpoch, BeaconState.putValidator, BeaconState.putBalance, apart]
 
-/-- **The merge loop is `cappedSelect`.**
+/-- The pairs of a list of executable transfers. -/
+def transferPairs (acc : List (ValidatorIndex × ValidatorIndex × Gwei)) :
+    List (ValidatorIndex × ValidatorIndex) :=
+  acc.map fun t => (t.1, t.2.1)
 
-The sources are distinct, and no target is a source.
+/-- **The merge loop is `cappedSelect`** (b2ac52cef).
 
-Every validator that is no applied source so far is active as `active` says.
+The sources of the transfers so far and of the pairs left are distinct, and no target is a source.
 
-Then a successful fold applies the pairs of `cappedSelect`.
+Every validator that is no source so far is active as `active` says.
 
-A pair applies when its target recorded a threshold, both ends are active and it fits.
+Then a successful fold applies the transfers of `cappedSelect`, amounts included.
 
-Its balances are the fold of `move` over those pairs. -/
+A pair applies when its target recorded a threshold and both ends are active.
+
+Its target must also be below `MAX_EFFECTIVE_BALANCE_PQ`.
+
+Its balances are the fold of `transfer` over those transfers. -/
 theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMap Nat Gwei}
     {b : ValidatorIndex → Nat} {active : ValidatorIndex → Bool} :
     ∀ {l : List (ValidatorIndex × ValidatorIndex)} {s s' : BeaconState preset .hegota}
-      {acc acc' : List (ValidatorIndex × ValidatorIndex)},
-      ((acc ++ l).map Prod.fst).Nodup → (∀ q ∈ acc ++ l, q.2 ∉ (acc ++ l).map Prod.fst) →
-      balanceOf s = acc.foldl move b → (∀ i ∉ acc.map Prod.fst, activeAt s i = active i) →
+      {acc acc' : List (ValidatorIndex × ValidatorIndex × Gwei)},
+      ((transferPairs acc ++ l).map Prod.fst).Nodup →
+      (∀ q ∈ transferPairs acc ++ l, q.2 ∉ (transferPairs acc ++ l).map Prod.fst) →
+      balanceOf s = (acc.map transferEvent).foldl transfer b →
+      (∀ i ∉ (transferPairs acc).map Prod.fst, activeAt s i = active i) →
       l.foldlM (applyCappedConsolidation thresholds) (s, acc) = .ok (s', acc') →
-      acc' = cappedSelect b (fun q => thresholds.contains q.2.toNat && active q.1 && active q.2)
-          (mergeLimit preset) acc l ∧
-        balanceOf s' = acc'.foldl move b
+      acc'.map transferEvent =
+          cappedSelect b (fun q => thresholds.contains q.2.toNat && active q.1 && active q.2)
+            (mergeCap preset) (acc.map transferEvent) l ∧
+        balanceOf s' = (acc'.map transferEvent).foldl transfer b
   | [], s, s', acc, acc', _, _, start, _, ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨rfl, rfl⟩ := ok
@@ -361,65 +332,96 @@ theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMa
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨⟨m, macc⟩, step, rest⟩ := ok
     have step := applyCappedConsolidation_step step
-    have accSources : (acc.map Prod.fst).Nodup := by
+    -- The events so far have distinct sources, and none of their targets is a source.
+    have pairsEv : (acc.map transferEvent).map (fun e => (e.1, e.2.1)) = transferPairs acc := by
+      simp [transferPairs, transferEvent, List.map_map, Function.comp_def]
+    have firstsEv : (acc.map transferEvent).map Prod.fst = (transferPairs acc).map Prod.fst := by
+      rw [← pairsEv]; simp [List.map_map, Function.comp_def]
+    have accSources : ((acc.map transferEvent).map Prod.fst).Nodup := by
+      rw [firstsEv]
       simp only [List.map_append] at sources
       exact (List.nodup_append.mp sources).1
-    have accTerminal : ∀ q ∈ acc, q.2 ∉ acc.map Prod.fst := fun q member named =>
-      terminal q (List.mem_append_left _ member)
+    have pIn : p ∈ transferPairs acc ++ p :: l := by simp
+    have accTerminal : ∀ e ∈ acc.map transferEvent,
+        e.2.1 ∉ (acc.map transferEvent).map Prod.fst := fun e member named => by
+      rw [firstsEv] at named
+      have pair : (e.1, e.2.1) ∈ transferPairs acc := by
+        rw [← pairsEv]; exact List.mem_map_of_mem member
+      exact terminal _ (List.mem_append_left _ pair)
         (by simp only [List.map_append]; exact List.mem_append_left _ named)
-    have pIn : p ∈ acc ++ p :: l := by simp
-    -- The source is in no pair of `acc`, as a source or a target.
-    have sourceFresh : p.1 ∉ acc.map Prod.fst := by
+    -- The source is in no transfer so far, as a source or a target.
+    have sourceFresh : p.1 ∉ (transferPairs acc).map Prod.fst := by
       simp only [List.map_append, List.map_cons] at sources
       exact fun named => (List.nodup_append.mp sources).2.2 _ named _ List.mem_cons_self rfl
-    have sourceNoInflow : inflow b acc p.1 = 0 := by
-      unfold inflow
-      rw [List.filter_eq_nil_iff.mpr fun q member => by
+    have targetFresh : p.2 ∉ (transferPairs acc).map Prod.fst := fun named =>
+      terminal p pIn (by simp only [List.map_append]; exact List.mem_append_left _ named)
+    have noOut : ∀ y, y ∉ (transferPairs acc).map Prod.fst →
+        outflowOf (acc.map transferEvent) y = 0 := by
+      intro y absent
+      unfold outflowOf
+      rw [List.filter_eq_nil_iff.mpr fun e member => by
         simp only [decide_eq_true_eq]
         intro same
-        exact terminal q (List.mem_append_left _ member)
-          (by rw [same]; exact List.mem_map_of_mem pIn)]
+        exact absent (by rw [← firstsEv, ← same]; exact List.mem_map_of_mem member)]
       rfl
-    have targetFresh : p.2 ∉ acc.map Prod.fst := fun named =>
-      terminal p pIn (by simp only [List.map_append]; exact List.mem_append_left _ named)
+    have sourceNoIn : inflowOf (acc.map transferEvent) p.1 = 0 := by
+      unfold inflowOf
+      rw [List.filter_eq_nil_iff.mpr fun e member => by
+        simp only [decide_eq_true_eq]
+        intro same
+        have pair : (e.1, e.2.1) ∈ transferPairs acc := by
+          rw [← pairsEv]; exact List.mem_map_of_mem member
+        exact terminal _ (List.mem_append_left _ pair) (by
+          rw [show (e.1, e.2.1).2 = p.1 from same]
+          exact List.mem_map_of_mem pIn)]
+      rfl
     have readSource : balanceOf s p.1 = b p.1 := by
-      rw [start, foldl_move_apply accSources accTerminal]
-      simp [sourceFresh, sourceNoInflow]
-    have readTarget : balanceOf s p.2 = b p.2 + inflow b acc p.2 := by
-      rw [start, foldl_move_apply accSources accTerminal]
-      simp [targetFresh]
+      rw [start, foldl_transfer_apply b accSources accTerminal, sourceNoIn, noOut p.1 sourceFresh]
+      rfl
+    have readTarget : balanceOf s p.2 = b p.2 + inflowOf (acc.map transferEvent) p.2 := by
+      rw [start, foldl_transfer_apply b accSources accTerminal, noOut p.2 targetFresh]
+      rfl
     -- Neither has moved yet, so both read the activity that `active` gives.
     rw [readSource, readTarget, act p.1 sourceFresh, act p.2 targetFresh] at step
     unfold cappedSelect
     split at step
     · rename_i holds
-      obtain ⟨moved, rfl⟩ := step
+      obtain ⟨amount, amountEq, moved, rfl⟩ := step
       have holds' : (thresholds.contains p.2.toNat && active p.1 && active p.2) = true ∧
-          b p.1 + b p.2 + inflow b acc p.2 ≤ mergeLimit preset := by
+          b p.2 + inflowOf (acc.map transferEvent) p.2 < mergeCap preset := by
         obtain ⟨contains, on1, on2, fits⟩ := holds
-        exact ⟨by simp [contains, on1, on2], by omega⟩
-      simp only [holds', and_self, ↓reduceIte]
-      have same : acc ++ [p] ++ l = acc ++ p :: l := by simp
-      refine foldlM_applyCappedConsolidation_eq_cappedSelect (by rw [same]; exact sources)
+        exact ⟨by simp [contains, on1, on2], fits⟩
+      rw [ite_eq_left_of_eq_true _ _ (eq_true holds')]
+      have event : transferEvent (p.1, p.2, amount) =
+          (p.1, p.2,
+            min (b p.1) (mergeCap preset - (b p.2 + inflowOf (acc.map transferEvent) p.2))) := by
+        simp [transferEvent, amountEq]
+      have same :
+          transferPairs (acc ++ [(p.1, p.2, amount)]) ++ l = transferPairs acc ++ p :: l := by
+        simp [transferPairs]
+      have ih := foldlM_applyCappedConsolidation_eq_cappedSelect (b := b) (active := active)
+        (by rw [same]; exact sources)
         (by rw [same]; exact terminal) ?_ (fun i fresh => ?_) rest
-      · rw [balanceOf_applyUpgradeConsolidation moved, start, List.foldl_append]
+      · simpa [List.map_append, event] using ih
+      · rw [balanceOf_applyUpgradeConsolidation moved, start, List.map_append, List.foldl_append]
         rfl
-      · have notSource : i ≠ p.1 := fun same => fresh (by simp [same])
+      · have notSource : i ≠ p.1 := fun same => fresh (by simp [transferPairs, same])
         rw [activeAt_applyUpgradeConsolidation moved notSource]
         exact act i fun named => fresh (by
-          simp only [List.map_append, List.mem_append]
+          simp only [transferPairs, List.map_append, List.map_map, List.mem_append] at named ⊢
           exact .inl named)
     · rename_i fails
       obtain ⟨hm, hacc⟩ := step
       rw [hm, hacc] at rest
       have fails' : ¬ ((thresholds.contains p.2.toNat && active p.1 && active p.2) = true ∧
-          b p.1 + b p.2 + inflow b acc p.2 ≤ mergeLimit preset) := fun h => by
+          b p.2 + inflowOf (acc.map transferEvent) p.2 < mergeCap preset) := fun h => by
         simp only [Bool.and_eq_true] at h
-        exact fails ⟨h.1.1.1, h.1.1.2, h.1.2, by omega⟩
-      simp only [fails', ↓reduceIte]
-      have sub : (acc ++ l).Sublist (acc ++ p :: l) :=
-        (List.sublist_cons_self p l).append_left acc
-      exact foldlM_applyCappedConsolidation_eq_cappedSelect ((sub.map _).nodup sources)
+        exact fails ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+      rw [ite_eq_right_of_eq_false _ _ (eq_false fails')]
+      have sub : (transferPairs acc ++ l).Sublist (transferPairs acc ++ p :: l) :=
+        (List.sublist_cons_self p l).append_left _
+      exact foldlM_applyCappedConsolidation_eq_cappedSelect (b := b) (active := active)
+        ((sub.map _).nodup sources)
         (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named)) start
         act rest
 
@@ -636,56 +638,94 @@ theorem upgradeCredentials_contains_iff {pre creds : BeaconState preset .hegota}
     simp only [Std.TreeMap.contains_emptyc, Bool.false_eq_true, false_iff]
     exact fun h => listed h.1
 
-/-- **The upgrade applies the pairs of `cappedSelect`.**
+/-- **The upgrade applies the transfers of `cappedSelect`.**
 
 It takes distinct owners and a successful `process_validator_pq_registrations`.
 
-The pass applies the pairs that `cappedSelect` applies, in registration order.
+The pass applies the transfers that `cappedSelect` applies, in registration order.
+
+The amounts agree too.
 
 Its targets are those that recorded a threshold in the credential switch.
 
 Its source and target are both active at the Heze epoch (fe6624861).
 
-Its limit is `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`, as `mergeLimit`. -/
-theorem appliedConsolidations_eq_cappedSelect {pre merged creds : BeaconState preset .hegota}
+Its cap is `MAX_EFFECTIVE_BALANCE_PQ`, as `mergeCap` (b2ac52cef). -/
+theorem appliedTransfers_eq_cappedSelect {pre merged creds : BeaconState preset .hegota}
     {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
     (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    appliedConsolidations pre =
+    (appliedTransfers pre).map transferEvent =
       cappedSelect (balanceOf pre)
         (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
-        (mergeLimit preset) [] (getConsolidationTargets pre) := by
+        (mergeCap preset) [] (getConsolidationTargets pre) := by
   obtain ⟨out, ok⟩ := mergeConsolidationRegistrations_eq_ok.mp ok
   unfold processValidatorPqRegistrations at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨⟨creds', thresholds'⟩, credsOk', ⟨first, applied⟩, fold, -⟩ := ok
   rw [credsOk] at credsOk'
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj credsOk')
-  have named : appliedConsolidations pre = applied := by
-    simp only [appliedConsolidations, credsOk, fold]
+  have named : appliedTransfers pre = applied := by
+    simp only [appliedTransfers, credsOk, fold]
   obtain ⟨-, -, targets, -, balances, -⟩ := upgradeCredentials_frame credsOk
   rw [targets] at fold
-  have start : balanceOf creds = ([] : List (ValidatorIndex × ValidatorIndex)).foldl move
-      (balanceOf pre) := by
+  have start : balanceOf creds =
+      (([] : List (ValidatorIndex × ValidatorIndex × Gwei)).map transferEvent).foldl transfer
+        (balanceOf pre) := by
     funext i
     simp [balanceOf, balances]
   obtain ⟨eq, -⟩ := foldlM_applyCappedConsolidation_eq_cappedSelect
-    (by simpa using getConsolidationTargets_sources_nodup pre)
-    (by simpa using getConsolidationTargets_target_not_mem_sources owners) start
+    (by simpa [transferPairs] using getConsolidationTargets_sources_nodup pre)
+    (by simpa [transferPairs] using getConsolidationTargets_target_not_mem_sources owners) start
     (fun i _ => congrFun (activeAt_upgradeCredentials credsOk) i) fold
   rw [named, eq]
+  rfl
 
-/-- **Applied iff, at the upgrade.** It takes distinct owners and a successful pass.
+/-- The pairs of the applied transfers, as natural events. -/
+private theorem appliedConsolidations_eq_pairs (pre : BeaconState preset .hegota) :
+    appliedConsolidations pre = ((appliedTransfers pre).map transferEvent).map Transfer.pair := by
+  simp [appliedConsolidations, transferEvent, Transfer.pair, List.map_map, Function.comp_def]
 
-An eligible pair (S, T) applies exactly when three things hold.
+/-- **Applied iff, at the upgrade, with the amount.**
+
+It takes distinct owners and a successful pass.
+
+An eligible pair (S, T) applies with amount `a` exactly when four things hold.
 
 T keeps a self-registration and is compounding after the credential switch.
 
 S and T are both active at the Heze epoch.
 
-The balances of S, of T and of the sources applied into T before it are at most `mergeLimit`.
+T's balance, with the amounts applied into it before, is below `MAX_EFFECTIVE_BALANCE_PQ`.
 
-The pairs applied before it are `cappedSelect` over the eligible pairs before it. -/
+`a` is the fill: S's balance, or T's room below the cap if smaller. -/
+theorem mem_appliedTransfers_iff {pre merged creds : BeaconState preset .hegota}
+    {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
+    (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
+    (ok : mergeConsolidationRegistrations pre = .ok merged)
+    {before after : List (ValidatorIndex × ValidatorIndex)} {source target : ValidatorIndex}
+    {a : Nat} (split : getConsolidationTargets pre = before ++ (source, target) :: after) :
+    (source, target, a) ∈ (appliedTransfers pre).map transferEvent ↔
+      ((∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = target.toNat) ∧
+          ∃ v, creds.validators.data[target.toNat]? = some v ∧
+            hasCompoundingWithdrawalCredential v = true) ∧
+        activeAt pre source = true ∧ activeAt pre target = true ∧
+        balanceOf pre target + inflowOf (cappedSelect (balanceOf pre)
+            (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
+            (mergeCap preset) [] before) target < mergeCap preset ∧
+        a = min (balanceOf pre source) (mergeCap preset - (balanceOf pre target +
+          inflowOf (cappedSelect (balanceOf pre)
+            (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
+            (mergeCap preset) [] before) target)) := by
+  have sources := getConsolidationTargets_sources_nodup pre
+  rw [split] at sources
+  rw [appliedTransfers_eq_cappedSelect owners credsOk ok, split,
+    mem_cappedSelect_iff (p := (source, target)) _ _ _ sources]
+  simp only [Bool.and_eq_true, upgradeCredentials_contains_iff owners credsOk, and_assoc]
+
+/-- **Applied iff, at the upgrade.**
+
+The pair (S, T) applies exactly when `mem_appliedTransfers_iff` holds without its amount. -/
 theorem mem_appliedConsolidations_iff {pre merged creds : BeaconState preset .hegota}
     {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
     (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
@@ -697,30 +737,34 @@ theorem mem_appliedConsolidations_iff {pre merged creds : BeaconState preset .he
           ∃ v, creds.validators.data[target.toNat]? = some v ∧
             hasCompoundingWithdrawalCredential v = true) ∧
         activeAt pre source = true ∧ activeAt pre target = true ∧
-        balanceOf pre source + balanceOf pre target +
-            inflow (balanceOf pre) (cappedSelect (balanceOf pre)
-              (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
-              (mergeLimit preset) [] before) target ≤
-          mergeLimit preset := by
-  have sources := getConsolidationTargets_sources_nodup pre
-  rw [split] at sources
-  rw [appliedConsolidations_eq_cappedSelect owners credsOk ok, split,
-    mem_cappedSelect_iff _ _ _ sources]
-  simp only [Bool.and_eq_true, upgradeCredentials_contains_iff owners credsOk, and_assoc]
+        balanceOf pre target + inflowOf (cappedSelect (balanceOf pre)
+            (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
+            (mergeCap preset) [] before) target < mergeCap preset := by
+  rw [appliedConsolidations_eq_pairs]
+  constructor
+  · intro member
+    obtain ⟨⟨x, y, a⟩, inList, same⟩ := List.mem_map.mp member
+    simp only [Transfer.pair, Prod.mk.injEq] at same
+    obtain ⟨rfl, rfl⟩ := same
+    obtain ⟨c1, c2, c3, c4, -⟩ := (mem_appliedTransfers_iff owners credsOk ok split).mp inList
+    exact ⟨c1, c2, c3, c4⟩
+  · rintro ⟨c1, c2, c3, c4⟩
+    exact List.mem_map.mpr ⟨_, (mem_appliedTransfers_iff owners credsOk ok split).mpr
+      ⟨c1, c2, c3, c4, rfl⟩, rfl⟩
 
 /-- **Order corollary for the merge loop.** Take two successful folds from one state.
 
 Their lists keep each target's own sources in the same order.
 
-Then they apply the same pairs, up to order, and leave the same balances. -/
+Then they apply the same transfers, amounts included, up to order, and leave the same balances. -/
 theorem foldlM_applyCappedConsolidation_interleave {thresholds : Std.TreeMap Nat Gwei}
-    {s first second : BeaconState preset .hegota}
-    {l₁ l₂ a₁ a₂ : List (ValidatorIndex × ValidatorIndex)}
+    {s first second : BeaconState preset .hegota} {l₁ l₂ : List (ValidatorIndex × ValidatorIndex)}
+    {a₁ a₂ : List (ValidatorIndex × ValidatorIndex × Gwei)}
     (sources : (l₁.map Prod.fst).Nodup) (terminal : ∀ q ∈ l₁, q.2 ∉ l₁.map Prod.fst)
     (same : ∀ t, l₁.filter (fun q => decide (q.2 = t)) = l₂.filter fun q => decide (q.2 = t))
     (ok₁ : l₁.foldlM (applyCappedConsolidation thresholds) (s, []) = .ok (first, a₁))
     (ok₂ : l₂.foldlM (applyCappedConsolidation thresholds) (s, []) = .ok (second, a₂)) :
-    a₁.Perm a₂ ∧ balanceOf first = balanceOf second := by
+    (a₁.map transferEvent).Perm (a₂.map transferEvent) ∧ balanceOf first = balanceOf second := by
   -- Lists with the same pairs into each target are permutations of each other.
   have perm : l₁.Perm l₂ := by
     rw [List.perm_iff_count]
@@ -730,26 +774,34 @@ theorem foldlM_applyCappedConsolidation_interleave {thresholds : Std.TreeMap Nat
   have sources₂ : (l₂.map Prod.fst).Nodup := (perm.map _).nodup_iff.mp sources
   have terminal₂ : ∀ q ∈ l₂, q.2 ∉ l₂.map Prod.fst := fun q member named =>
     terminal q (perm.mem_iff.mpr member) ((perm.map _).mem_iff.mpr named)
-  have start : balanceOf s = ([] : List (ValidatorIndex × ValidatorIndex)).foldl move
-      (balanceOf s) := rfl
+  have start : balanceOf s =
+      (([] : List (ValidatorIndex × ValidatorIndex × Gwei)).map transferEvent).foldl transfer
+        (balanceOf s) := rfl
   obtain ⟨eq₁, bal₁⟩ := foldlM_applyCappedConsolidation_eq_cappedSelect (b := balanceOf s)
-    (active := activeAt s) (by simpa using sources) (by simpa using terminal) start
-    (fun _ _ => rfl) ok₁
+    (active := activeAt s) (by simpa [transferPairs] using sources)
+    (by simpa [transferPairs] using terminal) start (fun _ _ => rfl) ok₁
   obtain ⟨eq₂, bal₂⟩ := foldlM_applyCappedConsolidation_eq_cappedSelect (b := balanceOf s)
-    (active := activeAt s) (by simpa using sources₂) (by simpa using terminal₂) start
-    (fun _ _ => rfl) ok₂
-  have applied : a₁.Perm a₂ := by
+    (active := activeAt s) (by simpa [transferPairs] using sources₂)
+    (by simpa [transferPairs] using terminal₂) start (fun _ _ => rfl) ok₂
+  simp only [List.map_nil] at eq₁ eq₂
+  have applied : (a₁.map transferEvent).Perm (a₂.map transferEvent) := by
     rw [eq₁, eq₂]
     exact cappedSelect_perm_of_filter _ _ _ same
   obtain ⟨new, sub, newEq⟩ := cappedSelect_eq_append (balanceOf s)
     (fun q => thresholds.contains q.2.toNat && activeAt s q.1 && activeAt s q.2)
-    (mergeLimit preset) [] l₁
+    (mergeCap preset) [] l₁
   rw [← eq₁, List.nil_append] at newEq
-  subst newEq
+  have firsts : (a₁.map transferEvent).map Prod.fst = (new.map Transfer.pair).map Prod.fst := by
+    rw [newEq]; simp [Transfer.pair, Function.comp_def]
   refine ⟨applied, ?_⟩
   rw [bal₁, bal₂]
-  exact foldl_move_perm applied ((sub.map _).nodup sources)
-    (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named))
+  refine transfer_perm (balanceOf s) applied ?_ ?_
+  · rw [firsts]; exact (sub.map _).nodup sources
+  · intro e member named
+    rw [newEq] at member
+    rw [firsts] at named
+    exact terminal _ (sub.subset (List.mem_map_of_mem (f := Transfer.pair) member))
+      ((sub.map _).subset named)
 
 /-! ## The order witness -/
 
@@ -759,24 +811,27 @@ Target 1 holds 8,191 ETH, and sources 2 and 3 hold 2 ETH and 1 ETH. -/
 def witnessBalance (i : ValidatorIndex) : Nat :=
   if i = 1 then 8191 * 10 ^ 9 else if i = 2 then 2 * 10 ^ 9 else if i = 3 then 10 ^ 9 else 0
 
-/-- The limit of the merge loop is 8,193 ETH on both presets. -/
-theorem mergeLimit_presets :
-    mergeLimit Preset.mainnet = 8193 * 10 ^ 9 ∧ mergeLimit Preset.minimal = 8193 * 10 ^ 9 := by
+/-- The cap of the merge loop is 8,192 ETH on both presets. -/
+theorem mergeCap_presets :
+    mergeCap Preset.mainnet = 8192 * 10 ^ 9 ∧ mergeCap Preset.minimal = 8192 * 10 ^ 9 := by
   decide
 
-/-- **The applied pairs depend on the order.** Only the first of the two sources applies.
+/-- **The applied transfers depend on the order.** The first source fills the target.
 
-So the target ends with 8,193 ETH in one order and 8,192 ETH in the other.
+In one order source 2 moves 1 ETH and keeps 1 ETH, and source 3 is skipped at the cap.
 
-The applied pairs are not independent of an arbitrary permutation. -/
+In the other, source 3 moves its 1 ETH and source 2 is skipped, keeping its 2 ETH.
+
+The target ends at 8,192 ETH either way, but the sources' balances differ. -/
 theorem cappedSelect_order_witness :
-    cappedSelect witnessBalance (fun _ => true) (8193 * 10 ^ 9) [] [(2, 1), (3, 1)] = [(2, 1)] ∧
-      cappedSelect witnessBalance (fun _ => true) (8193 * 10 ^ 9) [] [(3, 1), (2, 1)] =
-        [(3, 1)] ∧
-      [((2 : ValidatorIndex), (1 : ValidatorIndex))].foldl move witnessBalance 1 =
-        8193 * 10 ^ 9 ∧
-      [((3 : ValidatorIndex), (1 : ValidatorIndex))].foldl move witnessBalance 1 =
-        8192 * 10 ^ 9 := by
+    cappedSelect witnessBalance (fun _ => true) (8192 * 10 ^ 9) [] [(2, 1), (3, 1)] =
+        [(2, 1, 10 ^ 9)] ∧
+      cappedSelect witnessBalance (fun _ => true) (8192 * 10 ^ 9) [] [(3, 1), (2, 1)] =
+        [(3, 1, 10 ^ 9)] ∧
+      [((2 : ValidatorIndex), (1 : ValidatorIndex), 10 ^ 9)].foldl transfer witnessBalance 2 =
+        10 ^ 9 ∧
+      [((3 : ValidatorIndex), (1 : ValidatorIndex), 10 ^ 9)].foldl transfer witnessBalance 2 =
+        2 * 10 ^ 9 := by
   decide
 
 end EthLib.Consensus.MassConsolidation
