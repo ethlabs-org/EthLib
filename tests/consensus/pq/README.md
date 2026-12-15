@@ -193,6 +193,9 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
   `fork_consolidation_merges_into_matching_target` and `fork_consolidation_needs_matching_pq_data_and_threshold` of `d6491af02` have no test at `60f972c2b`; they keep their bytes and are pending.
 - `fork`: `fork_merges_into_target`, `fork_merge_to_exactly_electra_cap`, `fork_merge_other_address_and_eth1`, `fork_deposit_to_merged_validator`, `fork_consolidations_dropped` and `fork_applies_sweep_thresholds` pin the registration pass after the filter, with entries written at slot 0 of a state finalized at epoch 0, so the filter keeps them.
   `fork_merge_above_cap` of `d6491af02` has no test at `60f972c2b`; it keeps its bytes and is pending.
+- `fork`: `fork_pending_consolidation_into_consolidated_source` and `fork_consolidation_requires_active_source_and_target` come from `ethlabs-org/consensus-specs` `work/pq-orbit-upstream-ready` at `fe6624861dcf071b2584f144a31e49cdf8e15086` (pq-orbit-swarm task 401).
+  The first pins a pending consolidation `X → S` whose target `S` is applied as a source at the upgrade (233021b4f); the second pins that an upgrade consolidation applies only when its source and its target are both active (fe6624861).
+  Both tests passed there, with the reference-test command below at that commit, `-k "test_fork_pending_consolidation_into_consolidated_source or test_fork_consolidation_requires_active_source_and_target"` and the test path `test/pq/fork/test_pq_fork_consolidation_registrations.py`; two runs gave the same bytes.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
 - `fork`: `fork_ptc_redrawn_without_merged_sources` merges every odd validator into the one before it and checks that no merge source holds a seat of the window in the upgrade epoch or the next.
@@ -209,10 +212,10 @@ The family `heze-registrations` runs them, on the Heze `BeaconState` of the mini
 A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no state after when the case has no `post.ssz_snappy`.
 
 - `validator_pq_registration_request`: all 50 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_after_target_update` of `test_heze_consolidation_kills.py`.
-  They pin the 190-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 36 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, the pending-consolidation guard on the source, and overwriting the source's entry.
+  They pin the 190-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 36 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, a consolidation whose source is the target of a pending consolidation, which is stored, and overwriting the source's entry.
   `consolidation_pq_data_of_target`, `consolidation_nonzero_first_part` and `consolidation_nonzero_second_part` reject a consolidation whose data is not zeroed, even when it repeats the target's data.
   `consolidation_nonzero_sweep_threshold` and `consolidation_sweep_threshold_of_target` reject a consolidation with zero data and a nonzero threshold.
-- `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a target which registered a consolidation into another validator is ignored.
+- `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a request into a target which registered a consolidation into another validator is accepted, as in Electra.
   It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
 - `builder_pq_registration_request`: the 12 Heze cases of `test/heze/block_processing/test_process_builder_pq_registration_request.py`.
   The three that pin the builder registration `slot` (`records_slot`, `overwrite_updates_slot`, `resubmission_keeps_slot`) were generated at `pq-orbit` 621f48f1c, and their bytes are the same at the pin below.
@@ -223,7 +226,9 @@ They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-read
 make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request or test_heze_consolidation_kills"
 ```
 
-All cases here come from that pin; the builder registration cases and `pq_data_registered_by_builder` moved to it once this branch had the builder `slot` (pq-orbit-swarm task 394).
+All cases here come from that pin, except three that 233021b4f changes, which come from `fe6624861dcf071b2584f144a31e49cdf8e15086` (pq-orbit-swarm task 401): `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target`.
+Their tests pass there, with the command above at that commit and the test path `tests/core/pyspec/eth_consensus_specs/test/heze/block_processing`; every other case it writes has the bytes of `60f972c2b`.
+The builder registration cases and `pq_data_registered_by_builder` moved to `60f972c2b` once this branch had the builder `slot` (pq-orbit-swarm task 394).
 
 The reference-test plugin writes the four cases of `test_heze_consolidation_kills.py` under a handler named after that file.
 They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
