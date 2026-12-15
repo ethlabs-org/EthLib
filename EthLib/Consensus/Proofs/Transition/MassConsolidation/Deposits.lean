@@ -250,7 +250,7 @@ private theorem upgradePqKeys_none_pubkey (v : Validator) :
   rfl
 
 /-- A registered validator's 48-byte key after the upgrade is the request form of its key. -/
-private theorem upgradePqKeys_some_pubkey (data : Vector UInt8 72) (v : Validator) :
+private theorem upgradePqKeys_some_pubkey (data : PQData) (v : Validator) :
     (upgradePqKeys (some data) v).pubkey = requestPubkey (pqKey data) :=
   rfl
 

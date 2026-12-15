@@ -936,7 +936,7 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
       getBaseRewardPerIncrement Preset.mainnet total = .ok per ∧
       ∀ scored, EpochTrace (EpochStage.action Config.mainnet checks) [.justification, .inactivity]
         state scored → OrbitHeadFit Config.mainnet scored pq prev.orbitCandidateCount.toNat
-          (8192 * per.toNat) ∧ OrbitScaleFit scored pq 10256 ∧ BaseRewardRoom scored := by
+          (8192 * per.toNat) ∧ OrbitScaleFit scored pq 20512 ∧ BaseRewardRoom scored := by
   have size := holds.bounded.size_le
   change state.validators.data.size ≤ 4194304 + 2 * spent.load at size
   have load := spentLe.2
@@ -1111,7 +1111,7 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
     change total.toNat ≤ 2 ^ 57 at budget
     have countFit := epochOrbitFits_of_floor_pqMainnet pq floor prevOk totalOk perOk budget
     have inputs : PqEpochSupplyInputs Config.mainnet checks (2 ^ 57) 10891518894144 c pq
-        10256 prev.orbitCandidateCount.toNat (8192 * per.toNat) := by
+        20512 prev.orbitCandidateCount.toNat (8192 * per.toNat) := by
       refine ⟨fun scored trace => ⟨(head scored trace).1,
         fun set read => ((head scored trace).2.1 set read).2.2⟩, 19456 * 10 ^ 9,
         previous _, fun curve read => ?_⟩
@@ -1122,7 +1122,7 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
       rw [root]
       change _ ≤ 24296004096 + 10891518894144
       have smaller := Nat.min_le_left (orbitIssuance prev.orbitCandidateCount.toNat
-        (8192 * per.toNat)) (orbitIssuanceRootSlack Preset.mainnet 10256 (2 ^ 57)
+        (8192 * per.toNat)) (orbitIssuanceRootSlack Preset.mainnet 20512 (2 ^ 57)
           (19456 * 10 ^ 9) total.toNat)
       omega
     have horizon := horizon_half_pqChainMainnet r.fork startEpoch spent

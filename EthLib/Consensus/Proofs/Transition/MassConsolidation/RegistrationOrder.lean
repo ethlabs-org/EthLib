@@ -76,7 +76,7 @@ theorem store_eq_set_of_nodup (distinct : (entries.toList.map (·.validatorIndex
 
 /-- A rejected request keeps every position. -/
 theorem step_rejected {pending : Bool} {source target : ValidatorIndex}
-    {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    {pqData : PQData} {threshold : UInt16} {slot : Slot}
     (rejected : admits entries pending source target pqData threshold = false) :
     step entries pending source target pqData threshold slot = entries := by
   simp [step, rejected]
@@ -237,10 +237,10 @@ theorem size_cancel {i : Nat} (inside : i < entries.size)
 /-! ## A removal reorders the sources of one target -/
 
 /-- The PQ data of the target in `cancel_reorders`: zeroed, so its consolidations send it too. -/
-def reorderTargetData : Vector UInt8 72 := Vector.replicate 72 0
+def reorderTargetData : PQData := Vector.replicate 80 0
 
 /-- The PQ data of the third party in `cancel_reorders`. -/
-def reorderThirdData : Vector UInt8 72 := Vector.replicate 72 1
+def reorderThirdData : PQData := Vector.replicate 80 1
 
 /-- The registrations after four accepted requests, from empty registrations, in slot 5.
 

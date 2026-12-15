@@ -52,7 +52,7 @@ The derived keys sit in a search tree, so each registration looks its key up in 
 `upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
 def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
-  let legacy : Std.TreeSet (Vector UInt8 36) :=
+  let legacy : Std.TreeSet (XMSSPubkey) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
   (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
     !isConsolidationEntry r && !legacy.contains (pqKey r.pqData)

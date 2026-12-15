@@ -52,7 +52,7 @@ def ForkedSweepThresholdsWithin (forked : ForkedBeaconState preset) : Prop :=
 
 /-- From PQ a new validator takes the sweep threshold `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 theorem getValidatorFromDeposit_sweepThreshold (pq : .pq ≤ fork) (pubkey : BLSPubkey)
-    (credentials : Bytes32) (amount : Gwei) (xmssPubkey vrfRoot : Vector UInt8 36) :
+    (credentials : Bytes32) (amount : Gwei) (xmssPubkey vrfRoot : XMSSPubkey) :
     (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey
       vrfRoot).sweepThreshold = preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   simp only [getValidatorFromDeposit, pq, ↓reduceIte]

@@ -79,7 +79,7 @@ def ExitingAt (state : BeaconState preset fork) (index : Nat) : Prop :=
 /-- The pin's lookup `validator_pubkeys.index(pubkey)`: the first position with this XMSS key.
 
 From PQ the pin's `validator.pubkey` is the XMSS key, `Validator.xmssPubkey` here. -/
-def findValidatorByXmssPubkey (state : BeaconState preset fork) (pubkey : Vector UInt8 36) :
+def findValidatorByXmssPubkey (state : BeaconState preset fork) (pubkey : XMSSPubkey) :
     Option (Fin state.validators.data.size) :=
   state.validators.data.findFinIdx? (·.xmssPubkey == pubkey)
 
@@ -99,7 +99,7 @@ private theorem findFinIdx?_congr {α : Type} {xs : Array α} {p q : α → Bool
 
 /-- From PQ, on a registry in request form, a key in request form is found by its XMSS key. -/
 theorem findValidatorByPubkey_requestPubkey (pq : .pq ≤ fork) (keys : ValidatorsKeysAt state)
-    (pubkey : Vector UInt8 36) :
+    (pubkey : XMSSPubkey) :
     findValidatorByPubkey state (requestPubkey pubkey) =
       findValidatorByXmssPubkey state pubkey := by
   unfold findValidatorByPubkey findValidatorByXmssPubkey

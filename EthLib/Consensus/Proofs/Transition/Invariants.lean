@@ -801,7 +801,7 @@ private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
 
 It is `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ, and zero before. -/
 theorem getValidatorFromDeposit_thresholdAligned (maxAligned : MaxEffectiveBalancesAligned preset)
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey vrfRoot : XMSSPubkey}
     (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei) :
     (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot).sweepThreshold % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by

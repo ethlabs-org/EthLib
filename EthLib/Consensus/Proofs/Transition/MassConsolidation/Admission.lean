@@ -38,12 +38,12 @@ A self-registration needs data whose first 36 bytes no other self-registration h
 
 A consolidation needs zero data and threshold, no pending source, and a target self-entry. -/
 def admits (entries : Array ValidatorPQRegistration) (pending : Bool)
-    (source target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16) : Bool :=
+    (source target : ValidatorIndex) (pqData : PQData) (threshold : UInt16) : Bool :=
   if source == target then
     !entries.any fun r => r.validatorIndex != source && !isConsolidationEntry r &&
       pqKey r.pqData == pqKey pqData
   else
-    pqData == Vector.replicate 72 0 && threshold == 0 && !pending &&
+    pqData == Vector.replicate 80 0 && threshold == 0 && !pending &&
       entries.any fun r => r.validatorIndex == target && r.targetIndex == target
 
 /-- Write `item` over the entry of its owner, or append it when the owner has none. -/
@@ -57,7 +57,7 @@ def store (entries : Array ValidatorPQRegistration) (item : ValidatorPQRegistrat
 
 An admitted request writes the source's entry with `slot`, and a rejected one keeps every entry. -/
 def step (entries : Array ValidatorPQRegistration) (pending : Bool)
-    (source target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16)
+    (source target : ValidatorIndex) (pqData : PQData) (threshold : UInt16)
     (slot : Slot) : Array ValidatorPQRegistration :=
   if admits entries pending source target pqData threshold then
     store entries ⟨source, target, pqData, threshold, slot⟩
@@ -120,7 +120,7 @@ theorem request_eq (checked : SourceChecked state request source target) :
           pqKey r.pqData == pqKey request.pqData
       <;> rfl
   · simp only [same]
-    cases request.pqData == Vector.replicate 72 0
+    cases request.pqData == Vector.replicate 80 0
     · rfl
     · cases request.sweepThreshold == 0
       · rfl
@@ -158,7 +158,7 @@ theorem request_rejected (checked : SourceChecked state request source target)
 
 /-- A consolidation with a nonzero sweep threshold is not admitted, whatever the stored entries. -/
 theorem admits_of_threshold_ne_zero {entries : Array ValidatorPQRegistration} {pending : Bool}
-    {pqData : Vector UInt8 72} {threshold : UInt16} (apart : source ≠ target)
+    {pqData : PQData} {threshold : UInt16} (apart : source ≠ target)
     (set : threshold ≠ 0) : admits entries pending source target pqData threshold = false := by
   simp [admits, apart, set]
 
@@ -275,7 +275,7 @@ theorem request_accepted (checked : SourceChecked state request source target)
 
 /-- Admission reads no slot: rewriting every slot gives the same answer. -/
 theorem admits_slots (f : ValidatorPQRegistration → Slot) (pending : Bool)
-    (source target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16) :
+    (source target : ValidatorIndex) (pqData : PQData) (threshold : UInt16) :
     admits (entries.map fun r => { r with slot := f r }) pending source target pqData threshold =
       admits entries pending source target pqData threshold := by
   simp [admits, isConsolidationEntry]
@@ -284,7 +284,7 @@ theorem admits_slots (f : ValidatorPQRegistration → Slot) (pending : Bool)
 
 So a late identical retry can fall after the upgrade's finality cutoff. -/
 theorem store_refresh (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
-    {source target : ValidatorIndex} {pqData : Vector UInt8 72} {threshold : UInt16}
+    {source target : ValidatorIndex} {pqData : PQData} {threshold : UInt16}
     {old slot : Slot} (later : old ≠ slot) :
     ⟨source, target, pqData, threshold, slot⟩ ∈
         store entries ⟨source, target, pqData, threshold, slot⟩ ∧
@@ -314,8 +314,8 @@ Target first: the target's self-registration is admitted, so the consolidation t
 Reverse order: the consolidation finds no self-entry and changes nothing, so the source has none. -/
 theorem order {source target : ValidatorIndex} (apart : source ≠ target)
     (fresh : ∀ r ∈ entries, r.validatorIndex ≠ source)
-    {pending : Bool} {pqData data : Vector UInt8 72} {threshold level : UInt16} {slot : Slot}
-    (zeroed : pqData = Vector.replicate 72 0) (unset : threshold = 0)
+    {pending : Bool} {pqData data : PQData} {threshold level : UInt16} {slot : Slot}
+    (zeroed : pqData = Vector.replicate 80 0) (unset : threshold = 0)
     (unmatched : admits entries false source target pqData threshold = false)
     (selfAdmitted : admits entries pending target target data level = true) (p : Bool) :
     (∃ r ∈ step (step entries pending target target data level slot) false source target
@@ -351,7 +351,7 @@ A consolidation names a self-registered target, which by distinct owners has no 
 So `MassConsolidation.Ranked.write` keeps the ranking, and a self-registration only removes edges.
 -/
 theorem rankedRegistrations_step (held : RankedRegistrations entries) (pending : Bool)
-    (source target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16)
+    (source target : ValidatorIndex) (pqData : PQData) (threshold : UInt16)
     (slot : Slot) :
     RankedRegistrations (step entries pending source target pqData threshold slot) := by
   obtain ⟨distinct, ranked⟩ := held

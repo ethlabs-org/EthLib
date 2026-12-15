@@ -86,7 +86,7 @@ theorem queueExcluded_enqueue (distinct : (entries.toList.map (·.validatorIndex
 The request reads whether its source is a pending target, as the spec does. -/
 theorem queueExcluded_step (held : QueueExcluded entries pending)
     {source : ValidatorIndex} (live : ∀ p ∈ pending, p.sourceIndex ≠ source)
-    (target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16) (slot : Slot) :
+    (target : ValidatorIndex) (pqData : PQData) (threshold : UInt16) (slot : Slot) :
     QueueExcluded
       (step entries (pending.any (·.targetIndex == source)) source target pqData threshold slot)
       pending := by
@@ -560,7 +560,7 @@ theorem enqueue_orders {source target other : ValidatorIndex} (apart : source �
     (away : target ≠ other)
     (free : entries.any (fun r => r.validatorIndex == target && r.targetIndex != target) = false)
     (unqueued : pending.any (·.targetIndex == target) = false)
-    {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    {pqData : PQData} {threshold : UInt16} {slot : Slot}
     (matched : admits entries false target other pqData threshold = true) :
     (step (enqueue entries pending source target).1
         ((enqueue entries pending source target).2.any (·.targetIndex == target)) target other
