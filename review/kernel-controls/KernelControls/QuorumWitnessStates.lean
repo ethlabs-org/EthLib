@@ -19,7 +19,7 @@ They were printed by `StatePrinter.render` from states computed by compiled code
 
 Each step is checked in the kernel by its own module, such as `QuorumWitnessEpoch10`.
 
-`q80`'s roots are written out, and each later state's roots are those of its computed step.
+Every state's roots are written out, so a step hashes only the state before it, once.
 -/
 
 namespace EthLib.Consensus.QuorumWitness
@@ -34,20 +34,20 @@ def pqOpt (s : ForkedBeaconState Preset.minimal) : Option (BeaconState Preset.mi
   | ⟨.pq, st⟩ => some st
   | _ => none
 
-/-- A result whose PQ state agrees with `b` on every field but the roots is `b` at PQ.
+/-- Whether a state is `b`: every field by `StatePrinter.stateEq`, and the roots as lists. -/
+def sameAs (b t : BeaconState Preset.minimal .pq) : Bool :=
+  StatePrinter.stateEq t b && decide (t.stateRoots.elements.toList = b.stateRoots.elements.toList)
 
-It needs `b`'s roots to be those of that PQ state, which each written state takes as its definition.
-
-So the kernel never reduces the roots, which would hash a whole state. -/
-theorem ok_of_fields {r : Except TransitionError (ForkedBeaconState Preset.minimal)}
-    {b d : BeaconState Preset.minimal .pq}
-    (fields : (r.toOption.bind pqOpt).map (StatePrinter.stateEq · b) = some true)
-    (roots : b.stateRoots = ((r.toOption.bind pqOpt).getD d).stateRoots) :
+/-- A result whose PQ state is `b` by `sameAs` is `b` at PQ. -/
+theorem ok_of_same {r : Except TransitionError (ForkedBeaconState Preset.minimal)}
+    {b : BeaconState Preset.minimal .pq}
+    (same : (r.toOption.bind pqOpt).map (sameAs b) = some true) :
     r = .ok ⟨.pq, b⟩ := by
   rcases r with _ | ⟨fork, t⟩
-  · simp [Except.toOption] at fields
-  · cases fork <;> simp [Except.toOption, pqOpt] at fields roots
-    rw [StatePrinter.eq_of_stateEq fields roots.symm]
+  · simp [Except.toOption] at same
+  · cases fork <;> simp [Except.toOption, pqOpt, sameAs] at same
+    obtain ⟨fields, roots⟩ := same
+    rw [StatePrinter.eq_of_stateEq fields (Serialization.Ssz.RootedVector.ext (Vector.toList_inj.mp roots))]
 
 def base : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   forkVersions := ⟨Vector.replicate 4 0, #v[239, 0, 0, 1], 10⟩
@@ -89,6 +89,23 @@ def base : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
     (fun h => absurd h (by decide)) }
 
 def q80 : BeaconState Preset.minimal .pq := { base with
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0]
   latestBlockHeader := ⟨70, 1, Vector.replicate 32 6, Vector.replicate 32 7, Vector.replicate 32 8⟩
   balances := ⟨#[32000000000, 32000000000, 32000000000, 32000000000, 32000000000, 32000000000,
       32000000000, 32000000000], fun h => absurd h (by decide)⟩
@@ -110,7 +127,24 @@ def q80 : BeaconState Preset.minimal .pq := { base with
       ⟨#[], by decide⟩, 0⟩] }
 
 def q81 : BeaconState Preset.minimal .pq := { q80 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q80⟩).toOption.bind pqOpt).getD q80).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 81
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -132,7 +166,26 @@ def q81 : BeaconState Preset.minimal .pq := { q80 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q82 : BeaconState Preset.minimal .pq := { q81 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q81⟩).toOption.bind pqOpt).getD q81).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0]
   slot := 82
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -156,7 +209,27 @@ def q82 : BeaconState Preset.minimal .pq := { q81 with
       Vector.replicate 32 4] }
 
 def q83 : BeaconState Preset.minimal .pq := { q82 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q82⟩).toOption.bind pqOpt).getD q82).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 83
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -181,7 +254,28 @@ def q83 : BeaconState Preset.minimal .pq := { q82 with
       Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q84 : BeaconState Preset.minimal .pq := { q83 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q83⟩).toOption.bind pqOpt).getD q83).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 84
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -207,7 +301,30 @@ def q84 : BeaconState Preset.minimal .pq := { q83 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q85 : BeaconState Preset.minimal .pq := { q84 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q84⟩).toOption.bind pqOpt).getD q84).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 85
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -235,7 +352,31 @@ def q85 : BeaconState Preset.minimal .pq := { q84 with
       Vector.replicate 32 4] }
 
 def q86 : BeaconState Preset.minimal .pq := { q85 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q85⟩).toOption.bind pqOpt).getD q85).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 86
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -264,7 +405,33 @@ def q86 : BeaconState Preset.minimal .pq := { q85 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q87 : BeaconState Preset.minimal .pq := { q86 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q86⟩).toOption.bind pqOpt).getD q86).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0]
   slot := 87
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -294,7 +461,34 @@ def q87 : BeaconState Preset.minimal .pq := { q86 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q88 : BeaconState Preset.minimal .pq := { q87 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q87⟩).toOption.bind pqOpt).getD q87).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 88
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -338,7 +532,35 @@ def q88 : BeaconState Preset.minimal .pq := { q87 with
       2, 0], by decide⟩, ⟨#[], by decide⟩, 0⟩] }
 
 def q89 : BeaconState Preset.minimal .pq := { q88 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q88⟩).toOption.bind pqOpt).getD q88).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 89
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -371,7 +593,37 @@ def q89 : BeaconState Preset.minimal .pq := { q88 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q90 : BeaconState Preset.minimal .pq := { q89 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q89⟩).toOption.bind pqOpt).getD q89).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 90
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -406,7 +658,38 @@ def q90 : BeaconState Preset.minimal .pq := { q89 with
       Vector.replicate 32 4] }
 
 def q91 : BeaconState Preset.minimal .pq := { q90 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q90⟩).toOption.bind pqOpt).getD q90).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 91
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -442,7 +725,40 @@ def q91 : BeaconState Preset.minimal .pq := { q90 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q92 : BeaconState Preset.minimal .pq := { q91 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q91⟩).toOption.bind pqOpt).getD q91).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0]
   slot := 92
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -479,7 +795,41 @@ def q92 : BeaconState Preset.minimal .pq := { q91 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q93 : BeaconState Preset.minimal .pq := { q92 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q92⟩).toOption.bind pqOpt).getD q92).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 93
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -518,7 +868,42 @@ def q93 : BeaconState Preset.minimal .pq := { q92 with
       Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q94 : BeaconState Preset.minimal .pq := { q93 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q93⟩).toOption.bind pqOpt).getD q93).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 94
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -558,7 +943,44 @@ def q94 : BeaconState Preset.minimal .pq := { q93 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q95 : BeaconState Preset.minimal .pq := { q94 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q94⟩).toOption.bind pqOpt).getD q94).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0]
   slot := 95
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -600,7 +1022,45 @@ def q95 : BeaconState Preset.minimal .pq := { q94 with
       Vector.replicate 32 4] }
 
 def q96 : BeaconState Preset.minimal .pq := { q95 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q95⟩).toOption.bind pqOpt).getD q95).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 96
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -658,7 +1118,46 @@ def q96 : BeaconState Preset.minimal .pq := { q95 with
       2, 0], by decide⟩, ⟨#[], by decide⟩, 0⟩] }
 
 def q97 : BeaconState Preset.minimal .pq := { q96 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q96⟩).toOption.bind pqOpt).getD q96).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 97
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -702,7 +1201,48 @@ def q97 : BeaconState Preset.minimal .pq := { q96 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q98 : BeaconState Preset.minimal .pq := { q97 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q97⟩).toOption.bind pqOpt).getD q97).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], #v[156, 127, 19, 46, 233, 110, 97, 92, 193, 43, 178, 216, 234, 55, 104, 234,
+      221, 37, 95, 173, 122, 68, 252, 114, 135, 208, 168, 17, 41, 108, 26, 153],
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 98
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -748,7 +1288,49 @@ def q98 : BeaconState Preset.minimal .pq := { q97 with
       Vector.replicate 32 4] }
 
 def q99 : BeaconState Preset.minimal .pq := { q98 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q98⟩).toOption.bind pqOpt).getD q98).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], #v[156, 127, 19, 46, 233, 110, 97, 92, 193, 43, 178, 216, 234, 55, 104, 234,
+      221, 37, 95, 173, 122, 68, 252, 114, 135, 208, 168, 17, 41, 108, 26, 153], #v[159, 101, 65,
+      138, 235, 248, 199, 104, 120, 81, 207, 40, 178, 229, 8, 197, 95, 111, 190, 246, 249, 53, 227,
+      137, 229, 144, 170, 29, 119, 138, 127, 243], Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 99
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -795,7 +1377,51 @@ def q99 : BeaconState Preset.minimal .pq := { q98 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q100 : BeaconState Preset.minimal .pq := { q99 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq, q99⟩).toOption.bind pqOpt).getD q99).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], #v[156, 127, 19, 46, 233, 110, 97, 92, 193, 43, 178, 216, 234, 55, 104, 234,
+      221, 37, 95, 173, 122, 68, 252, 114, 135, 208, 168, 17, 41, 108, 26, 153], #v[159, 101, 65,
+      138, 235, 248, 199, 104, 120, 81, 207, 40, 178, 229, 8, 197, 95, 111, 190, 246, 249, 53, 227,
+      137, 229, 144, 170, 29, 119, 138, 127, 243], #v[169, 88, 48, 228, 53, 144, 69, 119, 145, 47,
+      119, 134, 147, 216, 96, 96, 194, 88, 114, 183, 117, 246, 53, 154, 236, 187, 4, 207, 97, 200,
+      13, 220], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0]
   slot := 100
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -843,8 +1469,52 @@ def q100 : BeaconState Preset.minimal .pq := { q99 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q101 : BeaconState Preset.minimal .pq := { q100 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq,
-      q100⟩).toOption.bind pqOpt).getD q100).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], #v[156, 127, 19, 46, 233, 110, 97, 92, 193, 43, 178, 216, 234, 55, 104, 234,
+      221, 37, 95, 173, 122, 68, 252, 114, 135, 208, 168, 17, 41, 108, 26, 153], #v[159, 101, 65,
+      138, 235, 248, 199, 104, 120, 81, 207, 40, 178, 229, 8, 197, 95, 111, 190, 246, 249, 53, 227,
+      137, 229, 144, 170, 29, 119, 138, 127, 243], #v[169, 88, 48, 228, 53, 144, 69, 119, 145, 47,
+      119, 134, 147, 216, 96, 96, 194, 88, 114, 183, 117, 246, 53, 154, 236, 187, 4, 207, 97, 200,
+      13, 220], #v[44, 41, 170, 181, 252, 32, 133, 154, 32, 17, 147, 72, 219, 137, 39, 220, 55,
+      107, 109, 128, 116, 98, 116, 32, 131, 109, 149, 26, 228, 53, 23, 237], Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 101
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -894,8 +1564,53 @@ def q101 : BeaconState Preset.minimal .pq := { q100 with
       Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q102 : BeaconState Preset.minimal .pq := { q101 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq,
-      q101⟩).toOption.bind pqOpt).getD q101).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], #v[156, 127, 19, 46, 233, 110, 97, 92, 193, 43, 178, 216, 234, 55, 104, 234,
+      221, 37, 95, 173, 122, 68, 252, 114, 135, 208, 168, 17, 41, 108, 26, 153], #v[159, 101, 65,
+      138, 235, 248, 199, 104, 120, 81, 207, 40, 178, 229, 8, 197, 95, 111, 190, 246, 249, 53, 227,
+      137, 229, 144, 170, 29, 119, 138, 127, 243], #v[169, 88, 48, 228, 53, 144, 69, 119, 145, 47,
+      119, 134, 147, 216, 96, 96, 194, 88, 114, 183, 117, 246, 53, 154, 236, 187, 4, 207, 97, 200,
+      13, 220], #v[44, 41, 170, 181, 252, 32, 133, 154, 32, 17, 147, 72, 219, 137, 39, 220, 55,
+      107, 109, 128, 116, 98, 116, 32, 131, 109, 149, 26, 228, 53, 23, 237], #v[78, 160, 24, 225,
+      16, 104, 166, 233, 246, 65, 129, 146, 210, 234, 151, 224, 78, 105, 166, 112, 30, 146, 138,
+      102, 230, 190, 47, 154, 3, 158, 249, 92], Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 102
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
@@ -946,8 +1661,55 @@ def q102 : BeaconState Preset.minimal .pq := { q101 with
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4] }
 
 def q103 : BeaconState Preset.minimal .pq := { q102 with
-  stateRoots := (((advanceSlotAcross cfg .bls ⟨.pq,
-      q102⟩).toOption.bind pqOpt).getD q102).stateRoots
+  stateRoots := .ofVector #v[Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, #v[149, 147, 21, 206, 27, 98, 201, 47, 117, 169, 109, 190, 6, 95, 101,
+      231, 100, 249, 194, 87, 206, 142, 16, 230, 238, 223, 121, 18, 250, 218, 234, 105], #v[70,
+      226, 203, 117, 120, 18, 208, 158, 213, 145, 156, 91, 152, 140, 97, 165, 6, 205, 193, 213, 50,
+      61, 57, 223, 58, 189, 205, 98, 212, 161, 59, 57], #v[95, 39, 156, 251, 252, 67, 150, 211,
+      108, 242, 30, 205, 165, 84, 255, 80, 158, 76, 111, 141, 14, 155, 67, 178, 134, 124, 162, 200,
+      5, 100, 97, 1], #v[222, 129, 140, 185, 19, 99, 48, 117, 154, 149, 116, 14, 49, 50, 66, 82,
+      122, 149, 88, 247, 94, 167, 142, 236, 183, 166, 126, 191, 165, 21, 236, 241], #v[77, 163,
+      211, 88, 231, 143, 131, 157, 116, 244, 198, 194, 66, 115, 190, 116, 166, 102, 135, 150, 134,
+      65, 182, 24, 254, 126, 208, 116, 160, 230, 218, 112], #v[185, 211, 64, 17, 213, 30, 204, 75,
+      99, 51, 133, 145, 58, 232, 205, 100, 208, 210, 100, 240, 221, 122, 174, 212, 37, 37, 173,
+      168, 210, 150, 83, 194], #v[126, 100, 0, 121, 227, 35, 113, 194, 140, 61, 125, 24, 151, 116,
+      153, 120, 15, 38, 35, 101, 227, 18, 249, 109, 222, 150, 74, 64, 226, 188, 247, 150], #v[4,
+      187, 141, 171, 156, 110, 145, 16, 80, 244, 155, 93, 101, 41, 176, 232, 42, 155, 131, 165,
+      200, 195, 198, 172, 176, 89, 78, 2, 183, 194, 132, 232], #v[238, 177, 133, 37, 190, 45, 182,
+      131, 17, 178, 245, 99, 243, 87, 55, 144, 228, 140, 183, 39, 60, 161, 73, 69, 84, 29, 33, 75,
+      181, 122, 42, 171], #v[163, 159, 176, 240, 231, 183, 74, 244, 214, 73, 176, 233, 24, 241, 15,
+      71, 47, 10, 67, 223, 87, 30, 102, 103, 244, 39, 104, 232, 71, 65, 45, 136], #v[89, 199, 247,
+      19, 173, 19, 10, 160, 12, 108, 98, 191, 229, 156, 65, 39, 110, 245, 81, 171, 95, 50, 192,
+      240, 216, 234, 65, 43, 254, 7, 127, 7], #v[68, 178, 94, 180, 239, 74, 114, 183, 124, 45, 248,
+      151, 5, 228, 135, 174, 169, 205, 82, 210, 198, 199, 245, 133, 85, 159, 59, 238, 161, 198,
+      145, 180], #v[23, 13, 191, 252, 219, 173, 108, 123, 137, 57, 10, 197, 113, 62, 106, 79, 11,
+      67, 105, 222, 178, 35, 244, 148, 209, 220, 52, 141, 98, 161, 233, 191], #v[213, 225, 39, 126,
+      242, 199, 98, 94, 245, 143, 5, 224, 229, 27, 216, 48, 195, 153, 111, 116, 234, 31, 243, 243,
+      198, 68, 248, 134, 61, 11, 86, 155], #v[193, 91, 161, 31, 24, 141, 78, 14, 82, 48, 72, 164,
+      225, 153, 247, 192, 95, 203, 216, 60, 95, 109, 162, 10, 81, 200, 91, 238, 10, 102, 202, 227],
+      #v[248, 74, 92, 66, 93, 25, 17, 171, 71, 21, 248, 174, 118, 79, 59, 65, 244, 226, 23, 179, 1,
+      60, 20, 23, 96, 235, 241, 94, 33, 18, 157, 92], #v[22, 249, 235, 4, 65, 221, 59, 143, 173,
+      112, 118, 139, 114, 239, 75, 11, 177, 20, 126, 118, 233, 88, 118, 134, 176, 102, 40, 57, 182,
+      83, 77, 106], #v[156, 127, 19, 46, 233, 110, 97, 92, 193, 43, 178, 216, 234, 55, 104, 234,
+      221, 37, 95, 173, 122, 68, 252, 114, 135, 208, 168, 17, 41, 108, 26, 153], #v[159, 101, 65,
+      138, 235, 248, 199, 104, 120, 81, 207, 40, 178, 229, 8, 197, 95, 111, 190, 246, 249, 53, 227,
+      137, 229, 144, 170, 29, 119, 138, 127, 243], #v[169, 88, 48, 228, 53, 144, 69, 119, 145, 47,
+      119, 134, 147, 216, 96, 96, 194, 88, 114, 183, 117, 246, 53, 154, 236, 187, 4, 207, 97, 200,
+      13, 220], #v[44, 41, 170, 181, 252, 32, 133, 154, 32, 17, 147, 72, 219, 137, 39, 220, 55,
+      107, 109, 128, 116, 98, 116, 32, 131, 109, 149, 26, 228, 53, 23, 237], #v[78, 160, 24, 225,
+      16, 104, 166, 233, 246, 65, 129, 146, 210, 234, 151, 224, 78, 105, 166, 112, 30, 146, 138,
+      102, 230, 190, 47, 154, 3, 158, 249, 92], #v[180, 64, 170, 102, 192, 232, 26, 189, 57, 65,
+      56, 2, 62, 176, 167, 67, 119, 234, 78, 243, 224, 223, 85, 3, 30, 12, 222, 109, 23, 221, 225,
+      37], Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0, Vector.replicate 32 0,
+      Vector.replicate 32 0, Vector.replicate 32 0]
   slot := 103
   blockRoots := .ofVector #v[Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,
       Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4, Vector.replicate 32 4,

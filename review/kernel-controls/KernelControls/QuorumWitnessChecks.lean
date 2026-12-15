@@ -6,8 +6,12 @@ import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 
 Part of the witness of pq-orbit-swarm task 465.
 
-Premises checked on one run's states, conclusions checked directly; universal premises
-(`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed.
+Its label:
+
+```text
+premises checked on one run's states, conclusions checked directly;
+universal premises (subsetRises, falls, bounded, count, churns) not witnessed
+```
 
 The run is `q80` to `q103` under `cfg`, a two-constant change of minimal, not a spec config.
 
@@ -15,8 +19,11 @@ The run is `q80` to `q103` under `cfg`, a two-constant change of minimal, not a 
 
 It is a constructed state, not a run from genesis.
 
-It shows that these premises hold together on this run for this config, not for mainnet or
-minimal constants, and not that the premises of the theorems are jointly satisfiable.
+It shows that these premises hold together on this run for this config only.
+
+It does not show that for mainnet or minimal constants.
+
+Nor does it show that the premises of the theorems, which read every run, are jointly satisfiable.
 
 `x` is `q80`, in epoch 10, the PQ fork epoch.
 
