@@ -14,6 +14,13 @@ pq-orbit-swarm task 466 adds controls only; no statement changes.
 - New control (`review/pq-ring/PqRing/BalanceWeightsWitness.lean`): `WeightsWitnessed`, positive fall and credit charges on one real crossing with effective balances unchanged, and `witness_of_check`, which derives it from `check = true`.
 - New kernel control (`review/kernel-controls/KernelControls/BalanceWeightsWitnessControl.lean`): `check_true` and `witness`. It needs about 30 GiB, as BUILDING.md says.
 
+### The honest core quorum premises on minimal
+
+pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
+
+- New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and, as arithmetic with one dishonest member, zero carry and `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light meets them in the same arithmetic.
+- No existing statement changes.
+
 ### The window floor holds for a validator that cannot withdraw yet
 
 pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, where it is no longer active, so the floor lemmas now need only that it cannot withdraw in full.
