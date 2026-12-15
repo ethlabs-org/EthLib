@@ -548,4 +548,48 @@ theorem pendingBalances_split {f : Fork} {reset before : BeaconState preset f}
   have two := creditBound i inside
   omega
 
+/-- **A consolidation's gain read later in the epoch is at most its gain read at its last state.**
+
+The source keeps its effective balance and its slash, and its withdrawable epoch only rises.
+
+So a source that pays later, unslashed and due, already pays at the last state, as much. -/
+theorem consolidationGain_le_of_kept {f g : Fork} {z : BeaconState preset f}
+    {r d : BeaconState preset g} (effective : EffectiveKept z r)
+    (withdrawable : WithdrawableKept z r)
+    (persist : ∀ (i : ℕ) (v w : Validator), z.validators.data[i]? = some v →
+      r.validators.data[i]? = some w → v.slashed = true → w.slashed = true)
+    (epoch : getCurrentEpoch d = getCurrentEpoch z) (c : PendingConsolidation)
+    (same : d.validators.data[c.sourceIndex.toNat]? = r.validators.data[c.sourceIndex.toNat]?)
+    (assigned : ∃ v, z.validators.data[c.sourceIndex.toNat]? = some v ∧
+      v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    consolidationGain d (getCurrentEpoch d + 1) c ≤
+      consolidationGain z (getCurrentEpoch z + 1) c := by
+  unfold consolidationGain
+  rw [same, epoch]
+  cases readR : r.validators.data[c.sourceIndex.toNat]? with
+  | none => simp
+  | some w =>
+    simp only
+    split_ifs with paysR
+    swap
+    · exact Nat.zero_le _
+    obtain ⟨cleanR, dueR⟩ := paysR
+    -- The source is in `z`'s registry with an assigned exit.
+    obtain ⟨v, readZ, exitSet⟩ := assigned
+    rw [readZ]
+    simp only
+    obtain ⟨le, -⟩ := withdrawable _ v w readZ readR exitSet
+    have cleanZ : v.slashed = false := by
+      cases flag : v.slashed
+      · rfl
+      · have := persist _ v w readZ readR flag
+        rw [cleanR] at this
+        exact absurd this Bool.false_ne_true
+    have dueZ : v.withdrawableEpoch ≤ getCurrentEpoch z + 1 := UInt64.le_trans le dueR
+    simp only [cleanZ, dueZ, and_self, ↓reduceIte]
+    have insideZ := (Array.getElem?_eq_some_iff.mp readZ).1
+    have kept := effective _ insideZ
+    simp only [effectiveAt, readZ, readR, Option.map_some, Option.getD_some] at kept
+    omega
+
 end EthLib.Consensus.Models.Network
