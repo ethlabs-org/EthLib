@@ -37,16 +37,19 @@ The members do not need `ForkEpochsSeparated`: no restated theorem reads it.
 | `Execution.confirmedWalk_end_on_honest_heads_pq_minimal_of_windowsRead` | any member of the minimal family; `upgraded` stays strict |
 | `Execution.confirmedWalk_end_on_honest_heads_pq_minimal` | the same |
 | `voterLossIn_le_capacity_mainnet` | any member of the mainnet family; its run from before PQ to a PQ anchor is now possible |
+| `Run.admits_mainnet` | any member of the mainnet family |
+| `Run.admits_minimal` | any member of the minimal family |
 
 The configuration facts they pass (`UpgradeDelayFits`, `HeadWeightsFit`, `ExitChurnOrder`, the slot share and the decided delay) read no fork epoch, so they hold for every member.
-Task 411's `Run.admits_mainnet` and `Run.admits_minimal` are on this list too.
-They are not on this branch's base yet (EthLib PR 199); they take the family once both have landed.
+Task 411's `Run.admits_mainnet` and `Run.admits_minimal` also take any member of their family.
+Their churn floor, core size and preset facts read no fork epoch, so each holds for the member.
 
 ### Declarations that are unaffected
 
 The scan behind this list takes each declaration whose statement, before `:=`, names `Config.mainnet` or `Config.minimal` (directly, in `Run`, `ChainRun` or `Genesis`, or in `mainnet.PQ_FORK_EPOCH`).
 It keeps those that also mention `.pq`, `PQ_FORK_EPOCH`, `Run`, `ChainRun`, `Reaches`, `Genesis`, or a name ending in `Pq` or `_pq`.
-It finds the five restated above, 14 more in the library and 6 in the review controls.
+It finds the first five theorems restated above, 14 more in the library and 6 in the review controls.
+Task 411's two corollaries were not on the scanned base; they joined with EthLib PR 199.
 It misses named PQ predicates, scenario chains and controls typed at PQ, so the list is not exhaustive; each category below names what it covers, with the examples the scan missed.
 A declaration in these categories reads no run from genesis under the fixed configuration, so it is unaffected:
 
@@ -92,7 +95,7 @@ That budget is below the first entrant's cost.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
 - `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
   The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
-  `Config.mainnet` and `Config.minimal` have `PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, so these two corollaries apply on runs from genesis only after pq-orbit-swarm task 436.
+  They take any configuration in the family of `Config.mainnet` or `Config.minimal` (`Config.ScheduledFrom`, pq-orbit-swarm task 436), since those two never start PQ.
 - `coreEntry_figures` (item 3), decided: the least count of updates that reaches the cost from zero at a uniform rate.
   At `B` = 2,048 ETH that is 16 updates at 384 ETH, 48 at 128 ETH and 96 at 64 ETH, and 6, 16 and 32 with an empty retained core.
   A starting carry, a cheaper entrant or a higher churn each admit sooner.

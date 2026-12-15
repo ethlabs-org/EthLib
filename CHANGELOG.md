@@ -26,6 +26,17 @@ pq-orbit-swarm task 436. `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOC
 
   The same change applies to `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`, `…_pq_minimal_of_windowsRead` and `…_pq_minimal`; the execution `e` reads `honestForkChoice config`.
 - **BREAKING CHANGE, statement change:** `voterLossIn_le_capacity_mainnet` takes `(scheduled : config.ScheduledFrom Config.mainnet)` and a run `pre : Run config checks g ⟨.pq, anchor⟩` from a state before PQ, with the store and the loss read under `config`.
+- **BREAKING CHANGE, statement change:** `Run.admits_mainnet` and `Run.admits_minimal` (pq-orbit-swarm task 411) take any member of their family.
+
+  ```text
+  old: Run.admits_mainnet {checks} {x y} (pq : .pq ≤ x.fork) (run : Run Config.mainnet checks x y) ...
+         (input : UpdateInput Config.mainnet checks y.state before) ...
+  new: Run.admits_mainnet {checks} {config} (scheduled : config.ScheduledFrom Config.mainnet) {x y}
+         (pq : .pq ≤ x.fork) (run : Run config checks x y) ...
+         (input : UpdateInput config checks y.state before) ...
+  ```
+
+  Every other `Config.mainnet` in the statement, including `CORE_SIZE` in `entrant` and the computation in the conclusion, reads `config`; `Run.admits_minimal` changes the same way.
 - New control: `review/pq-ring/PqRing/ScheduledConfigControl.lean`.
 
 ### The upgrade's finality filter takes the specification's name
