@@ -338,7 +338,7 @@ theorem Run.upgradeCarryExcess_le_of_separated {checks : SignatureChecks}
   rw [dite_eq_left ep, dite_eq_left ep]
   split_ifs <;> omega
 
-/-- **`Run.upgradeCarryExcess_le` with no premise on the fork of `x` or on the schedule.**
+/-- **`Run.upgradeCarryExcess_le` with no `electra` premise and no premise on the schedule.**
 
 That is `Run.upgradeCarries_le_of_run`. -/
 theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}

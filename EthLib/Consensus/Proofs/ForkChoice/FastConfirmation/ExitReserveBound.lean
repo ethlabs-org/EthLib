@@ -1126,9 +1126,7 @@ Every such exit is at most the current epoch, so it is never in the window.
 
 `ForkEpochsSeparated` keeps the crossing into Electra before PQ.
 
-A slot that upgrades to both Electra and PQ is cut:
-
-the order of the fork epochs allows it, but no planned network does it.
+A slot that upgrades to both Electra and PQ fails at the upgrade to PQ (`Step.hegota_le_of_pq`).
 
 The further terms:
 - Exits assigned before Electra land at most `max 1 (cohortCap size)` per epoch.
@@ -1785,7 +1783,7 @@ theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (crossing_before_pq step before separate) pq)
   exact Run.upgradeCarries_le genesis order toX electra early step pq totals
 
-/-- **`Run.upgradeCarries_le` with no premise on the fork of `x` or on the schedule.**
+/-- **`Run.upgradeCarries_le` with no `electra` premise and no premise on the schedule.**
 
 A successful step into PQ starts at Heze (`Step.hegota_le_of_pq`), so `x` is from Electra. -/
 theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
