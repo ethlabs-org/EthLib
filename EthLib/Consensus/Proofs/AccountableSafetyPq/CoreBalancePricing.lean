@@ -261,7 +261,7 @@ theorem slot_events_pq {checks : SignatureChecks} {z y : ForkedBeaconState prese
     exact Except.ok.inj (replayed.symm.trans stepEvents)
 
 open DirectSafety DirectSafety.Apriori.Internal in
-/-- **From PQ, the penalty debits of a run over any positions `S` are at most `B` per epoch crossed.**
+/-- **From PQ, a run's penalty debits over any positions `S` are at most `B` per epoch crossed.**
 
 `B` bounds the penalty debits over `S` of each epoch replay at a slot of the run.
 
@@ -304,7 +304,8 @@ theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState
         simp only [zero, Finset.sum_const_zero, Nat.add_zero]
         omega
       | slot ok =>
-        rcases slot_events_pq ok forkM addedOk with rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+        rcases slot_events_pq ok forkM addedOk with
+          rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
         · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
           omega
         · have one := pass pre cachedOk replayOk
