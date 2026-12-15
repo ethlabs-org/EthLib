@@ -1,6 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Bridge
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.AppliedPairs
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Withdrawals
 
 /-!
@@ -579,5 +579,24 @@ theorem upgradeToPq_balance_of_unrelated {config : Config} {pre : BeaconState pr
   change balanceOf merged x = _
   rw [balanceOf_mergeConsolidationRegistrations merge, unrelatedBalance outside,
     balanceOf_removeUnfinalizedRegistrations]
+
+/-- **An applied source ends the upgrade with no balance.**
+
+The owners of the registrations are distinct, so no applied target is an applied source. -/
+theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (owners : OwnersDistinct pre (by decide)) {e : ValidatorIndex × ValidatorIndex}
+    (applied : e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    ((post.balances.data[e.1.toNat]?).getD 0).toNat = 0 := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  rw [upgradeToPq_balances ok merge]
+  change balanceOf merged e.1 = 0
+  have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
+  have terminal := getConsolidationTargets_target_not_mem_sources
+    (ownersDistinct_removeUnfinalizedRegistrations owners)
+  rw [balanceOf_mergeConsolidationRegistrations merge,
+    foldl_move_apply ((sub.map _).nodup (getConsolidationTargets_sources_nodup _))
+      (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named))]
+  simp [List.mem_map_of_mem applied]
 
 end EthLib.Consensus.MassConsolidation.Ranked
