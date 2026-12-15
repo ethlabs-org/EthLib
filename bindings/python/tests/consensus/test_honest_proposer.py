@@ -564,8 +564,8 @@ def test_execution_requests_of_builders():
 # PQ spec 6a1619b43, Heze beacon chain: the two requests carry PQ data.
 # From spec 50179bbb9 the validator request also names a target key and a sweep threshold.
 # At spec 60f972c2b the PQ data comes before the target key, as in the predeploy record.
-# At upstream-ready 3cfe84014 (pq-orbit e956b70f8) the data is 80 and 40 bytes,
-# so the validator request is 198 bytes in all.
+# At upstream-ready 3cfe84014 (pq-orbit e956b70f8) the data is 80 and 40 bytes.
+# The validator request is therefore 198 bytes in all.
 VALIDATOR_PQ_REGISTRATION = (
     bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 80 + bytes([12]) * 48 + bytes([13]) * 2
 )

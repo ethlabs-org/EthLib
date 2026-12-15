@@ -9,9 +9,10 @@ or from one that compares more or fewer bytes than the key.
 import os
 from pathlib import Path
 
-import snappy
 from eth_consensus_specs.test.context import spec_test, with_phases, with_state
 from eth_consensus_specs.test.helpers.constants import HEZE
+
+import snappy
 
 OUT = Path(os.environ["PQ_VECTORS_OUT"])
 HANDLER = "validator_pq_registration_request"
@@ -42,8 +43,8 @@ def _case(spec, state, name, request):
     """Run one request, write the case and return whether it changed the state."""
     pre = state.copy()
     spec.process_validator_pq_registration_request(state, request)
-    case = OUT / "minimal/heze/operations" / HANDLER / "pyspec_tests" / (
-        f"process_{HANDLER}__{name}"
+    case = (
+        OUT / "minimal/heze/operations" / HANDLER / "pyspec_tests" / (f"process_{HANDLER}__{name}")
     )
     case.mkdir(parents=True, exist_ok=True)
     (case / "pre.ssz_snappy").write_bytes(snappy.compress(pre.encode_bytes()))
@@ -62,9 +63,7 @@ def test_key_differs_only_in_bytes_36_to_39(spec, phases, state):
     """
     _set_address(spec, state, 0)
     _set_address(spec, state, 1)
-    spec.process_validator_pq_registration_request(
-        state, _request(spec, state, 0, b"\x22" * 80)
-    )
+    spec.process_validator_pq_registration_request(state, _request(spec, state, 0, b"\x22" * 80))
     data = b"\x22" * 36 + b"\x33" * 4 + b"\x22" * 40
     assert data[:36] == (b"\x22" * 80)[:36] and data[:40] != (b"\x22" * 80)[:40]
 
@@ -85,9 +84,7 @@ def test_same_key_other_vrf_root(spec, phases, state):
     """
     _set_address(spec, state, 0)
     _set_address(spec, state, 1)
-    spec.process_validator_pq_registration_request(
-        state, _request(spec, state, 0, b"\x22" * 80)
-    )
+    spec.process_validator_pq_registration_request(state, _request(spec, state, 0, b"\x22" * 80))
     data = b"\x22" * 40 + b"\x33" + b"\x22" * 39
 
     assert not _case(spec, state, "same_key_other_vrf_root", _request(spec, state, 1, data))
@@ -104,9 +101,7 @@ def test_consolidation_last_byte_nonzero(spec, phases, state):
     """
     _set_address(spec, state, 0)
     _set_address(spec, state, 1)
-    spec.process_validator_pq_registration_request(
-        state, _request(spec, state, 1, b"\x22" * 80)
-    )
+    spec.process_validator_pq_registration_request(state, _request(spec, state, 1, b"\x22" * 80))
     data = b"\x00" * 79 + b"\x01"
 
     assert not _case(
