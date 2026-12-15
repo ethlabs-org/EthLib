@@ -159,7 +159,7 @@ private theorem earliestLe_exit {electra : .pectra ≤ fork} {s t : BeaconState 
   exact earliestLe_eq rfl
 
 theorem earliestLe_addValidator {electra : .pectra ≤ fork} {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     EarliestLe electra s t := by
@@ -368,7 +368,7 @@ private theorem EligibleKept.push {s t : BeaconState preset fork} {x : Validator
 
 The exit write changes only its exit and withdrawable epochs. -/
 theorem EligibleKept.of_exitAtOnce {s a t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {index : ValidatorIndex} {validator : Validator} {exit withdrawable : Epoch}
     (added : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a)

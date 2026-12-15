@@ -465,7 +465,7 @@ theorem effectiveKept_fold {f : Fork} {s t : BeaconState preset f}
     (fun a b c ok => ⟨kept a b c ok, grows a b c ok⟩) ok).1
 
 private theorem effectiveKept_add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
       = .ok t) : EffectiveKept s t := by
@@ -2978,7 +2978,7 @@ private theorem admissionFunded_sync {f : Fork} {s t : BeaconState preset f}
   exact old key keyIn member.1 indexed
 
 private theorem admissionFunded_add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {n : Nat} {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (holds : AdmissionFunded n s) (matched : BalancesMatch s)
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot

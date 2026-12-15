@@ -368,7 +368,7 @@ private theorem CountCohortStep.slash {f : Fork} {s t : BeaconState preset f}
   exact total.trans (.data bound rfl)
 
 private theorem CountCohortStep.add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (bound : Nat) {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     CountCohortStep config bound s t := by

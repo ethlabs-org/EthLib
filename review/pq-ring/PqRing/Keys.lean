@@ -84,7 +84,7 @@ def regsOf (_state : BeaconState preset .pq) : List ValidatorPQRegistration := [
 They are `state.validators[index].pubkey` and `.vrf_root` from the upgrade on (ring spec 1747ff569).
 
 It is `none` past the registry. -/
-def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (Vector UInt8 72) :=
+def keyOf (state : BeaconState preset .pq) (index : ValidatorIndex) : Option (PQData) :=
   (state.validators.data[index.toNat]?).map fun v => v.xmssPubkey ++ v.vrfRoot
 
 /-- The activation eligibility epoch of a validator, `FAR_FUTURE_EPOCH` past the registry. -/
@@ -590,7 +590,7 @@ def addValidatorPq (config : Config) (state : BeaconState preset .pq) (deposit :
 
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_regsOf {s t : BeaconState preset .pq}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
       .ok t) :

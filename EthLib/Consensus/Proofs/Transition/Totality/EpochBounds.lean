@@ -53,7 +53,7 @@ private theorem ScoresAtMost.of_eq {altair : .altair ≤ fork} {bound : Nat}
 
 /-- A new validator in the registry has a score of zero, which keeps the bound. -/
 private theorem ScoresAtMost.of_addValidator {altair : .altair ≤ fork} {bound : Nat}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after)

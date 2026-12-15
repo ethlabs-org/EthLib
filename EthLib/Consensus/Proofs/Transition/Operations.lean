@@ -71,12 +71,12 @@ From PQ the keys live in the record, so a step that keeps a validator keeps all 
 
 The sweep threshold comes last, since only a new validator and the upgrade to PQ write it too. -/
 def _root_.EthLib.Consensus.Validator.keyFields (v : Validator) :
-    BLSPubkey × Vector UInt8 36 × Vector UInt8 36 × Gwei :=
+    BLSPubkey × XMSSPubkey × XMSSPubkey × Gwei :=
   (v.pubkey, v.xmssPubkey, v.vrfRoot, v.sweepThreshold)
 
 /-- The key fields of the validators, in the order of the registry. -/
 def validatorKeyFields (state : BeaconState preset fork) :
-    List (BLSPubkey × Vector UInt8 36 × Vector UInt8 36 × Gwei) :=
+    List (BLSPubkey × XMSSPubkey × XMSSPubkey × Gwei) :=
   state.validators.data.toList.map (·.keyFields)
 
 /-- The public keys are the first of the key fields. -/
@@ -898,7 +898,7 @@ Before PQ they are the zero keys, which no layout reads.
 From PQ they are `compute_validator_deposit_pubkey` and `compute_deposit_vrf_root` of the deposit.
 -/
 def depositRecordKeys (fork : Base.Fork) (deposit : PendingDeposit) :
-    Vector UInt8 36 × Vector UInt8 36 :=
+    XMSSPubkey × XMSSPubkey :=
   if .pq ≤ fork then
     (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials,
       computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
@@ -1084,7 +1084,7 @@ theorem getIndexForNewValidator_ok_iff {index : ValidatorIndex} :
 /-- From Altair, a new validator keeps the deposit data and the next deposit index. -/
 theorem addValidatorToRegistryAltair_eth1 {altair : .altair ≤ fork} {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistryAltair state altair pubkey withdrawalCredentials amount
       xmssPubkey vrfRoot =
       .ok after) :
@@ -1097,7 +1097,7 @@ theorem addValidatorToRegistryAltair_eth1 {altair : .altair ≤ fork} {pubkey : 
 /-- From Altair, a new validator keeps one balance for each validator. -/
 theorem balancesMatch_addValidatorToRegistryAltair {altair : .altair ≤ fork} {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistryAltair state altair pubkey withdrawalCredentials amount
       xmssPubkey vrfRoot =
       .ok after) (holds : BalancesMatch state) : BalancesMatch after := by
@@ -1110,7 +1110,7 @@ theorem balancesMatch_addValidatorToRegistryAltair {altair : .altair ≤ fork} {
 /-- A new validator keeps one balance for each validator. -/
 theorem balancesMatch_addValidatorToRegistry {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
     (holds : BalancesMatch state) : BalancesMatch after := by
@@ -1126,7 +1126,7 @@ theorem balancesMatch_addValidatorToRegistry {pubkey : BLSPubkey}
 /-- A new validator joins the end of the registry. -/
 theorem addValidatorToRegistry_validators_eq_push {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     after.validators.data = state.validators.data.push
@@ -1151,7 +1151,7 @@ theorem addValidatorToRegistry_validators_eq_push {pubkey : BLSPubkey}
 /-- A new validator keeps the queue of pending deposits. -/
 theorem addValidatorToRegistry_pendingDeposits {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     after.pendingDeposits = state.pendingDeposits := by
@@ -1167,7 +1167,7 @@ theorem addValidatorToRegistry_pendingDeposits {pubkey : BLSPubkey}
 /-- Adding a validator keeps the slot. -/
 theorem addValidatorToRegistry_slot {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     after.slot = state.slot := by
@@ -1187,7 +1187,7 @@ theorem addValidatorToRegistry_slot {pubkey : BLSPubkey}
 So its position fits a validator index. -/
 theorem addValidatorToRegistry_size_lt {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     state.validators.data.size < 2 ^ 64 := by
@@ -1206,7 +1206,7 @@ theorem addValidatorToRegistry_size_lt {pubkey : BLSPubkey}
 That needs one balance for each validator. -/
 theorem addValidatorToRegistry_push {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
     (holds : BalancesMatch state) :
@@ -1236,7 +1236,7 @@ theorem addValidatorToRegistry_push {pubkey : BLSPubkey}
 /-- A new validator raises the sum of the balances by at most its amount. -/
 theorem balanceSum_addValidatorToRegistry_le {pubkey : BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     balanceSum after ≤ balanceSum state + amount.toNat := by
@@ -1270,7 +1270,7 @@ theorem balanceSum_addValidatorToRegistry_le {pubkey : BLSPubkey}
 /-- A new validator keeps the deposit data and the next deposit index. -/
 theorem addValidatorToRegistry_eth1 {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
     {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     after.eth1DepositIndex = state.eth1DepositIndex ∧ after.eth1Data = state.eth1Data := by
@@ -1332,7 +1332,7 @@ The write keeps the balances, the deposit data and every earlier validator.
 The validator it writes is that of the deposit, with its exit and withdrawable epochs set. -/
 theorem exitAtOnce_spec {added : BeaconState preset fork} {pubkey : BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (addedOk : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok added)
     {index : ValidatorIndex} (position : index.toNat = state.validators.data.size)
@@ -1489,7 +1489,7 @@ Each validator after is the validator at the same index before, or the validator
 -/
 theorem addValidatorToRegistry_validator {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
     {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
     {i : Nat} {validator : Validator} (found : after.validators.data[i]? = some validator) :
@@ -1817,10 +1817,10 @@ theorem applyPendingDeposit_of (R : BeaconState preset fork → BeaconState pres
     (increase : ∀ {s t : BeaconState preset fork} {index : ValidatorIndex} {amount : Gwei},
       increaseBalance s index amount = .ok t → R s t)
     (add : ∀ {s t : BeaconState preset fork} {pubkey : BLSPubkey} {credentials : Bytes32}
-      {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36},
+      {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot},
       addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t → R s t)
     (exitAtOnce : ∀ {s a t : BeaconState preset fork} {pubkey : BLSPubkey}
-      {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+      {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
       {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch}, .pq ≤ fork →
       addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a →
       index.toNat = s.validators.data.size → getValidator a index = .ok validator →

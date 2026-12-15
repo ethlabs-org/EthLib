@@ -114,7 +114,7 @@ private theorem Kin.of_fields {u : BeaconState preset fork} {amount : Gwei}
       exact ⟨x, rfl, balance.trans eff⟩
 
 private theorem kin_add {d : PendingDeposit} {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (ok : addValidatorToRegistry s pubkey d.withdrawalCredentials d.amount xmssPubkey vrfRoot =
       .ok t) :
     Kin s t d.amount := by
@@ -131,7 +131,7 @@ private theorem kin_add {d : PendingDeposit} {pubkey : Cryptography.Bls.BLSPubke
     exact ⟨w, by rw [pushed, Array.getElem?_push]; simp [Nat.ne_of_lt inside, found], rfl⟩
 
 private theorem credit_add {d : PendingDeposit} (altair : .altair ≤ fork)
-    {pubkey : Cryptography.Bls.BLSPubkey} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {pubkey : Cryptography.Bls.BLSPubkey} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (ok : addValidatorToRegistry s pubkey d.withdrawalCredentials d.amount xmssPubkey vrfRoot =
       .ok t)
     (m : BalancesMatch s) (p : ParticipationMatches s) (a : InactivityScoresMatch s)

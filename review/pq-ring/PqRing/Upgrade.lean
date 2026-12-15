@@ -216,14 +216,14 @@ It is the last registration of `get_validator_pq_registrations` that names it.
 
 That list holds no consolidation entry. -/
 def hezePqData (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
-    Option (Vector UInt8 72) :=
+    Option (PQData) :=
   (((upgradeValidatorRegistrations pre).toList.filter (·.validatorIndex == i)).getLast?).map
     (·.pqData)
 
 /-- The PQ key that the upgrade gives a validator of a Heze state, its XMSS key then its VRF root.
 
 It is the registered one, or the one derived from its BLS key; `none` past the registry. -/
-def hezeKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option (Vector UInt8 72) :=
+def hezeKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option (PQData) :=
   (pre.validators.data[i.toNat]?).map fun v =>
     (upgradePqKeys (hezePqData pre i) v).xmssPubkey ++ (upgradePqKeys (hezePqData pre i) v).vrfRoot
 
@@ -237,7 +237,7 @@ theorem upgradePqData_merge {pre merged : BeaconState preset .hegota}
   congr 2
 
 /-- The keys that `upgradePqKeys` places read only the data and the 48-byte key. -/
-theorem upgradePqKeys_keys_of_pubkey (data : Option (Vector UInt8 72)) {v w : Validator}
+theorem upgradePqKeys_keys_of_pubkey (data : Option (PQData)) {v w : Validator}
     (same : v.pubkey = w.pubkey) :
     (upgradePqKeys data v).xmssPubkey = (upgradePqKeys data w).xmssPubkey ∧
       (upgradePqKeys data v).vrfRoot = (upgradePqKeys data w).vrfRoot := by

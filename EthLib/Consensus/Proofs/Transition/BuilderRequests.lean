@@ -128,7 +128,7 @@ theorem builderBalanceSum_processBuilderDepositRequest_known {request : BuilderD
 A reused index held a builder with no balance, so nothing else changes the sum. -/
 theorem builderBalanceSum_addBuilderToRegistry {pubkey : BLSPubkey} {version : UInt8}
     {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
-    {xmssPubkey : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey}
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
     builderBalanceSum after gloas = builderBalanceSum state gloas + amount.toNat := by
@@ -376,7 +376,7 @@ theorem processBuilderExitRequest_buildersGrow {request : BuilderExitRequest}
 /-- Registering a builder rejects its chosen position when it is at least `2^64`. -/
 theorem addBuilderToRegistry_error_of_le {pubkey : BLSPubkey} {version : UInt8}
     {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
-    {xmssPubkey : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey}
     (large : 2 ^ 64 ≤ getIndexForNewBuilder state gloas) :
     addBuilderToRegistry state gloas pubkey version executionAddress amount slot xmssPubkey =
       .error (.accessor (.arith .overflow)) := by

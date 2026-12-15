@@ -84,7 +84,7 @@ private theorem QueueKept.decrease {f : Fork} {s t : BeaconState preset f}
   rfl
 
 private theorem QueueKept.addValidator {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
       = .ok t) : QueueKept s t := by
