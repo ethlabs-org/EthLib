@@ -157,16 +157,17 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some message := (field yaml "message").bind hexBytes | return false
       let some signature := (field yaml "signature").bind hexBytes | return false
       let some output := field yaml "output" | return false
-      -- Inputs of other lengths cannot reach the verifier, so the case fails.
-      if hk : pubkey.size = 36 then
-        if hm : message.size = 36 then
-          if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
-            let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
-              ⟨signature.data, hs⟩
-            return verdict == (output == "true")
-          else return false
-        else return false
-      else return false
+      -- A pubkey or message of another length is not a case of this format, so it fails.
+      let some ⟨pubkey, hk⟩ := (if hk : pubkey.size = 36 then some ⟨pubkey, hk⟩ else none :
+        Option { b : ByteArray // b.size = 36 }) | return false
+      let some ⟨message, hm⟩ := (if hm : message.size = 36 then some ⟨message, hm⟩ else none :
+        Option { b : ByteArray // b.size = 36 }) | return false
+      -- A signature of another length does not decode, so it is reported as not verifying.
+      if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
+        let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
+          ⟨signature.data, hs⟩
+        return verdict == (output == "true")
+      else return output == "false"
     tally := tally.add case.toString ok
   return tally
 
@@ -539,9 +540,22 @@ def pqSlashingBlocks (root : System.FilePath) : IO Tally := do
       | .ok after, some post =>
         (Serialization.Ssz.SszType.serialize after).toOption == some post
       | .error (.tooManyOperations count limit), none =>
-        let expectedCount := if case.fileName == some
-          "invalid_attester_slashing_signatures_one_over_limit" then 65 else 66
-        count == expectedCount && limit == 64
+        -- The case's block names the count, and the preset the limit, of the check it fails.
+        --
+        -- As in the spec, the slashing signatures count toward the attestation signatures too.
+        let body := block.message.body
+        let slashings := body.attesterSlashings.data.foldl (fun n slashing =>
+          n + slashing.attestation1.attestingIndices.data.size +
+            slashing.attestation2.attestingIndices.data.size) 0
+        let attestations := body.attestations.data.foldl (fun n attestation =>
+          n + attestation.aggregationBits.bits.count true) 0 + slashings
+        let preset := Consensus.Preset.minimal
+        let attestationLimit := preset.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat
+        let slashingLimit := preset.MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK.toNat
+        if attestationLimit < attestations then
+          count == attestations && limit == attestationLimit
+        else
+          slashingLimit < slashings && count == slashings && limit == slashingLimit
       | _, _ => false
     tally := tally.add case.toString agrees
     let .ok stateRoot := Serialization.Ssz.SszType.hashTreeRoot state

@@ -256,7 +256,8 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --f
   'pq/fork/test_pq_fork_basic.py::test_fork_random_large_validator_set[minimal]' \
   'pq/fork/test_pq_fork_basic.py::test_fork_random_low_balances[minimal]' \
   'pq/fork/test_pq_fork_basic.py::test_fork_random_misc_balances[minimal]' \
-  'pq/sanity/test_blocks.py::test_attestation_and_slashing_signatures_at_limit[minimal]'
+  'pq/sanity/test_blocks.py::test_attestation_and_slashing_signatures_at_limit[minimal]' \
+  'pq/sanity/test_blocks.py::test_invalid_attestation_and_slashing_signatures_over_limit[minimal]'
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --fork=pq \
   --reftests --reftests-output="$REF" pq/xmss/test_verify.py
 ```
@@ -265,14 +266,18 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --f
 - `operations/attestation` (family `pq-reftests`), from `pq/block_processing/test_process_attestation.py`:
   `proposer_reward_scales_previous_epoch_orbit_attester` (PR 12), `invalid_signatures_one_extra_within_committee` and `invalid_signatures_one_short_within_committee` (the batch's 1b13fad50).
 - `fork/fork` (family `pq-reftests`), from `pq/fork/test_pq_fork_basic.py` (PR 14): `fork_many_next_epoch`, `fork_random_large_validator_set`, `fork_random_low_balances` and `fork_random_misc_balances`.
-- `sanity/blocks` (family `pq-slashing-blocks`), from `pq/sanity/test_blocks.py` (PR 21): `attestation_and_slashing_signatures_at_limit`.
-- `general/pq/xmss/verify` (family `pq-xmss-verify`), from `pq/xmss/test_verify.py` (PR 15), run with `--preset=general`: seven `xmss_verify_*` cases, all but `xmss_verify_invalid_wrong_length`.
+- `sanity/blocks` (family `pq-slashing-blocks`), from `pq/sanity/test_blocks.py` (PR 21): `attestation_and_slashing_signatures_at_limit` and `invalid_attestation_and_slashing_signatures_over_limit`.
+  The invalid case carries 129 attestation signatures, its slashing signatures included, against the minimal limit of 128.
+- `general/pq/xmss/verify` (family `pq-xmss-verify`), from `pq/xmss/test_verify.py` (PR 15), run with `--preset=general`: the eight `xmss_verify_*` cases.
   The run writes them under `general/pq/xmss/verify/xmss/`; they are copied one level up, beside the earlier verify cases.
+  `xmss_verify_invalid_wrong_length` gives a 1,893-byte signature, which does not decode as an `XMSSSignature`, so it does not verify.
+
+The family readers changed for two of these cases, with no change to EthLib:
+`pq-xmss-verify` reports a signature of another length as not verifying, kept apart from a verify that returns false, and `pq-slashing-blocks` reads the count and the limit of an invalid block from the block's operations and the preset.
+Before, the first failed every input that was not 1,894 bytes, and the second expected 65 or 66 signatures against 64; both new cases failed there.
 
 ### Not read by any family
 
-- `general/pq/xmss/verify/xmss_verify_invalid_wrong_length` (PR 15): its 1,893-byte signature does not decode, and `pq-xmss-verify` fails every input that is not 1,894 bytes.
-- `sanity/blocks/invalid_attestation_and_slashing_signatures_over_limit` (PR 21): EthLib rejects its block with `tooManyOperations 129 128`, as the specification does, and `pq-slashing-blocks` expects 65 or 66 signatures against 64.
 - `random/random`, `randomized_0` to `randomized_15` (PR 13, `pq/random/test_random.py`): each runs a sequence of blocks; `pq-slashing-blocks` runs only a block's first block with signatures accepted.
 - `transition/core`, `transition_stake_totals` (PR 28, `pq/transition/test_stake_totals.py`) and `transition_earlier_forks_at_genesis` (`pq/transition`, the batch's 819da3f6a), and the 22 generic Heze-to-PQ transition cases that PR 14 enables in `altair/transition/` and `deneb/transition/` at `--fork=pq`: no family runs blocks across the upgrade.
 - `fork_choice/upgrade/fork_choice_ptc_redrawn_at_f_and_f_plus_1` (PR 22, `pq/fork_choice/test_upgrade.py`), and the `config.yaml` that PR 11 adds to the upgrade cases: no family runs a PQ fork-choice case.

@@ -12,6 +12,8 @@ Not yet released.
 pq-orbit-swarm task 406 adds the new cases of consensus-specs PRs 8 and 10 to 29 that a known-answer family reads, from pq-orbit 3ae1fd487, and lists the others in `tests/consensus/pq/README.md` with the reason. No Lean statement changes.
 
 - Known answers: three `operations/attestation` cases and four `fork` cases (`pq-reftests`), `sanity/blocks/attestation_and_slashing_signatures_at_limit` (`pq-slashing-blocks`), and seven `general/pq/xmss/verify` cases (`pq-xmss-verify`).
+- `pq-xmss-verify` reads a signature that is not 1,894 bytes as one that does not decode, so the case must expect `false`; a 1,894-byte signature still reports the verifier's result. It takes `xmss_verify_invalid_wrong_length`, which the old reader failed.
+- `pq-slashing-blocks` takes an invalid block's signature count from its operations and its limit from the preset, attestations before attester slashings, as the specification checks them. It takes `invalid_attestation_and_slashing_signatures_over_limit` (129 against 128), which the old reader failed against its fixed 65 or 66 against 64.
 
 ### From PQ, over any number of epochs, a fall in effective balance is booked
 
