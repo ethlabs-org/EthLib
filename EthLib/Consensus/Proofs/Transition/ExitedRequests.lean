@@ -395,15 +395,19 @@ theorem Run.processVoluntaryExitRequest_unchanged_of_exited (run : Run config ch
     after = last.state :=
   processVoluntaryExitRequest_unchanged_of_exiting resolved (run.exitingAt_of_pq pq exiting) ok
 
-/-! ## The moved sources of the upgrade
+/-! ## The applied sources of the upgrade
 
-The PQ upgrade exits each source of an applied consolidation at the fork epoch.
+The PQ upgrade exits each source of an applied transfer without a surviving self-registration.
+
+A drained source exits at the fork epoch in the merge (b2ac52cef).
+
+One that keeps a remainder exits at `min(old, F)` in `compute_validators`, as an unregistered one.
 
 `upgradeToPq_exitingAt_of_moved` says so as `ExitingAt` the state after the upgrade.
 
 `mem_appliedConsolidations_iff` characterises the applied pairs, `appliedConsolidations`.
 
-So along a run from the state after the upgrade, a request for a moved source changes nothing.
+So along a run from the state after the upgrade, a request for such a source changes nothing.
 
 That covers a withdrawal, a consolidation from it or into it, a switch to compounding, and an exit.
 
@@ -411,23 +415,31 @@ The `_xmss_` forms take the pin's lookup.
 
 The upgrade puts the registry in request form, and the run keeps it (`Run.forkedKeysAt`).
 
-Nothing is claimed about the balance of a moved source.
+Nothing is claimed about the balance of such a source: a partial one keeps a remainder.
 
 A later pending deposit can credit it (`upgradeToPq_pendingDeposit_credit_of_moved`).
 
-Nothing here reads how the upgrade treats unregistered validators (pq-orbit-swarm issue 378).
-
-A moved source exits at the fork epoch, registered or not, and only that epoch is read. -/
+Only a finite exit is read here; the exact epoch is `upgradeToPq_epochs_of_partial`'s. -/
 
 variable {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
 
-/-- **A successful upgrade leaves each source of an applied consolidation exiting.** -/
+/-- **A successful upgrade leaves each applied source without a self-registration exiting.**
+
+This covers a drained source and one that keeps a remainder (b2ac52cef).
+
+`unregistered` says no self-registration of the source survives the filters.
+
+`MassConsolidation.Ranked.registeredAt_eq_false_of_source` gives it from distinct owners. -/
 theorem upgradeToPq_exitingAt_of_moved (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false) :
     ExitingAt post source.toNat := by
-  obtain ⟨w, found, -, exiting, -⟩ :=
-    MassConsolidation.Ranked.upgradeToPq_exiting_of_moved upgraded selected
+  obtain ⟨t, member, named⟩ := List.mem_map.mp selected
+  simp only [Prod.mk.injEq] at named
+  obtain ⟨rfl, -⟩ := named
+  obtain ⟨w, found, -, exiting⟩ :=
+    MassConsolidation.Ranked.upgradeToPq_exit_of_applied upgraded member unregistered
   exact ⟨w, found, exiting⟩
 
 /-- A run from the state after the upgrade stays from PQ, with its registry in request form. -/
@@ -445,6 +457,7 @@ private theorem Run.keysAt_of_upgradeToPq (run : Run config checks ⟨.pq, post�
 theorem Run.processWithdrawalRequest_unchanged_of_moved (run : Run config checks ⟨.pq, post⟩ last)
     (upgraded : upgradeToPq config pre = .ok post) {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {electra : .pectra ≤ last.fork} {request : WithdrawalRequest}
     (resolved :
       (findValidatorByPubkey last.state request.validatorPubkey).map (·.val) = some source.toNat)
@@ -452,7 +465,7 @@ theorem Run.processWithdrawalRequest_unchanged_of_moved (run : Run config checks
     (ok : processWithdrawalRequest config last.state electra request = .ok after) :
     after = last.state :=
   run.processWithdrawalRequest_unchanged_of_exited (Nat.le_refl _)
-    (upgradeToPq_exitingAt_of_moved upgraded selected) resolved ok
+    (upgradeToPq_exitingAt_of_moved upgraded selected unregistered) resolved ok
 
 /-- **After the upgrade, a consolidation request from a moved source is a no-op.**
 
@@ -461,6 +474,7 @@ theorem Run.processConsolidationRequest_unchanged_of_source_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved :
       (findValidatorByPubkey last.state request.sourcePubkey).map (·.val) = some source.toNat)
@@ -468,7 +482,7 @@ theorem Run.processConsolidationRequest_unchanged_of_source_moved
     (ok : processConsolidationRequest config last.state electra request = .ok after) :
     after = last.state :=
   run.processConsolidationRequest_unchanged_of_source_exited (Nat.le_refl _)
-    (upgradeToPq_exitingAt_of_moved upgraded selected) resolved ok
+    (upgradeToPq_exitingAt_of_moved upgraded selected unregistered) resolved ok
 
 /-- **After the upgrade, a consolidation request into a moved source is a no-op.**
 
@@ -477,6 +491,7 @@ theorem Run.processConsolidationRequest_unchanged_of_target_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved :
       (findValidatorByPubkey last.state request.targetPubkey).map (·.val) = some source.toNat)
@@ -484,13 +499,14 @@ theorem Run.processConsolidationRequest_unchanged_of_target_moved
     (ok : processConsolidationRequest config last.state electra request = .ok after) :
     after = last.state :=
   run.processConsolidationRequest_unchanged_of_target_exited (Nat.le_refl _)
-    (upgradeToPq_exitingAt_of_moved upgraded selected) resolved ok
+    (upgradeToPq_exitingAt_of_moved upgraded selected unregistered) resolved ok
 
 /-- **After the upgrade, an exit request that resolves to a moved source is a no-op.** -/
 theorem Run.processVoluntaryExitRequest_unchanged_of_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {late : .pq ≤ last.fork} {request : VoluntaryExitRequest}
     (resolved : (findValidatorByPubkey last.state (requestPubkey request.pubkey)).map (·.val) =
       some source.toNat)
@@ -498,7 +514,7 @@ theorem Run.processVoluntaryExitRequest_unchanged_of_moved
     (ok : processVoluntaryExitRequest config last.state late request = .ok after) :
     after = last.state :=
   run.processVoluntaryExitRequest_unchanged_of_exited (Nat.le_refl _)
-    (upgradeToPq_exitingAt_of_moved upgraded selected) resolved ok
+    (upgradeToPq_exitingAt_of_moved upgraded selected unregistered) resolved ok
 
 /-- **After the upgrade, a withdrawal request that the pin resolves to a moved source is a no-op.**
 
@@ -507,6 +523,7 @@ theorem Run.processWithdrawalRequest_unchanged_of_xmss_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {electra : .pectra ≤ last.fork} {request : WithdrawalRequest}
     (resolved : (findValidatorByXmssPubkey last.state
       (requestXmssPubkey request.validatorPubkey.bytes)).map (·.val) = some source.toNat)
@@ -515,7 +532,8 @@ theorem Run.processWithdrawalRequest_unchanged_of_xmss_moved
     after = last.state :=
   have ⟨late, keys⟩ := run.keysAt_of_upgradeToPq upgraded
   processWithdrawalRequest_unchanged_of_xmss_exiting late keys resolved
-    (run.exitingAt_of_pq (Nat.le_refl _) (upgradeToPq_exitingAt_of_moved upgraded selected)) ok
+    (run.exitingAt_of_pq (Nat.le_refl _)
+      (upgradeToPq_exitingAt_of_moved upgraded selected unregistered)) ok
 
 /-- **After the upgrade, a consolidation request from a moved source, by the pin, is a no-op.**
 
@@ -524,6 +542,7 @@ theorem Run.processConsolidationRequest_unchanged_of_xmss_source_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved : (findValidatorByXmssPubkey last.state
       (requestXmssPubkey request.sourcePubkey.bytes)).map (·.val) = some source.toNat)
@@ -532,7 +551,8 @@ theorem Run.processConsolidationRequest_unchanged_of_xmss_source_moved
     after = last.state :=
   have ⟨late, keys⟩ := run.keysAt_of_upgradeToPq upgraded
   processConsolidationRequest_unchanged_of_xmss_source_exiting late keys resolved
-    (run.exitingAt_of_pq (Nat.le_refl _) (upgradeToPq_exitingAt_of_moved upgraded selected)) ok
+    (run.exitingAt_of_pq (Nat.le_refl _)
+      (upgradeToPq_exitingAt_of_moved upgraded selected unregistered)) ok
 
 /-- **After the upgrade, a consolidation request into a moved source, by the pin, is a no-op.**
 
@@ -541,6 +561,7 @@ theorem Run.processConsolidationRequest_unchanged_of_xmss_target_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved : (findValidatorByXmssPubkey last.state
       (requestXmssPubkey request.targetPubkey.bytes)).map (·.val) = some source.toNat)
@@ -549,13 +570,15 @@ theorem Run.processConsolidationRequest_unchanged_of_xmss_target_moved
     after = last.state :=
   have ⟨late, keys⟩ := run.keysAt_of_upgradeToPq upgraded
   processConsolidationRequest_unchanged_of_xmss_target_exiting late keys resolved
-    (run.exitingAt_of_pq (Nat.le_refl _) (upgradeToPq_exitingAt_of_moved upgraded selected)) ok
+    (run.exitingAt_of_pq (Nat.le_refl _)
+      (upgradeToPq_exitingAt_of_moved upgraded selected unregistered)) ok
 
 /-- **After the upgrade, an exit request that the pin resolves to a moved source is a no-op.** -/
 theorem Run.processVoluntaryExitRequest_unchanged_of_xmss_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (unregistered : MassConsolidation.Ranked.registeredAt pre source.toNat = false)
     {late : .pq ≤ last.fork} {request : VoluntaryExitRequest}
     (resolved :
       (findValidatorByXmssPubkey last.state request.pubkey).map (·.val) = some source.toNat)
@@ -564,6 +587,7 @@ theorem Run.processVoluntaryExitRequest_unchanged_of_xmss_moved
     after = last.state :=
   processVoluntaryExitRequest_unchanged_of_xmss_exiting (run.keysAt_of_upgradeToPq upgraded).2
     resolved
-    (run.exitingAt_of_pq (Nat.le_refl _) (upgradeToPq_exitingAt_of_moved upgraded selected)) ok
+    (run.exitingAt_of_pq (Nat.le_refl _)
+      (upgradeToPq_exitingAt_of_moved upgraded selected unregistered)) ok
 
 end EthLib.Consensus
