@@ -130,6 +130,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Ring keys K0 to K2](#ring-k0-reads-a-ghost-legacy-set) | `legacy_not_active`, `KChain.legacy_not_active` | not yet witnessed |
 | [Ring accountable safety](#ring-accountable-safety-counts-the-core-only) | `accountable_safety_next`, `accountable_safety_next_of_indexable` | not yet witnessed |
 | [Split core exits](#the-split-cores-scheduled-exits) | `Run.splitCore_exitWeights_le`, `pinExitEnvelopeLaw_of_run` | not yet witnessed |
+| [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
+| | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
@@ -9414,6 +9416,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Callers:** the `Producers` funding proofs, which read the support from the registry lifecycle.
 
 ## A departure charge is exact unless the upgrade lowered its exit
+
+**Premises:** not yet witnessed (pq-orbit-swarm task 438; [premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declarations:** `Stop.charge_endpoint`, `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff` in `Proofs/DirectSafety/Apriori/Contracts/Ledger`.
 - **Before (first form):** the charged exit epoch of a stop is the exit epoch of its validator at the end of the run, with no premise.
