@@ -9,6 +9,38 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
+
+**Status: proved; two statement changes, one field each.**
+`EpochFrame` (`Proofs/Transition/Invariants.lean`) gains a field:
+
+```text
+old: structure EpochFrame state after extends Frame where blockRoots, latestBlockHeader, latestBlockHash, latestExecutionPayloadBid
+new: structure EpochFrame state after extends Frame where blockRoots, stateRoots, latestBlockHeader, latestBlockHash, latestExecutionPayloadBid
+     stateRoots : after.stateRoots = state.stateRoots
+```
+
+It is a stronger conclusion for every producer and no new premise for any reader.
+Among the transition steps, only `processSlot` writes `stateRoots`; genesis sets it to zeros, and the fork upgrades copy it.
+The epoch stages only read it: `process_historical_roots_update` and `process_historical_summaries_update` hash it.
+So every construction site proves the field by `rfl`.
+`EpochFrame.of_validators` takes it last with a `by rfl` default, and the four sites that build the frame with `⟨…⟩` (`EpochFrame.refl`, a registry write and two registry appends) add one `rfl`; `EpochFrame.trans` composes the field.
+`processEpoch_stateRoots`, `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` follow.
+A kernel witness can then write each state's roots as `processSlot`'s term and chain across an epoch boundary without hashing a state (`PqRing.StateRootsCrossingControl`).
+
+`BlockFrame` (`Proofs/Transition/Invariants.lean`) gains the same field:
+
+```text
+old: structure BlockFrame state after extends Frame where blockRoots, flags
+new: structure BlockFrame state after extends Frame where blockRoots, stateRoots, flags
+     stateRoots : after.stateRoots = state.stateRoots
+```
+
+No block stage writes `stateRoots`: `processBlockHeader` writes the header, and no other block stage names the field.
+So the block-stage frame lemmas (`frame_processBlockHeader`, `frame_processRandao` and the rest) carry it by `rfl`.
+`BlockFrame.of_validators` takes it last with a `by rfl` default, the four sites that build a block frame with `⟨Frame.of_registry …⟩` add one `rfl`, and `BlockFrame.refl`, `BlockFrame.trans` and `MutatorFrame.toBlockFrame` carry it.
+Attestations form only a `Frame`, so `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots` state the roots for them and for a whole block.
+
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
 
 **Status: decided controls; consistency witness `QuorumWitnessChecks` on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis. The three headlines stay premises not yet witnessed (pq-orbit-swarm task 465).**
@@ -763,7 +795,7 @@ A control that checks arithmetic, evaluates a definition, refutes an old stateme
 Where a witness meets a premise only because it is trivially true, the line says so: that shows the premises are consistent, not that the theorem is used.
 Until a headline is witnessed, it is not cited as coverage.
 Some premises were found to fail on every reachable state, and three fix tasks address them.
-pq-orbit-swarm task 434 (BLS keys at PQ) has landed its part 1, the restated premise; its witness is part 2.
+pq-orbit-swarm task 434 (BLS keys at PQ) has landed its part 1, the restated premise; not yet witnessed on a run; `PqProposalConditions` holds at a constructed upgrade output (`HonestKeysWitness.pqProposalConditions_after`, task 434 part 2: honest set the proposer alone, gap 0, under leaf-0 signing); `quorum` and `ChainHolds` unwitnessed.
 pq-orbit-swarm task 436 (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH` in `Config.mainnet` and `Config.minimal`) has landed: the concrete forms take any member of `Config.ScheduledFrom`.
 pq-orbit-swarm task 437 (`PinUpgradeCarries` at ordinary churn) has landed: the premise is removed and charged as `pinCarryExcess`.
 
@@ -777,8 +809,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 |---|---|---|
 | [Deposits from PQ](#from-pq-a-deposit-is-credited-or-lost-in-one-of-four-cases-pq-orbit-swarm-task-420) (pq-orbit-swarm task 420) | `upgradeToPq_depositLedger` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`; its one premise is a successful upgrade, and with no pending deposit the ledger's sums are empty: consistency, not use |
 | | `processDepositRequest_pq_cases`, `applyPendingDeposit_pq_outcome`, `processPendingDeposits_pq_ledger` | not yet witnessed |
-| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2; a constructed state, not a run from genesis, leaves `genesis` / `shared` open; the task 465 witness checks the body of `quorum` at two last slots of one run of empty slots, which witnesses no premise of `plausible_liveness_pq` (pq-orbit-swarm task 465) |
-| The honest-block chain | `exists_honestBlock_gathersVotesPq`, `exists_signed_of_processBlock`, `applySignedBlock_of_processBlock_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2. `pqBlockSignature_ignores_bls` checks a frame at an arbitrary PQ state, not these premises |
+| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; not yet witnessed on a run; `PqProposalConditions` holds at a constructed upgrade output (`HonestKeysWitness.pqProposalConditions_after`, task 434 part 2: honest set the proposer alone, gap 0, under leaf-0 signing); `quorum` and `ChainHolds` unwitnessed; a constructed state, not a run from genesis, leaves `genesis` / `shared` open; the task 465 witness checks the body of `quorum` at two last slots of one run of empty slots, which witnesses no premise of `plausible_liveness_pq` (pq-orbit-swarm task 465) |
+| The honest-block chain | `exists_honestBlock_gathersVotesPq`, `exists_signed_of_processBlock`, `applySignedBlock_of_processBlock_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; not yet witnessed on a run; `PqProposalConditions` holds at a constructed upgrade output (`HonestKeysWitness.pqProposalConditions_after`, task 434 part 2: honest set the proposer alone, gap 0, under leaf-0 signing); `quorum` and `ChainHolds` unwitnessed. `pqBlockSignature_ignores_bls` checks a frame at an arbitrary PQ state, not these premises |
 | [Core vote reads](#justification-and-fork-choice-weights-read-only-their-cores-votes-pq-orbit-ff59f2288-pq-orbit-swarm-task-412) (pq-orbit-swarm task 412) | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff`, `getCoreTargetBalance_withParticipation`, `Store.getAttestationScore_withVotes` and the other reads of its table | not yet witnessed |
 | [Drift-weighted core churn](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396) (pq-orbit-swarm task 396) | `walkCoreEntrants_spec`, `computeCoreIndicesFrom_spec`, `PinBridge.native_credits_le_removed` | not yet witnessed; `pinCoreCharge_mainnet_control` checks the pin rows' arithmetic only |
 | [Ranked core update](#a-ranked-core-update-is-ordered-pq-orbit-swarm-task-410) (pq-orbit-swarm task 410) | `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_stake_retained_le`, `coreUpdate_core_eq_target` | not yet witnessed; Its control runs the real update as compiled code, and its kernel checks are of a list model |
@@ -1120,7 +1152,7 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
 
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
-**Premises:** not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2; a constructed state, not a run from genesis, leaves `genesis` / `shared` open; the task 465 witness checks the body of `quorum` at two last slots of one run of empty slots, which witnesses no premise of `plausible_liveness_pq` ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)) ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+**Premises:** not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; not yet witnessed on a run; `PqProposalConditions` holds at a constructed upgrade output (`HonestKeysWitness.pqProposalConditions_after`, task 434 part 2: honest set the proposer alone, gap 0, under leaf-0 signing); `quorum` and `ChainHolds` unwitnessed; a constructed state, not a run from genesis, leaves `genesis` / `shared` open; the task 465 witness checks the body of `quorum` at two last slots of one run of empty slots, which witnesses no premise of `plausible_liveness_pq` ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)) ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.
 - **Statement:** a run from a genesis state reaches a PQ state `x` in an epoch `e` past the first. Then an honest run from `x` reaches a state that finalizes `e + 1`, above the justified epoch at `x`. Its votes are honest, and no honest validator becomes slashable. Or an honest run from `x` reaches a state where the honest vote data of two slots collide under `hash_tree_root`, as in `exists_honestBlock_gathersVotesPq`.
