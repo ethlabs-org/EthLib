@@ -841,8 +841,8 @@ theorem ebUp_aligned (h : Setting config checks g split fin pulled anc counted V
     cases found : pulled.validators.data[i]? with
     | none => simp [PinTerms.capAt, found]
     | some w =>
-      exact Internal.capAt_aligned h.aligned (z := (⟨fork, pulled⟩ : ForkedBeaconState preset))
-        electra found
+      exact Internal.capAt_aligned_of_lt_pq h.aligned
+        (z := (⟨fork, pulled⟩ : ForkedBeaconState preset)) electra h.beforePq found
   rw [ht]
   exact (Internal.min_max_aligned (Internal.min_max_aligned a1 a2).2
     (Internal.min_max_aligned capAligned (Internal.round_aligned _ t)).1).2
@@ -1678,8 +1678,8 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
   obtain ⟨kindC, -, -⟩ := Internal.capAt_kind h i sizeC
   obtain ⟨wC, foundC⟩ : ∃ w, e.validators.data[i]? = some w :=
     ⟨_, Array.getElem?_eq_getElem sizeC⟩
-  have alignedC := Internal.capAt_aligned h.aligned (z := (⟨fork, e⟩ : ForkedBeaconState preset))
-    electra foundC
+  have alignedC := Internal.capAt_aligned_of_lt_pq h.aligned
+    (z := (⟨fork, e⟩ : ForkedBeaconState preset)) electra h.beforePq foundC
   have startKey : 11 * D * (P * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum) <
       WEIGHT_DENOMINATOR.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Internal.rate_per_increment preset.EFFECTIVE_BALANCE_INCREMENT.toNat WEIGHT_DENOMINATOR.toNat

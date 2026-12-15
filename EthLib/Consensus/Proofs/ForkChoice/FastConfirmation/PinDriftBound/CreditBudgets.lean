@@ -2285,7 +2285,8 @@ theorem consolidationsX_aligned
   apply Nat.mod_eq_zero_of_dvd
   refine List.dvd_sum fun x hx => ?_
   obtain ⟨v, -, rfl⟩ := List.mem_map.mp hx
-  have := congrArg UInt64.toNat (withdrawalMaxEffectiveBalance_aligned (fork := fork) h.aligned v)
+  have := congrArg UInt64.toNat (withdrawalMaxEffectiveBalance_aligned (fork := fork) h.aligned v
+    fun pq => absurd pq (Nat.not_le_of_lt h.beforePq))
   exact Nat.dvd_of_mod_eq_zero (by simpa [UInt64.toNat_mod] using this)
 
 open DirectSafety.Apriori DirectSafety.Apriori.Internal in

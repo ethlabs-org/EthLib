@@ -28,11 +28,13 @@ open Base Uint64 Models
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
 private theorem cap_eq_of_credentials {a b : Validator}
-    (same : a.withdrawalCredentials = b.withdrawalCredentials) :
+    (same : a.withdrawalCredentials = b.withdrawalCredentials)
+    (threshold : a.sweepThreshold = b.sweepThreshold) :
     capBoundAt preset fork a = capBoundAt preset fork b := by
   cases a
   cases b
   cases same
+  cases threshold
   rfl
 
 /-- At PQ a validator with a scheduled exit keeps its effective-balance cap.
@@ -88,8 +90,8 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := epochIfLast_cases slot.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         simp only [processEpoch, altair, ↓reduceDIte] at epoch
-        obtain ⟨w, written, creds⟩ := processEpochAltair_credentials epoch cached
-        exact ⟨w, written, (cap_eq_of_credentials creds).trans bound⟩
+        obtain ⟨w, written, creds, threshold⟩ := processEpochAltair_credentials epoch cached
+        exact ⟨w, written, (cap_eq_of_credentials creds threshold).trans bound⟩
       · exact ⟨m, by change slot.epoched.validators.data[i.toNat]? = _; rwa [unchanged], bound⟩
 
 /-- The members of the split core with an exit in the next `d` epochs. -/

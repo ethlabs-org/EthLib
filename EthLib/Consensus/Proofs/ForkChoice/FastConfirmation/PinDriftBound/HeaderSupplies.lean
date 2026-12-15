@@ -2487,7 +2487,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     Internal.cap_le_cap_of_run h.caps (.inl aPq) tail2 i
   have alignedCap : PinTerms.capAt a i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
     have := congrArg UInt64.toNat
-      (withdrawalMaxEffectiveBalance_aligned (fork := a.fork) h.aligned old)
+      (withdrawalMaxEffectiveBalance_aligned (fork := a.fork) h.aligned old
+        fun pq => absurd pq (Nat.not_le_of_lt aPq))
     simpa [PinTerms.capAt, foundA, UInt64.toNat_mod] using this
   have capCeil := Internal.capCeil_path tail2 h.caps (Nat.le_trans aFork cFork)
     (fun pq => absurd pq (Nat.not_le_of_lt ccPq)) i

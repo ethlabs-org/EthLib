@@ -1459,31 +1459,37 @@ theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
   ⟨by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.1,
     by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2.1⟩
 
-/-- A key's cap is a whole number of increments. -/
+/-- A key's cap is a whole number of increments.
+
+From PQ a compounding cap is the sweep threshold, which must be a whole number of increments. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
-    {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork) {i : ℕ} {w : Validator}
+    {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork)
+    (thresholds : SweepThresholdsAligned z.state) {i : ℕ} {w : Validator}
     (found : z.state.validators.data[i]? = some w) :
     PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
   have values := Internal.cap_values_aligned aligned
   by_cases early : z.fork < .pq
   · rw [Internal.capAt_of_found electra early found]
     split <;> first | exact values.1 | exact values.2
-  -- From PQ a compounding cap is a stored number of increments, or the Electra cap.
+  -- From PQ a compounding cap is the sweep threshold.
   have pq : Fork.pq ≤ z.fork := Nat.le_of_not_lt early
   unfold PinTerms.capAt
   rw [found]
   simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance]
   by_cases compounds : hasCompoundingWithdrawalCredential w = true
   · simp only [pq, decide_true, compounds, Bool.and_self, ↓reduceIte]
-    split
-    · rename_i range
-      have small := (preset.MAX_EFFECTIVE_BALANCE_PQ).toNat_lt
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (show _ < 2 ^ 64 by omega)]
-      exact Nat.mul_mod_left _ _
-    · exact values.2
+    simpa [UInt64.toNat_mod] using
+      congrArg UInt64.toNat (thresholds pq w (Array.mem_of_getElem? found))
   · simp only [pq, decide_true, compounds, Bool.and_false, Bool.false_eq_true, ↓reduceIte, electra,
       getMaxEffectiveBalance]
     exact values.1
+
+/-- Before PQ, a key's cap is a whole number of increments. -/
+theorem capAt_aligned_of_lt_pq (aligned : MaxEffectiveBalancesAligned preset)
+    {z : ForkedBeaconState preset} (electra : .pectra ≤ z.fork) (early : z.fork < .pq) {i : ℕ}
+    {w : Validator} (found : z.state.validators.data[i]? = some w) :
+    PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 :=
+  capAt_aligned aligned electra (fun pq => absurd pq (Nat.not_le_of_lt early)) found
 
 /-- From Electra, the upgrades of a slot that end before PQ keep the credentials at each position.
 
@@ -1517,7 +1523,8 @@ private theorem slot_compounding_kept {m n : ForkedBeaconState preset}
     · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) electra
       rw [cachedEq] at epochOk
       rw [processEpoch_of_altair altair] at epochOk
-      exact processEpochAltair_credentials epochOk found
+      obtain ⟨w, read, credentials, -⟩ := processEpochAltair_credentials epochOk found
+      exact ⟨w, read, credentials⟩
     · rw [AdvanceSlotRun.result, same, cachedEq]
       exact ⟨v, found, rfl⟩
   obtain ⟨w, read, sameW⟩ := slotKept

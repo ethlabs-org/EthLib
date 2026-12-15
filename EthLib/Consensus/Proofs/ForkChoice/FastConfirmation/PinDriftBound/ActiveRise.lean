@@ -2055,9 +2055,8 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
         Nat.lt_of_lt_of_le splitSize (registryGrows_of_chainSteps tail.chainSteps)
       obtain ⟨wP, foundP⟩ : ∃ w, pulled.validators.data[v.toNat]? = some w :=
         ⟨_, Array.getElem?_eq_getElem pulledSize⟩
-      have aligned := Internal.capAt_aligned h.aligned (z := (⟨fork, pulled⟩ : ForkedBeaconState
-        preset))
-        electra foundP
+      have aligned := Internal.capAt_aligned_of_lt_pq h.aligned
+        (z := (⟨fork, pulled⟩ : ForkedBeaconState preset)) electra h.beforePq foundP
       have capSP := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) tail v.toNat
       have stay2 := Internal.key_stay_to h toC fromC tailC v.toNat inside
         (PinTerms.capAt (⟨fork, pulled⟩ : ForkedBeaconState preset) v.toNat +
