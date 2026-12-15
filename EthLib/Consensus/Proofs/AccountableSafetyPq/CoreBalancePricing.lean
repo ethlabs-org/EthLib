@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
+public import EthLib.Consensus.Proofs.StakeFall.Attribution
 
 /-!
 # Proofs: the a priori price of the core balance charges from PQ
@@ -140,5 +141,38 @@ theorem processPendingDeposits_processed_add_carry_le {fork : Fork} {checks : Si
   show pass.1.processed.toNat + carried.toNat ≤ _
   rw [carriedEq]
   split <;> omega
+
+/-- **A validator active at the end of a run from PQ was withdrawn at no earlier state.**
+
+A deposit credited outside the churn goes to a withdrawn validator.
+
+So it reaches no validator active at the end. -/
+theorem Run.unwithdrawn_of_active_end {checks : SignatureChecks} {s y : ForkedBeaconState preset}
+    (run : Run config checks s y) (pq : .pq ≤ s.fork) (orderedS : ExitsOrdered s.state)
+    (orderedY : ExitsOrdered y.state)
+    (mono : (getCurrentEpoch s.state).toNat ≤ (getCurrentEpoch y.state).toNat) {i : Nat}
+    (active : ∀ w, y.state.validators.data[i]? = some w →
+      isActiveValidator w (getCurrentEpoch y.state) = true)
+    {w : Validator} (found : s.state.validators.data[i]? = some w) :
+    ¬ w.withdrawableEpoch < getCurrentEpoch s.state + 1 := by
+  -- Active at the end, it is unwithdrawn there: its exit is later, and its withdrawal no earlier.
+  have unwithdrawn : ∀ v, y.state.validators.data[i]? = some v →
+      getCurrentEpoch y.state < v.withdrawableEpoch ∧
+        (v.slashed = true → getCurrentEpoch y.state < v.exitEpoch) := by
+    intro v read
+    have live := active v read
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at live
+    have order := orderedY v (Array.mem_of_getElem? read)
+    exact ⟨UInt64.lt_of_lt_of_le live.2 order, fun _ => live.2⟩
+  have earlier := (StakeFall.unwithdrawn_after run pq orderedS unwithdrawn found).1
+  intro early
+  have lt := UInt64.lt_iff_toNat_lt.mp earlier
+  have le := UInt64.lt_iff_toNat_lt.mp early
+  have small : (getCurrentEpoch s.state).toNat + 1 < 2 ^ 64 := by
+    have := (getCurrentEpoch y.state).toNat_lt
+    have := w.withdrawableEpoch.toNat_lt
+    omega
+  rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt small] at le
+  omega
 
 end EthLib.Consensus
