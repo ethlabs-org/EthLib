@@ -2059,4 +2059,125 @@ theorem departedRef_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   omega
 
 
+open Classical in
+/-- **Departed keys booked and held at their bookings fit the window's exit churn.**
+
+Each key's member is in `x`'s next core with no exit there, and the tail booked its exit.
+
+The exit lands after the seed lookahead (`booked_lands_late`) and by the tail's end.
+
+Wherever the booking can be made, a held core has the key.
+
+Then the keys cost at most the booked prices of their members.
+
+Those fit the window's churns, with its partials, by `Run.windowExitsPartials_le`. -/
+theorem bookedHeld_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) (booked : Finset BLSPubkey)
+    (each : ∀ k ∈ booked, ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+      x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+      y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+      (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+      ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+        (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+        pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+          w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms) :
+    ∃ (post : Finset ValidatorIndex) (price : ValidatorIndex → ℕ),
+      PinPostBooked config checks tail post price ∧
+      ∑ k ∈ booked, (minWeight tail k).getD 0 ≤ Models.stake price post ∧
+      ∃ exits : List (IndexedDepartureCall preset config),
+        DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
+          (y.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (y.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+        let H := (getCurrentEpoch y).toNat
+        let partials := exits.filter fun p =>
+          p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        Models.stake price post + (partials.map fun p => p.call.amount.toNat).sum ≤
+          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+            pinCarryExcess (config := config) x := by
+  classical
+  -- The key that `x` holds at a position.
+  let keyOf : ValidatorIndex → BLSPubkey := fun v =>
+    ((x.validators.data[v.toNat]?).map (·.pubkey)).getD default
+  rcases booked.eq_empty_or_nonempty with rfl | ⟨k0, inB0⟩
+  · obtain ⟨price, priced, bound⟩ :=
+      Run.windowExitsPartials_le genesis caps order fits pq shared tail ∅ (by simp)
+    exact ⟨∅, price, priced, by simp, bound⟩
+  obtain ⟨-, -, o0, -⟩ := each k0 inB0
+  have : Nonempty Validator := ⟨o0⟩
+  choose! member inCore old w found key read unset assigned landed charged always using each
+  let post := booked.image member
+  have keyOfMember : ∀ k ∈ booked, keyOf (member k) = k := fun k inB => by
+    simp only [keyOf, found k inB, Option.map_some, Option.getD_some, key k inB]
+  have imageEq : post.image keyOf = booked := by
+    ext k
+    simp only [post, Finset.mem_image]
+    constructor
+    · rintro ⟨v, ⟨k', inB, rfl⟩, rfl⟩
+      rw [keyOfMember k' inB]
+      exact inB
+    · exact fun inB => ⟨member k, ⟨k, inB, rfl⟩, keyOfMember k inB⟩
+  -- Each member's booking lands in the window.
+  have fresh : ∀ v ∈ post, ∃ o w', x.validators.data[v.toNat]? = some o ∧
+      o.exitEpoch = FAR_FUTURE_EPOCH ∧ y.validators.data[v.toNat]? = some w' ∧
+      w'.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w'.exitEpoch.toNat ∧
+      w'.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat := by
+    intro v inPost
+    obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp inPost
+    exact ⟨old k, w k, found k inB, unset k inB, read k inB, assigned k inB,
+      booked_lands_late window twoSlots genesis pq shared tail (inCore k inB) (found k inB)
+        (unset k inB) (read k inB) (assigned k inB), landed k inB⟩
+  obtain ⟨price, priced, bound⟩ :=
+    Run.windowExitsPartials_le genesis caps order fits pq shared tail post fresh
+  -- The keys at `x` are distinct, so `keyOf` tells the members apart.
+  have uniqueX : PubkeysDistinct x := by
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis fun bad => ?_
+    refine clear (LegacyKeyCollision.mono ?_ bad)
+    rw [Run.legacyKeys_append]
+    exact List.subset_append_left _ _
+  have distinct : ∀ a ∈ post, ∀ b ∈ post, keyOf a = keyOf b → a = b := by
+    intro a inA b inB same
+    obtain ⟨ka, inKa, rfl⟩ := Finset.mem_image.mp inA
+    obtain ⟨kb, inKb, rfl⟩ := Finset.mem_image.mp inB
+    rw [keyOfMember ka inKa, keyOfMember kb inKb] at same
+    subst same
+    rfl
+  have held : ∀ v ∈ post, ∀ (m : ForkedBeaconState preset)
+      (pre : Run config checks ⟨fork, x⟩ m) (rest : Run config checks m ⟨fork, y⟩)
+      (w' : Validator), pre.append rest = tail → m.state.validators.data[v.toNat]? = some w' →
+      w'.exitEpoch = FAR_FUTURE_EPOCH →
+        w'.pubkey = keyOf v ∧ PubkeysDistinct m.state ∧ keyOf v ∈ heldRefKeys m.state := by
+    intro v inPost m pre rest w' split read' unexited
+    obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp inPost
+    obtain ⟨mf, ms⟩ := m
+    obtain rfl : mf = fork :=
+      (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
+        (fork_eq_pq pq).symm
+    obtain ⟨atMs, readMs, keyMs⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1
+      (found k inB)
+    rw [read'] at readMs
+    cases readMs
+    refine ⟨by rw [keyMs, keyOfMember k inB, key k inB], ?_, ?_⟩
+    · refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis
+        fun bad => clear (LegacyKeyCollision.mono ?_ bad)
+      rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
+      exact List.subset_append_left _ _
+    · rw [keyOfMember k inB]
+      exact always k inB ms pre rest w' split read' unexited
+  have sum := minWeight_sum_le_booked tail post price priced keyOf distinct held
+  rw [imageEq] at sum
+  exact ⟨post, price, priced, sum, bound⟩
+
 end EthLib.Consensus.DirectSafety
