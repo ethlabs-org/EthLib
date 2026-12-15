@@ -86,16 +86,16 @@ The report itself also prints the number of rules at each fork.
 <!-- generated: proof-coverage -->
 | Fork | Rules touched | Rules characterized |
 |------|------|------|
-| phase0 | 1472 | 14 |
-| altair | 1491 | 14 |
-| bellatrix | 1501 | 14 |
-| shapella | 1511 | 14 |
-| dencun | 1522 | 14 |
-| pectra | 1546 | 14 |
-| fusaka | 1552 | 14 |
-| glamsterdam | 1678 | 16 |
-| hegota | 1679 | 16 |
-| pq | 1677 | 16 |
+| phase0 | 1476 | 14 |
+| altair | 1495 | 14 |
+| bellatrix | 1505 | 14 |
+| shapella | 1515 | 14 |
+| dencun | 1526 | 14 |
+| pectra | 1551 | 14 |
+| fusaka | 1557 | 14 |
+| glamsterdam | 1684 | 16 |
+| hegota | 1697 | 16 |
+| pq | 1681 | 16 |
 <!-- end generated -->
 
 ### Merkle trees

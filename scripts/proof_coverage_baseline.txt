@@ -12235,7 +12235,7 @@ touched fusaka EthLib.Consensus.getValidatorFromDeposit
 touched glamsterdam EthLib.Consensus.getValidatorFromDeposit
 touched hegota EthLib.Consensus.getValidatorFromDeposit
 touched pq EthLib.Consensus.getValidatorFromDeposit
-touched hegota EthLib.Consensus.upgradeValidatorRegistrations
+touched hegota EthLib.Consensus.getValidatorPqRegistrations
 touched pq EthLib.Consensus.getValidatorVrfRoot
 touched hegota EthLib.Consensus.getValidatorXmssPubkey
 touched pq EthLib.Consensus.getValidatorXmssPubkey
@@ -15184,6 +15184,7 @@ touched hegota EthLib.Consensus.upgradeToPqMerged
 touched pq EthLib.Consensus.upgradeToPqMerged
 touched hegota EthLib.Consensus.upgradeToPqMergedLookahead
 touched pq EthLib.Consensus.upgradeToPqMergedLookahead
+touched hegota EthLib.Consensus.upgradeValidatorRegistrations
 touched pq EthLib.Consensus.useBuilderPreregistration
 touched phase0 EthLib.Consensus.validateAggregateAndProof
 touched altair EthLib.Consensus.validateAggregateAndProof
