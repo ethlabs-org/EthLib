@@ -30,6 +30,10 @@ They port pq-orbit-swarm tasks 391, 392 and 393, which this line does not take: 
 - **Statement change:** `PinInflowForest.ExitedKept` keeps the sweep threshold, after the credentials; its callers derive it, with no new premise on a headline.
 - **Statement change:** `PinBranchDrift.pinEndFall_le_falls` no longer takes `capsAligned`; it reads the own cap from `effectiveWithinThreshold`.
 - **Statement change:** the carry bound of the task 396 core entry is `3 * MAX_EFFECTIVE_BALANCE_PQ`; `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot` take `thresholds : SweepThresholdsBounded state`.
+- **Statement change:** `PqRing.upgradeToPqRing_keyOf` states the key that `hezeKeyOf` reads from the filtered Heze state, as pq-ring does; `PqRing.upgradeToPq_exited` (pq-ring PR 202) concludes that the merged state exists and that its legacy set has exited, with the upgrade's success its only premise.
+- **Proof only:** `PqRing.upgradeToPqRing_agrees` and `upgradeToPq_keyOf` (pq-ring PR 202) read through the registration pass.
+- **New controls:** `PqRing.AppliedFinalityControl` (witnesses of the two finality theorems) and `PqRing.CapFallControl` (a cap of 2,048 ETH at Heze, 100 ETH at PQ; it checks the cap expressions only). `PqRing.BuilderFinalityControl` takes its upgrade from `ReservedCrossingControl.upgrade_ok`, whose `pass_eq` and `merge_eq` now take the getter's registrations (`got_of_bytes`).
+- Known answers: every PQ case whose test exists at consensus-specs a38bf7c07 is regenerated there; `lake exe known-answers` agrees on all of them, with the three pending fork cases still pending.
 - **Renamed:** this line's `RegisteredUnslashed`, `RegisteredUnslashed.of_eligible` and `RegisteredUnslashed.of_run` (`Proofs/Transition/Totality/PotentialUpgrades.lean`) are `ConsolidationSourcesUnslashed`, `ConsolidationSourcesUnslashed.of_eligible` and `ConsolidationSourcesUnslashed.of_run`, with the same statements.
   pq-ring's core-vote predicate `RegisteredUnslashed` (`Proofs/ForkChoice/CoreVoteReads.lean`) keeps its name.
 
