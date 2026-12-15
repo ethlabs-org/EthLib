@@ -299,6 +299,24 @@ theorem heldCores_registered {fork : Fork} {pq : .pq ≤ fork} {state : BeaconSt
   · exact of_core _ two
   · exact of_core _ three
 
+/-- From PQ, a key of an epoch's FFG voters is the key of a member of the core the state holds. -/
+theorem mem_keysAt_justificationVoters {fork : Fork} (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {e : Epoch} {k : BLSPubkey}
+    (member : k ∈ keysAt state (justificationVoters state e)) :
+    ∃ v ∈ heldCore pq state e, ∃ w, state.validators.data[v.toNat]? = some w ∧ w.pubkey = k := by
+  classical
+  unfold keysAt at member
+  obtain ⟨v, inVoters, found⟩ := List.mem_filterMap.mp (List.mem_toFinset.mp member)
+  obtain ⟨w, read, rfl⟩ := Option.map_eq_some_iff.mp found
+  unfold justificationVoters at inVoters
+  simp only [pq, ↓reduceDIte] at inVoters
+  unfold heldCore
+  split at inVoters
+  · rename_i attestingSet readOk
+    rw [readOk]
+    exact ⟨v, List.mem_toFinset.mpr inVoters, w, read, rfl⟩
+  · simp at inVoters
+
 /-- **The join side of a ledger, by key.**
 
 A position held at the end of a run from PQ was held at the start, under the same key there.
