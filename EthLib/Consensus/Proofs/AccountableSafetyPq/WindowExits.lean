@@ -1712,12 +1712,13 @@ theorem Run.UpdateAt.post (window : RingWindow preset) {fork : Fork} (pq : .pq �
     {first last : ForkedBeaconState preset} {run : Run config checks first last}
     {m u : BeaconState preset fork} (input : Run.UpdateAt run m u) :
     ∃ n : BeaconState preset fork, n.validators = u.validators ∧
+      (getCurrentEpoch n).toNat = (getCurrentEpoch u).toNat + 1 ∧
       heldCore pq n (getCurrentEpoch n) = updateRead pq u ∧
       ∃ (pre : Run config checks first ⟨fork, n⟩) (post : Run config checks ⟨fork, n⟩ last),
         pre.append post = run := by
   obtain ⟨epochEq, sets, -, -, -⟩ := input.facts pq
   obtain ⟨slotRun, next, computed, contains, boundary, epoched, head, updated⟩ := input
-  refine ⟨slotRun.result, ?_, ?_, ?_⟩
+  refine ⟨slotRun.result, ?_, ?_, ?_, ?_⟩
   · -- The update and the stages after it keep the registry.
     obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epoched
     obtain rfl := epochTrace_unique head head'
@@ -1731,6 +1732,8 @@ theorem Run.UpdateAt.post (window : RingWindow preset) {fork : Fork} (pq : .pq �
         (fun _ member _ _ ok => validators_of_tail member ok)
     show slotRun.epoched.validators = u.validators
     rw [tailKeeps, processAttestingSetUpdate_validators edge]
+  · rw [epochEq, getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+    exact nextSlot_epoch_of_boundary slotRun.next_toNat boundary
   · -- One slot from `m` to `n`, across the epoch boundary.
     have step : Run config checks ⟨fork, m⟩ ⟨fork, slotRun.result⟩ :=
       Run.nil.snoc (Step.slot computed)
@@ -1809,7 +1812,7 @@ theorem minWeight_le_updateRead (window : RingWindow preset)
     (found : upd.validators.data[v.toNat]? = some w) (unslashed : ¬ SlashedAt y w.pubkey) :
     (minWeight tail w.pubkey).getD 0 ≤ effectiveBalanceNat upd v := by
   classical
-  obtain ⟨n, validatorsEq, coreEq, pre, post, split⟩ := Run.UpdateAt.post window pq input
+  obtain ⟨n, validatorsEq, -, coreEq, pre, post, split⟩ := Run.UpdateAt.post window pq input
   have foundN : n.validators.data[v.toNat]? = some w := by rw [validatorsEq]; exact found
   have held : v ∈ heldCore pq n (getCurrentEpoch n) := coreEq ▸ inRead
   -- Slashing persists, so the key is unslashed at `n` too.
@@ -2080,7 +2083,7 @@ private theorem popped_key (window : RingWindow preset) {fork : Fork} {pq : .pq 
   unfold updatePopped at inP
   obtain ⟨-, validator, atU, -⟩ := Finset.mem_filter.mp inP
   obtain ⟨mid, onRun, -, -⟩ := ledger.onRun i h
-  obtain ⟨n, validatorsEq, -, toN, -, -⟩ := Run.UpdateAt.post window pq onRun
+  obtain ⟨n, validatorsEq, -, -, toN, -, -⟩ := Run.UpdateAt.post window pq onRun
   obtain ⟨atN, readN, keyN⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps toN.chainSteps (.of_pq_le pq)).1 found
   rw [validatorsEq, atU] at readN
@@ -2950,5 +2953,29 @@ def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
     coreMembershipDrift tail ≤
       coreMembershipBudgetPq (config := config) x high + openingRotation x +
         2 * pinCarryExcess (config := config) x.state
+
+/-- **The last update of a ledger reads the end state's current core.**
+
+The run state after that update's slot is in the end state's epoch, and holds the update's read
+core as current; no epoch transition lies between the two. -/
+theorem Run.CoreLedger.lastRead (window : RingWindow preset) {fork : Fork} (pq : .pq ≤ fork)
+    {source state : BeaconState preset fork}
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) (h : 0 < updates.length) :
+    heldCore pq state (getCurrentEpoch state) =
+      updateRead pq updates[updates.length - 1] := by
+  obtain ⟨mid, onRun, -, -⟩ := ledger.onRun (updates.length - 1) (by omega)
+  obtain ⟨n, -, epochN, coreN, -, post, -⟩ := Run.UpdateAt.post window pq onRun
+  have epochU := ledger.epochAt (updates.length - 1) (by omega)
+  have length := ledger.length
+  have same : getCurrentEpoch state = getCurrentEpoch n :=
+    UInt64.toNat_inj.mp (by omega)
+  obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq post
+  cases eq
+  have apart : RingApart n state (getCurrentEpoch state) := fun c low high => by
+    rw [same] at high
+    exact absurd (UInt64.lt_of_le_of_lt low high) (UInt64.lt_irrefl _)
+  rw [heldCore_congr (kept.attesting pq _ apart), same, coreN]
 
 end EthLib.Consensus.DirectSafety
