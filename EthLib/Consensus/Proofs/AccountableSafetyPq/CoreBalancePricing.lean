@@ -399,4 +399,60 @@ theorem passPenalties_le_priced {f : Fork} (pq : .pq ≤ f) {state : BeaconState
   rw [split]
   omega
 
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- From PQ, a rewards pass records no penalty debit, or it read the previous epoch's set.
+
+At genesis it records nothing; otherwise its orbit scaling reads that set first. -/
+theorem replayRewards_read_pq {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
+    {rewarded : BalanceReplay preset f}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
+    (∀ j, (rewarded.2.map (penaltyDebit j)).sum = 0) ∨
+      ∃ set, getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · left
+    simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
+      at replayed
+    subst replayed
+    intro j
+    rfl
+  right
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, sourceScaled, -⟩ :=
+    replayRewards_passes_orbit (Nat.le_trans (by decide) pq) genesis replayed
+  simp only [OrbitScaled, pq, ↓reduceDIte] at sourceScaled
+  unfold scaleOrbitDeltas at sourceScaled
+  obtain ⟨set, setOk, -⟩ := bind_ok_iff.mp sourceScaled
+  exact ⟨set, liftAccessor_ok.mp setOk⟩
+
+/-- The stages before an epoch's rewards keep the validators, the slot and the attesting sets.
+
+So the rewards pass reads the registry and the sets of the slot's start `u`.
+
+Well-formed sets and an indexable registry at `u` hold at the pass. -/
+theorem epochPass_kept {f : Fork} {checks : SignatureChecks}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {u cached just pass : BeaconState preset f} (cachedOk : processSlot u = .ok cached)
+    (justified : EpochStage.Edge config checks .justification cached just)
+    (scored : EpochStage.Edge config checks .inactivity just pass) :
+    pass.validators = u.validators ∧ pass.slot = u.slot ∧ SetsKept u pass ∧
+      (AttestingSetsWellFormed u → AttestingSetsWellFormed pass) ∧
+      (u.RegistryIndexable → pass.RegistryIndexable) := by
+  have one := justified.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have two := scored.records ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩
+  have cachedSets : SetsKept u cached := by
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact .of_eq
+  obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+  have validators : pass.validators = u.validators := two.1.trans one.1
+  have slot : pass.slot = u.slot := two.2.2.2.2.trans one.2.2.2.2
+  have sets : SetsKept u pass := cachedSets.trans
+    ((setsKept_epochStage (by decide) (EpochStage.action_cases.mpr justified)).trans
+      (setsKept_epochStage (by decide) (EpochStage.action_cases.mpr scored)))
+  refine ⟨validators, slot, sets, fun wellFormed => ?_, fun indexable => ?_⟩
+  · exact wellFormed.of_kept lookahead sets (by rw [validators])
+      (UInt64.le_of_eq (by simp only [getCurrentEpoch, slot]))
+      (fun _ _ _ => by simp only [isActiveAt, validators])
+  · unfold BeaconState.RegistryIndexable at indexable ⊢
+    rw [validators]
+    exact indexable
+
 end EthLib.Consensus
