@@ -624,4 +624,22 @@ theorem active_now_of_prev_of_later {x X : ForkedBeaconState preset}
   · rw [← life.exitEpoch far]
     exact UInt64.lt_of_le_of_lt from_ activeW.2
 
+/-- **A key in a later core is active at the end's epoch, or was not active the epoch before.**
+
+From PQ, take a run from `x` to `X` whose attesting sets are well formed at `X`.
+
+A key in `X`'s core of an epoch `t` from `x`'s epoch on is active at `x`'s epoch.
+
+Otherwise it was not active at `x`'s previous epoch, so the end of `x`'s epoch does not pay it. -/
+theorem active_or_idle_of_core {x X : ForkedBeaconState preset} (holds : Invariant x.state)
+    (run : Run config checks x X) (pq : .pq ≤ x.fork) (pqX : .pq ≤ X.fork)
+    (wf : AttestingSetsWellFormed X.state) {v : ValidatorIndex} {t : Epoch}
+    (member : v ∈ coreSetAt X.state pqX t) (from_ : getCurrentEpoch x.state ≤ t) :
+    isActiveAt x.state (getCurrentEpoch x.state) v.toNat = true ∨
+      isActiveAt x.state (getPreviousEpoch x.state) v.toNat = false := by
+  cases prev : isActiveAt x.state (getPreviousEpoch x.state) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds run pq prev
+      (PinBranchDrift.active_of_coreSetAt pqX wf member) from_)
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
