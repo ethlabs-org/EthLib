@@ -392,6 +392,66 @@ private theorem raiseThresholds_position {targets : List ValidatorIndex}
     rw [← Option.some.inj present]
     exact rec
 
+/-- At an applied target, the third loop records the threshold raised to the capped balance.
+
+The balance is the target's balance in whole increments, at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The loop writes no balance, so it is the balance before the loop. -/
+private theorem raiseThresholds_target {targets : List ValidatorIndex}
+    {thresholds out : Std.TreeMap Nat Gwei} {first merged : BeaconState preset .hegota}
+    (fold : raiseThresholds targets thresholds first = .ok (merged, out))
+    (small : ∀ j u, thresholds[j]? = some u → j < 2 ^ 64)
+    {i : Nat} {t0 : Gwei} (recorded : thresholds[i]? = some t0) (target : i.toUInt64 ∈ targets) :
+    ∃ bal, first.balances.data[i]? = some bal ∧
+      out[i]? = some (max t0 (min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT)
+        preset.MAX_EFFECTIVE_BALANCE_PQ)) := by
+  unfold raiseThresholds at fold
+  have member := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr recorded
+  obtain ⟨before, after, split⟩ := List.append_of_mem member
+  have distinct := Std.TreeMap.distinct_keys_toList (t := thresholds)
+  rw [split, List.pairwise_append, List.pairwise_cons] at distinct
+  have later : ∀ e ∈ after, e.1 ≠ i := fun e mem same =>
+    distinct.2.1.1 e mem (by rw [same]; exact Nat.compare_eq_eq.mpr rfl)
+  have inside : ∀ e ∈ before ++ (i, t0) :: after, e ∈ thresholds.toList := fun e mem => by
+    rw [split]; exact mem
+  rw [split, List.foldlM_append, bind_ok_iff] at fold
+  obtain ⟨⟨s0, th0⟩, early, rest⟩ := fold
+  rw [List.foldlM_cons, bind_ok_iff] at rest
+  obtain ⟨⟨s1, th1⟩, step, rest⟩ := rest
+  -- The passes before it write no balance.
+  have balances : s0.balances = first.balances := by
+    refine foldlM_ok_invariant
+      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+        st.1.balances = first.balances)
+      (fun st e st' held step => ?_) rfl early
+    obtain ⟨s, th⟩ := st
+    obtain ⟨s', th'⟩ := st'
+    obtain ⟨j, t⟩ := e
+    obtain ⟨v, -, ⟨-, same, -⟩ | ⟨-, _, -, set, -⟩⟩ := raiseThresholdStep_ok step
+    · subst same; exact held
+    · obtain ⟨_, rfl⟩ := setValidator_ok set
+      exact held
+  have iSmall : i.toUInt64.toNat = i := by
+    rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (small i t0 recorded)]
+  obtain ⟨v, -, ⟨absent, -, -⟩ | ⟨-, bal, balOk, -, rfl⟩⟩ := raiseThresholdStep_ok step
+  · exact absurd target absent
+  rw [getBalance_eq_getBalanceAt, getBalanceAt_eq_ok_iff, iSmall] at balOk
+  refine ⟨bal, ?_, ?_⟩
+  · rw [← balances]
+    exact balOk
+  -- The later passes keep the threshold at `i`.
+  refine foldlM_ok_invariant_of_mem
+    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+      st.2[i]? = some (max t0
+        (min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ)))
+    (fun st e st' mem held step => ?_) Std.TreeMap.getElem?_insert_self rest
+  obtain ⟨s, th⟩ := st
+  obtain ⟨s', th'⟩ := st'
+  obtain ⟨j, t⟩ := e
+  have there := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp
+    (inside _ (List.mem_append_right _ (List.mem_cons_of_mem _ mem)))
+  exact (raiseThresholdStep_other (small j t there) step (later _ mem)).2.trans held
+
 /-! ## The whole pass -/
 
 /-- The positions that the first loop records fit 64 bits, since each is a registration's index. -/
