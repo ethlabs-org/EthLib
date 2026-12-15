@@ -1200,19 +1200,21 @@ theorem balanceNotRaised_processEpochAltair {altair : .altair ≤ fork}
     effective untargeted,
     credentials, threshold, updatedOk, afterBalances, afterValidators, scoreKept⟩
 
-/-- From Altair, an epoch keeps the withdrawal credentials of each validator of the registry. -/
+/-- From Altair, an epoch keeps the credentials and sweep threshold of each validator. -/
 theorem processEpochAltair_credentials {altair : .altair ≤ fork}
     (computed : processEpochAltair config checks state altair = .ok after) {index : Nat}
     {validator : Validator} (found : state.validators.data[index]? = some validator) :
     ∃ later, after.validators.data[index]? = some later ∧
-      later.withdrawalCredentials = validator.withdrawalCredentials := by
+      later.withdrawalCredentials = validator.withdrawalCredentials ∧
+        later.sweepThreshold = validator.sweepThreshold := by
   obtain ⟨_, _, _, settled, updated, -, -, -, -, -, updatedOk, -, afterValidators, -,
     atIndex⟩ := processEpochAltair_walk computed
-  obtain ⟨kept, -, atKept, -, credentials, -, -⟩ := atIndex found
+  obtain ⟨kept, -, atKept, -, credentials, threshold, -⟩ := atIndex found
   obtain ⟨balance, owned⟩ := processEffectiveBalanceUpdates_owned updatedOk atKept
   obtain ⟨new, read, -⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_sweepCap updatedOk atKept owned
-  exact ⟨{ kept with effectiveBalance := new }, by rw [afterValidators]; exact read, credentials⟩
+  exact ⟨{ kept with effectiveBalance := new }, by rw [afterValidators]; exact read, credentials,
+    threshold⟩
 
 /-- From Altair, the steps of an epoch after the update of the inactivity scores keep a score.
 

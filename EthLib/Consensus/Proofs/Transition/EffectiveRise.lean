@@ -592,7 +592,8 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
         reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
       (∀ (i : ℕ) (v : Validator), c.validators.data[i]? = some v → ∃ w,
         reset.validators.data[i]? = some w ∧
-          w.withdrawalCredentials = v.withdrawalCredentials) ∧
+          w.withdrawalCredentials = v.withdrawalCredentials ∧
+            w.sweepThreshold = v.sweepThreshold) ∧
       (ExitsOrdered c → ExitsOrdered reset) ∧ (BalancesMatch c → BalancesMatch reset) ∧
       (PendingConsolidationInvariant config c → PendingConsolidationInvariant config reset) ∧
       reset.pendingConsolidations = c.pendingConsolidations ∧
@@ -683,13 +684,14 @@ private theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .al
   have slashedReset : ∀ (i : ℕ) (v w : Validator), c.validators.data[i]? = some v →
       reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true :=
     fun i v w found read flag => frame.slashed i v w (by rw [jRec.1]; exact found) read flag
-  -- The registry frame keeps the credentials; the other steps keep the registry.
+  -- The registry frame keeps the credentials and thresholds; the other steps keep the registry.
   have credReset : ∀ (i : ℕ) (v : Validator), c.validators.data[i]? = some v → ∃ w,
-      reset.validators.data[i]? = some w ∧ w.withdrawalCredentials = v.withdrawalCredentials := by
+      reset.validators.data[i]? = some w ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
+        w.sweepThreshold = v.sweepThreshold := by
     intro i v found
     obtain ⟨w, read, same⟩ :=
       (processRegistryUpdates_kept gOk).1 i v (by rw [rewardedV]; exact found)
-    exact ⟨w, by rw [eRec.1, lSame]; exact read, same.2.2.1⟩
+    exact ⟨w, by rw [eRec.1, lSame]; exact read, same.2.2.1, same.2.2.2.2⟩
   -- Activity at the reset reads the registry after the epoch, which keeps it.
   have activeReset : ∀ epoch ≤ activityFixedEpoch c, ∀ i,
       isActiveAt reset epoch i = isActiveAt c epoch i := by
@@ -900,7 +902,7 @@ private theorem rise_edge {z z' : ForkedBeaconState preset}
     matched, holds, queue,
     carry, SetsKept.trans SetsKept.of_eq sets, fun i v found => ?_⟩
   have inside := (Array.getElem?_eq_some_iff.mp found).1
-  obtain ⟨w, read, sameKeys⟩ := cred i v found
+  obtain ⟨w, read, sameKeys, sameThreshold⟩ := cred i v found
   have insideReset := (Array.getElem?_eq_some_iff.mp read).1
   have readPaid : paid.validators.data[i]? = some w := by
     rw [paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
@@ -933,7 +935,7 @@ private theorem rise_edge {z z' : ForkedBeaconState preset}
   have capSame : withdrawalMaxEffectiveBalance preset z.fork w =
       withdrawalMaxEffectiveBalance preset z.fork v := by
     unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-    rw [sameKeys]
+    rw [sameKeys, sameThreshold]
   rw [← effective, ← capSame]
   rcases rise_update updated readPaid with low | ⟨crossed, belowBalance, belowCap⟩
   · exact .inl (by omega)
@@ -1066,21 +1068,16 @@ private theorem gain_sum_le {list due : List PendingConsolidation}
 
 /-- From Electra, every largest effective balance is at least the activation balance. -/
 private theorem minActivation_le_withdrawalMax (caps : CapOrder preset) {f : Fork}
-    (electra : .pectra ≤ f) (v : Validator) :
+    (electra : .pectra ≤ f) (v : Validator)
+    (floor : .pq ≤ f → preset.MIN_ACTIVATION_BALANCE ≤ v.sweepThreshold) :
     preset.MIN_ACTIVATION_BALANCE.toNat ≤ (withdrawalMaxEffectiveBalance preset f v).toNat := by
   have low := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold withdrawalMaxEffectiveBalance
   split
-  · -- From PQ a compounding cap is a stored value in range, or Electra's maximum.
-    dsimp only
-    split
-    · rename_i range
-      have fits : (bytesToUint16 v.withdrawalCredentials[1] v.withdrawalCredentials[2]).toNat *
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-      omega
-    · exact low
+  · -- From PQ a compounding cap is its sweep threshold, which is floored.
+    rename_i pq
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at pq
+    exact UInt64.le_iff_toNat_le.mp (floor pq.1)
   · simp only [getMaxEffectiveBalance]
     split
     · exact low
@@ -2187,10 +2184,16 @@ theorem effectiveRise_le_pq_risers_inside
   have blocksLe : toZ.blockCount ≤ slots := by
     simpa only [epochZ, ← he, Nat.add_sub_cancel_left, Nat.one_mul] using
       toZ.blockCount_le_epochs slotsPos
-  -- The largest effective balances are at most the largest of the fork.
-  have capLe : ∀ v : Validator, (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax :=
-    fun v => UInt64.le_iff_toNat_le.mp (UInt64.le_trans
-      (withdrawalMaxEffectiveBalance_le_capBoundAt v) (capBoundAt_le_capMaxAt caps F v))
+  -- The largest effective balances of a registry are at most the largest of the fork.
+  --
+  -- From PQ a run keeps each sweep threshold within the PQ maximum.
+  have capLe : ∀ {s : BeaconState preset F}, SweepThresholdsBounded s →
+      ∀ v ∈ s.validators.data, (withdrawalMaxEffectiveBalance preset F v).toNat ≤ capMax :=
+    fun bounded v member => UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+      (withdrawalMaxEffectiveBalance_le_capBoundAt v)
+      (capBoundAt_le_capMaxAt_of_mem caps bounded member))
+  have thresholdsR := history.sweepThresholdsBounded genesis caps
+  have thresholdsZ := histZ.sweepThresholdsBounded genesis caps
   -- Each effective balance at `R` is at most its bound, so at most the largest of the fork.
   have boundR := history.effectiveBalance_le_capBoundAt genesis caps
   -- The crossing of each validator.
@@ -2276,7 +2279,8 @@ theorem effectiveRise_le_pq_risers_inside
       · have notPq : ¬ Fork.pq ≤ F := fun pq => electra (Nat.le_trans (by decide) pq)
         simp only [withdrawalMaxEffectiveBalance, electra, notPq, decide_false, Bool.false_and,
           Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false] at differ
-      have low := minActivation_le_withdrawalMax caps electra vR
+      have low := minActivation_le_withdrawalMax caps electra vR fun pq =>
+        history.sweepThresholdsFloored genesis caps pq vR (Array.mem_of_getElem? readR)
       omega
     have one := rise_one (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
       (band := preset.upwardBand) (bal := actualBalanceAt ⟨F, beforeState⟩ i)
@@ -2289,10 +2293,10 @@ theorem effectiveRise_le_pq_risers_inside
       (minAct := preset.MIN_ACTIVATION_BALANCE.toNat) upd balChain upI blocksI convI actI
     have capRle : vR.effectiveBalance.toNat ≤ capMax :=
       UInt64.le_iff_toNat_le.mp (UInt64.le_trans (boundR vR (Array.mem_of_getElem? readR))
-        (capBoundAt_le_capMaxAt caps F vR))
+        (capBoundAt_le_capMaxAt_of_mem caps thresholdsR (Array.mem_of_getElem? readR)))
     refine ⟨?_, ?_, ?_⟩
-    · have := capLe vZ
-      have := capLe vR
+    · have := capLe thresholdsZ vZ (Array.mem_of_getElem? readZ)
+      have := capLe thresholdsR vR (Array.mem_of_getElem? readR)
       rw [effR] at upd
       apply Nat.sub_le_sub_right
       rcases upd with low | ⟨-, -, high⟩ <;> omega

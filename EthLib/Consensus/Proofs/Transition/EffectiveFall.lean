@@ -1154,34 +1154,13 @@ private theorem le_farFuture (epoch : Epoch) : epoch ≤ FAR_FUTURE_EPOCH := by
   have small := epoch.toNat_lt
   exact UInt64.le_iff_toNat_le.mpr (by omega)
 
-/-- From Electra, a compounding validator's own cap is at least the activation balance.
-
-From PQ a stored maximum in range is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-Any other maximum reads `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder preset)
-    (electra : .pectra ≤ f) {w : Validator}
-    (compounding : hasCompoundingWithdrawalCredential w = true) :
-    preset.MIN_ACTIVATION_BALANCE ≤ withdrawalMaxEffectiveBalance preset f w := by
-  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
-  simp only [compounding, Bool.and_true, electra, ↓reduceIte]
-  split
-  · split
-    · rename_i range
-      have fits : preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64 := UInt64.toNat_lt _
-      refine UInt64.le_iff_toNat_le.mpr ?_
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt range.2 fits)]
-      exact range.1
-    · exact caps.compounding
-  · exact caps.compounding
-
 /-- From Gloas, take a validator within its largest effective balance that cannot withdraw in full.
 
 The payload of the parent leaves it at least the smaller of its balance and its effective balance.
 -/
 private theorem parent_floor {f : Fork} {s parented t : BeaconState preset f}
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f} (caps : CapOrder preset)
-    (ordered : ExitsOrdered s)
+    (ordered : ExitsOrdered s) (floored : SweepThresholdsFloored s)
     (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
     (life : RegistryLifecycle parented t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
@@ -1223,15 +1202,21 @@ private theorem parent_floor {f : Fork} {s parented t : BeaconState preset f}
     --
     -- So its effective balance is within the activation balance.
     have fresh := ledger.fresh v converted val found
-    obtain ⟨wp', foundP', switched⟩ := ledger.switched v converted
+    obtain ⟨wp', foundP', -⟩ := ledger.switched v converted
     rw [foundP, Option.some.injEq] at foundP'
     subst wp'
     have lowered := ledger.lowered v converted (Finset.notMem_empty v)
     have small : val.effectiveBalance ≤ preset.MIN_ACTIVATION_BALANCE := by
       simpa [withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, fresh] using capped
     refine ⟨wp, foundP, effP, laterP, ?_, ?_⟩
-    · rw [effP]
-      exact UInt64.le_trans small (min_le_withdrawalMax_of_compounding caps electra switched)
+    · -- The payload lowers no cap, given floored sweep thresholds.
+      obtain ⟨wp', foundP', raised⟩ :=
+        Internal.withdrawalMaxEffectiveBalance_processParentExecutionPayload caps floored computed
+          v.toNat val found
+      rw [foundP, Option.some.injEq] at foundP'
+      subst wp'
+      rw [effP]
+      exact UInt64.le_trans capped raised
     · have := UInt64.le_iff_toNat_le.mp small
       simp only [Pi.zero_apply, Nat.add_zero] at lowered
       omega
@@ -1242,8 +1227,8 @@ private theorem parent_floor {f : Fork} {s parented t : BeaconState preset f}
     refine ⟨wp, foundP, effP, laterP, ?_, ?_⟩
     · -- The payload lowers no cap.
       obtain ⟨wp', foundP', raised⟩ :=
-        Internal.withdrawalMaxEffectiveBalance_processParentExecutionPayload caps computed v.toNat
-          val found
+        Internal.withdrawalMaxEffectiveBalance_processParentExecutionPayload caps floored computed
+          v.toNat val found
       rw [foundP, Option.some.injEq] at foundP'
       subst wp'
       rw [effP]
@@ -1350,6 +1335,8 @@ private theorem block_floor {f : Fork}
     (caps : CapOrder preset)
     -- The registry after the block must be within its limit.
     (within : t.RegistryWithinLimit) (matched : BalancesMatch s) (ordered : ExitsOrdered s)
+    -- From PQ each sweep threshold before the block is at least the activation balance.
+    (floored : SweepThresholdsFloored s)
     (computed : processBlock config checks engine s block = .ok t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
@@ -1428,7 +1415,7 @@ private theorem block_floor {f : Fork}
       run.parented.slot = s.slot := by
     by_cases gloas : .glamsterdam ≤ f
     · have paid := run.parentedOk gloas
-      obtain ⟨wp, rest⟩ := parent_floor caps ordered paid lifeTail found later
+      obtain ⟨wp, rest⟩ := parent_floor caps ordered floored paid lifeTail found later
         capped exiting
       exact ⟨wp, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2,
         (effectiveKept_parentPayload paid).2, (frame_processParentExecutionPayload paid).slot⟩
@@ -2735,8 +2722,11 @@ private theorem run_activeKept_of_same_epoch {x y : ForkedBeaconState preset}
 
 /-- Within one epoch, no validator's own cap falls.
 
-Only blocks change the registry within an epoch, and a block lowers no cap. -/
-private theorem run_capRises (caps : CapOrder preset) {x y : ForkedBeaconState preset}
+Only blocks change the registry within an epoch, and a block lowers no cap.
+
+From PQ that reads the sweep thresholds of a run from genesis, which stay floored. -/
+private theorem run_capRises (caps : CapOrder preset) {g x y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g x)
     (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
     ∀ (i : ℕ) (v : Validator), x.state.validators.data[i]? = some v → ∃ w,
       y.state.validators.data[i]? = some w ∧
@@ -2747,11 +2737,12 @@ private theorem run_capRises (caps : CapOrder preset) {x y : ForkedBeaconState p
         withdrawalMaxEffectiveBalance preset x.fork v ≤
           withdrawalMaxEffectiveBalance preset z.fork w)
     (fun _ v found => ⟨v, found, UInt64.le_refl _⟩) ?_ ?_ tail same
-  · intro _ _ _ _ _ _ ok _ prior i v found
+  · intro _ _ _ _ _ _ ok pre prior i v found
     obtain ⟨u, atU, le⟩ := prior i v found
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     obtain ⟨w, atW, le'⟩ :=
-      Internal.withdrawalMaxEffectiveBalance_processBlock caps run.processedOk i u atU
+      Internal.withdrawalMaxEffectiveBalance_processBlock caps
+        ((history.append pre).sweepThresholdsFloored genesis caps) run.processedOk i u atU
     exact ⟨w, atW, UInt64.le_trans le le'⟩
   · intro _ _ _ _ _ _ lastEq cachedOk _ prior
     subst lastEq
@@ -3041,7 +3032,7 @@ theorem effectiveFall_le_of_scales_risers
         val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset w.fork val := by
       intro w toW wEpoch val found
       obtain ⟨-, keptW, -, -⟩ := readsAt toW wEpoch
-      obtain ⟨u, foundU, raised⟩ := run_capRises caps toW wEpoch v.toNat valR foundR
+      obtain ⟨u, foundU, raised⟩ := run_capRises caps genesis history toW wEpoch v.toNat valR foundR
       rw [found, Option.some.injEq] at foundU
       subst u
       have effW := keptW v.toNat insideR
@@ -3135,7 +3126,8 @@ theorem effectiveFall_le_of_scales_risers
         exact UInt64.lt_of_le_of_lt epR isActiveT.2
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have floor := block_floor (s := s) caps withinT
-        invS.balancesMatch invS.exitsOrdered blockRun.processedOk foundS later capS exiting
+        invS.balancesMatch invS.exitsOrdered ((histX.append pre).sweepThresholdsFloored genesis caps)
+        blockRun.processedOk foundS later capS exiting
         clearAfter
       rw [effS] at floor
       -- From Altair the sync amount is the one read at `P`, and before it there is none.
