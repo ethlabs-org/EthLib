@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
+public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
@@ -859,6 +860,62 @@ def BlockCreditWithin (config : Config) (checks : SignatureChecks) (x : BeaconSt
     (B : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockCredits config tail ≤ B
+
+/-- What the slashing passes of recorded events take from position `i`. -/
+def slashingFall (i : Nat) (events : List (BalanceEvent preset)) : Nat :=
+  (events.map fun event => if event.source = .slashings then
+    actualBalanceAt event.before i - actualBalanceAt event.after i else 0).sum
+
+/-- A position's penalties are its penalty and inactivity debits and its slashing fall. -/
+theorem penalties_eq_debits_add (i : Nat) (events : List (BalanceEvent preset)) :
+    StakeFall.penalties i events =
+      (events.map (Apriori.Internal.penaltyDebit i)).sum + slashingFall i events := by
+  induction events with
+  | nil => rfl
+  | cons event rest ih =>
+    simp only [StakeFall.penalties, slashingFall, List.map_cons, List.sum_cons] at ih ⊢
+    rw [ih]
+    simp only [StakeFall.penaltyFall, Apriori.Internal.penaltyDebit]
+    split_ifs <;> simp_all <;> omega
+
+/-- `PenaltiesWithin` from task 459's run sums, in the shape of its `Run.penaltyDebits_le`.
+
+`debits` bounds the penalty and inactivity debits of any `K` positions by `Pen`.
+
+`unslashedFall` says that the slashing passes take nothing from a position unslashed at the end. -/
+theorem penaltiesWithin_of_debits {x : BeaconState preset .pq} {K Pen : Nat}
+    (debits : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+      {high : Nat} {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ S : Finset Nat, S.card ≤ K →
+        ∑ j ∈ S, (events.map (Apriori.Internal.penaltyDebit j)).sum ≤ Pen)
+    (unslashedFall : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+      {high : Nat} {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
+      ∀ v : ValidatorIndex, (∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false) →
+      slashingFall v.toNat events = 0) :
+    PenaltiesWithin config checks x K Pen := by
+  intro t tail high events replayed within S card unslashed
+  have image := debits tail replayed within (S.image UInt64.toNat)
+    (Finset.card_image_le.trans card)
+  rw [Finset.sum_image (fun a _ b _ same => UInt64.toNat_inj.mp same)] at image
+  calc ∑ v ∈ S, StakeFall.penalties v.toNat events
+      = ∑ v ∈ S, (events.map (Apriori.Internal.penaltyDebit v.toNat)).sum :=
+        Finset.sum_congr rfl fun v member => by
+          rw [penalties_eq_debits_add, unslashedFall tail replayed v (unslashed v member),
+            Nat.add_zero]
+    _ ≤ Pen := image
+
+/-- `BlockCreditWithin` from window bounds on the flag credits and on the whistleblower rewards.
+
+Task 459's `Run.proposerCredits_le` gives the first, and `Run.blockWhistleblower_le` the second. -/
+theorem blockCreditWithin_of_window {x : BeaconState preset .pq} {W Wh : Nat}
+    (flags : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockFlagCredits config tail ≤ W)
+    (whistle : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockWhistleblower tail ≤ Wh) :
+    BlockCreditWithin config checks x (W + Wh) := fun tail within => by
+  rw [blockCredits_eq]
+  exact Nat.add_le_add (flags tail within) (whistle tail within)
 
 /-- The opening deficits of the registry positions of `x`. -/
 noncomputable def positionsDeficit (x : ForkedBeaconState preset) : Nat :=
