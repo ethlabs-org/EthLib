@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ, a holder gains core stake no faster than the core spend
+
+pq-orbit-swarm task 431 adds `Proofs/ForkChoice/FastConfirmation/CoreSpend.lean`.
+
+- New field: `Run.CoreLedger.spent`, the spend of pq-orbit 5f07d0fe8 telescoped over a run: the admitted stake, twice the displaced stake and the carry left fit the carry at the start and the limits read, with no departures term.
+  New field: `Run.CoreLedger.limits`, each limit read within the churn bound.
+  A caller that builds `Run.CoreLedger` with the anonymous constructor passes both.
+- Changed: `computeCoreIndicesFrom_ledger` and `processAttestingSetUpdate_ledger` add the joint spend of one update as a conjunct, before the rank cut.
+- New: `Run.CoreLedger.admitted_le_spent` and `displaced_le_spent`, the separate bounds with no departures term.
+- New: `Run.coreSpend_of_genesis`, `coreAdmittedIn`, `coreAdmittedInSum`, `coreAdmittedInSum_le`, `Run.CoreLedger.gain_le` and `Run.CoreLedger.gain_covered`: a holder's core gain, priced at admission.
+- New: the control `endPriceGain_exceeds`, and the mainnet figures `fullCore_mainnet`, `seatPrice_mainnet`, `displacementThird_386_mainnet`, `displacementThird_512_mainnet`, `displacementTwoThirds_386_mainnet` and `displacementTwoThirds_512_mainnet`, each with its `_tight` count.
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
