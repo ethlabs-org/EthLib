@@ -117,6 +117,25 @@ theorem minWeight_le_charge {x y : ForkedBeaconState preset} (tail : Run config 
     (Array.mem_of_getElem? read))]
   exact minWeight_le_of_held pre rest held
 
+/-- **Keys charged where they are held cost at most their charges.**
+
+Each key has a departure charge of the tail, made where a held core has it and keys are distinct.
+
+Their least held prices sum to at most their charges. -/
+theorem minWeight_sum_le_charges {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (keys : Finset BLSPubkey) (charged : BLSPubkey → DepartureCharge)
+    (member : ∀ k ∈ keys, charged k ∈ tail.departureCharges)
+    (held : ∀ k ∈ keys, ∀ (m : ForkedBeaconState preset) (pre : Run config checks x m)
+      (rest : Run config checks m y) (v : Validator), pre.append rest = tail →
+      m.state.validators.data[(charged k).index]? = some v →
+        v.pubkey = k ∧ PubkeysDistinct m.state ∧ k ∈ heldRefKeys m.state) :
+    ∑ k ∈ keys, (minWeight tail k).getD 0 ≤ ∑ k ∈ keys, (charged k).amount := by
+  refine Finset.sum_le_sum fun k inKeys => ?_
+  obtain ⟨m, pre, rest, v, split, read, -, priced⟩ := minWeight_le_charge tail (member k inKeys)
+  obtain ⟨key, unique, isHeld⟩ := held k inKeys m pre rest v split read
+  subst key
+  exact priced unique isHeld
+
 /-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
 The update at epoch `E` runs `computeCoreIndicesFrom` for `E + 2`, which reads the core of `E + 1`.
