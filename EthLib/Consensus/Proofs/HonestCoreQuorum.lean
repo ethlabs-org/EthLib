@@ -512,4 +512,81 @@ theorem Run.core_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_S
   rw [readZero]
   rfl
 
+/-- **The quorum premise at the end of `e + 2`, from the run's update.**
+
+Take a PQ run from `x` in epoch `e` to `t` in epoch `e + 2`.
+
+The core that `t` reads is the one the run's update at `e` writes (`Run.core_two_epochs`).
+
+`atUpdate` asks the update's margin, with slack `2R + 3F + 3NM`, at that update's input.
+
+The honest members it counts are in the core read, and active at `e + 2`.
+
+`rises` and `falls` bound the core's rise and the honest fall from each state of the run to `t`.
+
+Then the premise of `plausible_liveness_pq` holds at `t`. -/
+theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {x t : BeaconState preset fork}
+    (run : Run config checks ⟨fork, x⟩ ⟨fork, t⟩)
+    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    (two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t pq (getCurrentEpoch t) = .ok attestingSet)
+    {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F M N : Nat}
+    (atUpdate : ∀ mid update, Models.Network.Run.UpdateAt run mid update →
+      getCurrentEpoch update = getCurrentEpoch x →
+      (∀ v ∈ honest.filter (· ∈ Models.Network.updateRead pq update), ∃ validator,
+        update.validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
+      ∃ churn, getCoreEntryChurnLimit config update = .ok churn ∧
+        2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
+            2 * ((update.coreEntryBalance pq).toNat + churn.toNat) +
+            (2 * R + 3 * F + 3 * (N * M)) ≤
+          3 * stake (effectiveBalanceNat update)
+            (honest.filter (· ∈ Models.Network.updateRead pq update)))
+    (rises : ∀ s : BeaconState preset fork, Nonempty (Run config checks ⟨fork, s⟩ ⟨fork, t⟩) →
+      stake (fun v => balanceAt t v.toNat) attestingSet.core.data.toList.toFinset ≤
+        stake (fun v => balanceAt s v.toNat) attestingSet.core.data.toList.toFinset + R)
+    (falls : ∀ s : BeaconState preset fork, Nonempty (Run config checks ⟨fork, s⟩ ⟨fork, t⟩) →
+      stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+        stake (fun v => balanceAt t v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (bounded : ∀ v : ValidatorIndex, balanceAt t v.toNat ≤ M)
+    (count : (committees.flatMap Array.toList).toFinset.card ≤ N) :
+    2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+      3 * stake (fun index => balanceAt t index.toNat)
+        (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
+    := by
+  classical
+  obtain ⟨mid, update, after, input, updateEpoch, -, coreEq, same, -, ⟨post⟩⟩ :=
+    Run.core_two_epochs lookahead three pq run sized nodup two
+  obtain ⟨active, churn, churnOk, margin⟩ := atUpdate mid update input updateEpoch
+  obtain ⟨-, next, -, -, -, -, -, updated⟩ := input
+  have edge : processAttestingSetUpdate config update pq = .ok next := by
+    have := EpochStage.action_cases.mp updated
+    simpa only [EpochStage.Edge, pq, ↓reduceDIte] using this
+  have quorum := updateWritten_honestQuorum lookahead edge
+    (honest.filter (· ∈ Models.Network.updateRead pq update))
+    (fun _ member => (Finset.mem_filter.mp member).2) active churnOk _ margin
+  -- The written core is the one `t` reads.
+  have epochT : getCurrentEpoch x + 2 = getCurrentEpoch t := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl,
+      Nat.mod_eq_of_lt (two ▸ (getCurrentEpoch t).toNat_lt)]
+    omega)
+  have written : Models.Network.updateWritten config pq update =
+      attestingSet.core.data.toList.toFinset := by
+    rw [← coreEq, epochT, Models.Network.heldCore_of_ok read]
+  rw [written, ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same),
+    ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)] at quorum
+  -- The honest members it counts are honest members of the core `t` reads.
+  have sub : (honest.filter (· ∈ Models.Network.updateRead pq update)).filter
+      (· ∈ attestingSet.core.data.toList.toFinset) ⊆
+        honest.filter (· ∈ attestingSet.core.data) := by
+    intro v member
+    simp only [Finset.mem_filter, List.mem_toFinset, Array.mem_toList_iff] at member ⊢
+    exact ⟨member.1.1, member.2⟩
+  have more := stake_mono (w := fun v => balanceAt after v.toNat) sub
+  refine quorum_of_margin (rises after ⟨post⟩) (falls after ⟨post⟩) bounded ?_
+  have := Nat.mul_le_mul_right M count
+  omega
+
 end EthLib.Consensus
