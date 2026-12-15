@@ -8458,7 +8458,7 @@ Cross-family review pending.
   The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
   `leftWeight` has no per-update cap from the exit booking rate, even with no slashing, though it is at most the previous core's stake: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
   A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
-  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
+  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake at the former size (6,144 · 8,192 ETH, 50.3M ETH; 7,168 · 8,192 = 58,720,256 ETH at the current size).
   A slashed member's weight is not bounded by churn either, but that validator is slashable already.
   These figures are arithmetic, not checked bounds.
 - **Candidates repeat no index on the protocol path.** `core_turnover` and `accountable_safety_next` take `candidates.Nodup` for any list.
