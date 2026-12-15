@@ -118,8 +118,8 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
     -- At `R` the effective balance is at most the balance, the downward band and `d`.
     (atR : effectiveAt R i ≤ actualBalanceAt R i + preset.downwardBand + d)
     (atY : Hysteresis y.state) (within : y.state.RegistryWithinLimit)
-    {events : List (BalanceEvent preset)}
-    (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
+    {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : seg.balanceEvents high = .ok events)
     (inside : i < R.state.validators.data.size)
     -- At `y` it cannot withdraw in full; if it is slashed there, it also exits after the epoch.
     (unwithdrawn : (∀ w, y.state.validators.data[i]? = some w →
@@ -128,7 +128,7 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
     effectiveAt R i ≤ effectiveAt y i + StakeFall.penalties i events +
       StakeFall.partials i events + StakeFall.windowTerm preset + d := by
   have floor := StakeFall.run_floor_of_withdrawable genesis history seg .nil pq caps within inside
-    unwithdrawn (Nat.le_refl _) (by omega) replayed
+    unwithdrawn (Nat.le_refl _) cover replayed
   rw [StakeFall.charged_eq] at floor
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
   have capR := StakeFall.effectiveAt_le_capAt genesis history caps i
@@ -162,6 +162,7 @@ theorem position_fall {g x m : ForkedBeaconState preset}
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand) {i d : Nat}
     (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
     (inside : i < x.state.validators.data.size)
+    {high : Nat} (cover : (getCurrentEpoch m.state).toNat ≤ high + 1)
     -- At the first state of the epoch of `m`, the position is present and cannot withdraw.
     (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
       getCurrentEpoch R.state = getCurrentEpoch m.state →
@@ -171,24 +172,18 @@ theorem position_fall {g x m : ForkedBeaconState preset}
         R.state.RegistryWithinLimit) :
     ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R m)
       (events : List (BalanceEvent preset)),
-      seg.append post = pre ∧
-        seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events ∧
+      seg.append post = pre ∧ seg.balanceEvents high = .ok events ∧
         effectiveAt x i ≤ effectiveAt m i + StakeFall.penalties i events +
           StakeFall.partials i events + StakeFall.windowTerm preset + d := by
   by_cases later : getCurrentEpoch x.state < getCurrentEpoch m.state
   · obtain ⟨m', R, first, ok, post, split, entered, epochR⟩ := pre.lastEpochEntry later
-    have seg := first.snoc (.slot ok)
-    obtain ⟨events, replayed⟩ :
-        ∃ events, (first.snoc (.slot ok)).balanceEvents (getCurrentEpoch R.state).toNat =
-          .ok events := by
-      obtain ⟨events, replayed, -⟩ := history.balanceEvents_bounded (first.snoc (.slot ok))
-        genesis (getCurrentEpoch R.state).toNat
-      exact ⟨events, replayed⟩
+    obtain ⟨events, replayed, -⟩ := history.balanceEvents_bounded (first.snoc (.slot ok))
+      genesis high
     have pqM : .pq ≤ m'.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
     have atR := StakeFall.hysteresis_of_pq_boundary ok pqM bands entered
     obtain ⟨insideR, unwithdrawnR, withinR⟩ := entry (first.snoc (.slot ok)) post epochR
     have fall := window_fall_charged_of_deficit genesis history (first.snoc (.slot ok)) pq caps
-      atX atR withinR replayed inside unwithdrawnR
+      atX atR withinR (by rw [epochR]; exact cover) replayed inside unwithdrawnR
     have kept := post.effectiveKept_of_same_epoch epochR.symm i insideR
     refine ⟨R, first.snoc (.slot ok), post, events, split, replayed, ?_⟩
     rw [kept]
@@ -207,7 +202,7 @@ theorem position_fall {g x m : ForkedBeaconState preset}
 
 /-- From PQ, a key of `x` falls to its least held price by at most its charged events.
 
-The events are those of a prefix of the tail, to the first state `R` of the least price's epoch.
+The events are the tail's, replayed to epoch `high + 1`.
 
 The fall also takes the window term and the deficit `d` at `x`.
 
@@ -219,6 +214,8 @@ theorem key_fall {g x u : ForkedBeaconState preset}
     (unique : PubkeysDistinct x.state) {i : Nat} {v : Validator}
     (found : x.state.validators.data[i]? = some v) {w d : Nat}
     (least : minWeight tail v.pubkey = some w)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
     (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
     -- At the first state of the epoch of a state that holds the key, it cannot withdraw.
     (entry : ∀ {R m : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
@@ -228,22 +225,27 @@ theorem key_fall {g x u : ForkedBeaconState preset}
         getCurrentEpoch R.state < w.withdrawableEpoch ∧
           (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
         R.state.RegistryWithinLimit) :
-    ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R u)
-      (events : List (BalanceEvent preset)),
-      seg.append post = tail ∧
-        seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events ∧
-        effectiveWeight x.state v.pubkey ≤ w + StakeFall.penalties i events +
-          StakeFall.partials i events + StakeFall.windowTerm preset + d := by
+    effectiveWeight x.state v.pubkey ≤ w + StakeFall.penalties i events +
+      StakeFall.partials i events + StakeFall.windowTerm preset + d := by
   obtain ⟨m, pre, rest, split, held, price⟩ := minWeight_attained tail least
   have inside : i < x.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-  obtain ⟨R, seg, post, events, splitM, replayed, fall⟩ := position_fall genesis history pre pq
-    caps bands atX inside (fun first second same => entry first second rest same held)
+  have coverM : (getCurrentEpoch m.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨R, seg, post, before, splitM, segReplayed, fall⟩ := position_fall genesis history pre pq
+    caps bands atX inside coverM (fun first second same => entry first second rest same held)
+  -- The prefix's events are a prefix of the tail's.
+  have whole : seg.append (post.append rest) = tail := by
+    rw [Run.append_assoc, splitM, split]
+  obtain ⟨before', beforeOk, initial⟩ :=
+    Run.balanceEvents_prefix seg (post.append rest) high events (by rw [whole]; exact replayed)
+  rw [segReplayed, Except.ok.injEq] at beforeOk
+  subst beforeOk
+  obtain ⟨later, rfl⟩ := initial
   have atX' :=
     effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique found
   have atM := effectiveWeight_eq_effectiveAt_of_run pq pre unique found
-  refine ⟨R, seg, post.append rest, events, ?_, replayed, ?_⟩
-  · rw [Run.append_assoc, splitM, split]
-  · rw [atX', ← price, atM]
-    exact fall
+  rw [atX', ← price, atM]
+  simp only [StakeFall.penalties, StakeFall.partials, List.map_append, List.sum_append] at fall ⊢
+  omega
 
 end EthLib.Consensus.DirectSafety
