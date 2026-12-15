@@ -299,15 +299,17 @@ So the exit lands after the split's epoch plus the lookahead: a booking after th
 
 Those bookings fit the window's churns (`Run.pinPostBookings_le`).
 
+They also fit, once, what the finalized state's queues carry above the PQ churns.
+
+No assumption on the carries is needed: from PQ the queues drain (`Run.pinCarries_within`).
+
 On the call's branch the pulled cohort holds every departure. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    -- An assumption on the run: the departure queues' carries at the split.
-    (carries : PinInheritedCarries (fork := fork) config checks g) :
+    (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) :
     PinRunExitLaw (fork := fork) config checks g := by
   classical
   intro pq fin split pulled last ⟨toFin⟩ ⟨toSplit⟩ ⟨toPulled⟩ toLast _ lastLe D departed
@@ -409,7 +411,7 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
     change 2^64-1 ≤ _ at hi
     omega
   obtain ⟨booked, bookedOk, bookedLe⟩ :=
-    Run.pinPostBookings_le genesis caps order fits carries pq pre toLast post fresh
+    Run.pinPostBookings_le genesis caps order fits pq toFin toSplit toLast post fresh
   refine ⟨post, Finset.filter_subset _ _, booked, bookedOk,
     fun i member => (Finset.mem_filter.mp member).2.1, ?_, ?_, ?_⟩
   · -- On the call's branch every departure exits by the pulled state, in its cohort.

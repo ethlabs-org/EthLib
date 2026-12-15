@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 /-!
@@ -593,12 +594,12 @@ Their booked prices fit two PQ caps and an exit and a consolidation churn per ep
 
 Each price is a departure charge of the tail: the effective balance before the booking step.
 
-It is `Run.pinPostBookings_le` under `PinUpgradeCarries`, pending pq-orbit-swarm task 437.
+They also fit, once, what `x`'s queues carry above the PQ churns, `pinCarryExcess`.
 
-That premise is false at ordinary churn; task 437 replaces it with a carry term charged once. -/
+It is `Run.pinPostBookings_le` with the split at `x`. -/
 theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
-    (fits : RingStakeFits config preset) (upgrade : PinUpgradeCarries config checks g)
+    (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
     (post : Finset ValidatorIndex)
@@ -611,9 +612,9 @@ theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
       Models.stake booked post ≤ 2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         ((getCurrentEpoch u).toNat -
             ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
-          (pinExitChurn config preset + pinConsolidationChurn config preset) :=
-  Run.pinPostBookings_le genesis caps order fits
-    (PinInheritedCarries.of_upgrade genesis caps order fits upgrade) pq shared tail post fresh
+          (pinExitChurn config preset + pinConsolidationChurn config preset) +
+        pinCarryExcess (config := config) x :=
+  Run.pinPostBookings_le genesis caps order fits pq shared .nil tail post fresh
 
 
 /-- A member of a list of numbers is at most the list's largest member. -/
@@ -634,10 +635,12 @@ They also fit one overshoot of the exit queue, at most the cap or the largest pa
 
 The consolidations from `x` fit their own churn and one overshoot.
 
-It is `Run.windowBookings_le` with the partials joined, pending pq-orbit-swarm task 437. -/
+Both queues add, once, what they carry at `x` above the PQ churns, `pinCarryExcess`.
+
+It is `Run.windowBookings_le` with the partials joined. -/
 theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
-    (fits : RingStakeFits config preset) (upgrade : PinUpgradeCarries config checks g)
+    (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
     (post : Finset ValidatorIndex)
@@ -660,9 +663,9 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
         Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
           max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
             preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
-            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) := by
+            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+            pinCarryExcess (config := config) x := by
   classical
-  have carries := PinInheritedCarries.of_upgrade (fork := fork) genesis caps order fits upgrade
   set c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
   set H := (getCurrentEpoch u).toNat
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -722,12 +725,18 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
   have inPartials : ∀ p ∈ exitsBefore, p.index.isNone = true → c < p.call.epoch.toNat →
       p.call.epoch.toNat ≤ H → p ∈ partials := fun p member none after within =>
     List.mem_filter.mpr ⟨member, by simp [none, after, within]⟩
-  obtain ⟨exitCarry, consolidationCarry⟩ := carries pq x ⟨shared⟩
+  -- Where `x`'s queues count, they carry a churn and their part of `pinCarryExcess x`.
+  obtain ⟨exitCarry, consolidationCarry⟩ := Run.pinCarries_within genesis caps order fits pq shared
+    (.nil : Run config checks ⟨fork, x⟩ ⟨fork, x⟩)
+  set XE := exitCarryExcess (pinExitChurn config preset) x
+  set XC := consolidationCarryExcess (pinConsolidationChurn config preset) x
+  have carryEq : pinCarryExcess (config := config) x = XE + XC := rfl
   have exitOpen : c < (x.earliestExitEpoch electra).toNat →
-      (x.exitBalanceToConsume electra).toNat ≤ pinExitChurn config preset := fun late =>
+      (x.exitBalanceToConsume electra).toNat ≤ pinExitChurn config preset + XE := fun late =>
     exitCarry (by simp only [c] at late; omega)
   have consolidationOpen : c < (x.earliestConsolidationEpoch electra).toNat →
-      (x.consolidationBalanceToConsume electra).toNat ≤ pinConsolidationChurn config preset :=
+      (x.consolidationBalanceToConsume electra).toNat ≤
+        pinConsolidationChurn config preset + XC :=
     fun late => consolidationCarry (by simp only [c] at late; omega)
   -- A list's sum splits by any test.
   have splitSum : ∀ (l : List (IndexedDepartureCall preset config))
@@ -743,9 +752,9 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
   by_cases emptyPost : post = ∅
   · -- With no booking from the post set, only the partials remain, in the exit queue.
     refine ⟨fun _ => 0, by simp [emptyPost, PinPostBooked], exitsBefore, exitTrace, ?_⟩
-    have bound := trace_window_selected_le (·.call) exitsBefore exitTrace
+    have bound := trace_window_selected_carry_le (·.call) exitsBefore exitTrace
       (fun p => p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H) c H
-      (pinExitChurn config preset) (max M largest) exitRates
+      (pinExitChurn config preset) (max M largest) XE exitRates
       (fun p inExits chosen => by
         simp only [Bool.and_eq_true, decide_eq_true_eq] at chosen
         exact (largestLe p (inPartials p inExits chosen.1.1 chosen.1.2 chosen.2)).trans
@@ -761,7 +770,8 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
     rw [same] at bound
     show Models.stake (fun _ => 0) post + (partials.map fun p => p.call.amount.toNat).sum ≤
       max M largest + M +
-      (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset)
+      (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+        pinCarryExcess (config := config) x
     simp only [emptyPost, Models.stake, Finset.sum_empty, Nat.zero_add]
     rw [Nat.mul_add]
     omega
@@ -784,8 +794,8 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
   let exitSel := fun p : IndexedDepartureCall preset config =>
     decide (p ∈ S1.image call) || (p.index.isNone && c < p.call.epoch.toNat &&
       p.call.epoch.toNat ≤ H)
-  have exitBound := trace_window_selected_le (·.call) exitsBefore exitTrace exitSel c H
-    (pinExitChurn config preset) (max M largest) exitRates
+  have exitBound := trace_window_selected_carry_le (·.call) exitsBefore exitTrace exitSel c H
+    (pinExitChurn config preset) (max M largest) XE exitRates
     (fun p inExits chosen => by
       simp only [exitSel, Bool.or_eq_true, decide_eq_true_eq, Bool.and_eq_true] at chosen
       rcases chosen with inImage | ⟨⟨none, after⟩, within⟩
@@ -827,9 +837,9 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
     exact ⟨⟨by simp only [exitSel, Bool.or_eq_true, decide_eq_true_eq]; exact .inl member,
       callAfter v inPost⟩, callWithin v inPost⟩
   -- The consolidation queue: the post set's consolidation calls, as in `Run.pinPostBookings_le`.
-  have consolidationBound := trace_window_selected_le (·.call) consolidations consolidationTrace
-    (fun p => decide (p ∈ S2.image call)) c H (pinConsolidationChurn config preset) M
-    consolidationRates
+  have consolidationBound := trace_window_selected_carry_le (·.call) consolidations
+    consolidationTrace (fun p => decide (p ∈ S2.image call)) c H
+    (pinConsolidationChurn config preset) M XC consolidationRates
     (fun p _ chosen => by
       obtain ⟨v, inS2, rfl⟩ := Finset.mem_image.mp (of_decide_eq_true chosen)
       exact callAmount v (Finset.mem_filter.mp inS2).1)
@@ -859,7 +869,8 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
   show Models.stake (fun v => (call v).call.amount.toNat) post +
       (partials.map fun p => p.call.amount.toNat).sum ≤
     max M largest + M +
-      (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset)
+      (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+        pinCarryExcess (config := config) x
   rw [Nat.mul_add]
   omega
 

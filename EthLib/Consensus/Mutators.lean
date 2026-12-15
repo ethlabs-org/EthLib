@@ -216,6 +216,14 @@ def addPendingDeposit (state : BeaconState preset fork) (electra : .pectra ≤ f
   let pending ← appendWithinLimit (state.pendingDeposits electra) deposit
   return { state with pendingDeposits := fun _ => pending }
 
+/-- The signature of a deposit of an excess balance, which no key signs.
+
+Before PQ it is the point at infinity, as Electra writes it.
+
+From PQ it is `Bytes96()`, 96 zero bytes (pq-orbit c9ff9d9a8, `queue_excess_active_balance`). -/
+def excessDepositSignature (fork : Base.Fork) : Cryptography.Bls.BLSSignature :=
+  if fork < .pq then Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY else Vector.replicate 96 0
+
 /-- From Electra: the state in which the excess balance of a validator waits as a pending deposit.
 
 The genesis slot of the deposit tells it apart from a deposit that comes as a request. -/
@@ -226,11 +234,10 @@ def queueExcessActiveBalance (state : BeaconState preset fork) (electra : .pectr
   if preset.MIN_ACTIVATION_BALANCE < balance then
     -- The deposit of `b - MIN_ACTIVATION_BALANCE`, with the key and credentials of the validator.
     --
-    -- It carries the signature of the point at infinity and the slot `GENESIS_SLOT`.
+    -- It carries `excessDepositSignature fork` and the slot `GENESIS_SLOT`.
     let validator ← getValidator state index
     let deposit : PendingDeposit := ⟨validator.pubkey, validator.withdrawalCredentials,
-      balance - preset.MIN_ACTIVATION_BALANCE,
-      Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY, GENESIS_SLOT⟩
+      balance - preset.MIN_ACTIVATION_BALANCE, excessDepositSignature fork, GENESIS_SLOT⟩
     let pending ← appendWithinLimit (state.pendingDeposits electra) deposit
     -- The balance becomes `MIN_ACTIVATION_BALANCE`.
     let state ← state.setBalance index preset.MIN_ACTIVATION_BALANCE
