@@ -8,6 +8,63 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
+
+`Proofs/CoreEntryProgress.lean` proves that core entry admits within a bounded number of updates once an entrant waits, for `compute_core_indices_and_update_churn` at 5f07d0fe8.
+Its rule is unchanged at pq-orbit e8d281ddb.
+A *stall* is a ranked update (pq-orbit-swarm task 410's `computeCoreIndicesFrom_ranked`) whose entrant list is non-empty and which admits nobody.
+The walk then stops at its first entrant, so the carry written is the whole budget, the carry read plus the churn, and it is below that entrant's cost.
+
+### What Lean proves
+
+- `RankedWithEntrant.stall`: a stall writes `carry + churn`, below `3 * B` for any bound `B` on the effective balances it reads, and below `B` when the retained core is empty.
+  With nobody staying, a walk that displaces errors, so no `0 < CORE_SIZE` premise is needed.
+- `Stalls.carry` (item 1): over consecutive stalls the carry is the first carry read plus the churns read, and stays below `3 * B`.
+- `Stalls.progress` (item 2): after `n` stalls, a ranked update with an entrant admits once the churns of the `n + 1` updates reach `3 * B`.
+  It admits once they reach `B` when its own retained core is empty; the earlier stalls may have retained members.
+  This holds in a leak too, since a leak with an empty retained core is a ranked update.
+- `coreEntry_figures` (item 3), decided: at `B = MAX_EFFECTIVE_BALANCE_ELECTRA` = 2,048 ETH, 16 updates at 384 ETH, 48 at the mainnet floor of 128 ETH and 96 at the minimal floor of 64 ETH; with an empty retained core 6, 16 and 32.
+  Each count is the least: one fewer update does not reach the cost.
+  `getCoreEntryChurnLimit_ge` gives the floor when `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` is a whole number of increments, as on both presets.
+  `Stalls.progress_mainnet` and `Stalls.progress_minimal` combine them: an entrant is admitted by the 48th (96th on minimal) ranked update with an entrant, or by the 16th (32nd) when the last retained core is empty.
+- `rankedEntrants_ne_nil` (item 5, a bridge): the entrant list is non-empty when the retained core has fewer than `CORE_SIZE` members and a non-exiting candidate lies outside it.
+  That candidate is a premise here; pq-orbit-swarm task 422's `Run.coreEntrant_of_decay` (EthLib PR 188, not yet landed) supplies one along a run, and this bridge should cite it once it lands.
+
+### The run link: proved for each two updates, premised for the indexing
+
+`Stalls.carry` and `Stalls.progress` take `CarryLinked`: each update reads the carry the update before it wrote.
+Along a run from PQ that link is proved for each two consecutive updates, in about 120 lines:
+
+- `Run.carry_of_same_epoch`: blocks and slots inside one epoch keep the carry, through `Run.induction_of_same_epoch`.
+- `advanceSlot_carry_crossing`: a slot that crosses an epoch runs the update, which reads the carry from before the slot and writes the carry after it. The other epoch stages keep it (`coreKept_epochTrace`, `coreEntryBalance_of_tail`), and no upgrade is due from PQ (`advanceSlotAcross_of_pq`).
+- `Run.carry_link` combines them, and `attestingSetUpdate_core` ties the update stage to `computeCoreIndicesFrom`.
+
+`CarryLinked` still stands for the indexing only: taking the `k`-th crossing of a run (`Run.cross_split`) as `states k` and `afters k`, as families of one fork type.
+That is plumbing with dependent types, estimated at 80 to 120 lines, and no stage of the transition is left in it.
+The existing run frames, such as the one behind `Run.sweepThresholdsWithin`, do not give it: they carry a one-state invariant from step to step, which fits a bound like `CoreEntryWithin`.
+The link is an equation between two states inside two different epoch transitions, which no step invariant names.
+
+### What it does not say
+
+- It bounds admission, not voting stake: an admitted entrant may displace a member of similar weight.
+- The first entrant can change at every update, since the ranking is redrawn; one tied validator can keep losing the redraw while others are admitted.
+  The progress is aggregate: someone outside the retained core is admitted.
+- An update with no entrant writes a carry of 0, so a stall run restarts after it.
+  A leak with a non-empty retained core leaves the carry unchanged and adds no churn, so it neither counts as a stall nor advances the run.
+- When every candidate is exiting there is no entrant, so an empty core has no recovery clock from this result.
+- The upgrade writes one core for two epochs, and writes a carry of 0 (`upgradeToPq_coreEntryWithin`).
+
+### Control and known answers
+
+`review/pq-ring/PqRing/CoreEntryProgressControl.lean` runs `computeCoreIndicesFrom` on one constructed PQ state with validators of 32, 2,048 and 64 ETH and a churn of 128 ETH.
+Two stalls carry 128 and then 256 ETH; with an empty retained core the update stalls one Gwei under 2,048 ETH and admits at it; and a displacing walk stops one Gwei under 2,112 ETH, past `B`.
+It also checks that a walk with no seat errors, and that an unaligned churn floor of 200.5 ETH rounds down to 200 ETH.
+The displacing case runs the walk, not the whole update, since the kernel does not unfold the sort of two validators.
+
+The fixture is `entry_budget_accumulates_while_entrant_waits`, from `test_entry_budget_accumulates_while_entrant_waits` in `test/pq/epoch_processing/test_process_attesting_set_update.py`.
+Its entrant costs three churns; the test runs two stalls, which carry one and then two churns, and the captured update admits at a budget equal to the cost.
+At pq-orbit `e8d281ddb98edaea273df7c69645c2c9074371c7` all 14 tests of that file pass and write the 14 committed `attesting_set_update` cases byte for byte, so no bytes change; `pq-reftests` agrees on all its cases.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**
