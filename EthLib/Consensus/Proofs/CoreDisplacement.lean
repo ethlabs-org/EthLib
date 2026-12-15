@@ -285,25 +285,23 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
   have := widen previousSet.core.data.toList.toFinset
   omega
 
-/-- The leave law and the spend of one `compute_core_indices_and_update_churn` (pq-orbit
-5f07d0fe8).
+/-- The leave law and the spend of one `compute_core_indices_and_update_churn` (5f07d0fe8).
 
-A validator of the previous core leaves the core only when it is no longer active at the epoch
-(it reached its exit epoch, or is outside the registry), or when the walk displaced it.
+A previous core validator leaves only when it is no longer active at the epoch, or when displaced.
 
-Each validator of the core was in the previous core or is an entrant admitted, which is a
-candidate.
+No longer active means it reached its exit epoch, or is outside the registry.
 
-The update spends what it charges: the effective balance of each entrant admitted, plus twice the
-effective balance of each validator displaced, plus the carry it keeps, is at most the carry it
-read plus the core entry churn.
+Each validator of the core was in the previous core, or is an admitted entrant, a candidate.
+
+The update spends at most what it reads: the carry and the core entry churn.
 
 ```text
 sum EB(admitted) + 2 * sum EB(displaced) + kept ≤ carry + churn
 ```
 
-During a leak with a nonempty core nothing enters, no one is displaced, and the carry is
-unchanged. -/
+During a leak with a nonempty core nothing enters, and no one is displaced.
+
+The carry is then unchanged. -/
 theorem computeCoreIndicesFrom_leaves {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
@@ -375,10 +373,16 @@ theorem computeCoreIndicesFrom_leaves {state after : BeaconState preset fork}
 
 /-- The walk displaces only validators outside a set `T` of at most the free seats.
 
-`T` holds the entrants still to walk, and the staying validators that it holds come first among
-them.
-When those staying in `T`, the entrants admitted and those still to walk fit `CORE_SIZE`, an
-entrant displaces only when some staying validator is outside `T`, and the last one is. -/
+`T` holds the entrants still to walk.
+
+The staying validators that it holds come first among them.
+
+Let those staying in `T`, the entrants admitted and those still to walk fit `CORE_SIZE`.
+
+Then an entrant displaces only when some staying validator is outside `T`.
+
+So the last staying validator is outside `T`.
+-/
 theorem walkCoreEntrants_displaced_outside {state : BeaconState preset fork}
     (T : List ValidatorIndex) :
     ∀ {staying admitted entrants : List ValidatorIndex} {budget : Gwei}
@@ -446,12 +450,14 @@ theorem walkCoreEntrants_displaced_outside {state : BeaconState preset fork}
 
 /-- **The rank cut of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).**
 
-A validator of the previous core that is still active at the epoch and leaves the core was
-displaced, and an entrant admitted in the same update, outside the previous core, weighs at least
-as much.
+A previous core validator still active at the epoch that leaves the core was displaced.
 
-The displaced validator is outside the target, the first `CORE_SIZE` of the sorted eligible
-validators, and every entrant is in it, so the entrant ranks before it.
+An entrant admitted in the same update, outside the previous core, weighs at least as much.
+
+The target is the first `CORE_SIZE` of the sorted eligible validators.
+
+The displaced validator is outside it and every entrant is in it, so the entrant ranks before.
+
 The rank compares the balance deficit first. -/
 theorem computeCoreIndicesFrom_cut {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
@@ -557,8 +563,9 @@ theorem computeCoreIndicesFrom_cut {state after : BeaconState preset fork} {pq :
   have eEntrant := prefixOk.subset inEntered
   obtain ⟨eTarget, eOutside⟩ := List.mem_filter.mp eEntrant
   have eNotKept : e ∉ kept := by simpa using eOutside
-  -- An entrant is a candidate, so it is active; outside the kept core it was not in the previous
-  -- core.
+  -- An entrant is a candidate, so it is active.
+  --
+  -- Outside the kept core, it was not in the previous core.
   have eSorted := List.mem_of_mem_take eTarget
   have eCandidate : e ∈ candidates := by
     rcases List.mem_append.mp (sortedPerm.mem_iff.mp eSorted) with early | late
@@ -577,11 +584,14 @@ theorem computeCoreIndicesFrom_cut {state after : BeaconState preset fork} {pq :
 
 /-- What leaves the core in one `compute_core_indices_and_update_churn` left the candidates.
 
-Or its budget pays for it: a validator still active leaves only when the walk displaces it, and
-each displaced validator is charged twice its effective balance.
+Or its budget pays for it: a validator still active leaves only when the walk displaces it.
 
-From pq-orbit 5f07d0fe8 this holds for a core read of any size, and the departed balance funds
-nothing; the last term is no longer spent.
+Each displaced validator is charged twice its effective balance.
+
+From pq-orbit 5f07d0fe8 this holds for a core read of any size.
+
+The departed balance funds nothing, so the last term is no longer spent.
+
 The size and repeat premises are not read. -/
 theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}

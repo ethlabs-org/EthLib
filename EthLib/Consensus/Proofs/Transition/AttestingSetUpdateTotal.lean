@@ -29,8 +29,8 @@ It admits entrants within the entry budget, and draws the orbit.
 * the finalized epoch is at most the previous one, so the leak test succeeds;
 * the entry budget fits 64 bits (`coreRoom`).
   It is the old `coreEntryBalance` plus the core entry churn (pq-orbit 5f07d0fe8);
-* three times the largest effective balance, the cost of a displacement, fits 64 bits
-  (`costRoom`);
+* three times the largest effective balance fits 64 bits (`costRoom`).
+  That is the cost of a displacement;
 * a full core and a full orbit fit the bound of their lists (`AttestingSetFits`).
   The earlier entry loop `updateCore` also needs `CORE_SIZE ≠ 0`.
 * the seed of `w` exists and the registry fits the shuffle, as at the upgrade.
@@ -396,8 +396,10 @@ theorem activeKept_exists_ok {fork : Fork} {state : BeaconState preset fork} {ep
 
 Each cost fits 64 bits when three times the largest effective balance does.
 
-An entrant displaces only while a validator stays, when the entrants fit the free seats beside
-those admitted. -/
+An entrant displaces only while a validator stays.
+
+That holds when the entrants fit the free seats beside those admitted.
+-/
 theorem walkCoreEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
     (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (costRoom : 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64) :
@@ -468,8 +470,9 @@ theorem walkCoreEntrants_exists_ok {fork : Fork} {state : BeaconState preset for
 
 All its members and candidates must be in the registry, and the leak test must read.
 
-The entry budget, the carried balance plus the churn, must fit 64 bits, and so must three times
-the largest effective balance, the cost of a displacement.
+The entry budget, the carried balance plus the churn, must fit 64 bits.
+
+So must three times the largest effective balance, the cost of a displacement.
 
 The core it returns has at most `CORE_SIZE` validators or as many as the core before. -/
 theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ Fork.pq)
@@ -542,8 +545,8 @@ theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : 
       (List.mem_of_mem_take (List.mem_filter.mp member).1))
   obtain ⟨staying, stayingOk⟩ := sortByCoreRank_exists_ok seedOk cap keptIn
   rw [stayingOk, ok_bind]
-  have stayingIn : ∀ index ∈ staying, index.toNat < state.validators.data.size := fun index member =>
-    keptIn index ((sortByCoreRank_perm stayingOk).mem_iff.mp member)
+  have stayingIn : ∀ index ∈ staying, index.toNat < state.validators.data.size :=
+    fun index member => keptIn index ((sortByCoreRank_perm stayingOk).mem_iff.mp member)
   have entrantsFit : ([] : List ValidatorIndex).length +
       ((sorted.take config.CORE_SIZE.toNat).filter (!kept.contains ·)).length ≤
         config.CORE_SIZE.toNat := by

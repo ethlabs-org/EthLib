@@ -11,18 +11,25 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 /-!
 # Proofs: the core entry budget stays below three times the largest PQ effective balance
 
-From PQ the attesting-set update writes `core_entry_balance` (`compute_core_indices_and_update_churn`,
-pq-orbit 5f07d0fe8).
+From PQ the attesting-set update writes `core_entry_balance`.
+
+That is `compute_core_indices_and_update_churn`, at pq-orbit 5f07d0fe8.
+
 It keeps the budget left only while an entrant waits, and that entrant's cost exceeds it.
+
 A cost is an effective balance, plus twice another for a displacement.
+
 During a leak with a nonempty core the budget is unchanged.
 
 This module proves that every step keeps it below `3 * MAX_EFFECTIVE_BALANCE_PQ`, or at 0.
 
-The bound reads only the largest effective balance, as a symbolic `B`
-(`computeCoreIndicesFrom_bounds`); here `B` is `MAX_EFFECTIVE_BALANCE_PQ`.
-Since pq-orbit c49bb00df every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, so
-there the bound is `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`; this library has not ported that commit.
+The bound reads only the largest effective balance, as a symbolic `B`.
+
+That is `computeCoreIndicesFrom_bounds`; here `B` is `MAX_EFFECTIVE_BALANCE_PQ`.
+
+Since pq-orbit c49bb00df every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+There the bound is `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`; this library has not ported that commit.
 -/
 
 @[expose] public section
@@ -102,8 +109,7 @@ theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .p
     · rw [kept]
       exact Nat.le_of_lt (Nat.lt_of_lt_of_le below (bounded head balance read))
 
-/-- The attesting-set update keeps the budget below three times the largest PQ effective balance,
-or at 0.
+/-- The attesting-set update keeps the budget below three PQ caps, or at 0.
 
 That holds when each effective balance of the state is within its cap. -/
 theorem processAttestingSetUpdate_coreEntry_lt (caps : CapOrder preset)

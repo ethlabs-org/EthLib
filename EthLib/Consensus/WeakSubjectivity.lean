@@ -179,6 +179,7 @@ def computeWeakSubjectivityPeriodElectra (config : Config) (state : BeaconState 
 [EIP-8061] gives the weights.
 
 From PQ the core entry churn adds a fourth term, at weight 1/3 (pq-orbit 5f07d0fe8).
+
 It already counts a displaced validator's balance twice, and a departure funds no entry.
 
 [EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations

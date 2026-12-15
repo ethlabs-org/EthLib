@@ -438,9 +438,12 @@ private theorem active_of_left_false {state : BeaconState preset fork} {epoch : 
 /-- The ledger of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).
 
 What it admits, plus the balance it keeps, is at most the carried balance and the churn.
+
 So is what it displaces; the stake that left the candidates no longer funds either.
-Each displaced member weighs at most an entrant that the update admits and keeps
-(`computeCoreIndicesFrom_cut`).
+
+Each displaced member weighs at most an entrant that the update admits and keeps.
+
+That is `computeCoreIndicesFrom_cut`.
 
 The size and repeat premises are not read. -/
 theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconState preset fork}

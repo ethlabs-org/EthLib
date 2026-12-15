@@ -7,13 +7,17 @@ import EthLib.Base.Proofs.MapM
 /-!
 # Proofs: the core rank order
 
-`get_core_rank` orders validators by effective balance deficit, then by a seeded tie, then by
-index (`coreRankBefore`).
+`get_core_rank` orders by effective balance deficit, then a seeded tie, then index.
+
+`coreRankBefore` compares two ranks.
+
 `sortByCoreRank` sorts strictly by it.
 
 In a list sorted strictly by rank, each of its first `n` members ranks before each later member.
-The core update reads this through its target, the first `CORE_SIZE` of the sorted eligible
-validators.
+
+The core update reads this through its target.
+
+The target is the first `CORE_SIZE` of the sorted eligible validators.
 -/
 
 @[expose] public section
@@ -187,8 +191,10 @@ theorem sortByCoreRank_pairwise {state : BeaconState preset fork}
   rw [computed, Except.ok.injEq] at sortedOk
   exact sortedOk ▸ ordered
 
-/-- A rank that `getCoreRank` reads is the balance deficit, so a smaller deficit is a larger
-effective balance. -/
+/-- A rank that `getCoreRank` reads is the balance deficit.
+
+So a smaller deficit is a larger effective balance.
+-/
 theorem rank_deficit {state : BeaconState preset fork} {index : ValidatorIndex}
     {rank : Gwei × Nat × ValidatorIndex} (read : getCoreRank state epoch index = .ok rank) :
     rank.1.toNat + effectiveBalanceNat state index = preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by

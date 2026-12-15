@@ -19,8 +19,11 @@ A source that a run from genesis reaches meets each of them at a fixed bound:
 - the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap;
 - the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_PQ`.
 
-From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost, an effective balance
-plus twice another, and in a leak it keeps the budget unchanged.
+From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost.
+
+That cost is an effective balance, plus twice another for a displacement.
+
+In a leak the update keeps the budget unchanged.
 
 The departed bound is the whole core, since one block can slash many core validators.
 -/
@@ -147,9 +150,11 @@ theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconSt
 
 /-- The core entry churn of a set of `CORE_SIZE + ORBIT_SIZE` members at the PQ cap.
 
-From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn: the larger of
-`MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` and the total active balance over
-`CHURN_LIMIT_QUOTIENT_GLOAS`, rounded down to an increment.
+From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn.
+
+That is the larger of `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` and a share of the total active balance.
+
+The share divides by `CHURN_LIMIT_QUOTIENT_GLOAS`, and rounds down to an increment.
 
 The total reads the attesting set of the current epoch, and is at least one increment. -/
 abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=

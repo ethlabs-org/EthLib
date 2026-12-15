@@ -994,9 +994,13 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
 
 open EpochStage EpochTrace in
 /-- From rewards to the set update, no stage increases supply.
+
 Mainnet hysteresis gives three times effective stake at most four times balances.
-At supply below `2^63`, three caps and one exit churn ceiling stay below about `1.23 * 10^19` Gwei,
-under `2^64`. -/
+
+At supply below `2^63`, three caps and one exit churn ceiling stay below `2^64`.
+
+They stay below about `1.23 * 10^19` Gwei.
+-/
 private theorem movedRoom_of_rewardedSupply {fork : Fork} {state moved : BeaconState Preset.mainnet fork}
     (invariant : Invariant state)
     (funded : ∀ rewarded, EpochTrace (action Config.mainnet checks) [.justification, .inactivity, .rewards]
@@ -1025,6 +1029,7 @@ private theorem movedRoom_of_rewardedSupply {fork : Fork} {state moved : BeaconS
   omega
 
 /-- Mainnet `process_attesting_set_update` has room for three caps and one exit churn ceiling.
+
 Only the rewarded prefix needs the open supply inputs; no successful complete epoch is assumed. -/
 theorem ChainHolds.movedRoom_pqMainnet {fork : Fork} {state moved : BeaconState Preset.mainnet fork}
     {startEpoch blocks scale count bound : Nat} {spent : ChainSpend} (early : startEpoch ≤ 2 ^ 40)
