@@ -7,12 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
-### The epoch transition keeps the state roots
+### The epoch transition and blocks keep the state roots
 
 pq-orbit-swarm task 470.
 
 - Changed: `EpochFrame` (`Proofs/Transition/Invariants.lean`) has the field `stateRoots : after.stateRoots = state.stateRoots` beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `EpochFrame.of_validators` takes it last, with a `by rfl` default.
 - New: `processJustificationAndFinalization_stateRoots` and `processEpoch_stateRoots` (justification and the epoch transition keep the state roots), and `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` (a slot step ends with the state roots that its `processSlot` wrote, epoch transition or not).
+- Changed: `BlockFrame` has the same field beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `BlockFrame.of_validators` takes it last, with a `by rfl` default.
+- New: `processAttestationAltair_stateRoots`, `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots`: a block keeps the state roots.
 - New control: `PqRing.StateRootsCrossingControl` chains a written state whose roots are `processSlot`'s term across a slot step, with no state hashed.
 
 ### The balance charge weights on one real crossing

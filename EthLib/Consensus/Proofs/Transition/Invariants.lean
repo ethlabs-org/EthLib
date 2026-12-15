@@ -379,15 +379,16 @@ From Altair, each byte of flags after it is the byte at its position before, or 
 Each step of a block other than an attestation forms such a frame, deposits included. -/
 structure BlockFrame (state after : BeaconState preset fork) : Prop extends Frame state after where
   blockRoots : after.blockRoots = state.blockRoots
+  stateRoots : after.stateRoots = state.stateRoots
   flags : FlagsKeptOrZero state after
 
 theorem BlockFrame.refl (state : BeaconState preset fork) : BlockFrame state state :=
-  ⟨Frame.refl state, rfl, FlagsKeptOrZero.refl state⟩
+  ⟨Frame.refl state, rfl, rfl, FlagsKeptOrZero.refl state⟩
 
 theorem BlockFrame.trans {first second third : BeaconState preset fork}
     (one : BlockFrame first second) (two : BlockFrame second third) : BlockFrame first third :=
   ⟨one.toFrame.trans two.toFrame, two.blockRoots.trans one.blockRoots,
-    one.flags.trans two.flags one.registryGrows⟩
+    two.stateRoots.trans one.stateRoots, one.flags.trans two.flags one.registryGrows⟩
 
 /-- A step that keeps the registry, the number of balances and the fields of a block frame. -/
 theorem BlockFrame.of_validators (sizes : SameSizes state after)
@@ -413,11 +414,12 @@ theorem BlockFrame.of_validators (sizes : SameSizes state after)
     (builderSweepStart : after.nextWithdrawalBuilderIndex = state.nextWithdrawalBuilderIndex :=
       by rfl)
     (partialWithdrawals :
-      after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl) :
+      after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl)
+    (stateRoots : after.stateRoots = state.stateRoots := by rfl) :
     BlockFrame state after :=
   ⟨Frame.of_validators sizes validators slot finalized previousJustified currentJustified
     justificationBits genesisTime forkVersions genesisValidatorsRoot sweepStart builders
-    builderSweepStart partialWithdrawals, blockRoots,
+    builderSweepStart partialWithdrawals, blockRoots, stateRoots,
     FlagsKeptOrZero.of_eq previousEpochParticipation currentEpochParticipation⟩
 
 /-- A fold whose every step is a block frame is a block frame. -/
@@ -447,7 +449,7 @@ theorem MutatorFrame.trans {first second third : BeaconState preset fork}
   ⟨one.toEpochFrame.trans two.toEpochFrame, one.flags.trans two.flags one.registryGrows⟩
 
 theorem MutatorFrame.toBlockFrame (frame : MutatorFrame state after) : BlockFrame state after :=
-  ⟨frame.toFrame, frame.blockRoots, frame.flags⟩
+  ⟨frame.toFrame, frame.blockRoots, frame.stateRoots, frame.flags⟩
 
 /-- A fold whose every step is a mutator frame is a mutator frame. -/
 theorem MutatorFrame.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
@@ -1329,7 +1331,8 @@ theorem frame_setSweepStart (state : BeaconState preset fork) {value : Validator
     (inside : value.toNat < state.validators.data.size) :
     BlockFrame state { state with nextWithdrawalValidatorIndex := fun _ => value } :=
   ⟨Frame.of_registry ⟨rfl, rfl⟩ (fun _ _ => .inl inside)
-    (.of_kept (fun _ => Nat.le_refl _) rfl) (.of_kept (Nat.le_refl _) rfl), rfl, .of_eq rfl rfl⟩
+    (.of_kept (fun _ => Nat.le_refl _) rfl) (.of_kept (Nat.le_refl _) rfl), rfl, rfl,
+    .of_eq rfl rfl⟩
 
 /-- A write of a start of the sweep of builders inside their registry forms a block frame. -/
 theorem frame_setBuilderSweepStart (state : BeaconState preset fork)
@@ -1337,7 +1340,7 @@ theorem frame_setBuilderSweepStart (state : BeaconState preset fork)
     (inside : value.toNat < (state.builders gloas).data.size) :
     BlockFrame state { state with nextWithdrawalBuilderIndex := fun _ => value } :=
   ⟨Frame.of_registry ⟨rfl, rfl⟩ (.of_kept (Nat.le_refl _) rfl) (fun _ _ => .inl inside)
-    (.of_kept (Nat.le_refl _) rfl), rfl, .of_eq rfl rfl⟩
+    (.of_kept (Nat.le_refl _) rfl), rfl, rfl, .of_eq rfl rfl⟩
 
 /-- A write of a registry of builders that is no shorter forms a block frame. -/
 theorem frame_setBuilders (state : BeaconState preset fork)
@@ -1346,7 +1349,7 @@ theorem frame_setBuilders (state : BeaconState preset fork)
       (state.builders gloas).data.size ≤ (builders gloas).data.size) :
     BlockFrame state { state with builders } :=
   ⟨Frame.of_registry ⟨rfl, rfl⟩ (.of_kept (Nat.le_refl _) rfl) (.of_kept grows rfl)
-    (.of_kept (Nat.le_refl _) rfl), rfl, .of_eq rfl rfl⟩
+    (.of_kept (Nat.le_refl _) rfl), rfl, rfl, .of_eq rfl rfl⟩
 
 /-- Replacing a builder of the registry forms a block frame. -/
 theorem frame_putBuilder (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)
@@ -1363,7 +1366,7 @@ theorem frame_setPendingPartialWithdrawals (state : BeaconState preset fork)
       PartialWithdrawalsInside { state with pendingPartialWithdrawals := queue }) :
     BlockFrame state { state with pendingPartialWithdrawals := queue } :=
   ⟨Frame.of_registry ⟨rfl, rfl⟩ (.of_kept (Nat.le_refl _) rfl)
-    (.of_kept (fun _ => Nat.le_refl _) rfl) inside, rfl, .of_eq rfl rfl⟩
+    (.of_kept (fun _ => Nat.le_refl _) rfl) inside, rfl, rfl, .of_eq rfl rfl⟩
 
 /-- Dropping the first entries of the queue of partial withdrawals forms a block frame. -/
 theorem frame_updatePendingPartialWithdrawals (state : BeaconState preset fork)
@@ -2519,6 +2522,52 @@ theorem frame_processBlock {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) : Frame state after := by
   obtain ⟨_, _, first, operated, last⟩ := processBlock_split computed
   exact first.toFrame.trans <| (frame_processOperations operated).trans last.toFrame
+
+/-- From Altair, an attestation keeps the state roots: it writes flags, balances and payments. -/
+theorem processAttestationAltair_stateRoots {attestation : Attestation preset fork}
+    {altair : .altair ≤ fork} {parentSlot : Slot}
+    (computed :
+      processAttestationAltair config checks state attestation altair parentSlot = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain ⟨_, _, _, raised, raisedOk, written⟩ := processAttestationAltair_writes computed
+  rw [written]
+  refine (frame_increaseBalance raisedOk).stateRoots.trans ?_
+  unfold setEpochParticipation
+  split <;> rfl
+
+/-- An attestation keeps the state roots. -/
+theorem processAttestation_stateRoots {attestation : Attestation preset fork} {parentSlot : Slot}
+    (computed : processAttestation config checks state parentSlot attestation = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  by_cases altair : Fork.altair ≤ fork
+  · rw [processAttestation_of_altair altair] at computed
+    exact processAttestationAltair_stateRoots computed
+  obtain ⟨_, _, _, _, _, recorded, _⟩ :=
+    processAttestation_records (Nat.lt_of_not_le altair) computed
+  have kept := recordPendingAttestation_ok recorded
+  split at kept
+  all_goals
+    obtain ⟨_, rest⟩ := kept
+    rw [← rest]
+
+/-- The operations of a block keep the state roots. -/
+theorem processOperations_stateRoots {body : BeaconBlockBody preset fork} {parentSlot : Slot}
+    (computed : processOperations config checks state body parentSlot = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain ⟨first, last, head, attested, tail⟩ := processOperations_split computed
+  have middle : last.stateRoots = first.stateRoots :=
+    foldlM_ok_invariant (fun s => s.stateRoots = first.stateRoots)
+      (fun _ _ _ before ok => (processAttestation_stateRoots ok).trans before) rfl attested
+  rw [tail.stateRoots, middle, head.stateRoots]
+
+/-- A block keeps the state roots.
+
+Only `processSlot` writes them, so the roots after a block are those of the slot step before it. -/
+theorem processBlock_stateRoots {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain ⟨_, _, first, operated, last⟩ := processBlock_split computed
+  rw [last.stateRoots, processOperations_stateRoots operated, first.stateRoots]
 
 /-- The execution payload of a block keeps the marks. -/
 theorem marksKept_processBlockExecution {body : BeaconBlockBody preset fork}

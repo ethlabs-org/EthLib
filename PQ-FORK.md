@@ -9,9 +9,9 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
-## The epoch transition keeps the state roots (pq-orbit-swarm task 470)
+## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
 
-**Status: proved; one statement change.**
+**Status: proved; two statement changes, one field each.**
 `EpochFrame` (`Proofs/Transition/Invariants.lean`) gains a field:
 
 ```text
@@ -25,6 +25,19 @@ Among the transition steps, only `processSlot` writes `stateRoots`; genesis sets
 The epoch stages only read it: `process_historical_roots_update` and `process_historical_summaries_update` hash it.
 So every construction site proves the field by `rfl`.
 `EpochFrame.of_validators` takes it last with a `by rfl` default, and the four sites that build the frame with `⟨…⟩` (`EpochFrame.refl`, a registry write and two registry appends) add one `rfl`; `EpochFrame.trans` composes the field.
+`BlockFrame` (`Proofs/Transition/Invariants.lean`) gains the same field:
+
+```text
+old: structure BlockFrame state after extends Frame where blockRoots, flags
+new: structure BlockFrame state after extends Frame where blockRoots, stateRoots, flags
+     stateRoots : after.stateRoots = state.stateRoots
+```
+
+No block stage writes `stateRoots`: `processBlockHeader` writes the header, and none of `processRandao`, the operations, the requests or the payload stages names the field.
+So the block-stage frame lemmas (`frame_processBlockHeader`, `frame_processRandao` and the rest) carry it by `rfl`.
+`BlockFrame.of_validators` takes it last with a `by rfl` default, the four sites that build a block frame with `⟨Frame.of_registry …⟩` add one `rfl`, and `BlockFrame.refl`, `BlockFrame.trans` and `MutatorFrame.toBlockFrame` carry it.
+Attestations form only a `Frame`, so `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots` state the roots for them and for a whole block.
+
 `processEpoch_stateRoots`, `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` follow. A kernel witness can then write each state's roots as `processSlot`'s term and chain across an epoch boundary without hashing a state (`PqRing.StateRootsCrossingControl`).
 
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
