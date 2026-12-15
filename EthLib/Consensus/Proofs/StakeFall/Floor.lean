@@ -549,15 +549,17 @@ theorem boundary_fall {z y : ForkedBeaconState preset}
     (bands : preset.IncrementWithinUpwardBand)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
-    (capped : EffectiveBalancesCapped z.state) (caps : CapOrder preset)
-    (floored : SweepThresholdsFloored z.state) (own : Internal.OwnCapped z.state)
-    (ordered : ExitsOrdered y.state)
+    (caps : CapOrder preset) (floored : SweepThresholdsFloored z.state)
+    (own : Internal.OwnCapped z.state) (ordered : ExitsOrdered y.state)
     (matched : BalancesMatch y.state)
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
         min (actualBalanceAt z i) old.effectiveBalance.toNat) :=
+  -- From PQ the own cap is at most the cap bound, so `own` gives the bound.
+  have capped : EffectiveBalancesCapped z.state := fun v mem =>
+    UInt64.le_trans (own pq v mem) (withdrawalMaxEffectiveBalance_le_capBoundAt v)
   (boundary_step ok pq next replayed capped ordered matched found stays).2 bands caps floored own
 
 /-- From PQ, the slot that ends an epoch keeps the floor of a balance.

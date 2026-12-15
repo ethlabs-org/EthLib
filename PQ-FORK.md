@@ -16,6 +16,10 @@ The Heze validator registration request follows `work/pq-orbit-upstream-ready` a
 pq-ring is synced through 0cc049051; 468953003 (PR 201) is deferred to a fixture sync, since its state fixtures use the layout without `sweep_threshold`.
 c2524660c, part 1 of pq-orbit-swarm task 434, landed on pq-ring after the pin; its XMSS change belongs to a later sync.
 The consolidation rules follow `work/pq-orbit-upstream-ready` at a38bf7c07, and the PQ known answers were regenerated there.
+a38bf7c07 is the target of this sync.
+Its two activity checks in the selection of consolidations, and the removal of the queue guards, come separately from pq-orbit-swarm task 401; this sync does not duplicate them.
+`appliedConsolidations_finalized` reads only the applied sublist, so it takes no activity assumption.
+When this line and task 401 meet, the combined selector keeps both activity checks, both sets of known answers stay, and the combined controls are checked again.
 This line builds only with EthLib PR 200 (pq-orbit-swarm task 398): the own-cap reads below use its `effectiveWithinThreshold`, and the line merges it when it lands.
 
 ### Where pq-ring and the consolidation specification meet
@@ -64,11 +68,18 @@ So they show that the premises hold together on some state, not on a reachable o
 
 - **Checked on a constructed state:**
   - `appliedConsolidations_finalized`: `AppliedFinalityControl.applied_heze`, the pass applies the pair (8, 0) to the filtered `ReservedCrossingControl.heze`.
-  - `appliedConsolidations_unfinalized`: `late_hezeLate`, a real entry of source 8 at slot 40, after the finalized slot 0; `applied_hezeLate_unfiltered` shows the pass would apply it without the filter.
+  - `appliedConsolidations_unfinalized`: `late_hezeLate`, an entry of source 8 at slot 40, after the finalized slot 0; `applied_hezeLate_unfiltered` shows the pass would apply it without the filter.
+  - These check the raw registration pass.
+    The entry of source 8 repeats the nonzero PQ data of its target's registration, and the Heze handler of registration requests rejects such an entry, which must carry zero data.
+    So no Heze run writes these registrations: a witness from requests the handler accepts is missing, and [pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441) tracks it.
+  - `OwnersDistinct`, a premise of `mem_getConsolidationTargets_iff`, `mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff` and `getConsolidationTargets_eq_filter`: `AppliedFinalityControl.owners_heze` checks it on `heze`.
+    On a run it follows from `RegisteredValidatorsEligible.ownersDistinct`.
   - The headlines whose premise is a successful upgrade: `upgradeToPq_depositLedger`, `mergeConsolidationRegistrations_balanceSum`, `upgradeToPq_keyOf`, `upgradeToPq_exited`, and BuilderQueue's `upgradeClears`, `upgradeAppended` and `isRegisteredBuilder`.
     `ReservedCrossingControl.upgradeToPq_heze_ok`, `BoundaryControl.upgradeToPq_heze_ok` and `BuilderFinalityControl.unfinalized_builder_exited_exists` give such upgrades.
+    Their builder payment vectors are empty, so they show the upgrade's success only.
+    The branches of `upgradeClears` and `upgradeAppended` with a nonzero or appended payment are not yet witnessed (pq-orbit-swarm task 441).
 - **Premises not yet witnessed** ([pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441)): the readers discharge these from a run, but no control constructs a PQ state where they hold.
-  - `StakeFall.boundary_fall`, with its new `caps`, `floored` and `own`.
+  - `StakeFall.boundary_fall`, with its new `caps`, `floored` and `own`; it derives the cap bound from `own`.
   - `StakeFall.block_floor` and `processParentExecutionPayload_floor`, with `floored`.
   - `StakeFall.capAt_mono`, with `pq` and `floored`, and `StakeFall.window_fall_at_cap`, with `pq`.
   - `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot`, with `thresholds : SweepThresholdsBounded`.

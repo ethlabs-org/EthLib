@@ -22,6 +22,13 @@ The states are `ReservedCrossingControl.heze` and a copy of it, not runs from ge
 - `unfinalized_witness`: so the pass applies no pair from 8 to the filtered `hezeLate`.
 - `applied_hezeLate_unfiltered`: without the filter the pass applies (8, 0) to `hezeLate`.
   So the late entry is one the pass would apply.
+- `owners_heze`: each validator of `heze` holds at most one registration (`OwnersDistinct`).
+  The membership forms of `getConsolidationTargets` and `getConsolidationTargets_eq_filter` take it.
+
+These are checks of the raw registration pass.
+The entry of source 8 repeats the nonzero PQ data of its target's registration.
+The Heze handler of registration requests rejects such an entry, which must carry zero data.
+So no Heze run writes these registrations; pq-orbit-swarm task 441 tracks the missing witnesses.
 
 The kernel evaluates `appliedWith`; it cannot evaluate the search tree of the registrations read.
 -/
@@ -128,6 +135,12 @@ theorem applied_hezeLate_unfiltered :
   rw [applied_eq kept got]
   decide +kernel
 
+/-- Each validator of `heze` holds at most one registration. -/
+theorem owners_heze : OwnersDistinct heze (by decide) := by
+  unfold OwnersDistinct
+  decide +kernel
+
+#print axioms owners_heze
 #print axioms applied_heze
 #print axioms finalized_witness
 #print axioms late_hezeLate

@@ -322,8 +322,7 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
   have staysN : ∀ w, n.state.validators.data[i]? = some w →
       getCurrentEpoch n.state < w.exitEpoch := fun w read =>
     UInt64.lt_of_le_of_lt epochNY (exit_after rest forkN stays read)
-  have boundary := boundary_fall ok forkZ bands (by omega) slotOk
-    (reachZ.effectiveBalance_le_capBoundAt genesis caps) caps
+  have boundary := boundary_fall ok forkZ bands (by omega) slotOk caps
     (reachZ.sweepThresholdsFloored genesis caps)
     (fun _ => effectiveWithinThreshold reachZ genesis caps forkZ) holdsN.exitsOrdered
     holdsN.balancesMatch foundZ staysN

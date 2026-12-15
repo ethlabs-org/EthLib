@@ -24,7 +24,7 @@ They port pq-orbit-swarm tasks 391, 392 and 393, which this line does not take: 
   `getConsolidationTargets_eq_filter` filters the getter.
 - **Statement change:** `BuilderQueue.upgradeClears`, `upgradeAppended` and `isRegisteredBuilder` read the state after the finality filter; `ExitedCapSame.of_fields` takes the threshold equality, which its callers derive.
 - **Proof only:** `upgradeToPq_coreEntryWithin` and `upgradeToPq_eq_finalized` read through the registration pass; their statements and bounds are unchanged.
-- **Statement change:** `processParentExecutionPayload_floor` and `StakeFall.block_floor` take `floored : SweepThresholdsFloored s`; `StakeFall.boundary_fall` takes `caps`, `floored` and `own : Internal.OwnCapped z.state` for its effective-balance bound, and `boundary_floor` is unchanged.
+- **Statement change:** `processParentExecutionPayload_floor` and `StakeFall.block_floor` take `floored : SweepThresholdsFloored s`; `StakeFall.boundary_fall` takes `caps`, `floored` and `own : Internal.OwnCapped z.state` for its effective-balance bound, and no longer takes `capped`, which it derives from `own`; `boundary_floor` is unchanged.
 - **Statement change:** `StakeFall.capAt_mono` takes `pq : .pq ≤ x.fork` and `floored : SweepThresholdsFloored x.state`, and `window_fall_at_cap` takes `pq : .pq ≤ R.fork`.
   Across the upgrade a cap can fall, from `MAX_EFFECTIVE_BALANCE_ELECTRA` to a stored threshold below it.
 - **Statement change:** `PinInflowForest.ExitedKept` keeps the sweep threshold, after the credentials; its callers derive it, with no new premise on a headline.
