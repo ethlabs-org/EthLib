@@ -61,9 +61,9 @@ It was narrowed because that lemma is far larger than this task, for three reaso
 
 ### Mainnet figures
 
-With no rise and no fall (`R = F = 0`), the margin beyond twice the core is `K = 2(3w + coreEntryChurnCap) + 3Nw = 1,586,176 ETH` for `w = 2,048 ETH`. The carry is bounded below `3w` (task 396), so this is a sufficient margin, not an exact one.
-The honest share it asks of the core's stake `B` is `2/3 + K/(3B)`. It grows as `B` falls, and the margin cannot hold once `B < K`: for a core of `CORE_SIZE` members, an average effective balance below about 258 ETH at 6,144 members (221 ETH at 7,168). `M` is fixed at the cap, not at the actual balances.
-Of that, 1,572,864 ETH is the last slot's term: `N = 256` members at 2,048 ETH. `honestCoreMargin_mainnet` checks these figures from the named constants.
+At `CORE_SIZE = 6,144` / `ORBIT_SIZE = 2,048` (this base's `Config.mainnet`), with no rise and no fall (`R = F = 0`), the margin beyond twice the core is `K = 2(3w + coreEntryChurnCap) + 3Nw = 1,586,176 ETH` for `w = 2,048 ETH`. The carry is bounded below `3w` (task 396), so this is a sufficient margin, not an exact one.
+The honest share it asks of the core's stake `B` is `2/3 + K/(3B)`. It grows as `B` falls, and the margin cannot hold once `B < K`: for a core of `CORE_SIZE` members, an average effective balance below about 258 ETH at `CORE_SIZE = 6,144` / `ORBIT_SIZE = 2,048`. At `CORE_SIZE = 7,168` / `ORBIT_SIZE = 1,024` it would be about 221 ETH, if `N`, the cap and `coreEntryChurnCap` stay as they are; that is not yet decided in Lean. `M` is fixed at the cap, not at the actual balances.
+Of that, 1,572,864 ETH is the last slot's term: `N = 256` members at 2,048 ETH, at `CORE_SIZE = 6,144` / `ORBIT_SIZE = 2,048`. `honestCoreMargin_mainnet` checks these figures from `Config.mainnet`. Its statement also pins the two sizes, so it stops deciding when the sizes change, and its figures must then be updated.
 
 | Sizes | `N` | Full core at the cap, the most favourable core | With a typical slot (`CORE_SIZE / 32` core members, two thirds honest) |
 |---|---|---|---|
