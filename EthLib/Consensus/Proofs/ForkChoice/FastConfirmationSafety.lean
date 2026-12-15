@@ -377,7 +377,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
     e.quorumDriftWithin_of_pq pq anchored initial anchorSlot slots fit.positive genesis pre room
       upgraded forkWindow bounded
       (by have : 3 ≤ preset.MAX_SEED_LOOKAHEAD.toNat := exitWindow; omega)
-      band (by omega) caps activation maxAligned ringWindow (UInt64.lt_iff_toNat_lt.mp long)
+      band (by omega) caps activation ringWindow (UInt64.lt_iff_toNat_lt.mp long)
       (by have := pqFits; rw [Nat.mul_assoc] at this; omega) delays
   -- A receiver after the limit is not asked about, so a late following slot is vacuous.
   by_cases late : limit < following.toNat
