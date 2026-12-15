@@ -17,6 +17,36 @@ pq-orbit-swarm task 419 adds `Proofs/StakeFall/Floor.lean` and `Proofs/StakeFall
 - New: `StakeFall.stayer_fall`, `epoch_floor`, `block_floor`, `boundary_fall`, `bookedPrice_spec`, `exit_assigned_of_unbooked`, `leaver_exit`, `rise_le_cap`, `hysteresis_of_pq_boundary`, and the controls `residual_witness_kept`, `residual_witness_lowered`, `residual_witness_exceeds_increment` and `residualPerEpoch_mainnet`.
 - Newly public: `queueRead`, `queuePaidAt`, `queuePaidOf`, `processUpgrades_effectiveAt_of_heze`, `processBlockExecution_floor` and `processParentExecutionPayload_floor` (`Proofs/Transition/EffectiveFall.lean`, the last two renamed from the private `execution_floor` and `parent_floor`), and `Stop.charge_endpoint` (`Proofs/DirectSafety/Apriori/Contracts/Ledger.lean`).
 
+### Justification and fork-choice weights read only their core's votes
+
+pq-orbit-swarm task 412: from PQ, each justification test and each fork-choice weight depends on vote data only through the core it reads.
+
+- New (`Proofs/Transition/JustificationCoreReads.lean`): `BeaconState.withParticipation`, `participationAt`, `TargetFlagsAgree`, `coreTargetParticipants` and `targetFlagStep`, with `getCoreTargetBalance_eq`, `justificationTargetIndices_eq`, `getUnslashedParticipatingIndices_eq_steps` and `mem_coreTargetParticipants_iff`.
+- New: `coreTargetParticipants_withParticipation`, `getCoreTargetBalance_withParticipation`, `justificationTargetIndices_withParticipation`, `stepJustifies_withParticipation_iff`, `weighJustificationAndFinalization_withParticipation` and `processJustificationAndFinalization_withParticipation`: the previous test reads the timely target flags of the previous epoch's core, and the current test those of the current epoch's core.
+- New: `coreTargetVoter`, `coreStake` and `coreTargetStake`, with `stepJustifies_iff_stake`: the test is `3 * max(I, V) ≥ 2 * max(I, B)` on the raw stakes.
+  Its corollaries are `stepJustifies_iff_of_two_increments_le` (`3V ≥ 2B` for `B ≥ 2I`), `stepJustifies_iff_of_coreTargetStake_eq_zero` (`2B ≤ 3I` at `V = 0`) and `stepJustifies_iff_of_coreTargetStake_eq_zero_of_aligned` (`B < 2I` at `V = 0`, with aligned balances).
+- New (`Proofs/ForkChoice/CoreVoteReads.lean`): `InCurrentCore`, `RegisteredUnslashed`, `Store.withVotes`, `Store.VotesAgreeOn`, `Store.EquivocatorsAgreeOn` and `Store.getAncestor_congr_blocks`, with simp lemmas for the reads that `Store.withVotes` keeps.
+- New: `Store.getAttestationScore_withVotes`, `Store.isHeadWeak_withVotes`, `Store.computeCommitteeWeightBetweenSlots_withVotes`, `Store.getNodeSupportBetweenSlots_withVotes`, `Store.getEquivocationScoreOf_withVotes`, `Store.getEquivocationScore_withVotes` and `Store.getCurrentTargetScore_withVotes`, each at a fixed head where it reads committees.
+- New: `voter_of_mem_unslashedBalancesOf` and `mem_unslashedBalancesOf_core_iff`: with every attesting set in the registry, the unslashed balances of the current core hold exactly its unslashed members.
+- New: `TargetFlagsAgree.of_size` and `Store.InHeadCommittees`.
+- **Statement change (weaker premise, after review):** `TargetFlagsAgree`, read by each `_withParticipation` theorem, now takes the state whose registry it reads and the attesting set.
+
+  ```text
+  old: TargetFlagsAgree first second core :=
+         first.size = second.size ∧ ∀ index ∈ core, target flag of first = of second
+  new: TargetFlagsAgree state first second attestingSet :=
+         (∀ index ∈ attestingSet.members, first[index]?.isSome = second[index]?.isSome) ∧
+         ∀ index ∈ core, registered and unslashed in state → target flag of first = of second
+  ```
+  `TargetFlagsAgree.of_size` gives the new premise from the old one.
+- **Statement change (weaker premise, after review):** the equivocation premise of `Store.isHeadWeak_withVotes`.
+
+  ```text
+  old: store.EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)
+  new: store.EquivocatorsAgreeOn equivocators
+         (fun index => InCurrentCore justified pq index ∧ store.InHeadCommittees headRoot index)
+  ```
+
 ### The PQ participation flag weights have names
 
 `pq-orbit` b4a00e5ab names the weights that PQ gives the participation flags; no value or behaviour changes.
