@@ -2727,6 +2727,192 @@ theorem noLegacyKeyCollision_append_of_pq {g x y : ForkedBeaconState preset}
   rw [Run.legacyKeys_append, Run.legacyKeys_eq_nil_of_pq tail pq, List.append_nil]
   exact clear
 
+/-! ## An admitted member's departure (pq-orbit-swarm task 473) -/
+
+/-- **Two splits of one run are ordered, with the run between them joining both.**
+
+It is `Run.prefix_total` with the suffix equation as well. -/
+theorem Run.split_order {x a b : ForkedBeaconState preset} :
+    ∀ {y : ForkedBeaconState preset} (A : Run config checks x a) (B : Run config checks a y)
+      (C : Run config checks x b) (D : Run config checks b y), A.append B = C.append D →
+    (∃ R : Run config checks a b, A.append R = C ∧ R.append D = B) ∨
+      ∃ R : Run config checks b a, C.append R = A ∧ R.append B = D
+  | _, A, .nil, C, D, same => .inr ⟨D, same.symm, rfl⟩
+  | _, A, .snoc B step, C, .nil, same => .inl ⟨B.snoc step, same, rfl⟩
+  | _, A, .snoc B step, C, .snoc D step', same => by
+    injection same with hm hl runsH stepH
+    subst hm
+    obtain rfl : step = step' := eq_of_heq stepH
+    rcases Run.split_order A B C D (eq_of_heq runsH) with ⟨R, left, right⟩ | ⟨R, left, right⟩
+    · exact .inl ⟨R, left, by rw [← right]; rfl⟩
+    · exact .inr ⟨R, left, by rw [← right]; rfl⟩
+
+/-- **An admitted member that leaves `y`'s current core was booked, or popped later.**
+
+Take a member that the `i`-th update of the tail's ledger admits, in `y`'s current core or before.
+
+If its key at `y` is unslashed and outside `y`'s reference keys, a later update popped it.
+
+Otherwise the tail charged its exit in the window, and the key is held after the update. -/
+theorem admitted_booked_or_popped (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    {churn : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn long) {i : ℕ} (hi : i < long.length)
+    (early : i + 1 < long.length)
+    {v : ValidatorIndex} (entered : v ∈ updateWritten config pq long[i] \ updateRead pq long[i])
+    {w : Validator} (read : y.validators.data[v.toNat]? = some w)
+    (notRef : w.pubkey ∉ refKeys y) (unslashed : ¬ SlashedAt y w.pubkey) :
+    (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+        (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+        charge.epoch ≤ (getCurrentEpoch y).toNat ∧
+        ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+          (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+          pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+            w'.exitEpoch = FAR_FUTURE_EPOCH →
+            (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+              w.pubkey ∈ heldRefKeys ms) ∨
+      ∃ j, ∃ hj : j < long.length, i < j ∧ v ∈ updatePopped config pq long[j] := by
+  classical
+  by_cases poppedLater :
+      ∃ j, ∃ hj : j < long.length, i < j ∧ v ∈ updatePopped config pq long[j]
+  · exact .inr poppedLater
+  left
+  have lengthL := ledgerTail.length
+  have epochI := ledgerTail.epochAt i hi
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  -- The run state after the admitting update's slot holds the written core as next.
+  obtain ⟨mid, onRun, -, -⟩ := ledgerTail.onRun i hi
+  obtain ⟨n, validatorsN, epochN, writtenN, preN, postN, splitN⟩ := Run.UpdateAt.written pq onRun
+  -- The update's input has no exit for an entrant, and `n` holds its registry.
+  obtain ⟨after, ok⟩ := coreLedger_update_ok ledgerTail (List.getElem_mem hi)
+  obtain ⟨old, foundU, unset⟩ := updateEntrant_unexited window.lookahead ok v entered
+  have found : n.validators.data[v.toNat]? = some old := by
+    rw [validatorsN]
+    exact foundU
+  have boundN := getCurrentEpoch_succ_lt_farFuture twoSlots n
+  have start : v ∈ heldCore pq n (getCurrentEpoch n + 1) := by
+    have epochEq : getCurrentEpoch n + 1 = getCurrentEpoch long[i] + 2 := by
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_add, UInt64.toNat_add, UInt64.toNat_one,
+        show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega),
+        Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [epochEq, writtenN]
+    exact (Finset.mem_sdiff.mp entered).1
+  have toN : Run config checks g ⟨fork, n⟩ := shared.append preN
+  have beforePq : g.fork < .pq := by rw [genesis.phase0]; decide
+  -- A run from `n` has a ledger, at a churn bound that every limit meets.
+  have ledgerFrom : ∀ {z : BeaconState preset fork} (r : Run config checks ⟨fork, n⟩ ⟨fork, z⟩),
+      ∃ updates, Run.CoreLedger pq r z UInt64.size updates := fun r =>
+    Run.coreLedger window.lookahead window.three pq r (toN.attestingSetsSized_of_lt beforePq)
+      (toN.attestingSetsNodup_of_lt beforePq) fun _ _ limit _ => (UInt64.toNat_lt_size limit).le
+  -- A pop in the ledger of a run from `n` is a pop of the tail's ledger after the admission.
+  have noPop : ∀ {z : BeaconState preset fork} (r : Run config checks ⟨fork, n⟩ ⟨fork, z⟩)
+      (s : Run config checks ⟨fork, z⟩ ⟨fork, y⟩), r.append s = postN →
+      ∀ {updates : List (BeaconState preset fork)}, Run.CoreLedger pq r z UInt64.size updates →
+        ∀ j (hj : j < updates.length), v ∉ updatePopped config pq updates[j] := by
+    intro z r s split updates ledger j hj popped
+    obtain ⟨midJ, onRunJ, -, -⟩ := ledger.onRun j hj
+    have input : Run.UpdateAt tail midJ updates[j] := by
+      obtain ⟨slotRun, next, computed, contains, more⟩ := onRunJ
+      refine ⟨slotRun, next, computed, ?_, more⟩
+      rw [← splitN, ← split]
+      exact (Run.contains_append preN _ _).mpr
+        (.inr ((Run.contains_append r s _).mpr (.inl contains)))
+    have lengthR := ledger.length
+    have epochJ := ledger.epochAt j hj
+    have laterZ := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps s.chainSteps)
+    change (getCurrentEpoch z).toNat ≤ (getCurrentEpoch y).toNat at laterZ
+    have hk : i + 1 + j < long.length := by omega
+    obtain ⟨midK, onRunK, -, -⟩ := ledgerTail.onRun (i + 1 + j) hk
+    have epochK := ledgerTail.epochAt (i + 1 + j) hk
+    have same := Run.UpdateAt.unique pq input onRunK (UInt64.toNat_inj.mp (by omega))
+    exact poppedLater ⟨i + 1 + j, hk, by omega, same ▸ popped⟩
+  -- `y` is at least one epoch after `n`: split the run from `n` at `y`'s last epoch before.
+  obtain ⟨z', pre', rest', epochZ, splitZ⟩ :=
+    Run.exists_epoch_split postN ((getCurrentEpoch y).toNat - 1)
+      (by change (getCurrentEpoch n).toNat ≤ _; omega)
+      (by change _ ≤ (getCurrentEpoch y).toNat; omega)
+  obtain ⟨zf, z⟩ := z'
+  obtain rfl : zf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre'.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  have nextEpoch : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1 := by
+    change (getCurrentEpoch z).toNat = _ at epochZ
+    omega
+  obtain ⟨updatesZ, ledgerZ⟩ := ledgerFrom pre'
+  rcases departed_booked_or_popped window twoSlots genesis pq toN pre' ledgerZ rest' nextEpoch
+      start found read notRef unslashed with
+    ⟨-, assigned, landed, -⟩ | ⟨set, -⟩ | ⟨j, hj, popped⟩
+  rotate_left
+  · exact absurd unset set
+  · exact absurd popped (noPop pre' rest' splitZ.symm ledgerZ j hj)
+  -- Booked: the tail charges the exit it sets, which lands after `n`'s lookahead.
+  obtain ⟨charge, charged, index, epoch⟩ :=
+    departure_charge_of_assigned_lowered postN v.toNat old w found read unset assigned
+  have late := booked_lands_late window twoSlots genesis pq toN postN start found unset read
+    assigned
+  have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch n).toNat :=
+    UInt64.le_iff_toNat_le.mp (toN.pqForkEpoch_le genesis pq)
+  have epochEq : charge.epoch = w.exitEpoch.toNat := epoch.resolve_right fun ⟨_, atFork⟩ => by
+    rw [atFork] at late
+    omega
+  have chargedTail : charge ∈ tail.departureCharges := by
+    rw [← splitN, Run.departureCharges_append]
+    exact List.mem_append_right _ charged
+  refine ⟨charge, chargedTail, index, by omega, by omega, ?_⟩
+  -- Held: at each later state with no exit, the member is in its next core, or popped.
+  intro ms pre'' rest'' w' split read' unexited lateMs
+  have unslashedMs : ¬ SlashedAt ms w.pubkey := fun slashed =>
+    unslashed (slashedAt_forward rest'' (.of_pq_le pq) slashed)
+  obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps rest''.chainSteps (.of_pq_le pq)).1 read'
+  rw [read] at readY
+  cases readY
+  rcases Run.split_order preN postN pre'' rest'' (splitN.trans split.symm) with
+    ⟨R, -, joined⟩ | ⟨R, -, -⟩
+  · -- `ms` comes after `n`.
+    have boundMs := getCurrentEpoch_succ_lt_farFuture twoSlots ms
+    have room : (getCurrentEpoch ms).toNat + 1 < 2 ^ 64 := by omega
+    have activated := activated_of_heldCore window twoSlots genesis pq toN R start read'
+    have laterMs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps R.chainSteps)
+    change (getCurrentEpoch n).toNat ≤ (getCurrentEpoch ms).toNat at laterMs
+    have nextMs : (getCurrentEpoch ms + 1).toNat = (getCurrentEpoch ms).toNat + 1 := by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+    have active : isActiveAt ms (getCurrentEpoch ms + 1) v.toNat = true := by
+      refine isActiveAt_of_unexited read' unexited ?_ ?_
+      · rw [UInt64.le_iff_toNat_le] at activated ⊢
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at activated
+        omega
+      · rw [UInt64.lt_iff_toNat_lt, nextMs]
+        omega
+    obtain ⟨updatesM, ledgerM⟩ := ledgerFrom R
+    rcases held_or_popped_in window genesis toN ledgerM start room active with
+      held | ⟨j, hj, inRead, notWritten, validator, foundJ, stillActive⟩
+    · exact Finset.mem_union_right _
+        (keyY ▸ mem_nextRefKeys_of_held pq held read' (keyY.symm ▸ unslashedMs))
+    · refine absurd ?_ (noPop R rest'' joined ledgerM j hj)
+      unfold updatePopped
+      exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
+        validator, foundJ, stillActive⟩
+  · -- `ms` comes before `n`, so in `n`'s epoch: no transition between them moves the ring.
+    have earlierMs := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps R.chainSteps)
+    change (getCurrentEpoch ms).toNat ≤ (getCurrentEpoch n).toNat at earlierMs
+    have same : getCurrentEpoch ms = getCurrentEpoch n := UInt64.toNat_inj.mp (by omega)
+    obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq R
+    cases eq
+    have apart : RingApart ms n (getCurrentEpoch n + 1) := fun c low high => by
+      rw [same] at low
+      exact absurd (UInt64.lt_of_le_of_lt low high) (UInt64.lt_irrefl _)
+    have held : v ∈ heldCore pq ms (getCurrentEpoch ms + 1) := by
+      rw [same, ← heldCore_congr (kept.attesting pq _ apart)]
+      exact start
+    exact Finset.mem_union_right _
+      (keyY ▸ mem_nextRefKeys_of_held pq held read' (keyY.symm ▸ unslashedMs))
+
 /-! ## The per-tail core membership law, drift-weighted (pq-orbit-swarm task 380) -/
 
 /-- The core entry bank that a PQ state holds, observed there; `0` before PQ. -/
