@@ -235,7 +235,11 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
 
 /-- A run of a leak stops leaking, advances finality, or ends with two thirds for the voters.
 
-This holds from Altair.
+This holds from Altair to before PQ.
+
+From PQ two thirds of the active balance need not be two thirds of the core.
+
+There `twoThirds_of_leakRun_core` and `twoThirds_of_coreTarget_leakRun` are the forms to use.
 
 The run stays within one fork.
 
@@ -253,7 +257,7 @@ Otherwise, in the final state, twice the active balance is at most three times t
 On mainnet a validator that exits is no longer eligible.
 
 So the threshold must be at least the effective balance of an absent validator when it exits. -/
-theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
+theorem twoThirds_of_leakRun (altair : .altair ≤ fork) (before : fork < .pq)
     -- The mixes must span more than the seed lookahead plus two epochs.
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     -- The increment must be positive and at most the upward band, as on mainnet.
@@ -274,9 +278,6 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
     -- The registry stays within its limit, up to the final state.
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
-    -- From PQ the final active balance counts the attesting set: registered, active members.
-    (inRange : AttestingSetsInRange (states epochs))
-    (activeSets : AttestingSetsActive (states epochs))
     -- No pending deposit carries the key of one, and no pending consolidation targets one.
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, validatorDepositRecordPubkey fork
@@ -354,7 +355,7 @@ theorem twoThirds_of_leakRun (altair : .altair ≤ fork)
   have stalled : ∀ t < epochs,
       (slotted t).finalizedCheckpoint.epoch ≤ (states t).finalizedCheckpoint.epoch :=
     fun t during => (stopped t during).2
-  refine .inr (twoThirds_of_effectiveBalance_le (within epochs (Nat.le_refl _)) inRange activeSets
+  refine .inr (twoThirds_of_effectiveBalance_le (within epochs (Nat.le_refl _)) before
     active voting
     covered (fun j member inside => ?_) strong)
   obtain ⟨validator, balance, found, keyed, held, startAligned, startAbove, bounded⟩ :=

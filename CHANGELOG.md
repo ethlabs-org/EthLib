@@ -15,6 +15,20 @@ pq-orbit-swarm task 448. The registry grows by at most `MAX_DEPOSITS · SLOTS_PE
 - New (`Proofs/ForkChoice/AnchorRegistryRoomRun.lean`): `AnchorRegistryRoom.of_run`, `AnchorRegistryRoom.of_genesis`, `AnchorRegistryRoom.of_genesis_mainnet` and `AnchorRegistryRoom.of_genesis_minimal`.
 - New: `_of_genesisRoom` forms of the six `Execution.confirmedWalk_end_on_honest_heads_pq*` headlines, of `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.callerEpochWindowsRead_of_run`, `Execution.quorumDriftWithin` and `Execution.quorumDriftWithin_of_pq`; each replaces `room` by a bound on the genesis registry and the horizon.
 
+### The weak subjectivity and leak stake theorems hold before PQ only
+
+pq-orbit-swarm task 444.
+From PQ their trusted set is the core and the orbit, and with the core as the justifying set their set-change premise fails once the orbit holds more than 7.5% of the core's stake, even with no turnover.
+
+- Changed: `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` take `(_beforePq : fork < .pq)` after `electra`.
+  Old: `accountable_safety_of_weakSubjectivityPeriod electra periodOk …`. New: `accountable_safety_of_weakSubjectivityPeriod electra beforePq periodOk …`.
+- New: `weakSubjectivityChange_not_of_heavyOrbit` (from PQ, the old `change` is false at zero turnover with a heavy orbit) and `heavyOrbit_mainnet` (decided mainnet controls).
+- Changed: for the same reason, `twoThirds_of_effectiveBalance_le`, `twoThirds_of_leak` (`InactivityLeakStake.lean`), `twoThirds_of_leakRun` and `twoThirds_of_leakRun_start` hold before PQ only: from PQ two thirds of the core and the orbit need not be two thirds of the core.
+  They take `(before : fork < .pq)` and drop `inRange` and `activeSets`, which are trivial before PQ.
+  Old: `twoThirds_of_leakRun altair apart … within inRange activeSets unnamed …`. New: `twoThirds_of_leakRun altair before apart … within unnamed …`; the stake theorems take `before` where `inRange activeSets` stood.
+  The PQ forms are `twoThirds_of_coreBalance_le`, `twoThirds_of_leakRun_core` and `twoThirds_of_coreTarget_leakRun`.
+- New: `orbitVoters_mainnet`, the decided control: the whole orbit and 3,414 core seats hold two thirds of 8,192 equal seats, while 3,414 is below two thirds of the 6,144 core seats.
+
 ### The carries that PQ inherits are charged, not assumed
 
 pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it is removed, and each reader charges the inherited carry as a term read at a state.
