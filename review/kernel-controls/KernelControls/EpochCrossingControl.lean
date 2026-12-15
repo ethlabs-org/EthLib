@@ -37,7 +37,7 @@ With eight validators every slot has a committee of one.
 
 `crosses` is the costly part.
 
-At pq-ring 9adabedaa it took 1 min 56 s and peaked at 22.9 GiB in one process.
+Measured at 2e85072f1, this change on pq-ring 9adabedaa: 1 min 56 s, peak 22.9 GiB in one process.
 
 So it sits in `KernelControls`, outside the `PqRing` glob; `lake build KernelControls` builds it.
 -/
