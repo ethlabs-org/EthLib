@@ -115,7 +115,8 @@ theorem UpdateInputWithin.bounded (caps : CapOrder preset) {g : ForkedBeaconStat
   obtain ⟨state, slotRun, _, ⟨run⟩, -, -, head, -⟩ := input
   have capped : EffectiveBalancesCapped state :=
     (pre.append run).effectiveBalance_le_capBoundAt genesis caps
-  have bounded : SweepThresholdsBounded state := (pre.append run).sweepThresholdsBounded genesis caps
+  have bounded : SweepThresholdsBounded state :=
+    (pre.append run).sweepThresholdsBounded genesis caps
   obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
   -- Caching the slot keeps the registry.
   have cappedCached : EffectiveBalancesCapped slotRun.cached := by

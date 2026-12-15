@@ -3354,8 +3354,8 @@ private theorem CapStep.compounding {f : Fork} {s t : BeaconState preset f}
     have setAt := set
     rw [setValidator_eq_setValidatorAt] at setAt
     -- From PQ the switch raises the cap to the sweep threshold, which is floored.
-    exact CapStepR.trans (CapStep.setValidatorAtOf foundAt (cap_le_switched caps electra electraPath)
-      (capBound_le_switched caps electra electraPath)
+    exact CapStepR.trans (CapStep.setValidatorAtOf foundAt
+      (cap_le_switched caps electra electraPath) (capBound_le_switched caps electra electraPath)
       (fun bound => UInt64.le_trans bound (capBound_le_switched caps electra electraPath)) setAt
       (frozen := fun assigned => False.elim (assigned (unassigned v
         (getValidator_eq_ok_iff.mp found))))
@@ -5797,7 +5797,7 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota} {post : Beacon
   have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
   have pectra : Fork.pectra ≤ Fork.pq := by decide
   rcases cases with ⟨t, recorded, compounding, low⟩ | ⟨none, sameCreds, low⟩
-  · -- The threshold at least the effective balance is the cap, from `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  · -- The threshold, at least the effective balance, is the cap, from the Electra maximum.
     have compW : hasCompoundingWithdrawalCredential post.validators.data[i] = true := by
       simpa only [hasCompoundingWithdrawalCredential, credsW] using compounding
     have tW : post.validators.data[i].sweepThreshold = t := by

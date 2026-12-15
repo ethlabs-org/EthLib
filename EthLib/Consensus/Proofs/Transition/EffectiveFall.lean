@@ -3126,7 +3126,8 @@ theorem effectiveFall_le_of_scales_risers
         exact UInt64.lt_of_le_of_lt epR isActiveT.2
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       have floor := block_floor (s := s) caps withinT
-        invS.balancesMatch invS.exitsOrdered ((histX.append pre).sweepThresholdsFloored genesis caps)
+        invS.balancesMatch invS.exitsOrdered
+        ((histX.append pre).sweepThresholdsFloored genesis caps)
         blockRun.processedOk foundS later capS exiting
         clearAfter
       rw [effS] at floor

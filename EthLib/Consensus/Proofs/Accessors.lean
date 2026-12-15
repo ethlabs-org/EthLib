@@ -305,7 +305,8 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
 
 /-- From PQ, a validator from a state with aligned thresholds has an aligned largest. -/
 theorem withdrawalMaxEffectiveBalance_aligned_of_mem
-    (maxAligned : MaxEffectiveBalancesAligned preset) {state : BeaconState preset fork} (thresholds : SweepThresholdsAligned state)
+    (maxAligned : MaxEffectiveBalancesAligned preset) {state : BeaconState preset fork}
+    (thresholds : SweepThresholdsAligned state)
     {validator : Validator} (member : validator ∈ state.validators.data) :
     withdrawalMaxEffectiveBalance preset fork validator % preset.EFFECTIVE_BALANCE_INCREMENT =
       0 :=

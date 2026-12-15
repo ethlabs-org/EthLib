@@ -43,7 +43,8 @@ theorem effective_le_origin_max {fork : Fork} {fin split : BeaconState preset fo
 The sweep thresholds at the start must be floored. -/
 theorem cap_le_on_balance_path {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
-    (floored : SweepThresholdsFloored x.state) {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
+    (floored : SweepThresholdsFloored x.state) {i : Nat} {v : Validator}
+    (found : x.state.validators.data[i]? = some v) :
     ∀ p ∈ run.balancePath, (withdrawalMaxEffectiveBalance preset x.fork v).toNat ≤ capAt p i := by
   intro p member
   rcases run.mem_balancePath_split member with

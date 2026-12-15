@@ -17,7 +17,8 @@ open Base Uint64 Serialization.Ssz
 
 variable {preset : Preset} {fork : Base.Fork} {s t : BeaconState preset fork}
 
-private def record (v : Validator) := (v.effectiveBalance, v.withdrawalCredentials, v.sweepThreshold)
+private def record (v : Validator) :=
+  (v.effectiveBalance, v.withdrawalCredentials, v.sweepThreshold)
 
 private def fields (s : BeaconState preset fork) :=
   (s.validators.data.map record, s.balances, s.previousEpochParticipation,
@@ -54,7 +55,8 @@ private theorem Credit.of_fields {u : BeaconState preset fork} {amount : Gwei}
   obtain ⟨regs, bal, prev, curr, scores, pending, slot, -⟩ := eq
   have size := congrArg Array.size regs
   simp only [Array.size_map] at size
-  have eff := congrArg (fun a : Array (Gwei × Bytes32 × Gwei) => (a.toList.map (·.1.toNat)).sum) regs
+  have eff :=
+    congrArg (fun a : Array (Gwei × Bytes32 × Gwei) => (a.toList.map (·.1.toNat)).sum) regs
   simp only [Array.toList_map, List.map_map, Function.comp_def, record] at eff
   change effectiveBalanceSum u = effectiveBalanceSum t at eff
   obtain ⟨m, p, a, cap, lo, hi, b, e, c, sl⟩ := credit

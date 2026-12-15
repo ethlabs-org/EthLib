@@ -197,7 +197,8 @@ theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame 
     Nat.le_trans one.registryGrows two.registryGrows,
     one.pubkeysPrefix.trans two.pubkeysPrefix, two.pubkeysDistinct ∘ one.pubkeysDistinct, ?_,
     two.balancesMatch ∘ one.balancesMatch, two.exitsOrdered ∘ one.exitsOrdered,
-    fun maxAligned holds thresholds => two.aligned maxAligned (one.aligned maxAligned holds thresholds)
+    fun maxAligned holds thresholds =>
+      two.aligned maxAligned (one.aligned maxAligned holds thresholds)
       (one.thresholdsAligned maxAligned thresholds),
     two.sweepStartInside ∘ one.sweepStartInside,
     two.builderSweepStartInside ∘ one.builderSweepStartInside,
