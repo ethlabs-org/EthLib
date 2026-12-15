@@ -263,7 +263,7 @@ theorem pinEndRise_le_keptRise {g y : ForkedBeaconState preset}
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [toY.mergeGain_eq_zero_of_pq pq, Finset.sum_const_zero, Nat.add_zero, pq, altair,
+  simp only [Nat.add_zero, pq, altair,
     electra, capella, notEarly, and_false, ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester,
     capMaxAt, Nat.zero_mul, Nat.mul_zero, Nat.add_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
@@ -356,10 +356,8 @@ theorem pinEndRise_sub_inflow_le {g y : ForkedBeaconState preset}
     fun i => Nat.max_eq_right (one_le_pinOrbitScaleAt z i)
   have maxAttester : ∀ i, max 1 (attesterScaleAt z i) = attesterScaleAt z i :=
     fun i => Nat.max_eq_right (one_le_attesterScaleAt z i)
-  simp only [(toZ.snoc (Step.slot ok)).mergeGain_eq_zero_of_pq pq, Finset.sum_const_zero,
-    Nat.add_zero, pq, altair, electra, capella, notEarly, and_false, ↓reduceIte, ↓reduceDIte,
-    maxOrbit, maxAttester,
-    capMaxAt, Nat.zero_mul, Nat.mul_zero, Nat.add_zero] at bound
+  simp only [Nat.add_zero, pq, altair, electra, capella, notEarly, and_false, ↓reduceIte,
+    ↓reduceDIte, maxOrbit, maxAttester, capMaxAt, Nat.zero_mul, Nat.mul_zero, Nat.add_zero] at bound
   unfold pinEndGainLoss reserveGainLoss reserveCredit
   simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notEarly,
     and_false, ↓reduceIte, ↓reduceDIte, Nat.zero_mul, Nat.mul_zero, Nat.add_zero]

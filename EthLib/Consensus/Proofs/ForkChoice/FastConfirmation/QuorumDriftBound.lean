@@ -279,9 +279,7 @@ theorem quorumDrift_le_quorumReserve
         simp only [altair, early, and_self, syncSeats, ↓reduceDIte] at gain ⊢
         exact gain)
       capsKept
-    -- Before PQ the branch crosses no upgrade to PQ.
-    simpa only [(edge.append tailS).mergeGain_eq_zero early, Finset.sum_const_zero,
-      Nat.add_zero] using bound
+    exact bound
   have split : ∑ i ∈ positions with upcoming i = true, effectiveAt ⟨fork, state⟩ i ≤
       ∑ i ∈ positions with upcoming i = true, effective i +
         ∑ i ∈ positions with upcoming i = true, (effectiveAt ⟨fork, state⟩ i - effective i) := by
@@ -322,7 +320,7 @@ theorem quorumDrift_le_quorumReserve
           simp only [altair, early, and_self, syncSeats, ↓reduceDIte]
           rw [Nat.add_assoc]))
       -- Before PQ the base rewards read the total active balance, and no cap is exceeded.
-      simp only [getBaseRewardTotal_of_lt_pq early, tailS.mergeLoss_eq_zero early,
+      simp only [getBaseRewardTotal_of_lt_pq early,
         show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, false_and, ↓reduceIte,
         Nat.add_zero] at fallLe
       exact fallLe
@@ -766,8 +764,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
           Nat.mul_zero, Nat.zero_mul] at gain ⊢
         exact gain)
       capsKept
-    simp only [(edge.append tailS).mergeGain_eq_zero_of_pq pq, Finset.sum_const_zero,
-      Nat.add_zero, pq, altair, electra, capella, notEarly, and_false,
+    simp only [Nat.add_zero, pq, altair, electra, capella, notEarly, and_false,
       ↓reduceIte, ↓reduceDIte, maxOrbit, maxAttester, capMaxAt] at bound
     simp (config := { zetaDelta := true }) only [pq, altair, electra, capella, notEarly,
       and_false, ↓reduceIte, ↓reduceDIte]
@@ -855,7 +852,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     have active : current v.toNat = true := voterActive v voter
     have bound := falls v active (voting v voter).2
     have above := notAbove v voter
-    simp only [tailS.mergeLoss_eq_zero_of_pq pq, Nat.add_zero, pq, true_and] at bound
+    simp only [pq, true_and] at bound
     simp only [above, ↓reduceIte, Nat.add_zero] at bound
     have fallen : balanceAt pulled v.toNat - balanceAt state v.toNat ≤ fall v.toNat +
         (if pc v + deposit v = 0 then 0

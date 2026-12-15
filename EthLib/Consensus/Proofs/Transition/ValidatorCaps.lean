@@ -115,7 +115,7 @@ private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
     rw [reached]
     exact CapsRise.upgradeToPq caps upgradedOk
   · have notPq (same : t.val.fork = .pq) : False := pq (by rw [same]; decide)
-    exact CapsRise.of_capStep (CapStep.upgrade caps (fun same => (notPq same).elim) ok
+    exact CapsRise.of_capStep (CapStep.upgrade caps ok
       (fun same => (notPq same).elim)).1
 
 /-- Every run keeps `CapsRise`, from any start. -/
@@ -153,7 +153,7 @@ theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
     (caps : CapOrder preset) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capBoundAt preset x.fork v :=
-  (CapStep.run_of_genesis run genesis caps).1.capped
+  (CapStep.run run caps).1.capped
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt v))
 

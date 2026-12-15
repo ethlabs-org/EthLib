@@ -896,12 +896,12 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       --
       -- The slot's upgrade gain (`mergeGain`, always 0) is added on top.
       ∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
-        effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
+        effectiveAt z' i ≤
             v.effectiveBalance.toNat ∨
           (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨z.fork, before⟩ i ∧
-            effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
+            effectiveAt z' i ≤
               actualBalanceAt ⟨z.fork, before⟩ i ∧
-            effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
+            effectiveAt z' i ≤
               (withdrawalMaxEffectiveBalance preset z.fork v).toNat) := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
@@ -952,6 +952,7 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       omega
     · exact (Nat.sub_le _ _).trans
         (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
+  rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
   have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
       effectiveAt ⟨z.fork, after⟩ i := by
     simp only [effectiveAt, validators]
@@ -1545,13 +1546,11 @@ theorem effectiveRise_le_pq_risers_split
     -- The upgrade gains on the branch of `y` (always 0) are added on top.
     (∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
-        debited * creditMax + transfers + depositGain) +
-      ∑ i ∈ positions with upcoming i, tailS.mergeGain i) ∧
+        debited * creditMax + transfers + depositGain)) ∧
     -- Less the consolidations read at `z`, the rises fit without the due stake.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i - inflowZ i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
-        debited * creditMax + (depositCredit + proposerCredit + whistleblower) + depositGain) +
-      ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+        debited * creditMax + (depositCredit + proposerCredit + whistleblower) + depositGain)
   := by
   have hPR : P.fork = R.fork := Run.fork_eq_of_same_epoch tailP callEpoch
   obtain ⟨fR, r⟩ := R
@@ -2316,9 +2315,7 @@ theorem effectiveRise_le_pq_risers_split
           effectiveAt y i - tailS.mergeGain i ≤
             (withdrawalMaxEffectiveBalance preset F vZ).toNat) := by
       rw [yEff]
-      have mono : effectiveAt z' i - tailS.mergeGain i ≤
-          effectiveAt z' i - (Step.slot edge).mergeGain i :=
-        Nat.sub_le_sub_left gainI _
+      have mono : effectiveAt z' i - tailS.mergeGain i ≤ effectiveAt z' i := Nat.sub_le _ _
       rcases upd with low | ⟨crossed, below, cap⟩
       · exact .inl (mono.trans low)
       · exact .inr ⟨crossed, mono.trans below, mono.trans cap⟩
@@ -2596,7 +2593,10 @@ theorem effectiveRise_le_pq_risers_split
   have transferU : ∑ i ∈ U, (pc (UInt64.ofNat i) + (pd i + cs i)) ≤
       ∑ i ∈ positions with upcoming i, (pc (UInt64.ofNat i) + (pd i + cs i)) :=
     Finset.sum_le_sum_of_subset subU
-  refine ⟨withGain.trans (Nat.add_le_add_right (le_min ?_ ?_) _), ?_⟩
+  -- The upgrade gains are 0 (`Run.mergeGain_eq_zero_always`).
+  rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
+    simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at withGain
+  refine ⟨withGain.trans (le_min ?_ ?_), ?_⟩
   · refine (Finset.sum_le_sum fun i memberU =>
       (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1
         (Finset.mem_filter.mp memberU).2.2).1).trans ?_
@@ -2642,7 +2642,9 @@ theorem effectiveRise_le_pq_risers_split
       have := wbLe
       simp only [proposerCredit]
       omega
-    refine freeGain.trans (Nat.add_le_add_right (le_min ?_ ?_) _)
+    rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
+      simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at freeGain
+    refine freeGain.trans (le_min ?_ ?_)
     · refine (Finset.sum_le_sum fun i memberU => (Nat.sub_le _ _).trans
         (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1
           (Finset.mem_filter.mp memberU).2.2).1).trans ?_
@@ -2829,8 +2831,7 @@ theorem effectiveRise_le_pq_risers_inside
     -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
-        debited * creditMax + transfers + depositGain) +
-      ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+        debited * creditMax + transfers + depositGain)
   := by
   intro state epoch inc slots p positions validator effective actual cap capMax current upcoming
     before recent slashed totalGwei total baseTotal base num den flagWeight flagFactor
@@ -3013,8 +3014,7 @@ theorem effectiveRise_le_pq_risers
     -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
-        debited * creditMax + transfers + depositGain) +
-      ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+        debited * creditMax + transfers + depositGain)
   :=
   effectiveRise_le_pq_risers_inside genesis history tailP tailS caps withdrawDelay bands hysteresis
     (fun _ _ rest => Nat.le_trans (registryGrows_of_chainSteps rest.chainSteps) within) altair
@@ -3183,8 +3183,7 @@ theorem effectiveRise_le_pq
     -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i ∧ i ∈ keys, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
-        debited * creditMax + transfers + depositGain) +
-      ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+        debited * creditMax + transfers + depositGain)
   := by
   -- Every validator active in the next epoch is a riser, at that epoch.
   have small := (getCurrentEpoch y.state).toNat_lt
@@ -3331,8 +3330,7 @@ theorem effectiveRise_le
     -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤
       min headroom (crossing + (recipients + debited) * preset.upwardBand +
-        debited * creditMax + transfers + depositGain) +
-      ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+        debited * creditMax + transfers + depositGain)
   := by
   have earlyP : P.fork < .pq := (Run.fork_eq_of_same_epoch tailP callEpoch).symm ▸ early
   have notPq : ¬ Fork.pq ≤ P.fork := Nat.not_le_of_lt earlyP

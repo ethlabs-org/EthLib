@@ -19,8 +19,6 @@ This file proves the facts about that window that the transport from the ends to
 - A key that `fin` schedules inside the window is a riser of the pin at every end before it joins.
 
 `PinEndsTransport` is the premise that each end's kept rise and falls are at most the call's.
-
-The upgrade's rise term is not read here: `PinUpgradeWindow.mergeGain_eq_zero_of_window` drops it.
 -/
 
 @[expose] public section
