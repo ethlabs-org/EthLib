@@ -796,7 +796,7 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
         (pre.currentEpochParticipation (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   -- The filter writes neither list, nor do the upgrade's set writes.
-  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded

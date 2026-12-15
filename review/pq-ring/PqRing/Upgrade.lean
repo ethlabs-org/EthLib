@@ -179,7 +179,7 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
 It is the last registration of `get_validator_pq_registrations` that names it. -/
 def hezePqData (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
     Option (Vector UInt8 72) :=
-  (((upgradeValidatorRegistrations pre).toList.filter (·.validatorIndex == i)).getLast?).map
+  (((getValidatorPqRegistrations pre).toList.filter (·.validatorIndex == i)).getLast?).map
     (·.pqData)
 
 /-- The PQ key that the upgrade gives a validator of a Heze state, its XMSS key then its VRF root.
@@ -361,7 +361,7 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset} {i : ValidatorIndex}
     (ok : upgradeToPqRing config rc pre = .ok r)
     (inside : i.toNat < r.beacon.validators.data.size) (notLegacy : ¬ upgradeLegacy pre i) :
-    ∃ reg ∈ upgradeValidatorRegistrations pre, reg.validatorIndex.toNat = i.toNat ∧
+    ∃ reg ∈ getValidatorPqRegistrations pre, reg.validatorIndex.toNat = i.toNat ∧
       keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72) := by
   obtain ⟨validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
@@ -369,7 +369,7 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
   have registered := upgradeLegacy_complete hj notLegacy
   -- The dictionary entry is the last kept registration that names the index.
   obtain ⟨named, namedMem, namedAt⟩ := pqRegisteredIndices_named registered
-  cases found : (upgradeValidatorRegistrations pre).findRev? (·.validatorIndex.toNat == i.toNat)
+  cases found : (getValidatorPqRegistrations pre).findRev? (·.validatorIndex.toNat == i.toNat)
     with
   | none =>
     exfalso

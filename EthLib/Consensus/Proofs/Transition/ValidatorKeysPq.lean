@@ -137,7 +137,7 @@ theorem upgradePqData_eq_some {pre : BeaconState preset .hegota} {index : Nat}
   rw [Array.findRev?_eq_find?_reverse] at hr
   have holds := Array.find?_some hr
   have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some hr)
-  rw [upgradeValidatorRegistrations_eq_filter] at member
+  rw [getValidatorPqRegistrations_eq_filter] at member
   obtain ⟨inList, fresh⟩ := Array.mem_filter.mp member
   refine ⟨r, Array.mem_toList_iff.mpr inList, by simpa using holds, rfl, fun v inside same => ?_⟩
   -- A kept registration avoids the derived key of every validator.
@@ -448,7 +448,7 @@ theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureCh
   -- The filter keeps the pending deposits.
   have pending :
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-    obtain ⟨_, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
     rw [shape]
   -- The filter keeps the key of each validator, so the first holder of the key stays.
   have firstMerged :

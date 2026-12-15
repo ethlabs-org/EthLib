@@ -77,26 +77,10 @@ theorem cap_le_on_balance_path {x y : ForkedBeaconState preset}
     rw [cap_bound_eq, cap_bound_eq] at mono'
     simpa [capAt, readZ] using UInt64.le_iff_toNat_le.mp (UInt64.le_trans mono mono')
 
-private theorem reach_fork_le {x y : ForkedBeaconState preset}
-    (reach : UpgradesReach config checks x y) : x.fork ≤ y.fork := by
-  induction reach with
-  | refl => exact Nat.le_refl _
-  | @step start last next _ _ _ ih => exact Nat.le_trans (Nat.le_of_lt next.property) ih
-
-/-- A run starting at PQ cannot cross the earlier upgrade to PQ. -/
-private theorem not_reserve_on {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork) (i : Nat) : ¬ run.ReserveOn i := by
-  rintro ⟨m, n, head, _, _, _, advanced, _, heze, reached, _, _⟩
-  have low := Nat.le_trans pq (fork_le_of_chainSteps head.chainSteps)
-  have high := reach_fork_le reached
-  dsimp only at high
-  have impossible : ¬ Fork.pq ≤ Fork.hegota := by decide
-  exact impossible (Nat.le_trans low high)
-
 /-- A funded PQ run loses at most payment, origin deficit and one increment minus one Gwei. -/
 theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconState preset fork}
     (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
-    (pq : .pq ≤ fork) (caps : CapOrder preset) (capped : EffectiveBalancesCapped split)
+    (caps : CapOrder preset) (capped : EffectiveBalancesCapped split)
     (i : Nat) (v : Validator) (found : split.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
     (originEffective originBalance payment : Nat)
@@ -134,9 +118,9 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
       dsimp [rounded, amount]
       omega)
     (by rw [value]; dsimp [rounded, amount]; omega)
-  -- Cap monotonicity discharges the cap case; a run from PQ crosses no upgrade.
+  -- Cap monotonicity discharges the cap case.
   have lower : reference.toNat ≤ effectiveAt ⟨fork, last⟩ i := by
-    rcases bound with low | ⟨p, member, low⟩ | ⟨reserve, -⟩
+    rcases bound with low | ⟨p, member, low⟩
     · exact low
     · have cap := capped v (Array.mem_of_getElem? found)
       rw [cap_bound_eq] at cap
@@ -146,18 +130,17 @@ theorem effective_loss_le_of_payment_floor {fork : Fork} {split last : BeaconSta
       rw [value]
       dsimp [rounded, amount]
       omega
-    · exact absurd reserve (not_reserve_on run pq i)
   rw [value] at lower
   have remainder := Nat.mod_lt amount increment
   dsimp [rounded, amount] at lower remainder
-  clear bound aligned value reference small effective funded run found activated capped caps pq
+  clear bound aligned value reference small effective funded run found activated capped caps
   clear rounded amount
   omega
 
 /-- With no payment or above-band deficit, a constant actual balance cannot lower the price. -/
 theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconState preset fork}
     (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
-    (pq : .pq ≤ fork) (caps : CapOrder preset) (holds : Invariant split)
+    (caps : CapOrder preset) (holds : Invariant split)
     (capped : EffectiveBalancesCapped split)
     (i : Nat) (v : Validator) (found : split.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
@@ -175,9 +158,8 @@ theorem effective_kept_of_constant_balance {fork : Fork} {split last : BeaconSta
       rw [constant p hp] at high
       rw [constant q hq]
       omega)
-  rcases result with lower | reserve | ⟨p, member, low⟩
+  rcases result with lower | ⟨p, member, low⟩
   · exact lower
-  · exact (not_reserve_on run pq i reserve).elim
   · have cap := capped v (Array.mem_of_getElem? found)
     rw [cap_bound_eq] at cap
     have capNat := UInt64.le_iff_toNat_le.mp cap
@@ -211,7 +193,7 @@ theorem effective_loss_le_due_of_payment_floor {fork : Fork}
         (effectiveAt ⟨fork, fin⟩ i.toNat - actualBalanceAt ⟨fork, fin⟩ i.toNat) +
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) := by
   have paid := (toSplit.append run).pinPartialPaid_le_due_of_pq pq cutoff short endpoint i
-  have loss := effective_loss_le_of_payment_floor run pq caps capped i.toNat v found activated
+  have loss := effective_loss_le_of_payment_floor run caps capped i.toNat v found activated
     (effectiveAt ⟨fork, fin⟩ i.toNat) (actualBalanceAt ⟨fork, fin⟩ i.toNat)
     ((toSplit.append run).pinPartialPaid i) increment upper funded
   exact loss.trans (Nat.add_le_add_right (Nat.add_le_add_right paid _) _)
