@@ -807,4 +807,82 @@ theorem KeptUnlessSlashed.of_processSlashings {f : Fork} (electra : .pectra ≤ 
   refine ⟨fun open' => ?_, fun slashed => flags ▸ slashed⟩
   rw [kept i (flags ▸ open')]
 
+/-- A position unslashed at a later state was unslashed at an earlier one, since flags persist. -/
+theorem slashedFlagAt_open_of_persistence {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} (persists : SlashedPersistence s t) {i : Nat}
+    (open' : slashedFlagAt t i ≠ some true) : slashedFlagAt s i ≠ some true := by
+  intro slashed
+  cases found : s.validators.data[i]? with
+  | none => simp [slashedFlagAt, found] at slashed
+  | some v =>
+    simp only [slashedFlagAt, found, Option.map_some, Option.some.injEq] at slashed
+    obtain ⟨w, located, flagged⟩ := persists i v found slashed
+    exact open' (by simp [slashedFlagAt, located, flagged])
+
+open DirectSafety in
+/-- **From PQ, no slashing event of a run lowers a position unslashed at the run's end.**
+
+The run starts from a state that holds the invariant of the transition. -/
+theorem Run.slashings_kept {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (holds : Invariant x.state) (run : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events) :
+    ∀ e ∈ events, e.source = .slashings → ∀ i, slashedFlagAt y.state i ≠ some true →
+      actualBalanceAt e.before i ≤ actualBalanceAt e.after i := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    intro e member
+    cases member
+  | @snoc m z pre step ih =>
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    have back := step.slashedPersistence
+    have prior : ∀ e ∈ earlier, e.source = .slashings → ∀ i, slashedFlagAt z.state i ≠ some true →
+        actualBalanceAt e.before i ≤ actualBalanceAt e.after i := fun e member source i open' =>
+      ih earlierOk e member source i (slashedFlagAt_open_of_persistence back open')
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      intro e member source i open'
+      rcases List.mem_append.mp member with old | new
+      · exact prior e old source i open'
+      obtain ⟨⟨fork, s, t, later, before, after, operation⟩, persists⟩ :=
+        step.balanceEvents_slashings_any_fork (pre.invariant holds) addedOk e new source
+      have electra : .pectra ≤ fork :=
+        Nat.le_trans (by decide) (Nat.le_trans pq
+          (Nat.le_trans (fork_le_of_chainSteps pre.chainSteps) later))
+      have kept : KeptUnlessSlashed i s t := by
+        rcases operation with ok | ⟨_, ok⟩ | ⟨_, ok⟩
+        · exact .of_processSlashings electra ok i
+        · exact .of_processProposerSlashing ok i
+        · exact .of_processAttesterSlashing ok i
+      rw [after] at persists
+      rw [before, after]
+      exact kept.1 (slashedFlagAt_open_of_persistence persists open')
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      exact prior
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, a position unslashed at a run's end pays only penalty and inactivity debits.**
+
+The slashing events of the run lower it by nothing, so its `StakeFall.penalties` are those debits.
+-/
+theorem Run.penalties_eq_debits_of_unslashed {checks : SignatureChecks}
+    {x y : ForkedBeaconState preset} (holds : Invariant x.state) (run : Run config checks x y)
+    (pq : .pq ≤ x.fork) {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) {j : Nat}
+    (open' : slashedFlagAt y.state j ≠ some true) :
+    StakeFall.penalties j events = (events.map (penaltyDebit j)).sum := by
+  have kept := run.slashings_kept holds pq replayed
+  unfold StakeFall.penalties
+  congr 1
+  refine List.map_congr_left fun e member => ?_
+  by_cases slashing : e.source = .slashings
+  · have le := kept e member slashing j open'
+    simp only [StakeFall.penaltyFall, penaltyDebit, slashing]
+    simp only [reduceCtorEq, or_true, ↓reduceIte, or_self]
+    omega
+  · simp only [StakeFall.penaltyFall, penaltyDebit, slashing, or_false]
+
 end EthLib.Consensus
