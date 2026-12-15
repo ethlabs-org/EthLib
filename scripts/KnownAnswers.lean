@@ -330,13 +330,13 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
 
 /-- Why a PQ fork case is historical: no test writes it at the current regeneration pin.
 
-Its bytes, from d6491af02, predate the PTC redraw, the `sweep_threshold` field and the 40-byte keys.
+Its bytes, from d6491af02, predate the PTC redraw, `sweep_threshold` and the 40-byte keys.
 
 Its test was already gone at 60f972c2b (task 395); 3cfe84014 (task 454) is the current pin. -/
 def noTestAtPin : String :=
-  "historical fixture of d6491af02: no test writes it at 3cfe84014, the current regeneration pin (task 454)"
+  "historical fixture of d6491af02: no test writes it at 3cfe84014, the current pin (task 454)"
 
-/-- The historical PQ fork cases, which no regeneration since 60f972c2b (pq-orbit-swarm task 395) could write.
+/-- The historical PQ fork cases, which no regeneration since 60f972c2b (task 395) could write.
 
 Every other fork case runs. -/
 def pqPending : List (String × String) := [
