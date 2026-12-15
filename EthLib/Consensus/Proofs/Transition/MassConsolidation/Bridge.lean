@@ -4,19 +4,19 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
 public import EthLib.Consensus.Proofs.Mutators
 
 /-!
-# The checked transfers of the PQ upgrade refine `move`
+# The checked transfers of the PQ upgrade refine `transfer`
 
-`apply_upgrade_consolidation` (fork.md:117–130 at d6491af02) moves a balance in two writes.
+`apply_upgrade_consolidation` (fork.md :104–123 at b2ac52cef) moves an amount in two writes.
 
-It raises the target's balance by the source's balance, with a checked addition.
+It raises the target's balance by the amount, with a checked addition.
 
-Then it sets the source's balance to zero.
+Then it lowers the source's balance by the amount, stopping at zero.
 
-A successful call is Accounting's `move` on the balances read as natural numbers.
+A successful call is Accounting's `transfer` on the balances read as natural numbers.
 
-A successful fold of such calls is the fold of `move`, in the same order.
+A successful fold of such calls is the fold of `transfer`, in the same order.
 
-So Accounting's `credit`, `conserved` and `orderIndependent` hold for the executable transfers.
+So Accounting's `foldl_transfer_apply` and `transfer_perm` hold for the executable transfers.
 
 The threshold pass of `process_validator_pq_registrations` writes only validators.
 
@@ -50,81 +50,66 @@ private theorem balanceOf_setValidator {b b' : BeaconState preset .hegota} {i : 
   obtain ⟨_, rfl⟩ := setValidator_ok set
   rfl
 
-/-- A successful `apply_upgrade_consolidation` is `move` on the balances.
+/-- An executable transfer as an Accounting event: its source, its target and its amount in Gwei. -/
+def transferEvent (t : ValidatorIndex × ValidatorIndex × Gwei) :
+    ValidatorIndex × ValidatorIndex × Nat :=
+  (t.1, t.2.1, t.2.2.toNat)
 
-It needs no premise on its endpoints: when they are equal, both give that balance zero. -/
+/-- **A successful `apply_upgrade_consolidation` is `transfer` on the balances** (b2ac52cef).
+
+The target gains `amount`, then the source loses it, stopping at zero.
+
+It needs no premise on its endpoints or the amount. -/
 theorem balanceOf_applyUpgradeConsolidation {pre post : BeaconState preset .hegota}
-    {source target : ValidatorIndex}
-    (ok : applyUpgradeConsolidation pre source target = .ok post) :
-    balanceOf post = move (balanceOf pre) (source, target) := by
-  unfold applyUpgradeConsolidation at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨_, _, amount, read, mid, raised, cleared, zeroed, _, _, written⟩ := ok
+    {source target : ValidatorIndex} {amount : Gwei}
+    (ok : applyUpgradeConsolidation pre source target amount = .ok post) :
+    balanceOf post = transfer (balanceOf pre) (source, target, amount.toNat) := by
+  obtain ⟨b1, b2, sv, bal, raised, lowered, -, -, -, written⟩ := applyUpgradeConsolidation_ok ok
   rw [balanceOf_setValidator written]
-  obtain ⟨_, rfl⟩ := setBalance_ok zeroed
+  unfold decreaseBalance at lowered
+  simp only [bind_ok_iff] at lowered
+  obtain ⟨cur, curOk, zeroed⟩ := lowered
+  obtain ⟨sIn, rfl⟩ := setBalance_ok zeroed
   obtain ⟨tIn, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
-  rw [getBalance_eq_getBalanceAt, getBalanceAt_eq_ok_iff] at read
+  rw [getBalance_eq_getBalanceAt, getBalanceAt_eq_ok_iff] at curOk
   have key : ∀ {a b : ValidatorIndex}, a.toNat = b.toNat ↔ a = b := UInt64.toNat_inj
+  have added : (pre.balances.data[target.toNat] + amount).toNat =
+      pre.balances.data[target.toNat].toNat + amount.toNat := by
+    rw [UInt64.toNat_add]; exact Nat.mod_eq_of_lt fits
   funext i
-  simp only [balanceOf, move, BeaconState.putBalance, Array.getElem?_set, key]
+  simp only [balanceOf, transfer, BeaconState.putBalance, Array.getElem?_set, key]
   by_cases hs : i = source
   · subst hs
-    simp
+    -- The source loses the amount from what it holds after the target's gain.
+    simp only [↓reduceIte, Option.getD_some]
+    rw [Uint64.toNat_saturatingSub]
+    simp only [BeaconState.putBalance, Array.getElem?_set, key] at curOk
+    by_cases ht : i = target
+    · subst ht
+      simp only [↓reduceIte, Option.some.injEq] at curOk
+      rw [← curOk, added]
+      simp [Array.getElem?_eq_getElem tIn]
+    · simp only [Ne.symm ht, ↓reduceIte] at curOk
+      simp [ht, curOk]
   · by_cases ht : i = target
     · subst ht
-      simp [Ne.symm hs, hs, Array.getElem?_eq_getElem tIn, read, UInt64.toNat_add,
-        Nat.mod_eq_of_lt fits]
+      simp [Ne.symm hs, hs, Array.getElem?_eq_getElem tIn, added]
     · simp [hs, ht, Ne.symm hs, Ne.symm ht]
 
-/-- A successful fold of the transfers is the fold of `move`, in the same order. -/
+/-- A successful fold of the transfers is the fold of `transfer`, in the same order. -/
 theorem balanceOf_foldlM_applyUpgradeConsolidation :
-    ∀ {es : List (ValidatorIndex × ValidatorIndex)} {pre post : BeaconState preset .hegota},
-      es.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok post →
-      balanceOf post = es.foldl move (balanceOf pre)
+    ∀ {es : List (ValidatorIndex × ValidatorIndex × Gwei)} {pre post : BeaconState preset .hegota},
+      es.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) pre = .ok post →
+      balanceOf post = (es.map transferEvent).foldl transfer (balanceOf pre)
   | [], pre, post, ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
     subst ok
     rfl
-  | (s, t) :: es, pre, post, ok => by
+  | t :: es, pre, post, ok => by
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨mid, step, rest⟩ := ok
-    rw [List.foldl_cons, ← balanceOf_applyUpgradeConsolidation step]
+    rw [List.map_cons, List.foldl_cons, transferEvent, ← balanceOf_applyUpgradeConsolidation step]
     exact balanceOf_foldlM_applyUpgradeConsolidation rest
-
-/-- The exact credit of a successful fold: each index holds the balances that end there. -/
-theorem foldlM_credit {xs : List ValidatorIndex} (unique : xs.Nodup)
-    {es : List (ValidatorIndex × ValidatorIndex)}
-    (valid : ∀ e ∈ es, e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2) {pre post : BeaconState preset .hegota}
-    (ok : es.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok post)
-    {j : ValidatorIndex} (hj : j ∈ xs) :
-    balanceOf post j =
-      (xs.map fun i => if destination es i = j then balanceOf pre i else 0).sum := by
-  rw [balanceOf_foldlM_applyUpgradeConsolidation ok]
-  exact credit xs unique _ es valid j hj
-
-/-- A successful fold conserves the sum of the balances over `xs`. -/
-theorem foldlM_conserved {xs : List ValidatorIndex} (unique : xs.Nodup)
-    {es : List (ValidatorIndex × ValidatorIndex)}
-    (valid : ∀ e ∈ es, e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2) {pre post : BeaconState preset .hegota}
-    (ok : es.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok post) :
-    (xs.map (balanceOf post)).sum = (xs.map (balanceOf pre)).sum := by
-  rw [balanceOf_foldlM_applyUpgradeConsolidation ok]
-  exact conserved xs unique _ es valid
-
-/-- Two successful folds of permuted transfers leave each balance in `xs` the same.
-
-The sources must be distinct, and no target may be a source. -/
-theorem foldlM_orderIndependent {xs : List ValidatorIndex} (unique : xs.Nodup)
-    {es fs : List (ValidatorIndex × ValidatorIndex)} (perm : es.Perm fs)
-    (valid : ∀ e ∈ es, e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2)
-    (sources : (es.map Prod.fst).Nodup) (terminal : ∀ e ∈ es, e.2 ∉ es.map Prod.fst)
-    {pre first second : BeaconState preset .hegota}
-    (okE : es.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok first)
-    (okF : fs.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) pre = .ok second)
-    {j : ValidatorIndex} (hj : j ∈ xs) : balanceOf first j = balanceOf second j := by
-  rw [balanceOf_foldlM_applyUpgradeConsolidation okE,
-    balanceOf_foldlM_applyUpgradeConsolidation okF]
-  exact orderIndependent xs unique _ perm valid sources terminal j hj
 
 /-! ## The whole registration pass -/
 
@@ -140,10 +125,10 @@ private theorem balanceOf_upgradeRegistrationSteps {targets : List ValidatorInde
 
 The pass succeeds only if its transfers succeed, and its other loops keep every balance.
 
-From ad64fb622 a transfer that would leave its target above the cap is skipped. -/
+From b2ac52cef each transfer moves its own amount, which it carries. -/
 theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
-    balanceOf merged = (appliedConsolidations pre).foldl move (balanceOf pre) := by
+    balanceOf merged = ((appliedTransfers pre).map transferEvent).foldl transfer (balanceOf pre) := by
   obtain ⟨creds, thresholds, first, credsOk, sub, transfers, steps⟩ :=
     mergeConsolidationRegistrations_ok ok
   have same : balanceOf creds = balanceOf pre := by
@@ -153,74 +138,60 @@ theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState pres
   rw [balanceOf_upgradeRegistrationSteps steps,
     balanceOf_foldlM_applyUpgradeConsolidation transfers, same]
 
-/-! ## The transfers of the applied pairs
+/-! ## The transfers of the applied pairs -/
 
-From ad64fb622 the first loop skips a pair whose two balances exceed the cap plus one increment.
+/-- The events of the applied transfers name the applied pairs. -/
+theorem map_fst_transferEvents (pre : BeaconState preset .hegota) :
+    ((appliedTransfers pre).map transferEvent).map (fun e => (e.1, e.2.1)) =
+      appliedConsolidations pre := by
+  simp [appliedConsolidations, transferEvent, List.map_map, Function.comp_def]
 
-So the upgrade moves balances only along `appliedConsolidations`, the pairs it applies, in order.
+/-- With distinct owners, the applied transfers have distinct sources, and no target is a source.
 -/
-
-/-- The applied pairs have distinct endpoints, both in any list `xs` that holds every owner. -/
-private theorem appliedConsolidations_valid {pre : BeaconState preset .hegota}
-    {xs : List ValidatorIndex}
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs) :
-    ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
-      e.1 ∈ xs ∧ e.2 ∈ xs ∧ e.1 ≠ e.2 := fun e member =>
-  getConsolidationTargets_removeUnfinalizedRegistrations_valid inside e
-    ((appliedConsolidations_sublist _).subset member)
-
-/-- After the registration pass, each index of `xs` holds the balances that applied pairs end there.
-
-`xs` holds every owner of a registration of the Heze state, so the applied pairs are valid.
-
-A skipped pair itself transfers nothing. -/
-theorem upgradeTransfers_credit {pre merged : BeaconState preset .hegota}
-    {xs : List ValidatorIndex} (unique : xs.Nodup)
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
-    {j : ValidatorIndex} (hj : j ∈ xs) :
-    balanceOf merged j = (xs.map fun i =>
-      if destination (appliedConsolidations (removeUnfinalizedRegistrations pre)) i = j then
-        balanceOf pre i else 0).sum := by
-  rw [balanceOf_mergeConsolidationRegistrations ok]
-  exact credit xs unique _ _ (appliedConsolidations_valid inside) j hj
-
-/-- The registration pass conserves the sum of the balances over `xs`.
-
-`xs` holds every owner of a registration of the Heze state.
-
-A skipped pair moves nothing, and an applied pair moves its source's balance to its target. -/
-theorem upgradeTransfers_conserved {pre merged : BeaconState preset .hegota}
-    {xs : List ValidatorIndex} (unique : xs.Nodup)
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
-    (xs.map (balanceOf merged)).sum = (xs.map (balanceOf pre)).sum := by
-  rw [balanceOf_mergeConsolidationRegistrations ok]
-  exact conserved xs unique _ _ (appliedConsolidations_valid inside)
-
-/-- Any successful order of the applied transfers leaves each balance of `xs` as the pass leaves it.
-
-The sources are distinct, and by distinct owners no target is a source.
-
-Which pairs apply still depends on the order in which the cap reads them. -/
-theorem upgradeTransfers_perm {pre merged second : BeaconState preset .hegota}
-    {xs : List ValidatorIndex} (unique : xs.Nodup) (owners : OwnersDistinct pre (by decide))
-    (inside : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ∈ xs)
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
-    {fs : List (ValidatorIndex × ValidatorIndex)}
-    (perm : (appliedConsolidations (removeUnfinalizedRegistrations pre)).Perm fs)
-    (okF : fs.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2)
-      (removeUnfinalizedRegistrations pre) = .ok second)
-    {j : ValidatorIndex} (hj : j ∈ xs) : balanceOf merged j = balanceOf second j := by
-  -- A target at 8,191 ETH with sources at 2 and 1 ETH, under the cap 8,193 ETH, applies only one.
-  --
-  -- In that order the 2 ETH source applies at exactly 8,193 ETH; reversed, the 1 ETH source does.
-  have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
-  rw [balanceOf_mergeConsolidationRegistrations ok, balanceOf_foldlM_applyUpgradeConsolidation okF]
-  refine orderIndependent xs unique _ perm (appliedConsolidations_valid inside)
-    ((getConsolidationTargets_sources_nodup _).sublist (sub.map _)) (fun e member named => ?_) j hj
-  exact getConsolidationTargets_target_not_mem_sources
-    (ownersDistinct_removeUnfinalizedRegistrations owners) e (sub.subset member)
+theorem appliedTransfers_sources_terminal {pre : BeaconState preset .hegota}
+    (owners : OwnersDistinct pre (by decide)) :
+    (((appliedTransfers pre).map transferEvent).map Prod.fst).Nodup ∧
+      ∀ e ∈ (appliedTransfers pre).map transferEvent,
+        e.2.1 ∉ ((appliedTransfers pre).map transferEvent).map Prod.fst := by
+  have sub := appliedConsolidations_sublist pre
+  have firsts : ((appliedTransfers pre).map transferEvent).map Prod.fst =
+      (appliedConsolidations pre).map Prod.fst := by
+    rw [← map_fst_transferEvents pre]; simp [List.map_map, Function.comp_def]
+  rw [firsts]
+  refine ⟨(getConsolidationTargets_sources_nodup _).sublist (sub.map _), fun e member named => ?_⟩
+  have pair : (e.1, e.2.1) ∈ appliedConsolidations pre := by
+    rw [← map_fst_transferEvents pre]; exact List.mem_map_of_mem member
+  exact getConsolidationTargets_target_not_mem_sources owners _ (sub.subset pair)
     ((sub.map _).subset named)
+
+/-- **After the registration pass, each balance is the Heze one, plus inflows, less outflows.**
+
+With distinct owners, a source receives nothing and sends its amount, stopping at zero.
+
+A target receives the amounts of its sources, and every other index keeps its balance. -/
+theorem upgradeTransfers_balance {pre merged : BeaconState preset .hegota}
+    (owners : OwnersDistinct pre (by decide))
+    (ok : mergeConsolidationRegistrations pre = .ok merged) (x : ValidatorIndex) :
+    balanceOf merged x = balanceOf pre x +
+        inflowOf ((appliedTransfers pre).map transferEvent) x -
+      outflowOf ((appliedTransfers pre).map transferEvent) x := by
+  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal owners
+  rw [balanceOf_mergeConsolidationRegistrations ok, foldl_transfer_apply _ sources terminal]
+
+/-- **Any successful order of the applied transfers leaves every balance as the pass leaves it.**
+
+Each transfer keeps its amount; with distinct owners the sources are distinct, and no target is
+a source.
+
+Which transfers apply, and their amounts, still depend on the order of the merge loop. -/
+theorem upgradeTransfers_perm {pre merged second : BeaconState preset .hegota}
+    (owners : OwnersDistinct pre (by decide))
+    (ok : mergeConsolidationRegistrations pre = .ok merged)
+    {fs : List (ValidatorIndex × ValidatorIndex × Gwei)} (perm : (appliedTransfers pre).Perm fs)
+    (okF : fs.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) pre = .ok second) :
+    balanceOf merged = balanceOf second := by
+  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal owners
+  rw [balanceOf_mergeConsolidationRegistrations ok, balanceOf_foldlM_applyUpgradeConsolidation okF]
+  exact transfer_perm _ (perm.map _) sources terminal
 
 end EthLib.Consensus.MassConsolidation
