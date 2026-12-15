@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.HeadVoteReads
 
 They are the cores of the justified state, of the two balance sources, and of the pulled-up head.
 
-Source: phase0/fast-confirmation.md:243-275, 585-700 and 770-1063 at c9ff9d9a8.
+Source: phase0/fast-confirmation.md:243-275, 585-725 and 770-1063 at c9ff9d9a8.
 -/
 
 @[expose] public section

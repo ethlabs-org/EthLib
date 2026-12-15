@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.CoreVoteReads
 
 The walk, its weights and the boost read the votes of the justified state's current core.
 
-Source: gloas/fork-choice.md:536-676 and pq/fork-choice.md:332-416 at c9ff9d9a8.
+Source: gloas/fork-choice.md:536-675 and pq/fork-choice.md:332-415 at c9ff9d9a8.
 -/
 
 @[expose] public section

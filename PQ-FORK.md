@@ -311,13 +311,40 @@ The timely target flag agrees at each core member that is registered and unslash
 Equal lengths plus target-bit agreement on the whole core imply the new premise (`TargetFlagsAgree.of_size`); equal lengths are not needed.
 `Store.getAncestor_congr_blocks` shows that a walk to an ancestor reads only the blocks, with the error equal too.
 
-### No theorem at the head
+### The head and fast confirmation read the votes of four cores (pq-orbit c9ff9d9a8, pq-orbit-swarm task 427)
 
-These theorems are not composed into a theorem about the head.
-`get_slot_committee` calls `get_head` (pq/fork-choice.md:433 at ff59f2288), and the pulled-up head state and the current target also follow the head.
-EthLib takes the head as an argument, and `Store.onFastConfirmation` computes it once with `getHead`, which reads the votes of the justified state's core.
-Votes can move the head, and with it the committees and the states that these functions read.
-So the fast-confirmation theorems above fix the head, and a theorem that the derived inputs stay the same is a separate step.
+The theorems above fix the head, and the head itself reads votes.
+`get_slot_committee`, `get_pulled_up_head_state` and `get_current_target` each call `get_head` (pq/fork-choice.md:433 and phase0/fast-confirmation.md:173-179 and 243-254 at c9ff9d9a8).
+`Proofs/ForkChoice/HeadVoteReads.lean` and `Proofs/ForkChoice/FastConfirmation/VoteReads.lean` close that step, with spec lines at `pq-orbit` c9ff9d9a8.
+
+**The head.**
+`Store.getHead_withVotes` gives the same head on a store whose latest messages and equivocators change, under two premises.
+`JustifiedVotesAgree` asks the messages and equivocations to agree at the unslashed members of the justified state's current core; the weights read them through the justified tally (gloas/fork-choice.md:572-594, pq/fork-choice.md:345-364).
+`BoostEquivocatorsAgree` asks the equivocations to agree at the justified core's members in the committees of the boosted block's parent, slashed members included.
+`should_apply_proposer_boost` asks `is_head_weak` of that parent (gloas/fork-choice.md:536-566), and `is_head_weak` adds every equivocator of the justified core in the parent's committees with no slashed filter (pq/fork-choice.md:403-412).
+That is not a spec defect: those members are in the justified core, and upstream Gloas `is_head_weak` counts slashed equivocators too.
+The control `HeadWeakSlashedControl.boost_needed` shows the premise cannot be dropped.
+Two stores agree on the unslashed justified core, which is empty, and differ only in one slashed core member of the head's committee, and `isHeadWeak` decides differently.
+The rest of the walk holds no vote: the viable-leaf filter, the children, the tiebreaker and its payload-committee votes, the boost root and timeliness, and the unrealized justifications are kept by `Store.withVotes`.
+The walk is proved by strong induction on `nodeRank`, through `filterNodeTree_withVotes`, `getWeight_withVotes`, `heaviestChild_withVotes` and `getHeadFrom_withVotes`.
+So the inputs derived from the head are equal too: `getSlotCommittee_ofHead_withVotes`, `getPulledUpHeadState_ofHead_withVotes` and `getCurrentTarget_ofHead_withVotes`.
+
+**Fast confirmation.**
+`Store.onFastConfirmation_withVotes` gives the same result when the votes agree on the union of four cores.
+
+| Core | State | Read by |
+|---|---|---|
+| J | the justified checkpoint's state | the head, as above |
+| C | the state of `currentEpochObservedJustifiedCheckpoint` after the update | `findLatestConfirmedDescendant`, through `isOneConfirmed` (phase0/fast-confirmation.md:273-275, 585-591) |
+| Pv | the state of `previousEpochObservedJustifiedCheckpoint` after the update | `isConfirmedChainSafe`, only at an epoch's start slot (phase0/fast-confirmation.md:265-267, 609-646) |
+| P | the head's state pulled up to the current epoch | `getCurrentTargetScore` and `computeHonestFfgSupportForCurrentTarget`, which take it as the balance source (phase0/fast-confirmation.md:658-684, 694-725) |
+
+On C, Pv and P, `CoreVotesAgree` asks the messages to agree at the members unslashed in that state, and the equivocations at every member, since `getEquivocationScoreOf` counts slashed members.
+The premise on Pv is asked only when the current slot starts an epoch.
+The premise on P is asked on every path, so its necessity on each path is not claimed.
+So a vote outside this union changes no result, and no spec finding arises.
+The union is wider than "the justified core and the balance source's core": the previous balance source and the pulled-up head state are read too.
+The per-function theorems at a fixed head are `computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`.
 
 ### The test of justification
 

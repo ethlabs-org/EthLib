@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The head and fast confirmation read the votes of four cores
+
+pq-orbit-swarm task 427: from PQ, the head and each fast-confirmation function give the same result on two stores that differ only in votes outside the cores they read.
+
+- New (`Proofs/ForkChoice/HeadVoteReads.lean`): `Store.JustifiedVotesAgree` and `Store.BoostEquivocatorsAgree`, with `Store.getHead_withVotes`, `Store.getWeight_withVotes`, `Store.weighNode_withVotes`, `Store.heaviestChild_withVotes`, `Store.getHeadFrom_withVotes` and `Store.shouldApplyProposerBoost_withVotes`.
+- New: `Store.getSlotCommittee_ofHead_withVotes`, `Store.getPulledUpHeadState_ofHead_withVotes` and `Store.getCurrentTarget_ofHead_withVotes`: the inputs that follow the head.
+- New: the frame simp lemmas `Store.filterNodeTree_withVotes`, `getFilteredNodeTree_withVotes`, `isViableLeaf_withVotes`, `getNodeChildren_withVotes`, `nodeRank_withVotes`, `tiebreaker_withVotes`, `isPreviousSlotPayloadDecision_withVotes`, `ptcTimely_withVotes`, `getProposerScore_withVotes`, `getCheckpointBlock_withVotes`, `getVotingSource_withVotes`, `unrealizedJustification_withVotes`, `getCurrentSlot_withVotes`, `getCurrentStoreEpoch_withVotes`, `proposerBoostRoot_withVotes`, `blocks_withVotes`, `finalizedCheckpoint_withVotes` and `unrealizedJustifiedCheckpoint_withVotes`.
+- New (`Proofs/ForkChoice/FastConfirmation/VoteReads.lean`): `Store.CoreVotesAgree`, `Store.VotesAgreeOn.mono` and `Store.EquivocatorsAgreeOn.mono`, with `Store.onFastConfirmation_withVotes` over the four cores of the justified state, the two balance sources and the pulled-up head state.
+- New: `Store.computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`, and the frame simp lemmas `getBlockEpoch_withVotes`, `computeCommitteeWeightAndMembers_withVotes`, `getAncestorRoots_withVotes` and `updateFastConfirmationVariables_withVotes`.
+- New control (`review/pq-ring/PqRing/HeadWeakSlashedControl.lean`): `boost_needed`, the boost reads a slashed justified-core member's equivocation.
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
