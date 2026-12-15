@@ -94,7 +94,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     -- upgrade_to_pq copies the header, and its filter does not write it.
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost
-    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
     replace midOk := upgradeToPqMerged_redraw midOk
     obtain ⟨_, _, midOk, -, rfl⟩ := midOk
     unfold upgradeToPqMergedLookahead at midOk

@@ -131,6 +131,47 @@ Each change removes a premise, a disjunct or a summand that is always absent or 
   So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
   `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
   `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
+### The PQ participation flag weights have names
+
+`pq-orbit` b4a00e5ab names the weights that PQ gives the participation flags; no value or behaviour changes.
+
+- New: `TIMELY_SOURCE_WEIGHT_PQ` (15), `TIMELY_HEAD_WEIGHT_PQ` (15) and `PARTICIPATION_FLAG_WEIGHTS_PQ` (`[15, 26, 15]`) in `Consensus/Constants.lean`, which `participationFlagWeight` reads from PQ in place of the inline list.
+  Altair's `TIMELY_SOURCE_WEIGHT`, `TIMELY_HEAD_WEIGHT` and `PARTICIPATION_FLAG_WEIGHTS` keep 14, 14 and `[14, 26, 14]`.
+
+### The upgrade to PQ drops unfinalized builder registrations too
+
+`pq-orbit` ab9d310cc makes the first step of `upgrade_to_pq` drop the validator and the builder registrations last written after the finalized slot, and `get_validator_pq_registrations` keeps only its derived-key test (pq-orbit-swarm task 403).
+The specification pin moves to ab9d310cc.
+
+- **Behaviour change, definition change:** `removeUnfinalizedRegistrations` also filters `builderPqRegistrations`, by the same test as the validator registrations.
+
+  ```text
+  old: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations }
+  new: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations, builderPqRegistrations := finalized builder registrations }
+  ```
+  A builder whose otherwise eligible registration was last written after the finalized slot counts as unregistered: it takes the key derived from its BLS key, becomes withdrawable by the upgrade epoch (an earlier withdrawable epoch is kept), and its pending payments are settled or cleared as for a builder that never registered.
+  A registration of a derived key was already ignored, so only an otherwise eligible one changes the output.
+- **Behaviour change, same text:** the statements below read the builder registrations of the filtered state, which now holds only finalized ones.
+  Each keeps its text; its meaning changes from "the builder registrations of `pre`" to "the finalized builder registrations of `pre`".
+  - `upgradeToPq_builderFields`: `post.builders _ = computeBuilders merged`, and the payments and withdrawals of `computeBuilderPendingPayments merged` and `computeBuilderPendingWithdrawals merged`.
+    Old meaning: a builder with an otherwise eligible registration keeps its epochs and its payments. New meaning: only a builder with a finalized, otherwise eligible registration does.
+  - `upgradeToPqMerged_builderFields`, `upgradeToPqMergedLookahead_steps`, `computeBuilders`, `isRegisteredBuilder`, `isRegisteredBuilder_eq_isSome`, `upgradeBuilderPqData`, `upgradeBuilderRegistrations`, `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals`, when applied to `removeUnfinalizedRegistrations pre`, as the upgrade applies them.
+  - `mergedPayments_named`, `PqUpgradeObligations`, the obligation field of `PqUpgradeTotal`, and the `merged` premise of `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`: their payment and quorum conjuncts quantify over the filtered state, which changes.
+    The requirements themselves do not: they check payment builder indices and the quorum, which read the builder list and the balances, not registration status.
+    What changes is settlement: the payments that the upgrade settles or clears now include those of builders with an unfinalized registration.
+  The statements on `pre` and `post` alone, such as `BuilderDebtCovered.upgradeToPq`, `paymentAt_upgradeToPq` and `upgradeToPq_registryKeysAt`, keep their text and their meaning.
+- **Statement change:** `removeUnfinalizedRegistrations_shape` names the builder registrations it writes.
+
+  ```text
+  old: ∃ vs bs registrations consolidations withdrawals, merged = { pre with validators := vs, balances := bs, validatorPqRegistrations := registrations, pendingConsolidations := consolidations, pendingPartialWithdrawals := withdrawals }
+  new: ∃ vs bs registrations builderRegistrations consolidations withdrawals, merged = { pre with …, builderPqRegistrations := builderRegistrations, … }
+  ```
+- **Renamed:** `upgradeValidatorRegistrations` is `getValidatorPqRegistrations`, the name of the specification, and `upgradeValidatorRegistrations_eq_filter` is `getValidatorPqRegistrations_eq_filter`; both keep their statements.
+- New: `BuilderRegistrationsFinalized`, `withFinalizedValidatorRegistrations` and `upgradeToPq_eq_finalized` (`Proofs/Transition/UpgradePq.lean`).
+  `upgradeToPq_eq_finalized` is the bridge to task 391: when every builder registration of `pre` is finalized, `upgradeToPq` equals the upgrade of task 391, which filtered the validator registrations only.
+- Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot, with no earlier withdrawable epoch, withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
+- Known answers: the new fork case `fork_drops_unfinalized_builder_registrations`; no other case changes.
+
 ### The core charges entry by quorum drift and keeps members until exit
 
 `pq-orbit` 5f07d0fe8 (head 8474b4377) replaces the core entry rule, and the specification pin moves to it (pq-orbit-swarm task 396).

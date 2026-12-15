@@ -92,6 +92,14 @@ directories = ["tests/consensus/pq"]
 commit = "3ae1fd48777b1adaa6f71089de0563cf399a6127"
 directories = ["tests/consensus/pq"]
 
+# `fork_drops_unfinalized_builder_registrations`, from its own test at the upgrade that drops
+# unfinalized builder registrations, as it does validator registrations.
+# The commit carries Electra's cap and the drift-weighted core churn.
+# `tests/consensus/pq/README.md` gives the command.
+[repositories."ethlabs-org/consensus-specs (PQ builder registration finality)"]
+commit = "ab9d310cc46eaeaf88d643bf84853e96185a856a"
+directories = ["tests/consensus/pq"]
+
 # The attesting-set update cases of the drift-weighted core churn (5f07d0fe8), from its own tests.
 [repositories."ethlabs-org/consensus-specs (PQ drift-weighted core churn)"]
 commit = "8474b4377e38dbdbff3064bfce86d9ce35723420"

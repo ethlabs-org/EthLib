@@ -1383,8 +1383,9 @@ theorem flagValue_le (fork : Fork) (flags : ParticipationFlags) (base : Nat) :
   refine bound.trans (Nat.le_of_eq ?_)
   by_cases pq : Fork.pq ≤ fork <;>
     simp [flagWeightTotal, participationFlagWeight, pq, List.finRange_succ,
-      PARTICIPATION_FLAG_WEIGHTS,
-      TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT] <;> omega
+      PARTICIPATION_FLAG_WEIGHTS, PARTICIPATION_FLAG_WEIGHTS_PQ, TIMELY_SOURCE_WEIGHT_PQ,
+      TIMELY_HEAD_WEIGHT_PQ, TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT] <;>
+    omega
 
 /-- No base reward weighs nothing. -/
 private theorem flagValue_zero (fork : Fork) (flags : ParticipationFlags) :
