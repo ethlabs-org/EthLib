@@ -773,4 +773,56 @@ theorem not_withdrawn_of_exit_far {f : Fork} {s : BeaconState preset f} (ordered
   have := UInt64.lt_iff_toNat_lt.mp early
   omega
 
+/-- **A key scheduled by the fixed epoch, with no exit, stays not withdrawn while activity holds.**
+
+The later state keeps activity up to the earlier state's fixed epoch, and its exits are ordered.
+
+The key activates by that epoch and has no exit.
+
+So it is active, before and after, at the later of its activation and the current epoch.
+
+An exit in the later state then comes after the current epoch, and its withdrawable epoch does too.
+-/
+theorem not_withdrawn_of_activity_kept {f g : Fork} {z : BeaconState preset f}
+    {r : BeaconState preset g}
+    (active : ∀ epoch ≤ activityFixedEpoch z, ∀ i, isActiveAt r epoch i = isActiveAt z epoch i)
+    (ordered : ExitsOrdered r) {i : ℕ} {v w : Validator}
+    (atZ : z.validators.data[i]? = some v) (atR : r.validators.data[i]? = some w)
+    (unset : v.exitEpoch = FAR_FUTURE_EPOCH) (scheduled : v.activationEpoch ≤ activityFixedEpoch z)
+    (room : (activityFixedEpoch z).toNat < 2 ^ 64 - 1) :
+    ¬ w.withdrawableEpoch < getCurrentEpoch z + 1 := by
+  have fixedNat := activityFixedEpoch_toNat z
+  have currentLe := UInt64.le_iff_toNat_le.mp (getCurrentEpoch_le_activityFixedEpoch z)
+  have actNat := UInt64.le_iff_toNat_le.mp scheduled
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  -- The key is active at the later of its activation and the current epoch, at `z`.
+  let epoch : Epoch := UInt64.ofNat (max v.activationEpoch.toNat (getCurrentEpoch z).toNat)
+  have epochNat : epoch.toNat = max v.activationEpoch.toNat (getCurrentEpoch z).toNat := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have bounded : epoch ≤ activityFixedEpoch z := by
+    rw [UInt64.le_iff_toNat_le, epochNat]
+    omega
+  have activeZ : isActiveAt z epoch i = true := by
+    refine isActiveAt_eq_true_iff.mpr ⟨v, atZ, ?_⟩
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le,
+      UInt64.lt_iff_toNat_lt, epochNat, unset, farNat]
+    omega
+  -- So it is active there at `r`, and its exit comes after it.
+  rw [← active epoch bounded i] at activeZ
+  obtain ⟨w', atR', activeR⟩ := isActiveAt_eq_true_iff.mp activeZ
+  rw [atR, Option.some.injEq] at atR'
+  subst atR'
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeR
+  have exitAfter := UInt64.lt_iff_toNat_lt.mp activeR.2
+  have wdLe := UInt64.le_iff_toNat_le.mp (ordered w (Array.mem_of_getElem? atR))
+  rw [epochNat] at exitAfter
+  intro early
+  have earlyNat := UInt64.lt_iff_toNat_lt.mp early
+  have bounded' := (getCurrentEpoch z).toNat_lt
+  change (getCurrentEpoch z).toNat < 2 ^ 64 at bounded'
+  rw [UInt64.toNat_add, UInt64.toNat_one] at earlyNat
+  change w.withdrawableEpoch.toNat < ((getCurrentEpoch z).toNat + 1) % 2 ^ 64 at earlyNat
+  rw [Nat.mod_eq_of_lt (by omega)] at earlyNat
+  omega
+
 end EthLib.Consensus.Models.Network
