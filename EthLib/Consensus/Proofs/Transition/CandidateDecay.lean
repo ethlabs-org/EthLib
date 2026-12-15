@@ -309,6 +309,12 @@ A departure's price is the validator's effective balance where its exit is booke
 
 A queue budget is its carry at `x` and its churn cap for each epoch from its open epoch at `x`.
 
+So each budget counts `high - earliest(x)` epochs, where `earliest(x)` is the queue's stored epoch.
+
+A stored epoch can lie far before the current epoch of `x`, and then the budget counts those epochs.
+
+`Run.candidates_decay_elapsed` counts from the current epoch, given both stored epochs reach it.
+
 `exitCap` and `cap` bound the exit and the consolidation churn where each step starts. -/
 theorem Run.candidates_decay {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (pq : .pq ≤ x.fork) (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
@@ -351,6 +357,60 @@ theorem Run.candidates_decay {x y : ForkedBeaconState preset} (tail : Run config
     obtain ⟨charge, chargeMember, index, epoch, afterX⟩ :=
       open_charge tail pq upgraded isOpen foundY assigned
     exact ⟨charge, chargeMember, index, afterX, epoch ▸ UInt64.le_iff_toNat_le.mp exitLe⟩
+
+/-- A queue opened no earlier than `current` holds its carry and a cap per epoch from `current`. -/
+theorem queueBudget_le_elapsed {earliest available high cap current : Nat}
+    (opened : current ≤ earliest) :
+    queueBudget earliest available high cap ≤ available + (high - current) * cap := by
+  unfold queueBudget
+  split
+  · exact Nat.add_le_add_left (Nat.mul_le_mul_right _ (by omega)) _
+  · exact Nat.zero_le _
+
+/-- **The candidate decay over the epochs elapsed from `x`.**
+
+Assume both stored queue epochs of `x` are at least its current epoch.
+
+Then the queue term of `Run.candidates_decay` is at most both carries and both caps per epoch.
+
+The epochs run from the current epoch of `x` to `high`. -/
+theorem Run.candidates_decay_elapsed {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (upgraded : config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state)
+    (high : Epoch) (late : getCurrentEpoch x.state ≤ high) (finite : high < FAR_FUTURE_EPOCH)
+    (p : Nat) (positive : 0 < p) (cap exitCap : Nat)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    (exitRates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → ∀ rate : Gwei,
+        exitChurnLimit config u.state = .ok rate → rate.toNat ≤ exitCap)
+    (rates : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → .pectra ≤ u.fork → ∀ rate : Gwei,
+        getConsolidationChurnLimit config u.state = .ok rate → rate.toNat ≤ cap) :
+    let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
+    getCurrentEpoch x.state ≤ x.state.earliestExitEpoch ex →
+    getCurrentEpoch x.state ≤ x.state.earliestConsolidationEpoch ex →
+    (droppedCandidates x y high).card ≤ (slashedCandidates x y).card +
+      cheapDepartures tail high.toNat p +
+      ((x.state.exitBalanceToConsume ex).toNat + (x.state.consolidationBalanceToConsume ex).toNat +
+        (high.toNat - (getCurrentEpoch x.state).toNat) * (exitCap + cap)) / p := by
+  intro ex exitOpen consolidationOpen
+  have bound : (droppedCandidates x y high).card ≤ (slashedCandidates x y).card +
+      cheapDepartures tail high.toNat p +
+      (queueBudget (x.state.earliestExitEpoch ex).toNat (x.state.exitBalanceToConsume ex).toNat
+          high.toNat exitCap +
+        queueBudget (x.state.earliestConsolidationEpoch ex).toNat
+          (x.state.consolidationBalanceToConsume ex).toNat high.toNat cap) / p :=
+    Run.candidates_decay tail pq upgraded high late finite p positive cap exitCap indexable
+      exitRates rates
+  have exitLe := queueBudget_le_elapsed (available := (x.state.exitBalanceToConsume ex).toNat)
+    (high := high.toNat) (cap := exitCap) (UInt64.le_iff_toNat_le.mp exitOpen)
+  have consolidationLe := queueBudget_le_elapsed
+    (available := (x.state.consolidationBalanceToConsume ex).toNat) (high := high.toNat)
+    (cap := cap) (UInt64.le_iff_toNat_le.mp consolidationOpen)
+  refine bound.trans (Nat.add_le_add_left (Nat.div_le_div_right ?_) _)
+  rw [Nat.mul_add]
+  omega
 
 /-- **Within the lookahead, only slashings remove the open candidates.**
 
@@ -582,20 +642,5 @@ theorem Run.coreEntrant_of_decay {x y : ForkedBeaconState preset}
   refine ⟨i, member, fun j inCore same => outside ?_⟩
   simp only [List.mem_toFinset, List.mem_map]
   exact ⟨j, inCore, same⟩
-
-/-- The horizon of the draws on mainnet at this base, with no slashing, cheap booking or carry.
-
-The PQ churn caps are 512 and 256 ETH per epoch, at Electra's maximum effective balance.
-
-At `p = EJECTION_BALANCE` that lets 48 validators leave per epoch.
-
-So 8,192 open candidates keep `SLOTS_PER_EPOCH` for 170 epochs, and 100,000 for 2,082. -/
-theorem candidateHorizon_mainnet :
-    let p := Config.mainnet.EJECTION_BALANCE.toNat
-    let churn := 512 * 10 ^ 9 + 256 * 10 ^ 9
-    churn / p = 48 ∧
-      (8192 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 170 ∧
-      (100000 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 2082 := by
-  decide
 
 end EthLib.Consensus.DirectSafety

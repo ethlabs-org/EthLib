@@ -1,5 +1,6 @@
 import PqRing.TargetExitControl
 import EthLib.Consensus.Proofs.Transition.CandidateDecay
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 
 /-!
 # The slashing and cheap terms of the candidate decay cannot be dropped
@@ -123,5 +124,38 @@ theorem slashing_drops_within_lookahead :
   decide +kernel
 
 #print axioms slashing_drops_within_lookahead
+
+/-- **The elapsed form of a queue budget needs its premise.**
+
+A queue stored at epoch 10, before the current epoch 100, is charged 95 caps through epoch 105.
+
+Counting from the current epoch gives 5 caps.
+
+So `queueBudget_le_elapsed` fails without `current ≤ earliest`.
+
+This is a queue witness, not a reached run. -/
+theorem stale_queue_counts_more :
+    queueBudget 10 0 105 512 = 95 * 512 ∧ ¬ queueBudget 10 0 105 512 ≤ 0 + (105 - 100) * 512 := by
+  decide
+
+/-- The horizon of the draws on mainnet, with no slashing, cheap booking or carry.
+
+The churn caps are `pinExitChurn` and `pinConsolidationChurn` at the largest PQ total.
+
+At `p = EJECTION_BALANCE` they let 48 validators leave per epoch.
+
+So 8,192 open candidates keep `SLOTS_PER_EPOCH` for 170 epochs, and 100,000 for 2,082. -/
+theorem candidateHorizon_mainnet :
+    let p := Config.mainnet.EJECTION_BALANCE.toNat
+    let churn := Models.Network.pinExitChurn Config.mainnet Preset.mainnet +
+      Models.Network.pinConsolidationChurn Config.mainnet Preset.mainnet
+    churn / p = 48 ∧
+      (8192 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 170 ∧
+      (100000 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 2082 := by
+  intro p churn
+  have exit := Models.Network.pinExitChurn_mainnet
+  have consolidation := Models.Network.pinConsolidationChurn_mainnet
+  simp only [churn, exit, consolidation, p]
+  decide
 
 end EthLib.Consensus.CandidateDecayControl
