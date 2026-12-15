@@ -535,14 +535,11 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
 theorem epoch_upgraded {pre : BeaconState Preset.minimal .hegota}
     {post : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok post) :
     getCurrentEpoch post = getCurrentEpoch pre := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
-  rw [liftAccessor, mapError_ok_iff] at mergedOk
+  obtain ⟨merged, mid, mergedOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   have epoch := mergeConsolidationRegistrations_epoch mergedOk
-  obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
-  obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
-  have same : getCurrentEpoch { mid with ptcWindow := fun _ => window } =
+  obtain ⟨lookahead, window, lookaheadOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
+  obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps lookaheadOk
+  have same : getCurrentEpoch { lookahead with ptcWindow := fun _ => window } =
       getCurrentEpoch merged := by
     simp only [getCurrentEpoch, slot]
   rw [same, epoch]
