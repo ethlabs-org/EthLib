@@ -232,7 +232,7 @@ private theorem not_mem_of_getCoreEntrants {state : BeaconState preset fork} {ep
   intro index member
   obtain ⟨rank, ranked, rfl⟩ := List.mem_map.mp member
   obtain ⟨candidate, inside, value⟩ :=
-    List.mem_filterMap.mp ((List.mergeSort_perm _ _).mem_iff.mp ranked)
+    List.mem_filterMap.mp ((Base.mergeSort_perm _ _).mem_iff.mp ranked)
   have step := each candidate inside
   rw [value] at step
   revert step

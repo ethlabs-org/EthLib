@@ -39,7 +39,7 @@ theorem card_getActiveValidatorIndices_le_of_sized (pq : .pq ≤ fork)
   simp only [pq, ↓reduceDIte]
   split
   · rename_i attestingSet setOk
-    rw [AttestingSet.members, (List.mergeSort_perm _ _).length_eq, List.length_append,
+    rw [AttestingSet.members_eq_mergeSort, (List.mergeSort_perm _ _).length_eq, List.length_append,
       Array.length_toList, Array.length_toList]
     have := sized pq epoch attestingSet setOk
     omega

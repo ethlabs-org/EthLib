@@ -1058,7 +1058,7 @@ theorem mem_activationQueue {index : ValidatorIndex}
     ∃ (position : Nat) (validator : Validator), position.toUInt64 = index ∧
       state.validators.data[position]? = some validator ∧
       isEligibleForActivation state validator = true := by
-  simp only [activationQueue, List.mem_map, List.mem_mergeSort] at member
+  simp only [activationQueue_eq, List.mem_map, List.mem_mergeSort] at member
   obtain ⟨⟨eligibleEpoch, queuedIndex⟩, member, equal⟩ := member
   simp only [List.mem_filterMap] at member
   obtain ⟨⟨validator, position⟩, positionOk, selected⟩ := member
@@ -1112,6 +1112,7 @@ theorem activationQueue_nodup (small : state.validators.data.size < 2 ^ 64) :
     rw [Uint64.toNat_toUInt64 (by omega), Uint64.toNat_toUInt64 (by omega)] at equalNat
     omega
   have unique : (entries.map (·.2)).Nodup := List.pairwise_map.mpr distinct
+  rw [activationQueue_eq]
   exact ((List.mergeSort_perm entries _).map (·.2)).nodup_iff.mpr unique
 
 private theorem foldActivateValidator_of_predicate

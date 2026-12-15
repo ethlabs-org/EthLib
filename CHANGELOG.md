@@ -15,6 +15,24 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### The transition sorts with a merge sort the kernel reduces
+
+pq-orbit-swarm task 443 adds `Base/Sort.lean`.
+Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck on every sort of two items, and so on every PQ epoch boundary.
+
+- New: `Base.merge` and `Base.mergeSort`, with `Base.mergeAux_eq`, `Base.merge_eq` and `Base.mergeSort_eq` (equal to Lean core's), `Base.mergeSort_perm`, `Base.mem_mergeSort`, `Base.pairwise_mergeSort`, `Base.length_mergeSort` and `Base.length_merge`.
+- Changed: `AttestingSet.members`, `sortedSet`, `activationQueue`, the entrant, core, rank and orbit sorts of the attesting sets, and the two payload attestation sorts call `Base.mergeSort`.
+  A proof that unfolded one of them reaches Lean core's sort through `AttestingSet.members_eq_mergeSort`, `sortedSet_eq`, `activationQueue_eq` or `Base.mergeSort_eq`.
+- Changed: the proofs of `AttesterActivityControl` and `EntryCreditControl` read the sort through `AttestingSet.members_eq_mergeSort` and `Base.mergeSort_eq`.
+- New control (`review/kernel-controls/KernelControls/EpochCrossingControl.lean`, target `KernelControls`): `crosses`, one slot across an epoch boundary of an eight-validator minimal PQ state, by `decide +kernel`.
+  It took 2 min 33 s and peaked at 22.8 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
+- No existing statement changes.
+### The displacement counts read the churn of a full capped core
+
+pq-orbit-swarm task 464.
+
+- Changed: `displacementThird_386_mainnet`, `displacementTwoThirds_386_mainnet` and their `_tight` forms are renamed `_449` and state 449 ETH an epoch. That is the exit churn of a full capped core with 1,024 orbit members at 32 ETH; the counts bound a spend over `d` epochs whose update limits sum to at most `d` × 449 ETH, for example with a full capped core and an orbit under 65,536 ETH at every update. The counts move from 38,026 to 32,691 and from 76,052 to 65,381 epochs. A full capped core reads at least 448 ETH, so it cannot read 386 ETH, the churn at 6,144 seats.
+
 ### The honest core quorum for light cores
 
 pq-orbit-swarm task 458 adds `Proofs/HonestCoreQuorumLight.lean`.

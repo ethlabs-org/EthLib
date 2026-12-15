@@ -120,7 +120,7 @@ theorem AttestingSetsWellFormed.of_replicate {state : BeaconState preset fork}
     · simp only [pure, Except.pure, Except.ok.injEq] at readOk
       subst readOk
       show (AttestingSet.empty 0 : AttestingSet preset).members = []
-      simp [AttestingSet.members, AttestingSet.empty]
+      simp [AttestingSet.members_eq_mergeSort, AttestingSet.empty]
     · simp [throw, throwThe, MonadExceptOf.throw] at readOk
   refine ⟨fun late read attestingSet readOk => ?_, fun late read attestingSet readOk => ?_,
     fun late read attestingSet readOk => ?_, fun late read attestingSet readOk => ?_⟩
@@ -381,7 +381,7 @@ theorem getCoreEntrants_nodup {state : BeaconState preset fork} {epoch : Epoch}
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
   obtain ⟨each, rfl⟩ := filterMapM_except_ok rankedOk
-  apply ((List.mergeSort_perm _ _).map _).nodup_iff.mpr
+  apply ((Base.mergeSort_perm _ _).map _).nodup_iff.mpr
   rw [List.map_filterMap]
   refine (filterMap_sublist_map (h := id) fun candidate inside => ?_).nodup (by simpa using nodup)
   -- A step keeps a candidate's own index, or nothing.
@@ -482,8 +482,8 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
       simp only [pure, Except.pure, Except.ok.injEq] at middleOk
       subst middleOk
       refine ⟨(AttestingSetsWellFormed.of_replicate empty).of_writeCircular ringOk rfl
-        (by simp [AttestingSet.members, AttestingSet.empty])
-        (by simp [AttestingSet.members, AttestingSet.empty]) ?_, rfl⟩
+        (by simp [AttestingSet.members_eq_mergeSort, AttestingSet.empty])
+        (by simp [AttestingSet.members_eq_mergeSort, AttestingSet.empty]) ?_, rfl⟩
       -- The epoch before is below the current one, inside the window.
       have one : (1 : UInt64) ≤ getCurrentEpoch p := by
         have := UInt64.lt_iff_toNat_lt.mp positive

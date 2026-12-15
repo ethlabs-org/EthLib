@@ -167,7 +167,7 @@ theorem mem_of_getCoreEntrants {state : BeaconState preset fork}
   intro index member
   obtain ⟨rank, ranked, rfl⟩ := List.mem_map.mp member
   obtain ⟨candidate, inside, value⟩ :=
-    List.mem_filterMap.mp ((List.mergeSort_perm _ _).mem_iff.mp ranked)
+    List.mem_filterMap.mp ((Base.mergeSort_perm _ _).mem_iff.mp ranked)
   -- A step keeps a candidate's own index, or nothing.
   have step := each candidate inside
   rw [value] at step
@@ -276,14 +276,14 @@ theorem updateCore_spec {state after : BeaconState preset fork} {pq : .pq ≤ fo
     obtain ⟨rfl, rfl⟩ := computed
     obtain ⟨nodup, inside⟩ := admitEntrants_core (nodup_eraseDups _) kept
       (mem_of_getCoreEntrants entrantsOk) pairOk
-    exact ⟨⟨kept', rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr nodup,
-      fun index member => inside index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
+    exact ⟨⟨kept', rfl⟩, (Base.mergeSort_perm _ _).nodup_iff.mpr nodup,
+      fun index member => inside index ((Base.mergeSort_perm _ _).mem_iff.mp member)⟩
   · -- During a leak a nonempty retained core banks the departed balance.
     obtain ⟨_, -, computed⟩ := bind_ok_iff.mp computed
     simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
     obtain ⟨rfl, rfl⟩ := computed
-    exact ⟨⟨_, rfl⟩, (List.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
-      fun index member => kept index ((List.mergeSort_perm _ _).mem_iff.mp member)⟩
+    exact ⟨⟨_, rfl⟩, (Base.mergeSort_perm _ _).nodup_iff.mpr (nodup_eraseDups _),
+      fun index member => kept index ((Base.mergeSort_perm _ _).mem_iff.mp member)⟩
 
 /-! ## The core update of spec 4f23e3e64 -/
 
@@ -309,7 +309,7 @@ theorem sortByCoreRank_perm {state : BeaconState preset fork} {indices sorted : 
   have names : ranked.map (·.2.2) = indices.map id :=
     map_of_mapM_ok (fun _ _ read => getCoreRank_index read) rankedOk
   rw [List.map_id] at names
-  exact names ▸ (List.mergeSort_perm _ _).map _
+  exact names ▸ (Base.mergeSort_perm _ _).map _
 
 /-- The effective balance at an index as a natural number, 0 where the read fails. -/
 def effectiveBalanceNat (state : BeaconState preset fork) (index : ValidatorIndex) : Nat :=
@@ -818,7 +818,7 @@ theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq 
     refine ⟨⟨after.coreEntryBalance pq, by cases after; rfl⟩, fun _ stored => ?_,
       fun index member => .inr ?_⟩
     · have members := stored _ _ _ previousOk
-      exact ((((List.mergeSort_perm _ _).nodup_iff.mp members).sublist
+      exact ((((Base.mergeSort_perm _ _).nodup_iff.mp members).sublist
         (List.sublist_append_left _ _))).filter _
     · have inKept := (List.mem_filter.mp member).2
       simp only [List.contains_iff_mem] at inKept
@@ -1215,7 +1215,7 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
     have first := (addChecked_ok_iff.mp withChurnValueOk).2
     have second := (addChecked_ok_iff.mp budgetValueOk).2
     exact .inr ⟨reason, churn, budget, entrants, admitted, churnOk, by omega, entrantsOk,
-      pairOk, rfl⟩
+      pairOk, Base.mergeSort_eq _ _⟩
   · rename_i bank
     -- The no-entry branch needs both a leak and at least one retained validator.
     have reason : inInactivityLeak state = .ok true ∧
@@ -1229,7 +1229,7 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
     · cases keptOk
     rename_i value valueOk
     obtain rfl := Except.ok.inj keptOk
-    refine .inl ⟨reason, rfl, ?_⟩
+    refine .inl ⟨reason, Base.mergeSort_eq _ _, ?_⟩
     have sum := (addChecked_ok_iff.mp valueOk).2
     show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA then value
       else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat = _
@@ -1292,10 +1292,10 @@ theorem computeOrbitIndices_spec {state : BeaconState preset fork} {epoch : Epoc
     rw [List.getElem_range] at step
     exact orbitDraw_ok step
   refine ⟨fun index member => ?_, fun nodup => ?_⟩
-  · obtain ⟨k, lt, rfl⟩ := List.getElem_of_mem ((List.mergeSort_perm _ _).mem_iff.mp member)
+  · obtain ⟨k, lt, rfl⟩ := List.getElem_of_mem ((Base.mergeSort_perm _ _).mem_iff.mp member)
     obtain ⟨position, -, read⟩ := draw k lt
     exact List.mem_of_getElem? read
-  · apply (List.mergeSort_perm _ _).nodup_iff.mpr
+  · apply (Base.mergeSort_perm _ _).nodup_iff.mpr
     rw [List.nodup_iff_getElem?_ne_getElem?]
     intro j k lt kLt same
     have jLt : j < drawn.length := Nat.lt_trans lt kLt
@@ -1375,7 +1375,7 @@ theorem computeAttestingSet_spec {state : BeaconState preset fork} {epoch : Epoc
   obtain ⟨fromPool, orbitNodup⟩ := computeOrbitIndices_spec orbitOk
   have members : (AttestingSet.members ⟨epoch, storedCore, storedOrbit, count⟩).Perm
       (core ++ orbit) := by
-    unfold AttestingSet.members
+    simp only [AttestingSet.members_eq_mergeSort]
     rw [toAttestingSetIndices_ok coreOk, toAttestingSetIndices_ok storedOrbitOk]
     exact List.mergeSort_perm _ _
   refine ⟨rfl, fun index member => ?_, fun coreNodup candidatesNodup => ?_⟩

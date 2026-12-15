@@ -54,7 +54,7 @@ def SignsAttestationAt (config : Config) (checks : SignatureChecks)
 
 /-- The set of one index is that index alone. -/
 private theorem sortedSet_singleton (index : ValidatorIndex) : sortedSet [index] = [index] := by
-  simp [sortedSet, keepNew]
+  simp [sortedSet_eq, keepNew]
 
 /-- An indexed attestation of one validator, signed by it, is valid.
 

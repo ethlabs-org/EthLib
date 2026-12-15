@@ -459,8 +459,9 @@ theorem heldCores_registered {fork : Fork} {pq : .pq ≤ fork} {state : BeaconSt
     unfold heldCore at member
     split at member
     · rename_i attestingSet read
-      have inMembers : v ∈ attestingSet.members :=
-        (List.mergeSort_perm _ _).symm.subset
+      have inMembers : v ∈ attestingSet.members := by
+        rw [AttestingSet.members_eq_mergeSort]
+        exact (List.mergeSort_perm _ _).symm.subset
           (List.mem_append_left _ (List.mem_toFinset.mp member))
       exact ⟨_, Array.getElem?_eq_getElem (inRange pq e attestingSet read v inMembers)⟩
     · simp at member
@@ -681,8 +682,7 @@ theorem activated_of_heldCore (window : RingWindow preset)
   split at start
   · rename_i attestingSet readOk
     have member : v ∈ attestingSet.members := by
-      unfold AttestingSet.members
-      rw [(List.mergeSort_perm _ _).mem_iff, List.mem_append]
+      rw [AttestingSet.members_eq_mergeSort, (List.mergeSort_perm _ _).mem_iff, List.mem_append]
       exact .inl (List.mem_toFinset.mp start)
     obtain ⟨old, found⟩ : ∃ old, source.validators.data[v.toNat]? = some old :=
       Option.isSome_iff_exists.mp (by
