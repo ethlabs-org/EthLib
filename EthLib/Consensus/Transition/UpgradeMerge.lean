@@ -164,6 +164,8 @@ def upgradeCredentials (pre : BeaconState preset .hegota) :
 
 It skips a consolidation whose target recorded no threshold, so is not compounding.
 
+From fe6624861 it skips one whose source or target is not active at the upgrade epoch.
+
 It also skips one whose two balances exceed the PQ cap plus one increment.
 
 Otherwise it applies the consolidation and appends its pair to `applied`. -/
@@ -173,6 +175,12 @@ def applyCappedConsolidation (thresholds : Std.TreeMap Nat Gwei)
     Except AccessorError (BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) := do
   let (pre, applied) := step
   if !thresholds.contains pair.2.toNat then return (pre, applied)
+  -- Both are active at the upgrade epoch, as EIP-7251 requires (fork.md :187–195 at fe6624861).
+  --
+  -- The first loop writes only credentials and the slot stays, so this is the Heze epoch.
+  let epoch := getCurrentEpoch pre
+  unless isActiveValidator (← getValidator pre pair.1) epoch do return (pre, applied)
+  unless isActiveValidator (← getValidator pre pair.2) epoch do return (pre, applied)
   -- The balances are those that the earlier passes left, so a target's grows with each source.
   --
   -- Both sums are `Gwei` additions, which fail on overflow.
