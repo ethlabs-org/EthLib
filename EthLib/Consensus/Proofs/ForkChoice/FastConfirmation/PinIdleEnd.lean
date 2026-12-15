@@ -219,4 +219,23 @@ theorem balanceAt_le_of_not_upcoming {g R z z' : ForkedBeaconState preset}
     replayed
   exact fall
 
+/-- From genesis, each validator's effective balance is at most its own cap. -/
+theorem capped_of_run {g x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (run : Run config checks g x)
+    (caps : CapOrder preset) {i : ℕ} {v : Validator}
+    (found : x.state.validators.data[i]? = some v) :
+    v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v :=
+  capBoundAt_eq_withdrawalMaxEffectiveBalance (fork := x.fork) v ▸
+    run.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? found)
+
+/-- From genesis, the effective balance at each position is at most the cap there. -/
+theorem effectiveAt_le_capAt_of_run {g x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (run : Run config checks g x)
+    (caps : CapOrder preset) (i : ℕ) : effectiveAt x i ≤ capAt x i := by
+  cases found : x.state.validators.data[i]? with
+  | none => simp [effectiveAt, capAt, found]
+  | some v =>
+    simpa [effectiveAt, capAt, found] using
+      UInt64.le_iff_toNat_le.mp (capped_of_run genesis run caps found)
+
 end EthLib.Consensus.Models.Network
