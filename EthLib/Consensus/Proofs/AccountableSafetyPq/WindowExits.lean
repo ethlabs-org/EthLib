@@ -1771,4 +1771,74 @@ theorem departedNext_sum_le (window : RingWindow preset)
     cases readN
     exact ⟨updates[i], List.getElem_mem h, v, popped, validator, atU, keyN.trans key⟩
 
+/-- **An exit that a tail sets on a member of `x`'s next core lands after the seed lookahead.**
+
+The member is active at `x` from its core's epoch on, with no exit there.
+
+A tail from `x` keeps activity up to `x`'s fixed epoch, `MAX_SEED_LOOKAHEAD` after its own.
+
+So an exit at or before that epoch would end an activity the tail keeps. -/
+theorem booked_lands_late (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
+    {old : Validator} (found : x.validators.data[v.toNat]? = some old)
+    (unset : old.exitEpoch = FAR_FUTURE_EPOCH)
+    {w : Validator} (read : y.validators.data[v.toNat]? = some w)
+    (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat := by
+  by_contra notLate
+  have activated := activated_of_heldCore window twoSlots genesis pq shared .nil start found
+  have bound := getCurrentEpoch_succ_lt_farFuture twoSlots x
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have seed := window.seedRoom
+  rw [window.lookahead] at seed
+  have one : (1 : UInt64).toNat = 1 := rfl
+  have nextNat : (getCurrentEpoch x + 1).toNat = (getCurrentEpoch x).toNat + 1 := by
+    rw [UInt64.toNat_add, one, Nat.mod_eq_of_lt (by omega)]
+  rw [UInt64.le_iff_toNat_le, nextNat] at activated
+  -- An epoch the tail keeps, where the member is active at `x` but not at `y`.
+  let e : Epoch := if w.exitEpoch ≤ getCurrentEpoch x + 1 then getCurrentEpoch x + 1
+    else w.exitEpoch
+  have exitSize := w.exitEpoch.toNat_lt_size
+  simp only [UInt64.size] at exitSize
+  have assignedNat : w.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
+    assigned (UInt64.toNat_inj.mp (same.trans farNat.symm))
+  -- `e` is past the exit and the core's epoch, and within the lookahead.
+  have eFacts : w.exitEpoch.toNat ≤ e.toNat ∧ (getCurrentEpoch x).toNat + 1 ≤ e.toNat ∧
+      e.toNat ≤ (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ∧
+      e.toNat < 2 ^ 64 - 1 := by
+    simp only [e]
+    split
+    · rename_i le
+      rw [UInt64.le_iff_toNat_le, nextNat] at le
+      rw [nextNat]
+      omega
+    · rename_i lt
+      rw [UInt64.le_iff_toNat_le, nextNat] at lt
+      omega
+  have fixed : e ≤ activityFixedEpoch x := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
+    omega
+  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq e fixed v.toNat
+  have atX : isActiveAt x e v.toNat = true := by
+    refine isActiveAt_of_unexited found unset ?_ ?_
+    · rw [UInt64.le_iff_toNat_le]
+      omega
+    · rw [UInt64.lt_iff_toNat_lt]
+      omega
+  have atY : isActiveAt y e v.toNat = false := by
+    cases h : isActiveAt y e v.toNat
+    · rfl
+    · obtain ⟨w', read', active⟩ := isActiveAt_eq_true_iff.mp h
+      rw [read] at read'
+      cases read'
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+      have := UInt64.lt_iff_toNat_lt.mp active.2
+      omega
+  rw [kept, atX] at atY
+  cases atY
+
 end EthLib.Consensus.DirectSafety
