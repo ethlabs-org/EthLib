@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListEq
 public import EthLib.Consensus.Containers.Block
 public import EthLib.Consensus.Transition.Basic
 public import EthLib.Consensus.Xmss
@@ -40,7 +41,10 @@ def processBlockHeader (state : BeaconState preset fork) (block : BeaconBlock pr
   let proposer ← liftAccessor (getBeaconProposerIndex state)
   ensure (block.proposerIndex = proposer) (.wrongProposer block.proposerIndex proposer)
   -- Its parent root is the root of the latest block header.
+  --
+  -- The roots are compared through their lists, which the kernel reduces cheaply.
   let parentRoot ← liftSsz (hashTreeRoot state.latestBlockHeader)
+  have := Base.vectorDecEq block.parentRoot parentRoot
   ensure (block.parentRoot = parentRoot) (.wrongParent block.parentRoot parentRoot)
   let bodyRoot ← liftSsz (hashTreeRoot block.body)
   -- Its proposer is not slashed.
