@@ -14,9 +14,15 @@ Spec: consensus-specs `pq-orbit` at ab9d310cc, `specs/_features/pq/fork.md`, `up
 
 `upgradeToPqRing` is the ring model's form.
 
-`upgrade_to_pq` runs `process_validator_pq_registrations(pre)` (at d6491af02).
+`upgrade_to_pq` first drops unfinalized registrations, then runs the registration pass.
 
-That pass keeps the registrations.
+That is fork.md:510–512 at a38bf7c07.
+
+The ring reads `removeUnfinalizedPqRegistrations pre`, EthLib's filter, as `upgradeToPq` does.
+
+So the statements below read the Heze state through that filter.
+
+The pass keeps the registrations.
 
 `compute_validators` then gives each validator its XMSS key and VRF root.
 
@@ -35,7 +41,7 @@ Write `pre'` for the filtered state, `removeUnfinalizedPqRegistrations pre`.
 The statements, on `upgradeToPqRing config rc pre = .ok r`:
 - `mergeConsolidationRegistrations_spec`: the registration pass keeps every registration.
   It keeps the finalized checkpoint, the slot, the size of the registry and every eligibility epoch.
-- U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from the Heze state.
+- U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from `pre'`.
 - U4.3 `upgradeToPqRing_eligibilityOf` (no stamp), and U4.4 `upgradeToPqRing_finalized`.
 - U4.5 `carried_keys_agree_ring`: PQ keeps agreement or disagreement of the keys of the Heze tips.
 
@@ -259,7 +265,7 @@ That is its registered key, or the one derived from its BLS key. -/
 theorem upgradeToPqRing_keyOf {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) (i : ValidatorIndex) :
-    keyOf r.beacon i = hezeKeyOf pre i := by
+    keyOf r.beacon i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i := by
   obtain ⟨merged, _, _, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
   have positions := mergeConsolidationRegistrations_positions mergedOk

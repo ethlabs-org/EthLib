@@ -1,4 +1,4 @@
-import PqRing.StoredCapCrossingControl
+import PqRing.ReservedCrossingControl
 
 /-!
 # A builder registration written after the finalized slot leaves its builder unregistered
@@ -19,6 +19,10 @@ After any successful upgrade builder 0 has no withdrawable epoch.
 Builder 1 is withdrawable at the upgrade epoch, 10.
 
 `unfinalized_builder_exited_exists` shows such an upgrade.
+
+It reads the upgrade from `ReservedCrossingControl.upgrade_ok`.
+
+The facts that lemma reads after the merge name no state.
 
 Before ab9d310cc the filter left builder registrations alone.
 
@@ -71,9 +75,22 @@ theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
 theorem unfinalized_builder_exited_exists :
     ∃ post, upgradeToPq config hezeBuilders = .ok post ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
-  obtain ⟨post, ok⟩ := StoredCapCrossingControl.upgrade_ok (pre := hezeBuilders)
-    (by decide +kernel) (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
-    (of_decide_eq_true (by decide +kernel))
+  -- The upgrade reads every registration of the filtered state: none is a consolidation entry.
+  have kept : upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) =
+      ((removeUnfinalizedPqRegistrations hezeBuilders).validatorPqRegistrations
+        (by decide)).data := by
+    rw [upgradeValidatorRegistrations_eq_filter]
+    decide +kernel
+  have got : getValidatorPqRegistrations (removeUnfinalizedPqRegistrations hezeBuilders) =
+      ((removeUnfinalizedPqRegistrations hezeBuilders).validatorPqRegistrations
+        (by decide)).data := by
+    rw [getValidatorPqRegistrations_eq_filter]
+    decide +kernel
+  obtain ⟨post, ok⟩ := ReservedCrossingControl.upgrade_ok (pre := hezeBuilders)
+    (by decide +kernel) (by decide +kernel) (by unfold BalancesMatch; decide +kernel)
+    (by rw [kept]; decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by unfold PqFinalizedNotAhead; decide +kernel)
+    (by rw [ReservedCrossingControl.merge_eq kept got]; decide +kernel)
   exact ⟨post, ok, (unfinalized_builder_exited ok).2⟩
 
 #print axioms unfinalized_builder_exited
