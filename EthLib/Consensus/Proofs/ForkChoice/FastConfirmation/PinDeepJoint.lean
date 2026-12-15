@@ -904,4 +904,56 @@ theorem held_of_fallWeightB_pos (window : RingWindow preset)
       Finset.mem_union_left _ (Finset.mem_union_right _ core)⟩
   · exact held_of_follows window twoSlots pre branch toCounted moved
 
+/-- A key's rise weight on branch A at an end of epoch `E`.
+
+It is its drift weight before the call's epoch, plus `3` while a credit is still to come. -/
+def riseWeightA (pq : .pq ≤ fork) (pulled : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  (if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
+
+/-- **A key with a positive rise weight on A is a voter, or a later update credits it.** -/
+theorem riseWeightA_pos {pq : .pq ≤ fork} {pulled : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < riseWeightA pq pulled voters updates v E) :
+    (E < (getCurrentEpoch pulled).toNat ∧ v ∈ voters) ∨
+      follows (creditedAt pq) updates v E = true := by
+  unfold riseWeightA PinJointRun.wA PinJoint.weightA PinJoint.bit at pos
+  cases credit : follows (creditedAt pq) updates v E
+  · refine .inl ?_
+    by_cases early : E < (getCurrentEpoch pulled).toNat
+    · refine ⟨early, ?_⟩
+      by_contra out
+      simp only [early, ↓reduceIte, out, decide_false, credit] at pos
+      split_ifs at pos <;> omega
+    · simp [early, credit] at pos
+  · exact .inr rfl
+
+/-- A key's rise weight on branch B at an end of epoch `E`.
+
+It is its drift weight before the counted epoch, plus `3` while a credit is still to come. -/
+def riseWeightB (pq : .pq ≤ fork) (counted : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  (if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+    ((3 : ℕ) : ℤ) * PinJoint.bit (follows (creditedAt pq) updates v E)
+
+/-- **A key with a positive rise weight on B is a counted voter, or a later update credits it.** -/
+theorem riseWeightB_pos {pq : .pq ≤ fork} {counted : BeaconState preset fork}
+    {voters : Finset ValidatorIndex} {updates : List (BeaconState preset fork)}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < riseWeightB pq counted voters updates v E) :
+    (E < (getCurrentEpoch counted).toNat ∧ v ∈ quorumVoters counted \ voters) ∨
+      follows (creditedAt pq) updates v E = true := by
+  unfold riseWeightB PinJointRun.wB PinJoint.weightB PinJoint.bit at pos
+  cases credit : follows (creditedAt pq) updates v E
+  · refine .inl ?_
+    by_cases early : E < (getCurrentEpoch counted).toNat
+    · refine ⟨early, ?_⟩
+      by_contra out
+      simp only [early, ↓reduceIte, out, decide_false, credit] at pos
+      split_ifs at pos <;> omega
+    · simp [early, credit] at pos
+  · exact .inr rfl
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
