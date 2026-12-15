@@ -2706,4 +2706,50 @@ theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   simp only [f] at splitNext restLe heldPart inner queued popped admittedPart ⊢
   omega
 
+/-! ## The per-tail core membership law, drift-weighted (pq-orbit-swarm task 380) -/
+
+/-- The core entry bank that a PQ state holds, observed there; `0` before PQ. -/
+def coreEntryBankAt (x : ForkedBeaconState preset) : Nat :=
+  if pq : .pq ≤ x.fork then (x.state.coreEntryBalance pq).toNat else 0
+
+/-- The drift-weighted membership budget of a window from `x` to epoch `high + 1`.
+
+Entries and displacements share the bank at `x` and one exit churn per epoch.
+
+An entry counts once and a displacement twice (`Run.CoreLedger.spent`).
+
+Departures count twice: two queue overshoots and the exit and consolidation churns per epoch.
+
+That is `Run.windowBookings_le`.
+
+Exits that `x` already queued and that land in the window count twice too. -/
+noncomputable def coreMembershipBudgetPq (x : ForkedBeaconState preset) (high : Nat) : Nat :=
+  coreEntryBankAt x + windowEpochs x high * exitChurnCapPq config preset +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      windowEpochs x high * (pinExitChurn config preset + pinConsolidationChurn config preset)) +
+    2 * windowQueuedCoreExitStake x high
+
+/-- **The per-tail core membership law, drift-weighted.**
+
+Take every prefix of a tail from a PQ state `x`, up to epoch `high + 1`.
+
+Its membership drift fits the drift-weighted budget and the opening rotation at `x`.
+
+It adds twice what `x`'s departure queues carry above the PQ churns.
+
+Its premises are the run's genesis, the cap order, the ring window and the churn order.
+
+They also take the stake fit, two slots an epoch and no legacy key collision in the prefix.
+
+The upgrade is in the prefix. -/
+def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
+  (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
+  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  (getCurrentEpoch u.state).toNat ≤ high + 1 →
+    coreMembershipDrift tail ≤
+      coreMembershipBudgetPq (config := config) x high + openingRotation x +
+        2 * pinCarryExcess (config := config) x.state
+
 end EthLib.Consensus.DirectSafety
