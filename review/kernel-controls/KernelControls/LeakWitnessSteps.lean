@@ -42,6 +42,7 @@ theorem advanceSlot_boundary {s c e : BeaconState Preset.minimal .pq} {next : Sl
     (nextOk : addChecked s.slot 1 = .ok next)
     (boundary : next % Preset.minimal.SLOTS_PER_EPOCH = 0) :
     advanceSlot config .acceptAll s = .ok { e with slot := next } :=
-  advanceSlot_eq_result ⟨next, nextOk, c, cachedOk, e, (epochIfLast_of_boundary boundary).trans epochOk⟩
+  advanceSlot_eq_result
+    ⟨next, nextOk, c, cachedOk, e, (epochIfLast_of_boundary boundary).trans epochOk⟩
 
 end EthLib.Consensus.LeakWitness

@@ -36,8 +36,11 @@ open Base
 
 /-- Arrays compared through their lists.
 
-Lean core compares arrays by well-founded recursion on the index, which the kernel reduces only at
-a cost of gigabytes for a few thousand bytes. Lists compare by structural recursion. -/
+Lean core compares arrays by well-founded recursion on the index.
+
+The kernel reduces that only at a cost of gigabytes for a few thousand bytes.
+
+Lists compare by structural recursion. -/
 instance (priority := high) instDecidableEqArrayOfList {α : Type} [DecidableEq α] :
     DecidableEq (Array α) := fun a b => decidable_of_iff (a.toList = b.toList) Array.toList_inj
 
