@@ -687,7 +687,7 @@ private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
     have old := removeUnfinalizedRegistrations_registrations filtered r member
     rw [empty] at old
     simp at old
-  unfold pqRegisteredIndices upgradeValidatorRegistrations at registered
+  unfold pqRegisteredIndices getValidatorPqRegistrations at registered
   rw [none, Array.filter_empty] at registered
   exact absurd registered (by simp [Std.TreeSet.contains_emptyc])
 

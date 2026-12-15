@@ -176,7 +176,7 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     replace upgraded := upgradeToPq_merged upgraded
     obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgraded
     subst midPost
-    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
     replace upgraded := upgradeToPqMerged_redraw upgraded
     obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
     unfold upgradeToPqMergedLookahead at upgraded
