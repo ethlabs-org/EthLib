@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.CoreDisplacement
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -135,5 +136,89 @@ theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fo
       exact (Except.ok.inj churnOk').symm
     change (admitted.map w).sum + 2 * (displaced.map w).sum + _ ≤ _ at budget
     omega
+
+/-- **The attesting-set update keeps the honest two thirds, given a margin of twice its budget.**
+
+The update reads the core of `E + 1` and writes that of `E + 2`, for the update input's epoch `E`.
+
+Let `honest` be members of the core read, active at `E + 2`.
+
+Let three times their stake reach twice the read core's stake, plus twice the carry and churn.
+
+Then they hold two thirds of the written core's stake, at the input's effective balances. -/
+theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (computed : processAttestingSetUpdate config update pq = .ok after)
+    (honest : Finset ValidatorIndex) (members : honest ⊆ Models.Network.updateRead pq update)
+    (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true)
+    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config update = .ok churn)
+    (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
+        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) ≤
+      3 * stake (effectiveBalanceNat update) honest) :
+    2 * stake (effectiveBalanceNat update) (Models.Network.updateWritten config pq update) ≤
+      3 * stake (effectiveBalanceNat update)
+        (honest.filter (· ∈ Models.Network.updateWritten config pq update)) := by
+  classical
+  have writtenEq : Models.Network.updateWritten config pq update =
+      Models.Network.heldCore pq after (getCurrentEpoch update + 2) := by
+    unfold Models.Network.updateWritten
+    rw [computed]
+  rw [processAttestingSetUpdate_eq] at computed
+  obtain ⟨epoch, epochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨middle, core⟩, coreOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨written, writtenOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
+  obtain ⟨previousEpoch, previous, previousEpochOk, previousOk, -, -⟩ :=
+    computeCoreIndicesFrom_bounds coreOk
+  -- The epoch written is the current one plus two, and the one read is one before it.
+  obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
+  have sumEq := (addChecked_ok_iff.mp sumOk).2
+  have epochEq := (addChecked_ok_iff.mp oneOk).2
+  rw [lookahead] at sumEq
+  simp only [UInt64.toNat_one] at sumEq epochEq
+  have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
+  simp only [UInt64.toNat_one] at previousEq
+  have epochBound := epoch.toNat_lt
+  have epochIs : epoch = getCurrentEpoch update + 2 := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
+    omega)
+  have previousIs : previousEpoch = getCurrentEpoch update + 1 := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    omega)
+  subst epochIs previousIs
+  -- The written set holds the new core.
+  have coreEq : written.core.data.toList = core := by
+    unfold computeAttestingSet at writtenOk
+    obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    obtain ⟨storedCore, storedOk, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    obtain ⟨_, -, writtenOk⟩ := bind_ok_iff.mp writtenOk
+    simp only [pure, Except.pure, Except.ok.injEq] at writtenOk
+    subst writtenOk
+    exact toAttestingSetIndices_ok storedOk
+  have read : getAttestingSet { { update with coreEntryBalance := fun _ => kept } with
+      attestingSets := fun _ => ring } pq (getCurrentEpoch update + 2) = .ok written := by
+    unfold getAttestingSet
+    dsimp only
+    rw [readCircular_writeCircular ringOk]
+    simp [writtenEpoch, bind, Except.bind, pure, Except.pure]
+  have writtenSet : Models.Network.updateWritten config pq update = core.toFinset := by
+    rw [writtenEq, Models.Network.heldCore_of_ok read, coreEq]
+  have readSet : Models.Network.updateRead pq update = previous.core.data.toList.toFinset :=
+    Models.Network.heldCore_of_ok previousOk
+  rw [writtenSet]
+  rw [readSet] at members margin
+  have filterEq : honest.filter (· ∈ core.toFinset) = honest.filter (· ∈ core) := by
+    ext v
+    simp
+  rw [filterEq]
+  exact computeCoreIndicesFrom_honestQuorum coreOk previousEpochOk previousOk
+    honest (fun v member => List.mem_toFinset.mp (members member)) active churnOk margin
 
 end EthLib.Consensus
