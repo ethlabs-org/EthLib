@@ -845,6 +845,56 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
       exact List.mem_append_left _ charged
     · exact .inr (.inl set)
 
+/-- **A next key of `x` that leaves a later state's recent cores was booked, queued or popped.**
+
+Take a state `y` of a tail from `x`, in a later epoch, where the key is unslashed.
+
+Its member at `x` had its departure charged by the tail, or its exit already set at `x`.
+
+Or an update of the run from `x` to a state of the tail popped it. -/
+theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
+    {k : BLSPubkey} (next : k ∈ nextRefKeys x)
+    (departed : k ∉ recentRefKeys y) (unslashed : ¬ SlashedAt y k) :
+    ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old,
+      x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+      ((∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∨
+        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∨
+        ∃ (z : BeaconState preset fork) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
+          (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩), pre.append rest = tail ∧
+          ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
+            ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i]) := by
+  classical
+  -- The key is a member's key at `x`.
+  obtain ⟨v, start, old, found, key⟩ :=
+    mem_keysAt_justificationVoters pq (Finset.mem_filter.mp next).1
+  refine ⟨v, start, old, found, key, ?_⟩
+  -- The member keeps its key to `y`.
+  obtain ⟨w, read, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+  -- Split the tail at its last epoch before `y`'s.
+  obtain ⟨z', pre', rest', epochZ, split⟩ :=
+    Run.exists_epoch_split tail ((getCurrentEpoch y).toNat - 1)
+      (by change (getCurrentEpoch x).toNat ≤ _; omega)
+      (by change _ ≤ (getCurrentEpoch y).toNat; omega)
+  obtain ⟨zf, z⟩ := z'
+  obtain rfl : zf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre'.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  have nextEpoch : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1 := by
+    change (getCurrentEpoch z).toNat = _ at epochZ
+    omega
+  rcases departed_booked_or_popped window caps twoSlots genesis pq shared pre' rest' nextEpoch
+      start found read (sameKey.trans key ▸ departed) (sameKey.trans key ▸ unslashed) with
+    ⟨charge, charged, index⟩ | set | popped
+  · exact .inl ⟨charge, split ▸ charged, index⟩
+  · exact .inr (.inl set)
+  · exact .inr (.inr ⟨z, pre', rest', split.symm, popped⟩)
+
 /-- **At each booking of a tail from `x`, a member of `x`'s next core is held by key or popped.**
 
 Take a member of `x`'s next core, with its validator `old` at `x`.
