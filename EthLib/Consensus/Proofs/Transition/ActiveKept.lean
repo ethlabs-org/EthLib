@@ -2160,6 +2160,112 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     exact .inr ⟨Nat.le_refl _, .inl (.inr (.inl (lowered.trans epoch)))⟩
   · exact .inr ⟨Nat.le_trans pq step.fork_le, .inr unactivated⟩
 
+/-- **From PQ, an exit that a step of a chain sets lands after the step's fixed epoch.**
+
+It is at least the step's current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
+
+Otherwise the validator had no activation before the step. -/
+theorem ChainStep.exitEpoch_late_of_pq {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork)
+    {i : Nat} {v w : Validator} (before : forked.state.validators.data[i]? = some v)
+    (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch forked.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        w.exitEpoch.toNat ∨
+      v.activationEpoch = FAR_FUTURE_EPOCH := by
+  have electra : .pectra ≤ forked.fork := Nat.le_trans (by decide) pq
+  by_cases far : v.activationEpoch = FAR_FUTURE_EPOCH
+  · exact .inr far
+  left
+  have activated : v.activationEpoch ≤ getCurrentEpoch forked.state := by
+    rcases step.exit_assigned_activated_cases electra before later unset set with
+      le | ⟨-, -, -, -, -, -, beforePq, -⟩ | ⟨-, unactivated⟩
+    · exact le
+    · -- The upgrade to PQ starts before PQ, so it is not a step from PQ.
+      exact absurd pq (Nat.not_le_of_lt beforePq)
+    · exact absurd unactivated far
+  have kept := step.activeKept_of_pq pq
+  have fixedNat := activityFixedEpoch_toNat forked.state
+  have actNat : v.activationEpoch.toNat ≤ (getCurrentEpoch forked.state).toNat :=
+    UInt64.le_iff_toNat_le.mp activated
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have actLt : v.activationEpoch.toNat < 2 ^ 64 - 1 := by
+    have := v.activationEpoch.toNat_lt
+    have ne : v.activationEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun eq =>
+      far (UInt64.toNat_inj.mp eq)
+    omega
+  have exitLt : w.exitEpoch.toNat < 2 ^ 64 - 1 := by
+    have := w.exitEpoch.toNat_lt
+    have ne : w.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun eq =>
+      set (UInt64.toNat_inj.mp eq)
+    omega
+  -- Were the exit at most the fixed epoch, the validator would be active there before the step.
+  --
+  -- It is not after the step, at the later of its activation and its exit.
+  refine Nat.le_of_not_lt fun early => ?_
+  let epoch : Epoch := UInt64.ofNat (max v.activationEpoch.toNat w.exitEpoch.toNat)
+  have epochNat : epoch.toNat = max v.activationEpoch.toNat w.exitEpoch.toNat := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have bounded : epoch ≤ activityFixedEpoch forked.state := by
+    rw [UInt64.le_iff_toNat_le, epochNat, fixedNat]
+    omega
+  have same := kept epoch bounded i
+  have wasActive : isActiveAt forked.state epoch i = true := by
+    refine isActiveAt_eq_true_iff.mpr ⟨v, before, ?_⟩
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, unset,
+      UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, epochNat, farNat]
+    omega
+  rw [← same] at wasActive
+  obtain ⟨u, found, active⟩ := isActiveAt_eq_true_iff.mp wasActive
+  obtain rfl := Option.some.inj (found.symm.trans later)
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq,
+    UInt64.lt_iff_toNat_lt, epochNat] at active
+  omega
+
+/-- **From PQ, a validator that a step of a chain appends with an exit is late or never active.**
+
+Its exit is at least the step's current epoch plus one plus `MAX_SEED_LOOKAHEAD`.
+
+Otherwise its exit is at or before its activation, so it is active in no epoch.
+
+A legacy deposit appends one that exits at once, with no activation. -/
+theorem ChainStep.exitEpoch_late_of_pq_appended {forked after : ForkedBeaconState preset}
+    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork)
+    {i : Nat} {w : Validator} (appended : forked.state.validators.data.size ≤ i)
+    (later : after.state.validators.data[i]? = some w) (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch forked.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        w.exitEpoch.toNat ∨
+      w.exitEpoch ≤ w.activationEpoch := by
+  by_cases entry : w.exitEpoch ≤ w.activationEpoch
+  · exact .inr entry
+  left
+  have fixedNat := activityFixedEpoch_toNat forked.state
+  have exitLt : w.exitEpoch.toNat < 2 ^ 64 - 1 := by
+    have := w.exitEpoch.toNat_lt
+    have ne : w.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat := fun eq =>
+      set (UInt64.toNat_inj.mp eq)
+    change _ ≠ 18446744073709551615 at ne
+    omega
+  have actLt : w.activationEpoch.toNat < w.exitEpoch.toNat := by
+    exact Nat.lt_of_not_le fun le => entry (UInt64.le_iff_toNat_le.mpr le)
+  -- An exit by the fixed epoch would make the new index active at its activation.
+  --
+  -- The step keeps that epoch inactive there, as the index was beyond the registry.
+  refine Nat.le_of_not_lt fun early => ?_
+  have bounded : w.activationEpoch ≤ activityFixedEpoch forked.state := by
+    rw [UInt64.le_iff_toNat_le, fixedNat]
+    omega
+  have same := step.activeKept_of_pq pq w.activationEpoch bounded i
+  have nowActive : isActiveAt after.state w.activationEpoch i = true := by
+    refine isActiveAt_eq_true_iff.mpr ⟨w, later, ?_⟩
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, UInt64.le_refl,
+      UInt64.lt_iff_toNat_lt, true_and]
+    exact actLt
+  rw [same] at nowActive
+  obtain ⟨u, found, -⟩ := isActiveAt_eq_true_iff.mp nowActive
+  have := (Array.getElem?_eq_some_iff.mp found).1
+  omega
+
 /-! ## Activity through block operations -/
 
 /-- The block header keeps the slot and activity. -/
