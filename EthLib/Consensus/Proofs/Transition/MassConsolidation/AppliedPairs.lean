@@ -845,6 +845,43 @@ theorem foldlM_applyCappedConsolidation_interleave {thresholds : Std.TreeMap Nat
     exact terminal _ (sub.subset (List.mem_map_of_mem (f := Transfer.pair) member))
       ((sub.map _).subset named)
 
+/-- Each transfer of the loop moves at most its source's balance, as the fill takes a minimum. -/
+theorem cappedSelect_amount_le (b : ValidatorIndex → Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat) :
+    ∀ (acc : List Transfer) (l : List (ValidatorIndex × ValidatorIndex)),
+      (∀ e ∈ acc, e.2.2 ≤ b e.1) → ∀ e ∈ cappedSelect b eligible cap acc l, e.2.2 ≤ b e.1
+  | acc, [], within => by simpa [cappedSelect] using within
+  | acc, p :: l, within => by
+    unfold cappedSelect
+    split
+    · refine cappedSelect_amount_le b eligible cap _ l fun e member => ?_
+      rcases List.mem_append.mp member with old | new
+      · exact within e old
+      · rw [List.mem_singleton.mp new]
+        exact Nat.min_le_left _ _
+    · exact cappedSelect_amount_le b eligible cap acc l within
+
+/-- **The registration pass keeps the balance sum** over indices that hold every transfer's ends.
+
+The owners are distinct, so the sources are distinct and no target is a source.
+
+Each amount is at most its source's Heze balance, by the fill.
+
+So each transfer moves what its source held, and the sum over `xs` stays. -/
+theorem upgradeTransfers_conserved {pre merged : BeaconState preset .hegota}
+    (owners : OwnersDistinct pre (by decide))
+    (ok : mergeConsolidationRegistrations pre = .ok merged) (xs : List ValidatorIndex)
+    (unique : xs.Nodup)
+    (inside : ∀ e ∈ (appliedTransfers pre).map transferEvent, e.1 ∈ xs ∧ e.2.1 ∈ xs) :
+    (xs.map (balanceOf merged)).sum = (xs.map (balanceOf pre)).sum := by
+  obtain ⟨creds, thresholds, -, credsOk, -⟩ := mergeConsolidationRegistrations_ok ok
+  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal owners
+  have eq := appliedTransfers_eq_cappedSelect owners credsOk ok
+  have fits : ∀ e ∈ (appliedTransfers pre).map transferEvent, e.2.2 ≤ balanceOf pre e.1 :=
+    fun e member => cappedSelect_amount_le _ _ _ [] _ (by simp) e (eq ▸ member)
+  rw [balanceOf_mergeConsolidationRegistrations ok]
+  exact transfer_conserved xs unique _ sources terminal inside fits
+
 /-! ## The order witness -/
 
 /-- The starting balances of the witness, in Gwei.
