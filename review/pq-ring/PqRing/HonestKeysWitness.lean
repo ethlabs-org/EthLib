@@ -9,6 +9,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
 import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldStatesSized
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -695,5 +696,85 @@ theorem payments_after {x : BeaconState Preset.minimal .pq}
   rw [Vector.getElem_toList, kept i hi]
   unfold budget cap
   decide
+
+/-! ## The sizes of the lists of the upgraded state
+
+These lemmas are local to the witness. They bound the twelve progressive lists of the state, and
+of the state after its one honest block, through the steps that block takes. They make no claim
+about `processBlock` in general. -/
+
+/-- The twelve progressive lists of a PQ state count below `2^256`, as `sized_of_counts` asks. -/
+def Counts (s : BeaconState Preset.minimal .pq) : Prop :=
+  s.validators.data.size < 2 ^ 256 ∧ s.balances.data.size < 2 ^ 256 ∧
+    (s.previousEpochParticipation (by decide)).data.size < 2 ^ 256 ∧
+    (s.currentEpochParticipation (by decide)).data.size < 2 ^ 256 ∧
+    (s.inactivityScores (by decide)).data.size < 2 ^ 256 ∧
+    (s.pendingDeposits (by decide)).data.size < 2 ^ 256 ∧
+    (s.pendingPartialWithdrawals (by decide)).data.size < 2 ^ 256 ∧
+    (s.pendingConsolidations (by decide)).data.size < 2 ^ 256 ∧
+    (s.builders (by decide)).data.size < 2 ^ 256 ∧
+    (s.builderPendingWithdrawals (by decide)).data.size < 2 ^ 256 ∧
+    (s.validatorPreregistrations (by decide)).data.size < 2 ^ 256 ∧
+    (s.builderPreregistrations (by decide)).data.size < 2 ^ 256
+
+/-- A state whose lists count below `2^256` is sized. -/
+theorem sized_of_counts
+    {s : BeaconState Preset.minimal .pq} (counts : Counts s) : Serialization.Ssz.SszType.Sized s :=
+  BeaconState.sized_of_counts (by decide) counts
+
+@[inherit_doc heze_validators]
+theorem heze_lists :
+    (heze.pendingDeposits (by decide)).data.size = 0 ∧
+      (heze.pendingPartialWithdrawals (by decide)).data.size = 0 ∧
+      (heze.pendingConsolidations (by decide)).data.size = 0 ∧
+      (heze.builders (by decide)).data.size = 0 ∧
+      (heze.builderPendingWithdrawals (by decide)).data.size = 0 :=
+  ⟨rfl, rfl, rfl, rfl, rfl⟩
+
+/-- The lists of the upgraded state are small: eight validators, at most 16 builder withdrawals,
+and every other queue empty. -/
+theorem counts_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : Counts x := by
+  have shaped := shaped_after ok
+  have size : x.validators.data.size = 8 := by
+    rw [upgradeToPq_validators_size ok]; decide
+  have balances : x.balances.data.size = 8 := by rw [shaped.balancesMatch, size]
+  obtain ⟨previous, current⟩ := shaped.participationMatches (by decide)
+  have scores := shaped.inactivityScoresMatch (by decide)
+  obtain ⟨-, builders, withdrawals, partials, validatorPre, builderPre⟩ := upgradeToPq_lists ok
+  obtain ⟨-, deposits⟩ := upgradeToPq_hashAndDeposits ok
+  obtain ⟨-, -, -, -, -, -, -, consolidations, -⟩ := upgradeToPq_carried ok
+  obtain ⟨d, p, c, b, w⟩ := heze_lists
+  have spe : Preset.minimal.SLOTS_PER_EPOCH.toNat = 8 := by decide
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
+
+/-- Frame of one attestation step, for the witness: it sets flags in place, raises the proposer's
+balance, and writes the pending payments, so every count is kept. -/
+theorem counts_processAttestation {s t : BeaconState Preset.minimal .pq}
+    {parentSlot : Slot} {attestation : Attestation Preset.minimal .pq}
+    (computed : processAttestation BoundaryControl.config .bls s parentSlot attestation = .ok t)
+    (counts : Counts s) : Counts t := by
+  rw [processAttestation_of_altair (by decide)] at computed
+  obtain ⟨-, _, _, _, _, updated, _, proposer, raised, -, -, -, -, -, folded, -, raisedOk,
+    written⟩ := processAttestationAltair_reads computed
+  -- The flags are set in place, so the list of flags keeps its size.
+  have keeps := foldlM_ok_invariant (g := addAttesterFlags s _ _ attestation.data.target.epoch)
+    (fun pair : EpochParticipation Preset.minimal .pq × Gwei =>
+      pair.1.data.size = (if attestation.data.target.epoch == getCurrentEpoch s then
+        s.currentEpochParticipation (by decide) else s.previousEpochParticipation (by decide)).data.size)
+    (fun pair _ next held step => by
+      obtain ⟨first, second⟩ := pair
+      obtain ⟨third, fourth⟩ := next
+      exact (addAttesterFlags_keeps step).1.trans held) rfl folded
+  obtain ⟨inside, -, rfl⟩ := increaseBalance_eq_ok_iff.mp raisedOk
+  rw [written]
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12⟩ := counts
+  unfold setEpochParticipation at keeps ⊢
+  split <;> rename_i current <;> simp only [current, ↓reduceIte] at keeps
+  · exact ⟨c1, by simpa [BeaconState.putBalance] using c2, by simpa [BeaconState.putBalance] using c3,
+      by simpa [BeaconState.putBalance, keeps] using c4, c5, c6, c7, c8, c9, c10, c11, c12⟩
+  · exact ⟨c1, by simpa [BeaconState.putBalance] using c2,
+      by simpa [BeaconState.putBalance, keeps] using c3, by simpa [BeaconState.putBalance] using c4,
+      c5, c6, c7, c8, c9, c10, c11, c12⟩
 
 end EthLib.Consensus.HonestKeysWitness
