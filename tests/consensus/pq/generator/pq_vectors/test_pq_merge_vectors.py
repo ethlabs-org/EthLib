@@ -132,16 +132,33 @@ def _order_case(spec, post_spec, state, sources, name):
 
     post_spec.process_validator_pq_registrations(state)
 
-    applied, skipped = sources
+    filled, skipped = sources
+    cap = post_spec.MAX_EFFECTIVE_BALANCE_PQ
+    increment = post_spec.EFFECTIVE_BALANCE_INCREMENT
     assert sum(state.balances) == total
-    # The first source fits under the cap and moves; the second would exceed it and stays.
-    assert state.balances[1] == pre.balances[1] + pre.balances[applied]
-    assert state.balances[applied] == 0
-    assert state.validators[applied].exit_epoch == epoch
+    # The first source fills the target to the cap (b2ac52cef).
+    # It moves the smaller of its balance and the room below the cap.
+    # The target is then at the cap, so the second is skipped.
+    moved = min(pre.balances[filled], cap - pre.balances[1])
+    remainder = pre.balances[filled] - moved
+    assert state.balances[1] == pre.balances[1] + moved == cap
+    assert state.balances[filled] == remainder
+    source = state.validators[filled]
+    assert source.effective_balance == min(
+        pre.validators[filled].effective_balance, remainder - remainder % increment
+    )
+    if remainder == 0:
+        # A drained source exits and is withdrawable at the upgrade epoch.
+        assert source.exit_epoch == epoch
+        assert source.withdrawable_epoch == epoch
+    else:
+        # A source that keeps a remainder keeps its epochs in the pass.
+        assert source.exit_epoch == pre.validators[filled].exit_epoch
+        assert source.withdrawable_epoch == pre.validators[filled].withdrawable_epoch
     assert state.balances[skipped] == pre.balances[skipped]
     assert state.validators[skipped] == pre.validators[skipped]
     # The target counts its rounded balance at once, capped at `MAX_EFFECTIVE_BALANCE_PQ`.
-    assert state.validators[1].effective_balance == post_spec.MAX_EFFECTIVE_BALANCE_PQ
+    assert state.validators[1].effective_balance == cap
     assert state.validators[1].withdrawal_credentials == pre.validators[1].withdrawal_credentials
 
     case = OUT / "minimal/pq/fork/process_validator_pq_registrations" / name
@@ -156,7 +173,7 @@ def _order_case(spec, post_spec, state, sources, name):
 def test_consolidations_into_one_target_depend_on_order(spec, phases, state):
     """Two consolidations into a target at 8,191 ETH, from sources at 2 and 1 ETH.
 
-    The cap admits a target balance of 8,193 ETH, so only the first source in order applies.
+    The first source in order fills the target to 8,192 ETH, and the second is skipped at the cap.
     Validator 1 is the `0x02` target; every other validator has `0x01` credentials.
     The target's credentials hold 8,192 ETH in bytes 1-2, which the pass leaves as they are.
     """
@@ -176,10 +193,13 @@ def test_consolidations_into_one_target_depend_on_order(spec, phases, state):
     _set_balance(state, 3, 1 * GWEI)
     register_xmss_pubkeys(spec, state, [1])
     _registration(state, 1).sweep_threshold = 2048
-    limit = post_spec.MAX_EFFECTIVE_BALANCE_PQ + post_spec.EFFECTIVE_BALANCE_INCREMENT
-    assert limit == 8193 * GWEI
+    assert post_spec.MAX_EFFECTIVE_BALANCE_PQ == 8192 * GWEI
 
     first = _order_case(spec, post_spec, state, (2, 3), "consolidations_order_two_then_one")
     second = _order_case(spec, post_spec, state, (3, 2), "consolidations_order_one_then_two")
-    assert first.balances[1] == 8193 * GWEI
-    assert second.balances[1] == 8192 * GWEI
+    # Either order fills the target; the sources end differently.
+    assert first.balances[1] == second.balances[1] == 8192 * GWEI
+    # 2 moves 1 ETH and keeps 1 ETH; 3 is skipped and keeps its 1 ETH.
+    assert (first.balances[2], first.balances[3]) == (1 * GWEI, 1 * GWEI)
+    # 3 moves its 1 ETH and exits; 2 is skipped and keeps its 2 ETH.
+    assert (second.balances[2], second.balances[3]) == (2 * GWEI, 0)
