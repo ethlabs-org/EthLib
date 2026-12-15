@@ -10,6 +10,34 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
 The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
+## The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)
+
+**Status: in progress.**
+pq-ring is synced through 0cc049051; 468953003 (PR 201) is deferred to a fixture sync, since its state fixtures use the layout without `sweep_threshold`.
+
+### Which consolidations the upgrade applies, and their finality
+
+`appliedConsolidations_finalized` and `appliedConsolidations_unfinalized` (`Proofs/Transition/MassConsolidation/Selection.lean`) read the pairs that the registration pass applies after the finality filter.
+`appliedConsolidations_finalized` takes no premise: every state before the upgrade satisfies it, and so does every state an upgrade reaches.
+`appliedConsolidations_unfinalized` takes one premise, `late`: every registration of `source` in `pre` was last written after the finalized slot.
+That premise is the case the theorem is about, not an assumption about runs.
+It holds, for example, at any state where `source` has no registration.
+Neither theorem needs a kernel-checked witness of a reachable state; this answers the handoff rule of pq-orbit-swarm task 438.
+The claim about an unfinalized consolidation is at the level of pairs: a source whose registrations are unfinalized may still receive the balance of another source.
+
+### Premises not yet witnessed: `PinUpgradeCarries` (pq-orbit-swarm task 437)
+
+These results still take `carries : PinUpgradeCarries config .bls g` ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)), directly or through their premises.
+Its premises are not yet witnessed on this line; pq-orbit-swarm task 437 (issue 405 comment 7726942406) tracks it.
+
+- The six `confirmedWalk_end_on_honest_heads_pq*` forms in `FastConfirmationSafety.lean`.
+- `CoreMembershipLaw` in `Proofs/AccountableSafetyPq/DriftBoundPq.lean`.
+- `AccountableDriftBoundPq` in the same file.
+
+On this line the departure queue's arithmetic leaves 2,050 ETH where the premise allows 2,048 ETH.
+That figure is queue arithmetic, not a replay from genesis.
+Until task 437 lands, these results are conditional on `PinUpgradeCarries`, and this file does not count them as unconditional coverage.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**
