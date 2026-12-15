@@ -23,7 +23,7 @@ Every caller of the last three is before PQ, or has a run from genesis to its st
 
 - **New definitions** (`Proofs/Accessors.lean`): `SweepThresholdsAligned`, `SweepThresholdsFloored`, `SweepThresholdsBounded`; `SweepThresholdWithin` moves here from `SweepThresholds.lean`.
 - **New module** `Proofs/Transition/UpgradeThresholds.lean`: the registration-threshold lemmas move there from `SweepThresholds.lean`, with `processValidatorPqRegistrations_sweepThresholdsAligned`, `_sweepThresholdsFloored`, `_sweepThresholdsBounded`, `computeValidators_sweepThreshold`, `upgradeToPq_sweepThresholdsAligned` and `upgradeToPq_sweepThresholdsBounded`.
-- **New:** `computeValidators_sweepThreshold_eq`, `raiseThresholds_effective`, `processValidatorPqRegistrations_at`, `upgradeToPq_at`, `CapStep.setValidatorAtOf`, `capBound_le_switched`, `CapStep.upgrade_bounded`, `minimum_cap_of_lt_pq`, `capBoundAt_le_capMaxAt_of_lt_pq`, `capBoundAt_le_capMaxAt_of_mem`, `withdrawalMaxEffectiveBalance_aligned_of_mem`, `Run.sweepThresholdsFloored`, `Run.sweepThresholdsBounded`, `Run.sweepThresholdsFloored_of_pq`, `processEpoch_sweepThresholdsBounded`, `advanceSlot_sweepThresholdsBounded`, `processBlock_sweepThresholdsBounded`, `upgradeNext_sweepThresholdsBounded`, `UpdateInputWithin.bounded`, `capAt_le_capMax_of_lt_pq` and `capAt_aligned_of_lt_pq`.
+- **New:** `computeValidators_sweepThreshold_eq`, `CapStep.upgrade_bounded`, `minimum_cap_of_lt_pq`, `capBoundAt_le_capMaxAt_of_lt_pq`, `capBoundAt_le_capMaxAt_of_mem`, `withdrawalMaxEffectiveBalance_aligned_of_mem`, `Run.sweepThresholdsFloored`, `Run.sweepThresholdsBounded`, `Run.sweepThresholdsFloored_of_pq`, `processEpoch_sweepThresholdsBounded`, `advanceSlot_sweepThresholdsBounded`, `processBlock_sweepThresholdsBounded`, `upgradeNext_sweepThresholdsBounded`, `UpdateInputWithin.bounded`, `capAt_le_capMax_of_lt_pq` and `capAt_aligned_of_lt_pq`.
 - **Removed:** `bytesToUint16`, `setMaxEffectiveBalance` and the byte-cap lemmas, `CapOrder.pqStored`, `StoredPq`, `EbDown*`, `mergeCap_pass`, `mergeCap_capBound`, `capBoundAt_pq_ge` and `sweepMaxEffectiveBalance_le_drawCap`.
 - **BREAKING CHANGE, statement change:** the cap reads the field.
 
@@ -44,7 +44,7 @@ Every caller of the last three is before PQ, or has a run from genesis to its st
     new: (caps) (v) (floor : .pq ≤ h → MIN_ACTIVATION_BALANCE ≤ v.sweepThreshold)
   UpgradeCapGap: the cap is the one the threshold that the upgrade writes gives
   MergeCap: loses its byte-cap clause
-  capped_upgradeToPq, CapStep.upgrade_capped, upgradeNext_capped, upgradeNext_shaped, processUpgrades_shaped,
+  CapStep.upgrade_capped, upgradeNext_capped, upgradeNext_shaped, processUpgrades_shaped,
   stateTransitionAcross_shaped: drop (registered)
   ```
 
@@ -75,7 +75,7 @@ Every caller of the last three is before PQ, or has a run from genesis to its st
   state level, gain (thresholds : SweepThresholdsBounded state):
     effectiveBalanceAt_le_pq, processAttestingSetUpdate_coreEntry_le, CoreEntryWithin.of_processEpoch,
     CoreEntryWithin.of_advanceSlot, the ConsolidationMono charge chain up to runChargedCapped_block,
-    processEpoch_total_core, processEpoch_total_core_of_pq (capFits now ranges over the state's validators),
+    processEpoch_total_of_pq (capFits now ranges over the state's validators),
     processBlock_slashedBalanceSum_le_count, slashingTurn_slashed_le, activeBalanceAt_previous_le,
     flagRewardWeight_le_departing, balanceAt_le_pq, RunBounded.of_processEpoch, capAt_le_capMax (bounded)
   state level, gain (thresholds : SweepThresholdsAligned z.state): capAt_aligned

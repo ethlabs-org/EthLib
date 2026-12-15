@@ -269,7 +269,7 @@ So every state reached from genesis has them (`Run.sweepThresholdsFloored`, `Run
 
 **Where the premise goes** (ruling on pq-orbit-swarm task 395, issue comment 7720582613):
 - `Shaped` and `WithinBudget` carry `SweepThresholdsBounded` as a field, so a statement that takes `Shaped` takes no separate premise.
-- A state-level statement that reads a bound takes it as a premise (`effectiveBalanceAt_le_pq`, `processEpoch_total_core`, `RunBounded.of_processEpoch`, `capAt_le_capMax` and the others that CHANGELOG lists).
+- A state-level statement that reads a bound takes it as a premise (`effectiveBalanceAt_le_pq`, `processEpoch_total_of_pq`, `RunBounded.of_processEpoch`, `capAt_le_capMax` and the others that CHANGELOG lists).
 - A statement about a run from genesis gets it from the run and keeps its statement: `Run.coreEntryWithin`, `Run.runChargedCapped`, `Run.effectiveBalance_capped`, `RunBounded.of_processEpoch_of_run`, `Run.sweepThresholdsWithin` and every reader of a PinDrift `Setting`.
 - `minimum_cap` takes the floor of its validator; `minimum_cap_of_lt_pq` discharges it before PQ, and every caller is before PQ.
 
