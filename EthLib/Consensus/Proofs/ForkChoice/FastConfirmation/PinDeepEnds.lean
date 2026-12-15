@@ -86,6 +86,27 @@ theorem withdrawable_gt_of_coreSetAt {g : ForkedBeaconState preset} {x : BeaconS
     isActiveAt_eq_true_iff.mp (PinBranchDrift.active_of_coreSetAt (Nat.le_refl _) wf member)
   exact ⟨w, found, run.withdrawable_gt_of_active genesis fits (fun _ => late) _ w found active⟩
 
+/-- **A withdrawable bound on a key with an assigned exit holds at every later state.**
+
+The registry transport keeps the exit and lets the withdrawable epoch only rise (`RegistryKept`).
+
+So a bound below the withdrawable epoch at `x`, or `FAR_FUTURE_EPOCH` there, holds at `z`. -/
+theorem withdrawable_gt_of_kept {f g : Fork} {x : BeaconState preset f} {z : BeaconState preset g}
+    (kept : RegistryKept x z) {i : ℕ} {v w : Validator} (atX : x.validators.data[i]? = some v)
+    (atZ : z.validators.data[i]? = some w) (exited : v.exitEpoch ≠ FAR_FUTURE_EPOCH) {n : ℕ}
+    (gt : n < v.withdrawableEpoch.toNat ∨ v.withdrawableEpoch = FAR_FUTURE_EPOCH) :
+    n < w.withdrawableEpoch.toNat ∨ w.withdrawableEpoch = FAR_FUTURE_EPOCH := by
+  have le := UInt64.le_iff_toNat_le.mp (kept.withdrawable i v w atX atZ exited).1
+  rcases gt with lt | far
+  · exact .inl (Nat.lt_of_lt_of_le lt le)
+  · refine .inr (UInt64.toNat_inj.mp ?_)
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have bounded := w.withdrawableEpoch.toNat_lt
+    rw [far, farNat] at le
+    change w.withdrawableEpoch.toNat < 2 ^ 64 at bounded
+    rw [farNat]
+    omega
+
 -- The first two conjuncts are `end_bounds_own_window`; the third is `balanceAt_le_idleFall`.
 /-- **The deep producer's choice covers every end of a branch run.**
 
