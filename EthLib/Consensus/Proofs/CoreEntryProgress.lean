@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.CoreRankedUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacementOrder
 public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 public import EthLib.Consensus.Proofs.Churn
+public import EthLib.Consensus.Proofs.ForkSchedule
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 import Batteries.Data.UInt
@@ -738,23 +739,24 @@ theorem Run.admits_of_stalls {checks : SignatureChecks} {x y : ForkedBeaconState
     · exact .inr ⟨(empty ▸ perm).eq_nil, high⟩)
   exact ⟨index, inCore, fun inside => notKept (perm.mem_iff.mpr inside)⟩
 
-/-- **On mainnet an entrant is admitted after at most 47 stalls, from a carry of 0 or more.**
+/-- **On a mainnet schedule an entrant is admitted after at most 47 stalls, from any carry.**
 
 It is 15 stalls when the retained core of the update is empty.
 
 Each churn read is at least the floor of 128 ETH, and the update reads balances within the cap. -/
-theorem Run.admits_mainnet {checks : SignatureChecks} {x y : ForkedBeaconState Preset.mainnet}
-    (pq : .pq ≤ x.fork) (run : Run Config.mainnet checks x y) {churns : Nat → Gwei}
+theorem Run.admits_mainnet {checks : SignatureChecks} {config : Config}
+    (scheduled : config.ScheduledFrom Config.mainnet) {x y : ForkedBeaconState Preset.mainnet}
+    (pq : .pq ≤ x.fork) (run : Run config checks x y) {churns : Nat → Gwei}
     (stalls : run.Stalls churns) {pq' : .pq ≤ y.fork}
     {before next : BeaconState Preset.mainnet y.fork}
-    (input : UpdateInput Config.mainnet checks y.state before)
-    (updated : EpochStage.action Config.mainnet checks .attestingSetUpdate before = .ok next)
+    (input : UpdateInput config checks y.state before)
+    (updated : EpochStage.action config checks .attestingSetUpdate before = .ok next)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
       balance.toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
       getAttestingCandidates before epoch = .ok candidates →
       coreRetained before pq' epoch = .ok retained →
-      retained.length < Config.mainnet.CORE_SIZE.toNat ∧
+      retained.length < config.CORE_SIZE.toNat ∧
         (inInactivityLeak before = .ok false ∨ retained = []) ∧
         ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
           before.validators.data[candidate.toNat]? = some validator ∧
@@ -765,10 +767,16 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {x y : ForkedBeaconState P
     ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
       (after : BeaconState Preset.mainnet y.fork) (core retained : List ValidatorIndex),
       coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
-      computeCoreIndicesFrom Config.mainnet before pq' epoch candidates = .ok (after, core) ∧
+      computeCoreIndicesFrom config before pq' epoch candidates = .ok (after, core) ∧
       next.coreEntryBalance pq' = after.coreEntryBalance pq' ∧
       coreRetained before pq' epoch = .ok retained ∧ ∃ index ∈ core, index ∉ retained := by
   obtain ⟨-, a, -, -, b, -, -, -, -, -, -, -, aligned, -⟩ := coreEntry_figures
+  -- The member keeps mainnet's churn floor; only its fork epochs differ.
+  have same : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA =
+      Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA := by
+    obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
+    rfl
+  rw [← same] at a b aligned
   obtain ⟨_, -, -, floor⟩ := run.carry_of_stalls pq stalls
   have read := churnsRead_ge _ (floor aligned)
   refine run.admits_of_stalls pq stalls input updated _ bounded entrant ?_
@@ -776,27 +784,28 @@ theorem Run.admits_mainnet {checks : SignatureChecks} {x y : ForkedBeaconState P
   have own := getCoreEntryChurnLimit_ge churnOk aligned
   rcases late with high | ⟨high, empty⟩
   · refine .inl ?_
-    have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
+    have := Nat.mul_le_mul_right config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
   · refine .inr ⟨empty epoch retained epochOk retainedOk, ?_⟩
-    have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
+    have := Nat.mul_le_mul_right config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 
-/-- **On minimal an entrant is admitted after at most 95 stalls, from a carry of 0 or more.**
+/-- **On a minimal schedule an entrant is admitted after at most 95 stalls, from any carry.**
 
 It is 31 stalls when the retained core of the update is empty, at the floor of 64 ETH. -/
-theorem Run.admits_minimal {checks : SignatureChecks} {x y : ForkedBeaconState Preset.minimal}
-    (pq : .pq ≤ x.fork) (run : Run Config.minimal checks x y) {churns : Nat → Gwei}
+theorem Run.admits_minimal {checks : SignatureChecks} {config : Config}
+    (scheduled : config.ScheduledFrom Config.minimal) {x y : ForkedBeaconState Preset.minimal}
+    (pq : .pq ≤ x.fork) (run : Run config checks x y) {churns : Nat → Gwei}
     (stalls : run.Stalls churns) {pq' : .pq ≤ y.fork}
     {before next : BeaconState Preset.minimal y.fork}
-    (input : UpdateInput Config.minimal checks y.state before)
-    (updated : EpochStage.action Config.minimal checks .attestingSetUpdate before = .ok next)
+    (input : UpdateInput config checks y.state before)
+    (updated : EpochStage.action config checks .attestingSetUpdate before = .ok next)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
       balance.toNat ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
       getAttestingCandidates before epoch = .ok candidates →
       coreRetained before pq' epoch = .ok retained →
-      retained.length < Config.minimal.CORE_SIZE.toNat ∧
+      retained.length < config.CORE_SIZE.toNat ∧
         (inInactivityLeak before = .ok false ∨ retained = []) ∧
         ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
           before.validators.data[candidate.toNat]? = some validator ∧
@@ -807,10 +816,16 @@ theorem Run.admits_minimal {checks : SignatureChecks} {x y : ForkedBeaconState P
     ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
       (after : BeaconState Preset.minimal y.fork) (core retained : List ValidatorIndex),
       coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
-      computeCoreIndicesFrom Config.minimal before pq' epoch candidates = .ok (after, core) ∧
+      computeCoreIndicesFrom config before pq' epoch candidates = .ok (after, core) ∧
       next.coreEntryBalance pq' = after.coreEntryBalance pq' ∧
       coreRetained before pq' epoch = .ok retained ∧ ∃ index ∈ core, index ∉ retained := by
   obtain ⟨-, -, a, -, -, b, -, -, -, -, -, -, -, aligned⟩ := coreEntry_figures
+  -- The member keeps minimal's churn floor; only its fork epochs differ.
+  have same : config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA =
+      Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA := by
+    obtain ⟨-, -, _, _, _, _, _, _, _, _, _, rfl⟩ := scheduled
+    rfl
+  rw [← same] at a b aligned
   obtain ⟨_, -, -, floor⟩ := run.carry_of_stalls pq stalls
   have read := churnsRead_ge _ (floor aligned)
   refine run.admits_of_stalls pq stalls input updated _ bounded entrant ?_
@@ -818,10 +833,10 @@ theorem Run.admits_minimal {checks : SignatureChecks} {x y : ForkedBeaconState P
   have own := getCoreEntryChurnLimit_ge churnOk aligned
   rcases late with high | ⟨high, empty⟩
   · refine .inl ?_
-    have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
+    have := Nat.mul_le_mul_right config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
   · refine .inr ⟨empty epoch retained epochOk retainedOk, ?_⟩
-    have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
+    have := Nat.mul_le_mul_right config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 
 end EthLib.Consensus

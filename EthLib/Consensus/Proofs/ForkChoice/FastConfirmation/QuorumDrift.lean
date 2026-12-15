@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStat
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.Indicators
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 public import EthLib.Consensus.Proofs.Transition.EffectiveKept
+import EthLib.Consensus.Proofs.Transition.UpgradeActiveExit
 import EthLib.Consensus.Proofs.Transition.EffectiveFall
 import EthLib.Consensus.Proofs.ForkChoice.CheckpointAncestry
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
@@ -40,48 +41,6 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
   {genesisTimeMs : UInt64} {J : Set ValidatorIndex}
   {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
     genesisTimeMs) J}
-
-/-- Upgrades that cross into PQ run at the first slot of the PQ fork epoch.
-
-An upgrade is due only at the epoch of the next fork, and only Heze's next fork is PQ. -/
-private theorem processUpgrades_epoch_of_crossing {forked after : ForkedBeaconState preset}
-    (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
-    (late : .pq ≤ after.fork) :
-    computeEpochAtSlot preset forked.state.slot = config.PQ_FORK_EPOCH := by
-  obtain ⟨-, crossed⟩ := processUpgrades_induction_due
-    (property := fun s => s.state.slot = forked.state.slot ∧
-      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.PQ_FORK_EPOCH))
-    (fun {pre post} due ⟨slot, held⟩ stepOk => by
-      refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, ?_⟩
-      by_cases below : post.val.fork < .pq
-      · exact .inl below
-      · -- An upgrade that reaches PQ starts at Heze, whose next fork is PQ.
-        right
-        have reached := upgradeNext_fork stepOk
-        have start := fork_lt_pq_of_upgradeNext stepOk
-        obtain ⟨fork, state⟩ := pre
-        dsimp only at slot reached start
-        cases fork <;> simp only [Config.nextFork, Option.map_some, Option.map_none,
-          Option.some.injEq, reduceCtorEq] at reached <;>
-          first
-            | exact absurd (reached ▸ (by decide : _ < Fork.pq)) below
-            | (simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
-                beq_iff_eq] at due
-               rw [← slot]
-               exact due.2))
-    ⟨rfl, .inl early⟩ computed
-  rcases crossed with below | epoch
-  · exact absurd late (Nat.not_le_of_lt below)
-  · exact epoch
-
-/-- A slot step that crosses into PQ ends at the first slot of the PQ fork epoch. -/
-private theorem advanceSlotAcross_epoch_of_crossing {middle last : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks middle = .ok last) (early : middle.fork < .pq)
-    (late : .pq ≤ last.fork) : getCurrentEpoch last.state = config.PQ_FORK_EPOCH := by
-  obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
-  have epoch := processUpgrades_epoch_of_crossing upgraded early late
-  simp only [getCurrentEpoch, processUpgrades_slot upgraded]
-  exact epoch
 
 /-- A run from genesis passes a boundary state at the start of the epoch of its last state. -/
 private theorem run_boundaryEpoch {g : ForkedBeaconState preset}

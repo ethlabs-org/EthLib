@@ -433,7 +433,7 @@ theorem depositsKept_queueExcessActiveBalance {state after : BeaconState preset 
   by_cases above : preset.MIN_ACTIVATION_BALANCE < run.balance
   · refine ⟨.of_validators validators, fun _ => ⟨[⟨run.validator.pubkey,
       run.validator.withdrawalCredentials, run.balance - preset.MIN_ACTIVATION_BALANCE,
-      Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY, GENESIS_SLOT⟩], ?_, ?_⟩⟩
+      excessDepositSignature fork, GENESIS_SLOT⟩], ?_, ?_⟩⟩
     · rw [run.pendingDeposits_result, ite_eq_left above,
         appendWithinLimit_data (run.pendingOk above)]
       simp
