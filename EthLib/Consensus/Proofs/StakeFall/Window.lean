@@ -120,15 +120,16 @@ theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
           (Array.mem_of_getElem? found)
     simpa [effectiveAt, capAt, found] using UInt64.le_iff_toNat_le.mp bound
 
-/-- Along a run, a cap only rises. -/
+/-- From PQ, along a run that starts with every threshold floored, a cap only rises.
+
+Across the upgrade a cap can fall, from `MAX_EFFECTIVE_BALANCE_ELECTRA` to a stored threshold. -/
 theorem capAt_mono {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (caps : CapOrder preset) (i : Nat) : capAt x i ≤ capAt y i := by
+    (caps : CapOrder preset) (pq : .pq ≤ x.fork) (floored : SweepThresholdsFloored x.state)
+    (i : Nat) : capAt x i ≤ capAt y i := by
   cases found : x.state.validators.data[i]? with
   | none => simp [capAt, found]
   | some v =>
-    obtain ⟨w, foundW, mono⟩ := run.validatorCap_mono caps i v found
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance,
-      capBoundAt_eq_withdrawalMaxEffectiveBalance] at mono
+    obtain ⟨w, foundW, mono⟩ := run.withdrawalMax_mono_of_pq caps pq floored i v found
     simpa [capAt, found, foundW] using UInt64.le_iff_toNat_le.mp mono
 
 /-! ## One validator -/
@@ -165,12 +166,16 @@ theorem window_fall {g R y : ForkedBeaconState preset}
   unfold windowTerm
   omega
 
-/-- A position whose effective balance ends at its cap has not fallen: its cap only rises. -/
+/-- From PQ, a position whose effective balance ends at its cap has not fallen.
+
+From PQ its cap only rises. -/
 theorem window_fall_at_cap {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (caps : CapOrder preset)
-    {i : Nat} (atCap : capAt y i ≤ effectiveAt y i) : effectiveAt R i ≤ effectiveAt y i :=
-  (effectiveAt_le_capAt genesis history caps i).trans ((capAt_mono seg caps i).trans atCap)
+    (pq : .pq ≤ R.fork) {i : Nat} (atCap : capAt y i ≤ effectiveAt y i) :
+    effectiveAt R i ≤ effectiveAt y i :=
+  (effectiveAt_le_capAt genesis history caps i).trans
+    ((capAt_mono seg caps pq (history.sweepThresholdsFloored genesis caps) i).trans atCap)
 
 /-- From PQ, over any number of epochs, the rise of an effective balance is booked, up to two bands.
 
@@ -207,7 +212,6 @@ theorem window_rise_at_cap {g R y : ForkedBeaconState preset}
     {i : Nat} (atCap : capAt R i ≤ effectiveAt R i) :
     effectiveAt y i ≤ effectiveAt R i + (capAt y i - capAt R i) := by
   have capped := effectiveAt_le_capAt genesis (history.append seg) caps i
-  have mono := capAt_mono seg caps i
   omega
 
 /-- From PQ, a validator active at `y` falls by its penalties and partials, up to two bands.
@@ -247,7 +251,7 @@ theorem window_fall_charged {g R y : ForkedBeaconState preset}
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
   have down := effectiveAt_le_of_hysteresis atR matchedR i
   have capR := effectiveAt_le_capAt genesis history caps i
-  have mono := capAt_mono seg caps i
+  have mono := capAt_mono seg caps pq (history.sweepThresholdsFloored genesis caps) i
   have capY := effectiveAt_le_capAt genesis (history.append seg) caps i
   unfold windowTerm
   by_cases below : effectiveAt y i < capAt y i
@@ -302,7 +306,7 @@ theorem window_fall_sum {g R y : ForkedBeaconState preset}
       have lower := (Finset.mem_filter.mp member).2
       have below : effectiveAt y i < capAt y i := by
         have capR := effectiveAt_le_capAt genesis history caps i
-        have mono := capAt_mono seg caps i
+        have mono := capAt_mono seg caps pq (history.sweepThresholdsFloored genesis caps) i
         omega
       have one := window_fall genesis history seg pq atR atY replayed below
       omega

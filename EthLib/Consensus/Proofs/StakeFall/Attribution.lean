@@ -153,16 +153,15 @@ theorem run_floor {g R z y : ForkedBeaconState preset}
     obtain ⟨val, found⟩ : ∃ val, m.state.validators.data[i]? = some val :=
       ⟨_, Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside grows)⟩
     have limitM : L ≤ (withdrawalMaxEffectiveBalance preset m.fork val).toNat := by
-      obtain ⟨w, foundW, mono⟩ := pre.validatorCap_mono caps i vR foundR
+      -- From PQ, with every threshold floored, the own cap only rises.
+      obtain ⟨w, foundW, mono⟩ :=
+        pre.withdrawalMax_mono_of_pq caps pq (history.sweepThresholdsFloored genesis caps) i vR
+          foundR
       rw [found, Option.some.injEq] at foundW
       subst foundW
-      rw [capBoundAt_eq_withdrawalMaxEffectiveBalance,
-        capBoundAt_eq_withdrawalMaxEffectiveBalance] at mono
       exact limitR.trans (UInt64.le_iff_toNat_le.mp mono)
     have capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset m.fork val := by
-      have bound := reach.effectiveBalance_le_capBoundAt genesis caps val
-        (Array.mem_of_getElem? found)
-      rwa [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
+      exact effectiveWithinThreshold reach genesis caps forkM val (Array.mem_of_getElem? found)
     have keepMin :
         min (actualBalanceAt R i) L ≤ min (actualBalanceAt m i) L + charged i earlier := by
       have := Nat.min_le_right (actualBalanceAt R i) L
@@ -302,9 +301,8 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
   -- Inside the epoch, the floor falls by the charges of its steps.
   have zSame : getCurrentEpoch z.state = getCurrentEpoch R.state := UInt64.toNat_inj.mp zEpoch
   have withinCap : effectiveAt R i ≤ capAt R i := by
-    have bound := history.effectiveBalance_le_capBoundAt genesis caps vR
-      (Array.mem_of_getElem? foundR)
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
+    -- From PQ every validator keeps within its own cap, exited or not.
+    have bound := effectiveWithinThreshold history genesis caps pq vR (Array.mem_of_getElem? foundR)
     simpa [effectiveAt, capAt, foundR] using UInt64.le_iff_toNat_le.mp bound
   have floor := run_floor genesis history pre ((Run.nil.snoc (.slot ok)).append rest) pq caps
     within inside stays withinCap (by omega) preOk
@@ -325,8 +323,10 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
       getCurrentEpoch n.state < w.exitEpoch := fun w read =>
     UInt64.lt_of_le_of_lt epochNY (exit_after rest forkN stays read)
   have boundary := boundary_fall ok forkZ bands (by omega) slotOk
-    (reachZ.effectiveBalance_le_capBoundAt genesis caps) holdsN.exitsOrdered holdsN.balancesMatch
-    foundZ staysN
+    (reachZ.effectiveBalance_le_capBoundAt genesis caps) caps
+    (reachZ.sweepThresholdsFloored genesis caps)
+    (fun _ => effectiveWithinThreshold reachZ genesis caps forkZ) holdsN.exitsOrdered
+    holdsN.balancesMatch foundZ staysN
   -- The next epoch keeps the effective balance up to `y`.
   have nSame : getCurrentEpoch y.state = getCurrentEpoch n.state :=
     UInt64.toNat_inj.mp (by omega)

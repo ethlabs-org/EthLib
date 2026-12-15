@@ -362,7 +362,9 @@ Its effective balance after the slot is at least its old value less three amount
 
 They are an increment less one Gwei, and the charges of the slot's recorded passes.
 
-The third is how far its effective balance lies above its balance at `z`, if it does. -/
+The third is how far its effective balance lies above its balance at `z`, if it does.
+
+That bound needs each effective balance at `z` within its own cap, and each threshold floored. -/
 private theorem boundary_step {z y : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
@@ -372,7 +374,8 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     actualBalanceAt z i ≤ actualBalanceAt y i + charged i events ∧
-      (preset.IncrementWithinUpwardBand →
+      (preset.IncrementWithinUpwardBand → CapOrder preset → SweepThresholdsFloored z.state →
+        OwnCapped z.state →
         old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
           (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
             min (actualBalanceAt z i) old.effectiveBalance.toNat)) := by
@@ -419,12 +422,6 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
   have effMid : vm.effectiveBalance = old.effectiveBalance := by
     simp only [effectiveAt, foundMid, cachedFound, Option.map_some, Option.getD_some] at keptMid
     exact UInt64.toNat_inj.mp keptMid
-  have cappedMid : vm.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork vm := by
-    have cachedCapped : EffectiveBalancesCapped run.cached := by
-      rw [cachedEq]; exact capped
-    have bound := capped_epochBeforePayments beforeOk cachedCapped vm
-      (Array.mem_of_getElem? foundMid)
-    rwa [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
   -- The update reads the balance at the replay's end.
   have lifeUpdate := registryLifecycle_processEffectiveBalanceUpdates updateOk
   have insideMid := (Array.getElem?_eq_some_iff.mp foundMid).1
@@ -437,10 +434,6 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
     omega
   obtain ⟨cap, eff', capCases, -, atUpdated, effOk⟩ :=
     processEffectiveBalanceUpdates_effectiveBalance_eq_cap updateOk foundMid ownedMid
-  have capLe : vm.effectiveBalance ≤ cap := by
-    rcases capCases with rfl | rfl
-    · exact UInt64.le_refl _
-    · exact cappedMid
   have effY : effectiveAt ⟨z.fork, advanced⟩ i = eff'.toNat := by
     simp [effectiveAt, yValidators, atUpdated]
   have balMid : actualBalanceAt ⟨z.fork, middle⟩ i = balanceMid.toNat := by
@@ -518,7 +511,22 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
   have yBalance : actualBalanceAt ⟨z.fork, advanced⟩ i = actualBalanceAt ⟨z.fork, middle⟩ i := by
     simp only [actualBalanceAt, yBalances]
   rw [eventsEq, charged_append, crossingsFree]
-  refine ⟨by rw [yBalance]; omega, fun bands => ?_⟩
+  refine ⟨by rw [yBalance]; omega, fun bands caps floored own => ?_⟩
+  -- The own cap at `z` holds through the epoch's passes up to the update.
+  have cappedMid : vm.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork vm := by
+    have cachedCapped : EffectiveBalancesCapped run.cached := by
+      rw [cachedEq]; exact capped
+    have cachedFloored : SweepThresholdsFloored run.cached := by
+      rw [cachedEq]; exact floored
+    have cachedOwn : OwnCapped run.cached := by
+      rw [cachedEq]; exact own
+    rw [epochBeforePayments_eq_run] at beforeOk
+    exact (CapStep.epochTrace (EpochTrace.run_ok_iff.mp beforeOk)).own caps cachedCapped
+      cachedFloored cachedOwn pq vm (Array.mem_of_getElem? foundMid)
+  have capLe : vm.effectiveBalance ≤ cap := by
+    rcases capCases with rfl | rfl
+    · exact UInt64.le_refl _
+    · exact cappedMid
   have fall := update_fall bands capLe effOk
   rw [effY]
   rw [effMid] at fall
@@ -533,20 +541,23 @@ Its effective balance after the slot is at least its old value less three amount
 
 They are an increment less one Gwei, and the charges of the slot's recorded passes.
 
-The third is how far its effective balance lies above its balance at `z`, if it does. -/
+The third is how far its effective balance lies above its balance at `z`, if it does. 
+Every effective balance at `z` must be within its own cap, and every threshold floored. -/
 theorem boundary_fall {z y : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
     (bands : preset.IncrementWithinUpwardBand)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
-    (capped : EffectiveBalancesCapped z.state) (ordered : ExitsOrdered y.state)
+    (capped : EffectiveBalancesCapped z.state) (caps : CapOrder preset)
+    (floored : SweepThresholdsFloored z.state) (own : OwnCapped z.state)
+    (ordered : ExitsOrdered y.state)
     (matched : BalancesMatch y.state)
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
       (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
         min (actualBalanceAt z i) old.effectiveBalance.toNat) :=
-  (boundary_step ok pq next replayed capped ordered matched found stays).2 bands
+  (boundary_step ok pq next replayed capped ordered matched found stays).2 bands caps floored own
 
 /-- From PQ, the slot that ends an epoch keeps the floor of a balance.
 
