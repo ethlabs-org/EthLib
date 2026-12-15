@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ keys and registration data are 40 and 80 bytes, with an 8-byte deposit prefix
+
+pq-orbit-swarm task 451 ports the containers and handlers of pq-orbit e956b70f8 (upstream: consensus-specs PR 6005, 03107a1c5), on top of task 450's 160-bit leanXMSS.
+
+- Breaking, wire format: `ValidatorPQRegistrationRequest` is 148 bytes (`pq_data` 80, was 72 in a 140-byte record), and `BuilderPQRegistrationRequest` is 108 bytes (`pq_data` 40, was 36 in a 104-byte record). `ValidatorPQRegistration` and `BuilderPQRegistration` hold the same widths.
+- Changed: requests read an XMSS key as `pubkey[8:]`, a deposit's VRF root is `signature[:40]`, uniqueness compares 40 bytes, and the upgrade splits registration data at byte 40.
+- Changed, same text, new widths (PQ-FORK has the old → new rows): `requestPubkey_injective`, `isLegacyPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey`, `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some`, `requestPubkey_requestXmssPubkey`, `Validator.pubkey_beq_of_keysAt`, `Run.pubkey_beq_of_keysAt`, `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `requestVrfRoot`, `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` and `skToPk_ne_requestPubkey`.
+- Changed: `lake exe known-answers` reads 40-byte keys and messages in `pq-xmss-verify` and `pq-xmss-sign`. The PQ vectors keep the old widths until pq-orbit-swarm task 452 regenerates them.
+- Python: `consensus.ssz_static` and `consensus.get_execution_requests` take the new record sizes.
+
 ### The crossing carry bounds hold on every successful run
 
 pq-orbit-swarm task 449 adds `Run.upgradeCarries_le_of_run` and `Run.upgradeCarries_le_of_separated` (`ExitReserveBound.lean`), and `Run.upgradeCarryExcess_le_of_run` and `Run.upgradeCarryExcess_le_of_separated` (`PinCarriesDrain.lean`).
@@ -1472,7 +1482,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 ### The key premise of the draws holds only before PQ
 
 - In Lean, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Consensus/Proofs/Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Totality/CandidateDraws.lean`) asks `.altair ≤ fork ∧ fork < .pq` in place of `.altair ≤ fork`.
-  From PQ the upgrade and PQ deposits write 12 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
+  From PQ the upgrade and PQ deposits write 8 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
   So the old arm failed at a reached sync-period end whose ready stages succeed and whose registry holds such a key.
   `processEpoch_exists_ok_of_run`, `PqRunInputs.epochInputs`, `ChainHolds.advanceSlotAcross_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain`, `_of_chain_pqMainnet` and `HeldHeadAdvanceInputs.advance` held only vacuously there; the theorems of `Totality/Run.lean` and `_of_chain_mainnet` stop before PQ by `EpochsBeforePq`.
   The premise is weaker; a producer that refuted the guard with `.altair ≤ fork` alone takes its first half, and the statements of the readers do not change.

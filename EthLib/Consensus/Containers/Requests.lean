@@ -141,6 +141,8 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address, to register PQ data for a validator.
 
+Its encoding is the 148-byte record of the validator predeploy contract.
+
 The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
@@ -178,6 +180,8 @@ instance : SszType ValidatorPQRegistration :=
     (fun (validatorIndex, pqData, slot) => ⟨validatorIndex, pqData, slot⟩)
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
+
+Its encoding is the 108-byte record of the builder predeploy contract.
 
 The data has 40 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
 structure BuilderPQRegistrationRequest where
