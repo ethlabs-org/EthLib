@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
+import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
 
 /-!
@@ -401,5 +402,114 @@ theorem end_bounds_own_window {g : ForkedBeaconState preset}
   exact PinBranchDrift.end_bounds genesis bands withdrawDelay caps activation window delays toSt
     .nil banded slotSt rfl fixedSt (fromSt.snoc (Step.slot computed)) computed
     (.last fromSt (Step.slot computed)) cross within
+
+/-- **From PQ, a missed key's balance going into the pending balances is at most its balance.**
+
+The key is slashed, or it was not active at the previous epoch.
+
+Either way the end pays it no reward, and the steps after the rewards only lower balances.
+
+`rise_edge`'s per-key bound then reads the balance after the pending balances. -/
+theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
+    (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (missed : old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) :
+    ∃ reset before : BeaconState preset z.fork,
+      processPendingBalances config checks reset = .ok before ∧
+      actualBalanceAt ⟨z.fork, reset⟩ v.toNat ≤ actualBalanceAt z v.toNat ∧
+      RegistryLifecycle z.state reset ∧ WithdrawableKept z.state reset ∧
+      reset.pendingConsolidations = z.state.pendingConsolidations ∧
+      reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
+      (effectiveAt z' v.toNat ≤ old.effectiveBalance.toNat ∨
+        (old.effectiveBalance.toNat + preset.upwardBand <
+            actualBalanceAt ⟨z.fork, before⟩ v.toNat ∧
+          effectiveAt z' v.toNat ≤ actualBalanceAt ⟨z.fork, before⟩ v.toNat)) := by
+  have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
+  have inv : Invariant z.state := history.invariant genesis.invariant
+  obtain ⟨cached, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
+    rewardedOk, lower, pendingOk, -, -, -, -, life, wd, -, -, -, -, -, queue, carry, -, perKey⟩ :=
+    rise_edge ok altairZ next
+  refine ⟨reset, before, pendingOk, ?_, life, wd, queue, carry, ?_⟩
+  rotate_left
+  · rcases perKey v.toNat old found with kept | ⟨rises, top, -⟩
+    · exact .inl kept
+    · exact .inr ⟨rises, top⟩
+  refine Nat.le_trans (lower v.toNat) ?_
+  -- The states before the rewards keep the validators, the balances and the slot of `z`.
+  obtain ⟨_, cachedEq⟩ := processSlot_ok cachedOk
+  have justifiedSame : justified.validators = cached.validators ∧
+      justified.balances = cached.balances ∧ justified.slot = cached.slot := by
+    obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok justifiedOk
+    · exact ⟨rfl, rfl, rfl⟩
+    · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+      exact ⟨by rw [← rest], by rw [← rest], by rw [← rest]⟩
+  have frame := processInactivityUpdates_frame scoredOk
+  have Svalidators : scored.validators = z.state.validators := by
+    rw [frame]; exact justifiedSame.1.trans (by rw [cachedEq])
+  have Sbalances : scored.balances = z.state.balances := by
+    rw [frame]; exact justifiedSame.2.1.trans (by rw [cachedEq])
+  have Sslot : scored.slot = z.state.slot := by
+    rw [frame]; exact justifiedSame.2.2.trans (by rw [cachedEq])
+  have prevS : getPreviousEpoch scored = getPreviousEpoch z.state := by
+    unfold getPreviousEpoch getCurrentEpoch
+    rw [Sslot]
+  have insideZ := (Array.getElem?_eq_some_iff.mp found).1
+  have foundS : scored.validators.data[v.toNat]? = some old := by rw [Svalidators]; exact found
+  have insideS : v.toNat < scored.validators.data.size := by rw [Svalidators]; exact insideZ
+  have indexable : scored.RegistryIndexable := by
+    unfold BeaconState.RegistryIndexable
+    rw [Svalidators]
+    exact inv.registryIndexable
+  have atS : scored.validators.data[v.toNat] = old := (Array.getElem?_eq_some_iff.mp foundS).2
+  -- The balance at `z`, read at the rewards' input.
+  cases readZ : z.state.balances.data[v.toNat]? with
+  | none =>
+    have size := inv.balancesMatch
+    unfold BalancesMatch at size
+    have := Array.getElem?_eq_none_iff.mp readZ
+    omega
+  | some b =>
+    have readS : scored.balances.data[v.toNat]? = some b := by rw [Sbalances]; exact readZ
+    have balZ : actualBalanceAt z v.toNat = b.toNat := by simp [actualBalanceAt, readZ]
+    rw [balZ]
+    by_cases slashed : old.slashed = true
+    · obtain ⟨b', read', le⟩ := processRewardsAndPenalties_balance_le_of_slashed_pq pq indexable
+        rewardedOk insideS (by rw [atS]; exact slashed) readS
+      simp [actualBalanceAt, read', le]
+    · have idle := missed.resolve_left slashed
+      have unslashed : old.slashed = false := by simpa using slashed
+      -- The sets that the rewards read are those of `z`, whose members are active then.
+      have wellFormedZ : AttestingSetsWellFormed z.state :=
+        Run.attestingSetsWellFormed lookahead history (.of_lt (by rw [genesis.phase0]; decide) _)
+      have setsS : ∀ (pq' : .pq ≤ z.fork) e, getAttestingSet scored pq' e =
+          getAttestingSet z.state pq' e := by
+        intro pq' e
+        have setsJ : SetsKept z.state justified :=
+          (show SetsKept z.state cached by rw [cachedEq]; exact SetsKept.of_eq).trans
+            (setsKept_processJustificationAndFinalization justifiedOk)
+        rw [← setsJ.getAttestingSet_eq, frame]
+        rfl
+      have activeS : AttestingSetsActive scored := by
+        intro pq' e set read index member w foundW
+        rw [setsS] at read
+        exact wellFormedZ.active pq' e set read index member w (by rw [← Svalidators]; exact foundW)
+      have ineligible : eligibleAtPosition scored old v.toNat = false := by
+        cases eligible : eligibleAtPosition scored old v.toNat
+        · rfl
+        exfalso
+        rcases eligibleAtPosition_active_or_slashed activeS foundS eligible with active | ⟨flag, -⟩
+        · rw [prevS] at active
+          have : isActiveAt z.state (getPreviousEpoch z.state) v.toNat = true :=
+            isActiveAt_eq_true_iff.mpr ⟨old, found, active⟩
+          rw [idle] at this
+          exact Bool.false_ne_true this
+        · rw [unslashed] at flag
+          exact Bool.false_ne_true flag
+      have kept := processRewardsAndPenalties_balance_of_ineligible_pq pq indexable rewardedOk
+        insideS (by rw [atS]; exact ineligible) readS
+      simp [actualBalanceAt, kept]
 
 end EthLib.Consensus.Models.Network
