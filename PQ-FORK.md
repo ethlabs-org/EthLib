@@ -47,6 +47,74 @@ Every other place where PQ writes or checks a signature that an earlier fork fil
 `compute_deposit_vrf_root` reads `deposit.signature[:36]` only for a deposit that creates a validator. An excess deposit names a validator that exists, so the change reaches only the state root.
 No landed theorem concludes anything about the signature of this deposit; `QueueExcessActiveBalanceRun.pendingOk` states it, and `depositsKept_queueExcessActiveBalance` restates its deposit in the proof.
 
+## Core entry makes aggregate progress while an entrant waits (pq-orbit-swarm task 411)
+
+`Proofs/CoreEntryProgress.lean` proves that core entry admits within a bounded number of updates once an entrant waits, for `compute_core_indices_and_update_churn` at 5f07d0fe8.
+Its rule is unchanged at pq-orbit e8d281ddb.
+A *stall* is a ranked update (pq-orbit-swarm task 410's `computeCoreIndicesFrom_ranked`) whose entrant list is non-empty and which admits nobody.
+The walk then stops at its first entrant, so the carry written is the whole budget, the carry read plus the churn.
+That budget is below the first entrant's cost.
+
+### What Lean proves
+
+- `RankedWithEntrant.stall`: a stall writes `carry + churn`, below `3 * B` for any bound `B` on the effective balances it reads.
+  It is below `B` when the retained core is empty; with nobody staying, a walk that displaces errors, so no `0 < CORE_SIZE` premise is needed.
+- `RankedWithEntrant.of_computed`: a successful update returns early in a leak, is `RankedWithEntrant`, or ranks with an empty entrant list, which the statement exposes with the actual sorted list.
+  `RankedWithEntrant.of_candidate` builds the witness from the computation, a retained core (`coreRetained`) shorter than `CORE_SIZE`, and an actual non-exiting candidate outside it.
+- `Run.carry_of_stalls` (item 1): from PQ, over a run whose epoch updates all stall, the carry is the first carry plus the churns of the epochs crossed.
+  Each churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` when that floor is aligned.
+  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA` or at 0 (`CoreEntryWithin`).
+  With a positive cap, as on mainnet and minimal (2,048 ETH on both), that is strictly below 6,144 ETH (`CoreEntryWithin.lt`).
+- `Run.admits_of_stalls` (item 2): after such a run, the successful update stage evaluated from the run's endpoint admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its retained core is empty.
+  It reads that update from its stage output, at its own epoch, candidates and retained core (`coreRetained`); it is the next epoch's update when the next slot crosses an epoch.
+  Its premises are local to that update: the retained core is short, the update is ranked, and an actual non-exiting candidate lies outside the retained core.
+  The conclusion names an index of the computed core outside the retained core it read.
+  This holds in a leak too, since a leak with an empty retained core is a ranked update.
+- `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
+  The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
+  `Config.mainnet` and `Config.minimal` have `PQ_FORK_EPOCH = FAR_FUTURE_EPOCH`, so these two corollaries apply on runs from genesis only after pq-orbit-swarm task 436.
+- `coreEntry_figures` (item 3), decided: the least count of updates that reaches the cost from zero at a uniform rate.
+  At `B` = 2,048 ETH that is 16 updates at 384 ETH, 48 at 128 ETH and 96 at 64 ETH, and 6, 16 and 32 with an empty retained core.
+  A starting carry, a cheaper entrant or a higher churn each admit sooner.
+- `rankedEntrants_ne_nil` (item 5, a bridge): the entrant list is non-empty when the retained core has fewer than `CORE_SIZE` members and a non-exiting candidate lies outside it.
+  That candidate is a premise here.
+  pq-orbit-swarm task 422's `Run.coreEntrant_of_decay` (EthLib PR 188, not yet landed) supplies one along a run, and this bridge should cite it once it lands.
+
+### The run link is proved, with no premise
+
+The run form is a one-state invariant over the run (`Run.carry_of_stalls`).
+The stall premise `Run.Stalls` attaches to each slot of the run that crosses an epoch, through that slot's update input (`UpdateInput`: the slot cached and the epoch stages before the update).
+It speaks of the actual update: its stage output, its own epoch and candidates, and its retained core read by `coreRetained`, which the witness holds up to order.
+Blocks and slots inside one epoch keep the carry (`Run.carry_of_same_epoch`).
+A crossing slot's update reads the carry before the slot and writes it after (`advanceSlot_carry_crossing`), and no upgrade is due from PQ (`advanceSlotAcross_of_pq`).
+`attestingSetUpdate_core` ties the update stage to `computeCoreIndicesFrom` at the update's own epoch and candidates.
+The run section takes about 150 lines.
+
+### What it does not say
+
+- It bounds admission, not voting stake: an admitted entrant may displace a member of similar weight.
+- The first entrant can change at every update, since the ranking is redrawn; one tied validator can keep losing the redraw while others are admitted.
+  The progress is aggregate: someone outside the retained core is admitted.
+- A ranked update with no entrant writes a carry of 0, so a run of stalls restarts after it.
+  A leak with a non-empty retained core returns early: it keeps the carry, adds no churn, and is not a stall, so `Run.Stalls` excludes it.
+- When every candidate is exiting there is no entrant, so an empty core has no recovery clock from this result.
+- The upgrade writes one core for two epochs, and writes a carry of 0 (`upgradeToPq_coreEntryWithin`).
+
+### Control and known answers
+
+`review/pq-ring/PqRing/CoreEntryProgressControl.lean` runs `computeCoreIndicesFrom` on one constructed PQ state with validators of 32, 2,048 and 64 ETH and a churn of 128 ETH.
+Two stalls carry 128 and then 256 ETH.
+With an empty retained core the update stalls one Gwei under 2,048 ETH and admits at it.
+A displacing walk stops one Gwei under 2,112 ETH, past `B`.
+With two free seats and 128 ETH, entrants of 2,048 ETH then 64 ETH admit neither and leave the budget whole, so the walk does not skip its head.
+It also checks that a walk with no seat errors, and that an unaligned churn floor of 200.5 ETH rounds down to 200 ETH.
+The displacing and ordered cases run the walk, not the whole update, since the kernel does not unfold the sort of two validators.
+
+The fixture is `entry_budget_accumulates_while_entrant_waits`, from `test_entry_budget_accumulates_while_entrant_waits` in `test/pq/epoch_processing/test_process_attesting_set_update.py`.
+Its entrant costs three churns, `3 * churn - 64 ETH` plus twice 32 ETH; the test runs two stalls, which carry one and then two churns, and the captured update admits at a budget equal to the cost.
+The 2,048 ETH entrant of the control is a substitution: no pyspec test pins it, so that case is Lean-only.
+At pq-orbit `e8d281ddb98edaea273df7c69645c2c9074371c7` all 14 tests of that file pass and write the 14 committed `attesting_set_update` cases byte for byte, so no bytes change; `pq-reftests` agrees on all its cases.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**
@@ -10407,3 +10475,50 @@ pq-orbit-swarm task 425 proves the window form of the residual of task 419, per 
   It replaces the per-epoch residual of up to 10,559.999991552 ETH of task 419, which grows with each epoch of a window.
 - **Scope.** Leavers are priced by task 419 at booking and by the core membership law at their exit; the bounds hold for any position, but their use is the members that stay.
   The upgrade step is out of scope.
+
+## From PQ, a holder gains core stake no faster than the core spend
+
+pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the fork, on the base branch.
+`Run.CoreLedger.spent` (`ForkChoice/FastConfirmation/CoreChain.lean`) and `ForkChoice/FastConfirmation/CoreSpend.lean` hold it.
+
+- **The spend.** Each core update spends its carry and its churn on the effective balance it admits and twice the effective balance it displaces (`compute_core_indices_and_update_churn`, `pq/beacon-chain.md:1696-1748` at b4a00e5ab).
+  A departure frees a seat but adds no budget.
+  `processAttestingSetUpdate_ledger` gives that spend for one update, and `Run.CoreLedger.spent` telescopes it over the updates of a run:
+  `coreAdmittedSum + 2 * coreDisplacedSum + carry(end) ≤ carry(start) + coreEntryLimitSum`.
+  Each update is priced at its own input; only the carry passes between updates, so the sum telescopes whatever the prices do in between.
+  `Run.CoreLedger.admitted_le_spent` and `displaced_le_spent` are the two separate bounds with no departures term.
+- **From genesis.** `Run.coreSpend_of_genesis` adds that the carry at the start is below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or zero (`CoreEntryWithin`), and that the limits read sum to at most `d` times `coreEntryChurnCap` (`Run.CoreLedger.limits`).
+  Each limit is within the cap inside the induction, but the ledger exports only the sum.
+  On mainnet the carry is at most 6,144 ETH less 1 Gwei.
+- **Leaks and an empty core.** During a leak with a nonempty core nothing enters and nothing is displaced, and the carry is unchanged; the limit of that update still counts, so the bound is loose there, not wrong.
+  An empty core takes the churn branch.
+- **One holder.** `Run.CoreLedger.gain_le`: for any set `S`, the stake of `S` that the updates admit, plus twice all the displaced stake and the carry left, fits the same bound.
+  `Run.CoreLedger.gain_covered`: a member of `S` in a core the end state holds was in a core the start holds, or an update admitted it.
+- **Statement change: the gain is priced at admission.** The task stated the gain as the set's stake in the core at the end less its stake at the start.
+  Read at the end state's effective balances, that is false: a seated member's effective balance can rise with no core churn, through a top-up deposit, a consolidation into it, or rewards.
+  Pricing control (`endPriceGain_exceeds`, which checks the two sums in Lean): with a zero carry and a limit `c`, take `S = {a, b}`, a start core `{a}` and an end core `{a, b}`, where an update admits `b` at `c` and `b` weighs `c` plus 1 ETH at the end.
+  At end prices the difference is the end weight of `b`, `c` plus 1 ETH, above the bound `c`; a rise of the seated `a` would cancel in it.
+  This is a pricing control, not a reachable one-update run: effective balances update before the core update in an epoch, so the rise lands at a later boundary, which reads another limit.
+  ```text
+  old: stake_end(S ∩ core_end) − stake_end(S ∩ core_start) ≤ carry + Σ limits
+  new: Σ_updates stake_u(S ∩ admitted_u) + 2 · displaced + carry_end ≤ carry_start + Σ limits
+  ```
+  The rise of a member's effective balance after its admission is a separate term.
+  Per validator, task 425's `window_rise` bounds it by its credits less its debits and the two bands, for a start below the cap, with hysteresis at both endpoints and a successful replay on a PQ run segment between them; an update input inside the run is not automatically such an endpoint.
+  For a start at the cap, `window_rise_at_cap` bounds the rise by the growth of the cap.
+- **Three caps a seat, in a full core only.** In a full core of members at the cap, an entrant must weigh at least the member it displaces, so each seat costs the entrant and twice the displaced: 3 × 2,048 ETH = 6,144 ETH (`seatPrice_mainnet`).
+  A full core holds 6,144 × 2,048 ETH = 12,582,912 ETH (`fullCore_mainnet`); a third is 2,048 seats, two thirds 4,096.
+  The fewest epochs whose budget covers the spend for a set starting outside to reach them by displacement, with the carry below three caps:
+
+  | Share | 386 ETH an epoch | 512 ETH an epoch |
+  |---|---|---|
+  | one third | 32,583 (about 145 days) | 24,565 (about 109 days) |
+  | two thirds | 65,181 (about 290 days) | 49,141 (about 218 days) |
+
+  Each count is `displacementThird_386_mainnet` and the like, tight for the inequality (`displacementThird_386_tight` and the like).
+  No run that realizes the largest carry, the rankings or that throughput is exhibited.
+  At 512 ETH the spend divides exactly, and the carry's strict bound adds the last epoch.
+  A seat that a departure frees costs the entrant's effective balance, with no displacement (`pq/beacon-chain.md:1726-1745` at b4a00e5ab): one cap for a capped entrant.
+  So when honest core members exit, a capped entrant takes their seats for one third the spend; the exit churn paces those exits, not this bound.
+- **What this does not cover: the upgrade.** The upgrade fills the core with no budget: `initialize_attesting_sets` ranks the non-exiting candidates once and stores the top `CORE_SIZE` as the core of the upgrade epoch and the next (`pq/fork.md:294-332` at b4a00e5ab), and writes a zero carry.
+  So stake that the upgrade selects is not paced at all; the bound paces what changes starting with the first regular PQ update, and later admissions of that stake still pay.
