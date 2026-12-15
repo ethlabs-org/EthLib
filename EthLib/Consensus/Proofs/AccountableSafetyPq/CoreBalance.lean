@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.StakeFall.Window
 import EthLib.Consensus.Proofs.Transition.FfgSlackActive
 import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
+import EthLib.Consensus.Proofs.DirectSafety.Apriori.Ceiling
 
 /-!
 # The core balance law from PQ (pq-orbit-swarm task 381)
@@ -520,6 +521,58 @@ theorem key_fall_of_run {g x u : ForkedBeaconState preset}
     Nat.mul_le_mul_left _ (by omega)
   unfold AnchorRegistryRoom at room
   show R.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
+  omega
+
+/-! ## The rise of a position from a state to a later one -/
+
+/-- How far the balance at a position lies above its effective balance and the upward band. -/
+def openingSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
+  actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
+
+/-- `StakeFall.window_rise` and `window_rise_at_cap` together, from a start with a surplus `d`.
+
+The start need not be within its bands.
+
+Its balance may exceed the effective balance and the upward band by `d`.
+
+Below its cap the rise is at most its credits, the window term and `d`.
+
+At its cap the rise is at most the rise of its cap. -/
+theorem window_rise_of_surplus {g R y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
+    (caps : CapOrder preset) {i d : Nat}
+    (atR : actualBalanceAt R i ≤ effectiveAt R i + preset.upwardBand + d)
+    (atY : Hysteresis y.state) {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : seg.balanceEvents high = .ok events) :
+    effectiveAt y i ≤ effectiveAt R i + StakeFall.credits i events + StakeFall.windowTerm preset +
+      d + (StakeFall.capAt y i - StakeFall.capAt R i) := by
+  by_cases below : effectiveAt R i < StakeFall.capAt R i
+  · have ledger := StakeFall.run_level seg pq cover replayed i
+    have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
+    have down := StakeFall.effectiveAt_le_of_hysteresis atY matchedY i
+    unfold StakeFall.windowTerm
+    omega
+  · have capped := StakeFall.window_rise_at_cap genesis history seg caps (Nat.le_of_not_lt below)
+    omega
+
+/-- Two credits sums: the events of the middle of three runs credit at most those of all three. -/
+theorem credits_middle_le {g a b c d : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g a) (first : Run config checks a b)
+    (middle : Run config checks b c) (last : Run config checks c d) {high : Nat}
+    {events inner : List (BalanceEvent preset)}
+    (replayed : (first.append (middle.append last)).balanceEvents high = .ok events)
+    (innerOk : middle.balanceEvents high = .ok inner) (i : Nat) :
+    StakeFall.credits i inner ≤ StakeFall.credits i events := by
+  obtain ⟨one, oneOk, -⟩ := history.balanceEvents_bounded first genesis high
+  obtain ⟨three, threeOk, -⟩ :=
+    (history.append (first.append middle)).balanceEvents_bounded last genesis high
+  have two := Apriori.Internal.balanceEvents_append middle last high innerOk threeOk
+  have whole := Apriori.Internal.balanceEvents_append first (middle.append last) high oneOk two
+  rw [replayed, Except.ok.injEq] at whole
+  subst whole
+  simp only [StakeFall.credits_append]
   omega
 
 /-! ## The falls of the reference keys -/
