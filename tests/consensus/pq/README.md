@@ -6,6 +6,22 @@ These cases pin rules of the PQ orbit specification (`pq-orbit`) that its releas
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
 
+## Regenerated at 160-bit leanXMSS
+
+Every case in this directory, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins (pq-orbit-swarm task 452).
+That commit carries e956b70f8, which moves leanXMSS to 160 bits: 40-byte keys, messages and VRF values, 2,264-byte signatures and an 8-byte `XMSS_DEPOSIT_PREFIX`; upstream consensus-specs PR 6005 (03107a1c5) merged the same migration.
+It also carries fb56b74f1, `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, and eda0e51e7 itself, `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` 128 on mainnet and 16 on minimal.
+Every state holds keys, so nearly every case has new bytes; the set of cases is unchanged.
+
+The sections below say what each case pins, which test writes it, and the commit where it was first generated.
+At `eda0e51e7` every one of those tests passes and writes its case, with the commands below, after `make build`:
+
+- The reference cases of `minimal/pq/`: the reference-test command with every kept case's test name as `-k`, on `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py`, `test/gloas/block_processing/test_process_builder_deposit_request.py` and `test/electra/block_processing/test_process_consolidation_request.py`; 75 tests pass.
+- `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not`: the instrumented copy of `test/pq/unittests/test_attesting_set.py` that "Regenerated when PQ keeps Electra's cap" describes.
+- `minimal/heze/`: the three `builder_pq_registration_request` tests at `--fork=heze`.
+- The generator's cases: the generator command, all 25 tests, with no `-k`. Its tests sign 40-byte messages.
+- The eight `xmss_verify_*` cases: `pq/xmss/test_verify.py` at `--preset=general`, copied one level up.
+
 ## The cases
 
 `minimal/pq/sanity/blocks/pyspec_tests/` holds three slashing-limit cases, first generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495` and now generated at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, the signature lists pin.
@@ -33,13 +49,13 @@ The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 - `verify_leaf_32256`, `verify_leaf_32767` and `verify_leaf_32768` hold valid signatures at those leaves, and the output is `true`.
 - `verify_leaf_32768_wrong_message` holds the same signature as `verify_leaf_32768` over another message, and the output is `false`, so the signature still decides.
 
-Each `data.yaml` holds a 36-byte `pubkey`, a 36-byte `message` and a 1894-byte `signature` in hex.
+Each `data.yaml` holds a 40-byte `pubkey`, a 40-byte `message` and a 2264-byte `signature` in hex.
 It also holds the boolean `output` of `xmss_verify`.
 The leaf of a signature is its first four bytes, little-endian.
 
 `general/pq/xmss/sign/` pins `xmss_sign` at `196f71028467b7ca50673f33ed70dee65070a78a`, with the test key pruned to the leaves 32,256 to 33,279.
-Each `data.yaml` holds the 32-byte seed `privkey`, the `leaf_index`, the first and last leaf of the key as `key_first_leaf` and `key_last_leaf`, and a 36-byte `message`.
-It also holds the 1894-byte `signature` that `xmss_sign` returns, or `raises: true` where it raises.
+Each `data.yaml` holds the 32-byte seed `privkey`, the `leaf_index`, the first and last leaf of the key as `key_first_leaf` and `key_last_leaf`, and a 40-byte `message`.
+It also holds the 2264-byte `signature` that `xmss_sign` returns, or `raises: true` where it raises.
 
 - `sign_leaf_32256`, `sign_leaf_32768` and `sign_leaf_33279` sign at the first, a middle and the last leaf of the key of `privkeys[0]`.
 - `sign_other_key_leaf_32768` signs with the key of `privkeys[1]`.
@@ -96,7 +112,7 @@ A case with lowered limits runs at the minimal preset with those values in place
 
 The family `pq-orbit-cap` runs the attestations of the two orbit cases as the operations of a block one slot later, with a block body that has no other operation, as the tests' blocks do.
 `stop_at_orbit_limit_0` passes at an orbit limit of 2, with two orbit signatures.
-`invalid_block_over_orbit_limit_0` passes at the preset's limit of 32, with three, and fails with `tooManyOperations 3 2` at a limit of 2, as `test_invalid_block_over_orbit_limit` requires of its block.
+`invalid_block_over_orbit_limit_0` passes at the preset's limit of 16, with three, and fails with `tooManyOperations 3 2` at a limit of 2, as `test_invalid_block_over_orbit_limit` requires of its block.
 
 `minimal/pq/signatures/<kind>/` pins the leanXMSS signature checks of the messages that moved to XMSS at PQ.
 Each case holds the PQ `BeaconState` of the minimal preset in `pre.ssz`, the signed object in `signed_<kind>.ssz`, both in plain SSZ, and the verdict of the check as `output` in `data.yaml`.
@@ -272,10 +288,10 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --f
   The invalid case carries 129 attestation signatures, its slashing signatures included, against the minimal limit of 128.
 - `general/pq/xmss/verify` (family `pq-xmss-verify`), from `pq/xmss/test_verify.py` (PR 15): the eight `xmss_verify_*` cases.
   They take no preset: the second command writes them under `general/pq/xmss/verify/xmss/`, and they are copied one level up, beside the earlier verify cases.
-  `xmss_verify_invalid_wrong_length` gives a 1,893-byte signature, which does not decode as an `XMSSSignature`, so it does not verify.
+  `xmss_verify_invalid_wrong_length` gives a 2,263-byte signature, which does not decode as an `XMSSSignature`, so it does not verify.
 
 The family readers changed for two of these cases, with no change to EthLib:
-- `pq-xmss-verify` reads the expected `output` as exactly `true` or `false`. For a signature that is not 1,894 bytes it requires that `decodeSignature` returns none and that the case expects `false`; a 1,894-byte signature still goes to `leanXmssVerify`. Before, it failed every input that was not 1,894 bytes.
+- `pq-xmss-verify` reads the expected `output` as exactly `true` or `false`. For a signature that is not 2,264 bytes it requires that `decodeSignature` returns none and that the case expects `false`; a 2,264-byte signature still goes to `leanXmssVerify`. Before, it failed every input that was not 1,894 bytes.
 - `pq-slashing-blocks` reads the count and the limit of an invalid block from the block's operations and the preset. Before, it expected 65 or 66 signatures against 64.
 
 Both new cases failed with the old readers.
@@ -326,7 +342,7 @@ Every expected result is what the executable specification returned or raised.
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `pq-orbit`
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
-- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
+- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests; every case now comes from `0.24.0b1` ("Regenerated at 160-bit leanXMSS").
 
 Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the `attesting_set_update` cases, the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases, the twelve `builder_preregistration_request` cases and the three Heze `builder_pq_registration_request` cases.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.

@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### PQ known answers at 160-bit leanXMSS
+
+pq-orbit-swarm task 452. The spec pin moves to pq-orbit eda0e51e7, which carries e956b70f8, fb56b74f1 and the orbit signature cap.
+
+- Changed: every case of `tests/consensus/pq`, PQ and Heze, is regenerated at pq-orbit eda0e51e7 with py-lean-pq 0.24.0b1: 40-byte keys and messages, 2,264-byte signatures, `CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024 and an orbit signature cap of 16 on minimal. The set of cases is unchanged; `xmss_verify_invalid_wrong_length` now gives 2,263 bytes. A caller that reads these fixtures needs the 160-bit widths.
+
 ### CORE_SIZE 7,168, ORBIT_SIZE 1,024 and an orbit signature cap of 128
 
 pq-orbit-swarm task 453 ports pq-orbit fb56b74f1 and eda0e51e7.

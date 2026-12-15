@@ -47,8 +47,8 @@ def test_xmss_verify_any_leaf(spec, state):
     The leaf is not read.
     The signatures at the first leaf of the test key, at leaf 32,767 and at leaf 32,768 all verify.
     """
-    message = spec.Bytes36(b"\x42" * 36)
-    other = spec.Bytes36(b"\x43" + b"\x42" * 35)
+    message = spec.Bytes40(b"\x42" * 40)
+    other = spec.Bytes40(b"\x43" + b"\x42" * 39)
     pubkey = xmss_pubkeys[0]
     for leaf in (LOW_LEAF, HIGH_LEAF, SIGNING_LEAF):
         signature = spec.XMSSSignature(xmss.Sign(privkeys[0], leaf, message))
