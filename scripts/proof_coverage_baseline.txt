@@ -7946,6 +7946,7 @@ touched fusaka EthLib.Consensus.Store.getCurrentTarget
 touched glamsterdam EthLib.Consensus.Store.getCurrentTarget
 touched hegota EthLib.Consensus.Store.getCurrentTarget
 touched pq EthLib.Consensus.Store.getCurrentTarget
+touched pq EthLib.Consensus.Store.getCurrentTargetScore
 touched phase0 EthLib.Consensus.Store.getEquivocationScore
 touched altair EthLib.Consensus.Store.getEquivocationScore
 touched bellatrix EthLib.Consensus.Store.getEquivocationScore
@@ -11664,6 +11665,7 @@ touched fusaka EthLib.Consensus.getCoreRank
 touched glamsterdam EthLib.Consensus.getCoreRank
 touched hegota EthLib.Consensus.getCoreRank
 touched pq EthLib.Consensus.getCoreRank
+touched pq EthLib.Consensus.getCoreTargetBalance
 touched phase0 EthLib.Consensus.getCurrentEpoch
 touched altair EthLib.Consensus.getCurrentEpoch
 touched bellatrix EthLib.Consensus.getCurrentEpoch
