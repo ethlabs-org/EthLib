@@ -12,6 +12,7 @@ import Batteries.Data.UInt
 import EthLib.Consensus.Proofs.Transition.ValidatorStep
 import EthLib.Consensus.Proofs.Transition.Totality.Rewards
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
+import EthLib.Consensus.Proofs.Transition.EffectiveFall
 
 /-!
 # A numeric bound on the near exit reserve
@@ -1783,5 +1784,21 @@ theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
   have electra : .pectra ≤ x.fork := Nat.le_of_not_lt fun before =>
     Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (crossing_before_pq step before separate) pq)
   exact Run.upgradeCarries_le genesis order toX electra early step pq totals
+
+/-- **`Run.upgradeCarries_le` with no premise on the fork of `x` or on the schedule.**
+
+A successful step into PQ starts at Heze (`Step.hegota_le_of_pq`), so `x` is from Electra. -/
+theorem Run.upgradeCarries_le_of_run {g x p : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (toX : Run config checks g x) (early : x.fork < .pq)
+    (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
+    (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
+      (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →
+        ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤ T.toNat) :
+    let ep : .pectra ≤ p.fork := Nat.le_trans (by decide) pq
+    (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
+      (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T :=
+  Run.upgradeCarries_le genesis order toX
+    (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
 
 end Bound

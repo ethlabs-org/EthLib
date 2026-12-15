@@ -6,6 +6,7 @@ import EthLib.Consensus.Proofs.Transition.DepartureQueue.Seats
 import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.FfgStake
+import EthLib.Consensus.Proofs.Transition.EffectiveFall
 
 /-!
 # The backlogs from before PQ drain
@@ -336,6 +337,25 @@ theorem Run.upgradeCarryExcess_le_of_separated {checks : SignatureChecks}
   unfold queueCarryExcess exitCarryExcess consolidationCarryExcess
   rw [dite_eq_left ep, dite_eq_left ep]
   split_ifs <;> omega
+
+/-- **`Run.upgradeCarryExcess_le` with no premise on the fork of `x` or on the schedule.**
+
+That is `Run.upgradeCarries_le_of_run`. -/
+theorem Run.upgradeCarryExcess_le_of_run {checks : SignatureChecks}
+    {g x p : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (toX : Run config checks g x) (early : x.fork < .pq)
+    (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
+    (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
+      (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →
+        ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤ T.toNat)
+    (exitCap consolidationCap : ℕ) :
+    queueCarryExcess exitCap consolidationCap p.state ≤
+      (exitCapAt config preset T - exitCap) +
+        (consolidationCapAt config preset T - consolidationCap) :=
+  Run.upgradeCarryExcess_le genesis order toX
+    (Nat.le_trans (by decide) (step.hegota_le_of_pq early pq)) early step pq totals
+    exitCap consolidationCap
 
 /-- The mainnet preset has 32 slots an epoch, so it meets `twoSlots`. -/
 theorem twoSlots_mainnet : 2 ≤ Preset.mainnet.SLOTS_PER_EPOCH.toNat := by decide
