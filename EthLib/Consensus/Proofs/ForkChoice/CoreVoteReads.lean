@@ -84,7 +84,7 @@ theorem mem_unslashedBalancesOf_core_iff (pq : .pq ≤ fork) {state : BeaconStat
         index ∈ attestingSet.core.data.toList ∧ RegisteredUnslashed state index) := by
   have inside : index ∈ attestingSet.core.data.toList →
       index.toNat < state.validators.data.size := fun member =>
-    inRange pq _ _ held index (List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member)))
+    inRange pq _ _ held index (Base.mem_mergeSort.mpr (List.mem_append.mpr (.inl member)))
   refine ⟨fun member => ⟨_, Array.getElem?_eq_getElem (inside member)⟩, ?_⟩
   constructor
   · intro member

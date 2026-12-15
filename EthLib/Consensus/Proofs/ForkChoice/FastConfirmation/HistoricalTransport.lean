@@ -343,7 +343,8 @@ public theorem _root_.EthLib.Consensus.Store.Reachable.voterTotalRead_of_checkpo
   have active : ∀ v ∈ current.core.data.toList,
       v ∈ getActiveValidatorIndices state (getCurrentEpoch state) := by
     intro v member
-    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, currentOk, AttestingSet.members]
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, currentOk,
+      AttestingSet.members_eq_mergeSort]
     exact List.mem_mergeSort.mpr (List.mem_append.mpr (.inl member))
   have stakeLt : stake (fun v => balanceAt state v.toNat) current.core.data.toList.toFinset <
       2 ^ 64 :=

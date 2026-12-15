@@ -659,7 +659,7 @@ theorem wsBalance_le_active {state : BeaconState preset fork} {total active : Gw
     rw [(getTotalBalance_ok_iff_stake.mp coreOk).2.2, (getTotalBalance_ok_iff_stake.mp membersOk).2.2]
     apply max_le_max_left _ (Models.stake_mono ?_)
     intro index member
-    simpa [AttestingSet.members, List.mem_mergeSort] using
+    simpa [AttestingSet.members_eq_mergeSort, List.mem_mergeSort] using
       (Or.inl (List.mem_toFinset.mp member) : index ∈ attesters.core.data.toList ∨ index ∈ attesters.orbit.data.toList)
   · have same : getTotalActiveBalance state = .ok total := by simpa [wsBalance, pq] using read
     obtain rfl := Except.ok.inj (same.symm.trans allOk)

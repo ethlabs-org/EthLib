@@ -597,7 +597,7 @@ private theorem length_getActiveValidatorIndices_le (pq : .pq ≤ fork)
   simp only [pq, ↓reduceDIte]
   split
   · rename_i attestingSet _
-    rw [AttestingSet.members, (List.mergeSort_perm _ _).length_eq, List.length_append,
+    rw [AttestingSet.members_eq_mergeSort, (List.mergeSort_perm _ _).length_eq, List.length_append,
       Array.length_toList, Array.length_toList]
     have := attestingSet.core.bound
     have := attestingSet.orbit.bound

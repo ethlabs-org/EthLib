@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.ByteOrder
+public import EthLib.Base.Sort
 public import EthLib.Consensus.Containers.State
 public import EthLib.Consensus.Shuffle
 public import EthLib.Consensus.Signing
@@ -179,7 +180,13 @@ def getAttestingSet (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch
 PQ `get_active_validator_indices` returns `sorted(list(core) + list(orbit))`. -/
 def AttestingSet.members {preset : Preset} (attestingSet : AttestingSet preset) :
     List ValidatorIndex :=
-  (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList).mergeSort
+  Base.mergeSort (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
+
+/-- The members of an attesting set, by Lean core's sort. -/
+theorem AttestingSet.members_eq_mergeSort {preset : Preset} (attestingSet : AttestingSet preset) :
+    attestingSet.members =
+      (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList).mergeSort := by
+  rw [AttestingSet.members, Base.mergeSort_eq]
 
 /-- The indices of the validators active in an epoch, in increasing order:
 
@@ -341,7 +348,12 @@ def keepNew (kept : List ValidatorIndex) (index : ValidatorIndex) : List Validat
 /-- A list of indices as a set: sorted, with each index once. -/
 def sortedSet (indices : List ValidatorIndex) : List ValidatorIndex :=
   -- After the sort, equal indices are adjacent, so one pass drops the repeats.
-  ((indices.mergeSort (· ≤ ·)).foldl keepNew []).reverse
+  ((Base.mergeSort indices (· ≤ ·)).foldl keepNew []).reverse
+
+/-- The set of a list, by Lean core's sort. -/
+theorem sortedSet_eq (indices : List ValidatorIndex) :
+    sortedSet indices = ((indices.mergeSort (· ≤ ·)).foldl keepNew []).reverse := by
+  rw [sortedSet, Base.mergeSort_eq]
 
 /-- Whether a validator may join the activation queue.
 

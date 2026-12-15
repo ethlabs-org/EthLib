@@ -119,7 +119,7 @@ def getCoreEntrants (state : BeaconState preset fork) (epoch : Epoch)
     let validator ← getValidator state index
     if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
     return some (← coreRank state epoch index validator.effectiveBalance)
-  return (entrants.mergeSort fun a b => !coreRankBefore b a).map (·.2.2)
+  return (Base.mergeSort entrants fun a b => !coreRankBefore b a).map (·.2.2)
 
 /-- Ring PQ `get_lowest_balance_core_validator` at a8b0e5ed6: the last validator in rank order.
 
@@ -225,12 +225,12 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
     let kept ← liftArith (addChecked (state.coreEntryBalance pq) departed)
     -- Since spec 56c37e91b the leak banks at most one seat's worth, Electra's cap since c49bb00df.
     let kept := min kept preset.MAX_EFFECTIVE_BALANCE_ELECTRA
-    return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
+    return ({ state with coreEntryBalance := fun _ => kept }, Base.mergeSort core)
   let budget ← liftArith (addChecked (← liftArith (addChecked (state.coreEntryBalance pq)
     (← getCoreEntryChurnLimitBeforeDrift config state))) departed)
   let entrants ← getCoreEntrants state epoch core candidates
   let (core, kept) ← admitEntrants config state epoch core entrants budget
-  return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
+  return ({ state with coreEntryBalance := fun _ => kept }, Base.mergeSort core)
 
 /-! ## The core update of pq-orbit 5f07d0fe8
 
@@ -258,7 +258,7 @@ The spec sorts a set; the callers here pass lists without repeats.
 def sortByCoreRank (state : BeaconState preset fork) (epoch : Epoch)
     (indices : List ValidatorIndex) : Except AccessorError (List ValidatorIndex) := do
   let ranked ← indices.mapM (getCoreRank state epoch)
-  return (ranked.mergeSort fun a b => !coreRankBefore b a).map (·.2.2)
+  return (Base.mergeSort ranked fun a b => !coreRankBefore b a).map (·.2.2)
 
 /-- The cost of an entrant in the entry walk of PQ `compute_core_indices_and_update_churn`.
 
@@ -385,7 +385,7 @@ def computeOrbitIndices (config : Config) (state : BeaconState preset fork) (epo
     match pool[position.toNat]? with
     | some index => pure index
     | none => throw (.indexOutOfRange position)
-  return drawn.mergeSort
+  return Base.mergeSort drawn
 
 /-- The parameter invariant `CORE_SIZE + ORBIT_SIZE ≤ ATTESTING_SET_LIMIT`:
 

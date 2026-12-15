@@ -329,7 +329,7 @@ theorem size_slotCommitteeMembers_le_of_attestingSet {state : BeaconState preset
     members.size ≤ (set.core.data.size + set.orbit.data.size +
       (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
   have bound := size_slotCommitteeMembers_le_ceil found
-  simpa only [getActiveValidatorIndices, pq, ↓reduceDIte, read, AttestingSet.members,
+  simpa only [getActiveValidatorIndices, pq, ↓reduceDIte, read, AttestingSet.members_eq_mergeSort,
     List.length_mergeSort, List.length_append, Array.length_toList] using bound
 
 /-- On mainnet, the beacon committees of a slot hold at most 256 members from PQ.

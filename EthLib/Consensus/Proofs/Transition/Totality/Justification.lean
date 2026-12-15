@@ -405,7 +405,7 @@ theorem processJustificationAndFinalization_total
       have inside : ∀ i ∈ curSet.core.data.toList, i.toNat < state.validators.data.size := by
         intro i member
         apply inRange pq _ curSet curSetOk i
-        simpa [AttestingSet.members, List.mem_mergeSort] using
+        simpa [AttestingSet.members_eq_mergeSort, List.mem_mergeSort] using
           (Or.inl member : i ∈ curSet.core.data.toList ∨ i ∈ curSet.orbit.data.toList)
       obtain ⟨denom, denomOk, denomLe⟩ := getTotalBalance_exists_ok inside fitsSum
       have coreOk : getTotalCoreBalance state pq = .ok denom :=

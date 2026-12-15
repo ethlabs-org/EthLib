@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The transition sorts with a merge sort the kernel reduces
+
+pq-orbit-swarm task 443 adds `Base/Sort.lean`.
+Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck on every sort of two items, and so on every PQ epoch boundary.
+
+- New: `Base.merge` and `Base.mergeSort`, with `Base.merge_eq` and `Base.mergeSort_eq` (equal to Lean core's), `Base.mergeSort_perm`, `Base.mem_mergeSort`, `Base.pairwise_mergeSort`, `Base.length_mergeSort` and `Base.length_merge`.
+- Changed: `AttestingSet.members`, `sortedSet`, `activationQueue`, the entrant, core, rank and orbit sorts of the attesting sets, and the two payload attestation sorts call `Base.mergeSort`.
+  A proof that unfolded one of them reaches Lean core's sort through `AttestingSet.members_eq_mergeSort`, `sortedSet_eq`, `activationQueue_eq` or `Base.mergeSort_eq`.
+- New control (`review/pq-ring/PqRing/EpochCrossingControl.lean`): `crosses`, one slot across an epoch boundary of an eight-validator PQ state, by `decide +kernel`.
+- No existing statement changes.
+
 ### The honest core quorum of plausible liveness from one margin
 
 pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.

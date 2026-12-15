@@ -316,7 +316,7 @@ theorem computeOrbitIndices_length {state : BeaconState preset fork} {epoch : Ep
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
   obtain ⟨length, -⟩ := mapM_eq_ok_iff.mp drawnOk
-  rw [List.length_mergeSort, length, List.length_range]
+  rw [Base.length_mergeSort, length, List.length_range]
 
 /-- Dropping the members of another list from a list without repeats drops at most its length. -/
 private theorem length_le_add_filter_not_mem (core : List ValidatorIndex)
@@ -371,7 +371,7 @@ theorem processAttestingSetUpdate_written {state after : BeaconState preset fork
     have members : ∀ (epoch : Epoch) (count : UInt64),
         (AttestingSet.members ⟨epoch, storedCore, storedOrbit, count⟩).length =
           core.length + orbit.length := fun _ _ => by
-      unfold AttestingSet.members
+      simp only [AttestingSet.members_eq_mergeSort]
       rw [List.length_mergeSort, List.length_append, toAttestingSetIndices_ok storedCoreOk,
         toAttestingSetIndices_ok storedOrbitOk]
     rw [members, computeOrbitIndices_length orbitOk]
