@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
+import EthLib.Consensus.Proofs.StakeFall.Ledger
 
 /-!
 # Proofs: the a priori price of the core balance charges from PQ
@@ -219,5 +220,44 @@ theorem epochReplay_penalties {f : Fork} (altair : .altair ≤ f)
           rcases laterSources e (.head _) with s | s | s | ⟨_, s⟩ <;> simp_all
         simp [slashing, zero]
   simp only [StakeFall.penalties, split, List.map_append, List.sum_append, first, second]
+
+open DirectSafety in
+/-- From PQ, a slot records nothing, or the epoch replay of its cached state, across an epoch.
+
+The replay runs only at the last slot of an epoch, so the slot then enters the next epoch. -/
+theorem slot_events_pq {checks : SignatureChecks} {z y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events) :
+    events = [] ∨ ∃ (cached : BeaconState preset z.fork) (post : BalanceReplay preset z.fork),
+      processSlot z.state = .ok cached ∧
+      epochBalanceReplay (config := config) (checks := checks) cached = .ok post ∧
+      events = post.2 ∧ epochAt z + 1 = epochAt y := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  have yEq : y = ⟨z.fork, advanced⟩ := processUpgrades_eq_of_pq pq upgraded
+  obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
+  have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
+    (s := ⟨z.fork, advanced⟩) pq
+  subst yEq
+  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
+  · obtain ⟨middle, -, recorded, replayOk, -⟩ :=
+      epochBalanceReplay_result_before run.cached run.epoched epochOk
+    have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
+      advancedOk crossed
+    have eventsEq := Except.ok.inj (replayed.symm.trans stepEvents)
+    subst eventsEq
+    refine .inr ⟨run.cached, (middle, recorded), run.cachedOk, replayOk, List.append_nil _, ?_⟩
+    -- The next slot is a multiple of the epoch length, one past the slot of `z`.
+    have zero : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+      simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using congrArg UInt64.toNat last
+    have dvd : preset.SLOTS_PER_EPOCH.toNat ∣ z.state.slot.toNat + 1 := by
+      rw [← run.next_toNat]
+      exact Nat.dvd_of_mod_eq_zero zero
+    simp only [epochAt, getCurrentEpoch_toNat, advanceSlot_slot advancedOk]
+    simp only [Nat.succ_div, dvd, ↓reduceIte]
+  · left
+    have stepEvents : (Step.slot ok).balanceEvents = .ok [] := by
+      simp [Step.balanceEvents, run.cachedOk, run.liftedNextOk, inside, advancedOk, crossed,
+        pure, Except.pure, bind, Except.bind]
+    exact Except.ok.inj (replayed.symm.trans stepEvents)
 
 end EthLib.Consensus
