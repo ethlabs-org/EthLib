@@ -11,8 +11,9 @@ import Batteries.Data.UInt
 
 One step is one epoch: a run from the first state `R` of an epoch to a state `y` of the next.
 
-The active stake is the effective balance of the validators active at the state's epoch
-(`get_total_active_stake`), not the attesting set, whose orbit is drawn anew each epoch.
+The active stake is the effective balance of the validators active at the state's epoch.
+
+It is `get_total_active_stake`, not the attesting set, whose orbit is drawn anew each epoch.
 -/
 
 @[expose] public section
@@ -215,11 +216,13 @@ theorem hysteresis_of_pq_boundary {m R : ForkedBeaconState preset}
 
 /-- From PQ, over one epoch, a validator that stays active loses little effective balance.
 
-The epoch runs from its first state `R`, where effective balances are within their bands, to a
-state `y` of the next epoch, whose registry is within its limit (`RegistryWithinLimit`).
+The epoch runs from its first state `R` to a state `y` of the next epoch.
 
-Its effective balance falls by at most three amounts: what the epoch's recorded passes charge it
-(`charged`), the downward band, and one increment less one Gwei.
+At `R` effective balances are within their bands; at `y` the registry is within its limit.
+
+Its effective balance falls by at most what the epoch's recorded passes charge it (`charged`).
+
+It falls by at most two more amounts: the downward band, and one increment less one Gwei.
 
 The last two are the residual of rounding and hysteresis. -/
 theorem stayer_fall {g R y : ForkedBeaconState preset}
@@ -234,7 +237,8 @@ theorem stayer_fall {g R y : ForkedBeaconState preset}
     {i : Nat} (inside : i < R.state.validators.data.size)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     effectiveAt R i ≤ effectiveAt y i +
-      (charged i events + preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) := by
+      (charged i events + preset.downwardBand +
+        (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) := by
   obtain ⟨z, n, pre, ok, rest, split, zEpoch, nEpoch⟩ :=
     seg.cross_split (getCurrentEpoch R.state).toNat (Nat.le_refl _) (by omega)
   subst split
@@ -317,8 +321,9 @@ def fallers (R y : ForkedBeaconState preset) : Finset Nat :=
 
 /-- The price a run books for the exit of position `i`.
 
-It is the effective balance at the input of the step that assigns its exit, which is the amount
-`initiate_validator_exit` and `initiate_validator_consolidation` pass to the churn.
+It is the effective balance at the input of the step that assigns its exit.
+
+That is what `initiate_validator_exit` and `initiate_validator_consolidation` pass to the churn.
 
 An exit the run does not assign, one already assigned at its first state `x`, is priced at `x`. -/
 noncomputable def bookedPrice {x y : ForkedBeaconState preset} (run : Run config checks x y)
@@ -415,16 +420,16 @@ The drop is at most five amounts:
 - the price each validator that leaves the active set had its exit or consolidation booked at;
 - its rise after booking: its effective balance at `R` above that price;
 - the penalties the epoch's passes take from the validators that stay (`penalties`);
-- what the queue of partial withdrawals pays them (`partials`), each entry booked through the
-  exit churn for at least what it pays;
-- the residual of rounding and hysteresis: the downward band and one increment less one Gwei for
-  each validator that stays and whose effective balance falls (`fallers`).
+- what the queue of partial withdrawals pays them (`partials`), booked through the exit churn;
+- the residual: the downward band and one increment less one Gwei per stayer that falls.
 
-An exit already assigned at `x`, which the run does not book, is priced at `x` and its rise is
-measured from `x` (`bookedPrice_spec`, `exit_assigned_of_unbooked`).
+An exit already assigned at `x`, which the run does not book, is priced at `x`.
 
-The registry at `y` must be within its limit (`RegistryWithinLimit`), which from Gloas the
-library takes as a premise of the state, as `effectiveFall_le` does. -/
+Its rise is then measured from `x` (`bookedPrice_spec`, `exit_assigned_of_unbooked`).
+
+The registry at `y` must be within its limit (`RegistryWithinLimit`).
+
+From Gloas the library takes that bound as a premise of the state, as `effectiveFall_le` does. -/
 theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x m)
@@ -514,5 +519,55 @@ theorem rise_le_cap {g R : ForkedBeaconState preset}
       simpa [effectiveAt, found] using UInt64.le_iff_toNat_le.mp
         (history.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found))
   omega
+
+/-! ## The residual is not one increment
+
+On mainnet, 64 ETH of effective balance over 63.75 ETH of balance is at the band's edge.
+
+So the update keeps 64 ETH.
+
+A partial withdrawal of 0.750000001 ETH in the next epoch leaves 62.999999999 ETH.
+
+The update then lowers the effective balance to 62 ETH.
+
+That fall is 2 ETH against 0.750000001 ETH of booked churn: a residual of 1.249999999 ETH.
+
+It is the downward band and one increment, less one Gwei, and more than one increment.
+-/
+
+/-- At the edge of the downward band the update keeps 64 ETH. -/
+theorem residual_witness_kept :
+    updatedEffectiveBalance Preset.mainnet 2048000000000 63750000000 64000000000 =
+      .ok 64000000000 := by
+  rfl
+
+/-- 0.750000001 ETH less, the update lowers 64 ETH to 62 ETH. -/
+theorem residual_witness_lowered :
+    updatedEffectiveBalance Preset.mainnet 2048000000000 62999999999 64000000000 =
+      .ok 62000000000 := by
+  rfl
+
+/-- The witness's residual is the downward band and one increment, less one Gwei.
+
+It is more than one increment, so a residual of one increment per validator does not hold. -/
+theorem residual_witness_exceeds_increment :
+    64000000000 - 62000000000 - 750000001 =
+      Preset.mainnet.downwardBand + (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) ∧
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat < 64000000000 - 62000000000 - 750000001 := by
+  decide
+
+/-- The mainnet figure of the residual per epoch, with no slashed validator outside the core.
+
+At most the attesting set of the previous epoch, `CORE_SIZE + ORBIT_SIZE`, takes penalties.
+
+At most `MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP` queued partial withdrawals are paid per block.
+
+At 1.249999999 ETH each, that is 10,559.999991552 ETH. -/
+theorem residualPerEpoch_mainnet :
+    (Preset.mainnet.downwardBand + (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) *
+      (Config.mainnet.CORE_SIZE.toNat + Config.mainnet.ORBIT_SIZE.toNat +
+        Preset.mainnet.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
+          Preset.mainnet.SLOTS_PER_EPOCH.toNat) = 10559999991552 := by
+  decide
 
 end EthLib.Consensus.StakeFall

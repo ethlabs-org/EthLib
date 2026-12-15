@@ -345,8 +345,9 @@ Take a validator at the last state `z` of an epoch that exits after the next epo
 
 Its effective balance after the slot is at least its old value less three amounts.
 
-They are an increment less one Gwei, the charges of the slot's recorded passes, and how far its
-effective balance lies above its balance at `z`, if it does. -/
+They are an increment less one Gwei, and the charges of the slot's recorded passes.
+
+The third is how far its effective balance lies above its balance at `z`, if it does. -/
 theorem boundary_fall {z y : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
     (bands : preset.IncrementWithinUpwardBand)

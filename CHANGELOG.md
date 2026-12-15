@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ, falls in active stake are attributed per epoch
+
+pq-orbit-swarm task 419 adds `Proofs/StakeFall/Floor.lean` and `Proofs/StakeFall/Attribution.lean`.
+
+- New: `StakeFall.activeStake_fall_attributed`: over one PQ epoch, the drop in active effective stake is at most the booked exit and consolidation prices of the validators that leave, their rise after booking, the penalties and queued partial withdrawals the epoch's passes charge the validators that stay, and a residual of the downward band and one increment less one Gwei per stayer whose effective balance falls.
+- New: `StakeFall.stayer_fall`, `epoch_floor`, `block_floor`, `boundary_fall`, `bookedPrice_spec`, `exit_assigned_of_unbooked`, `leaver_exit`, `rise_le_cap`, `hysteresis_of_pq_boundary`, and the controls `residual_witness_kept`, `residual_witness_lowered`, `residual_witness_exceeds_increment` and `residualPerEpoch_mainnet`.
+- Newly public: `queueRead`, `queuePaidAt`, `queuePaidOf`, `processUpgrades_effectiveAt_of_heze`, `processBlockExecution_floor` and `processParentExecutionPayload_floor` (`Proofs/Transition/EffectiveFall.lean`, the last two renamed from the private `execution_floor` and `parent_floor`), and `Stop.charge_endpoint` (`Proofs/DirectSafety/Apriori/Contracts/Ledger.lean`).
+
 ### The core charges entry by quorum drift and keeps members until exit
 
 `pq-orbit` 5f07d0fe8 (head 8474b4377) replaces the core entry rule, and the specification pin moves to it (pq-orbit-swarm task 396).
