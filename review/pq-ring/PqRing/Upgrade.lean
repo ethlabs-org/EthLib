@@ -566,10 +566,11 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
 /-- The ring's `compute_validators` and EthLib's give the same validators when both succeed.
 
 The ring places the keys and then the epochs, and EthLib the epochs and then the keys. -/
-theorem computeValidators_ring_eq {config : Config} {pre : BeaconState preset .hegota}
-    {out out' : Array Validator} (ring : Ring.computeValidators config pre = .ok out)
+theorem computeValidators_ring_eq {config : Config} {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {out out' : Array Validator}
+    (ring : Ring.computeValidators config sweepThresholds pre = .ok out)
     (lib : EthLib.Consensus.computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-      pre = .ok out') :
+      pre sweepThresholds = .ok out') :
     out = out' := by
   have lenLib := (computeValidators_spec lib).1
   unfold Ring.computeValidators at ring
