@@ -581,6 +581,18 @@ theorem credits_middle_le {g a b c d : ForkedBeaconState preset}
   simp only [StakeFall.credits_append]
   omega
 
+/-- From PQ, the registry does not grow within an epoch: validators join only at its boundary. -/
+theorem size_le_of_same_epoch {a b : ForkedBeaconState preset} (run : Run config checks a b)
+    (pq : .pq ≤ a.fork) (same : getCurrentEpoch b.state = getCurrentEpoch a.state) :
+    b.state.validators.data.size ≤ a.state.validators.data.size := by
+  have pqB : .pq ≤ b.fork := Nat.le_trans pq (fork_le_of_chainSteps run.chainSteps)
+  have forkLe : b.fork ≤ a.fork := by
+    revert pq pqB
+    cases a.fork <;> cases b.fork <;> decide
+  have size := (run_validators_size_le_of_gloas (Nat.le_trans (by decide) pq) run forkLe).2
+  rw [same, Nat.sub_self, Nat.mul_zero, Nat.add_zero] at size
+  exact size
+
 /-- From PQ, a position rises from a state `m` of the tail to its end `u` by at most its charges.
 
 They are its credits in the tail's replay, the window term and its opening surplus at `x`.
@@ -590,14 +602,12 @@ theorem position_rise {g x m u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (pre : Run config checks x m) (rest : Run config checks m u)
     (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
-    {i : Nat} (inside : i < x.state.validators.data.size)
+    {i : Nat} (insideM : i < m.state.validators.data.size)
     {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)}
     (replayed : (pre.append rest).balanceEvents high = .ok events) :
     effectiveAt u i ≤ effectiveAt m i + StakeFall.credits i events + StakeFall.windowTerm preset +
       openingSurplusAt x i + (StakeFall.capAt u i - StakeFall.capAt x i) := by
-  have insideM : i < m.state.validators.data.size :=
-    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
   by_cases laterU : getCurrentEpoch m.state < getCurrentEpoch u.state
   swap
@@ -620,17 +630,17 @@ theorem position_rise {g x m u : ForkedBeaconState preset}
   · -- The epoch of `m` starts at `Rm` inside the tail, where the bands hold.
     obtain ⟨m', Rm, p1, okM, p2, splitP, enteredM, epochRm⟩ := pre.lastEpochEntry laterM
     have pqM' : .pq ≤ m'.fork := Nat.le_trans pq (fork_le_of_chainSteps p1.chainSteps)
+    have pqRm : .pq ≤ Rm.fork :=
+      Nat.le_trans pq (fork_le_of_chainSteps (p1.snoc (.slot okM)).chainSteps)
     have atR := StakeFall.hysteresis_of_pq_boundary okM pqM' bands enteredM
     have reachRm := history.append (p1.snoc (.slot okM))
     have matchedRm := (reachRm.invariant genesis.invariant).balancesMatch
     have insideRm : i < Rm.state.validators.data.size :=
-      Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps (p1.snoc (.slot okM)).chainSteps)
+      Nat.lt_of_lt_of_le insideM (size_le_of_same_epoch p2 pqRm epochRm.symm)
     have keptM : effectiveAt m i = effectiveAt Rm i :=
       p2.effectiveKept_of_same_epoch epochRm.symm i insideRm
     let seg := p2.append (r1.snoc (.slot okU))
     obtain ⟨inner, innerOk, -⟩ := reachRm.balanceEvents_bounded seg genesis high
-    have pqRm : .pq ≤ Rm.fork :=
-      Nat.le_trans pq (fork_le_of_chainSteps (p1.snoc (.slot okM)).chainSteps)
     have rise := window_rise_of_surplus genesis reachRm seg pqRm caps (i := i) (d := 0)
       (fun below => by
         have := StakeFall.actualBalanceAt_le_of_hysteresis atR matchedRm below
@@ -645,6 +655,8 @@ theorem position_rise {g x m u : ForkedBeaconState preset}
   · -- `m` is in the epoch of `x`, so the rise starts at `x` with its surplus.
     have sameM : getCurrentEpoch m.state = getCurrentEpoch x.state :=
       UInt64.le_antisymm (UInt64.not_lt.mp laterM) (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have inside : i < x.state.validators.data.size :=
+      Nat.lt_of_lt_of_le insideM (size_le_of_same_epoch pre pq sameM)
     have keptM : effectiveAt m i = effectiveAt x i := pre.effectiveKept_of_same_epoch sameM i inside
     let seg := pre.append (r1.snoc (.slot okU))
     obtain ⟨inner, innerOk, -⟩ := history.balanceEvents_bounded seg genesis high
