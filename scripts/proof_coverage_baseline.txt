@@ -11051,6 +11051,11 @@ touched fusaka EthLib.Consensus.epochSlots
 touched glamsterdam EthLib.Consensus.epochSlots
 touched hegota EthLib.Consensus.epochSlots
 touched pq EthLib.Consensus.epochSlots
+touched pectra EthLib.Consensus.excessDepositSignature
+touched fusaka EthLib.Consensus.excessDepositSignature
+touched glamsterdam EthLib.Consensus.excessDepositSignature
+touched hegota EthLib.Consensus.excessDepositSignature
+touched pq EthLib.Consensus.excessDepositSignature
 touched phase0 EthLib.Consensus.executionBranchGindex
 touched altair EthLib.Consensus.executionBranchGindex
 touched bellatrix EthLib.Consensus.executionBranchGindex
