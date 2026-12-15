@@ -2,7 +2,7 @@ import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 import EthLib.Consensus.Proofs.ForkSchedule
 
 /-!
-# The genesis margins of the honest core quorum cannot be met by a small core on minimal
+# The honest core quorum margins are not met by a light kernel-scale core on minimal
 
 This is the first control of pq-orbit-swarm task 465.
 
@@ -18,23 +18,39 @@ The honest members are part of the core, so the margin bounds the core stake `B`
 
 `quorum_of_genesis` needs `B ≥ 2C + 3NM`, which is `4,096 · MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-A core of a few validators, as a kernel witness can hold, is far below either bound.
+A member's weight is at most the cap on runs from genesis (`balanceAt_le_pq`).
 
-The x-level forms `quorum_of_x`, `quorum_next_epoch_top` and `quorum_two_epochs_top` differ.
+So the core has at least 2,560 or 4,096 members, far above the 8 measured in the kernel.
 
-They take `N` and `C` as parameters bounded on the run, so these bounds do not apply to them.
+The x-level forms `quorum_of_x` and `quorum_two_epochs_top` take `N` and `C` as parameters.
 
-Their `churns` premise needs `C` at least the churn read at the update.
+`count` bounds `N` by the committees read, and `churns` bounds `C` by the churn read at the update.
 
-`churn_floor` shows that read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, 64 ETH on minimal.
+So the genesis bounds do not apply to them.
 
-`xLevel_counts` then decides the smallest light cores that meet the x-level margins.
+`churn_floor` shows that a successful read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, 64 ETH.
+
+`churns` constrains `C` only where the read at an update of the run succeeds.
+
+`quorum_next_epoch_top`, the half at `e + 1`, has no churn term.
+
+Its margin is met by 8 members at 32 ETH with one dishonest: 608 ETH against 672 ETH.
+
+`xLevel_counts` then decides the smallest light cores that meet the margins of those two forms.
 
 The core has `k` members at 32 ETH, one dishonest, zero carry, and `R = F = 0`.
 
 The last slot's committees hold `⌈k / 8⌉` members, the smallest `N` that `count` admits.
 
-The cap form needs 13 members and the top form 22, so 8 validators meet neither.
+The cap form needs 13 members and the top form 22, so 8 light validators meet neither.
+
+The cap form's charge takes `M = 32 ETH`.
+
+`bounded` reads every run from `x`, so a valid `M` is no smaller, and the count only rises.
+
+A core that is not light can meet them on minimal: `heavy_meets` decides one with 8 members.
+
+The light core is what the witness of task 465 needs, so it changes two churn constants instead.
 -/
 
 namespace EthLib.Consensus.HonestCoreQuorumMinimalControl
@@ -82,9 +98,13 @@ theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledF
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
     5 * Models.Network.coreEntryChurnCap config Preset.minimal ≤
-      stake (fun v => balanceAt x v.toNat)
-        (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
-  have _ := scheduled
+        stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) ∧
+      2560 * Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
+        stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
+  have constants := minimal_constants scheduled
+  simp only at constants
   have part := stake_mono (w := fun v : ValidatorIndex => balanceAt x v.toNat)
     (S := honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))
     (fun _ member => (Finset.mem_filter.mp member).2)
@@ -104,13 +124,11 @@ theorem genesis_margin_needs {config : Config} (scheduled : config.ScheduledFrom
             Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) ≤
       3 * stake (fun v => balanceAt x v.toNat)
         (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
-    2 * Models.Network.coreEntryChurnCap config Preset.minimal +
-        3 * ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
-          (Preset.minimal.SLOTS_PER_EPOCH.toNat - 1)) / Preset.minimal.SLOTS_PER_EPOCH.toNat *
-            Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
+    4096 * Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
       stake (fun v => balanceAt x v.toNat)
         (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) := by
-  have _ := scheduled
+  have constants := minimal_constants scheduled
+  simp only at constants
   have part := stake_mono (w := fun v : ValidatorIndex => balanceAt x v.toNat)
     (S := honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))
     (fun _ member => (Finset.mem_filter.mp member).2)
@@ -182,8 +200,31 @@ theorem xLevel_counts :
       capCharge 8 C = 736 * 10 ^ 9 ∧ 3 * (7 * w) = 672 * 10 ^ 9 := by
   decide +kernel
 
+/-- **A core that is not light meets the x-level margins on minimal.**
+
+Seven honest members at the cap and one dishonest member at 32 ETH have `T` = 14,368 ETH.
+
+The churn read is then `T / 16` rounded to an increment, 898 ETH.
+
+The last slot seats one member.
+
+The top form charges `2T + 5C + 3 · 2,048` = 39,370 ETH and the cap form 36,676 ETH (`M` = the cap).
+
+Both are within three times the honest stake, 43,008 ETH. -/
+theorem heavy_meets :
+    let cap := Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    let inc := Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat
+    let T := 7 * cap + 32 * 10 ^ 9
+    let churn := max Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+      (T / Config.minimal.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
+    let C := churn - churn % inc
+    C = 898 * 10 ^ 9 ∧ 2 * T + 5 * C + 3 * cap ≤ 3 * (7 * cap) ∧
+      2 * T + 2 * C + 3 * cap ≤ 3 * (7 * cap) := by
+  decide +kernel
+
 #print axioms minimal_constants
 #print axioms churn_floor
+#print axioms heavy_meets
 #print axioms xLevel_counts
 #print axioms genesisTop_margin_needs
 #print axioms genesis_margin_needs

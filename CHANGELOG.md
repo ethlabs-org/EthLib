@@ -11,7 +11,7 @@ Not yet released.
 
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
 
-- New controls: `minimal_constants`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and the x-level margins need 22 and 13 light members.
+- New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light can meet them.
 - No existing statement changes.
 
 ### The transition sorts with a merge sort the kernel reduces
