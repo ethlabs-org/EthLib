@@ -390,10 +390,12 @@ theorem effectiveBalance_ge_of_voterRun_of_bands (altair : .altair ≤ fork)
 
 /-- A leak returns two thirds of the active stake to the voters, with stakes read at the start.
 
-This holds from Altair, under the hypotheses on the constants and the absent validators.
+This holds from Altair to before PQ.
+
+It takes the hypotheses on the constants and the absent validators.
 
 Those are the hypotheses of the bound with the stake of the voters read at the end. -/
-theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
+theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork) (before : fork < .pq)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (bands : preset.IncrementWithinUpwardBand)
     (biasPos : 0 < config.INACTIVITY_SCORE_BIAS.toNat)
@@ -408,9 +410,6 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
     (quiet : ∀ j ∈ absents, ∀ t < epochs,
       Relation.ReflTransGen (QuietStep config checks j (keys j)) (slotted t) (states (t + 1)))
     (within : ∀ t ≤ epochs, (states t).RegistryWithinLimit)
-    -- From PQ the final active balance counts the attesting set: registered, active members.
-    (inRange : AttestingSetsInRange (states epochs))
-    (activeSets : AttestingSetsActive (states epochs))
     (unnamed : ∀ j ∈ absents, ∀ t < epochs, ∀ electra : .pectra ≤ fork,
       ∀ deposit ∈ ((states t).pendingDeposits electra).data, validatorDepositRecordPubkey fork
         deposit.pubkey deposit.withdrawalCredentials ≠ keys j)
@@ -524,9 +523,8 @@ theorem twoThirds_of_leakRun_start (altair : .altair ≤ fork)
   have summed : (voters.map stake).sum ≤ voterTotal.toNat := by
     rw [totalEq, Models.stake, List.sum_toFinset _ distinct]
     exact Nat.le_trans (List.sum_le_sum each) (Nat.le_max_right _ _)
-  exact twoThirds_of_leakRun altair apart bands biasPos quotientPos ends epochSlot quiet within
-    inRange activeSets
-    unnamed untargeted capped absent started largestAligned thresholdAligned wide active voting
-    covered (Nat.le_trans strong summed) long
+  exact twoThirds_of_leakRun altair before apart bands biasPos quotientPos ends epochSlot quiet
+    within unnamed untargeted capped absent started largestAligned thresholdAligned wide active
+    voting covered (Nat.le_trans strong summed) long
 
 end EthLib.Consensus
