@@ -416,7 +416,7 @@ Then a run from `x` by honest steps finalizes `e + 1`, above the current justifi
 
 Its votes are votes of honest validators, and no honest validator becomes slashable.
 
-Honest runs from `x` reach the last slots of `e + 1` and `e + 2`.
+Prefixes of that run reach the last slots of `e + 1` and `e + 2`.
 
 At each, the core's timely-target stake is two thirds of its stake (`CoreTargetQuorum`).
 
@@ -486,7 +486,8 @@ theorem plausible_liveness_pq
       y.state.finalizedCheckpoint.epoch.toNat = (getCurrentEpoch x).toNat + 1 ∧
       x.currentJustifiedCheckpoint.epoch < y.state.finalizedCheckpoint.epoch ∧
       (∀ i ∈ honest, ¬SlashableIn (old ∪ run.votes) i) ∧
-      ∀ k ∈ [1, 2], ∃ (z : ForkedBeaconState preset) (start : Run config .bls ⟨.pq, x⟩ z),
+      ∀ k ∈ [1, 2], ∃ (z : ForkedBeaconState preset) (start : Run config .bls ⟨.pq, x⟩ z)
+        (rest : Run config .bls z y), start.append rest = run ∧
         start.Honest config honest payloadVote key ∧
         (getCurrentEpoch z.state).toNat = (getCurrentEpoch x).toNat + k ∧
         (z.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 ∧ CoreTargetQuorum z) ∨
@@ -708,11 +709,16 @@ theorem plausible_liveness_pq
     intro k listed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
-    · exact ⟨_, r1.append q1, honest1.append honestQ1, epochZ1Nat, lastZ1,
+    · refine ⟨_, r1.append q1, ((Run.nil.snoc (.slot ok1)).append q2).snoc (.slot ok2), ?_,
+        honest1.append honestQ1, epochZ1Nat, lastZ1,
         coreTargetQuorum_of_counted
           (justificationTargetIndices_ok_of_advance (show Fork.altair ≤ Fork.pq by decide) ok1
             lastZ1 lateZ1) counted1Ok quorum1⟩
-    · exact ⟨_, r1.append tail, honest3, epochZ2Nat, lastZ2,
+      -- The first stage, then the slot step, the second stage and the last slot step.
+      change ((r1.append q1).append ((Run.nil.snoc (.slot ok1)).append q2)).snoc (.slot ok2) =
+        (r1.append ((q1.snoc (.slot ok1)).append q2)).snoc (.slot ok2)
+      rw [Run.snoc_append_eq q1 (.slot ok1) q2, Run.append_assoc r1 q1]
+    · exact ⟨_, r1.append tail, Run.nil.snoc (.slot ok2), rfl, honest3, epochZ2Nat, lastZ2,
         coreTargetQuorum_of_counted
           (justificationTargetIndices_ok_of_advance (show Fork.altair ≤ Fork.pq by decide) ok2
             lastZ2 lateZ2) counted2Ok quorum2⟩

@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.CoreRankedUpdate
+public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.CoreDisplacementOrder
 public import EthLib.Consensus.Proofs.CoreRank
 public import EthLib.Consensus.Proofs.CoreEntryStep
@@ -156,11 +157,13 @@ public import EthLib.Consensus.Proofs.ForkChoice.CoreVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.VoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.ForwardClock
 public import EthLib.Consensus.Proofs.ForkChoice.Ghost
 public import EthLib.Consensus.Proofs.ForkChoice.Handlers
 public import EthLib.Consensus.Proofs.ForkChoice.Head
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
+public import EthLib.Consensus.Proofs.ForkChoice.HeadVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.HonestConfirmations
 public import EthLib.Consensus.Proofs.ForkChoice.HonestDuties
@@ -303,6 +306,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.BuilderPayments
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
+public import EthLib.Consensus.Proofs.Transition.CandidateDecay
 public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Consensus.Proofs.Transition.Committees
