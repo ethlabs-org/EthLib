@@ -12,6 +12,8 @@ It reads the pairs of `get_consolidation_targets` in registration order.
 
 A pair applies when its target is compounding after the credential switch.
 
+Its source and its target must be active at the upgrade epoch (fe6624861).
+
 The two balances must also be at most `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
 
 `cappedSelect` is that loop on natural balances, with the limit as a parameter.
@@ -93,42 +95,43 @@ theorem foldl_move_apply {b : ValidatorIndex → Nat} :
 
 /-- The merge loop on balances `b`, from the applied pairs `acc`, over the pairs `l` in order.
 
-A pair applies when `recorded` holds for its target, and the balances add up to `limit` or less.
+A pair applies when `eligible` holds for it, and the balances add up to `limit` or less.
 
 They are the source's, the target's, and those of the sources applied into the target so far. -/
-def cappedSelect (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool) (limit : Nat) :
+def cappedSelect (b : ValidatorIndex → Nat) (eligible : ValidatorIndex × ValidatorIndex → Bool)
+    (limit : Nat) :
     List (ValidatorIndex × ValidatorIndex) → List (ValidatorIndex × ValidatorIndex) →
       List (ValidatorIndex × ValidatorIndex)
   | acc, [] => acc
   | acc, p :: l =>
-    if recorded p.2 = true ∧ b p.1 + b p.2 + inflow b acc p.2 ≤ limit then
-      cappedSelect b recorded limit (acc ++ [p]) l
-    else cappedSelect b recorded limit acc l
+    if eligible p = true ∧ b p.1 + b p.2 + inflow b acc p.2 ≤ limit then
+      cappedSelect b eligible limit (acc ++ [p]) l
+    else cappedSelect b eligible limit acc l
 
 /-- The loop keeps the pairs applied so far, and appends some of `l`, in order. -/
-theorem cappedSelect_eq_append (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
-    (limit : Nat) :
+theorem cappedSelect_eq_append (b : ValidatorIndex → Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat) :
     ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
-      ∃ new, new.Sublist l ∧ cappedSelect b recorded limit acc l = acc ++ new
+      ∃ new, new.Sublist l ∧ cappedSelect b eligible limit acc l = acc ++ new
   | acc, [] => ⟨[], .slnil, by simp [cappedSelect]⟩
   | acc, p :: l => by
     unfold cappedSelect
     split
-    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b recorded limit (acc ++ [p]) l
+    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b eligible limit (acc ++ [p]) l
       exact ⟨p :: new, sub.cons_cons p, by simp [eq]⟩
-    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b recorded limit acc l
+    · obtain ⟨new, sub, eq⟩ := cappedSelect_eq_append b eligible limit acc l
       exact ⟨new, sub.cons p, eq⟩
 
 /-- Running the loop over two lists in turn is running it over their concatenation. -/
-theorem cappedSelect_append (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
-    (limit : Nat) :
+theorem cappedSelect_append (b : ValidatorIndex → Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat) :
     ∀ (acc first second : List (ValidatorIndex × ValidatorIndex)),
-      cappedSelect b recorded limit acc (first ++ second) =
-        cappedSelect b recorded limit (cappedSelect b recorded limit acc first) second
+      cappedSelect b eligible limit acc (first ++ second) =
+        cappedSelect b eligible limit (cappedSelect b eligible limit acc first) second
   | acc, [], second => rfl
   | acc, p :: first, second => by
     simp only [List.cons_append, cappedSelect]
-    split <;> exact cappedSelect_append b recorded limit _ first second
+    split <;> exact cappedSelect_append b eligible limit _ first second
 
 /-- Only the pairs into `x` count towards the inflow at `x`. -/
 private theorem inflow_filter (b : ValidatorIndex → Nat)
@@ -141,11 +144,11 @@ private theorem inflow_filter (b : ValidatorIndex → Nat)
 /-- **A target's pairs depend only on its own sources, in their order.**
 
 The pairs that the loop applies into `t` are those it applies on the pairs into `t` alone. -/
-theorem cappedSelect_filter (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
-    (limit : Nat) (t : ValidatorIndex) :
+theorem cappedSelect_filter (b : ValidatorIndex → Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat) (t : ValidatorIndex) :
     ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
-      (cappedSelect b recorded limit acc l).filter (fun q => decide (q.2 = t)) =
-        cappedSelect b recorded limit (acc.filter fun q => decide (q.2 = t))
+      (cappedSelect b eligible limit acc l).filter (fun q => decide (q.2 = t)) =
+        cappedSelect b eligible limit (acc.filter fun q => decide (q.2 = t))
           (l.filter fun q => decide (q.2 = t))
   | acc, [] => by simp [cappedSelect]
   | acc, p :: l => by
@@ -153,27 +156,28 @@ theorem cappedSelect_filter (b : ValidatorIndex → Nat) (recorded : ValidatorIn
     · subst into
       simp only [cappedSelect, List.filter_cons, decide_true, ↓reduceIte, inflow_filter]
       split
-      · rw [cappedSelect_filter b recorded limit p.2 (acc ++ [p]) l]
+      · rw [cappedSelect_filter b eligible limit p.2 (acc ++ [p]) l]
         simp
-      · exact cappedSelect_filter b recorded limit p.2 acc l
+      · exact cappedSelect_filter b eligible limit p.2 acc l
     · simp only [cappedSelect, List.filter_cons, into, decide_false, Bool.false_eq_true,
         ↓reduceIte]
       split
-      · rw [cappedSelect_filter b recorded limit t (acc ++ [p]) l]
+      · rw [cappedSelect_filter b eligible limit t (acc ++ [p]) l]
         simp [into]
-      · exact cappedSelect_filter b recorded limit t acc l
+      · exact cappedSelect_filter b eligible limit t acc l
 
 /-- **Order corollary.** Two lists that keep each target's sources in order apply the same pairs.
 
 The applied pairs are a permutation of each other. -/
-theorem cappedSelect_perm_of_filter (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
-    (limit : Nat) {l₁ l₂ : List (ValidatorIndex × ValidatorIndex)}
+theorem cappedSelect_perm_of_filter (b : ValidatorIndex → Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat)
+    {l₁ l₂ : List (ValidatorIndex × ValidatorIndex)}
     (same : ∀ t, l₁.filter (fun q => decide (q.2 = t)) = l₂.filter fun q => decide (q.2 = t)) :
-    (cappedSelect b recorded limit [] l₁).Perm (cappedSelect b recorded limit [] l₂) := by
+    (cappedSelect b eligible limit [] l₁).Perm (cappedSelect b eligible limit [] l₂) := by
   rw [List.perm_iff_count]
   intro p
-  have one := cappedSelect_filter b recorded limit p.2 [] l₁
-  have two := cappedSelect_filter b recorded limit p.2 [] l₂
+  have one := cappedSelect_filter b eligible limit p.2 [] l₁
+  have two := cappedSelect_filter b eligible limit p.2 [] l₂
   rw [same p.2] at one
   rw [← List.count_filter (p := fun q => decide (q.2 = p.2)) (by simp), one, ← two,
     List.count_filter (by simp)]
@@ -202,18 +206,19 @@ theorem foldl_move_perm {b : ValidatorIndex → Nat} {a₁ a₂ : List (Validato
 
 /-- **Applied iff.** With distinct sources, a pair applies exactly when two things hold.
 
-Its target is recorded.
+It is eligible.
 
 Its balances, with the sources applied into its target before it, are at most `limit`. -/
-theorem mem_cappedSelect_iff (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
-    (limit : Nat) {before after : List (ValidatorIndex × ValidatorIndex)}
+theorem mem_cappedSelect_iff (b : ValidatorIndex → Nat)
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (limit : Nat)
+    {before after : List (ValidatorIndex × ValidatorIndex)}
     {p : ValidatorIndex × ValidatorIndex}
     (sources : ((before ++ p :: after).map Prod.fst).Nodup) :
-    p ∈ cappedSelect b recorded limit [] (before ++ p :: after) ↔
-      recorded p.2 = true ∧
-        b p.1 + b p.2 + inflow b (cappedSelect b recorded limit [] before) p.2 ≤ limit := by
+    p ∈ cappedSelect b eligible limit [] (before ++ p :: after) ↔
+      eligible p = true ∧
+        b p.1 + b p.2 + inflow b (cappedSelect b eligible limit [] before) p.2 ≤ limit := by
   rw [cappedSelect_append]
-  obtain ⟨earlier, earlierSub, earlierEq⟩ := cappedSelect_eq_append b recorded limit [] before
+  obtain ⟨earlier, earlierSub, earlierEq⟩ := cappedSelect_eq_append b eligible limit [] before
   simp only [List.nil_append] at earlierEq
   simp only [List.map_append, List.map_cons] at sources
   have notBefore : p ∉ earlier := fun member =>
@@ -226,11 +231,11 @@ theorem mem_cappedSelect_iff (b : ValidatorIndex → Nat) (recorded : ValidatorI
   unfold cappedSelect
   split
   · rename_i holds
-    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b recorded limit (earlier ++ [p]) after
+    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b eligible limit (earlier ++ [p]) after
     simp only [newEq, List.mem_append, List.mem_singleton, true_or, or_true, true_iff]
     exact holds
   · rename_i fails
-    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b recorded limit earlier after
+    obtain ⟨new, newSub, newEq⟩ := cappedSelect_eq_append b eligible limit earlier after
     simp only [newEq, List.mem_append, notBefore, false_or]
     exact ⟨fun member => absurd rfl (notAfter p (newSub.subset member)), fun holds =>
       absurd holds fails⟩
@@ -247,12 +252,17 @@ private theorem balanceOf_of_getBalance {s : BeaconState preset .hegota} {i : Va
   rw [getBalance_eq_getBalanceAt, getBalanceAt_eq_ok_iff] at read
   simp [balanceOf, read]
 
-/-- One successful pass of the merge loop, on natural balances. -/
+/-- Whether validator `i` of `s` is active at the current epoch of `s`, `false` past the registry.
+-/
+def activeAt (s : BeaconState preset .hegota) (i : ValidatorIndex) : Bool :=
+  (s.validators.data[i.toNat]?).any fun v => isActiveValidator v (getCurrentEpoch s)
+
+/-- One successful pass of the merge loop, on natural balances and activity. -/
 private theorem applyCappedConsolidation_step {thresholds : Std.TreeMap Nat Gwei}
     {s s' : BeaconState preset .hegota} {acc acc' : List (ValidatorIndex × ValidatorIndex)}
     {p : ValidatorIndex × ValidatorIndex}
     (ok : applyCappedConsolidation thresholds (s, acc) p = .ok (s', acc')) :
-    if thresholds.contains p.2.toNat = true ∧
+    if thresholds.contains p.2.toNat = true ∧ activeAt s p.1 = true ∧ activeAt s p.2 = true ∧
         balanceOf s p.1 + balanceOf s p.2 ≤ mergeLimit preset then
       applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p]
     else s' = s ∧ acc' = acc := by
@@ -265,6 +275,28 @@ private theorem applyCappedConsolidation_step {thresholds : Std.TreeMap Nat Gwei
       Prod.mk.injEq] at ok
     simp [no, ok.1, ok.2]
   simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
+  obtain ⟨u, uOk, ok⟩ := ok
+  have uRead : activeAt s p.1 = isActiveValidator u (getCurrentEpoch s) := by
+    simp [activeAt, getValidator_eq_ok_iff.mp uOk]
+  by_cases uOn : isActiveValidator u (getCurrentEpoch s) = true
+  case neg =>
+    have no : isActiveValidator u (getCurrentEpoch s) = false := Bool.eq_false_iff.mpr uOn
+    simp only [no, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    obtain ⟨rfl, rfl⟩ := ok
+    simp [uRead, no]
+  simp only [uOn, ↓reduceIte, bind_ok_iff] at ok
+  obtain ⟨w, wOk, ok⟩ := ok
+  have wRead : activeAt s p.2 = isActiveValidator w (getCurrentEpoch s) := by
+    simp [activeAt, getValidator_eq_ok_iff.mp wOk]
+  by_cases wOn : isActiveValidator w (getCurrentEpoch s) = true
+  case neg =>
+    have no : isActiveValidator w (getCurrentEpoch s) = false := Bool.eq_false_iff.mpr wOn
+    simp only [no, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    obtain ⟨rfl, rfl⟩ := ok
+    simp [wRead, no]
+  simp only [wOn, ↓reduceIte, bind_ok_iff] at ok
   obtain ⟨x, xOk, y, yOk, c, cOk, limit, limitOk, ok⟩ := ok
   simp only [liftArith, mapError_ok_iff, Uint64.addChecked_ok_iff] at cOk limitOk
   rw [balanceOf_of_getBalance xOk, balanceOf_of_getBalance yOk]
@@ -284,29 +316,48 @@ private theorem applyCappedConsolidation_step {thresholds : Std.TreeMap Nat Gwei
       omega
     simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨_, applied, rfl, rfl⟩ := ok
-    simp [contains, below, applied]
+    simp [contains, uRead, uOn, wRead, wOn, below, applied]
+
+/-- **A move keeps the activity of every validator but its source.**
+
+It writes the source's epochs, and only balances besides, and it keeps the slot. -/
+private theorem activeAt_applyUpgradeConsolidation {s m : BeaconState preset .hegota}
+    {source target i : ValidatorIndex} (ok : applyUpgradeConsolidation s source target = .ok m)
+    (other : i ≠ source) : activeAt m i = activeAt s i := by
+  obtain ⟨_, _, _, _, -, inc, zero, -, set⟩ := applyUpgradeConsolidation_ok ok
+  obtain ⟨_, set'⟩ := increaseBalance_ok inc
+  obtain ⟨_, rfl⟩ := setBalance_ok set'
+  obtain ⟨_, rfl⟩ := setBalance_ok zero
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  have apart : source.toNat ≠ i.toNat := fun same => other (UInt64.toNat_inj.mp same).symm
+  simp [activeAt, getCurrentEpoch, BeaconState.putValidator, BeaconState.putBalance, apart]
 
 /-- **The merge loop is `cappedSelect`.**
 
 The sources are distinct, and no target is a source.
 
+Every validator that is no applied source so far is active as `active` says.
+
 Then a successful fold applies the pairs of `cappedSelect`.
+
+A pair applies when its target recorded a threshold, both ends are active and it fits.
 
 Its balances are the fold of `move` over those pairs. -/
 theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMap Nat Gwei}
-    {b : ValidatorIndex → Nat} :
+    {b : ValidatorIndex → Nat} {active : ValidatorIndex → Bool} :
     ∀ {l : List (ValidatorIndex × ValidatorIndex)} {s s' : BeaconState preset .hegota}
       {acc acc' : List (ValidatorIndex × ValidatorIndex)},
       ((acc ++ l).map Prod.fst).Nodup → (∀ q ∈ acc ++ l, q.2 ∉ (acc ++ l).map Prod.fst) →
-      balanceOf s = acc.foldl move b →
+      balanceOf s = acc.foldl move b → (∀ i ∉ acc.map Prod.fst, activeAt s i = active i) →
       l.foldlM (applyCappedConsolidation thresholds) (s, acc) = .ok (s', acc') →
-      acc' = cappedSelect b (fun t => thresholds.contains t.toNat) (mergeLimit preset) acc l ∧
+      acc' = cappedSelect b (fun q => thresholds.contains q.2.toNat && active q.1 && active q.2)
+          (mergeLimit preset) acc l ∧
         balanceOf s' = acc'.foldl move b
-  | [], s, s', acc, acc', _, _, start, ok => by
+  | [], s, s', acc, acc', _, _, start, _, ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨rfl, rfl⟩ := ok
     exact ⟨rfl, start⟩
-  | p :: l, s, s', acc, acc', sources, terminal, start, ok => by
+  | p :: l, s, s', acc, acc', sources, terminal, start, act, ok => by
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨⟨m, macc⟩, step, rest⟩ := ok
     have step := applyCappedConsolidation_step step
@@ -337,30 +388,40 @@ theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMa
     have readTarget : balanceOf s p.2 = b p.2 + inflow b acc p.2 := by
       rw [start, foldl_move_apply accSources accTerminal]
       simp [targetFresh]
-    rw [readSource, readTarget] at step
+    -- Neither has moved yet, so both read the activity that `active` gives.
+    rw [readSource, readTarget, act p.1 sourceFresh, act p.2 targetFresh] at step
     unfold cappedSelect
     split at step
     · rename_i holds
       obtain ⟨moved, rfl⟩ := step
-      have holds' : (thresholds.contains p.2.toNat = true) ∧
-          b p.1 + b p.2 + inflow b acc p.2 ≤ mergeLimit preset := ⟨holds.1, by omega⟩
+      have holds' : (thresholds.contains p.2.toNat && active p.1 && active p.2) = true ∧
+          b p.1 + b p.2 + inflow b acc p.2 ≤ mergeLimit preset := by
+        obtain ⟨contains, on1, on2, fits⟩ := holds
+        exact ⟨by simp [contains, on1, on2], by omega⟩
       simp only [holds', and_self, ↓reduceIte]
       have same : acc ++ [p] ++ l = acc ++ p :: l := by simp
       refine foldlM_applyCappedConsolidation_eq_cappedSelect (by rw [same]; exact sources)
-        (by rw [same]; exact terminal) ?_ rest
-      rw [balanceOf_applyUpgradeConsolidation moved, start, List.foldl_append]
-      rfl
+        (by rw [same]; exact terminal) ?_ (fun i fresh => ?_) rest
+      · rw [balanceOf_applyUpgradeConsolidation moved, start, List.foldl_append]
+        rfl
+      · have notSource : i ≠ p.1 := fun same => fresh (by simp [same])
+        rw [activeAt_applyUpgradeConsolidation moved notSource]
+        exact act i fun named => fresh (by
+          simp only [List.map_append, List.mem_append]
+          exact .inl named)
     · rename_i fails
       obtain ⟨hm, hacc⟩ := step
       rw [hm, hacc] at rest
-      have fails' : ¬ ((thresholds.contains p.2.toNat = true) ∧
-          b p.1 + b p.2 + inflow b acc p.2 ≤ mergeLimit preset) := fun h =>
-        fails ⟨h.1, by omega⟩
+      have fails' : ¬ ((thresholds.contains p.2.toNat && active p.1 && active p.2) = true ∧
+          b p.1 + b p.2 + inflow b acc p.2 ≤ mergeLimit preset) := fun h => by
+        simp only [Bool.and_eq_true] at h
+        exact fails ⟨h.1.1.1, h.1.1.2, h.1.2, by omega⟩
       simp only [fails', ↓reduceIte]
       have sub : (acc ++ l).Sublist (acc ++ p :: l) :=
         (List.sublist_cons_self p l).append_left acc
       exact foldlM_applyCappedConsolidation_eq_cappedSelect ((sub.map _).nodup sources)
-        (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named)) start rest
+        (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named)) start
+        act rest
 
 /-! ## The pairs of the upgrade -/
 
@@ -445,6 +506,38 @@ private theorem getElem?_setValidator {b b' : BeaconState preset .hegota} {index
   by_cases same : index.toNat = i
   · subst same; simp [BeaconState.putValidator, inside]
   · simp [BeaconState.putValidator, same]
+
+/-- **The credential switch keeps every validator's activity.**
+
+It writes only credentials and effective balances, so activation and exit epochs stay.
+
+It also keeps the slot, so the epoch that `activeAt` reads stays. -/
+theorem activeAt_upgradeCredentials {pre creds : BeaconState preset .hegota}
+    {thresholds : Std.TreeMap Nat Gwei} (ok : upgradeCredentials pre = .ok (creds, thresholds)) :
+    activeAt creds = activeAt pre := by
+  obtain ⟨epochs, slot, -⟩ := upgradeCredentials_invariant (targets := [])
+    (fun b => ∀ j : Nat,
+      (b.validators.data[j]?).map (fun v => (v.activationEpoch, v.exitEpoch)) =
+        (pre.validators.data[j]?).map fun v => (v.activationEpoch, v.exitEpoch))
+    (fun b i v w b' _ held vOk set ⟨⟨wEq, _⟩, _⟩ j => by
+      rw [getValidator_eq_ok_iff] at vOk
+      rw [getElem?_setValidator set j]
+      split
+      · rename_i same
+        subst same
+        rw [← held, vOk]
+        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq]
+        rw [wEq]
+        exact ⟨rfl, rfl⟩
+      · exact held j)
+    (fun _ => rfl) ok
+  funext i
+  have h := epochs i.toNat
+  unfold activeAt
+  rw [show getCurrentEpoch creds = getCurrentEpoch pre by simp [getCurrentEpoch, slot]]
+  revert h
+  cases creds.validators.data[i.toNat]? <;> cases pre.validators.data[i.toNat]? <;>
+    simp_all [isActiveValidator]
 
 /-- The first loop over registrations of distinct positions, none of them recorded yet.
 
@@ -557,14 +650,17 @@ The pass applies the pairs that `cappedSelect` applies, in registration order.
 
 Its targets are those that recorded a threshold in the credential switch.
 
+Its source and target are both active at the Heze epoch (fe6624861).
+
 Its limit is `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`, as `mergeLimit`. -/
 theorem appliedConsolidations_eq_cappedSelect {pre merged creds : BeaconState preset .hegota}
     {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
     (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     appliedConsolidations pre =
-      cappedSelect (balanceOf pre) (fun t => thresholds.contains t.toNat) (mergeLimit preset) []
-        (getConsolidationTargets pre) := by
+      cappedSelect (balanceOf pre)
+        (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
+        (mergeLimit preset) [] (getConsolidationTargets pre) := by
   obtain ⟨out, ok⟩ := mergeConsolidationRegistrations_eq_ok.mp ok
   unfold processValidatorPqRegistrations at ok
   simp only [bind_ok_iff] at ok
@@ -581,14 +677,17 @@ theorem appliedConsolidations_eq_cappedSelect {pre merged creds : BeaconState pr
     simp [balanceOf, balances]
   obtain ⟨eq, -⟩ := foldlM_applyCappedConsolidation_eq_cappedSelect
     (by simpa using getConsolidationTargets_sources_nodup pre)
-    (by simpa using getConsolidationTargets_target_not_mem_sources owners) start fold
+    (by simpa using getConsolidationTargets_target_not_mem_sources owners) start
+    (fun i _ => congrFun (activeAt_upgradeCredentials credsOk) i) fold
   rw [named, eq]
 
 /-- **Applied iff, at the upgrade.** It takes distinct owners and a successful pass.
 
-An eligible pair (S, T) applies exactly when two things hold.
+An eligible pair (S, T) applies exactly when three things hold.
 
 T keeps a self-registration and is compounding after the credential switch.
+
+S and T are both active at the Heze epoch.
 
 The balances of S, of T and of the sources applied into T before it are at most `mergeLimit`.
 
@@ -603,14 +702,17 @@ theorem mem_appliedConsolidations_iff {pre merged creds : BeaconState preset .he
       ((∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = target.toNat) ∧
           ∃ v, creds.validators.data[target.toNat]? = some v ∧
             hasCompoundingWithdrawalCredential v = true) ∧
+        activeAt pre source = true ∧ activeAt pre target = true ∧
         balanceOf pre source + balanceOf pre target +
             inflow (balanceOf pre) (cappedSelect (balanceOf pre)
-              (fun t => thresholds.contains t.toNat) (mergeLimit preset) [] before) target ≤
+              (fun q => thresholds.contains q.2.toNat && activeAt pre q.1 && activeAt pre q.2)
+              (mergeLimit preset) [] before) target ≤
           mergeLimit preset := by
   have sources := getConsolidationTargets_sources_nodup pre
   rw [split] at sources
   rw [appliedConsolidations_eq_cappedSelect owners credsOk ok, split,
-    mem_cappedSelect_iff _ _ _ sources, upgradeCredentials_contains_iff owners credsOk]
+    mem_cappedSelect_iff _ _ _ sources]
+  simp only [Bool.and_eq_true, upgradeCredentials_contains_iff owners credsOk, and_assoc]
 
 /-- **Order corollary for the merge loop.** Take two successful folds from one state.
 
@@ -637,14 +739,17 @@ theorem foldlM_applyCappedConsolidation_interleave {thresholds : Std.TreeMap Nat
   have start : balanceOf s = ([] : List (ValidatorIndex × ValidatorIndex)).foldl move
       (balanceOf s) := rfl
   obtain ⟨eq₁, bal₁⟩ := foldlM_applyCappedConsolidation_eq_cappedSelect (b := balanceOf s)
-    (by simpa using sources) (by simpa using terminal) start ok₁
+    (active := activeAt s) (by simpa using sources) (by simpa using terminal) start
+    (fun _ _ => rfl) ok₁
   obtain ⟨eq₂, bal₂⟩ := foldlM_applyCappedConsolidation_eq_cappedSelect (b := balanceOf s)
-    (by simpa using sources₂) (by simpa using terminal₂) start ok₂
+    (active := activeAt s) (by simpa using sources₂) (by simpa using terminal₂) start
+    (fun _ _ => rfl) ok₂
   have applied : a₁.Perm a₂ := by
     rw [eq₁, eq₂]
     exact cappedSelect_perm_of_filter _ _ _ same
   obtain ⟨new, sub, newEq⟩ := cappedSelect_eq_append (balanceOf s)
-    (fun t => thresholds.contains t.toNat) (mergeLimit preset) [] l₁
+    (fun q => thresholds.contains q.2.toNat && activeAt s q.1 && activeAt s q.2)
+    (mergeLimit preset) [] l₁
   rw [← eq₁, List.nil_append] at newEq
   subst newEq
   refine ⟨applied, ?_⟩

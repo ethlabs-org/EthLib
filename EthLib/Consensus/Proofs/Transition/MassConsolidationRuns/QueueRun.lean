@@ -74,7 +74,7 @@ theorem Run.queueHoldsAt (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
 
 /-- A run between Heze states keeps the queue facts, when the withdrawal delay is positive.
 
-A pending source then still holds no registration, and a pending target only a self-registration.
+A pending source then still holds no registration; a pending target may hold any registration.
 -/
 theorem Run.queueHolds (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {first last : BeaconState preset .hegota}

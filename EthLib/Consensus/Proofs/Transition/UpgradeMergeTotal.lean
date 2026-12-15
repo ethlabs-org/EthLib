@@ -337,12 +337,30 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       exact ⟨_, rfl, vs, bs, sum⟩
     have sB : source.toNat < b.balances.data.size := by rw [bs]; exact src
     have tB : target.toNat < b.balances.data.size := by rw [bs]; exact pos
+    have sV : source.toNat < b.validators.data.size := by rw [vs]; exact src
+    have tV : target.toNat < b.validators.data.size := by rw [vs]; exact pos
+    -- A pair with an inactive end is skipped (fe6624861).
+    by_cases sActive : isActiveValidator b.validators.data[source.toNat] (getCurrentEpoch b) = true
+    case neg =>
+      have no := Bool.eq_false_iff.mpr sActive
+      unfold applyCappedConsolidation
+      simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, getValidator_inside sV,
+        no, bind, Except.bind, pure, Except.pure]
+      exact ⟨_, rfl, vs, bs, sum⟩
+    by_cases tActive : isActiveValidator b.validators.data[target.toNat] (getCurrentEpoch b) = true
+    case neg =>
+      have no := Bool.eq_false_iff.mpr tActive
+      unfold applyCappedConsolidation
+      simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, getValidator_inside sV,
+        getValidator_inside tV, sActive, no, bind, Except.bind, pure, Except.pure]
+      exact ⟨_, rfl, vs, bs, sum⟩
     have le1 := balance_le_balanceSum tB
     have le2 := balance_le_balanceSum sB
     have lt : (b.balances.data[source.toNat]'sB).toNat +
         (b.balances.data[target.toNat]'tB).toNat < 2 ^ 64 := by omega
     unfold applyCappedConsolidation
-    simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, getBalance_inside sB,
+    simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, getValidator_inside sV,
+      getValidator_inside tV, sActive, tActive, getBalance_inside sB,
       getBalance_inside tB, liftArith, Uint64.addChecked_of_lt lt,
       Uint64.addChecked_of_lt limitLt, Except.mapError, bind, Except.bind]
     split

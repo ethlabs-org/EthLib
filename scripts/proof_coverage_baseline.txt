@@ -14321,11 +14321,6 @@ touched glamsterdam EthLib.Consensus.recoverMatrixRow
 touched hegota EthLib.Consensus.recoverMatrixRow
 touched pq EthLib.Consensus.recoverMatrixRow
 touched pq EthLib.Consensus.redrawUpgradePtcWindow
-touched pectra EthLib.Consensus.registeredConsolidation
-touched fusaka EthLib.Consensus.registeredConsolidation
-touched glamsterdam EthLib.Consensus.registeredConsolidation
-touched hegota EthLib.Consensus.registeredConsolidation
-touched pq EthLib.Consensus.registeredConsolidation
 touched phase0 EthLib.Consensus.registrationThreshold
 touched altair EthLib.Consensus.registrationThreshold
 touched bellatrix EthLib.Consensus.registrationThreshold

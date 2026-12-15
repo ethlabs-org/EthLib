@@ -859,14 +859,16 @@ def appliedConsolidations (pre : BeaconState preset .hegota) :
 
 /-- One pass of the second loop skips its pair, or applies it and appends it.
 
-It applies the pair only when its target recorded a threshold. -/
+It applies the pair only when its target recorded a threshold, and both are active (fe6624861). -/
 theorem applyCappedConsolidation_ok {thresholds : Std.TreeMap Nat Gwei}
     {s s' : BeaconState preset .hegota}
     {acc acc' : List (ValidatorIndex × ValidatorIndex)} {p : ValidatorIndex × ValidatorIndex}
     (ok : applyCappedConsolidation thresholds (s, acc) p = .ok (s', acc')) :
     (s' = s ∧ acc' = acc) ∨
-      (thresholds.contains p.2.toNat = true ∧ applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧
-        acc' = acc ++ [p]) := by
+      (thresholds.contains p.2.toNat = true ∧
+        (∃ u, getValidator s p.1 = .ok u ∧ isActiveValidator u (getCurrentEpoch s) = true) ∧
+        (∃ w, getValidator s p.2 = .ok w ∧ isActiveValidator w (getCurrentEpoch s) = true) ∧
+        applyUpgradeConsolidation s p.1 p.2 = .ok s' ∧ acc' = acc ++ [p]) := by
   unfold applyCappedConsolidation at ok
   dsimp only at ok
   by_cases contains : thresholds.contains p.2.toNat = true
@@ -876,13 +878,29 @@ theorem applyCappedConsolidation_ok {thresholds : Std.TreeMap Nat Gwei}
       Prod.mk.injEq] at ok
     exact .inl ⟨ok.1.symm, ok.2.symm⟩
   simp only [contains, Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_ok_iff] at ok
+  obtain ⟨u, uOk, ok⟩ := ok
+  by_cases uActive : isActiveValidator u (getCurrentEpoch s) = true
+  case neg =>
+    have no : isActiveValidator u (getCurrentEpoch s) = false := Bool.eq_false_iff.mpr uActive
+    simp only [no, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    exact .inl ⟨ok.1.symm, ok.2.symm⟩
+  simp only [uActive, ↓reduceIte, bind_ok_iff] at ok
+  obtain ⟨w, wOk, ok⟩ := ok
+  by_cases wActive : isActiveValidator w (getCurrentEpoch s) = true
+  case neg =>
+    have no : isActiveValidator w (getCurrentEpoch s) = false := Bool.eq_false_iff.mpr wActive
+    simp only [no, Bool.false_eq_true, ↓reduceIte, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at ok
+    exact .inl ⟨ok.1.symm, ok.2.symm⟩
+  simp only [wActive, ↓reduceIte, bind_ok_iff] at ok
   obtain ⟨_, -, _, -, _, -, _, -, ok⟩ := ok
   split at ok
   · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     exact .inl ⟨ok.1.symm, ok.2.symm⟩
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨_, applied, rfl, rfl⟩ := ok
-    exact .inr ⟨contains, applied, rfl⟩
+    exact .inr ⟨contains, ⟨u, uOk, uActive⟩, ⟨w, wOk, wActive⟩, applied, rfl⟩
 
 /-- The second loop applies a sublist of its pairs, in order, and appends exactly those.
 
@@ -902,7 +920,7 @@ theorem foldlM_applyCappedConsolidation_ok {thresholds : Std.TreeMap Nat Gwei} :
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨⟨m, macc⟩, step, rest⟩ := ok
     obtain ⟨applied, sub, rfl, recorded, fold⟩ := foldlM_applyCappedConsolidation_ok rest
-    rcases applyCappedConsolidation_ok step with ⟨rfl, rfl⟩ | ⟨contains, moved, rfl⟩
+    rcases applyCappedConsolidation_ok step with ⟨rfl, rfl⟩ | ⟨contains, -, -, moved, rfl⟩
     · exact ⟨applied, sub.cons p, rfl, recorded, fold⟩
     · refine ⟨p :: applied, sub.cons_cons p, by simp, ?_, ?_⟩
       · intro q member
