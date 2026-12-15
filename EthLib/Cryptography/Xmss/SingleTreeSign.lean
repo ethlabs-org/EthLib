@@ -23,7 +23,7 @@ Signing is deterministic: the randomizer is the least admissible trial from a fi
 
 The randomizer secret, the message and the leaf index give the first randomizer.
 
-Source: py-lean-pq [`0.23.0b3`][pypi].
+Source: py-lean-pq [`0.24.0b1`][pypi], built from leanVM `bindings-v0.24.0-beta.1` (bf2fbc096).
 
 Its crate `lean_xmss` holds the rules: `key_values` and `first_randomizer` in `hash.rs`.
 
@@ -31,7 +31,7 @@ The others are `wots_sign` in `wots.rs`, `node_or_surrogate` and `Tree::path` in
 
 The last is `sign` in `scheme.rs`.
 
-[pypi]: https://pypi.org/project/py-lean-pq/0.23.0b3/
+[pypi]: https://pypi.org/project/py-lean-pq/0.24.0b1/
 -/
 
 @[expose] public section

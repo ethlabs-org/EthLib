@@ -71,12 +71,12 @@ From PQ the keys live in the record, so a step that keeps a validator keeps all 
 
 The sweep threshold comes last, since only a new validator and the upgrade to PQ write it too. -/
 def _root_.EthLib.Consensus.Validator.keyFields (v : Validator) :
-    BLSPubkey × XMSSPubkey × XMSSPubkey × Gwei :=
+    BLSPubkey × XMSSPubkey × VRFRoot × Gwei :=
   (v.pubkey, v.xmssPubkey, v.vrfRoot, v.sweepThreshold)
 
 /-- The key fields of the validators, in the order of the registry. -/
 def validatorKeyFields (state : BeaconState preset fork) :
-    List (BLSPubkey × XMSSPubkey × XMSSPubkey × Gwei) :=
+    List (BLSPubkey × XMSSPubkey × VRFRoot × Gwei) :=
   state.validators.data.toList.map (·.keyFields)
 
 /-- The public keys are the first of the key fields. -/
@@ -898,7 +898,7 @@ Before PQ they are the zero keys, which no layout reads.
 From PQ they are `compute_validator_deposit_pubkey` and `compute_deposit_vrf_root` of the deposit.
 -/
 def depositRecordKeys (fork : Base.Fork) (deposit : PendingDeposit) :
-    XMSSPubkey × XMSSPubkey :=
+    XMSSPubkey × VRFRoot :=
   if .pq ≤ fork then
     (computeValidatorDepositPubkey deposit.pubkey.bytes deposit.withdrawalCredentials,
       computeDepositVrfRoot deposit.pubkey.bytes deposit.signature)
