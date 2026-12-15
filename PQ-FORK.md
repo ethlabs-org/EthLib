@@ -41,7 +41,6 @@ So the block-stage frame lemmas (`frame_processBlockHeader`, `frame_processRanda
 `BlockFrame.of_validators` takes it last with a `by rfl` default, the four sites that build a block frame with `⟨Frame.of_registry …⟩` add one `rfl`, and `BlockFrame.refl`, `BlockFrame.trans` and `MutatorFrame.toBlockFrame` carry it.
 Attestations form only a `Frame`, so `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots` state the roots for them and for a whole block.
 
-
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
 
 **Status: decided controls; consistency witness `QuorumWitnessChecks` on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis. The three headlines stay premises not yet witnessed (pq-orbit-swarm task 465).**
