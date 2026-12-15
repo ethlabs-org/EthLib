@@ -402,6 +402,7 @@ public import EthLib.Consensus.Proofs.Transition.RegistrationOwners
 public import EthLib.Consensus.Proofs.Transition.RegistrationKeys
 public import EthLib.Consensus.Proofs.Transition.RegisteredValidators
 public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
+public import EthLib.Consensus.Proofs.Transition.RegistryGrowth
 public import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
 public import EthLib.Consensus.Proofs.Transition.RegistryWrites
 public import EthLib.Consensus.Proofs.Transition.Requests
