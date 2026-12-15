@@ -47,7 +47,8 @@ theorem ok_of_same {r : Except TransitionError (ForkedBeaconState Preset.minimal
   · simp [Except.toOption] at same
   · cases fork <;> simp [Except.toOption, pqOpt, sameAs] at same
     obtain ⟨fields, roots⟩ := same
-    rw [StatePrinter.eq_of_stateEq fields (Serialization.Ssz.RootedVector.ext (Vector.toList_inj.mp roots))]
+    exact congrArg _ (congrArg _ (StatePrinter.eq_of_stateEq fields
+      (Serialization.Ssz.RootedVector.ext (Vector.toList_inj.mp roots))))
 
 def base : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
   forkVersions := ⟨Vector.replicate 4 0, #v[239, 0, 0, 1], 10⟩
