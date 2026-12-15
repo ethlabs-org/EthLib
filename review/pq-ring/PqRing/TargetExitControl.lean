@@ -62,7 +62,9 @@ V's exit was charged 32 ETH, so `rises` holds there only with `R` ≥ 2016 ETH.
 
 From PQ the same consolidation reaches 8192 ETH, on a second constructed state `p0` at the PQ rules.
 
-There V's sweep threshold, its cap from PQ, is 8192 ETH, and S has 8160 ETH, withdrawable at epoch 9.
+There V's sweep threshold, its cap from PQ, is 8192 ETH.
+
+S has 8160 ETH, withdrawable at epoch 9.
 
 From PQ the exit churn reads the attesting set of the epoch.
 
