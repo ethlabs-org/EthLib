@@ -2472,6 +2472,60 @@ theorem heldCore_previous_subset {fork : Fork} (pq : .pq ≤ fork) (s : BeaconSt
     rw [same] at member
     exact Finset.mem_union_left _ (Finset.mem_union_left _ member)
 
+/-- **A held member's key at a PQ state is one of its recent or next keys, if unslashed.**
+
+At epoch 0 the epoch before wraps far past the ring, which holds no set with members there. -/
+theorem heldCores_key_mem (window : RingWindow preset) {fork : Fork} (pq : .pq ≤ fork)
+    {x : BeaconState preset fork} (sets : AttestingSetsWellFormed x) {v : ValidatorIndex}
+    (heldX : v ∈ heldCores pq x) {old : Validator}
+    (found : x.validators.data[v.toNat]? = some old) (unslashedX : ¬ SlashedAt x old.pubkey) :
+    old.pubkey ∈ recentRefKeys x ∪ nextRefKeys x := by
+  classical
+  unfold heldCores at heldX
+  rcases Finset.mem_union.mp heldX with early | next
+  · rcases Finset.mem_union.mp early with previous | current
+    · refine Finset.mem_union_left _ ?_
+      unfold recentRefKeys
+      refine Finset.mem_filter.mpr ⟨Finset.mem_union_right _ ?_, unslashedX⟩
+      by_cases zero : (getCurrentEpoch x).toNat = 0
+      · -- At epoch 0 the epoch before wraps far past the ring, which holds no such set.
+        exfalso
+        unfold heldCore at previous
+        split at previous
+        · rename_i attestingSet readOk
+          have tagged := sets.tagged pq _ attestingSet readOk (by
+            intro empty
+            unfold AttestingSet.members at empty
+            rw [Base.mergeSort_eq] at empty
+            have := List.mem_toFinset.mp previous
+            have perm := List.mergeSort_perm
+              (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
+              (fun a b => decide (a ≤ b))
+            rw [empty] at perm
+            exact absurd (perm.symm.subset (List.mem_append_left _ this)) (by simp))
+          rw [getAttestingSet_epoch readOk, window.lookahead] at tagged
+          have wrap : (getCurrentEpoch x - 1).toNat = 2 ^ 64 - 1 := by
+            rw [UInt64.toNat_sub, zero]
+            rfl
+          have : (1 : UInt64).toNat = 1 := rfl
+          omega
+        · simp at previous
+      · have same : getCurrentEpoch x - 1 = getPreviousEpoch x := by
+          apply UInt64.toNat_inj.mp
+          rw [getPreviousEpoch_toNat, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+            have : (1 : UInt64).toNat = 1 := rfl
+            omega))]
+          rfl
+        rw [same] at previous
+        exact mem_keysAt_of_heldCore pq previous found
+    · refine Finset.mem_union_left _ ?_
+      unfold recentRefKeys
+      exact Finset.mem_filter.mpr
+        ⟨Finset.mem_union_left _ (mem_keysAt_of_heldCore pq current found), unslashedX⟩
+  · refine Finset.mem_union_right _ ?_
+    unfold nextRefKeys
+    exact Finset.mem_filter.mpr ⟨mem_keysAt_of_heldCore pq next found, unslashedX⟩
+
 open Classical in
 /-- **Keys that join the recent cores cost at most `x`'s other held stake and the admitted stake.**
 
@@ -2517,57 +2571,10 @@ theorem joined_sum_le (window : RingWindow preset)
       obtain ⟨old, found⟩ := heldCores_registered sets.inRange heldX
       have oldKey : old.pubkey = k := (sameKey old found).trans key
       -- Slashing persists, so the key is unslashed at `x` too.
-      have unslashedX : ¬ SlashedAt x k := fun slashed =>
-        unslashed (slashedAt_forward tail (.of_pq_le pq) slashed)
-      refine Finset.mem_sdiff.mpr ⟨?_, notRef⟩
-      unfold heldCores at heldX
-      rcases Finset.mem_union.mp heldX with early | next
-      · rcases Finset.mem_union.mp early with previous | current
-        · refine Finset.mem_union_left _ ?_
-          unfold recentRefKeys
-          refine Finset.mem_filter.mpr ⟨Finset.mem_union_right _ ?_, unslashedX⟩
-          rw [← oldKey]
-          by_cases zero : (getCurrentEpoch x).toNat = 0
-          · -- At epoch 0 the epoch before wraps far past the ring, which holds no such set.
-            exfalso
-            unfold heldCore at previous
-            split at previous
-            · rename_i attestingSet readOk
-              have tagged := sets.tagged pq _ attestingSet readOk (by
-                intro empty
-                unfold AttestingSet.members at empty
-                rw [Base.mergeSort_eq] at empty
-                have := List.mem_toFinset.mp previous
-                have perm := List.mergeSort_perm
-                  (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
-                  (fun a b => decide (a ≤ b))
-                rw [empty] at perm
-                exact absurd (perm.symm.subset (List.mem_append_left _ this)) (by simp))
-              rw [getAttestingSet_epoch readOk, window.lookahead] at tagged
-              have wrap : (getCurrentEpoch x - 1).toNat = 2 ^ 64 - 1 := by
-                rw [UInt64.toNat_sub, zero]
-                rfl
-              have : (1 : UInt64).toNat = 1 := rfl
-              omega
-            · simp at previous
-          · have same : getCurrentEpoch x - 1 = getPreviousEpoch x := by
-              apply UInt64.toNat_inj.mp
-              rw [getPreviousEpoch_toNat, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
-                have : (1 : UInt64).toNat = 1 := rfl
-                omega))]
-              rfl
-            rw [same] at previous
-            exact mem_keysAt_of_heldCore pq previous found
-        · refine Finset.mem_union_left _ ?_
-          unfold recentRefKeys
-          refine Finset.mem_filter.mpr ⟨Finset.mem_union_left _ ?_, unslashedX⟩
-          rw [← oldKey]
-          exact mem_keysAt_of_heldCore pq current found
-      · refine Finset.mem_union_right _ ?_
-        unfold nextRefKeys
-        refine Finset.mem_filter.mpr ⟨?_, unslashedX⟩
-        rw [← oldKey]
-        exact mem_keysAt_of_heldCore pq next found
+      have unslashedX : ¬ SlashedAt x old.pubkey := fun slashed =>
+        unslashed (slashedAt_forward tail (.of_pq_le pq) (oldKey ▸ slashed))
+      exact Finset.mem_sdiff.mpr
+        ⟨oldKey ▸ heldCores_key_mem window pq sets heldX found unslashedX, notRef⟩
     · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inJ, u, inLong, v, entered, ?_⟩)
       -- The run after the update keeps the position's key to `y`.
       obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem inLong
