@@ -232,4 +232,66 @@ theorem endsCovered_deep {g : ForkedBeaconState preset}
     refine le_trans (Finset.sum_le_sum fun v _ => ?_) (fallB C upcoming clean)
     omega
 
+/-- **From PQ, an end's gated outside rise fits missed keys' slack, one credit and inflow.**
+
+A key counts only where its rise weight `ρ` is positive, and then it is active there or idle before.
+
+Each key is in the end's input registry, and one with an assigned exit is not withdrawn there.
+
+The keys that count are missed and slashed or idle, so `crossing_rise_sum_of_missed` bounds them. -/
+theorem gatedOutsideRise_le {g : ForkedBeaconState preset} {z : BeaconState preset .pq}
+    {w : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g ⟨.pq, z⟩)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (next : (getCurrentEpoch w.state).toNat = (getCurrentEpoch z).toNat + 1)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (sources : ∀ (electra : .pectra ≤ Fork.pq),
+      ∀ c ∈ (z.pendingConsolidations electra).data.toList,
+        ∃ u, z.validators.data[c.sourceIndex.toNat]? = some u ∧ u.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (room : (activityFixedEpoch z).toNat < 2 ^ 64 - 1)
+    (U : Finset ValidatorIndex) (ρ : ValidatorIndex → ℤ)
+    (registered : ∀ v ∈ U, v.toNat < z.validators.data.size)
+    (activeOrIdle : ∀ v ∈ U, 0 < ρ v → isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (held : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
+      old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1) :
+    let M := U.filter fun v => 0 < (if 0 < ρ v then outsideRise deepUp v ⟨.pq, z⟩ w else 0)
+    ∑ v ∈ U, (if 0 < ρ v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) ≤
+      ∑ v ∈ M, (actualBalanceAt ⟨.pq, z⟩ v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat) +
+        ((z.depositBalanceToConsume (by decide)).toNat + depositChurnCap config Fork.pq) +
+        ∑ v ∈ M, ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then
+            consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum := by
+  intro M
+  -- Only the keys of `M` count.
+  rw [← Finset.sum_filter_of_ne (p := fun v => 0 <
+    (if 0 < ρ v then outsideRise deepUp v ⟨.pq, z⟩ w else 0)) (fun _ _ ne => Nat.pos_of_ne_zero ne)]
+  -- Each counts its outside rise, a rise since `deepUp` misses it.
+  have each : ∀ v ∈ M, (if 0 < ρ v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) ≤
+      effectiveAt w v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat := by
+    intro v member
+    have pos := (Finset.mem_filter.mp member).2
+    have missed := (slashed_or_idle_of_gated z w
+      (activeOrIdle v (Finset.mem_filter.mp member).1) pos).1
+    split
+    · simp [outsideRise, missed]
+    · exact Nat.zero_le _
+  refine Nat.le_trans (Finset.sum_le_sum each) ?_
+  have bound := crossing_rise_sum_of_missed genesis history ok (Nat.le_refl _) next lookahead
+    sources M (fun v member => by
+      obtain ⟨inU, pos⟩ := Finset.mem_filter.mp member
+      obtain ⟨-, status⟩ := slashed_or_idle_of_gated z w (activeOrIdle v inU) pos
+      have inside := registered v inU
+      refine ⟨z.validators.data[v.toNat], Array.getElem?_eq_getElem inside, ?_, ?_⟩
+      · rcases status with flag | idle
+        · left
+          simpa [slashedFlagAt, Array.getElem?_eq_getElem inside] using flag
+        · exact .inr idle
+      · by_cases far : z.validators.data[v.toNat].exitEpoch = FAR_FUTURE_EPOCH
+        · exact .inr far
+        · exact .inl ⟨far, held v inU _ (Array.getElem?_eq_getElem inside) far⟩) room
+  exact bound
+
 end EthLib.Consensus.Models.Network
