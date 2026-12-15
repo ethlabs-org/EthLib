@@ -954,11 +954,11 @@ structure QueueExcessActiveBalanceRun (state : BeaconState preset fork)
   pending : PendingDeposits preset fork
   /-- With an excess `b - MIN_ACTIVATION_BALANCE`, for the balance `b`, a deposit of it is appended.
 
-  It carries the signature of the point at infinity and the slot `GENESIS_SLOT`. -/
+  It carries `excessDepositSignature fork` and the slot `GENESIS_SLOT`. -/
   pendingOk : preset.MIN_ACTIVATION_BALANCE < balance →
     appendWithinLimit (state.pendingDeposits electra) ⟨validator.pubkey,
       validator.withdrawalCredentials, balance - preset.MIN_ACTIVATION_BALANCE,
-      Cryptography.Bls.Signatures.G2_POINT_AT_INFINITY, GENESIS_SLOT⟩ = .ok pending
+      excessDepositSignature fork, GENESIS_SLOT⟩ = .ok pending
   /-- The state with the lowered balance, whose other fields the result takes with an excess.
 
   Nothing constrains it without an excess. -/

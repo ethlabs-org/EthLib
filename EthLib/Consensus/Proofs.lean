@@ -157,11 +157,13 @@ public import EthLib.Consensus.Proofs.ForkChoice.CoreVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.SharedNextCore
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.VoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.ForwardClock
 public import EthLib.Consensus.Proofs.ForkChoice.Ghost
 public import EthLib.Consensus.Proofs.ForkChoice.Handlers
 public import EthLib.Consensus.Proofs.ForkChoice.Head
 public import EthLib.Consensus.Proofs.ForkChoice.HeadTotality
+public import EthLib.Consensus.Proofs.ForkChoice.HeadVoteReads
 public import EthLib.Consensus.Proofs.ForkChoice.HeldChainHolds
 public import EthLib.Consensus.Proofs.ForkChoice.HonestConfirmations
 public import EthLib.Consensus.Proofs.ForkChoice.HonestDuties
@@ -303,6 +305,7 @@ public import EthLib.Consensus.Proofs.Transition.BuilderDebtSlots
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtWithdrawals
 public import EthLib.Consensus.Proofs.Transition.BuilderPayments
 public import EthLib.Consensus.Proofs.Transition.BuilderRequests
+public import EthLib.Consensus.Proofs.Transition.CandidateDecay
 public import EthLib.Consensus.Proofs.Transition.Chain
 public import EthLib.Consensus.Proofs.Transition.ChainRoots
 public import EthLib.Consensus.Proofs.Transition.Committees
@@ -352,6 +355,7 @@ public import EthLib.Consensus.Proofs.Transition.BlockCreditBound
 public import EthLib.Consensus.Proofs.Transition.InactivityLeak
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBetween
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakBound
+public import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakEpoch
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakRun
 public import EthLib.Consensus.Proofs.Transition.InactivityLeakStake
@@ -413,6 +417,9 @@ public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.SlashedFlags
 public import EthLib.Consensus.Proofs.Transition.SlashedPersistence
+public import EthLib.Consensus.Proofs.Transition.SlashedThird
+public import EthLib.Consensus.Proofs.Transition.SlashingAssessment
+public import EthLib.Consensus.Proofs.Transition.SlashingRetention
 public import EthLib.Consensus.Proofs.Transition.SlashingsHistory
 public import EthLib.Consensus.Proofs.Transition.Slot
 public import EthLib.Consensus.Proofs.Transition.StateTransition
@@ -494,6 +501,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeContinuity
 public import EthLib.Consensus.Proofs.Transition.Totality.UpgradeNext
 public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.Upgrade
+public import EthLib.Consensus.Proofs.Transition.UpgradeActiveExit
+public import EthLib.Consensus.Proofs.Transition.UpgradeExitsPq
 public import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 public import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
 public import EthLib.Consensus.Proofs.Transition.AttestingSetUpdateTotal

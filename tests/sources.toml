@@ -108,6 +108,12 @@ directories = ["tests/consensus/pq"]
 commit = "ff59f22885e060ff0ac2e9e54a54689ec109eb6e"
 directories = ["tests/consensus/pq"]
 
+# `consolidation_request/switch_to_compounding_with_excess`, the zero signature of an excess deposit
+# from PQ. `tests/consensus/pq/README.md` gives the command.
+[repositories."ethlabs-org/consensus-specs (PQ excess deposit signature)"]
+commit = "c9ff9d9a8babc466224ff0d508df783d1e932274"
+directories = ["tests/consensus/pq"]
+
 # The attesting-set update cases of the drift-weighted core churn (5f07d0fe8), from its own tests.
 [repositories."ethlabs-org/consensus-specs (PQ drift-weighted core churn)"]
 commit = "8474b4377e38dbdbff3064bfce86d9ce35723420"

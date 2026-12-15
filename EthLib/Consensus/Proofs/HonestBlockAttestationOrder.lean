@@ -323,7 +323,7 @@ theorem processBlock_honestBlock_gathersTimely [LawfulSszType (BeaconBlockBody p
     {block : BeaconBlock preset .pq} {engine : ExecutionEngine preset .pq}
     (honestBlock : HonestBlock config state proposerKey block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      validator.pubkey = Signatures.skToPk proposerKey ∧ validator.slashed = false)
+      validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (periodFits :
