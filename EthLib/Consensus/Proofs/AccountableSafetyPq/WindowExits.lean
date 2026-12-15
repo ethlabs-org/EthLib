@@ -555,7 +555,9 @@ Their booked prices fit two PQ caps and an exit and a consolidation churn per ep
 
 Each price is a departure charge of the tail: the effective balance before the booking step.
 
-It is `Run.pinPostBookings_le` under the membership law's premise on the upgrade's carries. -/
+It is `Run.pinPostBookings_le` under `PinUpgradeCarries`, pending pq-orbit-swarm task 437.
+
+That premise is false at ordinary churn; task 437 replaces it with a carry term charged once. -/
 theorem Run.windowBookings_le {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset) (upgrade : PinUpgradeCarries config checks g)
