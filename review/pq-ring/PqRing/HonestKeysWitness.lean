@@ -17,7 +17,7 @@ Both stay unevaluated terms: the proofs read the 18 bytes of each key's public p
 
 namespace EthLib.Consensus.HonestKeysWitness
 
-open Base Cryptography.Xmss.SingleTree
+open Base Cryptography.Bls Cryptography.Xmss.SingleTree
 
 /-! ## The keys -/
 
@@ -209,5 +209,46 @@ theorem keys_after {x : BeaconState Preset.minimal .pq}
   simp only [upgradePqKeys, pqData]
   rw [Vector.getElem_extract, Vector.getElem_append_right (by omega) (by omega)]
   simp
+
+/-- After the upgrade, the proposer of the slot is one of the eight validators. -/
+theorem proposer_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    ∃ p, getBeaconProposerIndex x = .ok p ∧ p.toNat < 8 := by
+  have size : x.validators.data.size = 8 := by
+    rw [upgradeToPq_validators_size ok]
+    decide
+  have inside : (x.slot % Preset.minimal.SLOTS_PER_EPOCH).toNat <
+      (Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 1) * Preset.minimal.SLOTS_PER_EPOCH.toNat := by
+    have := toNat_mod_lt (i := x.slot) (n := Preset.minimal.SLOTS_PER_EPOCH) (by decide)
+    have : Preset.minimal.SLOTS_PER_EPOCH.toNat ≤
+        (Preset.minimal.MIN_SEED_LOOKAHEAD.toNat + 1) * Preset.minimal.SLOTS_PER_EPOCH.toNat :=
+      Nat.le_mul_of_pos_left _ (Nat.succ_pos _)
+    omega
+  obtain ⟨epoch, proposers, -, drawn, listed⟩ :=
+    initializeProposerLookahead_drawn (upgradeToPq_proposerLookahead ok) _ inside
+  obtain ⟨validator, found, -⟩ := getBeaconProposerIndices_active drawn _ listed
+  refine ⟨_, rfl, ?_⟩
+  have := (Array.getElem?_eq_some_iff.mp found).1
+  rw [size] at this
+  exact this
+
+/-! ## The restated premise holds -/
+
+/-- After the upgrade, the restated `registered` of `ProposalConditions` holds for any set of the
+eight validators, with the keys of their seeds. -/
+theorem registered_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {honest : Finset ValidatorIndex}
+    (eight : ∀ index ∈ honest, index.toNat < 8) (key : ValidatorIndex → Signatures.SecretKey) :
+    ∀ index ∈ honest, ∃ validator, getValidator x index = .ok validator ∧
+      (Fork.pq < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
+      ∀ pq : .pq ≤ Fork.pq, ∃ (leaves : KeyLeaves) (privkey : Bytes32),
+        packBytes (getValidatorXmssPubkey x (Nat.le_trans (by decide) pq) index) =
+          encodePublicKey (publicKey privkey leaves) := by
+  intro index member
+  obtain ⟨v, found, xmss, -⟩ := keys_after ok (eight index member)
+  refine ⟨v, getValidator_eq_ok_iff.mpr found, fun before => absurd before (by decide),
+    fun _ => ⟨leaves, xmssSeed index.toNat, ?_⟩⟩
+  simp only [getValidatorXmssPubkey, found, xmss]
+  exact packBytes_xmssKey _
 
 end EthLib.Consensus.HonestKeysWitness
