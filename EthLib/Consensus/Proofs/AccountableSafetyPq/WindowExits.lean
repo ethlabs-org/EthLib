@@ -1565,6 +1565,52 @@ theorem Run.UpdateAt.post (window : RingWindow preset) {fork : Fork} (pq : .pq �
   · obtain ⟨pre, post, split⟩ := Run.contains_split run (Step.slot computed) contains
     exact ⟨pre.snoc (Step.slot computed), post, split.symm⟩
 
+/-- **After an update's slot, the run holds the update's registry and its written core as next.**
+
+The slot that runs the update ends at a state `n` of the run, one epoch after the update's.
+
+The stages after the update keep the registry and the ring.
+
+A read of the ring does not depend on the slot.
+
+So `n` holds the validators the update read, and its next core is the core the update wrote. -/
+theorem Run.UpdateAt.written {fork : Fork} (pq : .pq ≤ fork)
+    {first last : ForkedBeaconState preset} {run : Run config checks first last}
+    {m u : BeaconState preset fork} (input : Run.UpdateAt run m u) :
+    ∃ n : BeaconState preset fork, n.validators = u.validators ∧
+      (getCurrentEpoch n).toNat = (getCurrentEpoch u).toNat + 1 ∧
+      heldCore pq n (getCurrentEpoch u + 2) = updateWritten config pq u ∧
+      ∃ (pre : Run config checks first ⟨fork, n⟩) (post : Run config checks ⟨fork, n⟩ last),
+        pre.append post = run := by
+  obtain ⟨epochEq, -, -, -, -⟩ := input.facts pq
+  obtain ⟨slotRun, next, computed, contains, boundary, epoched, head, updated⟩ := input
+  obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epoched
+  obtain rfl := epochTrace_unique head head'
+  rw [updated] at updated'
+  cases updated'
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  refine ⟨slotRun.result, ?_, ?_, ?_, ?_⟩
+  · -- The update and the stages after it keep the registry.
+    have tailKeeps : slotRun.epoched.validators = next.validators :=
+      tail.transport (fun (s t : BeaconState preset fork) => t.validators = s.validators)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ member _ _ ok => validators_of_tail member ok)
+    show slotRun.epoched.validators = u.validators
+    rw [tailKeeps, processAttestingSetUpdate_validators edge]
+  · rw [epochEq, getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+    exact nextSlot_epoch_of_boundary slotRun.next_toNat boundary
+  · -- The stages after the update keep the ring, which a read takes without the slot.
+    have tailSets : SetsKept next slotRun.epoched :=
+      tail.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+        fun k member _ _ ok => setsKept_epochStage (fun same => by
+          subst same; exact absurd member (by decide)) ok
+    unfold updateWritten
+    rw [edge]
+    exact heldCore_congr (tailSets.getAttestingSet_eq pq _)
+  · obtain ⟨pre, post, split⟩ := Run.contains_split run (Step.slot computed) contains
+    exact ⟨pre.snoc (Step.slot computed), post, split.symm⟩
+
 /-- **A member that an update reads costs at least its least held price, by its key.**
 
 Take an update of a tail from `x`, and a member of the core it reads.
@@ -1692,6 +1738,58 @@ theorem popped_sum_le (window : RingWindow preset)
         obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp inImage
         obtain ⟨inP, uk⟩ := Finset.mem_filter.mp inK
         exact uk ▸ inPopped k inP
+
+/-- **A member that an update writes costs at least its least held price, by its key.**
+
+Take an update of a tail from `x`, and a member of the core it writes.
+
+Let the member's key be unslashed at the tail's end.
+
+The run state after the update's slot holds that core as next, with the update's registry.
+
+There the key is held, keys are distinct, and its price is the stake the update read. -/
+theorem minWeight_le_updateWritten (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    {mid upd : BeaconState preset fork} (input : Run.UpdateAt tail mid upd)
+    {v : ValidatorIndex} (inWritten : v ∈ updateWritten config pq upd) {w : Validator}
+    (found : upd.validators.data[v.toNat]? = some w) (unslashed : ¬ SlashedAt y w.pubkey) :
+    (minWeight tail w.pubkey).getD 0 ≤ effectiveBalanceNat upd v := by
+  classical
+  obtain ⟨n, validatorsEq, epochN, coreEq, pre, post, split⟩ := Run.UpdateAt.written pq input
+  have foundN : n.validators.data[v.toNat]? = some w := by rw [validatorsEq]; exact found
+  -- The update's epoch plus two is `n`'s next epoch.
+  have bound := getCurrentEpoch_succ_lt_farFuture twoSlots n
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have epochs : getCurrentEpoch upd + 2 = getCurrentEpoch n + 1 := by
+    apply UInt64.toNat_inj.mp
+    have two : (2 : UInt64).toNat = 2 := rfl
+    have one : (1 : UInt64).toNat = 1 := rfl
+    rw [UInt64.toNat_add, UInt64.toNat_add, two, one, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+    omega
+  have held : v ∈ heldCore pq n (getCurrentEpoch n + 1) := by
+    rw [← epochs, coreEq]
+    exact inWritten
+  -- Slashing persists, so the key is unslashed at `n` too.
+  have unslashedN : ¬ SlashedAt n w.pubkey := fun slashed =>
+    unslashed (slashedAt_forward post (.of_pq_le pq) slashed)
+  have priced := minWeight_le_of_held pre post
+    (Finset.mem_union_right _ (mem_nextRefKeys_of_held pq held foundN unslashedN))
+  rw [split] at priced
+  have unique : PubkeysDistinct n := by
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+    refine clear (LegacyKeyCollision.mono ?_ bad)
+    rw [← split, Run.append_assoc, Run.legacyKeys_append _ post]
+    exact List.subset_append_left _ _
+  rw [effectiveWeight_of_member unique (Array.mem_toList_iff.mpr (Array.mem_of_getElem? foundN))]
+    at priced
+  have balance : effectiveBalanceNat upd v = w.effectiveBalance.toNat := by
+    simp [effectiveBalanceNat, effectiveBalanceAt, getValidator, found]
+  rw [balance]
+  exact priced
 
 /-- A step of a run ends no later in epochs than the run. -/
 private theorem Run.contains_epoch_le {a b u v : ForkedBeaconState preset}
