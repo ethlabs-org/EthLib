@@ -5,17 +5,21 @@ import EthLib.Consensus.Transition.StateTransition
 /-!
 # The balance charge weights on one real crossing (pq-orbit-swarm task 466)
 
-Positive fall and credit charges on one real crossing; effective balances unchanged.
+Witness: positive fall and credit charges on one real crossing; effective balances unchanged.
 
 `state` is `EpochCrossingControl`'s minimal PQ state at slot 87, with three changes.
 
-The set of epoch 9 is `{0, 1, 2}`, and position 0 has no flags for epoch 9.
+The set of epoch 9 is `{0, 1, 2}`.
+
+Position 0 has no flags for epoch 9, and position 2 has no head flag.
 
 The set of epoch 10 holds all eight, and the set of epoch 11 omits position 2.
 
-So at the boundary the rewards pass charges position 0 a penalty and credits positions 1 and 2.
+So the boundary's replay charges position 0 a penalty and credits positions 1 and 2 unequally.
 
-Each holds 2,048 ETH, so no effective balance moves: the witness is of charges, not of movement.
+On this tail no effective balance moves, so the witness is of charges, not of movement.
+
+The state is constructed and consistent in shape only; it is not reached from genesis.
 
 At the end `u`, key 1 is in the current core and key 2 is a boundary key.
 
@@ -37,9 +41,9 @@ def state : BeaconState Preset.minimal .pq := { Ring.EnterCoreControl.s0 with
       Ring.EnterCoreControl.validatorWith (i + 1).toUInt8 2048000000000).toArray
     (fun h => absurd h (by decide))
   balances := ⟨Array.replicate 8 2048000000000, fun h => absurd h (by decide)⟩
-  -- Position 0 has no flags for epoch 9; the others have all three.
+  -- Position 0 has no flags for epoch 9, position 2 only source and target, the others all three.
   previousEpochParticipation := fun _ =>
-    ⟨#[0, 7, 7, 7, 7, 7, 7, 7], fun h => absurd h (by decide)⟩
+    ⟨#[0, 7, 3, 7, 7, 7, 7, 7], fun h => absurd h (by decide)⟩
   currentEpochParticipation := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
   inactivityScores := fun _ => ⟨Array.replicate 8 0, fun h => absurd h (by decide)⟩
   validatorPqRegistrations := fun _ => ⟨((List.range 8).map fun i =>
@@ -83,7 +87,7 @@ def endFacts (u : ForkedBeaconState Preset.minimal) (ev : List (BalanceEvent Pre
   pubkeyBytes u.state == keyBytes &&
   u.state.validators.data.toList.all (fun v => !v.slashed) &&
   StakeFall.penalties 0 ev == 20744032 &&
-  StakeFall.credits 1 ev == 18888874 && StakeFall.credits 2 ev == 18888874 &&
+  StakeFall.credits 1 ev == 16359114 && StakeFall.credits 2 ev == 13829354 &&
   (List.range 8).all fun i =>
     (i == 0 || StakeFall.penalties i ev == 0) && StakeFall.partials i ev == 0 &&
     (i == 1 || i == 2 || StakeFall.credits i ev == 0) &&
@@ -219,7 +223,7 @@ def creditOf (u : ForkedBeaconState Preset.minimal) (ev : List (BalanceEvent Pre
     (k : BLSPubkey) : Nat :=
   StakeFall.credits (keyPosition u.state k) ev
 
-/-- **Positive fall and credit charges on one real crossing; effective balances unchanged.**
+/-- Witness: positive fall and credit charges on one real crossing; effective balances unchanged.
 
 There is a one-slot tail from `x` across the boundary of epoch 10.
 
@@ -234,14 +238,15 @@ def WeightsWitnessed : Prop :=
     key 2 ∈ recentRefKeys u.state ∧ key 2 ∉ refKeys u.state ∧
     -- The charges the replay records: a penalty to key 0, credits to keys 1 and 2.
     fallOf (tailEvents tail 10) (key 0) = 20744032 ∧
-    creditOf u (tailEvents tail 10) (key 1) = 18888874 ∧
-    creditOf u (tailEvents tail 10) (key 2) = 18888874 ∧
+    creditOf u (tailEvents tail 10) (key 1) = 16359114 ∧
+    creditOf u (tailEvents tail 10) (key 2) = 13829354 ∧
     -- The weights: 2 for the fall charge, 1 for the core credit, 3 for the boundary credit.
     balanceChargesAt tail 10 = 2 * fallOf (tailEvents tail 10) (key 0) +
       creditOf u (tailEvents tail 10) (key 1) + 3 * creditOf u (tailEvents tail 10) (key 2) +
         10 * StakeFall.windowTerm Preset.minimal ∧
     -- The other terms: eight recent voters and one more boundary weight of 2 give 10 windows.
     refKeys x.state = keys.toFinset ∧ recentRefKeys u.state = keys.toFinset ∧
+    refKeys u.state = [key 0, key 1, key 3, key 4, key 5, key 6, key 7].toFinset ∧
     (∀ i < 8, i ≠ 0 → fallOf (tailEvents tail 10) (key i) = 0) ∧
     (∀ i < 8, i ≠ 1 → i ≠ 2 → creditOf u (tailEvents tail 10) (key i) = 0) ∧
     (∀ i < 8, openingSurplusAt x i = 0 ∧ StakeFall.capAt u i - StakeFall.capAt x i = 0) ∧
@@ -322,19 +327,22 @@ theorem witness_of_check (h : check = true) : WeightsWitnessed := by
     · obtain rfl := ‹i = 0›
       exact pen0
     · exact pen.resolve_left ‹_›
-  have credit : ∀ i < 8, creditOf u ev (key i) = if i = 1 ∨ i = 2 then 18888874 else 0 := by
+  have credit : ∀ i < 8, creditOf u ev (key i) =
+      if i = 1 then 16359114 else if i = 2 then 13829354 else 0 := by
     intro i below
     obtain ⟨-, -, cred, -⟩ := perU i below
     unfold creditOf
     rw [posU i below]
     split
-    · rcases ‹i = 1 ∨ i = 2› with rfl | rfl
-      · exact cred1
-      · exact cred2
-    · exact cred.resolve_left ‹_›
+    · obtain rfl := ‹i = 1›
+      exact cred1
+    split
+    · obtain rfl := ‹i = 2›
+      exact cred2
+    · exact cred.resolve_left (by omega)
   have nodup : keys.Nodup := by simp [keys, key_eq_iff]
   refine ⟨by simp [key_eq_iff], by simp [key_eq_iff], by simp [key_eq_iff], ?_,
-    not_slashed cleanU _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, refX, recentU, ?_, ?_, ?_, ?_⟩
+    not_slashed cleanU _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, refX, recentU, refU, ?_, ?_, ?_, ?_⟩
   · rw [refX, List.mem_toFinset]; simp [keys]
   · rw [refU, List.mem_toFinset]; simp
   · rw [recentU, List.mem_toFinset]; simp [keys]
@@ -346,7 +354,8 @@ theorem witness_of_check (h : check = true) : WeightsWitnessed := by
     have fallAt : ∀ i < 8, StakeFall.penalties (keyPosition x.state (key i)) ev +
         StakeFall.partials (keyPosition x.state (key i)) ev = if i = 0 then 20744032 else 0 :=
       fall
-    have creditAt : ∀ i < 8, StakeFall.credits i ev = if i = 1 ∨ i = 2 then 18888874 else 0 :=
+    have creditAt : ∀ i < 8,
+        StakeFall.credits i ev = if i = 1 then 16359114 else if i = 2 then 13829354 else 0 :=
       fun i below => by
         have := credit i below
         unfold creditOf at this

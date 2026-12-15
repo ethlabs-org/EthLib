@@ -112,12 +112,12 @@ So `balanceChargesAt` charges the falls at 2, the rises of `u`'s recent voters a
 In the headline the opening deficit counts 4, a fall 4, a rise 2 in the core and 6 at the boundary.
 `BalanceWeightsControl.weighted` states these weights on every tail.
 `three_keys` specializes the charge identity to singleton opening and current sets and a two-key recent set.
-**Positive fall and credit charges on one real crossing; effective balances unchanged** (pq-orbit-swarm task 466).
-`BalanceWeightsWitness.WeightsWitnessed` is one real slot across the boundary of epoch 10, from a minimal PQ state with eight validators at 2,048 ETH.
-The rewards pass charges key 0 a penalty of 20,744,032 Gwei and credits keys 1 and 2 with 18,888,874 Gwei each.
+The witness of pq-orbit-swarm task 466 shows **positive fall and credit charges on one real crossing; effective balances unchanged**.
+`BalanceWeightsWitness.WeightsWitnessed` is one real slot across the boundary of epoch 10, from a minimal PQ state with eight validators at 2,048 ETH. The state is constructed and consistent in shape only; it is not reached from genesis, and the witness needs none of the law's premises.
+The boundary's balance replay charges key 0 a penalty of 20,744,032 Gwei, and credits key 1 with 16,359,114 Gwei and key 2, which has no head flag, with 13,829,354 Gwei. The two credits differ, so the identity tells the weight 1 from the weight 3.
 Key 0 is a reference key at the start and unslashed at the end. Key 1 is in the current core at the end, and key 2 is a boundary key there.
-On that tail `balanceChargesAt` is 2 · fall(key 0) + credit(key 1) + 3 · credit(key 2) + 10 · `windowTerm`: the eight recent voters' window terms and key 2's two more. The opening surpluses, the cap terms and the other keys' charges are zero.
-At 2,048 ETH no effective balance moves in one epoch, so the witness shows the weights on positive charges, not on movement.
+On that tail `balanceChargesAt` is 2 · fall(key 0) + credit(key 1) + 3 · credit(key 2) + 10 · `windowTerm`. The recent voters at `u` are all eight keys and the current core is the seven other than key 2, so the window terms count 7 · 1 + 3. The opening surpluses, the cap terms and the other keys' charges are zero.
+On this tail no effective balance moves (`effectiveAt u i = effectiveAt x i`), so the witness shows the weights on positive charges, not on movement.
 `witness_of_check` derives it from one Boolean `check`, and `KernelControls.BalanceWeightsWitnessControl` proves `check = true` in the kernel.
 
 **Accepted tightening: the cap's rise counts at most the key's effective balance at `u`.**
