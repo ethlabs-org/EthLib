@@ -54,9 +54,17 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 - **Task 365.** `CollectedGroups.orbitSignatureCount_le` reads the preset, so only its figures move: at most 128 orbit signatures a block on mainnet and 16 on minimal.
 
 **Not changed here.**
-- `Totality/ChainHolds.lean:1876` and `:1928` (`PqEpochSupplyOpenAt.counterexample_mainnet`) say "10,240 seats over the `min 2048` orbit". The arithmetic holds; at a 1,024-seat orbit that scale is 20,480. The file is outside this task.
-- The tables priced by the archived review scripts (`review/pq-ring-fcr-*`, `review/pq-ring-carries-drain`, `review/pq-ring-leak-core`) and the sections that quote them are priced at 6,144 / 2,048 before fb56b74f1; their repricing is a follow-up.
-  So are the historical records of earlier ports below, which state the figures of their own commit.
+- The historical records of earlier ports below state the figures of their own commit.
+
+**Repriced by pq-orbit-swarm task 456.**
+- The capped review tables (`pin_allowance_electra.md`, `joint_electra.md`, `deep_pin2_electra.md`, `matrix_electra.md`) are rerun at 7,168 / 1,024 with `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`, and [the capped rows](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms) and the deep guard quote them; every Threshold row still confirms, and the deepest confirming Threshold depth is 115.
+  Without the variables each script writes its committed output byte for byte.
+- The leak-core top-up table (`topup.md`) is rerun at a 7,168 core; `trajectory.md` reads only shares, so it does not move.
+- The 8,192 ETH cap tables (`pin_allowance.md`, `joint.md`, `deep_pin2.md`, `matrix.md`, `deep_pin.md`, `reach.md`, `bridge_fit.md`) stay at 6,144 / 2,048: they price the former 8,192 ETH cap, which the ring no longer has, so they are historical.
+- `drain.md` (`review/pq-ring-carries-drain`) does not move: it reads a measured mainnet state, and the `pinCoreTotal` it prints counts `CORE_SIZE + ORBIT_SIZE` = 8,192 keys at both sizes.
+- CoreSpend's table has a computed 449 ETH column beside the 386 ETH bounds, with no new theorem.
+- The `PqEpochSupplyOpenAt.counterexample_mainnet` text (`Totality/ChainHolds.lean`) notes that a 1,024-seat orbit gives a scale of 20,480, which meets its bound of 10,240; the statement is unchanged.
+- The `epochConsolidationChargeCapped` docstring (`Totality/EpochExits.lean`) gives `(7168 + 16) * 64` = 459,776 epochs, the value of `epochConsolidationChargeCapped_mainnet`, and 463,872 with 32 capped blocks.
 
 ## The weak subjectivity safety theorems hold before PQ only (pq-orbit-swarm task 444)
 
@@ -580,22 +588,21 @@ The proved bound is larger because `leakEpochs` charges each epoch only the thre
 
 ### Rated: deposits to absent members can delay recovery; the figures are idealized
 
-*Priced at `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, before pq-orbit fb56b74f1; the [task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453) lists the repricing as a follow-up.*
-
 While finality stalls, `process_pending_deposits` stops at the first deposit not yet finalized, so a deposit requested during the leak is never applied.
 Top-ups of absent members can apply only from a backlog already at the head of the pending deposits, requested before the last finalization.
-`review/pq-ring-leak-core/topup.py` (`topup.md`) prices an idealized scenario: a mainnet core of 6,144 members at 2,048 ETH from score zero, with 256 ETH an epoch shared continuously over every absent member.
+`review/pq-ring-leak-core/topup.py` (`topup.md`) prices an idealized scenario: a mainnet core of 7,168 members at 2,048 ETH from score zero, with one half (3,584) or one third rounded down (2,389) online, and 256 ETH an epoch shared continuously over every absent member.
 
 | Online share | No top-ups | Idealized, refill to the cap | Idealized, no sweep |
 |---|---|---|---|
-| 1/2 | 4,820 epochs | 5,709 (+889, 4.0 days; 1,374,250 ETH net) | 5,751 (+931, 4.1 days; 1,472,255 ETH net) |
-| 1/3 | 6,817 epochs | 7,739 (+922, 4.1 days; 1,915,775 ETH net) | 7,754 (+937, 4.2 days; 1,985,024 ETH net) |
+| 1/2 | 4,820 epochs | 5,581 (+761, 3.4 days; 1,353,965 ETH net) | 5,612 (+792, 3.5 days; 1,436,671 ETH net) |
+| 1/3 | 6,822 epochs | 7,608 (+786, 3.5 days; 1,891,606 ETH net) | 7,620 (+798, 3.5 days; 1,950,719 ETH net) |
 
-The sharing ignores the queue's limit: PQ applies at most 16 deposits an epoch, each to one key, so a real backlog cannot spread 256 ETH over 3,072 or 4,096 members each epoch.
+The one-third row's 6,822 epochs differ from the trajectory's 6,817 because 2,389 online members are slightly less than a third.
+The sharing ignores the queue's limit: PQ applies at most 16 deposits an epoch, each to one key, so a real backlog cannot spread 256 ETH over 3,584 or 4,779 members each epoch.
 These figures do not show that a real backlog buys these delays at these costs; a model of the queue's order is not done.
 "Refill to the cap" nets a member only up to its cap, as when the sweep withdraws the excess; "no sweep" credits every deposit, so a balance can exceed the cap.
 No general delay bound follows from theorems that exclude deposits.
-Rated against the accepted baseline: who, a holder of a large backlog queued before finality stalled; cost, most of it leaked; timing, about four days later in the idealized model, with a real queue's delay not computed; scale, bounded by the queue and the churn; reversibility, recovery still happens.
+Rated against the accepted baseline: who, a holder of a large backlog queued before finality stalled; cost, most of it leaked; timing, about three and a half days later in the idealized model, with a real queue's delay not computed; scale, bounded by the queue and the churn; reversibility, recovery still happens.
 The premise `unnamed`, no pending deposit to an absent member's key, excludes this case; `untargeted` excludes the like case through consolidations.
 
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
@@ -851,43 +858,45 @@ Task 396 landed first, so this port instantiates its carry bound at `B = MAX_EFF
 Its leak credit is gone with its rule: during a leak with a non-empty core the carry is unchanged.
 On the capped ring the opening bank is `o = 3 · 2,048 = 6,144` ETH, and the core entry churn is `c = 512` ETH, the exit churn of 16,777,216 ETH.
 The rows come from task 396's scripts with the cap as a parameter: `PIN_CAP=2048` sets the cap, the opening bank, the churns, the free seat's key, the heavy orbit members and the joiner.
-On the two-heavy-orbits row the deposit churn reads the current set, the core and one orbit of 2,048 keys: 4,390,912 ETH gives 134 ETH, where the 8,192 ETH row keeps 256 ETH.
+On the two-heavy-orbits row the deposit churn reads the current set, the core and one orbit of 2,048 ETH keys: at 7,168 / 1,024 that is 2,326,528 ETH, which gives the 128 ETH floor, where the 8,192 ETH row keeps 256 ETH (at 6,144 / 2,048 it was 4,390,912 ETH and 134 ETH).
+Since pq-orbit-swarm task 456 the 2,048 ETH outputs are priced at `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024 (`PIN_CORE=7168 PIN_ORBIT=1024`); the 8,192 ETH outputs stay at the former sizes, 6,144 / 2,048.
 The outputs sit next to the 8,192 ETH ones, as `pin_allowance_electra.md`, `matrix_electra.md`, `joint_electra.md` and `deep_pin2_electra.md`.
-Without `PIN_CAP` each script writes its committed 8,192 ETH output byte for byte.
+Without `PIN_CAP`, `PIN_CORE` and `PIN_ORBIT` each script writes its committed 8,192 ETH output byte for byte.
 
 **No Threshold row goes negative.**
 
-| Threshold row, 80% (`pin_allowance.py`, `matrix.py`) | 8,192 ETH cap, from 5f07d0fe8 | 2,048 ETH cap |
+| Threshold row, 80% (`pin_allowance.py`, `matrix.py`) | 8,192 ETH cap, 6,144 / 2,048, from 5f07d0fe8 | 2,048 ETH cap, 7,168 / 1,024 |
 |---|---:|---:|
-| Depth 4 (EthLib PR 69 table) | +4,549,772.853 ETH | **+4,900,043.610 ETH** |
-| Depth 2 (EthLib PR 69 table) | +4,708,339.211 ETH | **+4,949,503.762 ETH** |
-| Depth 4, eight-key trace overlay | +4,396,172.853 ETH | +4,746,443.610 ETH |
-| Smallest of the matrix's 16 Threshold cells (trace, depth 4, 80%, projected weights) | +4,329,549.916 ETH | **+4,702,879.500 ETH** |
-| Deepest confirming depth on the Threshold row (`deep_pin2.py`) | 37 | 108 |
+| Depth 4 (EthLib PR 69 table) | +4,549,772.853 ETH | **+5,733,770.373 ETH** |
+| Depth 2 (EthLib PR 69 table) | +4,708,339.211 ETH | **+5,787,337.755 ETH** |
+| Depth 4, eight-key trace overlay | +4,396,172.853 ETH | +5,580,170.373 ETH |
+| Smallest of the matrix's 16 Threshold cells (trace, depth 4, 80%, projected weights) | +4,329,549.916 ETH | **+5,535,069.236 ETH** |
+| Deepest confirming depth on the Threshold row (`deep_pin2.py`) | 37 | 115 |
 
-The Threshold row is 6,144 keys at 2,048 ETH, so only its cap and the reserve terms move: the core charge at depth 4 falls from 364,544 to 91,136 ETH.
+The Threshold row is `CORE_SIZE` keys at 2,048 ETH, so its cap, its size and the reserve terms move: the core charge at depth 4 falls from 364,544 to 91,136 ETH, and the 80% margin grows from 5,033,164.8 to 5,872,025.6 ETH.
 
 **The free seat's steady rows confirm again.**
 
-| Row, depth 4, 80% | 8,192 ETH cap, from 5f07d0fe8 | 2,048 ETH cap |
+| Row, depth 4, 80% | 8,192 ETH cap, 6,144 / 2,048, from 5f07d0fe8 | 2,048 ETH cap, 7,168 / 1,024 |
 |---|---:|---:|
-| Free seat (EthLib PR 69 table) | −73,857.852 ETH | +267,212.138 ETH |
-| Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | −109,133.049 ETH | +250,435.697 ETH |
-| Free seat, 34.8M ETH active, `+ 5·F + 6·R` | −265,824.847 ETH | +93,647.903 ETH |
-| The same, whistleblower reward 0 | −104,424.746 ETH | +255,019.504 ETH |
-| The same, reward 0, a cap-sized key at E+1 | −210,920.746 ETH | +228,395.504 ETH |
-| Free seat, deepest confirming depth from 5 (`deep_pin2.py`) | none | 13 |
+| Free seat (EthLib PR 69 table) | −73,857.852 ETH | +332,345.681 ETH |
+| Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | −109,133.049 ETH | +315,364.045 ETH |
+| Free seat, 34.8M ETH active, `+ 5·F + 6·R` | −265,824.847 ETH | +158,575.591 ETH |
+| The same, whistleblower reward 0 | −104,424.746 ETH | +320,555.193 ETH |
+| The same, reward 0, a cap-sized key at E+1 | −210,920.746 ETH | +293,931.193 ETH |
+| Free seat, deepest confirming depth from 5 (`deep_pin2.py`) | none | 15 |
 
 The free seat's key now holds 2,048 ETH, not 8,192, so these rows price a different seat, the one the capped ring allows.
-These are steady rows: the eight-key partial-due trace on the light-orbit seat (`joint.py`) stays negative at depth 4 and 80% (−74,724.303 ETH), and positive at 90% and at depth 2.
+These are steady rows: the eight-key partial-due trace on the light-orbit seat (`joint.py`) stays negative at depth 4 and 80% (−9,795.955 ETH), and positive at 90% and at depth 2.
 In `matrix_electra.md` the free seat with the overlay trace confirms in every before/after cell.
-The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were; the steady quiet and both-orbits rows confirm at depth 2 and 90% only, and 512 compounding in no cell (`matrix_electra.md`).
+The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were; the steady quiet, 512-compounding and both-orbits rows confirm at depth 2 and 90% only (`matrix_electra.md`).
+At 6,144 / 2,048 the steady 512-compounding row confirmed in no cell.
 
 - **The stress core's charge fits the margin at depth 0, not at depth 4, at the former size.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH; at 7,168 see [the task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453).
   The core charge is 59,392 ETH at depth 0 and 91,136 ETH at depth 4; at 8,192 ETH it was 237,568 ETH at depth 0.
   The charge alone does not establish confirmation: the call's other reserve terms come on top.
   `pinCoreCharge_mainnet_stress` states both sides.
-- `pinDeepLimit` stays 40: the charge is sound up to it, and raising it to the Threshold row's 108 is a choice for the owners, not a port.
+- `pinDeepLimit` stays 40: the charge is sound up to it, and raising it to the Threshold row's 115 is a choice for the owners, not a port.
 
 ### Controls
 
@@ -2450,7 +2459,8 @@ The direct callers remove only the discarded arguments or add the unused anteced
 
 ## The PQ quorum reserve reads the PQ cap, the next core and the orbit scale
 
-*Priced at `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, before pq-orbit fb56b74f1; the [task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453) lists the repricing as a follow-up.*
+*The rows below are historical: they are at the former sizes, `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, and at the former 8,192 ETH PQ cap.
+On the capped ring at 7,168 / 1,024 the five reserves are 9,423.845, 18,737.680, 18,749.208, 27,703.996 (both orbits of 2,048 ETH keys) and 6,631.664 ETH, and the orbit factor is 1,031 (`pin_allowance_electra.md`, [the capped rows](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms), pq-orbit-swarm task 456).*
 
 **Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
@@ -2834,8 +2844,6 @@ Their conclusions are unchanged. The headline proof builds `ceiling` from the ru
 
 ### `QuorumDriftWithin` has a producer from PQ
 
-*Priced at `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, before pq-orbit fb56b74f1; the [task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453) lists the repricing as a follow-up.*
-
 **Status: leaf L11, the assembly (pq-orbit-swarm task 165); cross-family review pending.**
 **The PQ support rule is the current one: `pq-orbit` c9f305954's, the same at `21ca930a0`, ported by pq-orbit-swarm task 311 in `work/fradamt/pq-ring` d185be9db.**
 The drift producer reads no support computation; the headline's other readers do, and read the ported rule.
@@ -2926,13 +2934,14 @@ From PQ the statement changes in these places, and before PQ each reads as befor
 
 The mainnet per-validator flag credit per epoch, at 34,000,000 ETH of active stake, is below; the proposer credit and the other transfers of the gain come on top.
 The base reward per increment is then 347 Gwei.
-The orbit factor is a scenario input, not a consequence of the stake: 1,062,500 eligible 32 ETH validators less a full core of 6,144 leave `C = 1,056,356` candidates, and `K = 2,048` gives ⌈C / K⌉ = 516.
+The orbit factor is a scenario input, not a consequence of the stake: 1,062,500 eligible 32 ETH validators less a full core of 7,168 leave `C = 1,055,332` candidates, and `K = 1,024` gives ⌈C / K⌉ = 1,031.
+At the former sizes, 6,144 / 2,048, the factor was 516 and the orbit column half as large.
 The orbit column holds for a validator drawn into the orbit, not for a candidate's expected reward.
 
-| Effective balance | Core member (factor 1) | Orbit member (factor 516) |
+| Effective balance | Core member (factor 1) | Orbit member (factor 1,031) |
 |---|---:|---:|
-| 2,048 ETH | 621,824 Gwei | 320,861,184 Gwei (0.32 ETH) |
-| 8,192 ETH | 2,487,296 Gwei | 1,283,444,736 Gwei (1.28 ETH) |
+| 2,048 ETH | 621,824 Gwei | 641,100,544 Gwei (0.64 ETH) |
+| 8,192 ETH | 2,487,296 Gwei | 2,564,402,176 Gwei (2.56 ETH) |
 
 The fall side has its per-validator orbit scale (leaf L11(b)).
 `effectiveFall_le_of_scales` (`Proofs/Transition/EffectiveFall.lean`) takes `scale : ValidatorIndex → ℕ` in place of one factor, and from PQ charges voter `i` the base penalty `base i * max 1 (scale i)`.
@@ -3253,6 +3262,8 @@ The 80% margin is `0.4 · C0`.
 
 The old reserve at depth 5 is three times the call's core: 37,748,736 ETH on the threshold row, 750% of its margin.
 **The free seat stops confirming from depth 6:** priced with task 324's parts and the stage-2 charge, its slack at 80% is −13,149 ETH at d = 6.
+These rows are at the former 8,192 ETH cap and 6,144 / 2,048, so they are historical.
+On the capped ring at 7,168 / 1,024 the Threshold row's parts form at depth 5 is 182,931.311 ETH, 3.12% of its margin, and the free seat confirms through depth 15 (`deep_pin2_electra.md`, pq-orbit-swarm task 456).
 
 ### The deep pin's coefficients hold at every depth
 
@@ -3358,12 +3369,12 @@ Each law bounds its own window and adds the term once, as an expanded addend; no
 Per queue the window sum adds that queue's own part (`exitCarryExcess`, `consolidationCarryExcess`), so the two parts sum to `pinCarryExcess` once, not twice.
 pq-orbit-swarm task 374's restated budget moves it to 2, and the drift bound's weight to 4 (1,048 and 2,096 ETH at 524 ETH), with its own old → new entry; orbit-77 agreed the term on task 374.
 
-**The deep guard at the crossing.** On mainnet's capped Threshold row (`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table) the 80% margin is 0.4 × 6,144 × 2,048 = 5,033,164.8 ETH.
-At the crossing, with T = 34.8M ETH, the deep charge adds at most 5 × 825 = 4,125 ETH, 0.08196 percentage points of that margin.
-At depth 40 the parts reserve rises from 1,825,959.509 to 1,830,084.509 ETH (36.28% to 36.36%), leaving 3,203,080.291 ETH.
-The row grows by 46,768.87904256 ETH per depth, so depth 108 still has 22,796.516 ETH spare and 109 falls short by 23,972.363 ETH: the priced cutoff stays 108, and the guard stays 40.
+**The deep guard at the crossing.** On mainnet's capped Threshold row (`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table) the 80% margin is 0.4 × 7,168 × 2,048 = 5,872,025.6 ETH.
+At the crossing, with T = 34.8M ETH, the deep charge adds at most 5 × 825 = 4,125 ETH, 0.07025 percentage points of that margin.
+At depth 40 the parts reserve rises from 2,001,892.299 to 2,006,017.299 ETH (34.09% to 34.16%), leaving 3,866,008.301 ETH.
+The row grows by 51,385.171083264 ETH per depth, so depth 115 still has 12,120.469 ETH spare and 116 falls short by 39,264.702 ETH: the priced cutoff stays 115, and the guard stays 40.
 Past the queue epochs the term is 0 and the row is unchanged.
-These figures are arithmetic on the table, not a rerun of `deep_pin2.py`; the 8,192 ETH cap rows of `deep_pin2.md` are historical.
+These figures are arithmetic on the table at 7,168 / 1,024, not a rerun of `deep_pin2.py`; the 8,192 ETH cap rows of `deep_pin2.md` are historical.
 
 - **The drain law, proved from PQ with no carry premise** (`Run.pinCarries_drain`). Along a run from a PQ state `x` to `y`, a queue whose epoch the run moved carries at most one churn at `pinCoreTotal` at `y`, and a queue whose epoch it kept carries at most what it carried at `x`.
   It reads the PQ trace of both queues (`Run.departureCallTraces_seatsLowered`), whose rates are at most the churns at `pinCoreTotal` (`pinCoreTotal_bounds`, now in `PinCarriesDrain.lean`).
@@ -3858,7 +3869,8 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
 
 ### From PQ the pin's allowance is one quorum reserve per epoch end, and `BridgeFits` names the bridge's fit
 
-*Priced at `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, before pq-orbit fb56b74f1; the [task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453) lists the repricing as a follow-up.*
+*The figures below are historical: they are at the former sizes, `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, and at the former 8,192 ETH PQ cap, as the finding was made.
+The pin rows at 7,168 / 1,024 on the capped ring are in [the capped rows](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms) (pq-orbit-swarm task 456).*
 
 **Superseded in part: [the allowance is restated](#from-pq-the-pins-allowance-reads-a-full-epoch-and-the-partials-due-at-the-finalized-state) with a full epoch and the bridge, uplift and separator terms.**
 
@@ -11251,15 +11263,16 @@ pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the for
   A full core holds 7,168 × 2,048 ETH = 14,680,064 ETH (`fullCore_mainnet`); a third is the smallest set whose loss blocks justification, `CORE_SIZE / 3 + 1` = 2,390 seats, and two thirds the smallest that justifies alone, `(2 · CORE_SIZE + 2) / 3` = 4,779 ([entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
   The fewest epochs whose budget covers the spend for a set starting outside to reach them by displacement, with the carry below three caps:
 
-  | Share | 386 ETH an epoch | 512 ETH an epoch |
-  |---|---|---|
-  | one third | 38,026 (about 169 days) | 28,669 (about 127 days) |
-  | two thirds | 76,052 (about 338 days) | 57,337 (about 255 days) |
+  | Share | 386 ETH an epoch | 449 ETH an epoch (computed) | 512 ETH an epoch |
+  |---|---|---|---|
+  | one third | 38,026 (about 169 days) | 32,691 (about 145 days) | 28,669 (about 127 days) |
+  | two thirds | 76,052 (about 338 days) | 65,381 (about 291 days) | 57,337 (about 255 days) |
 
   Each count is `displacementThird_386_mainnet` and the like, tight for the inequality (`displacementThird_386_tight` and the like).
   No run that realizes the largest carry, the rankings or that throughput is exhibited.
   At 512 ETH the spend divides exactly, and the carry's strict bound adds the last epoch.
   The 386 ETH column is the exit churn of a 32 ETH orbit at the sizes before pq-orbit fb56b74f1; at 7,168 / 1,024 that churn is 449 ETH (`SlashedThird.exitChurn`), and the 386 ETH bounds stay true as stated.
+  The 449 ETH column has no Lean theorem: it is `⌈(k · 6,144 ETH − (6,144 ETH − 1 Gwei)) / 449 ETH⌉` for `k` = 2,390 and 4,779, the form whose 386 and 512 ETH values the theorems state (pq-orbit-swarm task 456).
   A seat that a departure frees costs the entrant's effective balance, with no displacement (`pq/beacon-chain.md:1726-1745` at b4a00e5ab): one cap for a capped entrant.
   So when honest core members exit, a capped entrant takes their seats for one third the spend; the exit churn paces those exits, not this bound.
 - **What this does not cover: the upgrade.** The upgrade fills the core with no budget: `initialize_attesting_sets` ranks the non-exiting candidates once and stores the top `CORE_SIZE` as the core of the upgrade epoch and the next (`pq/fork.md:294-332` at b4a00e5ab), and writes a zero carry.

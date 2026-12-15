@@ -4,7 +4,7 @@
 #
 # `python3 pin_allowance.py > pin_allowance.md` writes the committed output.
 # The capped ring of pq-orbit c49bb00df:
-# `PIN_CAP=2048 python3 pin_allowance.py > pin_allowance_electra.md`.
+# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 pin_allowance.py > pin_allowance_electra.md`.
 # `python3 pin_allowance.py block-bound > block_bound.md` writes pq-orbit-swarm task 327's pricing.
 # That pricing is of the per-block whistleblower bound.
 # Every amount is an exact integer in Gwei, printed in ETH.
@@ -27,8 +27,15 @@ INC = GWEI
 UPWARD_BAND = 5 * GWEI // 4
 DOWNWARD_BAND = GWEI // 4
 SLOTS = 32
-# The orbit factor ⌈C / K⌉ of the rows of 1,062,500 validators.
-ORBIT = 516
+# The core and orbit sizes of the rows, `CORE_SIZE` and `ORBIT_SIZE`.
+# They are 6,144 and 2,048 until pq-orbit fb56b74f1, and 7,168 and 1,024 since.
+# Set `PIN_CORE` and `PIN_ORBIT` to reprice at other sizes.
+CORE = int(os.environ.get("PIN_CORE", 6144))
+SEATS = int(os.environ.get("PIN_ORBIT", 2048))
+# The rows' registry of 1,062,500 validators.
+N = 1_062_500
+# The orbit factor ⌈C / K⌉ of those rows: 516 at the sizes before fb56b74f1.
+ORBIT = -(-(N - CORE) // SEATS)
 # The largest effective balance on mainnet, in ETH: 8,192 before pq-orbit c49bb00df, 2,048 since.
 # Set `PIN_CAP` to 2048 to reprice every row on the capped ring.
 CAP = int(os.environ.get("PIN_CAP", 8192))
@@ -165,23 +172,22 @@ def churn_gloas(attesting):
     return churn - churn % INC
 
 
-N = 1_062_500
 # Name, groups, deposit churn, `coreJoining`, C0 and the call's turnover in ETH.
 ROWS = [
     (
         "Threshold",
-        [group(6144, 2048, 2049 * GWEI + GWEI // 4 + 1, CAP)],
+        [group(CORE, 2048, 2049 * GWEI + GWEI // 4 + 1, CAP)],
         256 * GWEI,
         0,
-        12_582_912,
+        CORE * 2048,
         0,
     ),
     (
         "Quiet",
-        [group(4096, 32, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
+        [group(2 * SEATS, 32, attester=ORBIT), group(CORE, 32), group(N - CORE - 2 * SEATS, 32)],
         128 * GWEI,
         0,
-        196_608,
+        CORE * 32,
         0,
     ),
     # 512 orbit(E − 1) members entered core(E), which equals core(E + 1).
@@ -190,25 +196,32 @@ ROWS = [
         "512 compounding",
         [
             group(512, 32, cap=2048, scale=ORBIT, attester=ORBIT),
-            group(3584, 32, attester=ORBIT),
-            group(6144 - 512, 32),
-            group(N - 10240 + 512, 32),
+            group(2 * SEATS - 512, 32, attester=ORBIT),
+            group(CORE - 512, 32),
+            group(N - CORE - 2 * SEATS + 512, 32),
         ],
         128 * GWEI,
         0,
-        196_608,
+        CORE * 32,
         3 * 512 * 32,
     ),
     (
         f"Both orbits of {CAP:,} ETH",
-        [group(4096, CAP, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
-        # The deposit churn reads the current set: the core and one orbit of 2,048 keys.
-        churn_gloas((6144 * 32 + 2048 * CAP) * GWEI),
+        [group(2 * SEATS, CAP, attester=ORBIT), group(CORE, 32), group(N - CORE - 2 * SEATS, 32)],
+        # The deposit churn reads the current set: the core and one orbit.
+        churn_gloas((CORE * 32 + SEATS * CAP) * GWEI),
         0,
-        196_608,
+        CORE * 32,
         0,
     ),
-    ("Free seat", [group(6143, 160), group(1, CAP)], 128 * GWEI, CAP * GWEI, 982_880, CAP),
+    (
+        "Free seat",
+        [group(CORE - 1, 160), group(1, CAP)],
+        128 * GWEI,
+        CAP * GWEI,
+        (CORE - 1) * 160,
+        CAP,
+    ),
 ]
 EXPECTED = [
     23_769_589_465_088,
@@ -289,12 +302,12 @@ def free_seat_layout(balance, orbits):
     With one orbit those are previous-orbit keys; with two orbits they are other keys.
     `⌈C / K⌉ = 2` in both.
     """
-    groups = [group(6143, 160), group(1, CAP, attester=2)]
+    groups = [group(CORE - 1, 160), group(1, CAP, attester=2)]
     if orbits == 1:
-        groups.append(group(2048, balance, attester=2, pin=2))
+        groups.append(group(SEATS, balance, attester=2, pin=2))
     else:
-        groups += [group(2048, balance, attester=2, pin=2), group(2047, balance, attester=2)]
-    attesting = (6143 * 160 + CAP + 2047 * balance) * GWEI
+        groups += [group(SEATS, balance, attester=2, pin=2), group(SEATS - 1, balance, attester=2)]
+    attesting = ((CORE - 1) * 160 + CAP + (SEATS - 1) * balance) * GWEI
     return groups, churn_gloas(attesting)
 
 
@@ -313,8 +326,10 @@ def block_bound_rows():
     rows = [(name, *rest) for name, *rest in ROWS]
     # The free seat on a registry of N validators: the others are active 32 ETH keys in no set.
     # They raise the active stake but not the deposit churn.
-    seat = [group(6143, 160), group(1, CAP), group(N - 6144, 32)]
-    rows.append(("Free seat, N validators active", seat, 128 * GWEI, CAP * GWEI, 982_880, CAP))
+    seat = [group(CORE - 1, 160), group(1, CAP), group(N - CORE, 32)]
+    rows.append(
+        ("Free seat, N validators active", seat, 128 * GWEI, CAP * GWEI, (CORE - 1) * 160, CAP)
+    )
     for orbits in (1, 2):
         for balance in sorted({32, 2048, CAP}):
             groups, churn = free_seat_layout(balance, orbits)
@@ -325,7 +340,7 @@ def block_bound_rows():
                     groups,
                     churn,
                     CAP * GWEI,
-                    982_880,
+                    (CORE - 1) * 160,
                     CAP,
                 )
             )
@@ -391,7 +406,7 @@ def block_bound(slashed=SLASHED_PER_BLOCK):
 
 def main():
     """Print the table."""
-    if (CAP, OPENING, CORE_CHURN) == (8192, 3 * 8192, 2048):
+    if (CAP, OPENING, CORE_CHURN, CORE) == (8192, 3 * 8192, 2048, 6144):
         assert core_charge(4) == 364_544 and core_charge(2) == 301_056
     out = [
         "# The restated PQ pin allowance on the mainnet rows of EthLib PR 69",
@@ -414,7 +429,7 @@ def main():
         ROWS, EXPECTED, strict=True
     ):
         reserve = quorum_reserve(groups, churn, joining)
-        assert CAP != 8192 or reserve == expected, name
+        assert (CAP, CORE, SEATS) != (8192, 6144, 2048) or reserve == expected, name
         for depth in (4, 2):
             fixed = (core_charge(depth) + turnover) * GWEI
             cells = []
@@ -445,14 +460,16 @@ TASK_324 = {
 
 def main_block_bound():
     """Print the per-block table, after checking the model against task 324's figures."""
-    for (orbits, balance), expected in TASK_324.items() if CAP == 8192 else ():
+    for (orbits, balance), expected in (
+        TASK_324.items() if (CAP, CORE, SEATS) == (8192, 6144, 2048) else ()
+    ):
         groups, churn = free_seat_layout(balance, orbits)
         gain, loss = gain_loss(groups, churn, 8192 * GWEI)
         pin_gain, pin_loss = gain_loss(groups, churn, 8192 * GWEI, pin=True)
         allow = shape_a(pin_gain, pin_loss, 4, 2 * gain + 3 * loss)
         # Task 324 priced the core charge of the rule before pq-orbit 5f07d0fe8.
         slack = (
-            Fraction(4, 10) * 982_880 * GWEI
+            Fraction(4, 10) * (CORE - 1) * 160 * GWEI
             - allow
             - (core_charge(4, opening=8192, churn=512) + 8192) * GWEI
         )
@@ -503,7 +520,7 @@ def main_candidates():
                 pin_gain, pin_loss = gain_loss(groups, churn, CAP * GWEI, pin=True, cap=cap)
                 allow = shape_a(pin_gain, pin_loss, depth, 2 * gain + 3 * loss)
                 fixed = (core_charge(depth) + CAP) * GWEI
-                return (3 * share - 2) * 982_880 * GWEI - allow - fixed
+                return (3 * share - 2) * (CORE - 1) * 160 * GWEI - allow - fixed
 
             for name, cap in CANDIDATES:
                 cells = []
@@ -576,10 +593,10 @@ COMBOS = [
 def reach_layouts():
     """Name, groups, churn, `coreJoining`, C0 and turnover of the rows task 329 prices."""
     light, light_churn = free_seat_layout(32, 1)
-    seat = [group(6143, 160), group(1, CAP), group(N - 6144, 32)]
+    seat = [group(CORE - 1, 160), group(1, CAP), group(N - CORE, 32)]
     return [
-        ("Free seat, light orbit", light, light_churn, CAP * GWEI, 982_880, CAP),
-        ("Free seat, 34.8M ETH active", seat, 128 * GWEI, CAP * GWEI, 982_880, CAP),
+        ("Free seat, light orbit", light, light_churn, CAP * GWEI, (CORE - 1) * 160, CAP),
+        ("Free seat, 34.8M ETH active", seat, 128 * GWEI, CAP * GWEI, (CORE - 1) * 160, CAP),
         ROWS[0],
     ]
 

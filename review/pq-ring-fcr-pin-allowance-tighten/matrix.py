@@ -1,7 +1,8 @@
 """Price task 322's bridge change and report task 324's separate branch weights."""
 
 # `python3 matrix.py > matrix.md` writes the committed output.
-# On the capped ring of pq-orbit c49bb00df: `PIN_CAP=2048 python3 matrix.py > matrix_electra.md`.
+# On the capped ring of pq-orbit c49bb00df, at the sizes of pq-orbit fb56b74f1:
+# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 matrix.py > matrix_electra.md`.
 
 import importlib.util
 from itertools import product

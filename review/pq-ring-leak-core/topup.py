@@ -7,13 +7,15 @@
 # So a real backlog cannot spread like this.
 # The figures do not say that a backlog buys these delays at these costs.
 # The recovery theorems exclude this case through `unnamed` and `untargeted`.
-# Population: a mainnet core of 6,144 members at the cap of 2,048 ETH, all at score zero.
-# One half or one third stays online and keeps its stake; the rest are absent.
+# Population: a mainnet core of 7,168 members at the cap of 2,048 ETH, all at score zero.
+# One half (3,584) or one third rounded down (2,389) stays online and keeps its stake.
+# The rest are absent.
 # Queue: while finality stalls, `process_pending_deposits` stops at the first unfinalized deposit.
 # So the top-ups must already sit at the head of the pending deposits.
 # They are a backlog requested before the last finalization, at least the deposits counted below.
 # New requests made during the leak are not applied while finality stalls.
 # Allocation: 256 ETH an epoch, the activation churn, shared equally, in Gwei rounded down.
+# 256 ETH is the cap of the PQ deposit churn; the model does not lower it as absent stake leaks.
 # Excess balance: in the "refill to the cap" column a member nets only what refills it to the cap.
 # That is the case where the sweep withdraws any excess.
 # In the "no sweep" column every deposit is credited, so a balance can exceed the cap.
@@ -24,7 +26,7 @@
 GWEI = 10**9
 INCREMENT = GWEI
 CAP = 2048 * GWEI
-CORE = 6144
+CORE = 7168
 CHURN = 256 * GWEI
 EPOCH_MINUTES = 6.4
 
@@ -51,7 +53,7 @@ def epochs_to_two_thirds(absent, churn, sweep):
 
 print("| Online share | No top-ups | Idealized, refill to the cap | Idealized, no sweep |")
 print("|---|---|---|---|")
-for label, absent in (("1/2", 3072), ("1/3", 4096)):
+for label, absent in (("1/2", CORE - CORE // 2), ("1/3", CORE - CORE // 3)):
     base, _ = epochs_to_two_thirds(absent, 0, True)
     cells = []
     for sweep in (True, False):
