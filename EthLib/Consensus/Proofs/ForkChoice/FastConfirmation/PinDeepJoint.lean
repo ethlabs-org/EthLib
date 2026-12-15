@@ -834,4 +834,74 @@ theorem exits_after_of_active_later {x X : ForkedBeaconState preset} (holds : In
   · rw [← life.exitEpoch far]
     exact UInt64.lt_of_le_of_lt from_ activeW.2
 
+/-- A key that a branch update admits or displaces is held along the branch's run.
+
+An admitted key is in the next update's read core, or in the last state's current core.
+
+A displaced key is in its update's read core. -/
+theorem held_of_follows (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (toLast : Run config checks ⟨fork, split⟩ ⟨fork, last⟩) {v : ValidatorIndex} {E : ℕ}
+    (moved : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true) :
+    PinRunHeld config checks pq split last v := by
+  have lengthEq := branch.length_eq
+  rcases moved with admitted | displaced
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp admitted
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    have written := (Finset.mem_sdiff.mp hx.1).1
+    by_cases inner : j + 1 < updates.length
+    · rw [← branch.read_succ j inner] at written
+      exact branch.held_of_read pre (j + 1) inner written
+    · -- The last update writes the last state's current core.
+      have lastBound : (getCurrentEpoch last).toNat < 2 ^ 64 := UInt64.toNat_lt _
+      have spread : (getCurrentEpoch split).toNat + j + 2 = (getCurrentEpoch last).toNat := by
+        rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with
+          e | e <;> rw [e] at lengthEq <;> omega
+      rw [← branch.coreSetAt_eq_written_of_fresh window twoSlots pre j h (getCurrentEpoch last)
+        (by omega) (by omega)] at written
+      exact ⟨last, ⟨toLast⟩, ⟨.nil⟩,
+        Finset.mem_union_left _ (Finset.mem_union_right _ written)⟩
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp displaced
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    exact branch.held_of_read pre j h (Finset.mem_filter.mp hx.1).1
+
+/-- **A key with a positive fall weight on A is held along the run to the call's state.** -/
+theorem held_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split pulled : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {E : ℕ} (pos : 0 < fallWeightA config pq pulled voters updates v E) :
+    PinRunHeld config checks pq split pulled v := by
+  rcases fallWeightA_pos pos with ⟨-, core⟩ | moved
+  · refine ⟨pulled, ⟨toPulled⟩, ⟨.nil⟩, ?_⟩
+    simp only [heldCoreSets, Finset.mem_union]
+    rcases core with p | c | n
+    · exact .inl (.inl p)
+    · exact .inl (.inr c)
+    · exact .inr n
+  · exact held_of_follows window twoSlots pre branch toPulled moved
+
+/-- **A key with a positive fall weight on B is held along the run to the counted state.** -/
+theorem held_of_fallWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} {split counted : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩)
+    {voters : Finset ValidatorIndex} {v : ValidatorIndex} {E : ℕ}
+    (pos : 0 < fallWeightB config pq counted voters updates v E) :
+    PinRunHeld config checks pq split counted v := by
+  rcases fallWeightB_pos pos with ⟨-, core⟩ | moved
+  · exact ⟨counted, ⟨toCounted⟩, ⟨.nil⟩,
+      Finset.mem_union_left _ (Finset.mem_union_right _ core)⟩
+  · exact held_of_follows window twoSlots pre branch toCounted moved
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
