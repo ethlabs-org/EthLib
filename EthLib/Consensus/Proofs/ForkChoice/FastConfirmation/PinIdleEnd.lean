@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 
 /-!
@@ -179,5 +180,43 @@ theorem effectiveAt_le_at_crossing_of_idle {g R z z' : ForkedBeaconState preset}
     · exact Nat.le_of_lt (Nat.mod_lt _ pos)
   simp only at fall
   split at fall <;> omega
+
+/-- What an idle key may fall at its epoch's end: `0` with no charge, else the charge and bands. -/
+def idleDue (events : List (BalanceEvent preset)) (i : ℕ) : ℕ :=
+  if charged i events = 0 then 0 else
+    charged i events + preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+
+/-- **A key that an end bound does not cover falls there by at most its idle due.**
+
+It is upcoming at the end or idle before it, and it is not upcoming, so it is idle.
+
+This is the per-key form of `EndsCovered`'s third conjunct (pq-orbit-swarm task 350). -/
+theorem balanceAt_le_of_not_upcoming {g R z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (pre : Run config checks R z) (pq : .pq ≤ R.fork) (caps : CapOrder preset)
+    (hysteresis : Hysteresis R.state)
+    (same : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ok : advanceSlotAcross config checks z = .ok z') (within : z.state.RegistryWithinLimit)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (capped : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork old)
+    {windowEnd : Epoch}
+    (upOrIdle : pinUpcomingAt z.state windowEnd v.toNat = true ∨
+      isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false)
+    (out : pinUpcomingAt z.state windowEnd v.toNat = false)
+    (cappedR : effectiveAt R v.toNat ≤ capAt R v.toNat)
+    {events : List (BalanceEvent preset)}
+    (replayed : pre.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
+    balanceAt z.state v.toNat ≤ effectiveAt z' v.toNat + idleDue events v.toNat := by
+  have idle := upOrIdle.resolve_left (by rw [out]; exact Bool.false_ne_true)
+  have fall := effectiveAt_le_at_crossing_of_idle genesis history pre pq caps hysteresis same ok
+    within next bands withdrawDelay delays lookahead found exits unslashed capped idle cappedR
+    replayed
+  exact fall
 
 end EthLib.Consensus.Models.Network
