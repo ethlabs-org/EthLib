@@ -101,8 +101,10 @@ theorem getConsolidationChurnLimit_le_ceiling {config : Config} {s : BeaconState
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [UInt64.toNat_min]; omega))]
     omega
 
-/-- An exit churn that is computed is at most the bound read from the same state: the least churn,
-the effective balances and one increment. -/
+/-- An exit churn that is computed is at most the bound read from the same state.
+
+That bound is the least churn, the effective balances and one increment.
+-/
 theorem getExitChurnLimit_le_ceiling {config : Config} {s : BeaconState preset fork}
     {churn : Gwei} (computed : getExitChurnLimit config s = .ok churn) :
     churn.toNat ≤ exitChurnCeiling config s := by

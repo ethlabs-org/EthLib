@@ -157,8 +157,12 @@ private theorem input_mem_envelope {call fin event : BeaconState preset fork} (p
 
 /-- Each written core member outside the core read is active and unslashed at its written epoch.
 
-It is an entrant, so a candidate. A member of the core read can stay slashed until its exit epoch
-(pq-orbit 5f07d0fe8), so the written core as a whole need not be unslashed. -/
+It is an entrant, so a candidate.
+
+A member of the core read can stay slashed until its exit epoch (pq-orbit 5f07d0fe8).
+
+So the written core as a whole need not be unslashed.
+-/
 private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {u after : BeaconState preset fork} {pq : .pq ≤ fork}
     (ok : processAttestingSetUpdate config u pq = .ok after) :
@@ -455,12 +459,14 @@ private theorem credit_at_eq (pq : .pq ≤ fork) (u : BeaconState preset fork) :
 /-- Within three epochs a branch credits each removed key at most twice.
 
 From pq-orbit 5f07d0fe8 a slashed core member stays in the core until its exit epoch.
+
 So it can be read, already slashed, by both updates of a branch, and each credits it.
+
 An unslashed key is credited at most once: once it leaves the candidates it leaves the core.
 
 The per-event price comparison is still an input. -/
 theorem native_credits_le_removed {split last : BeaconState preset fork} (pq : .pq ≤ fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (_lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {updates : List (BeaconState preset fork)}
     (branch : PinBranchUpdates config checks pq split last updates)
     (short : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3)

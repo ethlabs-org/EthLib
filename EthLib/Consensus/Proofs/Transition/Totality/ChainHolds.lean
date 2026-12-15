@@ -1820,8 +1820,9 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   /-- Before the attesting-set update, these fit 64 bits together:
 
-  three times the largest PQ effective balance and one exit churn ceiling, which counts the
-  effective balances (pq-orbit 5f07d0fe8). -/
+  three times the largest PQ effective balance and one exit churn ceiling (pq-orbit 5f07d0fe8).
+
+  That ceiling counts the effective balances. -/
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →

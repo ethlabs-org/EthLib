@@ -26,7 +26,7 @@ def Trace (c : Config) (s out : BeaconState preset fork) (pq : .pq ≤ fork) (ep
       (out.coreEntryBalance pq).toNat = min ((s.coreEntryBalance pq).toNat + coreBalanceSum f.departed)
         preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
     ((inInactivityLeak s = .ok false ∨ core = []) ∧ ∃ budget entrants reached remaining,
-      getCoreEntryChurnLimit c s = .ok f.fresh ∧
+      getCoreEntryChurnLimitBeforeDrift c s = .ok f.fresh ∧
       budget.toNat = (s.coreEntryBalance pq).toNat + f.fresh.toNat + coreBalanceSum f.departed ∧
       getCoreEntrants s epoch core candidates = .ok entrants ∧
       f.entered.map (·.1) = entrants.take f.entered.length ∧ final = reached.mergeSort ∧
@@ -150,20 +150,24 @@ theorem window_lt_max {first opening closing : UInt64} {n entered fresh departed
   have := UInt64.lt_iff_toNat_lt.mp small
   omega
 
-/-- At fixed active stake, only the numerator changes with the core (PQ 613c2731b). -/
+/-- At fixed active stake, only the numerator changes with the core (PQ 613c2731b).
+
+From pq-orbit 5f07d0fe8 the churn counts exits at 2/3.
+
+It counts the core entry churn, which is the exit churn, at 1/3.
+-/
 private theorem mainnet_period_eq {state : BeaconState Preset.mainnet .pq} {stake : Gwei}
     (total : getTotalActiveBalance state = .ok 33700000000000000)
     (core : getTotalCoreBalance state (by decide) = .ok stake) :
     computeWeakSubjectivityPeriod Config.mainnet state =
-      (balanceChurnPeriod 256 stake 1884333333333).mapError .arith := by
+      (balanceChurnPeriod 256 stake 1627333333332).mapError .arith := by
   have ex : getExitChurnLimit Config.mainnet state = .ok 1028000000000 := by
     rw [getExitChurnLimit, total]; rfl
   have ac : getActivationChurnLimit Config.mainnet state = .ok 256000000000 := by
     rw [getActivationChurnLimit, ex]; rfl
   have co : getConsolidationChurnLimit Config.mainnet state = .ok 514000000000 := by
     rw [getConsolidationChurnLimit, ite_eq_left (by decide), total]; rfl
-  have en : getCoreEntryChurnLimit Config.mainnet state = .ok 257000000000 := by
-    rw [getCoreEntryChurnLimit, co]; rfl
+  have en : getCoreEntryChurnLimit Config.mainnet state = .ok 1028000000000 := ex
   unfold computeWeakSubjectivityPeriod computeWeakSubjectivityPeriodGloas
   simp only [ite_eq_left (show Base.Fork.glamsterdam ≤ .pq by decide),
     dite_eq_left (by decide : Base.Fork.pq ≤ .pq), core, gloasWeightedChurn,
@@ -174,7 +178,7 @@ private theorem mainnet_period_eq {state : BeaconState Preset.mainnet .pq} {stak
 theorem mainnet_period {state : BeaconState Preset.mainnet .pq}
     (total : getTotalActiveBalance state = .ok 33700000000000000)
     (core : getTotalCoreBalance state (by decide) = .ok 33700000000000000) :
-    computeWeakSubjectivityPeriod Config.mainnet state = .ok 1150 := by
+    computeWeakSubjectivityPeriod Config.mainnet state = .ok 1291 := by
   rw [mainnet_period_eq total core]
   rfl
 
@@ -182,7 +186,7 @@ theorem mainnet_period {state : BeaconState Preset.mainnet .pq}
 theorem mainnet_period_full_orbit {state : BeaconState Preset.mainnet .pq}
     (total : getTotalActiveBalance state = .ok 33700000000000000)
     (core : getTotalCoreBalance state (by decide) = .ok 16922784000000000) :
-    computeWeakSubjectivityPeriod Config.mainnet state = .ok 705 := by
+    computeWeakSubjectivityPeriod Config.mainnet state = .ok 775 := by
   rw [mainnet_period_eq total core]
   rfl
 

@@ -80,7 +80,8 @@ private theorem spendUpdate_ok : Consensus.updateCore config recovered (by decid
       .ok ⟨11, ⟨#[4], by decide⟩, ⟨#[], by decide⟩, 0⟩ := by cbv
   have epoch : liftArith (subChecked (12 : UInt64) 1) = .ok 11 := by cbv
   have leak : Consensus.inInactivityLeak recovered = .ok false := by cbv
-  have churn : Consensus.getCoreEntryChurnLimit config recovered = .ok 257000000000 := by cbv
+  have churn : Consensus.getCoreEntryChurnLimitBeforeDrift config recovered = .ok 257000000000 := by
+    cbv
   simp only [epoch, previous, leak, churn, bind, Except.bind, pure, Except.pure]
   generalize readEq : Consensus.getCoreEntrants recovered 12 = read
   have ok : read [4] [2, 3, 4] = .ok [2, 3] := readEq ▸ entrants_ok
@@ -91,7 +92,7 @@ private theorem spendUpdate_ok : Consensus.updateCore config recovered (by decid
 private def spend (banked : BeaconState Preset.minimal .pq) (kept : List ValidatorIndex) :
     Except AccessorError (Gwei × List ValidatorIndex × List ValidatorIndex × Nat × Nat × Gwei) := do
   let recovered ← recover banked kept
-  let churn ← Consensus.getCoreEntryChurnLimit config recovered
+  let churn ← Consensus.getCoreEntryChurnLimitBeforeDrift config recovered
   let (out, core) ← Consensus.updateCore config recovered (by decide) 12 [2, 3, 4]
   -- The retained validator does not spend entry credit.
   let balances ← (core.filter (!kept.contains ·)).mapM (effectiveBalanceAt recovered)

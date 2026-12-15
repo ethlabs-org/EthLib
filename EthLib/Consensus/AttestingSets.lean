@@ -13,11 +13,13 @@ The core keeps its validators while they are active; a slashed one stays until i
 
 Candidates enter it in rank order, each taking a free seat or displacing the last-ranked validator.
 
-A free seat costs the entrant's effective balance, and a displacement adds twice the displaced
-validator's.
+A free seat costs the entrant's effective balance.
 
-The budget is `get_core_entry_churn_limit`, the exit churn, per epoch, carried only while an
-entrant waits; a departure adds nothing to it.
+A displacement adds twice the displaced validator's effective balance.
+
+The budget is `get_core_entry_churn_limit`, the exit churn, per epoch.
+
+It is carried only while an entrant waits, and a departure adds nothing to it.
 
 During an inactivity leak no validator enters unless the retained core is empty.
 
@@ -62,14 +64,17 @@ def getBaseRewardTotal (_config : Config) (state : BeaconState preset fork) :
 
 /-- PQ `get_core_entry_churn_limit` at pq-orbit 5f07d0fe8: the exit churn.
 
-The limit is in units of quorum drift: an entrant's effective balance counts once, and a
-displaced core validator's twice. -/
+The limit is in units of quorum drift.
+
+An entrant's effective balance counts once, and a displaced core validator's twice.
+-/
 def getCoreEntryChurnLimit (config : Config) (state : BeaconState preset fork) :
     Except AccessorError Gwei :=
   getExitChurnLimit config state
 
-/-- PQ `get_core_entry_churn_limit` before pq-orbit 5f07d0fe8, at spec `0067c1d0b`: half the
-consolidation churn.
+/-- PQ `get_core_entry_churn_limit` before pq-orbit 5f07d0fe8, at spec `0067c1d0b`.
+
+It is half the consolidation churn.
 
 Only the entry loop `updateCore`, the rule before 5f07d0fe8, reads it. -/
 def getCoreEntryChurnLimitBeforeDrift (config : Config) (state : BeaconState preset fork) :
@@ -181,6 +186,7 @@ def inInactivityLeak (state : BeaconState preset fork) : Except AccessorError Bo
 /-- PQ `update_core`, at spec 56c37e91b (WIP mirror of pq-fast/gloas-min-ring 56c37e91b).
 
 This is the rule before pq-orbit 5f07d0fe8, which `computeCoreIndicesFrom` replaces.
+
 The review model of `review/pq-ring` reads it; no transition calls it.
 
 It returns the core of an epoch, sorted, and the state with `core_entry_balance` written.
@@ -193,8 +199,9 @@ They stay within the entry budget.
 
 The departed balance is what the previous core validators that are no longer candidates held.
 
-The budget is the accumulated budget, plus half the consolidation churn
-(`getCoreEntryChurnLimitBeforeDrift`), plus the departed balance.
+The budget is the accumulated budget, plus half the consolidation churn, plus the departed balance.
+
+The half is `getCoreEntryChurnLimitBeforeDrift`.
 
 During an inactivity leak no validator enters.
 
@@ -226,12 +233,16 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
 /-! ## The core update of pq-orbit 5f07d0fe8
 
 `compute_core_indices_and_update_churn` keeps each previous core validator while it is active.
+
 A slashed one stays until its exit epoch, and a departure adds no budget.
-The target is the top `CORE_SIZE` by `get_core_rank` of the core and the candidates that are not
-exiting, and its validators outside the core enter in rank order while the budget lasts.
+
+The target is the top `CORE_SIZE` by `get_core_rank` of the core and the non-exiting candidates.
+
+Its validators outside the core enter in rank order while the budget lasts.
+
 A free seat costs the entrant's effective balance.
-A displacement of the last-ranked staying validator costs that plus twice the displaced
-validator's effective balance.
+
+A displacement of the last-ranked staying validator costs that plus twice its effective balance.
 -/
 
 /-- The indices in rank order for the core of the epoch, best first.
@@ -250,9 +261,11 @@ def sortByCoreRank (state : BeaconState preset fork) (epoch : Epoch)
 /-- The cost of an entrant in the entry walk of PQ `compute_core_indices_and_update_churn`.
 
 For a free seat it is the entrant's effective balance.
+
 When it displaces, it adds twice the effective balance of the last staying validator.
 
 Python's `staying[-1]` of an empty list raises; here it is an error.
+
 A product or a sum past `2^64` is an overflow, where the spec's `Gwei` raises. -/
 def coreEntrantCost (state : BeaconState preset fork) (staying : List ValidatorIndex)
     (displaces : Bool) (balance : Gwei) : Except AccessorError Gwei :=
@@ -269,6 +282,7 @@ def coreEntrantCost (state : BeaconState preset fork) (staying : List ValidatorI
 `staying` is the core in rank order, best first, and `admitted` the entrants admitted so far.
 
 An entrant displaces when `staying` and `admitted` already fill `CORE_SIZE` seats.
+
 Then the last staying validator leaves (`coreEntrantCost`).
 
 The walk stops at the first entrant whose cost exceeds the budget left.
@@ -287,27 +301,31 @@ def walkCoreEntrants (config : Config) (state : BeaconState preset fork) :
     walkCoreEntrants config state (if displaces then staying.dropLast else staying)
       (admitted ++ [index]) rest (budget - cost)
 
-/-- PQ `compute_core_indices_and_update_churn` at pq-orbit 5f07d0fe8, after it reads the
-candidates.
+/-- PQ `compute_core_indices_and_update_churn` at pq-orbit 5f07d0fe8, after it reads the candidates.
 
 It returns the core of an epoch and the state with `core_entry_balance` written.
 
 The core keeps the previous core validators that are still active at the epoch.
+
 A slashed one is not a candidate, but stays until its exit epoch.
 
-During an inactivity leak a nonempty core admits no one, keeps the previous core's order, and
-leaves `core_entry_balance` unchanged.
+During an inactivity leak a nonempty core admits no one and keeps the previous core's order.
+
+Then `core_entry_balance` is unchanged.
 
 Otherwise the budget is the carried balance plus `get_core_entry_churn_limit`.
+
 The target is the top `CORE_SIZE` of the core and the candidates that are not exiting.
+
 Its validators outside the core enter in rank order (`walkCoreEntrants`).
+
 The budget left is kept only while an entrant waits.
 
 The core is the validators that stay and the entrants admitted, in rank order, best first.
+
 It is not cut to `CORE_SIZE`.
 
-A sum past `2^64` is an overflow, where the spec's `Gwei` raises.
--/
+A sum past `2^64` is an overflow, where the spec's `Gwei` raises. -/
 def computeCoreIndicesFrom (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
     (epoch : Epoch) (candidates : List ValidatorIndex) :
     Except AccessorError (BeaconState preset fork × List ValidatorIndex) := do

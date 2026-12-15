@@ -323,8 +323,10 @@ theorem effectiveBalanceNat_of_ok {state : BeaconState preset fork} {index : Val
     effectiveBalanceNat state index = balance.toNat := by
   simp [effectiveBalanceNat, read]
 
-/-- The cost of an entrant: its effective balance for a free seat, plus twice the effective
-balance of the last staying validator for a displacement. -/
+/-- The cost of an entrant: its effective balance for a free seat.
+
+A displacement adds twice the effective balance of the last staying validator.
+-/
 theorem coreEntrantCost_ok {state : BeaconState preset fork} {staying : List ValidatorIndex}
     {displaces : Bool} {balance cost : Gwei}
     (computed : coreEntrantCost state staying displaces balance = .ok cost) :
@@ -357,8 +359,7 @@ theorem effectiveBalanceAt_ne_emptyCore {state : BeaconState preset fork}
   simp only [effectiveBalanceAt, getValidator]
   split <;> simp [bind, Except.bind, pure, Except.pure]
 
-/-- The cost fails on an empty core only for an entrant that displaces with no validator
-staying. -/
+/-- The cost fails on an empty core only for an entrant that displaces with no validator staying. -/
 theorem coreEntrantCost_ne_emptyCore {state : BeaconState preset fork}
     {staying : List ValidatorIndex} {displaces : Bool} {balance : Gwei}
     (stays : displaces = true → staying ≠ []) :
@@ -388,14 +389,19 @@ theorem coreEntrantCost_ne_emptyCore {state : BeaconState preset fork}
 /-- The entry walk of `compute_core_indices_and_update_churn`, as a whole.
 
 It admits a prefix `entered` of the entrants, after the entrants already admitted.
+
 It pops a suffix `displaced` of the staying validators, the last-ranked first.
 
 The seats stay within `CORE_SIZE`, or within the seats already held when those exceed it.
 
-It spends exactly what it charges: the budget is the budget left, plus the effective balance of
-each entrant admitted, plus twice the effective balance of each validator displaced.
+It spends exactly what it charges.
+
+The budget is the budget left, plus each admitted entrant's effective balance.
+
+It adds twice the effective balance of each validator displaced.
 
 When it stops before the last entrant, the budget left is below that entrant's cost.
+
 So it is below `3 * B` when every effective balance it reads is at most `B`. -/
 theorem walkCoreEntrants_spec {state : BeaconState preset fork} :
     ∀ {staying admitted entrants : List ValidatorIndex} {budget : Gwei}
@@ -479,8 +485,12 @@ theorem walkCoreEntrants_spec {state : BeaconState preset fork} :
             effectiveBalanceNat_of_ok displacedOk]
           omega
 
-/-- The walk never reads the last staying validator of an empty list, when the entrants left to
-walk fit the seats beside those admitted: an entrant displaces only while a validator stays. -/
+/-- The walk never reads the last staying validator of an empty list.
+
+That holds when the entrants left to walk fit the seats beside those admitted.
+
+So an entrant displaces only while a validator stays.
+-/
 theorem walkCoreEntrants_ne_emptyCore {state : BeaconState preset fork} :
     ∀ {staying admitted entrants : List ValidatorIndex} {budget : Gwei},
       admitted.length + entrants.length ≤ config.CORE_SIZE.toNat →
@@ -589,8 +599,10 @@ theorem mem_nonExiting {state : BeaconState preset fork}
 
 /-- The previous core validators that are still active, as the core update filters them.
 
-They are a sublist of the previous core, and a validator is among them exactly when it is in the
-previous core, in the registry and active at the epoch. -/
+They are a sublist of the previous core.
+
+A validator is among them exactly when it is in the previous core, in the registry and active.
+-/
 theorem activeKept_spec {state : BeaconState preset fork} {epoch : Epoch}
     {previous active : List ValidatorIndex}
     (computed : previous.filterMapM (fun index => do
@@ -644,19 +656,28 @@ theorem activeKept_spec {state : BeaconState preset fork} {epoch : Epoch}
 
 /-- `computeCoreIndicesFrom`, case by case.
 
-It reads the set of the epoch before, and keeps the previous core validators that are still
-active (`active`, which `activeKept_spec` describes).
+It reads the set of the epoch before.
 
-During a leak with a nonempty `active` the state is unchanged, and the core is the previous core
-less the validators that are no longer active, in its order.
+It keeps the previous core validators that are still active (`active`, see `activeKept_spec`).
+
+During a leak with a nonempty `active` the state is unchanged.
+
+The core is then the previous core less the validators that are no longer active, in its order.
 
 Otherwise the budget is the carry plus the core entry churn.
-The entrants are candidates that are not exiting and not in the core, without repeats when the
-candidates repeat none, and at most `CORE_SIZE` of them.
+
+The entrants are candidates that are not exiting and not in the core, at most `CORE_SIZE`.
+
+They repeat none when the candidates repeat none.
+
 The walk starts from the core in rank order and admits a prefix of the entrants.
-It pops a suffix `displaced` of the staying validators, and its result is that of
-`walkCoreEntrants_spec`.
+
+It pops a suffix `displaced` of the staying validators.
+
+Its result is that of `walkCoreEntrants_spec`.
+
 `core_entry_balance` takes the budget left while an entrant waits, and 0 otherwise.
+
 The core is the validators that stay and the entrants admitted, reordered. -/
 theorem computeCoreIndicesFrom_cases {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
@@ -758,8 +779,10 @@ theorem computeCoreIndicesFrom_cases {state after : BeaconState preset fork} {pq
 
 /-- `computeCoreIndicesFrom` writes only `coreEntryBalance`.
 
-Each validator of its core is a candidate, or a previous core validator that is in the registry
-and active at the epoch.
+Each validator of its core is a candidate, or a previous core validator.
+
+Such a previous core validator is in the registry and active at the epoch.
+
 Such a validator need not be a candidate: a slashed core validator stays until its exit epoch.
 
 The core repeats no index when the candidates and the stored sets repeat none. -/
@@ -834,8 +857,10 @@ theorem computeCoreIndicesFrom_entrant_unexited {state after : BeaconState prese
 
 Its core has at most `CORE_SIZE` validators, or as many as the core of that set.
 
-When every effective balance it reads is at most `B`, its budget stays below `3 * B`, or 0: it is
-0, or less than the cost of an entrant that waits, and during a leak it is unchanged. -/
+When every effective balance it reads is at most `B`, its budget stays below `3 * B`, or 0.
+
+It is 0, or less than the cost of an entrant that waits, and during a leak it is unchanged.
+-/
 theorem computeCoreIndicesFrom_bounds {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
