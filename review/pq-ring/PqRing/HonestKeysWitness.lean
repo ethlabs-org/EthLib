@@ -10,6 +10,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
 import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldStatesSized
+import EthLib.Consensus.Proofs.PlausibleLivenessPq
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -1193,5 +1194,98 @@ theorem complete_after {x : BeaconState Preset.minimal .pq}
     fun _ parented headed parentedOk headedOk =>
       withdrawals_pass ok (fits := fits) rfl parented headed parentedOk headedOk,
     fun _ _ processed => sized_after_block ok (fits := fits) rfl processed⟩
+
+/-! ## The witness
+
+The one premise is on the proposer's key: leanXMSS signs every message at leaf 0 of its key.
+
+That is a random-oracle fact, true with overwhelming probability, which no kernel computation shows.
+-/
+
+/-- Every honest block of the upgraded state is sized: its parent requests are empty. -/
+theorem honest_sized {x : BeaconState Preset.minimal .pq} {key : Signatures.SecretKey}
+    {block : BeaconBlock Preset.minimal .pq}
+    (honest : HonestBlock BoundaryControl.config x key block) :
+    Serialization.Ssz.SszType.Sized block := by
+  refine BeaconBlock.sized_of_body (body_sized _ (requests_sized _ ?_))
+  have empty := honest.parentRequests (by decide)
+  simp only [ExecutionRequests.isEmpty, Bool.and_eq_true, Array.isEmpty_iff] at empty
+  rw [empty.1.1.1.1.1]
+  decide
+
+open Classical in
+/-- **The witness: `PqProposalConditions` holds at the upgraded state.**
+
+The honest set is the proposer alone and the gap is 0.
+
+The one premise is that leanXMSS signs every message with the proposer's key. -/
+theorem pqProposalConditions_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
+    (proposed : getBeaconProposerIndex x = .ok proposer) (eight : proposer.toNat < 8)
+    (payloadVote : Slot → UInt64) (key : ValidatorIndex → Signatures.SecretKey)
+    (signs : ∀ message, ∃ signature,
+      xmssSign leaves (xmssSeed proposer.toNat) 0 message = .ok signature) :
+    PqProposalConditions BoundaryControl.config {proposer} payloadVote key 0 x := by
+  have honestEight : ∀ index ∈ ({proposer} : Finset ValidatorIndex), index.toNat < 8 := by
+    intro index member
+    rw [Finset.mem_singleton.mp member]
+    exact eight
+  have conditions : ProposalConditions BoundaryControl.config {proposer} payloadVote key budget 0 0
+      x proposer := {
+    registered := registered_after ok honestEight key
+    unslashed := fun v found => unslashed_after ok eight (getValidator_eq_ok_iff.mp found)
+    holds := withinBudget_after ok
+    participation := (shaped_after ok).participationMatches
+    scores := (shaped_after ok).inactivityScoresMatch
+    votesRoom := fun before => absurd before (by decide)
+    syncKeys := fun during => absurd during.2 (by decide)
+    slotRoom := slotRoom_after ok
+    room := room_after ok
+    payloadVotes := fun _ _ _ before within => (not_in_gap before within).elim
+    paymentRoom := fun _ => payments_after ok
+    shuffleRoom := shuffleRoom_after ok
+    committeeSizes := committeeSizes_after ok
+    capacity := by simp
+    committeeKeys := fun before => absurd before (by decide)
+    slotKeys := fun _ before => absurd before (by decide)
+    complete := complete_after ok proposed eight key }
+  refine ⟨⟨budget, 0, scale, proposer, proposed, Finset.mem_singleton_self _, conditions,
+    inTree_after ok, baseRewardRoom_after ok, sets_after ok, (held_after ok).1, (held_after ok).2,
+    orbitScaleFit_after ok _, orbitScaleFit_after ok _, signerRoom, committeeRoom_after ok,
+    ⟨leaves, xmssSeed proposer.toNat, 0, ?_, fun block honest root => ?_⟩,
+    fun _ _ _ _ _ before within => (not_in_gap before within).elim⟩, ?_⟩
+  · -- The proposer's registered key is the key of its seed.
+    obtain ⟨v, found, xmss, -⟩ := keys_after ok eight
+    show packBytes (match x.validators.data[proposer.toNat]? with
+      | some validator => validator.xmssPubkey
+      | none => Validator.zeroKey) = _
+    rw [found]
+    show packBytes v.xmssPubkey = _
+    rw [xmss]
+    exact packBytes_xmssKey _
+  · -- The signer signs the signing root of the block, which has a value since the block is sized.
+    obtain ⟨domain, domained⟩ := getDomain_total BoundaryControl.config x DOMAIN_BEACON_PROPOSER
+      (some (computeEpochAtSlot Preset.minimal block.slot))
+    have honest' : HonestBlock BoundaryControl.config x (key proposer)
+        { block with stateRoot := root } := by
+      cases honest
+      constructor <;> assumption
+    obtain ⟨signingRoot, rooted⟩ := computeSigningRoot_total { block with stateRoot := root }
+      (honest_sized honest') domain
+    obtain ⟨signature, signed⟩ := signs (pqSigningMessage signingRoot)
+    refine ⟨signature, ?_⟩
+    simp only [getBlockXmssSignature, xmssSignAtEpoch, domained, rooted, signed, bind,
+      Except.bind, Except.mapError]
+  · -- No slot is in a gap of 0, so no voter is counted.
+    have empty : gapVoters {proposer} 0 x = ∅ := by
+      apply Finset.eq_empty_of_forall_notMem
+      intro member counted
+      simp only [gapVoters, Finset.mem_filter] at counted
+      obtain ⟨-, slot, -, -, -, before, within, -⟩ := counted
+      exact not_in_gap before within
+    rw [empty]
+    simp
+
+#print axioms pqProposalConditions_after
 
 end EthLib.Consensus.HonestKeysWitness
