@@ -6,6 +6,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBooking
 import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import Batteries.Data.UInt
 
 /-!
 # The exits that land in a window from PQ
@@ -417,6 +418,183 @@ theorem Run.CoreLedger.popped_le {fork : Fork} {pq : .pq ≤ fork}
   have popped := updatePopped_sum_le (config := config) pq updates
   have spent := ledger.spent
   omega
+
+/-- **An update's unslashed popped stake fits what it displaces.**
+
+An unslashed popped member is still active at the epoch the update writes, so still a candidate.
+
+So the update displaced it. -/
+theorem updatePopped_unslashed_le {fork : Fork} (pq : .pq ≤ fork)
+    (update : BeaconState preset fork) :
+    Models.stake (effectiveBalanceNat update)
+        ((updatePopped config pq update).filter fun v => slashedIn update v = false) ≤
+      coreDisplacedAt config pq update := by
+  classical
+  unfold coreDisplacedAt
+  refine Models.stake_mono fun v member => ?_
+  obtain ⟨popped, unslashed⟩ := Finset.mem_filter.mp member
+  unfold updatePopped at popped
+  obtain ⟨dropped, validator, found, active⟩ := Finset.mem_filter.mp popped
+  obtain ⟨inRead, notWritten⟩ := Finset.mem_sdiff.mp dropped
+  have slashed : validator.slashed = false := by simpa [slashedIn, found] using unslashed
+  refine Finset.mem_filter.mpr ⟨inRead, notWritten, ?_⟩
+  simp [leftCandidates, found, active, slashed]
+
+/-- **A ledger's unslashed popped stake, twice, and its admissions fit its bank and limits.**
+
+Each unslashed popped member was displaced (`updatePopped_unslashed_le`).
+
+So `Run.CoreLedger.spent` prices it at its displacement, with no slashed term. -/
+theorem Run.CoreLedger.unslashedPopped_le {fork : Fork} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) :
+    coreAdmittedSum config pq updates +
+      2 * (updates.map fun u => Models.stake (effectiveBalanceNat u)
+        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+    (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates := by
+  have popped : (updates.map fun u => Models.stake (effectiveBalanceNat u)
+      ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+      coreDisplacedSum config pq updates :=
+    List.sum_le_sum fun u _ => updatePopped_unslashed_le pq u
+  have spent := ledger.spent
+  omega
+
+/-- From PQ, the total of a state within the sizes and the caps is at most `pinCoreTotal`.
+
+It is `pinCoreTotal_bounds` read at a state, with its two run facts as premises. -/
+theorem pinCoreTotal_bounds_of_sized {fork : Fork} {s : BeaconState preset fork}
+    (caps : CapOrder preset) (fits : RingStakeFits config preset) (pq : .pq ≤ fork)
+    (sized : AttestingSetsSized config s)
+    (capped : ∀ v ∈ s.validators.data, v.effectiveBalance ≤ capBoundAt preset fork v)
+    {total : Gwei} (ok : getTotalActiveBalance s = .ok total) :
+    total.toNat ≤ (pinCoreTotal config preset).toNat := by
+  obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp ok
+  simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
+    Except.ok.injEq] at checked
+  obtain ⟨attestingSet, readOk, rfl⟩ := checked
+  obtain ⟨-, -, totalEq⟩ := getTotalBalance_ok_iff_stake.mp totalOk
+  -- The set has at most `CORE_SIZE + ORBIT_SIZE` members.
+  have count : attestingSet.members.toFinset.card ≤
+      config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat := by
+    have length : attestingSet.members.length =
+        attestingSet.core.data.size + attestingSet.orbit.data.size := by
+      simp [AttestingSet.members_eq_mergeSort, List.length_mergeSort]
+    have := sized pq _ _ readOk
+    have := List.toFinset_card_le attestingSet.members
+    omega
+  -- Each member weighs at most the PQ cap.
+  have weighed : ∀ index, balanceAt s index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    intro index
+    unfold balanceAt
+    cases found : s.validators.data[index]? with
+    | none => simp
+    | some validator =>
+      have bound := UInt64.le_iff_toNat_le.mp (UInt64.le_trans
+        (capped validator (Array.mem_of_getElem? found))
+        (capBoundAt_le_capMaxAt caps fork validator))
+      simpa [capMaxAt_of_pq pq] using bound
+  have weight : Models.stake (fun index => balanceAt s index.toNat) attestingSet.members.toFinset ≤
+      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+    (Finset.sum_le_card_nsmul _ _ _ fun index _ => weighed index.toNat).trans
+      (Nat.mul_le_mul_right _ count)
+  have small := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt
+  have fitsWord := lt_of_le_of_lt fits (by norm_num : 2 * 10 ^ 17 < 2 ^ 64)
+  rw [totalEq, pinCoreTotal, UInt64.toNat_ofNat_of_lt' (Nat.max_lt.mpr ⟨small, fitsWord⟩)]
+  exact max_le_max (Nat.le_refl _) weight
+
+/-- **The total that an update of a ledger reads is at most `pinCoreTotal`.**
+
+The update's input follows the slot's epoch stages before the attesting-set update.
+
+Those stages keep the sets within the sizes and each effective balance within its cap. -/
+theorem Run.CoreLedger.updateTotal_le {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (fits : RingStakeFits config preset) {fork : Fork} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} (toSource : Run config checks g ⟨fork, source⟩)
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) {u : BeaconState preset fork}
+    (member : u ∈ updates) :
+    ∀ total, getTotalActiveBalance u = .ok total →
+      total.toNat ≤ (pinCoreTotal config preset).toNat := by
+  obtain ⟨i, h, rfl⟩ := List.getElem_of_mem member
+  obtain ⟨mid, input, -, ⟨toMid⟩⟩ := ledger.onRun i h
+  have reached := toSource.append toMid
+  obtain ⟨slotRun, -, -, -, -, -, head, -⟩ := input
+  have sized : AttestingSetsSized config updates[i] :=
+    AttestingSetsSized.of_stagesBefore slotRun head
+      (reached.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
+  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
+  have cachedValidators : slotRun.cached.validators = mid.validators := by rw [cachedEq]
+  have cachedCapped : ∀ v ∈ slotRun.cached.validators.data,
+      v.effectiveBalance ≤ capBoundAt preset fork v := by
+    rw [cachedValidators]
+    exact reached.effectiveBalance_le_capBoundAt genesis caps
+  exact fun _ ok => pinCoreTotal_bounds_of_sized caps fits pq sized
+    ((Internal.CapStep.epochTrace head).capped cachedCapped) ok
+
+/-- An update's entry limit is its exit churn, at most the exit churn at `pinCoreTotal`. -/
+theorem coreEntryLimitAt_le_pinExitChurn (order : ExitChurnOrder config) {fork : Fork}
+    (pq : .pq ≤ fork) {u : BeaconState preset fork}
+    (totals : ∀ total, getTotalActiveBalance u = .ok total →
+      total.toNat ≤ (pinCoreTotal config preset).toNat) :
+    coreEntryLimitAt config u ≤ pinExitChurn config preset := by
+  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  unfold coreEntryLimitAt
+  split
+  · rename_i limit computed
+    have exit : exitChurnLimit config u = .ok limit := by
+      simpa only [exitChurnLimit, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
+    exact exitChurnLimit_le_exitCapAt order totals exit
+  · exact Nat.zero_le _
+
+/-- **A ledger's entry limits sum to at most one exit churn at `pinCoreTotal` per update.**
+
+Each update's entry limit is the exit churn at its input, whose total is at most `pinCoreTotal`. -/
+theorem Run.CoreLedger.limitSum_le {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) {fork : Fork} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} (toSource : Run config checks g ⟨fork, source⟩)
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) :
+    coreEntryLimitSum config updates ≤ updates.length * pinExitChurn config preset := by
+  have each : ∀ x ∈ updates.map (coreEntryLimitAt config), x ≤ pinExitChurn config preset := by
+    intro x member
+    obtain ⟨u, inside, rfl⟩ := List.mem_map.mp member
+    exact coreEntryLimitAt_le_pinExitChurn order pq
+      (Run.CoreLedger.updateTotal_le genesis caps fits toSource ledger inside)
+  simpa using List.sum_le_length_nsmul _ _ each
+
+/-- With a ring cap of at least one increment, the exit churn at `pinCoreTotal` is `exitChurnCapPq`.
+
+Below one increment `pinCoreTotal` is the increment, so the two can differ.
+
+An example is `CORE_SIZE + ORBIT_SIZE = 0`, `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA = 0`, quotient 1. -/
+theorem pinExitChurn_eq_exitChurnCapPq (fits : RingStakeFits config preset)
+    (floor : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ ringTotalCap config preset) :
+    pinExitChurn config preset = exitChurnCapPq config preset := by
+  have fitsWord := lt_of_le_of_lt fits (by norm_num : 2 * 10 ^ 17 < 2 ^ 64)
+  have total : (pinCoreTotal config preset).toNat = ringTotalCap config preset := by
+    unfold pinCoreTotal
+    have small := preset.EFFECTIVE_BALANCE_INCREMENT.toNat_lt
+    rw [UInt64.toNat_ofNat_of_lt' (Nat.max_lt.mpr ⟨small, fitsWord⟩)]
+    exact Nat.max_eq_right floor
+  unfold pinExitChurn exitChurnCapPq roundDownToIncrement
+  rw [toNat_roundToIncrement, UInt64.toNat_max, UInt64.toNat_div, total]
+
+/-- The mainnet ring cap is at least one increment. -/
+theorem ringTotalCap_floor_mainnet :
+    Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ ringTotalCap Config.mainnet Preset.mainnet :=
+  by decide
+
+/-- The minimal ring cap is at least one increment. -/
+theorem ringTotalCap_floor_minimal :
+    Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ ringTotalCap Config.minimal Preset.minimal :=
+  by decide
 
 /-- An update of a ledger is the input of a successful attesting-set update. -/
 theorem coreLedger_update_ok {fork : Fork} {pq : .pq ≤ fork}
