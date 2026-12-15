@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.StakeFall.Window
 import EthLib.Consensus.Proofs.Transition.FfgSlackActive
+import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 
 /-!
 # The core balance law from PQ (pq-orbit-swarm task 381)
@@ -468,6 +469,57 @@ theorem key_fall {g x u : ForkedBeaconState preset}
   have atM := effectiveWeight_eq_effectiveAt_of_run pq pre unique found
   rw [atX', ← price, atM]
   simp only [StakeFall.penalties, StakeFall.partials, List.map_append, List.sum_append] at fall ⊢
+  omega
+
+/-- `key_fall` on a run from genesis, from the premises of the core balance law alone.
+
+A held, unslashed key cannot withdraw at the first state of its epoch (`unwithdrawn_of_held`).
+
+The registry stays within its limit up to `horizon` (`AnchorRegistryRoom`). -/
+theorem key_fall_of_run {g x u : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon) {i : Nat} {v : Validator}
+    (found : x.state.validators.data[i]? = some v) {w d : Nat}
+    (least : minWeight tail v.pubkey = some w)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d) :
+    effectiveWeight x.state v.pubkey ≤ w + StakeFall.penalties i events +
+      StakeFall.partials i events + StakeFall.windowTerm preset + d := by
+  refine key_fall genesis history tail pq caps bands unique found least cover replayed atX
+    fun {R m} first second rest same held => ?_
+  have pqR : .pq ≤ R.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
+  -- The key stays at its position, and keys stay distinct.
+  obtain ⟨kept, distinct⟩ := validatorKeys_prefix_and_distinct_of_chainSteps
+    (first.append second).chainSteps (.of_pq_le pq)
+  obtain ⟨vm, foundM, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
+  have inside : i < x.state.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
+  refine ⟨Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps first.chainSteps),
+    unwithdrawn_of_held genesis (history.append first) second pqR same fits withdrawDelay
+      twoSlots lookahead (distinct unique) foundM (key ▸ held), ?_⟩
+  -- From PQ the fork stays, so the registry grows by at most the deposits of each epoch.
+  have forkLe : R.fork ≤ x.fork := by
+    have atR := pqR
+    revert atR pq
+    cases R.fork <;> cases x.fork <;> decide
+  have size := (run_validators_size_le_of_gloas (Nat.le_trans (by decide) pq) first forkLe).2
+  have reachU := currentEpoch_le_of_chainSteps (second.append rest).chainSteps
+  have epochs := UInt64.le_iff_toNat_le.mp (UInt64.le_trans reachU inHorizon)
+  have more : preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+      ((getCurrentEpoch R.state).toNat - (getCurrentEpoch x.state).toNat) ≤
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat *
+        (horizon.toNat - (getCurrentEpoch x.state).toNat) :=
+    Nat.mul_le_mul_left _ (by omega)
+  unfold AnchorRegistryRoom at room
+  show R.state.validators.data.size ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat
   omega
 
 end EthLib.Consensus.DirectSafety
