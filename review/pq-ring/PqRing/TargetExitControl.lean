@@ -60,9 +60,11 @@ The near exit reserve that `exitReserveBoundWithin` bounds then holds V at 2048 
 
 V's exit was charged 32 ETH, so `rises` holds there only with `R` ≥ 2016 ETH.
 
-From PQ the same consolidation reaches 8192 ETH, on a second constructed state `p0` at the PQ rules.
+From PQ the same consolidation reaches 2048 ETH, on a second constructed state `p0` at the PQ rules.
 
-There V's credentials store a cap of 8192 ETH, and S has 8160 ETH, withdrawable at epoch 9.
+There V's credentials hold 8192 in bytes 1 and 2, which stored a cap of 8192 ETH before spec c49bb00df.
+
+S has 8160 ETH, withdrawable at epoch 9.
 
 From PQ the exit churn reads the attesting set of the epoch.
 
@@ -72,9 +74,10 @@ With the default tag, epoch 0, the booking fails with `attestingSetNotHeld`.
 
 - `pq_target_books_32`: `initiateValidatorExit` books V's exit at 32 ETH, at epoch 21.
   It leaves 32 ETH of that epoch's 64 ETH churn to consume.
-- `pqTarget_cap_8192`: from PQ the stored credentials give V a cap of 8192 ETH.
+- `pqTarget_cap_2048`: from PQ those bytes are ignored, and V's cap is 2048 ETH.
 - `pq_source_settles_before_exit`: 9 ≤ 11 < 21, as at Heze.
-- `pq_target_active_at_8192`: the consolidation and the update raise V to 8192 ETH.
+- `pq_target_active_at_2048`: the consolidation raises V's balance to 8192 ETH.
+  The update raises its effective balance to 2048 ETH, not 8192 ETH.
   V is still active at epoch 11.
 
 From PQ the control checks activity by the epoch predicate `isActiveValidator`.
@@ -303,17 +306,17 @@ theorem target_in_exit_reserve :
 
 #print axioms target_in_exit_reserve
 
-/-! ## The same consolidation from PQ, into a target with a stored 8192 ETH cap -/
+/-! ## The same consolidation from PQ, into a target whose credentials once stored a cap -/
 
-/-- Compounding credentials that store a cap of 8192 increments, 8192 ETH on the minimal preset.
+/-- Compounding credentials whose bytes 1 and 2 hold 8192, little-endian: `0x00`, `0x20`.
 
-Byte 0 is the prefix `0x02`, and bytes 1 and 2 hold the count, little-endian: `0x00`, `0x20`. -/
+Before spec c49bb00df they stored a cap of 8192 ETH; since then only byte 0, `0x02`, is read. -/
 def storedCap : Bytes32 :=
   Vector.ofFn fun i : Fin 32 => if i.val = 1 then 0 else if i.val = 2 then 32 else 2
 
 /-- The target V from PQ: active, not exiting, with 32 ETH.
 
-Its credentials store the 8192 ETH cap. -/
+Its credentials hold the old stored cap of 8192 ETH. -/
 def pqTarget : Validator :=
   ⟨⟨Vector.replicate 48 1⟩, storedCap, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
     FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
@@ -430,12 +433,12 @@ theorem pq_target_books_32 :
 
 #print axioms pq_target_books_32
 
-/-- From PQ, V's stored credentials give it a cap of 8192 ETH. -/
-theorem pqTarget_cap_8192 :
-    withdrawalMaxEffectiveBalance Preset.minimal .pq pqTarget = 8192000000000 := by
+/-- From PQ, V's cap is Electra's, 2048 ETH: bytes 1 and 2 of its credentials are not read. -/
+theorem pqTarget_cap_2048 :
+    withdrawalMaxEffectiveBalance Preset.minimal .pq pqTarget = 2048000000000 := by
   decide +kernel
 
-#print axioms pqTarget_cap_8192
+#print axioms pqTarget_cap_2048
 
 /-- After the booking, S's withdrawable epoch ≤ the settling epoch < V's exit epoch.
 
@@ -457,24 +460,24 @@ def readTargetPq (state : BeaconState Preset.minimal .pq) :
   return (← state.balances.data[0]?, validator.effectiveBalance, validator.exitEpoch,
     isActiveValidator validator 11)
 
-/-- From PQ the consolidation moves 8160 ETH to V.
+/-- From PQ the consolidation moves 8160 ETH to V, whose balance becomes 8192 ETH.
 
-The update then raises V to 8192 ETH effective balance, its stored cap.
+The update then raises V to 2048 ETH effective balance, Electra's cap.
 
 V still has exit epoch 21, and it is active at the settling epoch 11. -/
-theorem pq_target_active_at_8192 :
+theorem pq_target_active_at_2048 :
     (processPendingConsolidations pqBooked (by decide) >>= processEffectiveBalanceUpdates).map
-        readTargetPq = .ok (some (8192000000000, 8192000000000, 21, true)) := by
+        readTargetPq = .ok (some (8192000000000, 2048000000000, 21, true)) := by
   -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
   have h : (match (processPendingConsolidations pqBooked (by decide) >>=
         processEffectiveBalanceUpdates).map readTargetPq with
-      | .ok x => decide (x = some (8192000000000, 8192000000000, 21, true))
+      | .ok x => decide (x = some (8192000000000, 2048000000000, 21, true))
       | .error _ => false) = true := by
     decide +kernel
   revert h
   cases (processPendingConsolidations pqBooked (by decide) >>= processEffectiveBalanceUpdates).map
     readTargetPq <;> simp
 
-#print axioms pq_target_active_at_8192
+#print axioms pq_target_active_at_2048
 
 end EthLib.Consensus.TargetExitControl

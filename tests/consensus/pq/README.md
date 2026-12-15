@@ -61,17 +61,17 @@ The domains of the preferences and of the bid read the fork version of an epoch 
 `minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `compute_core_indices_and_update_churn`, which stores the core in core rank order.
 The entry budget gains the effective balance of the core validators that left.
 The cost of filling a freed core seat comes out of that budget.
-During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
+During an inactivity leak it gains at most one cap (56c37e91b), `MAX_EFFECTIVE_BALANCE_ELECTRA` since c49bb00df.
 Each case holds the PQ `BeaconState` of the minimal preset before and after `process_attesting_set_update`, in plain SSZ, as `pre.ssz` and `post.ssz`.
 Its `config.yaml` lists the configuration values that differ from the minimal configuration: `CORE_SIZE = 48`, `ORBIT_SIZE = 0`, and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT = 2^40`, so the core entry churn is 0.
 
 - `seat_freed_by_exit_refills_with_equal_balance`: a 32 ETH core validator exits, and a 32 ETH candidate fills its seat, funded by what left.
-- `larger_entrant_waits_for_excess_over_freed_seat`: a 32 ETH core validator exits, and the largest candidate holds `MAX_EFFECTIVE_BALANCE_PQ`; it waits, the seat stays empty, and `core_entry_balance` keeps 32 ETH.
+- `larger_entrant_waits_for_excess_over_freed_seat`: a 32 ETH core validator exits, and the largest candidate holds `MAX_EFFECTIVE_BALANCE_ELECTRA`; it waits, the seat stays empty, and `core_entry_balance` keeps 32 ETH.
 - `seat_freed_during_leak_leak`: during an inactivity leak a core validator exits; no one enters, and `core_entry_balance` becomes its effective balance.
 - `seat_freed_during_leak_after_leak`: the next update, once finality resumes, fills the seat from that budget, and `core_entry_balance` returns to 0.
-- `leak_banks_at_most_max_effective_balance_leak`: during a leak two core validators of `MAX_EFFECTIVE_BALANCE_PQ` exit, and `core_entry_balance` becomes `MAX_EFFECTIVE_BALANCE_PQ`, not twice it.
+- `leak_banks_at_most_max_effective_balance_leak`: during a leak two core validators of `MAX_EFFECTIVE_BALANCE_ELECTRA` exit, and `core_entry_balance` becomes `MAX_EFFECTIVE_BALANCE_ELECTRA`, not twice it.
 - `leak_banks_at_most_max_effective_balance_after_leak`: once finality resumes, that budget fills one of the two seats, and `core_entry_balance` returns to 0.
-- `leak_banks_at_most_max_effective_balance_later`: a later exit of a core validator of `MAX_EFFECTIVE_BALANCE_PQ` funds the other seat.
+- `leak_banks_at_most_max_effective_balance_later`: a later exit of a core validator of `MAX_EFFECTIVE_BALANCE_ELECTRA` funds the other seat.
 
 `minimal/pq/operations/withdrawals/` pins `process_withdrawals` for an exited builder whose queue is longer than one payload.
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
@@ -169,13 +169,26 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
 - `epoch_processing`: `rewards_and_penalties/full_participation_pays_flag_share_of_base_reward` pins the new flag weights.
 - `epoch_processing`: `rewards_and_penalties/flag_rewards_weigh_previous_attesting_set` replaces a heavy orbit member with a light one and checks the previous-epoch denominator.
-- `epoch_processing`: `effective_balance_updates/stored_cap_below_effective_balance` keeps an effective balance of 2,048 ETH when the credentials store 64 ETH.
 
 `minimal/heze/<runner>/<handler>/pyspec_tests/` holds Heze reference tests in the same format, which the family `pq-reftests` also runs on a Heze state.
 
 - `operations`: three `builder_pq_registration_request` cases of `test/heze/block_processing/test_process_builder_pq_registration_request.py` at `621f48f1c7ee707eff97cd5f0300d0cac26a6b57`, where `BuilderPQRegistration` gains `slot` and each write records `state.slot` (upstream consensus-specs PR 5990).
   `process_builder_pq_registration_request__records_slot` moves the state three slots on and appends a registration; `__overwrite_updates_slot` overwrites one, writing the new data and slot; and `__resubmission_keeps_slot` resubmits the registered data, which is refused, so the slot of the first write stays.
   Without the field all three cases disagree, since two start from a state that holds a registration; with the field but a write of slot 0, the first two disagree.
+
+## Regenerated when PQ keeps Electra's cap
+
+At `3ae1fd48777b1adaa6f71089de0563cf399a6127` PQ keeps Electra's maximum effective balance, from c49bb00df.
+The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the proposer lookahead and the payload timeliness committees of every PQ state change, and with them nearly every case.
+Every case of `minimal/pq/` comes from that commit, each from a test that passes there.
+Its specification differs from c49bb00df only in formatting and comments, and from the earlier pins by c49bb00df and the test changes that landed before it.
+
+- 51 of the 52 reference cases: the reference-test command below at that commit, with `-k` naming every case, on `tests/core/pyspec/eth_consensus_specs/test/pq` and the two Gloas test files named below; its 52 tests passed.
+- `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not`: its test is now `test_orbit_flag_deltas_scaled_inactivity_not` in `test/pq/unittests/test_attesting_set.py`. Copy that file to `test/pq/epoch_processing/test_process_rewards_and_penalties_x.py`, yield `pre` and `post` around `process_rewards_and_penalties`, run the same command on it with that `-k`, and move the case from `rewards_and_penalties_x` to `rewards_and_penalties`.
+- The generator's cases: the generator command below at that commit; its 29 tests passed.
+- The three Heze `builder_pq_registration_request` cases and the cases of `general/pq/xmss/` regenerate byte for byte at that commit.
+
+`effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
