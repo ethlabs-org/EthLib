@@ -149,7 +149,7 @@ theorem PtcDrawable.of_eq {fork' : Fork}
     validators ▸ drawable.few, validators ▸ drawable.committeeRoom⟩
 
 /-- A beacon committee that is cut has the size of its range of positions in the epoch. -/
-private theorem size_beaconCommitteeOf {slot : Slot} {index : CommitteeIndex} {perSlot : UInt64}
+theorem size_beaconCommitteeOf {slot : Slot} {index : CommitteeIndex} {perSlot : UInt64}
     {active : Array ValidatorIndex} {shuffled : Array UInt64} {committee : Array ValidatorIndex}
     (cut : beaconCommitteeOf preset slot index perSlot active shuffled = .ok committee) :
     committee.size = active.size * ((slot % preset.SLOTS_PER_EPOCH).toNat * perSlot.toNat +

@@ -8,6 +8,7 @@ import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
 import EthLib.Consensus.Proofs.Transition.Totality.Reserve
+import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -580,6 +581,75 @@ theorem baseRewardRoom_after {x : BeaconState Preset.minimal .pq}
   have : budget < 2 ^ 64 := by unfold budget cap; decide
   have increment : Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 :=
     UInt64.toNat_lt _
+  omega
+
+/-- At most the eight validators are active at any epoch of the upgraded state. -/
+theorem active_le_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) (epoch : Epoch) :
+    (getActiveValidatorIndices x epoch).length ≤ 8 := by
+  have sets := sets_after ok
+  have := length_getActiveValidatorIndices_le x sets.nodup sets.inRange epoch
+  rw [upgradeToPq_validators_size ok] at this
+  exact this
+
+/-- The active validators times the committees of the current epoch fit in 64 bits. -/
+theorem shuffleRoom_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (getActiveValidatorIndices x (getCurrentEpoch x)).length *
+      ((getCommitteeCountPerSlot x (getCurrentEpoch x)).toNat *
+        Preset.minimal.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by
+  have active := active_le_after ok (getCurrentEpoch x)
+  have count := UInt64.le_iff_toNat_le.mp (getCommitteeCountPerSlot_le x (getCurrentEpoch x))
+  have bound : (max 1 Preset.minimal.MAX_COMMITTEES_PER_SLOT).toNat ≤ 64 := by decide
+  have : (getActiveValidatorIndices x (getCurrentEpoch x)).length *
+      ((getCommitteeCountPerSlot x (getCurrentEpoch x)).toNat *
+        Preset.minimal.SLOTS_PER_EPOCH.toNat) ≤ 8 * (64 * Preset.minimal.SLOTS_PER_EPOCH.toNat) :=
+    Nat.mul_le_mul active (Nat.mul_le_mul_right _ (count.trans bound))
+  have small : 8 * (64 * Preset.minimal.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by decide
+  omega
+
+/-- A committee of the upgraded state holds at most the active validators of its epoch.
+
+Its index must be below the count of committees of a slot. -/
+theorem committee_size_le {x : BeaconState Preset.minimal .pq} {slot : Slot}
+    {index : CommitteeIndex} {committee : Array ValidatorIndex}
+    (below : index < getCommitteeCountPerSlot x (computeEpochAtSlot Preset.minimal slot))
+    (found : getBeaconCommittee x slot index = .ok committee) :
+    committee.size ≤ (getActiveValidatorIndices x (computeEpochAtSlot Preset.minimal slot)).length := by
+  rw [getBeaconCommittee_eq] at found
+  obtain ⟨⟨active, shuffled⟩, shuffleOk, cut⟩ := bind_ok_iff.mp found
+  obtain ⟨_, -, -, activeEq⟩ := attesterShuffle_ok shuffleOk
+  rw [size_beaconCommitteeOf cut, activeEq, List.size_toArray]
+  set n := (getActiveValidatorIndices x (computeEpochAtSlot Preset.minimal slot)).length
+  set c := (getCommitteeCountPerSlot x (computeEpochAtSlot Preset.minimal slot)).toNat
+  set p := (slot % Preset.minimal.SLOTS_PER_EPOCH).toNat
+  have i := UInt64.lt_iff_toNat_lt.mp below
+  have pLt : p < Preset.minimal.SLOTS_PER_EPOCH.toNat := toNat_mod_lt (by decide)
+  -- The end of the committee's range is at most the whole epoch, so its share is at most `n`.
+  have within : p * c + index.toNat + 1 ≤ c * Preset.minimal.SLOTS_PER_EPOCH.toNat := by
+    have : p * c + c ≤ c * Preset.minimal.SLOTS_PER_EPOCH.toNat := by
+      rw [Nat.mul_comm c, ← Nat.succ_mul]
+      exact Nat.mul_le_mul_right _ pLt
+    omega
+  have top : n * (p * c + index.toNat + 1) / (c * Preset.minimal.SLOTS_PER_EPOCH.toNat) ≤ n := by
+    apply Nat.div_le_of_le_mul
+    rw [Nat.mul_comm (c * _)]
+    exact Nat.mul_le_mul_left _ within
+  exact (Nat.sub_le _ _).trans top
+
+/-- Every committee of the current epoch has at most the largest size of a committee. -/
+theorem committeeSizes_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    ∀ (slot : Slot) (index : CommitteeIndex) committee,
+      computeEpochAtSlot Preset.minimal slot = getCurrentEpoch x →
+      index < getCommitteeCountPerSlot x (getCurrentEpoch x) →
+      getBeaconCommittee x slot index = .ok committee →
+        committee.size ≤ Preset.minimal.MAX_VALIDATORS_PER_COMMITTEE.toNat := by
+  intro slot index committee epoch below found
+  rw [← epoch] at below
+  have size := committee_size_le below found
+  have active := active_le_after ok (computeEpochAtSlot Preset.minimal slot)
+  have : 8 ≤ Preset.minimal.MAX_VALIDATORS_PER_COMMITTEE.toNat := by decide
   omega
 
 end EthLib.Consensus.HonestKeysWitness

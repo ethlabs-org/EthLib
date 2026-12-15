@@ -13,6 +13,7 @@ pq-orbit-swarm task 434, part 2.
 
 - Changed: `upgradeToPq_carried` (`Proofs/Transition/Totality/RunUpgrades.lean`) is public. The witness reads the pending deposits, inactivity scores and slashings that the upgrade carries.
 - New: `upgradeToPq_exitBalanceToConsume` (same file): the upgrade carries the exit balance left to consume.
+- Changed: `size_beaconCommitteeOf` (`Proofs/Transition/Totality/PtcWindow.lean`) is public. The witness bounds the size of a beacon committee with it.
 
 ### The upgrade's finality filter takes the specification's name
 
