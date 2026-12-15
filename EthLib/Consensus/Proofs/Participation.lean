@@ -23,7 +23,9 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The source check of `getAttestationParticipationFlagIndices`: `checkpointBEq` is `==`. -/
+/-- The source check of `getAttestationParticipationFlagIndices`: `checkpointBEq` is core's.
+
+It is the Boolean equality of the derived instance. -/
 @[simp] theorem checkpointBEq_eq_beq (c d : Checkpoint) : checkpointBEq c d = (c == d) := by
   rw [Bool.eq_iff_iff]
   cases c
