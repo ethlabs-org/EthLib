@@ -135,6 +135,22 @@ def PinExitsLate {x y : ForkedBeaconState preset} (run : Run config checks x y) 
           v'.exitEpoch.toNat ∨
         v.activationEpoch = FAR_FUTURE_EPOCH
 
+/-- **A key that `deepUp` misses and that is active or idle at the end is slashed or idle.**
+
+An active key is upcoming for the end's own fixed epoch, so `deepUp` misses it only if slashed. -/
+theorem slashed_or_idle_of_missed (z : BeaconState preset .pq) {v : ValidatorIndex}
+    (missed : deepUp ⟨.pq, z⟩ v = false)
+    (activeOrIdle : isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false) :
+    (slashedFlagAt z v.toNat).getD false = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+  rcases activeOrIdle with active | idle
+  · have up := PinDeepJoint.pinUpcomingAt_of_active_now (getCurrentEpoch_le_activityFixedEpoch z)
+      active
+    rw [deepUp_pq, up, Bool.true_and] at missed
+    exact .inl (by simpa using missed)
+  · exact .inr idle
+
 -- The first two conjuncts are `end_bounds_own_window`; the third is `balanceAt_le_idleFall`.
 /-- **The deep producer's choice covers every end of a branch run.**
 
