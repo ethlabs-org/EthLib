@@ -1,0 +1,120 @@
+module
+
+public import EthLib.Consensus.Proofs.CoreEntryProgress
+public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
+public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
+
+/-!
+# Proofs: the a priori price of the core balance charges from PQ
+
+pq-orbit-swarm task 459 prices the charges of task 381's `CoreBalanceLaw` over a window.
+
+This module holds the run-level bounds that the per-pass laws need along the window.
+
+From PQ the inactivity scores grow by at most the score bias per epoch crossed.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base
+
+variable {preset : Preset} {config : Config}
+
+/-- Every inactivity score of a state from Altair is at most `bound`. -/
+def ScoresAtMost (bound : Nat) (forked : ForkedBeaconState preset) : Prop :=
+  ∀ altair : .altair ≤ forked.fork, ∀ score ∈ (forked.state.inactivityScores altair).data,
+    score.toNat ≤ bound
+
+/-- A block keeps a bound on the scores: each score is kept or written as zero. -/
+theorem ScoresAtMost.of_blockKept {fork : Fork} {s t : BeaconState preset fork} {bound : Nat}
+    (kept : BlockKept s t) (scored : ScoresAtMost bound ⟨fork, s⟩) :
+    ScoresAtMost bound ⟨fork, t⟩ := by
+  intro altair score member
+  obtain ⟨i, found⟩ := Array.getElem?_of_mem member
+  rcases kept.scores altair i with same | zero
+  · rw [same] at found
+    exact scored altair score (Array.mem_of_getElem? found)
+  · rw [zero, Option.some.injEq] at found
+    subst found
+    exact Nat.zero_le _
+
+/-- **From PQ the inactivity scores grow by at most the score bias per epoch crossed.**
+
+Every score at the end is at most a bound on the scores at the start.
+
+The bound grows by the bias for each epoch the run crosses. -/
+theorem Run.scoresAtMost {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork) (run : Run config checks x y) {bound : Nat}
+    (scored : ScoresAtMost bound x) :
+    .pq ≤ y.fork ∧ epochAt x ≤ epochAt y ∧
+      ScoresAtMost (bound + config.INACTIVITY_SCORE_BIAS.toNat * (epochAt y - epochAt x)) y := by
+  induction run with
+  | nil => exact ⟨pq, Nat.le_refl _, by simpa using scored⟩
+  | @snoc middle last pre step ih =>
+    obtain ⟨pqM, mono, held⟩ := ih
+    cases step with
+    | @block f s t engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have same : epochAt ⟨f, blockRun.processed⟩ = epochAt ⟨f, s⟩ := by
+        simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
+      refine ⟨pqM, same ▸ mono, ?_⟩
+      rw [same]
+      exact ScoresAtMost.of_blockKept (processBlock_blockKept blockRun.processedOk) held
+    | slot ok =>
+      obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pqM ok
+      have most := (Step.slot ok).chainStep.epoch_le_succ
+      have up : epochAt middle ≤ epochAt ⟨middle.fork, after⟩ := by
+        simp only [epochAt, getCurrentEpoch_toNat, advanceSlot_slot afterOk]
+        exact Nat.div_le_div_right (Nat.le_succ _)
+      obtain ⟨run, rfl⟩ := advanceSlot_steps afterOk
+      obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+      have cached : ScoresAtMost (bound + config.INACTIVITY_SCORE_BIAS.toNat *
+          (epochAt middle - epochAt x)) ⟨middle.fork, run.cached⟩ := by
+        intro altair
+        rw [cachedEq]
+        exact held altair
+      refine ⟨pqM, Nat.le_trans mono up, ?_⟩
+      intro altair score member
+      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      · -- An epoch raises each score by at most the bias, and the epoch count by one.
+        have raised := processEpoch_scoreBound altair (cached altair) epochedOk score member
+        have count : epochAt middle + 1 ≤ epochAt ⟨middle.fork, run.result⟩ ∨
+            epochAt ⟨middle.fork, run.result⟩ = epochAt middle := by omega
+        have grow : config.INACTIVITY_SCORE_BIAS.toNat * (epochAt middle - epochAt x) +
+            config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_BIAS.toNat *
+              (epochAt ⟨middle.fork, run.result⟩ - epochAt x) ∨
+            epochAt ⟨middle.fork, run.result⟩ = epochAt middle := by
+          rcases count with step | equal
+          · refine .inl ?_
+            rw [← Nat.mul_succ]
+            exact Nat.mul_le_mul_left _ (by omega)
+          · exact .inr equal
+        rcases grow with grow | equal
+        · omega
+        · -- The epoch boundary moves the slot into the next epoch.
+          exfalso
+          have sum := run.next_toNat
+          have zero : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+            simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using congrArg UInt64.toNat first
+          have eq : run.next.toNat / preset.SLOTS_PER_EPOCH.toNat =
+              middle.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+            simpa only [epochAt, getCurrentEpoch_toNat] using equal
+          have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+            rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with z | p
+            · rw [z, Nat.mod_zero] at zero
+              omega
+            · exact p
+          have := Nat.mod_add_div run.next.toNat preset.SLOTS_PER_EPOCH.toNat
+          have := Nat.mod_add_div middle.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+          have := Nat.mod_lt middle.state.slot.toNat positive
+          rw [eq, zero] at *
+          omega
+      · have kept := cached altair score (same ▸ member)
+        have : config.INACTIVITY_SCORE_BIAS.toNat * (epochAt middle - epochAt x) ≤
+            config.INACTIVITY_SCORE_BIAS.toNat * (epochAt ⟨middle.fork, run.result⟩ - epochAt x) :=
+          Nat.mul_le_mul_left _ (by omega)
+        omega
+
+end EthLib.Consensus
