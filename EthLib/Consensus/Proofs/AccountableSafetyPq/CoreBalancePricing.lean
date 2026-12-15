@@ -733,29 +733,78 @@ theorem KeptUnlessSlashed.of_processProposerSlashing {f : Fork} {checks : Signat
     KeptUnlessSlashed i s t :=
   .of_slashValidator (slashValidator_of_processProposerSlashing ok) i
 
+/-- One Electra slashing penalty keeps the registry, and every balance but a slashed one's. -/
+theorem applySlashingPenaltyElectra_keeps {f : Fork} {s t : BeaconState preset f}
+    {perIncrement : Gwei} {k : Nat} (ok : applySlashingPenaltyElectra s perIncrement k = .ok t) :
+    t.validators = s.validators ∧ ∀ i, slashedFlagAt s i ≠ some true →
+      actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, s⟩ i := by
+  unfold applySlashingPenaltyElectra at ok
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp ok
+  split at rest
+  · rename_i slashed
+    obtain ⟨due, -, rest⟩ := bind_ok_iff.mp rest
+    split at rest
+    · obtain ⟨penalty, -, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨index, indexOk, rest⟩ := bind_ok_iff.mp rest
+      have converted := Uint64.ofNatChecked_ok_iff.mp
+        (mapError_ok_iff.mp (liftAccessor_ok.mp indexOk))
+      obtain ⟨inside, rfl⟩ := decreaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp rest)
+      refine ⟨rfl, fun i open' => ?_⟩
+      -- The penalty writes position `k`, whose validator is slashed.
+      have readK : s.validators.data[k]? = some v := by
+        have read := liftAccessor_ok.mp found
+        unfold getValidatorAt at read
+        split at read
+        · rename_i w located
+          cases read
+          exact located
+        · simp only [bind_ok_iff] at read
+          obtain ⟨_, _, read⟩ := read
+          cases read
+      have other : index.toNat ≠ i := by
+        intro same
+        apply open'
+        rw [← same, converted.2]
+        simp [slashedFlagAt, readK, slashed]
+      simp [actualBalanceAt, BeaconState.putBalance, other]
+    · cases rest
+      exact ⟨rfl, fun _ _ => rfl⟩
+  · cases rest
+    exact ⟨rfl, fun _ _ => rfl⟩
+
+/-- A fold of Electra slashing penalties keeps the registry, and every unslashed balance. -/
+theorem foldlM_applySlashingPenaltyElectra_keeps {f : Fork} {perIncrement : Gwei} :
+    ∀ {indices : List Nat} {s t : BeaconState preset f},
+      indices.foldlM (applySlashingPenaltyElectra · perIncrement ·) s = .ok t →
+      t.validators = s.validators ∧ ∀ i, slashedFlagAt s i ≠ some true →
+        actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, s⟩ i
+  | [], _, _, ok => by
+    cases ok
+    exact ⟨rfl, fun _ _ => rfl⟩
+  | k :: rest, s, t, ok => by
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, first, tail⟩ := ok
+    obtain ⟨sameOne, keepOne⟩ := applySlashingPenaltyElectra_keeps first
+    obtain ⟨sameTwo, keepTwo⟩ := foldlM_applySlashingPenaltyElectra_keeps tail
+    refine ⟨sameTwo.trans sameOne, fun i open' => ?_⟩
+    have open'' : slashedFlagAt middle i ≠ some true := by
+      simpa only [slashedFlagAt, sameOne] using open'
+    rw [keepTwo i open'', keepOne i open']
+
 /-- From Electra, the epoch slashings pass keeps every position unless it is slashed.
 
-It lowers only the balances whose penalty is due, which needs the validator slashed.
+Each penalty returns the state at once for an unslashed validator, and writes only balances.
 
-It writes only balances, so it keeps every slashed flag. -/
+So it keeps every slashed flag, at any registry size. -/
 theorem KeptUnlessSlashed.of_processSlashings {f : Fork} (electra : .pectra ≤ f)
-    {s t : BeaconState preset f} (indexable : s.RegistryIndexable)
-    (ok : processSlashings s = .ok t) (i : Nat) : KeptUnlessSlashed i s t := by
-  have frame := processSlashings_frame ok
-  have validators : t.validators = s.validators := by rw [frame]
+    {s t : BeaconState preset f} (ok : processSlashings s = .ok t) (i : Nat) :
+    KeptUnlessSlashed i s t := by
+  simp only [processSlashings, electra, ↓reduceIte, bind_ok_iff] at ok
+  obtain ⟨_, _, _, _, _, _, _, _, fold⟩ := ok
+  obtain ⟨validators, kept⟩ := foldlM_applySlashingPenaltyElectra_keeps fold
   have flags : slashedFlagAt t i = slashedFlagAt s i := by
     simp only [slashedFlagAt, validators]
   refine ⟨fun open' => ?_, fun slashed => flags ▸ slashed⟩
-  obtain ⟨_, _, _, _, balances⟩ := processSlashings_balances_of_electra electra indexable ok
-  by_cases inside : i < s.validators.data.size
-  · obtain ⟨v, found, value⟩ := (balances i).1 inside
-    have notDue : ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v := by
-      intro due
-      apply open'
-      rw [flags]
-      simp [slashedFlagAt, found, due.1]
-    simp only [actualBalanceAt, value, notDue, ↓reduceIte, Option.map_map]
-    cases s.balances.data[i]? <;> simp
-  · simp only [actualBalanceAt, (balances i).2 (Nat.le_of_not_lt inside), Nat.le_refl]
+  rw [kept i (flags ▸ open')]
 
 end EthLib.Consensus
