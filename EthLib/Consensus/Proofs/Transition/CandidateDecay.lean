@@ -585,17 +585,17 @@ theorem Run.coreEntrant_of_decay {x y : ForkedBeaconState preset}
 
 /-- The horizon of the draws on mainnet at this base, with no slashing, cheap booking or carry.
 
-The PQ churn caps are 2,048 and 1,024 ETH per epoch.
+The PQ churn caps are 512 and 256 ETH per epoch, at Electra's maximum effective balance.
 
-At `p = EJECTION_BALANCE` that lets 192 validators leave per epoch.
+At `p = EJECTION_BALANCE` that lets 48 validators leave per epoch.
 
-So 8,192 open candidates keep `SLOTS_PER_EPOCH` for 42 epochs, and 100,000 for 520. -/
+So 8,192 open candidates keep `SLOTS_PER_EPOCH` for 170 epochs, and 100,000 for 2,082. -/
 theorem candidateHorizon_mainnet :
     let p := Config.mainnet.EJECTION_BALANCE.toNat
-    let churn := 2048 * 10 ^ 9 + 1024 * 10 ^ 9
-    churn / p = 192 ∧
-      (8192 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 42 ∧
-      (100000 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 520 := by
+    let churn := 512 * 10 ^ 9 + 256 * 10 ^ 9
+    churn / p = 48 ∧
+      (8192 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 170 ∧
+      (100000 - Preset.mainnet.SLOTS_PER_EPOCH.toNat) * p / churn = 2082 := by
   decide
 
 end EthLib.Consensus.DirectSafety

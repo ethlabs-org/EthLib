@@ -28,8 +28,8 @@ An open candidate is a candidate with no exit assigned.
 - The two queue budgets through `high`, divided by `p` (`queueBudget`): each queue's carry at `x`, plus its churn cap for each epoch from its open epoch at `x` to `high`.
 
 The churn caps `exitCap` and `cap` are parameters, as in the departure-window theorems before PQ.
-From PQ the total active balance is the attesting set's, at most `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ` (`pinCoreTotal_bounds`).
-So `pinExitChurn` and `pinConsolidationChurn` serve as the caps on a run from genesis: 2,048 and 1,024 ETH per epoch on mainnet at this base.
+From PQ the total active balance is the attesting set's, at most `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_ELECTRA` (`pinCoreTotal_bounds`).
+So `pinExitChurn` and `pinConsolidationChurn` serve as the caps on a run from genesis: 512 and 256 ETH per epoch on mainnet (`pinExitChurn_mainnet`, `pinConsolidationChurn_mainnet`).
 The proof matches each dropped, unslashed candidate to its departure charge (`departure_charge_of_assigned_lowered`), and the charge to its queue call (`Run.departureCallTraces_seatsLowered`).
 Distinct validators have distinct calls, and the calls of each queue fit its trace (`trace_window_envelope_from`).
 
@@ -69,8 +69,7 @@ The horizon, with no slashing, no cheap booking and no carry, at `p = 16 ETH`, i
 
 | Caps per epoch | Validators per epoch | N = 8,192 | N = 100,000 |
 |---|---|---|---|
-| 2,048 + 1,024 ETH (this base, `MAX_EFFECTIVE_BALANCE_PQ = 8,192 ETH`) | 192 | 42 epochs | 520 epochs (about 2.3 days) |
-| 512 + 256 ETH (after the Electra maximum of c49bb00df) | 48 | 170 epochs | 2,082 epochs (about 9.3 days) |
+| 512 + 256 ETH (this base, Electra's maximum effective balance of 2,048 ETH) | 48 | 170 epochs (about 18 hours) | 2,082 epochs (about 9.3 days) |
 
 These are worst cases, when the attesting set holds its maximum total; each block's slashings remove at most 80 more.
 
