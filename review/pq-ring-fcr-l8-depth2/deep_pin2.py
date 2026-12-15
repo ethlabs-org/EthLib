@@ -95,17 +95,27 @@ def unfixed_ends(depth):
     return max(0, depth - 1 - SEED)
 
 
+def charged_ends(depth):
+    """
+    The ends of one branch that `pinDepartedRise` charges: every end, `depth - 1`.
+
+    Before pq-orbit-swarm task 350 it charged only the unfixed ends, `unfixed_ends(depth)`.
+    """
+    return max(0, depth - 1)
+
+
 def unfixed_rise(depth):
     """
-    The departed-key rise past the fixed epoch, in ETH, charged on its own.
+    The departed-key rise at every end, in ETH, charged on its own.
 
-    A key funded at such an end activates after the end's fixed epoch, so it is no riser there.
+    A key funded past the end's fixed epoch is no riser there.
+    At the first `SEED + 1` ends a deep key not activated by the fixed epoch can be funded too.
     Its rise is a processed deposit, at most `DEPOSIT_CHURN` per end.
     Each of at most 16 funded keys per end can also round up by the upward band, 1.25 ETH.
     It takes the end's largest rise coefficient, 3 on A and 6 on B.
     The deposit carry at the finalized state is 0 on the steady row.
     """
-    return (RISE_A + RISE_B) * (DEPOSIT_CHURN + FUNDED_BANDS) * unfixed_ends(depth)
+    return (RISE_A + RISE_B) * (DEPOSIT_CHURN + FUNDED_BANDS) * charged_ends(depth)
 
 
 def linear_falls(depth):
@@ -253,7 +263,7 @@ def ring_section(margin):
         f" Its 80% margin is {PA.eth(int(margin))} ETH, of its core's"
         f" {CORE_SIZE * RING_CAP:,} ETH.",
         "",
-        "| Depth | Post-split envelope | Rise past the fixed epoch | Parts form (in force) |"
+        "| Depth | Post-split envelope | Departed rise, every end | Parts form (in force) |"
         " Margin used |",
         "|---:|---:|---:|---:|---:|",
     ]
@@ -323,7 +333,7 @@ def main():
         "",
         f"The shared Threshold row, whose keys hold 2,048 ETH under a {WIDE_CAP:,} ETH cap.",
         "",
-        "| Depth | Post-split envelope | Rise past the fixed epoch | Booking repricing |"
+        "| Depth | Post-split envelope | Departed rise, every end | Booking repricing |"
         " Parts form (in force) | Margin used | Former interim form | Margin used |",
         "|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]

@@ -2021,11 +2021,15 @@ At every depth `keyBridge_le` bounds one key's events by `3` per branch (`PinDee
 def pinDeepBridgeBound (state finalizedState : BeaconState preset fork) : ℕ :=
   8 * ∑ i ∈ pinBridgeEnvelope state finalizedState, pinBridgeExposure state finalizedState i
 
-/-- The rise of keys that the branches fund past their fixed epochs, at depth `d`.
+/-- The rise of keys that the branches fund outside the kept rise, at depth `d`.
 
-Each branch crosses `d - (MAX_SEED_LOOKAHEAD + 1)` ends whose fixed epoch the window passes.
+Each branch crosses at most `d - 1` ends, and each end is charged.
 
-A key funded at such an end is no riser there, so its rise is a processed deposit.
+Past the fixed epochs a funded key is no riser, so its rise is a processed deposit.
+
+Early ends can fund a deep key not yet activated by their fixed epoch (pq-orbit-swarm task 350).
+
+The kept rise covers only risers, so that key's deposit is charged here too.
 
 Those are at most `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` per end, besides the split's carry.
 
@@ -2039,7 +2043,7 @@ It stays separate until a joint form with `keptRise`'s deposit term lands (task 
 def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
   (3 + 6) * (config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
       preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand) *
-    (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
+    (depth - 1)
 
 /-- From PQ past depth 4, the call's allowance for its balance drift since the split.
 
