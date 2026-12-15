@@ -289,6 +289,70 @@ theorem coreUpdate_retained_mem_target_of_short
   rw [List.take_of_length_le (by omega)]
   exact inSorted v member
 
+/-- A list's sum is at most another's when it is no longer and each of its values is at most each
+of the other's. -/
+private theorem sum_le_of_each_le (f : ValidatorIndex → ℕ) :
+    ∀ (low high : List ValidatorIndex), low.length ≤ high.length →
+      (∀ d ∈ low, ∀ a ∈ high, f d ≤ f a) → (low.map f).sum ≤ (high.map f).sum
+  | [], _, _, _ => by simp
+  | _ :: _, [], short, _ => by simp at short
+  | d :: low, a :: high, short, each => by
+    simp only [List.map_cons, List.sum_cons]
+    have head := each d List.mem_cons_self a List.mem_cons_self
+    have tail := sum_le_of_each_le f low high (by simpa using short)
+      fun d' inLow a' inHigh => each d' (List.mem_cons_of_mem _ inLow) a' (List.mem_cons_of_mem _ inHigh)
+    omega
+
+/-- **Stake in the selection state.** The new core weighs at least the retained core, both at the
+effective balances of the update's input state.
+
+Exits and balance changes can still lower core stake across epochs. -/
+theorem coreUpdate_stake_retained_le
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = []) :
+    stake (effectiveBalanceNat state) retained.toFinset ≤
+      stake (effectiveBalanceNat state) core.toFinset := by
+  obtain ⟨sorted, staying, staying', displaced, admitted, retainedNodup, sortedNodup, -, -, -, -,
+    targetEq, stayingPerm, -, stayingEq, prefixOk, pops, -, -, corePerm⟩ :=
+    ranked_view candidatesOk computed retainedOk targetOk ranked
+  have stayingNodup : (staying' ++ displaced).Nodup :=
+    stayingEq ▸ stayingPerm.nodup_iff.mpr retainedNodup
+  have targetNodup : target.Nodup := targetEq ▸ sortedNodup.sublist (List.take_sublist _ _)
+  have admittedNodup : admitted.Nodup := (targetNodup.filter _).sublist prefixOk.sublist
+  have admittedNew : ∀ a ∈ admitted, a ∉ retained := fun a member inRetained => by
+    have := (List.mem_filter.mp (prefixOk.subset member)).2
+    simp [inRetained] at this
+  have coreNodup : (staying' ++ admitted).Nodup := by
+    refine List.nodup_append.mpr ⟨(List.nodup_append.mp stayingNodup).1, admittedNodup, ?_⟩
+    intro x inStaying y inAdmitted same
+    subst same
+    exact admittedNew x inAdmitted
+      (stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_left _ inStaying))
+  have each : ∀ d ∈ displaced, ∀ a ∈ admitted,
+      effectiveBalanceNat state d ≤ effectiveBalanceNat state a := by
+    intro d inDisplaced a inAdmitted
+    have dRetained : d ∈ retained := stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_right _ inDisplaced)
+    have dGone : d ∉ core := fun inCore => by
+      rcases List.mem_append.mp (corePerm.mem_iff.mp inCore) with early | late
+      · exact (List.nodup_append.mp stayingNodup).2.2 d early d inDisplaced rfl
+      · exact admittedNew d late dRetained
+    exact (coreUpdate_admitted_rankLt candidatesOk computed retainedOk targetOk ranked
+      (corePerm.mem_iff.mpr (List.mem_append_right _ inAdmitted)) (admittedNew a inAdmitted)
+      dRetained dGone).2
+  have low := sum_le_of_each_le (effectiveBalanceNat state) displaced admitted pops each
+  unfold stake
+  rw [List.sum_toFinset _ retainedNodup, List.sum_toFinset _ (corePerm.nodup_iff.mpr coreNodup),
+    stayingPerm.symm.map _ |>.sum_eq, corePerm.map _ |>.sum_eq, stayingEq]
+  simp only [List.map_append, List.sum_append]
+  change (displaced.map (effectiveBalanceNat state)).sum ≤
+    (admitted.map (effectiveBalanceNat state)).sum at low
+  have eta : (fun v => effectiveBalanceNat state v) = effectiveBalanceNat state := rfl
+  rw [eta]
+  omega
+
 end Ranked
 
 end EthLib.Consensus
