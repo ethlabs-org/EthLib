@@ -82,8 +82,10 @@ theorem epochStart_of_branch {g : ForkedBeaconState preset} {b split : BeaconSta
     have divides := slot_dvd_of_crossing ok cross
     have first : as.slot % preset.SLOTS_PER_EPOCH = 0 :=
       UInt64.toNat_inj.mp (by rw [UInt64.toNat_mod, Nat.mod_eq_zero_of_dvd divides]; rfl)
-    have bandedAs := hysteresis_of_run_slot genesis bands caps activation (toSt.append fromSt) ok
-      first fun early => (Nat.lt_irrefl _ early).elim
+    -- The slot starts at PQ, so it crosses no upgrade and leaves no cap gap.
+    have bandedAs := (hysteresis_of_run_slot genesis bands caps activation (toSt.append fromSt) ok
+      first fun early => (Nat.lt_irrefl _ early).elim).hysteresis
+        fun _ gap => (Nat.lt_irrefl _ gap.1).elim
     refine ⟨as, ⟨(toSt.append fromSt).snoc (.slot ok)⟩, ⟨.nil⟩, bandedAs, ?_, rfl,
       UInt64.le_trans fixedSt (activityFixedEpoch_mono (UInt64.le_iff_toNat_le.mpr (by
         have := congrArg UInt64.toNat epochM; dsimp only at this crossNat ⊢; omega)))⟩
@@ -101,6 +103,8 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
+    (capsAligned : MaxEffectiveBalancesAligned preset)
     (window : RingWindow preset) (delays : config.UpgradeDelayFits)
     (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
     (hysteresis : Hysteresis b)
@@ -156,7 +160,7 @@ theorem end_bounds {g : ForkedBeaconState preset} {b split last anc : BeaconStat
     exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Array.getElem?_eq_some_iff.mp found).1,
       up, Finset.mem_image_of_mem _ key⟩
   · exact pinEndFall_le_falls (anc := anc) (windowEnd := windowEnd) (Nat.le_refl _) genesis
-      (toSt.append fromSt) computed .nil rfl (by
+      (toSt.append fromSt) capsAligned computed .nil rfl (by
         have h3 : (getCurrentEpoch z).toNat = (getCurrentEpoch st).toNat := congrArg _ epochM
         dsimp only; omega) within bands withdrawDelay caps window delays risers clean
 

@@ -141,10 +141,13 @@ The floor is the smaller of its balance before the block and an amount `L` withi
 
 After the block, its balance plus what the block's recorded passes charge it is at least the floor.
 
-It must exit after the epoch, read after the block, and stay within its own cap. -/
+It must exit after the epoch, read after the block, and stay within its own cap.
+
+Each sweep threshold before the block must be at least the activation balance, as on a run. -/
 theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset fork}
     {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
     (caps : CapOrder preset) (within : t.RegistryWithinLimit) (ordered : ExitsOrdered s)
+    (floored : SweepThresholdsFloored s)
     (computed : processBlock config checks engine s block = .ok t)
     {events : List (BalanceEvent preset)}
     (replayed : gloasBlockBalanceReplay (config := config) (checks := checks)
@@ -181,13 +184,14 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
       (registryLifecycle_processOperations operatedOk)
   -- The payload of the parent keeps the floor and the record of the validator.
   obtain ⟨wp, foundP, -, laterP, -, -⟩ :=
-    processParentExecutionPayload_floor caps ordered paid lifeTail found later capped exiting
+    processParentExecutionPayload_floor caps ordered floored paid lifeTail found later capped
+      exiting
   have floorP := processParentExecutionPayload_capFloor paid found limit
   -- The payload lowers no cap, so `L` stays within the cap of the record.
   have limitP : L ≤ (withdrawalMaxEffectiveBalance preset fork wp).toNat := by
     obtain ⟨wp', foundP', raised⟩ :=
-      Internal.withdrawalMaxEffectiveBalance_processParentExecutionPayload caps paid v.toNat val
-        found
+      Internal.withdrawalMaxEffectiveBalance_processParentExecutionPayload caps floored paid v.toNat
+        val found
     rw [foundP, Option.some.injEq] at foundP'
     subst wp'
     exact limit.trans (UInt64.le_iff_toNat_le.mp raised)

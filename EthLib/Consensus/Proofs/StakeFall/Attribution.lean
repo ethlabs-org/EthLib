@@ -195,7 +195,8 @@ theorem run_floor {g R z y : ForkedBeaconState preset}
         Nat.le_trans (registryGrows_of_chainSteps after.chainSteps) within
       have foundV : s.validators.data[(UInt64.ofNat i).toNat]? = some val := by
         rw [small]; exact found
-      have block := block_floor fork caps blockWithin holds.exitsOrdered processed blockReplay
+      have block := block_floor fork caps blockWithin holds.exitsOrdered
+        (reach.sweepThresholdsFloored genesis caps) processed blockReplay
         foundV later capped L limitM exiting
       rw [small] at block
       change min (actualBalanceAt ⟨f, s⟩ i) L ≤
