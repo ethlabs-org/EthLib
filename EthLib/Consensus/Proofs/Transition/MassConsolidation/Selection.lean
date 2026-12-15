@@ -160,7 +160,9 @@ A pair is selected exactly when an entry of its source names its target, another
 
 The target must hold a self-registration, with no match on data or threshold (6f8de97e2).
 
-No validator's derived key may equal that self-registration's key. -/
+No validator's derived key may equal that self-registration's key, nor the source entry's key.
+
+Both come from `get_validator_pq_registrations` (a38bf7c07, fork.md :81–97). -/
 theorem mem_getConsolidationTargets_iff {s : BeaconState preset .hegota}
     (owners : OwnersDistinct s (by decide))
     {source target : ValidatorIndex} :
@@ -169,16 +171,18 @@ theorem mem_getConsolidationTargets_iff {s : BeaconState preset .hegota}
         r.validatorIndex = source ∧ r.targetIndex = target ∧
         ∃ t ∈ (s.validatorPqRegistrations (by decide)).data,
           t.validatorIndex = target ∧ t.targetIndex = target ∧
-          (∀ v ∈ s.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) := by
+          (∀ v ∈ s.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) ∧
+          (∀ v ∈ s.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey r.pqData) := by
   constructor
   · intro member
     obtain ⟨r, rIn, entry, rSource, rTarget, t, tIn, tTarget⟩ :=
-      getConsolidationTargets_mem rfl _ member
+      getConsolidationTargets_mem_getter rfl _ member
+    obtain ⟨rIn, rFresh⟩ := mem_getValidatorPqRegistrations.mp rIn
     obtain ⟨tIn, self, fresh⟩ := mem_upgradeValidatorRegistrations.mp tIn
     simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
     refine ⟨fun same => entry (by rw [rSource, rTarget]; exact same.symm), r, rIn, rSource, rTarget,
-      t, tIn, tTarget, self.trans tTarget, fresh⟩
-  · rintro ⟨apart, r, rIn, rfl, rfl, t, tIn, tOwner, tSelf, fresh⟩
+      t, tIn, tTarget, self.trans tTarget, fresh, rFresh⟩
+  · rintro ⟨apart, r, rIn, rfl, rfl, t, tIn, tOwner, tSelf, fresh, rFresh⟩
     have kept : t ∈ upgradeValidatorRegistrations s :=
       mem_upgradeValidatorRegistrations.mpr ⟨tIn, tSelf.trans tOwner.symm, fresh⟩
     have entry : isConsolidationEntry r = true := by
@@ -196,7 +200,12 @@ theorem mem_getConsolidationTargets_iff {s : BeaconState preset .hegota}
       exact mem_setConsolidationTarget_self _ _ _
     unfold getConsolidationTargets
     rw [← Array.foldl_toList]
-    exact mem_foldl_add adds _ _ owners (Array.mem_toList_iff.mpr rIn)
+    refine mem_foldl_add adds _ _ ?_
+      (Array.mem_toList_iff.mpr (mem_getValidatorPqRegistrations.mpr ⟨rIn, rFresh⟩))
+    -- The getter keeps a sublist of the registrations, so their owners stay distinct.
+    unfold OwnersDistinct at owners
+    rw [getValidatorPqRegistrations_eq_filter, Array.toList_filter]
+    exact owners.sublist (List.filter_sublist.map _)
 
 /-- `get_consolidation_targets` returns each source once, as a dictionary does. -/
 theorem getConsolidationTargets_sources_nodup (s : BeaconState preset .hegota) :
@@ -299,7 +308,8 @@ theorem mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff
         ∃ t ∈ (pre.validatorPqRegistrations (by decide)).data,
           t.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ∧
           t.validatorIndex = target ∧ t.targetIndex = target ∧
-          (∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) := by
+          (∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey t.pqData) ∧
+          (∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey r.pqData) := by
   rw [mem_getConsolidationTargets_iff (ownersDistinct_removeUnfinalizedPqRegistrations owners)]
   constructor
   · rintro ⟨apart, r, rIn, rSource, rTarget, t, tIn, tail⟩
@@ -340,5 +350,49 @@ theorem getConsolidationTargets_removeUnfinalizedPqRegistrations_ne_of_late
     subst this
     omega
   exact ⟨uSource ▸ only u uIn uSlot, tOwner ▸ only t tIn tSlot⟩
+
+/-! ## An unfinalized consolidation never applies -/
+
+/-- **Each pair that the upgrade applies rests on two finalized entries.**
+
+`upgrade_to_pq` first drops every registration last written after the finalized slot (a38bf7c07).
+
+Then the registration pass applies a sublist of `get_consolidation_targets` of the filtered state.
+
+So the source's consolidation entry and the target's self-registration are finalized in `pre`.
+
+No premise on `pre` is needed. -/
+theorem appliedConsolidations_finalized {pre : BeaconState preset .hegota}
+    {source target : ValidatorIndex}
+    (member : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre)) :
+    (∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      r.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ∧
+      r.validatorIndex = source ∧ r.targetIndex = target) ∧
+    (∃ t ∈ (pre.validatorPqRegistrations (by decide)).data,
+      t.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat ∧
+      t.validatorIndex = target ∧ t.targetIndex = target) := by
+  obtain ⟨r, rIn, -, rSource, rTarget, t, tIn, tOwner⟩ :=
+    getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist _).subset member)
+  obtain ⟨rIn, rSlot⟩ := mem_removeUnfinalizedPqRegistrations.mp rIn
+  obtain ⟨tIn, tSelf, -⟩ := mem_upgradeValidatorRegistrations.mp tIn
+  obtain ⟨tIn, tSlot⟩ := mem_removeUnfinalizedPqRegistrations.mp tIn
+  exact ⟨⟨r, rIn, rSlot, rSource, rTarget⟩, ⟨t, tIn, tSlot, tOwner, tSelf.trans tOwner⟩⟩
+
+/-- **An unfinalized consolidation never applies.**
+
+Let every registration of `source` in `pre` be last written after the finalized slot.
+
+Then the upgrade applies no pair with that source.
+
+This holds at the level of pairs only: `source` may still receive the balance of another source. -/
+theorem appliedConsolidations_unfinalized {pre : BeaconState preset .hegota}
+    {source : ValidatorIndex}
+    (late : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = source →
+      pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < r.slot.toNat)
+    (target : ValidatorIndex) :
+    (source, target) ∉ appliedConsolidations (removeUnfinalizedPqRegistrations pre) := by
+  intro member
+  obtain ⟨⟨r, rIn, slot, named, -⟩, -⟩ := appliedConsolidations_finalized member
+  exact absurd slot (Nat.not_le_of_lt (late r rIn named))
 
 end EthLib.Consensus.MassConsolidation

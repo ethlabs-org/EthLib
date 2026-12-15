@@ -1859,7 +1859,7 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
       obtain ⟨u, read, far, -⟩ :=
         filtered r (mergeConsolidationRegistrations_registrations merge r
-          (Array.mem_filter.mp member).1)
+          (mem_getValidatorPqRegistrations.mp (Array.mem_filter.mp member).1).1)
       rw [named, found] at read
       cases read
       exact absurd far assigned

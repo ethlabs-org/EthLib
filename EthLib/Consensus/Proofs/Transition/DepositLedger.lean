@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
+import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 
 /-!
 # Proofs: the ledger of a deposit from PQ
@@ -353,7 +354,11 @@ theorem applyPendingDeposit_lost_judgedWhenApplied (pq : .pq ≤ fork)
 
 /-! ## (d): the upgrade -/
 
-/-- **The upgrade to PQ keeps the balances, and removes from the queue only case (d).**
+/-- **The upgrade to PQ raises no balance sum, and removes from the queue only case (d).**
+
+Its registration pass moves a consolidated source's balance to its target, or moves nothing.
+
+So the sum of the balances does not rise; this line keeps the merge, which pq-ring removed.
 
 The pending amounts after it, plus those of the deposits it removes, are those before it.
 
@@ -364,7 +369,7 @@ The deposits it keeps stay in order (`computePendingDepositsWith_kept`).
 Each keeps its credentials, amount, signature and slot. -/
 theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    balanceSum post = balanceSum pre ∧
+    balanceSum post ≤ balanceSum pre ∧
       pendingAmount (post.pendingDeposits (by decide)).data.toList +
           pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
             fun deposit => !keptAtPqUpgrade pre deposit) =
@@ -372,9 +377,13 @@ theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
       ∀ deposit, keptAtPqUpgrade pre deposit = false ↔
         deposit.pubkey ∉ validatorKeys pre ∧ isLegacyPubkey deposit.pubkey.bytes = false := by
   refine ⟨?_, upgradeToPq_pendingAmount ok, fun _ => keptAtPqUpgrade_eq_false_iff⟩
-  have balances := upgradeToPq_balances ok rfl
-  unfold balanceSum
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  have balances := upgradeToPq_balances ok merge
+  have lowered := (mergeConsolidationRegistrations_within merge).2
+  have filtered : balanceSum (removeUnfinalizedPqRegistrations pre) = balanceSum pre := rfl
+  unfold balanceSum at lowered filtered ⊢
   rw [balances]
+  exact filtered ▸ lowered
 
 /-! ## Postponed deposits hold the queue
 

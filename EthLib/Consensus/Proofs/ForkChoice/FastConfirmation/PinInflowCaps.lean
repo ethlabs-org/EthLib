@@ -51,13 +51,15 @@ theorem ExitedCapSame.of_far {old new : Validator} (far : old.exitEpoch = FAR_FU
     (flag : old.slashed = true → new.slashed = true) : ExitedCapSame preset fork old new :=
   ⟨flag, fun exited => absurd far exited⟩
 
-/-- A write that keeps the exit, the effective balance and the credentials. -/
+/-- A write that keeps the exit, the effective balance, the credentials and the sweep threshold. -/
 theorem ExitedCapSame.of_fields {old new : Validator}
     (flag : old.slashed = true → new.slashed = true) (exit : new.exitEpoch = old.exitEpoch)
     (effective : new.effectiveBalance = old.effectiveBalance)
-    (credentials : new.withdrawalCredentials = old.withdrawalCredentials) :
+    (credentials : new.withdrawalCredentials = old.withdrawalCredentials)
+    (threshold : new.sweepThreshold = old.sweepThreshold) :
     ExitedCapSame preset fork old new :=
-  ⟨flag, fun _ => ⟨exit, effective, withdrawalMaxEffectiveBalance_of_credentials credentials⟩⟩
+  ⟨flag, fun _ => ⟨exit, effective,
+    withdrawalMaxEffectiveBalance_of_credentials credentials threshold⟩⟩
 
 /-- Each validator of a state stays at its index, and its later record relates to it.
 
@@ -157,7 +159,7 @@ private theorem exitedCapKept_slashValidator {slashedIndex : ValidatorIndex}
     rw [done, run.validators_result]
   exact (exitedCapKept_initiateValidatorExit run.exitedOk).trans <|
     ((ExitedCapKept.setValidator run.validatorOk run.markedOk
-      (.of_fields (fun _ => rfl) rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
+      (.of_fields (fun _ => rfl) rfl rfl rfl rfl)).trans (by exact .of_data rfl)).trans <|
     (ExitedCapKept.decreaseBalance run.loweredOk).trans <|
     (ExitedCapKept.increaseBalance run.raisedOk).trans <|
     (ExitedCapKept.increaseBalance run.lastOk).trans (.of_data (by rw [cancelled]))
