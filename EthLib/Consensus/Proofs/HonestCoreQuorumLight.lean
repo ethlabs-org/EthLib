@@ -225,4 +225,145 @@ theorem stake_read_inter_le {x after : BeaconState preset .pq}
       Finset.inter_subset_left ((Finset.card_le_card Finset.inter_subset_right).trans small)
     omega
 
+/-- **The quorum premise at the end of `e + 2`, with the excluded stake read at `x`.**
+
+This is the `e + 2` case of `quorum_of_x`, with `L` in place of `N · M`.
+
+`L` is `top_x(C(e+1), N) + 2R + carry_x + C`.
+
+The excluded core members were in `x`'s core of `e + 1`, or the update at `e` admitted them.
+
+The first weigh at most `top_x + 2R`, and the second at most the carry and the churn. -/
+theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {x t : BeaconState preset .pq} (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩)
+    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    (two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2)
+    {attestingSet : AttestingSet preset}
+    (read : getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet)
+    {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F N C : Nat}
+    (subsetRises : ∀ (s u : BeaconState preset .pq),
+      Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
+      Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
+      (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+      ∀ S ⊆ attestingSet.core.data.toList.toFinset,
+        stake (fun v => balanceAt u v.toNat) S ≤ stake (fun v => balanceAt s v.toNat) S + R)
+    (falls : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
+      Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
+      (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+        stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+          stake (fun v => balanceAt u v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (count : (committees.flatMap Array.toList).toFinset.card ≤ N)
+    (churns : ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
+      getCurrentEpoch update = getCurrentEpoch x →
+      ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
+    (active : ∀ v ∈ honest.filter
+      (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
+      isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
+        2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F) +
+        (2 * R + 3 * F + 3 * (topStake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N + 2 * R +
+            (x.coreEntryBalance (by decide)).toNat + C)) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+      3 * stake (fun index => balanceAt t index.toNat)
+        (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
+    := by
+  classical
+  obtain ⟨mid, update, after, input, updateEpoch, readEq, coreEq, same, moved, ⟨toAfter⟩, ⟨post⟩,
+    carry⟩ := Run.core_two_epochs lookahead three (Nat.le_refl _) run sized nodup two
+  have tEarly : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 := Nat.le_of_eq two
+  have afterEarly : (getCurrentEpoch after).toNat ≤ (getCurrentEpoch x).toNat + 2 := by omega
+  -- The update's margin, from `x`.
+  have netRises : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
+      Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
+      (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+        stake (fun v => balanceAt u v.toNat) attestingSet.core.data.toList.toFinset ≤
+          stake (fun v => balanceAt s v.toNat) attestingSet.core.data.toList.toFinset + R :=
+    fun s u first second early set readU =>
+      rise_of_subsetRise (subsetRises s u first second early set readU)
+  have atUpdate := updateMargin_of_x lookahead three input updateEpoch readEq honest
+    (S := 2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F + 3 * (
+      topStake (fun v => balanceAt x v.toNat)
+        (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N +
+        2 * R + (x.coreEntryBalance (by decide)).toNat + C)))
+    netRises falls (by omega)
+  have churnLe := churns mid update input updateEpoch
+  have activeU := input.active_of_x seedLookahead updateEpoch active
+  obtain ⟨-, next, -, -, -, -, -, updated⟩ := input
+  have edge : processAttestingSetUpdate config update (by decide) = .ok next := by
+    have := EpochStage.action_cases.mp updated
+    simpa only [EpochStage.Edge, show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceDIte] using this
+  have quorum := updateWritten_honestQuorum lookahead edge
+    (honest.filter (· ∈ Models.Network.updateRead (by decide) update))
+    (fun _ member => (Finset.mem_filter.mp member).2)
+    (by rw [readEq]; exact activeU) churnLe
+    (2 * R + 3 * F + 3 * (
+      topStake (fun v => balanceAt x v.toNat)
+        (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N +
+        2 * R + (x.coreEntryBalance (by decide)).toNat + C))
+    (by omega)
+  -- The written core is the one `t` reads.
+  have epochT : getCurrentEpoch x + 2 = getCurrentEpoch t := UInt64.toNat_inj.mp (by
+    rw [UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl,
+      Nat.mod_eq_of_lt (two ▸ (getCurrentEpoch t).toNat_lt)]
+    omega)
+  have written : Models.Network.updateWritten config (by decide) update =
+      attestingSet.core.data.toList.toFinset := by
+    rw [← coreEq, epochT, Models.Network.heldCore_of_ok read]
+  have admitted := updateWritten_admitted_le lookahead edge churnLe
+  rw [written, readEq] at admitted
+  rw [written, ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same),
+    ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)] at quorum
+  rw [← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)] at admitted
+  -- The excluded stake: members of `x`'s core of `e + 1`, then the admitted.
+  have excluded : stake (fun v => balanceAt t v.toNat)
+      (attestingSet.core.data.toList.toFinset ∩ (committees.flatMap Array.toList).toFinset) ≤
+      (topStake (fun v => balanceAt x v.toNat)
+        (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) N +
+        2 * R + (x.coreEntryBalance (by decide)).toNat + C) := by
+    have rise := subsetRises after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read
+      (attestingSet.core.data.toList.toFinset ∩ (committees.flatMap Array.toList).toFinset)
+      Finset.inter_subset_left
+    have cover :
+        attestingSet.core.data.toList.toFinset ∩ (committees.flatMap Array.toList).toFinset ⊆
+          ((Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) ∩
+              (committees.flatMap Array.toList).toFinset) ∪
+            (attestingSet.core.data.toList.toFinset \
+              (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1))) := by
+      intro v member
+      obtain ⟨inW, inT⟩ := Finset.mem_inter.mp member
+      by_cases old : v ∈ (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1))
+      · exact Finset.mem_union_left _ (Finset.mem_inter.mpr ⟨old, inT⟩)
+      · exact Finset.mem_union_right _ (Finset.mem_sdiff.mpr ⟨inW, old⟩)
+    have split := (stake_mono (w := fun v => balanceAt after v.toNat) cover).trans
+      (stake_union_le _ _)
+    have readPart := stake_read_inter_le lookahead three toAfter moved
+      (fun set readAfter => subsetRises x after ⟨.nil⟩ ⟨toAfter⟩ afterEarly set readAfter)
+      (committees.flatMap Array.toList).toFinset count
+    omega
+  have sub : honest.filter (· ∈ attestingSet.core.data) ⊆
+      attestingSet.core.data.toList.toFinset := by
+    intro v member
+    simpa using (Finset.mem_filter.mp member).2
+  have more : (honest.filter (· ∈ Models.Network.updateRead (by decide) update)).filter
+      (· ∈ attestingSet.core.data.toList.toFinset) ⊆
+      honest.filter (· ∈ attestingSet.core.data) := by
+    intro v member
+    simp only [Finset.mem_filter, List.mem_toFinset, Array.mem_toList_iff] at member ⊢
+    exact ⟨member.1.1, member.2⟩
+  have moreStake := stake_mono (w := fun v => balanceAt after v.toNat) more
+  exact quorum_of_margin_excluded sub
+    (netRises after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read)
+    (falls after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read) excluded (by omega)
+
 end EthLib.Consensus
