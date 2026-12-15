@@ -806,7 +806,9 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
   spent : coreAdmittedSum config pq updates + 2 * coreDisplacedSum config pq updates +
       (state.coreEntryBalance pq).toNat ≤
     (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates
-  /-- Each limit read is within the churn bound. -/
+  /-- The limits read sum to at most `d` times the churn bound.
+
+  Each limit is within it inside the induction; only the sum is kept here. -/
   limits : coreEntryLimitSum config updates ≤ updates.length * churn
   /-- A member of a core that the state holds was in one the source holds, or an update admitted it.
   -/

@@ -21,9 +21,15 @@ A rise of a member's effective balance after its admission is a separate term.
 
 A full core of members at the cap costs three caps a seat: the entrant, and twice the one it pops.
 
-The decided figures below are the fewest epochs to take a third or two thirds of it that way.
+The decided figures below are the fewest epochs whose budget covers a third or two thirds that way.
+
+They are tight for the inequality.
+
+No run that realizes the largest carry, the rankings or that throughput is exhibited.
 
 The upgrade to PQ fills the core with no budget, so stake placed before the fork is not paced.
+
+Pacing starts with the first regular PQ update; later admissions of that stake still pay.
 -/
 
 @[expose] public section
@@ -48,7 +54,7 @@ They are the carry at `source` and the sum of the `d` churn limits read.
 
 The carry at `source` is below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or zero.
 
-Each limit is at most `coreEntryChurnCap`; no departures term enters. -/
+The limits sum to at most `d` times `coreEntryChurnCap`; no departures term enters. -/
 theorem Run.coreSpend_of_genesis {config : Config} {checks : SignatureChecks}
     (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) (pq : .pq ≤ fork) {g : ForkedBeaconState preset}
@@ -135,24 +141,47 @@ theorem Run.CoreLedger.gain_covered {config : Config} {checks : SignatureChecks}
 
 Priced at the end state instead, the gain is not bounded by the spend.
 
-Take one update, a zero carry and a limit `c`, and a set of two validators.
+`endPriceGain_exceeds` is a pricing control: it checks the two sums, not a reachable run.
 
-One of them is seated at the start; the update admits the other at its price `c`.
+Take a zero carry and a limit `c`, and a set `S` of two validators `a` and `b`.
 
-A top-up of 1 ETH to the seated one is applied before the end.
+The start core is `{a}` and the end core `{a, b}`; an update admits `b` at its price `c`.
 
-At the end state's prices the set gained `c` and 1 ETH, above the bound `c`.
+At the end `b` weighs `c` and 1 ETH, after a top-up, a consolidation into it, or rewards.
 
-A top-up, a consolidation into a seated target, or rewards can raise a seated member's balance.
+None of those reads the core churn.
 
-None of them reads the core churn.
+At end prices, the set's stake in the end core less that in the start core is `c` and 1 ETH.
+
+That is above the bound `c`.
+
+A rise of the seated `a` would cancel in that difference; the entrant's rise does not.
+
+It is not a one-update run: effective balances update before the core update in an epoch.
+
+So the rise lands at a later boundary, which reads another limit as well.
 
 That rise is a separate term, which the window bound of the effective balance prices per member.
 -/
 
-/-- Priced at the end state, a holder's gain exceeds the spend: the control of the narrowing. -/
-theorem endPriceGain_exceeds (c : ℕ) : 0 + c < c + 1000000000 := by
-  omega
+/-- Priced at the end state, a holder's gain exceeds the spend: a pricing control.
+
+`b` is admitted at `c` and weighs `c` and 1 ETH at the end; `a` is seated throughout. -/
+theorem endPriceGain_exceeds (c : ℕ) :
+    let S : Finset ValidatorIndex := {0, 1}
+    let startCore : Finset ValidatorIndex := {0}
+    let endCore : Finset ValidatorIndex := {0, 1}
+    let atAdmission : ValidatorIndex → ℕ := fun v => if v = 1 then c else 32000000000
+    let atEnd : ValidatorIndex → ℕ := fun v => if v = 1 then c + 1000000000 else 32000000000
+    stake atAdmission (S ∩ (endCore \ startCore)) = c ∧
+      stake atEnd (S ∩ endCore) - stake atEnd (S ∩ startCore) = c + 1000000000 ∧
+      0 + c < stake atEnd (S ∩ endCore) - stake atEnd (S ∩ startCore) := by
+  have inter : ({0, 1} : Finset ValidatorIndex) ∩ {0, 1} = {0, 1} := Finset.inter_self _
+  have start : ({0, 1} : Finset ValidatorIndex) ∩ {0} = {0} := by decide
+  have admitted : ({0, 1} : Finset ValidatorIndex) ∩ ({0, 1} \ {0}) = {1} := by decide
+  simp only [inter, start, admitted, stake, Finset.sum_singleton,
+    Finset.sum_pair (show (0 : ValidatorIndex) ≠ 1 by decide)]
+  simp
 
 /-- The effective balance of a full mainnet core at the cap: 12,582,912 ETH. -/
 theorem fullCore_mainnet :
@@ -166,7 +195,7 @@ theorem seatPrice_mainnet : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toN
     6144000000000 := by
   decide
 
-/-- A third of a full mainnet core, by displacement at 386 ETH an epoch, takes 32,583 epochs.
+/-- The fewest epochs whose 386 ETH budget covers a third of a full mainnet core: 32,583.
 
 The carry at the start is below three caps; a third is 2,048 seats at three caps each. -/
 theorem displacementThird_386_mainnet (carry d : ℕ)
@@ -180,13 +209,13 @@ theorem displacementThird_386_mainnet (carry d : ℕ)
   rw [size] at spent
   omega
 
-/-- 32,583 epochs at 386 ETH suffice for a third with the largest carry: the count is tight. -/
+/-- 32,583 epochs at 386 ETH cover a third with the largest carry: tight for the inequality. -/
 theorem displacementThird_386_tight :
     Config.mainnet.CORE_SIZE.toNat / 3 * (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
       (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 32583 * 386000000000 := by
   decide
 
-/-- A third of a full mainnet core, by displacement at 512 ETH an epoch, takes 24,565 epochs.
+/-- The fewest epochs whose 512 ETH budget covers a third of a full mainnet core: 24,565.
 
 The 512 ETH case divides exactly, so the carry's strict bound adds the last epoch. -/
 theorem displacementThird_512_mainnet (carry d : ℕ)
@@ -200,14 +229,13 @@ theorem displacementThird_512_mainnet (carry d : ℕ)
   rw [size] at spent
   omega
 
-/-- 24,565 epochs at 512 ETH suffice for a third with the largest carry: the count is tight. -/
+/-- 24,565 epochs at 512 ETH cover a third with the largest carry: tight for the inequality. -/
 theorem displacementThird_512_tight :
     Config.mainnet.CORE_SIZE.toNat / 3 * (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
       (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 24565 * 512000000000 := by
   decide
 
-/-- Two thirds of a full mainnet core, by displacement at 386 ETH an epoch, take 65,181 epochs.
--/
+/-- The fewest epochs whose 386 ETH budget covers two thirds of a full mainnet core: 65,181. -/
 theorem displacementTwoThirds_386_mainnet (carry d : ℕ)
     (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (spent : 2 * (Config.mainnet.CORE_SIZE.toNat / 3) *
@@ -219,15 +247,15 @@ theorem displacementTwoThirds_386_mainnet (carry d : ℕ)
   rw [size] at spent
   omega
 
-/-- 65,181 epochs at 386 ETH suffice for two thirds with the largest carry: the count is tight. -/
+/-- 65,181 epochs at 386 ETH cover two thirds with the largest carry: tight for the inequality.
+-/
 theorem displacementTwoThirds_386_tight :
     2 * (Config.mainnet.CORE_SIZE.toNat / 3) *
         (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤
       (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 1) + 65181 * 386000000000 := by
   decide
 
-/-- Two thirds of a full mainnet core, by displacement at 512 ETH an epoch, take 49,141 epochs.
--/
+/-- The fewest epochs whose 512 ETH budget covers two thirds of a full mainnet core: 49,141. -/
 theorem displacementTwoThirds_512_mainnet (carry d : ℕ)
     (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (spent : 2 * (Config.mainnet.CORE_SIZE.toNat / 3) *
@@ -239,7 +267,8 @@ theorem displacementTwoThirds_512_mainnet (carry d : ℕ)
   rw [size] at spent
   omega
 
-/-- 49,141 epochs at 512 ETH suffice for two thirds with the largest carry: the count is tight. -/
+/-- 49,141 epochs at 512 ETH cover two thirds with the largest carry: tight for the inequality.
+-/
 theorem displacementTwoThirds_512_tight :
     2 * (Config.mainnet.CORE_SIZE.toNat / 3) *
         (3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ≤

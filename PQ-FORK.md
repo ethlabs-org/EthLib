@@ -10362,7 +10362,8 @@ pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the for
   `coreAdmittedSum + 2 * coreDisplacedSum + carry(end) ≤ carry(start) + coreEntryLimitSum`.
   Each update is priced at its own input; only the carry passes between updates, so the sum telescopes whatever the prices do in between.
   `Run.CoreLedger.admitted_le_spent` and `displaced_le_spent` are the two separate bounds with no departures term.
-- **From genesis.** `Run.coreSpend_of_genesis` adds that the carry at the start is below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or zero (`CoreEntryWithin`), and that each limit is at most `coreEntryChurnCap` (`Run.CoreLedger.limits`).
+- **From genesis.** `Run.coreSpend_of_genesis` adds that the carry at the start is below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or zero (`CoreEntryWithin`), and that the limits read sum to at most `d` times `coreEntryChurnCap` (`Run.CoreLedger.limits`).
+  Each limit is within the cap inside the induction, but the ledger exports only the sum.
   On mainnet the carry is at most 6,144 ETH less 1 Gwei.
 - **Leaks and an empty core.** During a leak with a nonempty core nothing enters and nothing is displaced, and the carry is unchanged; the limit of that update still counts, so the bound is loose there, not wrong.
   An empty core takes the churn branch.
@@ -10370,24 +10371,29 @@ pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the for
   `Run.CoreLedger.gain_covered`: a member of `S` in a core the end state holds was in a core the start holds, or an update admitted it.
 - **Statement change: the gain is priced at admission.** The task stated the gain as the set's stake in the core at the end less its stake at the start.
   Read at the end state's effective balances, that is false: a seated member's effective balance can rise with no core churn, through a top-up deposit, a consolidation into it, or rewards.
-  With one update, a zero carry and a limit `c`, the update admits one member at `c` and a 1 ETH top-up raises the other, seated one; the gain at end prices is `c` plus 1 ETH, above the bound `c` (`endPriceGain_exceeds`).
+  Pricing control (`endPriceGain_exceeds`, which checks the two sums in Lean): with a zero carry and a limit `c`, take `S = {a, b}`, a start core `{a}` and an end core `{a, b}`, where an update admits `b` at `c` and `b` weighs `c` plus 1 ETH at the end.
+  At end prices the difference is the end weight of `b`, `c` plus 1 ETH, above the bound `c`; a rise of the seated `a` would cancel in it.
+  This is a pricing control, not a reachable one-update run: effective balances update before the core update in an epoch, so the rise lands at a later boundary, which reads another limit.
   ```text
   old: stake_end(S ∩ core_end) − stake_end(S ∩ core_start) ≤ carry + Σ limits
   new: Σ_updates stake_u(S ∩ admitted_u) + 2 · displaced + carry_end ≤ carry_start + Σ limits
   ```
-  The rise of a member's effective balance after its admission is a separate term; per validator, task 425's `window_rise` bounds it by its credits less its debits and the two bands.
+  The rise of a member's effective balance after its admission is a separate term.
+  Per validator, task 425's `window_rise` bounds it by its credits less its debits and the two bands, for a start below the cap, with hysteresis at both endpoints and a successful replay on a PQ run segment between them; an update input inside the run is not automatically such an endpoint.
+  For a start at the cap, `window_rise_at_cap` bounds the rise by the growth of the cap.
 - **Three caps a seat, in a full core only.** In a full core of members at the cap, an entrant must weigh at least the member it displaces, so each seat costs the entrant and twice the displaced: 3 × 2,048 ETH = 6,144 ETH (`seatPrice_mainnet`).
   A full core holds 6,144 × 2,048 ETH = 12,582,912 ETH (`fullCore_mainnet`); a third is 2,048 seats, two thirds 4,096.
-  The fewest epochs for a set starting outside to reach them by displacement, with the carry below three caps:
+  The fewest epochs whose budget covers the spend for a set starting outside to reach them by displacement, with the carry below three caps:
 
   | Share | 386 ETH an epoch | 512 ETH an epoch |
   |---|---|---|
   | one third | 32,583 (about 145 days) | 24,565 (about 109 days) |
   | two thirds | 65,181 (about 290 days) | 49,141 (about 218 days) |
 
-  Each count is `displacementThird_386_mainnet` and the like, with its tightness beside it (`displacementThird_386_tight` and the like).
+  Each count is `displacementThird_386_mainnet` and the like, tight for the inequality (`displacementThird_386_tight` and the like).
+  No run that realizes the largest carry, the rankings or that throughput is exhibited.
   At 512 ETH the spend divides exactly, and the carry's strict bound adds the last epoch.
-  A seat that a departure frees costs one cap, not three: the entrant takes it with no displacement.
-  So when honest core members exit, a holder can take their seats three times as fast; the exit churn paces those exits, not this bound.
+  A seat that a departure frees costs the entrant's effective balance, with no displacement (`pq/beacon-chain.md:1726-1745` at b4a00e5ab): one cap for a capped entrant.
+  So when honest core members exit, a capped entrant takes their seats for one third the spend; the exit churn paces those exits, not this bound.
 - **What this does not cover: the upgrade.** The upgrade fills the core with no budget: `initialize_attesting_sets` ranks the non-exiting candidates once and stores the top `CORE_SIZE` as the core of the upgrade epoch and the next (`pq/fork.md:294-332` at b4a00e5ab), and writes a zero carry.
-  So stake placed before the fork is not paced at all; the bound paces only what changes after the first PQ update.
+  So stake that the upgrade selects is not paced at all; the bound paces what changes starting with the first regular PQ update, and later admissions of that stake still pay.
