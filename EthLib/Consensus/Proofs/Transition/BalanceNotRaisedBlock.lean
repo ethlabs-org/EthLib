@@ -515,7 +515,7 @@ private theorem fixed_processAttestation {attestation : Attestation preset fork}
 
 It lands at the end of the registry, so each validator before it keeps its score. -/
 private theorem fixed_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -768,7 +768,7 @@ private theorem kept_processAttestation {attestation : Attestation preset fork}
 
 /-- A new validator lands after the registry, so it keeps the balance at a position of it. -/
 theorem addValidatorToRegistry_balance {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei} {index : Nat}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
@@ -794,7 +794,7 @@ theorem addValidatorToRegistry_balance {pubkey : Cryptography.Bls.BLSPubkey}
 
 /-- A new validator keeps the balance at a position of the registry from rising. -/
 private theorem down_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei} {index : Nat}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)

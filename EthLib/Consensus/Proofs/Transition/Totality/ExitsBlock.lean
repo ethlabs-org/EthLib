@@ -836,7 +836,7 @@ end Exits
 section Others
 
 private theorem Plain.add {a b : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry a key credentials amount xmssPubkey vrfRoot
       = .ok b) : Plain a b := by

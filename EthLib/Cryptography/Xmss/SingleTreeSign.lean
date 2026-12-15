@@ -23,7 +23,7 @@ Signing is deterministic: the randomizer is the least admissible trial from a fi
 
 The randomizer secret, the message and the leaf index give the first randomizer.
 
-Source: py-lean-pq [`0.23.0b3`][pypi].
+Source: py-lean-pq [`0.24.0b1`][pypi], built from leanVM `bindings-v0.24.0-beta.1` (bf2fbc096).
 
 Its crate `lean_xmss` holds the rules: `key_values` and `first_randomizer` in `hash.rs`.
 
@@ -31,7 +31,7 @@ The others are `wots_sign` in `wots.rs`, `node_or_surrogate` and `Tree::path` in
 
 The last is `sign` in `scheme.rs`.
 
-[pypi]: https://pypi.org/project/py-lean-pq/0.23.0b3/
+[pypi]: https://pypi.org/project/py-lean-pq/0.24.0b1/
 -/
 
 @[expose] public section
@@ -73,27 +73,27 @@ def MAX_RANDOMIZER_TRIALS : Nat := 2 ^ 32
 
 /-- The public parameter `P` and the randomizer secret `SK.prf` of the key of a seed over a range.
 
-They are the first 18 and the next 32 bytes of SHAKE256 of one input.
+They are the first 20 and the next 32 bytes of SHAKE256 of one input.
 
-The input is `"leanXMSS" | 0^2 | BE32(first) | BE32(last) | ADRSc(KEYS) | S`. -/
+The input is `"leanXMSS" | 0^4 | BE32(first) | BE32(last) | ADRSc(KEYS) | S`. -/
 def keyValues (seed : Seed) (leaves : KeyLeaves) : Digest × Vector UInt8 32 :=
-  -- The 18-byte prefix stands where `P` stands in a tweakable hash.
-  let pre := "leanXMSS".toUTF8 ++ ByteArray.mk #[0, 0] ++ packBytes (toBE 4 leaves.first.toNat)
-    ++ packBytes (toBE 4 leaves.last.toNat)
-  let out := Hash.Keccak.shake256 (pre ++ address ADRS_KEYS 0 0 0 ++ packBytes seed) 50
-  (Vector.ofFn fun i => out[i.val], Vector.ofFn fun i => out[18 + i.val])
+  -- The 20-byte prefix stands where `P` stands in a tweakable hash.
+  let pre := "leanXMSS".toUTF8 ++ ByteArray.mk #[0, 0, 0, 0]
+    ++ packBytes (toBE 4 leaves.first.toNat) ++ packBytes (toBE 4 leaves.last.toNat)
+  let out := Hash.Keccak.shake256 (pre ++ address ADRS_KEYS 0 0 0 ++ packBytes seed) 52
+  (Vector.ofFn fun i => out[i.val], Vector.ofFn fun i => out[20 + i.val])
 
 /-- The `count` digests of SHAKE256 of `P | A | S`, for the address `A` of one derivation. -/
 def secrets (publicParam : Digest) (seed : Seed) (kind : UInt8) (keyPair word2 word3 : UInt32)
     (count : Nat) : Vector Digest count :=
   let out := Hash.Keccak.shake256
-    (packBytes publicParam ++ address kind keyPair word2 word3 ++ packBytes seed) (18 * count)
+    (packBytes publicParam ++ address kind keyPair word2 word3 ++ packBytes seed) (20 * count)
   Vector.ofFn fun i => Vector.ofFn fun k =>
-    out[18 * i.val + k.val]'(by have := i.isLt; have := k.isLt; omega)
+    out[20 * i.val + k.val]'(by have := i.isLt; have := k.isLt; omega)
 
-/-- The 72 chain starts of one-time key `e`. -/
-def wotsSecrets (publicParam : Digest) (seed : Seed) (e : UInt32) : Vector Digest 72 :=
-  secrets publicParam seed ADRS_WOTS_PRF e 0 0 72
+/-- The 80 chain starts of one-time key `e`. -/
+def wotsSecrets (publicParam : Digest) (seed : Seed) (e : UInt32) : Vector Digest 80 :=
+  secrets publicParam seed ADRS_WOTS_PRF e 0 0 80
 
 /-- The leaf of one-time key `e`: the hash of the ends of its chains, each walked from its start. -/
 def oneTimeLeaf (publicParam : Digest) (seed : Seed) (e : UInt32) : Digest :=
@@ -102,7 +102,7 @@ def oneTimeLeaf (publicParam : Digest) (seed : Seed) (e : UInt32) : Digest :=
     (chain (m := Id) digest publicParam e i 0 3 (by omega) starts[i]).run
   (leafHash (m := Id) digest publicParam e ends).run
 
-/-- Surrogate node `j` of a level: the first 18 bytes of SHAKE256 of `P | ADRSc(SURROGATE) | S`. -/
+/-- Surrogate node `j` of a level: the first 20 bytes of SHAKE256 of `P | ADRSc(SURROGATE) | S`. -/
 def surrogate (publicParam : Digest) (seed : Seed) (level j : Nat) : Digest :=
   (secrets publicParam seed ADRS_SURROGATE 0 (UInt32.ofNat level) (UInt32.ofNat j) 1)[0]
 
@@ -143,13 +143,13 @@ def publicKey (seed : Seed) (leaves : KeyLeaves) : PublicKey :=
 def path (publicParam : Digest) (seed : Seed) (leaves : KeyLeaves) (e : Nat) : Vector Digest 32 :=
   Vector.ofFn fun z => node publicParam seed leaves z.val (e / 2 ^ z.val ^^^ 1)
 
-/-- The randomizer `base + c`, the 18 bytes read big-endian, modulo `2^144`. -/
+/-- The randomizer `base + c`, the 20 bytes read big-endian, modulo `2^160`. -/
 def randomizerPlus (base : Digest) (c : Nat) : Digest :=
-  toBE 18 ((ofBE base.toList + c) % 2 ^ 144)
+  toBE 20 ((ofBE base.toList + c) % 2 ^ 160)
 
 /-- `PRF_msg`, the first randomizer of a signature of a message at leaf index `e`.
 
-It is the first 18 bytes of `Keccak-256(SK.prf | P | FRAME | M | BE32(e))`. -/
+It is the first 20 bytes of `Keccak-256(SK.prf | P | FRAME | M | BE32(e))`. -/
 def firstRandomizer (skPrf : Vector UInt8 32) (publicParam : Digest) (e : UInt32)
     (message : Message) : Digest :=
   digest (packBytes skPrf ++ packBytes publicParam ++ frameMessage message
@@ -165,7 +165,7 @@ Each chain is walked from its start up to the codeword's digit.
 
 Returns nothing when no trial below `MAX_RANDOMIZER_TRIALS` is admissible. -/
 def oneTimeSign (key : PublicKey) (seed : Seed) (skPrf : Vector UInt8 32) (e : UInt32)
-    (message : Message) : Option (Digest × Vector Digest 72) :=
+    (message : Message) : Option (Digest × Vector Digest 80) :=
   let base := firstRandomizer skPrf key.publicParam e message
   let starts := wotsSecrets key.publicParam seed e
   -- The least admissible trial, and the codeword its digest gives.
@@ -196,8 +196,8 @@ def sign (seed : Seed) (leaves : KeyLeaves) (e : UInt32) (message : Message) :
       ⟨e, randomizer, chainValues, siblings⟩
   else none
 
-/-- The wire bytes of a signature, as a vector of its 1894 bytes. -/
-def signatureBytes (sig : Signature) : Vector UInt8 1894 :=
+/-- The wire bytes of a signature, as a vector of its 2264 bytes. -/
+def signatureBytes (sig : Signature) : Vector UInt8 2264 :=
   toLE 4 sig.leafIndex.toNat ++ sig.randomizer ++ sig.chainValues.flatten ++ sig.path.flatten
 
 end EthLib.Cryptography.Xmss.SingleTree

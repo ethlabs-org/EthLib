@@ -311,22 +311,22 @@ theorem weakSubjectivityChange_not_of_heavyOrbit {config : Config} (pq : .pq ≤
   intro change
   omega
 
-/-- Mainnet controls at a full core of 6,144 members at 2,048 ETH, for `heavy` above, in ETH.
+/-- Mainnet controls at a full core of 7,168 members at 2,048 ETH, for `heavy` above, in ETH.
 
-The orbit is full too, 2,048 members; seat counts alone do not set the thresholds.
+The orbit is full too, 1,024 members; seat counts alone do not set the thresholds.
 
-An orbit of 2,048 members at 2,048 ETH meets it, 4.4 times over the 7.5% threshold.
+An orbit of 1,024 members at 2,048 ETH meets it, about 1.9 times over the 7.5% threshold.
 
-An average of 461 ETH meets it, and 460 ETH does not.
+An average of 1,076 ETH meets it, and 1,075 ETH does not.
 
-So 460.8 ETH is a sufficient-failure threshold for these full sets.
+So 1,075.2 ETH is a sufficient-failure threshold for these full sets.
 
 A core and an orbit all at 32 ETH meet it. -/
 theorem heavyOrbit_mainnet :
     3 * (Config.mainnet.CORE_SIZE.toNat * 2048) <
         40 * (Config.mainnet.ORBIT_SIZE.toNat * 2048) ∧
-      3 * (Config.mainnet.CORE_SIZE.toNat * 2048) < 40 * (Config.mainnet.ORBIT_SIZE.toNat * 461) ∧
-      40 * (Config.mainnet.ORBIT_SIZE.toNat * 460) ≤ 3 * (Config.mainnet.CORE_SIZE.toNat * 2048) ∧
+      3 * (Config.mainnet.CORE_SIZE.toNat * 2048) < 40 * (Config.mainnet.ORBIT_SIZE.toNat * 1076) ∧
+      40 * (Config.mainnet.ORBIT_SIZE.toNat * 1075) ≤ 3 * (Config.mainnet.CORE_SIZE.toNat * 2048) ∧
       3 * (Config.mainnet.CORE_SIZE.toNat * 32) < 40 * (Config.mainnet.ORBIT_SIZE.toNat * 32) := by
   decide
 

@@ -76,7 +76,7 @@ theorem builderFrame_initiateValidatorExit {index : ValidatorIndex}
 
 /-- Adding a validator keeps the builder fields and the two slots. -/
 theorem builderFrame_addValidatorToRegistry {pubkey withdrawalCredentials amount}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     BuilderFrame state after := by

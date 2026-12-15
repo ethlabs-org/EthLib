@@ -48,9 +48,9 @@ def computeSigningRoot {α : Type} [SszType α] (object : α) (domain : Domain) 
   -- The root of the signing data: the root of the object and the domain.
   hashTreeRoot (SigningData.mk (← hashTreeRoot object) domain)
 
-/-- PQ `compute_signing_root` appends four zero bytes to the SSZ signing root. -/
-def pqSigningMessage (root : Root) : Vector UInt8 36 :=
-  root ++ Vector.replicate 4 (0 : UInt8)
+/-- PQ `compute_signing_root` appends eight zero bytes to the SSZ signing root. -/
+def pqSigningMessage (root : Root) : Vector UInt8 40 :=
+  root ++ Vector.replicate 8 (0 : UInt8)
 
 /-- The digest of the fork at an epoch, on the chain with the given validators at genesis.
 

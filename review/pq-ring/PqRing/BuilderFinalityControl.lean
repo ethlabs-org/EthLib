@@ -41,7 +41,7 @@ def builder (key : UInt8) : Builder :=
 
 /-- The registration of builder `key`, last written at `slot`. -/
 def builderRegistration (key : UInt8) (slot : Slot) : BuilderPQRegistration :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 36 (key + 1), slot⟩
+  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 40 (key + 1), slot⟩
 
 /-- BoundaryControl's Heze state with builder 0 registered at slot 0 and builder 1 at slot 1. -/
 def hezeBuilders : BeaconState Preset.minimal .hegota :=

@@ -1427,7 +1427,7 @@ def start : BeaconState Preset.mainnet .hegota where
   payloadExpectedWithdrawals := fun _ => ⟨#[], Nat.zero_le _⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
   validatorPqRegistrations := fun _ =>
-    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 72 3, 0⟩⟩
+    ⟨(Array.range keys).map fun i => ⟨i.toUInt64, Vector.replicate 80 3, 0⟩⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
   builderPreregistrations := fun h => absurd h (by decide)
@@ -1507,7 +1507,7 @@ theorem ejectedControl :
   have nodup : RegsNodup start := by
     intro _
     show (((Array.range keys).map fun i =>
-      (⟨i.toUInt64, Vector.replicate 72 3, 0⟩ : ValidatorPQRegistration)).toList.map
+      (⟨i.toUInt64, Vector.replicate 80 3, 0⟩ : ValidatorPQRegistration)).toList.map
         (·.validatorIndex)).Nodup
     rw [Array.toList_map, Array.toList_range, List.map_map]
     refine (List.nodup_range).map_on fun a member b member' same => ?_
@@ -1549,7 +1549,7 @@ theorem ejectedControl :
     simpa using later
   have registered (i : Nat) (inside : i < keys) :
       RegisteredAt start (i.toUInt64 : ValidatorIndex) :=
-    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 72 3, 0⟩,
+    ⟨by decide, Array.any_eq_true'.mpr ⟨⟨i.toUInt64, Vector.replicate 80 3, 0⟩,
       Array.mem_map.mpr ⟨i, Array.mem_range.mpr inside, rfl⟩, by simp⟩⟩
   have lost (i : Nat) (inside : i < keys) :
       (i.toUInt64 : ValidatorIndex) ∈ lostRegistrations start pre := by
@@ -1701,7 +1701,7 @@ It was written at slot 1, one past the finalized slot 0. -/
 def EjectControl.lateState : BeaconState Preset.mainnet .hegota :=
   { EjectControl.start with
     slot := 1
-    validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 72 3, 1⟩]⟩ }
+    validatorPqRegistrations := fun _ => ⟨#[⟨0, Vector.replicate 80 3, 1⟩]⟩ }
 
 /-- **The control of H3's fourth arm (r2180).** A registration one slot past the finalized slot.
 
@@ -1726,8 +1726,8 @@ theorem lateWriteControl :
     rw [getValidatorPqRegistrations_eq_filter, dropped]
     rfl
   refine ⟨⟨by decide, by decide +kernel⟩,
-    ⟨⟨0, Vector.replicate 72 3, 1⟩, ?_, rfl, by decide +kernel⟩, empty, ?_, ?_⟩
-  · show _ ∈ (#[⟨0, Vector.replicate 72 3, 1⟩] : Array ValidatorPQRegistration)
+    ⟨⟨0, Vector.replicate 80 3, 1⟩, ?_, rfl, by decide +kernel⟩, empty, ?_, ?_⟩
+  · show _ ∈ (#[⟨0, Vector.replicate 80 3, 1⟩] : Array ValidatorPQRegistration)
     simp
   · show 0 < (Array.replicate EjectControl.keys EjectControl.key).size
     rw [Array.size_replicate]
