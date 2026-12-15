@@ -32,13 +32,21 @@ RING_SIZE, EXIT_QUOTIENT, CONSOLIDATION_QUOTIENT = 6144 + 2048, 2**15, 2**16
 
 
 def opening(cap):
-    """The core's opening bank, the cap, in ETH."""
-    return cap
+    """
+    The core's opening bank in ETH: three caps (pq-orbit 5f07d0fe8).
+
+    Before 5f07d0fe8 it was one cap.
+    """
+    return 3 * cap
 
 
 def core_churn(cap):
-    """`pinCoreChurn` in ETH: half the consolidation churn at the largest PQ total."""
-    return RING_SIZE * cap // CONSOLIDATION_QUOTIENT // 2
+    """
+    `pinCoreChurn` in ETH: the exit churn at the largest PQ total (pq-orbit 5f07d0fe8).
+
+    Before 5f07d0fe8 it was half the consolidation churn.
+    """
+    return RING_SIZE * cap // EXIT_QUOTIENT
 
 
 def envelope_epoch(cap):
