@@ -101,6 +101,41 @@ theorem Run.departureCharge_at {x y : ForkedBeaconState preset} (run : Run confi
           exact ⟨v, read, beq_iff_eq.mp (Bool.and_eq_true _ _ ▸ set).1, rfl⟩
         · cases made
 
+/-- **A departure charge of a run is made by one of its steps, which sets the exit.**
+
+The run splits at the charging step, from `m` to `a`.
+
+The validator has no exit at `m` and one at `a`, and the charge's amount is its balance at `m`. -/
+theorem Run.departureCharge_at_step {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    {charge : DepartureCharge} (member : charge ∈ run.departureCharges) :
+    ∃ (m a : ForkedBeaconState preset) (pre : Run config checks x m)
+      (step : Step config checks m a) (rest : Run config checks a y),
+      (pre.snoc step).append rest = run ∧ ∃ v, m.state.validators.data[charge.index]? = some v ∧
+        v.exitEpoch = FAR_FUTURE_EPOCH ∧ charge.amount = v.effectiveBalance.toNat ∧
+        ∃ w, a.state.validators.data[charge.index]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  induction run with
+  | nil => simp [Run.departureCharges] at member
+  | @snoc middle last pre step ih =>
+    rcases List.mem_append.mp member with earlier | here
+    · obtain ⟨m, a, pre', step', rest, split, found⟩ := ih earlier
+      exact ⟨m, a, pre', step', rest.snoc step, by rw [← split]; rfl, found⟩
+    · refine ⟨middle, last, pre, step, .nil, rfl, ?_⟩
+      unfold Step.departureCharges at here
+      obtain ⟨⟨v, i⟩, inList, made⟩ := List.mem_filterMap.mp here
+      have read : middle.state.validators.data[i]? = some v := by
+        simpa using List.mem_zipIdx_iff_getElem?.mp inList
+      dsimp only at made
+      split at made
+      · cases made
+      · rename_i next readNext
+        split at made
+        · rename_i set
+          cases Option.some.inj made
+          obtain ⟨unset, assigned⟩ := Bool.and_eq_true _ _ ▸ set
+          exact ⟨v, read, beq_iff_eq.mp unset, rfl, next, readNext,
+            fun same => by simp [same] at assigned⟩
+        · cases made
+
 /-- PQ is the last fork. -/
 theorem fork_eq_pq {f : Fork} (late : .pq ≤ f) : f = .pq := by
   cases f <;> first | rfl | exact absurd late (by decide)
@@ -170,6 +205,37 @@ theorem minWeight_sum_le_booked {x y : ForkedBeaconState preset} (tail : Run con
   obtain ⟨key, unique, isHeld⟩ := held v member m pre rest w split read unexited
   rw [← amount, ← key]
   exact priced unique (key ▸ isHeld)
+
+/-- **Booked exits cost at least their keys' least held prices, read at the charging steps.**
+
+As `minWeight_sum_le_booked`, but the key need only be held where its charging step starts.
+
+That is a state `m` with no exit for the position, followed by a step that sets one. -/
+theorem minWeight_sum_le_booked_at_step {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      charge.amount = booked v)
+    (keyOf : ValidatorIndex → BLSPubkey)
+    (distinct : ∀ a ∈ post, ∀ b ∈ post, keyOf a = keyOf b → a = b)
+    (held : ∀ v ∈ post, ∀ (m a : ForkedBeaconState preset) (pre : Run config checks x m)
+      (step : Step config checks m a) (rest : Run config checks a y) (w w' : Validator),
+      (pre.snoc step).append rest = tail → m.state.validators.data[v.toNat]? = some w →
+      w.exitEpoch = FAR_FUTURE_EPOCH → a.state.validators.data[v.toNat]? = some w' →
+      w'.exitEpoch ≠ FAR_FUTURE_EPOCH →
+        w.pubkey = keyOf v ∧ PubkeysDistinct m.state ∧ keyOf v ∈ heldRefKeys m.state) :
+    ∑ k ∈ post.image keyOf, (minWeight tail k).getD 0 ≤ Models.stake booked post := by
+  classical
+  rw [Finset.sum_image distinct]
+  refine Finset.sum_le_sum fun v member => ?_
+  obtain ⟨charge, inCharges, index, amount⟩ := charged v member
+  obtain ⟨m, a, pre, step, rest, split, w, read, unexited, price, w', readA, setA⟩ :=
+    Run.departureCharge_at_step tail inCharges
+  rw [index] at read readA
+  obtain ⟨key, unique, isHeld⟩ :=
+    held v member m a pre step rest w w' split read unexited readA setA
+  rw [← amount, price, ← effectiveWeight_of_member unique (Array.mem_toList_iff.mpr
+    (Array.mem_of_getElem? read)), ← split, Run.snoc_append_eq, key]
+  exact minWeight_le_of_held pre _ (key ▸ isHeld)
 
 /-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
