@@ -9804,12 +9804,13 @@ The generic theorem constructs it from genesis, the cap order, the seed lookahea
 pq-orbit-swarm task 419 proves a per-step attribution of the falls in active effective stake, on the base branch.
 `EthLib/Consensus/Proofs/StakeFall/Floor.lean` holds the floors of a balance, and `StakeFall/Attribution.lean` holds the attribution.
 
-- **The measure is the active stake, not the attesting set.** `activeStake` sums the effective balances of the validators active at the state's epoch, as `get_total_active_stake` does (`pq/beacon-chain.md:1352` at b4a00e5ab).
+- **The measure is the active stake, not the attesting set.** `activeStakeSum` is the raw sum of the effective balances of the validators active at the state's epoch.
+  `activeStake` floors it at one increment, as `get_total_active_stake` does through `get_total_balance` (`pq/beacon-chain.md:1352-1370` at b4a00e5ab); `getTotalActiveStake_eq_activeStake` ties it to the accessor on a successful read.
   From PQ, `getActiveValidatorIndices` is the attesting set (`pq/beacon-chain.md:1302`), and its orbit is drawn anew each epoch with no churn (`compute_orbit_indices`, `pq/beacon-chain.md:1749`).
   Attesting-set turnover is the core membership law's (pq-orbit-swarm task 380), not this one's.
 - **One step is one epoch.** A partial withdrawal is paid in a block step, and the effective balance falls only at the slot that ends the epoch.
   So the step is a run from the first state `R` of an epoch, entered by a PQ slot, to a state `y` of the next epoch.
-- **The statement.** `activeStake_fall_attributed` bounds the drop from `R` to `y` by five sums:
+- **The statement.** `activeStakeSum_fall_attributed` bounds the drop of the raw sum from `R` to `y` by five sums; `activeStake_fall_attributed` bounds the floored value by the same five:
   - `bookedPrice` of each validator that leaves the active set: the effective balance at the input of the step that assigned its exit, which `initiate_validator_exit` and `initiate_validator_consolidation` pass to the churn (`pq/beacon-chain.md:1645` and `:1668`);
   - its rise after booking, the effective balance at `R` above that price;
   - `penalties`: what the epoch's recorded penalty passes take from the validators that stay, read from the step's replay (`Step.balanceEvents`) as the balance before less the balance after each pass: the penalties and inactivity penalties of the rewards pass and the slashings, in blocks and at the epoch;
@@ -9832,10 +9833,14 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   The sweep of the withdrawals reads it, and from Gloas the library takes the registry's bound as a premise of the state, as `effectiveFall_le` does.
   `Run.registryWithinLimit_of_room` (`ForkChoice/BlockRuns.lean`) supplies it from the room an anchor leaves.
 - **Statement change: the residual is not one increment.** The task stated a residual of one increment per validator whose balance the step changes.
-  It fails: on mainnet a validator at 64 ETH of effective balance and 63.75 ETH of balance is at the band's edge, and the update keeps 64 ETH (`residual_witness_kept`).
-  A queued partial withdrawal of 0.750000001 ETH in the next epoch leaves 62.999999999 ETH, and the update lowers the effective balance to 62 ETH (`residual_witness_lowered`).
-  That epoch's fall is 2 ETH against 0.750000001 ETH of booked churn: a residual of 1.249999999 ETH, more than one increment (`residual_witness_exceeds_increment`).
-  The bound proved is the downward band and one increment less one Gwei, which the witness reaches.
+  It fails for the per-validator update bound, which `stayer_fall` proves sufficient at the downward band and one increment less one Gwei.
+  The controls evaluate the update on mainnet and show that bound tight; they are not a checked reachable run, nor an aggregate counterexample.
+  64 ETH of effective balance over 63.75 ETH of balance is at the band's edge, and the update keeps 64 ETH (`residual_witness_kept`).
+  At 62.999999999 ETH the update lowers the effective balance to 62 ETH (`residual_witness_lowered`).
+  Against 0.750000001 ETH of booked churn that is a residual of 1.249999999 ETH, more than one increment (`residual_witness_exceeds_increment`).
+  A run reaches it with an old, active, unexited compounding validator at 64 ETH and 64 ETH that books two partial withdrawals in advance (`pq/beacon-chain.md:2751-2789`).
+  Once they mature, 63.75 ETH less 32 ETH leaves excess enough to pay each in full (`electra/beacon-chain.md:1393-1405` at b4a00e5ab).
+  A mature 0.25 ETH partial is paid in the epoch before, a separately matured 0.750000001 ETH partial in the measured epoch, and no other balance of that validator changes.
 - **The mainnet figure per epoch.** With no slashed validator outside the core, at most the attesting set of the previous epoch takes penalties, `CORE_SIZE + ORBIT_SIZE` = 8,192, and the queue pays at most 8 entries per block, 256 per epoch.
   At 1.249999999 ETH each, the residual is at most 10,559.999991552 ETH per epoch (`residualPerEpoch_mainnet`), against an exit churn of 512 to 2,048 ETH.
   Each slashed validator still active outside the attesting set adds 1.249999999 ETH.

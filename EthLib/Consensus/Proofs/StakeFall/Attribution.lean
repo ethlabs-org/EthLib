@@ -11,9 +11,11 @@ import Batteries.Data.UInt
 
 One step is one epoch: a run from the first state `R` of an epoch to a state `y` of the next.
 
-The active stake is the effective balance of the validators active at the state's epoch.
+`activeStakeSum` is the raw sum of the effective balances of the validators active at the epoch.
 
-It is `get_total_active_stake`, not the attesting set, whose orbit is drawn anew each epoch.
+`activeStake` floors it at one increment, as `get_total_active_stake` does.
+
+Neither reads the attesting set, whose orbit is drawn anew each epoch.
 -/
 
 @[expose] public section
@@ -44,8 +46,10 @@ theorem charged_eq (i : Nat) (events : List (BalanceEvent preset)) :
 def activeAt (s : ForkedBeaconState preset) (i : Nat) : Bool :=
   (s.state.validators.data[i]?).any fun v => isActiveValidator v (getCurrentEpoch s.state)
 
-/-- PQ `get_total_active_stake`: the effective balance of the validators active at the epoch. -/
-def activeStake (s : ForkedBeaconState preset) : Nat :=
+/-- The raw sum of the effective balances of the validators active at the state's epoch.
+
+PQ `get_total_active_stake` floors this sum at one increment, as `activeStake` does. -/
+def activeStakeSum (s : ForkedBeaconState preset) : Nat :=
   ∑ i ∈ Finset.range s.state.validators.data.size, if activeAt s i then effectiveAt s i else 0
 
 /-- From PQ, a validator active at a later state exits after that state's epoch.
@@ -409,7 +413,7 @@ theorem leaver_exit {R y : ForkedBeaconState preset} (run : Run config checks R 
   · exact absurd (activation ▸ UInt64.le_trans isActive.1 epochs) notYet
   · exact ⟨w, foundY, UInt64.not_lt.mp exited⟩
 
-/-- From PQ, every fall in active effective stake over one epoch is attributed.
+/-- From PQ, every fall in the raw sum of active effective stake over one epoch is attributed.
 
 The epoch starts at `R`, which a PQ slot enters, and runs to a state `y` of the next epoch.
 
@@ -430,7 +434,7 @@ Its rise is then measured from `x` (`bookedPrice_spec`, `exit_assigned_of_unbook
 The registry at `y` must be within its limit (`RegistryWithinLimit`).
 
 From Gloas the library takes that bound as a premise of the state, as `effectiveFall_le` does. -/
-theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
+theorem activeStakeSum_fall_attributed {g x m R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x m)
     (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
@@ -440,7 +444,7 @@ theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
     (within : y.state.RegistryWithinLimit)
     {events : List (BalanceEvent preset)}
     (replayed : seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
-    activeStake R ≤ activeStake y +
+    activeStakeSum R ≤ activeStakeSum y +
       (∑ i ∈ leavers R y, bookedPrice ((tail.snoc (.slot entry)).append seg) i) +
       (∑ i ∈ leavers R y,
         (effectiveAt R i - bookedPrice ((tail.snoc (.slot entry)).append seg) i)) +
@@ -484,8 +488,8 @@ theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
   simp only [Finset.sum_add_distrib] at summed
   simp only [← Finset.sum_filter] at summed
   -- The stayers' effective balances at `y` are within the active stake at `y`.
-  have atY : ∑ i ∈ stayers R y, effectiveAt y i ≤ activeStake y := by
-    unfold activeStake
+  have atY : ∑ i ∈ stayers R y, effectiveAt y i ≤ activeStakeSum y := by
+    unfold activeStakeSum
     rw [← Finset.sum_filter]
     refine Finset.sum_le_sum_of_subset (fun i member => ?_)
     have activeY := (Finset.mem_filter.mp member).2.2
@@ -499,9 +503,9 @@ theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
       K * (fallers R y).card := by
     rw [Finset.sum_const, smul_eq_mul, Nat.mul_comm, fallers, stayers, Finset.filter_filter]
   rw [counted] at summed
-  have lhs : activeStake R = ∑ i ∈ (Finset.range R.state.validators.data.size).filter
+  have lhs : activeStakeSum R = ∑ i ∈ (Finset.range R.state.validators.data.size).filter
       (fun i => activeAt R i = true), effectiveAt R i := by
-    unfold activeStake
+    unfold activeStakeSum
     rw [Finset.sum_filter]
   rw [lhs]
   simp only [leavers, stayers] at atY ⊢
@@ -520,19 +524,125 @@ theorem rise_le_cap {g R : ForkedBeaconState preset}
         (history.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found))
   omega
 
+/-- PQ `get_total_active_stake`: the raw sum of active effective stake, at least one increment.
+
+It reads `get_total_balance`, which floors the sum at `EFFECTIVE_BALANCE_INCREMENT`. -/
+def activeStake (s : ForkedBeaconState preset) : Nat :=
+  max preset.EFFECTIVE_BALANCE_INCREMENT.toNat (activeStakeSum s)
+
+/-- A successful read of `getTotalActiveStake` is `activeStake`. -/
+theorem getTotalActiveStake_eq_activeStake {s : ForkedBeaconState preset} {total : Gwei}
+    (ok : getTotalActiveStake s.state = .ok total) : total.toNat = activeStake s := by
+  let positions := s.state.validators.data.toList.zipIdx.filterMap fun entry =>
+    if isActiveValidator entry.1 (getCurrentEpoch s.state) then some entry.2 else none
+  unfold getTotalActiveStake at ok
+  simp only [bind, Except.bind] at ok
+  split at ok
+  · cases ok
+  rename_i ids idsOk
+  have mapped : positions.mapM Uint64.ofNatChecked = .ok ids := by
+    simp only [liftArith, Except.mapError] at idsOk
+    split at idsOk
+    · cases idsOk
+    · rename_i read
+      cases idsOk
+      exact read
+  obtain ⟨small, rfl⟩ := Uint64.mapM_ofNatChecked_eq_ok_iff.mp mapped
+  obtain ⟨-, fits, rfl⟩ := getTotalBalance_ok_iff.mp ok
+  -- The marked positions are those of the active validators, so the marked sum is the raw sum.
+  have marked : sumMarked s.state.validators.data
+      (markIndices s.state.validators.data.size (positions.map Nat.toUInt64)) =
+      activeStakeSum s := by
+    rw [sumMarked_eq_sum, activeStakeSum, Finset.sum_eq_multiset_sum, Finset.range_val,
+      ← Multiset.coe_range, Multiset.map_coe, Multiset.sum_coe]
+    refine congrArg List.sum (List.map_congr_left fun j range => ?_)
+    have lt := List.mem_range.mp range
+    have read : s.state.validators.data[j]? = some s.state.validators.data[j] :=
+      Array.getElem?_eq_getElem lt
+    have listed : (positions.map Nat.toUInt64).any (·.toNat == j) =
+        isActiveValidator s.state.validators.data[j] (getCurrentEpoch s.state) := by
+      apply Bool.eq_iff_iff.mpr
+      simp only [List.any_eq_true, List.mem_map, beq_iff_eq]
+      constructor
+      · rintro ⟨_, ⟨n, chosen, rfl⟩, same⟩
+        rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (small n chosen)] at same
+        subst same
+        obtain ⟨entry, inZip, picked⟩ := List.mem_filterMap.mp chosen
+        split at picked
+        · rename_i active
+          rw [Option.some.injEq] at picked
+          have at_ := List.mem_zipIdx_iff_getElem?.mp inZip
+          rw [picked] at at_
+          simp only [Array.getElem?_toList, read, Option.some.injEq] at at_
+          rw [at_]
+          exact active
+        · cases picked
+      · intro active
+        have chosen : j ∈ positions := List.mem_filterMap.mpr
+          ⟨(s.state.validators.data[j], j), List.mem_zipIdx_iff_getElem?.mpr (by simp [read]),
+            by simp [active]⟩
+        refine ⟨j.toUInt64, ⟨j, chosen, rfl⟩, ?_⟩
+        rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' (small j chosen)]
+    simp only [getElem?_markIndices, lt, ↓reduceIte, Option.getD_some, listed, read,
+      Option.map_some, activeAt, effectiveAt, Option.any_some]
+  rw [marked] at fits ⊢
+  rw [UInt64.toNat_max, Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
+  rfl
+
+/-- The attribution read as PQ `get_total_active_stake`, floored at one increment at both ends.
+
+The five terms are those of `activeStakeSum_fall_attributed`, and no positivity is assumed. -/
+theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x m)
+    (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
+    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (crossing : getCurrentEpoch m.state < getCurrentEpoch R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    (within : y.state.RegistryWithinLimit)
+    {events : List (BalanceEvent preset)}
+    (replayed : seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
+    activeStake R ≤ activeStake y +
+      (∑ i ∈ leavers R y, bookedPrice ((tail.snoc (.slot entry)).append seg) i) +
+      (∑ i ∈ leavers R y,
+        (effectiveAt R i - bookedPrice ((tail.snoc (.slot entry)).append seg) i)) +
+      (∑ i ∈ stayers R y, penalties i events) + (∑ i ∈ stayers R y, partials i events) +
+      (preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) *
+        (fallers R y).card := by
+  have raw := activeStakeSum_fall_attributed genesis history tail entry seg pq caps bands crossing
+    next within replayed
+  unfold activeStake
+  omega
+
 /-! ## The residual is not one increment
+
+These controls show that the per-validator update bound of `stayer_fall` is tight.
+
+They evaluate the update itself; they are not a checked reachable run, nor an aggregate bound.
 
 On mainnet, 64 ETH of effective balance over 63.75 ETH of balance is at the band's edge.
 
 So the update keeps 64 ETH.
 
-A partial withdrawal of 0.750000001 ETH in the next epoch leaves 62.999999999 ETH.
-
-The update then lowers the effective balance to 62 ETH.
+At 62.999999999 ETH the update lowers the effective balance to 62 ETH.
 
 That fall is 2 ETH against 0.750000001 ETH of booked churn: a residual of 1.249999999 ETH.
 
 It is the downward band and one increment, less one Gwei, and more than one increment.
+
+A run reaches it with an old, active, unexited compounding validator at 64 ETH and 64 ETH.
+
+It books two partial withdrawals in advance (`pq/beacon-chain.md:2751-2789` at b4a00e5ab).
+
+Once mature, 63.75 ETH less 32 ETH leaves excess enough to pay each in full.
+
+That is `electra/beacon-chain.md:1393-1405` at b4a00e5ab.
+
+A mature 0.25 ETH partial is paid in the epoch before, and the update keeps 64 ETH.
+
+A separately matured 0.750000001 ETH partial is paid in the measured epoch.
+
+No other balance of that validator changes in either epoch.
 -/
 
 /-- At the edge of the downward band the update keeps 64 ETH. -/
@@ -541,7 +651,7 @@ theorem residual_witness_kept :
       .ok 64000000000 := by
   rfl
 
-/-- 0.750000001 ETH less, the update lowers 64 ETH to 62 ETH. -/
+/-- 0.750000001 ETH below the band's edge, the update lowers 64 ETH to 62 ETH. -/
 theorem residual_witness_lowered :
     updatedEffectiveBalance Preset.mainnet 2048000000000 62999999999 64000000000 =
       .ok 62000000000 := by
