@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The consolidation line takes 160-bit leanXMSS, 40-byte keys and the 7,168 / 1,024 sizes (pq-orbit-swarm task 454)
+
+- Breaking, wire format: `ValidatorPQRegistrationRequest` is 198 bytes (`pq_data` 80, was 72 in a 190-byte record), and `BuilderPQRegistrationRequest` 108 bytes (`pq_data` 40, was 36 in 104). Self-registrations are unique in their first 40 bytes.
+- Changed: the crypto, widths and sizes of pq-orbit-swarm tasks 450, 451 and 453, cherry-picked from `work/fradamt/pq-ring` 9adabedaa; PQ-FORK lists the restated statements old → new.
+- Changed, numbers only: `epochConsolidationChargeCapped_mainnet` 1,576,960 → 1,839,104 epochs; `pinCoreCharge_mainnet_stress` at the 7,168-member stress core; `scoredHead_pqMainnet` at orbit scale 20,512.
+- Known answers: the Heze registration cases are regenerated at upstream-ready 3cfe84014, with three new width-boundary cases.
 ### The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)
 
 pq-ring is merged through 0cc049051, and the consolidation rules follow consensus-specs a38bf7c07.
