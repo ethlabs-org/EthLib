@@ -327,4 +327,192 @@ noncomputable def bookedPrice {x y : ForkedBeaconState preset} (run : Run config
   | some c => c.amount
   | none => effectiveAt x i
 
+/-- A run books the exit of position `i` at its price, or books none and prices it at its start.
+
+A booking is a departure charge of the run, whose epoch is the exit at the run's end. -/
+theorem bookedPrice_spec {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (pq : .pq ≤ x.fork) (i : Nat) :
+    (∃ c ∈ run.departureCharges, c.index = i ∧ c.amount = bookedPrice run i ∧
+      ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch) ∨
+    ((∀ c ∈ run.departureCharges, c.index ≠ i) ∧ bookedPrice run i = effectiveAt x i) := by
+  unfold bookedPrice
+  generalize Classical.choice (Apriori.Internal.Stop.exists run i) = stop
+  have selected := stop.selected
+  cases chosen : stop.charge with
+  | none =>
+    rw [chosen] at selected
+    exact .inr ⟨selected.2, rfl⟩
+  | some c =>
+    rw [chosen] at selected
+    exact .inl ⟨c, selected.1, selected.2.1, rfl, stop.charge_endpoint chosen (.inr pq)⟩
+
+/-- From PQ, a run with no booking for a validator assigns no exit to it.
+
+So a validator of the run's first state with an exit at its end had that exit assigned there. -/
+theorem exit_assigned_of_unbooked {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (pq : .pq ≤ x.fork) {i : Nat} (unbooked : ∀ c ∈ run.departureCharges, c.index ≠ i)
+    {v w : Validator} (initial : x.state.validators.data[i]? = some v)
+    (final : y.state.validators.data[i]? = some w) (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    v.exitEpoch ≠ FAR_FUTURE_EPOCH := by
+  induction run generalizing w with
+  | nil =>
+    rw [initial, Option.some.injEq] at final
+    subst final
+    exact assigned
+  | @snoc middle last pre step ih =>
+    intro unset
+    obtain ⟨u, atMiddle, -⟩ := (pre.registryLifecycle_of_pq pq).validators i v initial
+    have earlier : ∀ c ∈ pre.departureCharges, c.index ≠ i := fun c member =>
+      unbooked c (List.mem_append_left _ member)
+    by_cases middleUnset : u.exitEpoch = FAR_FUTURE_EPOCH
+    · -- The last step assigns the exit, so it books it.
+      apply unbooked ⟨i, w.exitEpoch.toNat, u.effectiveBalance.toNat⟩
+        (List.mem_append_right _ ?_) rfl
+      refine List.mem_filterMap.mpr ⟨(u, i), ?_, ?_⟩
+      · rw [List.mem_zipIdx_iff_getElem?, Array.getElem?_toList]
+        exact atMiddle
+      · simp [final, middleUnset, assigned]
+    · exact ih earlier atMiddle middleUnset unset
+
+/-- A validator that leaves the active set over one epoch exits by the end of it. -/
+theorem leaver_exit {R y : ForkedBeaconState preset} (run : Run config checks R y)
+    (pq : .pq ≤ R.fork) {i : Nat} (leaves : i ∈ leavers R y) :
+    ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch ≤ getCurrentEpoch y.state := by
+  obtain ⟨activeR, inactiveY⟩ := (Finset.mem_filter.mp leaves).2
+  obtain ⟨v, foundR, isActive⟩ : ∃ v, R.state.validators.data[i]? = some v ∧
+      isActiveValidator v (getCurrentEpoch R.state) = true := by
+    unfold activeAt at activeR
+    cases found : R.state.validators.data[i]? with
+    | none => simp [found] at activeR
+    | some v => exact ⟨v, rfl, by simpa [found] using activeR⟩
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
+  obtain ⟨w, foundY, life⟩ := (run.registryLifecycle_of_pq pq).validators i v foundR
+  have epochs := currentEpoch_le_of_chainSteps run.chainSteps
+  have activationSet : v.activationEpoch ≠ FAR_FUTURE_EPOCH := by
+    intro far
+    have first := UInt64.le_iff_toNat_le.mp isActive.1
+    have second := UInt64.lt_iff_toNat_lt.mp isActive.2
+    have bound := v.exitEpoch.toNat_lt
+    have farValue : v.activationEpoch.toNat = 18446744073709551615 := by rw [far]; rfl
+    omega
+  have activation := life.activationEpoch activationSet
+  have inactive : isActiveValidator w (getCurrentEpoch y.state) = false := by
+    unfold activeAt at inactiveY
+    simpa [foundY] using inactiveY
+  simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at inactive
+  rcases inactive with notYet | exited
+  · exact absurd (activation ▸ UInt64.le_trans isActive.1 epochs) notYet
+  · exact ⟨w, foundY, UInt64.not_lt.mp exited⟩
+
+/-- From PQ, every fall in active effective stake over one epoch is attributed.
+
+The epoch starts at `R`, which a PQ slot enters, and runs to a state `y` of the next epoch.
+
+The run from the first state `x` to `y` books each exit (`bookedPrice`).
+
+The drop is at most five amounts:
+
+- the price each validator that leaves the active set had its exit or consolidation booked at;
+- its rise after booking: its effective balance at `R` above that price;
+- the penalties the epoch's passes take from the validators that stay (`penalties`);
+- what the queue of partial withdrawals pays them (`partials`), each entry booked through the
+  exit churn for at least what it pays;
+- the residual of rounding and hysteresis: the downward band and one increment less one Gwei for
+  each validator that stays and whose effective balance falls (`fallers`).
+
+An exit already assigned at `x`, which the run does not book, is priced at `x` and its rise is
+measured from `x` (`bookedPrice_spec`, `exit_assigned_of_unbooked`).
+
+The registry at `y` must be within its limit (`RegistryWithinLimit`), which from Gloas the
+library takes as a premise of the state, as `effectiveFall_le` does. -/
+theorem activeStake_fall_attributed {g x m R y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x m)
+    (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
+    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (crossing : getCurrentEpoch m.state < getCurrentEpoch R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    (within : y.state.RegistryWithinLimit)
+    {events : List (BalanceEvent preset)}
+    (replayed : seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
+    activeStake R ≤ activeStake y +
+      (∑ i ∈ leavers R y, bookedPrice ((tail.snoc (.slot entry)).append seg) i) +
+      (∑ i ∈ leavers R y,
+        (effectiveAt R i - bookedPrice ((tail.snoc (.slot entry)).append seg) i)) +
+      (∑ i ∈ stayers R y, penalties i events) + (∑ i ∈ stayers R y, partials i events) +
+      (preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) *
+        (fallers R y).card := by
+  have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have forkR : .pq ≤ R.fork := Nat.le_trans forkM (Step.slot entry).chainStep.fork_le
+  have hysteresis := hysteresis_of_pq_boundary entry forkM bands crossing
+  have historyR : Run config checks g R := (history.append tail).snoc (.slot entry)
+  generalize bookedPrice ((tail.snoc (.slot entry)).append seg) = price
+  generalize hK : preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) = K
+  -- Position by position, each active validator at `R` leaves, or stays and is charged.
+  have pointwise : ∀ i ∈ Finset.range R.state.validators.data.size,
+      (if activeAt R i then effectiveAt R i else 0) ≤
+        (if activeAt R i ∧ ¬ activeAt y i then price i else 0) +
+        (if activeAt R i ∧ ¬ activeAt y i then effectiveAt R i - price i else 0) +
+        (if activeAt R i ∧ activeAt y i then penalties i events else 0) +
+        (if activeAt R i ∧ activeAt y i then partials i events else 0) +
+        (if (activeAt R i ∧ activeAt y i) ∧ effectiveAt y i < effectiveAt R i then K else 0) +
+        (if activeAt R i ∧ activeAt y i then effectiveAt y i else 0) := by
+    intro i inside
+    by_cases activeR : activeAt R i
+    · by_cases activeY : activeAt y i
+      · have stays : ∀ w, y.state.validators.data[i]? = some w →
+            getCurrentEpoch y.state < w.exitEpoch := by
+          intro w found
+          unfold activeAt at activeY
+          simp only [found, Option.any_some, isActiveValidator, Bool.and_eq_true,
+            decide_eq_true_eq] at activeY
+          exact activeY.2
+        have fall := stayer_fall genesis historyR seg forkR caps bands hysteresis next within
+          replayed (Finset.mem_range.mp inside) stays
+        rw [charged_eq] at fall
+        simp only [activeR, activeY, true_and, not_true_eq_false, and_false, ↓reduceIte]
+        split <;> omega
+      · simp [activeR, activeY]
+        omega
+    · simp [activeR]
+  have summed := Finset.sum_le_sum pointwise
+  simp only [Finset.sum_add_distrib] at summed
+  simp only [← Finset.sum_filter] at summed
+  -- The stayers' effective balances at `y` are within the active stake at `y`.
+  have atY : ∑ i ∈ stayers R y, effectiveAt y i ≤ activeStake y := by
+    unfold activeStake
+    rw [← Finset.sum_filter]
+    refine Finset.sum_le_sum_of_subset (fun i member => ?_)
+    have activeY := (Finset.mem_filter.mp member).2.2
+    refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr ?_, activeY⟩
+    unfold activeAt at activeY
+    cases found : y.state.validators.data[i]? with
+    | none => simp [found] at activeY
+    | some w => exact (Array.getElem?_eq_some_iff.mp found).1
+  have counted : ∑ i ∈ (Finset.range R.state.validators.data.size).filter
+      (fun i => (activeAt R i ∧ activeAt y i) ∧ effectiveAt y i < effectiveAt R i), K =
+      K * (fallers R y).card := by
+    rw [Finset.sum_const, smul_eq_mul, Nat.mul_comm, fallers, stayers, Finset.filter_filter]
+  rw [counted] at summed
+  have lhs : activeStake R = ∑ i ∈ (Finset.range R.state.validators.data.size).filter
+      (fun i => activeAt R i = true), effectiveAt R i := by
+    unfold activeStake
+    rw [Finset.sum_filter]
+  rw [lhs]
+  simp only [leavers, stayers] at atY ⊢
+  omega
+
+/-- The rise after booking of a leaver is at most the fork's largest cap less its price. -/
+theorem rise_le_cap {g R : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (caps : CapOrder preset) (i price : Nat) :
+    effectiveAt R i - price ≤ (capMaxAt preset R.fork).toNat - price := by
+  have bound : effectiveAt R i ≤ (capMaxAt preset R.fork).toNat := by
+    cases found : R.state.validators.data[i]? with
+    | none => simp [effectiveAt, found]
+    | some v =>
+      simpa [effectiveAt, found] using UInt64.le_iff_toNat_le.mp
+        (history.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found))
+  omega
+
 end EthLib.Consensus.StakeFall
