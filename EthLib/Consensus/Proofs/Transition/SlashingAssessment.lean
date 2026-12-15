@@ -11,7 +11,9 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 /-!
 # Proofs: what the slashings charge a slashed validator
 
-A slashed validator is charged in one epoch only: the epoch `a` with `a + V / 2 = w`.
+A slashed validator has one due epoch: the epoch `a` with `a + V / 2 = w`.
+
+Its charge is assessed there if processing reaches that epoch; nothing here says it does.
 
 Here `V` is `EPOCHS_PER_SLASHINGS_VECTOR` and `w` its withdrawable epoch, which no step moves.
 
@@ -21,7 +23,15 @@ Here `W` is `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, and the validator had not sta
 
 The bucket of `s` is still in the vector at the charge exactly when `d + W + 1 ≤ V + V / 2`.
 
-On mainnet that is `d ≤ 12,031`, and on minimal no delay meets it.
+On mainnet that is `d ≤ 12,031`.
+
+On minimal no delay `d ≥ 0` meets it, so a validator that has not started to exit is never retained.
+
+A validator that had already exited before its slashing can still be retained there.
+
+For such a validator, with `w₀` its earlier withdrawable epoch, the test is direct.
+
+It is `max(w₀, s + V) < s + V + V / 2`.
 
 From PQ the charge per increment is `min(3 S, T)` over `T` in increments, rounded down.
 
@@ -135,6 +145,18 @@ theorem slashValidator_withdrawableEpoch_of_fresh {state after : BeaconState pre
   rw [record, UInt64.toNat_max, (addChecked_ok_iff.mp summed).2,
     (addChecked_ok_iff.mp run.withdrawableOk).2, Nat.max_comm]
 
+/-- A slashed validator has a due epoch: `w - floor(V / 2)`, when `w ≥ floor(V / 2)`.
+
+The subtraction then does not wrap. -/
+theorem slashingPenaltyDue_at {v : Validator} (slashed : v.slashed = true)
+    (large : (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat ≤ v.withdrawableEpoch.toNat) :
+    SlashingPenaltyDue preset (v.withdrawableEpoch - preset.EPOCHS_PER_SLASHINGS_VECTOR / 2) v ∧
+      (v.withdrawableEpoch - preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat =
+        v.withdrawableEpoch.toNat - preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 := by
+  refine ⟨⟨slashed, UInt64.sub_add_cancel _ _⟩, ?_⟩
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr large), UInt64.toNat_div]
+  rfl
+
 /-- A slashing of a validator that has started to exit keeps its exit epoch.
 
 It sets `w = max(s + V, w₀)`, where `w₀` is its withdrawable epoch before. -/
@@ -162,6 +184,34 @@ theorem slashValidator_withdrawableEpoch_of_exiting {state after : BeaconState p
   · rw [found] at readOk
     cases readOk
     exact absurd notStarted exiting
+
+/-- After a slashing at epoch `s`, the slashed record has a due epoch `a ≥ s + floor(V / 2)`.
+
+That holds whether or not the validator had started to exit, since then `w ≥ s + V`.
+
+The charge is assessed at `a` only if processing reaches it. -/
+theorem slashValidator_exists_due {state after : BeaconState preset fork}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex} {validator : Validator}
+    (found : getValidator state index = .ok validator)
+    (computed : slashValidator config state index whistleblower = .ok after) :
+    ∃ slashed a, getValidator after index = .ok slashed ∧ SlashingPenaltyDue preset a slashed ∧
+      (getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ≤ a.toNat := by
+  -- Either way the withdrawable epoch is at least `s + V`.
+  obtain ⟨slashed, read, flag, late⟩ : ∃ slashed, getValidator after index = .ok slashed ∧
+      slashed.slashed = true ∧
+      (getCurrentEpoch state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat ≤
+        slashed.withdrawableEpoch.toNat := by
+    by_cases fresh : validator.exitEpoch = FAR_FUTURE_EPOCH
+    · obtain ⟨slashed, read, flag, -, value⟩ :=
+        slashValidator_withdrawableEpoch_of_fresh found fresh computed
+      exact ⟨slashed, read, flag, by rw [value]; exact Nat.le_max_left _ _⟩
+    · obtain ⟨slashed, read, flag, -, value⟩ :=
+        slashValidator_withdrawableEpoch_of_exiting found fresh computed
+      exact ⟨slashed, read, flag, by rw [value]; exact Nat.le_max_left _ _⟩
+  have half : (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat =
+      preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 := UInt64.toNat_div _ _
+  obtain ⟨due, value⟩ := slashingPenaltyDue_at (preset := preset) flag (by omega)
+  exact ⟨slashed, _, read, due, by omega⟩
 
 /-! ## The slashed balances that a slashing writes -/
 
@@ -291,11 +341,44 @@ theorem slashingRetained_iff_mainnet (d : Nat) :
   rw [delay, vector]
   omega
 
-/-- On minimal `V + floor(V / 2) ≤ W`, so no delay keeps the bucket of the slashing. -/
+/-- On minimal `V + floor(V / 2) ≤ W`, so no delay `d ≥ 0` keeps the bucket of the slashing.
+
+That covers a validator that had not started to exit, or one whose exit is at or after `s`.
+
+A validator that had exited before its slashing is not covered.
+
+`slashingRetained_minimal_late_evidence` gives one that is retained. -/
 theorem slashingNeverRetained_minimal (d : Nat) :
     ¬ d + Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat + 1 ≤
         Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat +
           Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 := by
+  have delay : Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 256 := by decide
+  have vector : Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat = 64 := by decide
+  rw [delay, vector]
+  omega
+
+/-- Take a validator that had started to exit, with `w₀` its withdrawable epoch before.
+
+Then the charge comes before `s + V` exactly when `max(w₀, s + V) < s + V + floor(V / 2)`. -/
+theorem assessment_lt_iff_of_exiting {V s old : Nat} :
+    max old (s + V) - V / 2 < s + V ↔ max old (s + V) < s + V + V / 2 := by
+  simp only [Nat.max_def]
+  split <;> omega
+
+/-- On minimal the bucket can be retained for a validator that exited before its slashing.
+
+It exits at `x`, so `w₀ = x + W`, and evidence of an earlier double vote slashes it later.
+
+That is at `s = x + 200`.
+
+It is still slashable, since `s < w₀`; then `w = s + V` and the charge at `s + 32` keeps the bucket.
+-/
+theorem slashingRetained_minimal_late_evidence (x : Nat) :
+    max (x + Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+        (x + 200 + Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat) <
+      x + 200 + Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat +
+        Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat / 2 ∧
+    x + 200 < x + Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
   have delay : Config.minimal.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 256 := by decide
   have vector : Preset.minimal.EPOCHS_PER_SLASHINGS_VECTOR.toNat = 64 := by decide
   rw [delay, vector]

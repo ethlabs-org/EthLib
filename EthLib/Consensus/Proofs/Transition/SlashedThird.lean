@@ -24,23 +24,37 @@ On a fresh exit queue the third books 10,867 epochs, and its last member exits a
 
 That is within the bound of 12,031 epochs, with 448,118 ETH of exit stake to spare.
 
-By the first charge, at `s + 4,096`, 771 members have exited, and so left the core.
+In that scenario, 386 ETH at booking, 771 members have exited by the first charge at `s + 4,096`.
 
-If no one refills their seats, as during a leak, the charge is about 82.8% and 100%.
+With 512 ETH at booking, the 2,048 ETH orbit, 1,023 have.
+
+If no one refills the exited seats and the other weights stay, the charge is a snapshot.
+
+It is about 82.8% and 100% after 771 exits, and about 85.7% after 1,023 with the heavy orbit.
+
+None of these predicts balances after leak penalties.
 
 From PQ a slashed member counts in its core's stake but cannot vote.
 
-While slashed members hold more than a third of the core's stake, no checkpoint is justified.
+Let the current core hold at least two increments.
 
-Exactly a third does not block: the other members' votes can then still reach two thirds.
+Then the current epoch is not justified while slashed members hold over a third of its stake.
+
+The previous epoch's test needs its own bound on the tested core's unslashed stake.
+
+Exactly a third does not block: 4,096 votes of 6,144 equal members meet the test.
 
 A slashed member leaves the core no later than its exit epoch.
 
-During a leak no one enters a nonempty core, so it leaves exactly at its exit epoch.
+During a leak no one enters a nonempty core, so it stays exactly while it is active.
+
+Once the slashed stake falls to a third, that obstruction ends; justification still needs votes.
 
 Source: pq-orbit c9ff9d9a8.
 
 There `process_slashings` and `compute_exit_epoch_and_update_churn` are in electra/beacon-chain.md.
+
+The exit churn they read is that of gloas/beacon-chain.md (EIP-8061).
 
 `compute_core_indices_and_update_churn` is in pq/beacon-chain.md.
 -/
@@ -169,8 +183,12 @@ def increment : Nat := Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat
 def multiplier : Nat := (parameters Preset.mainnet .pq).PROPORTIONAL_SLASHING_MULTIPLIER.toNat
 
 /-- The members of the third that have exited by the first charge, `s + 4,096`, on a fresh queue.
--/
+
+This is the scenario with 386 ETH of exit churn at booking, the 32 ETH orbit. -/
 def exitedByCharge : Nat := 771
+
+/-- The same count with 512 ETH of exit churn at booking, the 2,048 ETH orbit. -/
+def exitedByChargeHeavy : Nat := 1023
 
 /-- The third is 2,048 members, and three times its stake is the stake of the core. -/
 theorem third_eq : Config.mainnet.CORE_SIZE.toNat / 3 = 2048 ∧ thirdStake * multiplier = coreStake ∧
@@ -192,8 +210,9 @@ theorem charge_lightOrbit :
         994818652 ∧
       coreStake * 193 = (coreStake + lightOrbitStake) * 192 := by decide
 
-/-- With the 2,048 ETH orbit and the 771 exited members not replaced, the charge is about 82.8%.
--/
+/-- A snapshot: the 2,048 ETH orbit with the 771 exited members not replaced, about 82.8%.
+
+The 771 exits are the scenario with 386 ETH of churn at booking. -/
 theorem charge_heavyOrbit_unrefilled :
     slashingPerIncrement increment
         (coreStake - exitedByCharge * memberBalance + heavyOrbitStake) thirdStake multiplier =
@@ -207,6 +226,14 @@ theorem charge_lightOrbit_unrefilled :
       slashingPerIncrement increment
           (coreStake - exitedByCharge * memberBalance + lightOrbitStake) thirdStake multiplier =
         increment := by decide
+
+/-- With the 2,048 ETH orbit at booking and at the charge, 1,023 exits, not replaced: about 85.7%.
+-/
+theorem charge_heavyOrbit_heavyChurn_unrefilled :
+    slashingPerIncrement increment
+        (coreStake - exitedByChargeHeavy * memberBalance + heavyOrbitStake) thirdStake
+        multiplier =
+      857023294 := by decide
 
 /-- The exit churn of Gloas for the attesting stake of each orbit: 386 ETH and 512 ETH. -/
 theorem exitChurn :
@@ -287,6 +314,40 @@ theorem freshQueue {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
     omega
   · exact (atMost (s + 12031)).mpr ⟨by omega, by omega⟩
 
+/-- On a fresh queue at 512 ETH, from `f = s + 5`, member `k` exits at `s + 4 + 4 k`.
+
+So member `k` has exited by the first charge, `s + 4,096`, exactly when `k ≤ 1,023`.
+
+Its charge is at `s + 4,096` exactly when `k ≤ 1,983`. -/
+theorem freshQueue_heavy {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
+    (first : f.toNat = s + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat)
+    (churn : C.toNat = 512 * 10 ^ 9) (fresh : E < f)
+    (computed : (List.replicate k Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
+      (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
+        .ok (x, l)) :
+    x.toNat = s + 4 + 4 * k ∧ (x.toNat ≤ s + 4096 ↔ k ≤ exitedByChargeHeavy) ∧
+      (x.toNat + Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          s + Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat ↔ k ≤ 1983) := by
+  have opened : max E f = f := by
+    apply UInt64.toNat_inj.mp
+    have below := UInt64.lt_iff_toNat_lt.mp fresh
+    rw [UInt64.toNat_max]
+    omega
+  have exitIff := member_exit_le_iff positive computed
+  simp only [opened, fresh, ↓reduceIte, churn, first] at exitIff
+  have lookahead : Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat = 4 := by decide
+  have delay : Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat = 256 := by decide
+  have vector : Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat = 8192 := by decide
+  have balance : memberBalance = 2048 * 10 ^ 9 := by decide
+  rw [lookahead, balance] at exitIff
+  rw [delay, vector]
+  unfold exitedByChargeHeavy
+  have exact : x.toNat = s + 4 + 4 * k := by
+    have high := (exitIff (s + 4 + 4 * k)).mpr ⟨by omega, by omega⟩
+    have low := mt (exitIff (s + 3 + 4 * k)).mp (by omega)
+    omega
+  refine ⟨exact, ?_, ?_⟩ <;> omega
+
 /-- On any queue at 386 ETH, from `f = s + 5`, the whole third is retained exactly when it fits.
 
 It fits when the queue's fields leave room for it by epoch `s + 12,031`.
@@ -336,6 +397,34 @@ theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
   · intro fits
     refine ⟨by omega, ?_⟩
     omega
+
+/-- The last exit epoch and the churn left after booking the third, from a queue's fields. -/
+def bookThird (f C E R : UInt64) : Except ArithError (UInt64 × UInt64) :=
+  (List.replicate 2048 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
+    (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R)
+
+/-- Whether a booking succeeded with a given last exit epoch and churn left. -/
+def bookedAt (booked : Except ArithError (UInt64 × UInt64)) (epoch left : UInt64) : Bool :=
+  match booked with
+  | .ok (x, l) => x == epoch && l == left
+  | .error _ => false
+
+/-- Controls of the fold, at `s = 10`, `f = 15` and 386 ETH: the queue is computed in the kernel.
+
+A fresh queue books the third with its last exit at `f + 10,866`, 358 ETH left.
+
+With `E = f + 1,160` and `R = 28 ETH`, exactly 448,118 ETH wait ahead.
+
+Then the last exit is `s + 12,031`, retained.
+
+With one Gwei less in `R` it is `s + 12,032`, past the bound. -/
+theorem foldControls :
+    bookedAt (bookThird 15 386000000000 0 0) (15 + 10866) 358000000000 = true ∧
+    bookedAt (bookThird 15 386000000000 (15 + 1160) 28000000000) (10 + 12031) 0 = true ∧
+    bookedAt (bookThird 15 386000000000 (15 + 1160) 27999999999) (10 + 12032) 385999999999 =
+      true ∧
+    (1160 + 1) * 386 - 28 = 448118 := by
+  refine ⟨?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 end SlashedThird
 
@@ -414,7 +503,10 @@ theorem not_stepJustifies_of_unslashed (pq : .pq ≤ fork) {state : BeaconState 
 
 The stake is the current core's.
 
-The current core must hold at least two increments. -/
+The current core must hold at least two increments: at one increment no votes still pass.
+
+This rules out the current test only; the previous test needs `not_stepJustifies_of_unslashed`.
+-/
 theorem not_stepJustifies_current_of_slashed (pq : .pq ≤ fork) {state : BeaconState preset fork}
     {now : AttestingSet preset} {total balance : Gwei}
     (nowHeld : getAttestingSet state pq (getCurrentEpoch state) = .ok now)
@@ -429,7 +521,10 @@ theorem not_stepJustifies_current_of_slashed (pq : .pq ≤ fork) {state : Beacon
 
 /-- Exactly a third does not block.
 
-With 6,144 equal members and 2,048 slashed, the other 4,096 voting meet `2 B ≤ 3 V`. -/
+With 6,144 equal members and 2,048 slashed, the other 4,096 voting meet `2 B ≤ 3 V`.
+
+So the slashed-stake obstruction ends at a third; whether a checkpoint is justified needs votes.
+-/
 theorem slashedThird_votes_suffice :
     2 * (6144 * SlashedThird.memberBalance) ≤ 3 * (4096 * SlashedThird.memberBalance) := by
   decide
@@ -438,7 +533,11 @@ theorem slashedThird_votes_suffice :
 
 /-- A slashed member of a core computed for an epoch was in the core before and is still active.
 
-So the epoch is before its exit epoch: it leaves the core by then. -/
+So the epoch is before its exit epoch: it leaves the core by then.
+
+This is one computed update; outside a leak an entrant can displace it earlier.
+
+The exit queue gives its scheduled exit, not necessarily its departure from the core. -/
 theorem computeCoreIndicesAndUpdateChurn_slashed_mem {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} {epoch : Epoch} {core : List ValidatorIndex}
     (computed : computeCoreIndicesAndUpdateChurn config state pq epoch = .ok (after, core))
@@ -467,7 +566,7 @@ theorem computeCoreIndicesAndUpdateChurn_slashed_mem {state after : BeaconState 
 
 /-- During a leak a slashed member of the previous core stays exactly while it is active.
 
-So it stays until its exit epoch. -/
+This is one computed update; over a leak of several epochs it stays until its exit epoch. -/
 theorem computeCoreIndicesAndUpdateChurn_leak_slashed_mem_iff
     {state after : BeaconState preset fork} {pq : .pq ≤ fork} {epoch previousEpoch : Epoch}
     {core : List ValidatorIndex} {previousSet : AttestingSet preset}
