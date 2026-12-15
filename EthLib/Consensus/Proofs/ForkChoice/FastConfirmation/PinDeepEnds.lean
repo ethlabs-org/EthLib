@@ -151,6 +151,29 @@ theorem slashed_or_idle_of_missed (z : BeaconState preset .pq) {v : ValidatorInd
     exact .inl (by simpa using missed)
   · exact .inr idle
 
+/-- **A key with a positive gated outside rise at a PQ end is missed, and slashed or idle.**
+
+The gate is a positive rise weight, and with it the key is active at the end or idle before.
+
+A positive outside rise means `deepUp` misses it, so `slashed_or_idle_of_missed` applies. -/
+theorem slashed_or_idle_of_gated (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
+    {v : ValidatorIndex} {weight : ℤ}
+    (activeOrIdle : 0 < weight → isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (pos : 0 < (if 0 < weight then outsideRise deepUp v ⟨.pq, z⟩ w else 0)) :
+    deepUp ⟨.pq, z⟩ v = false ∧
+      ((slashedFlagAt z v.toNat).getD false = true ∨
+        isActiveAt z (getPreviousEpoch z) v.toNat = false) := by
+  split at pos
+  · rename_i weighted
+    have missed : deepUp ⟨.pq, z⟩ v = false := by
+      unfold outsideRise at pos
+      split at pos
+      · assumption
+      · exact absurd pos (Nat.lt_irrefl 0)
+    exact ⟨missed, slashed_or_idle_of_missed z missed (activeOrIdle weighted)⟩
+  · exact absurd pos (Nat.lt_irrefl 0)
+
 -- The first two conjuncts are `end_bounds_own_window`; the third is `balanceAt_le_idleFall`.
 /-- **The deep producer's choice covers every end of a branch run.**
 
