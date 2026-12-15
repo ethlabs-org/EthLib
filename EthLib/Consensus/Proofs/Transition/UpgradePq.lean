@@ -903,7 +903,7 @@ theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .he
 
 It keeps every field but the credentials and the effective balance.
 
-The first byte of the credentials stays, or turns `0x01` into `0x02`, and bytes 3 to 31 stay. -/
+The first byte of the credentials stays, or turns `0x01` into `0x02`, and bytes 1 to 31 stay. -/
 def RegistrationWrite (v w : Validator) : Prop :=
   w = { v with
     withdrawalCredentials := w.withdrawalCredentials
@@ -911,7 +911,7 @@ def RegistrationWrite (v w : Validator) : Prop :=
   (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
     (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
       w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0])) ∧
-  ∀ j (h : j < 32), 3 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]
+  ∀ j (h : j < 32), 1 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]
 
 /-- The switch to compounding credentials keeps every byte after the first. -/
 theorem upgradeCompoundingCredentials_bytes (v : Validator) (j : Nat) (h : j < 32) (one : 1 ≤ j) :
@@ -1239,8 +1239,8 @@ theorem upgradeCredentials_invariant {targets : List ValidatorIndex}
         · have set := switched eth1
           obtain ⟨uEq, uByte⟩ := upgradeCompoundingCredentials_spec v
           refine ⟨step b _ v _ b' slot held vOk set
-            ⟨⟨by rw [uEq], uByte, fun j h three => upgradeCompoundingCredentials_bytes v j h
-              (by omega)⟩, .inl (by rw [uEq]), ⟨r, rIn, rfl⟩⟩, ?_⟩
+            ⟨⟨by rw [uEq], uByte, fun j h one => upgradeCompoundingCredentials_bytes v j h one⟩,
+              .inl (by rw [uEq]), ⟨r, rIn, rfl⟩⟩, ?_⟩
           obtain ⟨_, rfl⟩ := setValidator_ok set
           exact slot
       refine ⟨frame.1, frame.2, fun j u found => ?_⟩
