@@ -17,11 +17,11 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
   - Each slot of `e + 1` and `e + 2` but the last of its epoch has a proposal after it in the same epoch, within the gap (`covered`).
   - Each PQ state of an honest run from `x` up to `e + 2` meets `ContinuationConditionsPq`:
     - its slot step succeeds, and its committees fit and have values;
-    - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`; on mainnet `g * 192 ≤ 1,024`);
-    - at the last slot of an epoch, the honest core quorum: without the committees of that slot, the honest core members hold two thirds of the core's stake (`quorum`).
+    - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`).
+  - The honest core quorum (`quorum`), at the last slots of `e + 1` and `e + 2` only: without the committees of that slot, the honest core members hold two thirds of the core's stake. The starting epoch `e` needs only the slot steps.
   - A target vote counts when it is included by the last slot of its epoch.
-- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own.
-- **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content.
+- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
+- **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content. The exception is a core of no stake, `B = 0`: there the added conclusion reads `0 ≤ 0` and asks for no vote either. The statement keeps no premise on the core's size.
 - **Assembled from:**
   - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
   - `exists_epochContinuation`, through the PQ stage `exists_epochStagePq`;
@@ -30,21 +30,23 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 - **Statement changes on the way:**
   - `GathersVotesPq` adds a second conjunct: when the honest voters of the gap outside the orbit fit the signature cap, each of them holds the timely target flag. `exists_honestBlock_gathersVotesPq` proves it from its core-first block, with its statement text unchanged.
   - `exists_epochContinuation` takes an implicit set `voters`, apart from `honest`: the honest run is by `honest`, and `GathersVotes`, `VotesGathered` read `voters`. Callers that pass one set unify both.
-  - `runKept_of_pq` (`PlausibleLivenessSteps`) is no longer private.
+  - `runKept_of_pq` (`PlausibleLivenessSteps`) and `advanceSlotAcross_justification` (`FfgSlotSteps`) are no longer private.
 - **Next step, out of scope here:** derive the honest core quorum at each epoch end from the state `x`, through the core entry churn bound of `compute_core_indices_and_update_churn`. Until then the quorum is a premise at each checked epoch.
 - **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427); that the epoch ends of the added conclusion lie on the finalizing run.
 
 ### Mainnet: missed slots tolerated
 
-There are 192 core votes a slot (`CORE_SIZE / SLOTS_PER_EPOCH` = 6,144 / 32). The honest block takes the core votes first, so the orbit cap of 256 takes no room from them.
+These figures are conditional on `coreFits`, which tests the actual count of honest voters outside the orbit in the gap. They are not unconditional mainnet tolerances.
+PQ shuffles core and orbit together, so 192 (`CORE_SIZE / SLOTS_PER_EPOCH` = 6,144 / 32) is the core's average a slot, not its maximum. For the whole attesting set of 8,192, 256 members a slot gives conservative gaps of 4 and 3 for budgets of 1,024 and 896.
+The honest block takes the core votes first, so the orbit cap of 256 takes no room from them.
 Each of the 31 non-last slots needs a proposal at most `g` slots after it in its epoch, so an epoch needs `⌈31 / g⌉` proposals, slot 31 among them.
 The longest run of misses is `g`, slots 0 to `g - 1` after a proposal at slot 31 of the epoch before; inside an epoch it is `g - 1`.
 
 | Block | Signature budget `B` | Largest gap `g` | Proposals needed an epoch | Missed slots tolerated an epoch | Longest run of consecutive misses |
 |---|---|---|---|---|---|
-| No attester slashings | 1,024 | 5 (960 ≤ 1,024) | 7 | 25 | 5 |
-| Attester slashings use 128 | 896 | 4 (768 ≤ 896) | 8 | 24 | 4 |
-| Guide order, with orbit votes slot by slot (holds only under the guide's fourth rule, accepted below, with at most 16 waiting slots; or under the current ordering with at most `16 / (k - 1)` distinct data a slot when `k` slots wait) | 896 | 3 (3 × 256 = 768) | 11 | 21 | 3 |
+| No attester slashings, 192 core votes a slot | 1,024 | 5 (960 ≤ 1,024) | 7 | 25 | 5 |
+| Reduced budget, for illustration: attester slashings use 128, 192 core votes a slot | 896 | 4 (768 ≤ 896) | 8 | 24 | 4 |
+| Guide order, with orbit votes slot by slot (holds only under the guide's fourth rule, accepted below, with at most 16 waiting slots; or under the current ordering when `(k - 1) * d + 1 ≤ 16` for `k` waiting slots and at most `d` distinct data a slot, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`) | 896 | 3 (3 × 256 = 768) | 11 | 21 | 3 |
 
 ### Spec finding, accepted with a fix: the guide's ordering let single attestations crowd out honest core votes
 
@@ -57,7 +59,7 @@ The design lead accepted it with the fix proposed here. A text-only draft, conse
   - Each earns a source flag at delay 1, so rule 1 keeps it, and rule 2 places it before slot `s`.
   - With slot `s + 1`'s honest data, that fills 16 groups. Slot `s`'s honest data, with 192 core votes, gets none, while 256 + 15 of the 896 signatures are used.
   - Nothing is slashable.
-- **Bound under that ordering:** with `k` slots of votes waiting and at most `d` distinct data a slot, every slot's honest data gets a group iff `(k - 1) * d + 1 ≤ 16`. Neither the spec nor gossip bounds `d`.
+- **Bound under that ordering:** with `k` slots of votes waiting and at most `d` distinct data a slot, `(k - 1) * d + 1 ≤ 16`, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`, guarantees every slot's honest data a group in the worst case. It is a group-capacity guarantee, not a condition every input needs. Neither the spec nor gossip bounds `d`.
 - **Rating against the accepted baseline, for the ordering before the fix only:** before PQ, an honest aggregate of an older slot outweighs single-attester data, so stalling justification needs more than a third of the stake.
   - Here an attacker with stake fraction `p` withholds its proposals and keeps 15 attesters a slot, about 480 validators an epoch.
   - It strands the honest votes of the slot before each withheld block, so core target participation is about `(1 - p)²`. That falls below 2/3 for `p > 1 - √(2/3) ≈ 18.4%`.

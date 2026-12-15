@@ -332,12 +332,9 @@ theorem exists_counted_quorumPq {z : BeaconState preset .pq} {honest : Finset Va
 
 /-! ## Plausible liveness from PQ -/
 
-open Classical in
 /-- The conditions on a PQ state of the continuation.
 
-`quorum` is the honest core quorum at the last slot of an epoch.
-
-Without the committees of that slot, the honest core members hold two thirds of the core's stake. -/
+The honest core quorum is a premise of `plausible_liveness_pq`, at the measured epochs. -/
 structure ContinuationConditionsPq (config : Config) (honest : Finset ValidatorIndex)
     (payloadVote : Slot → UInt64) (key : ValidatorIndex → Signatures.SecretKey)
     (proposals : Set Slot) (gap : Nat) (t : BeaconState preset .pq) : Prop where
@@ -357,37 +354,48 @@ structure ContinuationConditionsPq (config : Config) (honest : Finset ValidatorI
   /-- At a slot of a proposal after the latest block header, the proposal meets its conditions. -/
   propose : t.slot ∈ proposals → t.latestBlockHeader.slot < t.slot →
     PqProposalConditions config honest payloadVote key gap t
-  /-- At the last slot of an epoch, the honest core outside that slot holds two thirds. -/
-  quorum : (t.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
-    ∀ (attestingSet : AttestingSet preset),
-      getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
-    ∀ committees : List (Array ValidatorIndex), (List.range
-        (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
-      (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
-    2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
-      3 * stake (fun index => balanceAt t index.toNat)
-        (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
 
 /-- At the end of an epoch, the core's timely-target stake is two thirds of the core's stake.
 
-Justification reads exactly these indices and this stake. -/
+The read of the target indices succeeds; justification reads exactly these indices and this stake.
+
+With a core of no stake both sides are 0. -/
 def CoreTargetQuorum (z : ForkedBeaconState preset) : Prop :=
-  ∀ indices, justificationTargetIndices z.state (getCurrentEpoch z.state) = .ok indices →
+  ∃ indices, justificationTargetIndices z.state (getCurrentEpoch z.state) = .ok indices ∧
     2 * stake (fun index => balanceAt z.state index.toNat)
         (justificationVoters z.state (getCurrentEpoch z.state)).toFinset ≤
       3 * stake (fun index => balanceAt z.state index.toNat) indices.toFinset
 
+/-- A successful slot step out of the last slot of a late epoch reads the epoch's target indices. -/
+theorem justificationTargetIndices_ok_of_advance {z after : ForkedBeaconState preset}
+    {checks : SignatureChecks} (altair : .altair ≤ z.fork)
+    (advanced : advanceSlotAcross config checks z = .ok after)
+    (last : (z.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0)
+    (late : GENESIS_EPOCH + 1 < getCurrentEpoch z.state) :
+    ∃ indices, justificationTargetIndices z.state (getCurrentEpoch z.state) = .ok indices := by
+  obtain ⟨cached, justified, computed, epoch, -, -, targets, -⟩ :=
+    advanceSlotAcross_justification altair advanced last
+  rcases processJustificationAndFinalization_reads computed with ⟨early, -⟩ |
+    ⟨-, -, current, -, -, -, -, currentOk, -⟩
+  · rw [epoch] at early
+    exact absurd late (UInt64.not_lt.mpr early)
+  · exact ⟨current, by rw [← targets, ← epoch]; exact currentOk⟩
+
 /-- From the counted honest core, the core's timely-target stake meets the test. -/
 theorem coreTargetQuorum_of_counted {z : ForkedBeaconState preset} {counted : Finset ValidatorIndex}
+    (read : ∃ indices, justificationTargetIndices z.state (getCurrentEpoch z.state) = .ok indices)
     (inside : ∀ indices,
       justificationTargetIndices z.state (getCurrentEpoch z.state) = .ok indices →
       counted ⊆ indices.toFinset)
     (quorum : 2 * stake (fun index => balanceAt z.state index.toNat)
         (justificationVoters z.state (getCurrentEpoch z.state)).toFinset ≤
       3 * stake (fun index => balanceAt z.state index.toNat) counted) :
-    CoreTargetQuorum z := fun indices computed =>
-  quorum.trans (Nat.mul_le_mul_left 3 (stake_mono (inside indices computed)))
+    CoreTargetQuorum z := by
+  obtain ⟨indices, computed⟩ := read
+  exact ⟨indices, computed,
+    quorum.trans (Nat.mul_le_mul_left 3 (stake_mono (inside indices computed)))⟩
 
+open Classical in
 /-- **Plausible liveness of the beacon chain from PQ.**
 
 A run from a genesis state `g` reaches a PQ state `x`, in an epoch `e` past the first.
@@ -398,7 +406,9 @@ Take an honest run from `x` with blocks only at the slots of proposals.
 
 Each of its PQ states up to `e + 2` meets `ContinuationConditionsPq`.
 
-Those are honest proposals that meet `PqProposalConditions`, and the honest core quorum.
+Those are honest proposals that meet `PqProposalConditions`.
+
+At the last slots of `e + 1` and `e + 2`, the honest core quorum holds (`quorum`).
 
 The honest validators are unslashed at `x`, and their old votes are as for the beacon chain.
 
@@ -453,7 +463,24 @@ theorem plausible_liveness_pq
     (continuation : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       run.Honest config honest payloadVote key → run.BlocksAt proposals →
       (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-        ContinuationConditionsPq config honest payloadVote key proposals gap t) :
+        ContinuationConditionsPq config honest payloadVote key proposals gap t)
+    -- The honest core quorum, at the last slots of `e + 1` and `e + 2` only.
+    --
+    -- Without the committees of that slot, the honest core members hold two thirds of its stake.
+    (quorum : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      run.Honest config honest payloadVote key → run.BlocksAt proposals →
+      (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      (t.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+      ∀ (attestingSet : AttestingSet preset),
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+      ∀ committees : List (Array ValidatorIndex), (List.range
+          (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+        3 * stake (fun index => balanceAt t index.toNat)
+          (honest.filter (· ∈ attestingSet.core.data) \
+            (committees.flatMap Array.toList).toFinset)) :
     (∃ (y : ForkedBeaconState preset) (run : Run config .bls ⟨.pq, x⟩ y),
       run.Honest config honest payloadVote key ∧ (∀ vote ∈ run.votes, vote.1 ∈ honest) ∧
       y.state.finalizedCheckpoint.epoch.toNat = (getCurrentEpoch x).toNat + 1 ∧
@@ -531,6 +558,7 @@ theorem plausible_liveness_pq
       (kept : RunKept t u),
       pre.Honest config honest payloadVote key → pre.BlocksAt proposals →
       getCurrentEpoch u = getCurrentEpoch t →
+      (getCurrentEpoch x).toNat < (getCurrentEpoch u).toNat →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
       (u.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
       VotesGathered (coreVoters honest t) u →
@@ -540,7 +568,7 @@ theorem plausible_liveness_pq
         2 * stake (fun index => balanceAt u index.toNat)
             (justificationVoters u (getCurrentEpoch u)).toFinset ≤
           3 * stake (fun index => balanceAt u index.toNat) counted := by
-    intro t u pre kept honestPre blocksPre same high last gathered
+    intro t u pre kept honestPre blocksPre same low high last gathered
     have conditions := continuation u pre honestPre blocksPre high
     obtain ⟨attestingSet, setOk⟩ := conditions.held (Nat.le_refl _)
     obtain ⟨list, listOk⟩ := conditions.committees u.slot rfl
@@ -549,7 +577,7 @@ theorem plausible_liveness_pq
     refine ⟨_, exists_counted_quorumPq setOk nodup last conditions.shuffleRoom listOk gathered
       (fun i member core => unslashed_of_honestRun (epoch := getCurrentEpoch u) honestPre ?_
         (unslashed i member))
-      (conditions.quorum last attestingSet setOk list listOk)⟩
+      (quorum u pre honestPre blocksPre low high last attestingSet setOk list listOk)⟩
     show i ∈ getActiveValidatorIndices u (getCurrentEpoch u)
     simp only [getActiveValidatorIndices, show Fork.pq ≤ Fork.pq from Nat.le_refl _,
       ↓reduceDIte, setOk, AttestingSet.members, List.mem_mergeSort, List.mem_append]
@@ -600,11 +628,16 @@ theorem plausible_liveness_pq
   obtain ⟨y, ok2⟩ := conditions2.slot
   -- The tests at the ends of the two epochs count the honest core outside the last slots.
   obtain ⟨counted1, counted1Ok, quorum1⟩ := counted t1 u1 (r1.append q1) kept1
-    (honest1.append honestQ1) (blocks1.append blocksQ1) epochZ1 (by omega) lastZ1 gatheredZ1
+    (honest1.append honestQ1) (blocks1.append blocksQ1) epochZ1 (by omega) (by omega) lastZ1
+    gatheredZ1
   obtain ⟨counted2, counted2Ok, quorum2⟩ := counted _ u2 (r1.append tail) kept2 honest3 blocks3
-    epochZ2 (by omega) lastZ2 gatheredZ2
+    epochZ2 (by omega) (by omega) lastZ2 gatheredZ2
   have lateZ1 : GENESIS_EPOCH + 1 < getCurrentEpoch u1 := by
     rw [UInt64.lt_iff_toNat_lt, epochZ1Nat]
+    have one : (GENESIS_EPOCH + 1 : Epoch).toNat = 1 := rfl
+    omega
+  have lateZ2 : GENESIS_EPOCH + 1 < getCurrentEpoch u2 := by
+    rw [UInt64.lt_iff_toNat_lt, epochZ2Nat]
     have one : (GENESIS_EPOCH + 1 : Epoch).toNat = 1 := rfl
     omega
   -- So the two epochs are justified, and the first is finalized.
@@ -676,8 +709,12 @@ theorem plausible_liveness_pq
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact ⟨_, r1.append q1, honest1.append honestQ1, epochZ1Nat, lastZ1,
-        coreTargetQuorum_of_counted counted1Ok quorum1⟩
+        coreTargetQuorum_of_counted
+          (justificationTargetIndices_ok_of_advance (show Fork.altair ≤ Fork.pq by decide) ok1
+            lastZ1 lateZ1) counted1Ok quorum1⟩
     · exact ⟨_, r1.append tail, honest3, epochZ2Nat, lastZ2,
-        coreTargetQuorum_of_counted counted2Ok quorum2⟩
+        coreTargetQuorum_of_counted
+          (justificationTargetIndices_ok_of_advance (show Fork.altair ≤ Fork.pq by decide) ok2
+            lastZ2 lateZ2) counted2Ok quorum2⟩
 
 end EthLib.Consensus

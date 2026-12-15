@@ -19,7 +19,8 @@ Not yet released.
          (core ≤ cap → ∀ member ∈ gapVoters honest gap state, ¬InCurrentOrbit state member → flag member)
   ```
 - **Statement change:** `exists_epochContinuation` takes an implicit `voters`, the set whose votes `GathersVotes` and `VotesGathered` read, apart from the honest set of the run. Callers with one set are unchanged.
-- `runKept_of_pq` is public.
+- `runKept_of_pq` and `advanceSlotAcross_justification` are public.
+- After review: `CoreTargetQuorum` states that the read of the target indices succeeds, with the stake bound on its result (`∃ indices, read = .ok indices ∧ 2 * core ≤ 3 * target`), where it held vacuously on a failed read. The honest core quorum is a premise of its own, `quorum`, asked only at the last slots of `e + 1` and `e + 2`, no longer a field of `ContinuationConditionsPq` at every state; that weakens a premise.
 
 ### Justification and fork-choice weights read only their core's votes
 
