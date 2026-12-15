@@ -1916,7 +1916,7 @@ Take a state `y` of a tail from `x`, one epoch after the tail's state `z`.
 
 Take a ledger to `z` and a ledger of the whole tail.
 
-Take each next key of `x` that is unslashed at `y` and outside its recent cores.
+Take each next key of `x` that is unslashed at `y` and outside its reference keys.
 
 It is in one of three parts.
 
@@ -1942,7 +1942,7 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
     {churn' : ℕ} {long : List (BeaconState preset fork)}
     (ledgerTail : Run.CoreLedger pq tail y churn' long)
     (departed : Finset BLSPubkey) (sub : departed ⊆ nextRefKeys x)
-    (left : ∀ k ∈ departed, k ∉ recentRefKeys y ∧ ¬ SlashedAt y k) :
+    (left : ∀ k ∈ departed, k ∉ refKeys y ∧ ¬ SlashedAt y k) :
     ∑ k ∈ departed, (minWeight tail k).getD 0 ≤
       ∑ k ∈ departed.filter (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
           x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
@@ -1966,7 +1966,7 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
   refine (Finset.sum_le_sum_of_subset (t := _ ∪ _ ∪ _) fun k inD => ?_).trans
     ((Models.stake_union_le (w := f) _ _).trans
       (Nat.add_le_add_right (Models.stake_union_le (w := f) _ _) _))
-  obtain ⟨notRecent, unslashed⟩ := left k inD
+  obtain ⟨notRef, unslashed⟩ := left k inD
   obtain ⟨v, start, old, found, key⟩ :=
     mem_keysAt_justificationVoters pq (Finset.mem_filter.mp (sub inD)).1
   obtain ⟨w, read, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
@@ -1985,7 +1985,7 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
       v, popped, validator, atU, keyU.trans key⟩
   rcases departed_booked_or_popped window twoSlots genesis pq shared pre ledger rest next start
       found read
-      (fun inRef => (sameKey.trans key ▸ notRecent) (refKeys_subset_recentRefKeys y inRef))
+      (sameKey.trans key ▸ notRef)
       (sameKey.trans key ▸ unslashed) with
     ⟨unset, assigned, landed, charge, charged, index⟩ | ⟨set, landed⟩ | ⟨i, h, popped⟩
   · by_cases always : ∀ (ms : BeaconState preset fork)
@@ -2140,7 +2140,8 @@ theorem departedRef_sum_le (window : RingWindow preset) (caps : CapOrder preset)
     (fun k member => by
       obtain ⟨inD, -⟩ := Finset.mem_filter.mp member
       obtain ⟨inF, notRecent⟩ := Finset.mem_filter.mp inD
-      exact ⟨notRecent, (Finset.mem_filter.mp inF).2⟩)
+      exact ⟨fun inRef => notRecent (refKeys_subset_recentRefKeys y inRef),
+        (Finset.mem_filter.mp inF).2⟩)
   have queued := queued_sum_le tail high ((D.filter (· ∈ nextRefKeys x)).filter fun k =>
       ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
         old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat)
