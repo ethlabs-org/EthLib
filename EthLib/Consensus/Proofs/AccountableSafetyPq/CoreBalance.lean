@@ -102,6 +102,125 @@ theorem active_of_mem_keysAt_voters {fork : Fork} {s : BeaconState preset fork}
     exact same ▸ wActive
   · simp [keysAt] at member
 
+/-- From PQ, a held key is active at an epoch no earlier than the one before the state's. -/
+theorem active_late_of_held {fork : Fork} {s : BeaconState preset fork} (pq : .pq ≤ fork)
+    (active : AttestingSetsActive s) (unique : PubkeysDistinct s)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {v : Validator}
+    (listed : v ∈ s.validators.data.toList) (held : v.pubkey ∈ heldRefKeys s) :
+    ∃ e : Epoch, isActiveValidator v e = true ∧ (getCurrentEpoch s).toNat ≤ e.toNat + 1 := by
+  classical
+  simp only [heldRefKeys, recentRefKeys, nextRefKeys, justificationKeys, Finset.mem_union,
+    Finset.mem_filter] at held
+  rcases held with ⟨(current | previous), -⟩ | ⟨next, -⟩
+  · exact ⟨_, active_of_mem_keysAt_voters pq active unique listed current, by omega⟩
+  · refine ⟨_, active_of_mem_keysAt_voters pq active unique listed previous, ?_⟩
+    -- The previous epoch is the current one less one, or zero.
+    unfold getPreviousEpoch Uint64.saturatingSub
+    split
+    · rename_i above
+      have := UInt64.lt_iff_toNat_lt.mp above
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt above)]
+      simp only [UInt64.toNat_one]
+      omega
+    · rename_i notAbove
+      have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp notAbove)
+      simp only [UInt64.toNat_one, UInt64.toNat_zero] at this ⊢
+      omega
+  · exact ⟨_, active_of_mem_keysAt_voters pq active unique listed next, by
+      have succ := getCurrentEpoch_succ_lt_farFuture twoSlots s
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      omega⟩
+
+/-- From PQ, an unslashed key held at `m` cannot withdraw at the first state `R` of its epoch.
+
+The run starts at genesis.
+
+An exit that the upgrade assigned must leave the withdrawal later (`upgraded`).
+
+Every other exit waits the withdrawal delay, of at least one epoch. -/
+theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (seg : Run config checks R m) (pq : .pq ≤ R.fork)
+    (same : getCurrentEpoch R.state = getCurrentEpoch m.state)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct m.state) {i : Nat} {v : Validator}
+    (found : m.state.validators.data[i]? = some v) (held : v.pubkey ∈ heldRefKeys m.state)
+    (upgraded : v.exitEpoch = config.PQ_FORK_EPOCH →
+      getCurrentEpoch m.state < v.withdrawableEpoch) :
+    ∀ w, R.state.validators.data[i]? = some w →
+      getCurrentEpoch R.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch) := by
+  classical
+  intro w foundR
+  have reach : Run config checks g m := history.append seg
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps seg.chainSteps)
+  have sets := Run.attestingSetsWellFormed lookahead reach
+    (.of_lt (by rw [genesis.phase0]; decide) _)
+  have listed : v ∈ m.state.validators.data.toList := by
+    simpa using Array.mem_of_getElem? found
+  -- A held key is unslashed.
+  have unslashedV : v.slashed = false := by
+    cases flag : v.slashed
+    · rfl
+    · exfalso
+      have slashedAt : SlashedAt m.state v.pubkey := ⟨v, listed, rfl, flag⟩
+      simp only [heldRefKeys, recentRefKeys, nextRefKeys, Finset.mem_union,
+        Finset.mem_filter] at held
+      rcases held with inside | inside
+      · exact inside.2 slashedAt
+      · exact inside.2 slashedAt
+  obtain ⟨e, activeE, lateE⟩ := active_late_of_held pqM sets.active unique twoSlots listed held
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeE
+  have exitLate := UInt64.lt_iff_toNat_lt.mp activeE.2
+  have activationE := UInt64.le_iff_toNat_le.mp activeE.1
+  have exitBound := v.exitEpoch.toNat_lt
+  -- The record at `R` is the record at `m`, up to an exit set later in the epoch.
+  have kept := seg.registryKept_of_sides (.inr pq)
+  obtain ⟨later, laterFound, life⟩ := kept.life.validators i w foundR
+  have sameRecord : later = v := Option.some.inj (laterFound.symm.trans found)
+  subst sameRecord
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have farR : getCurrentEpoch R.state < FAR_FUTURE_EPOCH :=
+    UInt64.lt_iff_toNat_lt.mpr (by
+      have ne := getCurrentEpoch_ne_farFuture twoSlots R.state
+      have small := (getCurrentEpoch R.state).toNat_lt
+      have neNat : (getCurrentEpoch R.state).toNat ≠ 2 ^ 64 - 1 := fun eq =>
+        ne (UInt64.toNat_inj.mp (eq.trans far.symm))
+      omega)
+  have orderedR := (history.invariant genesis.invariant).exitsOrdered w
+    (Array.mem_of_getElem? foundR)
+  refine ⟨?_, fun flag => ?_⟩
+  · by_cases wFar : w.exitEpoch = FAR_FUTURE_EPOCH
+    · rw [wFar] at orderedR
+      exact UInt64.lt_of_lt_of_le farR orderedR
+    · have exitEq := life.exitEpoch wFar
+      obtain ⟨-, moved⟩ := kept.withdrawable i w later foundR laterFound wFar
+      have wdEq : later.withdrawableEpoch = w.withdrawableEpoch :=
+        moved.resolve_left (by rw [unslashedV]; decide)
+      rw [← wdEq, same]
+      rcases reach.withdrawable_eq_exit_delay genesis fits i later found unslashedV with
+        ⟨laterFar, -⟩ | delayed | ⟨-, unqueued⟩
+      · exact absurd (exitEq ▸ laterFar) wFar
+      · exact UInt64.lt_iff_toNat_lt.mpr (by omega)
+      · rcases unqueued with activationFar | atFork | before
+        · -- An activation at the far future is never reached.
+          have := congrArg UInt64.toNat activationFar
+          omega
+        · exact upgraded atFork
+        · -- An exit before entry is never active.
+          have := UInt64.lt_iff_toNat_lt.mp before.1
+          omega
+  · -- A slash at `R` persists to `m`, where the key is unslashed.
+    obtain ⟨w', read', marked⟩ := kept.slashed i w foundR flag
+    rw [found, Option.some.injEq] at read'
+    subst read'
+    rw [unslashedV] at marked
+    cases marked
+
 /-! ## The first state of the last epoch of a tail -/
 
 /-- A tail that ends in a later epoch than it starts enters that epoch by a slot.
