@@ -3839,7 +3839,18 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   new: 0 < φ v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
   ```
 
-  The case behind it: a key that exits at epoch e is not upcoming at the end of e, yet it was active at e − 1. So it can still pay a penalty there and cross the downward band. The old premise forbade that fall for every key of `U`, whatever its weight. `jointDrift_le_ends` keeps its statement for now: `EndsCovered` still gives the old, stronger premise. Task 350 next threads the selector through `EndsCovered`, and then proves that a key with a positive weight is upcoming at that end or still pending.
+  The case behind it: a key that exits at epoch e is not upcoming at the end of e, yet it was active at e − 1. So it can still pay a penalty there and cross the downward band. The old premise forbade that fall for every key of `U`, whatever its weight.
+
+  `EndsCovered` takes the same selector, and `jointDrift_le_ends` passes it the keys with a positive fall weight, `fallWeightA` on A and `fallWeightB` on B (new, `PinDeepJoint.lean`). These are the weights the proof already used.
+
+  ```text
+  EndsCovered … inflow due run, third conjunct per key of U at each end z → w
+  old: up z v = false → balanceAt z v ≤ effectiveAt w v
+  new: EndsCovered … inflow due sel run;
+       sel v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
+  ```
+
+  Task 350 next proves that a key with a positive weight is upcoming at that end, or still pending.
 - **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
   A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
   The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.

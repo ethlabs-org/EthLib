@@ -56,12 +56,15 @@ At the end from `z` to `w`, the keys that `up` covers rise by at most `restPart`
 
 They fall by at most `fallPart` beyond their due.
 
-A weighed key that `up` does not cover does not fall there. -/
+A key that `sel` selects there and `up` does not cover falls by at most its due.
+
+`jointDrift_le_ends` selects the keys with a positive fall weight at the end's epoch. -/
 def EndsCovered (config : Config) (checks : SignatureChecks) (fin : BeaconState preset .pq)
     (windowEnd : Epoch) (U : Finset ValidatorIndex)
     (up : ForkedBeaconState preset → ValidatorIndex → Bool)
     (restPart fallPart : BeaconState preset .pq → ReserveParts → ℕ)
     (inflow due : ValidatorIndex → ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (sel : ValidatorIndex → ℕ → Bool)
     {x y : ForkedBeaconState preset} (run : Run config checks x y) : Prop :=
   ∀ (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
     (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
@@ -72,7 +75,34 @@ def EndsCovered (config : Config) (checks : SignatureChecks) (fin : BeaconState 
       (∀ C ⊆ U, (∀ v ∈ C, up ⟨.pq, z⟩ v = true) →
         ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - due v ⟨.pq, z⟩ w) ≤
           fallPart z (pinEndGainLoss config z fin windowEnd)) ∧
-      ∀ v ∈ U, up ⟨.pq, z⟩ v = false → balanceAt z v.toNat ≤ effectiveAt w v.toNat
+      ∀ v ∈ U, sel v (getCurrentEpoch z).toNat = true → up ⟨.pq, z⟩ v = false →
+        balanceAt z v.toNat ≤ effectiveAt w v.toNat + due v ⟨.pq, z⟩ w
+
+/-- A key's fall weight on branch A at an end of epoch `E`.
+
+It is minus its drift weight before the call's epoch.
+
+It adds `2` while an admission is still to come, and `1` while a displacement is. -/
+def fallWeightA (config : Config) (pq : .pq ≤ fork) (pulled : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  -(if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+    ((2 : ℕ) : ℤ) * PinJoint.bit
+      (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+    ((1 : ℕ) : ℤ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E)
+
+/-- A key's fall weight on branch B at an end of epoch `E`.
+
+It is minus its drift weight before the counted epoch.
+
+It adds `1` while an admission is still to come, and `2` while a displacement is. -/
+def fallWeightB (config : Config) (pq : .pq ≤ fork) (counted : BeaconState preset fork)
+    (voters : Finset ValidatorIndex) (updates : List (BeaconState preset fork))
+    (v : ValidatorIndex) (E : ℕ) : ℤ :=
+  -(if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+    ((1 : ℕ) : ℤ) * PinJoint.bit
+      (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+    ((2 : ℕ) : ℤ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E)
 
 /-- A key's rise at an end that its end bound does not cover, else `0`. -/
 def outsideRise (up : ForkedBeaconState preset → ValidatorIndex → Bool) (v : ValidatorIndex)
@@ -114,11 +144,13 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     (endsA : ∀ run : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩,
       EndsCovered config checks fin windowEnd
         (deepKeys config pq pulled counted fin voters updatesA updatesB) up restPart fallPart
-        inflow due run)
+        inflow due (fun v E => decide (0 < fallWeightA config pq pulled voters updatesA v E))
+        run)
     (endsB : ∀ run : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩,
       EndsCovered config checks fin windowEnd
         (deepKeys config pq pulled counted fin voters updatesA updatesB) up restPart fallPart
-        inflow due run) :
+        inflow due (fun v E => decide (0 < fallWeightB config pq counted voters updatesB v E))
+        run) :
     ∃ (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
       (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩),
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
@@ -302,7 +334,7 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       obtain ⟨riseH, fallH, noFall⟩ := endsA runA z w computed member crossing
       have low := lowOf runA member
       exact ⟨riseH, fallH, fun v inside =>
-        ⟨fun _ out => (noFall v inside out).trans (Nat.le_add_right _ _), riseA v _ low,
+        ⟨fun pos out => noFall v inside (decide_eq_true pos) out, riseA v _ low,
           fallA v _ low⟩⟩
   have endsB' := deepEnds_le runB U ρB φB (fun e => 3 + PinDeepGeneric.riseExtraB d e)
     (fun e => 2 + fallLastB d e) up restPart fallPart inflow due
@@ -310,7 +342,7 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       obtain ⟨riseH, fallH, noFall⟩ := endsB runB z w computed member crossing
       have low := lowOf runB member
       exact ⟨riseH, fallH, fun v inside =>
-        ⟨fun _ out => (noFall v inside out).trans (Nat.le_add_right _ _), riseB v _ low,
+        ⟨fun pos out => noFall v inside (decide_eq_true pos) out, riseB v _ low,
           fallB v _ low⟩⟩
   -- The inflow and uncovered rises at most `3` and `6` per key, the due at most `7` and `5`.
   have conv : ∀ {last : BeaconState preset .pq} (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
