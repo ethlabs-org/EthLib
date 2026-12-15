@@ -357,8 +357,10 @@ The switch to compounding credentials keeps the bound: the effective balance was
 ### Controls
 
 `PqRing.WithinThresholdControl` holds two mechanism controls, by `decide +kernel`. They check the mechanisms the proofs rest on; they are not counterexamples to the old statements, and both also hold on the base.
-- `raise_reaches_effective`: a registered compounding validator with 64 ETH and a recorded threshold of 32 ETH leaves the registration pass with threshold 64 ETH. Without the raise, `effectiveWithinThreshold` fails at the first PQ state.
-- `fall_above_threshold`: at threshold 32 ETH, an effective balance of 2,048 ETH falls to 32 ETH when the balance falls 1 ETH. So without `effectiveWithinThreshold`, the EffectiveFall statements need the removed term.
+- `raise_reaches_effective`: in this fixture, a registered compounding validator with 64 ETH and a recorded threshold of 32 ETH leaves the registration pass with threshold 64 ETH. Without the raise, its threshold here would stay below its 64 ETH.
+- `fall_above_threshold`: the scalar clamp `updatedEffectiveBalance` at threshold 32 ETH takes an effective balance of 2,048 ETH to 32 ETH when the balance is 2,047 ETH, a loss of 2,016 ETH in this input. The run invariant rules out such an input at `R`.
+
+Neither establishes a failure on a run from genesis, or that the removed EffectiveFall term was necessary; they check only the mechanisms in these fixtures.
 
 It also holds a typed example of the strengthened statements. `compounding_within_threshold` reads `effectiveWithinThreshold` for an arbitrary registry member of a PQ state reached from genesis, from `CapOrder` alone. It concludes `effective_balance ≤ sweep_threshold` for a compounding member. It does not compile on the base, where the bound needs `MaxEffectiveBalancesAligned` and a validator that has not exited.
 

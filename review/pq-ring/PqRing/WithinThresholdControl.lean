@@ -19,14 +19,15 @@ The EffectiveFall statements drop their allowance for a voter above its cap on t
   The state `heze` is a constructed minimal Heze state, not a run from genesis.
   Validator 0 has compounding credentials, 64 ETH and a self-registration at 32 increments.
   The pass returns threshold 64 ETH for it, not the 32 ETH it recorded.
-  Without the raise, its 64 ETH would sit above its threshold at the first PQ state.
-- `fall_above_threshold`: a validator above its cap falls to it, far beyond its balance's fall.
+  Without the raise, its threshold in this fixture would stay below its 64 ETH.
+- `fall_above_threshold`: the scalar clamp `updatedEffectiveBalance` on one input above its cap.
   Take threshold 32 ETH, effective balance 2,048 ETH and balance 2,047 ETH: the band is left.
-  The effective balance becomes 32 ETH: a fall of 2,016 ETH for a balance fall of 1 ETH.
-  The EffectiveFall statements bound a fall by what the balance lost.
-  So without `effectiveWithinThreshold` they need the term that charges the whole effective balance.
+  The effective balance becomes 32 ETH, a loss of 2,016 ETH on this input.
+  The run invariant rules out such an input at `R`.
 
-Both are mechanism controls: they also hold on the base, and check what the proofs rest on.
+Both are mechanism controls on these fixtures: they also hold on the base.
+
+They do not show a failure on a run from genesis, or that the removed EffectiveFall term was needed.
 
 - `compounding_within_threshold`: a typed example of the strengthened bound.
   It takes any compounding member of a PQ state reached from genesis.

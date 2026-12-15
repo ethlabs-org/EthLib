@@ -476,12 +476,14 @@ def EffectiveWithinOwnCap (preset : Preset) (config : Config) (checks : Signatur
       (v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) →
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v
 
+-- The binder keeps its name `aligned`, unused, so that callers can pass `(aligned := h)`.
+set_option linter.unusedVariables false in
 /-- Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370).
 
 It follows from `effectiveWithinThreshold`, which needs no alignment.
 
 The premise `aligned` is unused, and is kept only so that existing callers still compile. -/
-theorem effectiveWithinOwnCap (_aligned : MaxEffectiveBalancesAligned preset) :
+theorem effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) :
     EffectiveWithinOwnCap preset config checks := fun run genesis caps pq v member _ =>
   effectiveWithinThreshold run genesis caps pq v member
 
