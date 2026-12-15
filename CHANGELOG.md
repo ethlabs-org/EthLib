@@ -15,6 +15,13 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### The balance charge weights on one real crossing
+
+pq-orbit-swarm task 466 adds controls only; no statement changes.
+
+- New control (`review/pq-ring/PqRing/BalanceWeightsWitness.lean`): `WeightsWitnessed`, which shows positive fall and credit charges on one real crossing; effective balances unchanged, and `witness_of_check`, which derives it from `check = true`.
+- New kernel control (`review/kernel-controls/KernelControls/BalanceWeightsWitnessControl.lean`): `check_true` and `witness`. Its measured peak is in BUILDING.md; build it alone with at least 30 GiB.
+
 ### The honest core quorum premises on minimal
 
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
