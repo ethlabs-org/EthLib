@@ -190,14 +190,14 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
 
 It is the last registration of `get_validator_pq_registrations` that names it. -/
 def hezePqData (pre : BeaconState preset .hegota) (i : ValidatorIndex) :
-    Option (Vector UInt8 72) :=
+    Option (PQData) :=
   (((getValidatorPqRegistrations pre).toList.filter (·.validatorIndex == i)).getLast?).map
     (·.pqData)
 
 /-- The PQ key that the upgrade gives a validator of a Heze state, its XMSS key then its VRF root.
 
 It is the registered one, or the one derived from its BLS key; `none` past the registry. -/
-def hezeKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option (Vector UInt8 72) :=
+def hezeKeyOf (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Option (PQData) :=
   (pre.validators.data[i.toNat]?).map fun v =>
     (upgradePqKeys (hezePqData pre i) v).xmssPubkey ++ (upgradePqKeys (hezePqData pre i) v).vrfRoot
 
@@ -210,7 +210,7 @@ theorem upgradePqData_eq_hezePqData (pre : BeaconState preset .hegota) (i : Vali
   congr 2
 
 /-- The keys that `upgradePqKeys` places read only the data and the 48-byte key. -/
-theorem upgradePqKeys_keyFields_of_pubkey (data : Option (Vector UInt8 72)) {v w : Validator}
+theorem upgradePqKeys_keyFields_of_pubkey (data : Option (PQData)) {v w : Validator}
     (same : v.pubkey = w.pubkey) :
     (upgradePqKeys data v).keyFields = (upgradePqKeys data w).keyFields := by
   unfold upgradePqKeys Validator.keyFields
@@ -384,7 +384,7 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     (notLegacy : ¬ upgradeLegacy (removeUnfinalizedPqRegistrations pre) i) :
     ∃ reg ∈ getValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre),
       reg.validatorIndex.toNat = i.toNat ∧
-      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 36 72) := by
+      keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 40 80) := by
   obtain ⟨validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
   have hj : i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size := size ▸ inside

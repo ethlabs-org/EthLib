@@ -80,15 +80,15 @@ def member (key : UInt8) : Validator :=
 
 /-- The registration of validator `i`, written at slot 0, so finalized. -/
 def registration (i : Nat) : ValidatorPQRegistration :=
-  ⟨i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0⟩
+  ⟨i.toUInt64, Vector.replicate 80 (100 + i).toUInt8, 0⟩
 
-/-- Validator 1's registration: 24 zero bytes, then the BLS key of validator 0.
+/-- Validator 1's registration: 32 zero bytes, then the BLS key of validator 0.
 
 Before pq-orbit dcf80de99 this was a consolidation entry into validator 0, which the upgrade merged.
 
 From that commit it is a registration whose key is these bytes. `NoMergeControl` reads it. -/
 def prefixRegistration : ValidatorPQRegistration :=
-  ⟨1, Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 1, 0⟩
+  ⟨1, Vector.ofFn fun i : Fin 80 => if i.val < 32 then 0 else 1, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where

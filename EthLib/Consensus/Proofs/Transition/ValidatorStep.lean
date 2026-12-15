@@ -287,7 +287,7 @@ private theorem UnassignedEligibleBalance.decrease {f : Fork}
     Array.getElem?_set, different] using read
 
 private theorem UnassignedEligibleBalance.add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (held : UnassignedEligibleBalance s) (matched : BalancesMatch s)
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
@@ -536,7 +536,7 @@ private theorem ScheduledFree.setValidatorAt_kept {f : Fork}
   simpa only [epoch, effective, flag] using And.intro minimum (And.intro funding unslashed)
 
 private theorem ScheduledFree.add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (held : ScheduledFree s) (matched : BalancesMatch s)
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
@@ -2340,7 +2340,7 @@ private theorem CapStep.slash {f : Fork} {s t : BeaconState preset f}
       (fun _ _ b _ _ _ read low => ⟨b, read, low⟩)⟩
 
 private theorem preKeyCharge_add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (candidate : Nat → Bool) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei} (matched : BalancesMatch s)
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
@@ -2368,7 +2368,7 @@ private theorem preKeyCharge_add {f : Fork} {s t : BeaconState preset f}
       sizes, equal, ↓reduceIte, Nat.add_zero, Nat.le_refl]
 
 private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     CapStepR config s t ∧
@@ -2488,7 +2488,7 @@ private theorem CapStep.add {f : Fork} {s t : BeaconState preset f}
 
 /-- A validator added at the end of the registry raises no balance but its own, from zero. -/
 private theorem preKeyCharge_add_growth {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (candidate : Nat → Bool) {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
     {amount : Gwei} (matched : BalancesMatch s)
     (added : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
@@ -2519,7 +2519,7 @@ It was just added with no activation, no exit and no slashing.
 So only its exit and withdrawable epochs change. -/
 private theorem CapStep.exitAtOnce {f : Fork} {s added t : BeaconState preset f}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {index : ValidatorIndex} {validator : Validator} {withdrawable : Epoch} (pq : .pq ≤ f)
     (pushed : added.validators.data = s.validators.data.push
       (getValidatorFromDeposit preset f key credentials amount xmssPubkey vrfRoot))

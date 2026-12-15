@@ -21,7 +21,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
   {state after : BeaconState preset fork}
 
 theorem writesRegistry_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after) :

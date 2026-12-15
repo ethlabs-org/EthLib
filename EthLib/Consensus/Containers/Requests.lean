@@ -141,14 +141,16 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address, to register PQ data for a validator.
 
-The data has 72 bytes, room for a post-quantum public key and a RANDAO commitment. -/
+Its encoding is the 148-byte record of the validator predeploy contract.
+
+The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the validator. -/
   validatorPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 72
+  pqData : PQData
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistrationRequest :=
@@ -167,7 +169,7 @@ structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 72
+  pqData : PQData
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
@@ -179,14 +181,16 @@ instance : SszType ValidatorPQRegistration :=
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 
-The data has 36 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
+Its encoding is the 108-byte record of the builder predeploy contract.
+
+The data has 40 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
 structure BuilderPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 36
+  pqData : XMSSPubkey
   deriving DecidableEq, Repr
 
 instance : SszType BuilderPQRegistrationRequest :=
@@ -204,7 +208,7 @@ structure BuilderPQRegistration where
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 36
+  pqData : XMSSPubkey
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
@@ -245,7 +249,7 @@ abbrev ConsolidationRequests (preset : Preset) (fork : Fork) :=
 
 /-- A PQ exit requested with the signing key of the validator. -/
 structure VoluntaryExitRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   deriving DecidableEq, Repr
 
 instance : SszType VoluntaryExitRequest :=
@@ -253,7 +257,7 @@ instance : SszType VoluntaryExitRequest :=
 
 /-- A binding verified by the preregistration contract before it emits the request. -/
 structure ValidatorPreregistrationRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   withdrawalCredentials : Bytes32
   vrfRoot : VRFRoot
   deriving DecidableEq, Repr
@@ -275,7 +279,7 @@ instance : SszType ValidatorPreregistration :=
 
 /-- A builder key binding verified by the preregistration contract (PQ spec `b98ed259c`). -/
 structure BuilderPreregistrationRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   withdrawalCredentials : Bytes32
   deriving DecidableEq, Repr
 

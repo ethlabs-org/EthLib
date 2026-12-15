@@ -921,8 +921,10 @@ theorem orbitRoom_pqChainMainnet (startEpoch : Nat) {spent : ChainSpend}
   decide
 
 /-- PQ `get_base_reward_per_increment` reads all active stake.
+
 The scored state keeps the reward reads, so one pair of witnesses covers every successful trace.
-At the top registry load of 21,004,288, the 2048-seat orbit needs scale at most 10,256. -/
+
+At the top registry load of 21,004,288, the 1024-seat orbit needs scale at most 20,512. -/
 theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Preset.mainnet fork}
     {startEpoch blocks : Nat} {spent : ChainSpend} (early : startEpoch ≤ 2 ^ 40)
     (spentLe : spent ≤ BlockStep.pqMainnet.allowance)
@@ -934,7 +936,7 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
       getBaseRewardPerIncrement Preset.mainnet total = .ok per ∧
       ∀ scored, EpochTrace (EpochStage.action Config.mainnet checks) [.justification, .inactivity]
         state scored → OrbitHeadFit Config.mainnet scored pq prev.orbitCandidateCount.toNat
-          (2048 * per.toNat) ∧ OrbitScaleFit scored pq 10256 ∧ BaseRewardRoom scored := by
+          (2048 * per.toNat) ∧ OrbitScaleFit scored pq 20512 ∧ BaseRewardRoom scored := by
   have size := holds.bounded.size_le
   change state.validators.data.size ≤ 4194304 + 2 * spent.load at size
   have load := spentLe.2
@@ -989,7 +991,7 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
     exact le
   · intro set read
     obtain ⟨countLe, drawn⟩ := holds.orbitSizes pq _ set read
-    change set.orbit.data.size = min 2048 set.orbitCandidateCount.toNat at drawn
+    change set.orbit.data.size = min 1024 set.orbitCandidateCount.toNat at drawn
     omega
 
 open EpochStage EpochTrace in
@@ -1113,7 +1115,7 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
     change total.toNat ≤ 2 ^ 57 at budget
     have countFit := epochOrbitFits_of_floor_pqMainnet pq floor prevOk totalOk perOk budget
     have inputs : PqEpochSupplyInputs Config.mainnet checks (2 ^ 57) 10891518894144 c pq
-        10256 prev.orbitCandidateCount.toNat (2048 * per.toNat) := by
+        20512 prev.orbitCandidateCount.toNat (2048 * per.toNat) := by
       refine ⟨fun scored trace => ⟨(head scored trace).1,
         fun set read => ((head scored trace).2.1 set read).2.2⟩, 19456 * 10 ^ 9,
         previous _, fun curve read => ?_⟩
@@ -1124,14 +1126,14 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
       rw [root]
       change _ ≤ 24296004096 + 10891518894144
       have smaller := Nat.min_le_left (orbitIssuance prev.orbitCandidateCount.toNat
-        (2048 * per.toNat)) (orbitIssuanceRootSlack Preset.mainnet 10256 (2 ^ 57)
+        (2048 * per.toNat)) (orbitIssuanceRootSlack Preset.mainnet 20512 (2 ^ 57)
           (19456 * 10 ^ 9) total.toNat)
       omega
     have horizon := horizon_half_pqChainMainnet r.fork startEpoch spent
     exact ⟨_, _, _, ⟨rewardsFitRoot_pqChainMainnet _ _ _, horizon.1, horizon.2,
       orbitRoom_pqChainMainnet _ spentLe, head, inputs.fits,
       ends.flagNumerator lt ok boundary rd pq cond cached time,
-      scaledRewardsFit_pqChainMainnet _ (by decide : 10256 ≤ _),
+      scaledRewardsFit_pqChainMainnet _ (by decide : 20512 ≤ _),
       fun _ => cached.movedRoom_pqMainnet early spentLe time pq inputs⟩⟩
 
 /-- Mainnet histories record bounded blocks and the floors where the orbit reads the curve. -/

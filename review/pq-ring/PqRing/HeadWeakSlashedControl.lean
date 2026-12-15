@@ -63,7 +63,7 @@ def bid : SignedExecutionPayloadBid Preset.minimal .pq where
 /-- A block body at PQ with every field empty or zero. -/
 def body : BeaconBlockBody Preset.minimal .pq where
   randaoReveal := fun pq => absurd pq (by decide)
-  vrfReveal := fun _ => Vector.replicate _ (Vector.replicate 36 0)
+  vrfReveal := fun _ => Vector.replicate _ (Vector.replicate 40 0)
   eth1Data := fun pq => absurd pq (by decide)
   graffiti := Vector.replicate 32 0
   proposerSlashings := ⟨#[], Nat.zero_le _⟩

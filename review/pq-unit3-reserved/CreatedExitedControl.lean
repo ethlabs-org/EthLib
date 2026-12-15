@@ -32,7 +32,7 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The validator that the exit branch writes: the created one, exited at the current epoch. -/
 theorem createdExited_written {state added after : BeaconState preset fork} {index : ValidatorIndex}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei} {v : Validator}
     {withdrawable : Epoch}
     (indexOk : getIndexForNewValidator state = .ok index)
