@@ -807,7 +807,7 @@ theorem stopped_charges_le_run {x y : ForkedBeaconState preset}
       (fun c => if c.epoch ≤ cutoff then c.amount else 0)]
     exact Base.sum_map_ite_eq_sum_filter _ _ tail.departureCharges
   exact bound.trans_eq sums
-private theorem Stop.charge_endpoint {x y : ForkedBeaconState preset}
+theorem Stop.charge_endpoint {x y : ForkedBeaconState preset}
     {tail : Run config checks x y} {i : Nat} (stop : Stop tail i)
     {c : DepartureCharge} (selected : stop.charge = some c)
     (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) :
