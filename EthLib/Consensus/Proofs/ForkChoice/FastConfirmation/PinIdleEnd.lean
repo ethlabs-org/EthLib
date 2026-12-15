@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 public import EthLib.Consensus.Proofs.Transition.RingHolds
+public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
@@ -511,5 +512,40 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
       have kept := processRewardsAndPenalties_balance_of_ineligible_pq pq indexable rewardedOk
         insideS (by rw [atS]; exact ineligible) readS
       simp [actualBalanceAt, kept]
+
+/-- **From Electra, the pending balances credit each key its deposits and its consolidation gains.**
+
+The deposit credits of a set of keys that are not withdrawn fit the deposit churn and its carry.
+
+The consolidation gains are read after the deposits, at the next epoch. -/
+theorem pendingBalances_split {f : Fork} {reset before : BeaconState preset f}
+    (electra : .pectra ≤ f) (ok : processPendingBalances config checks reset = .ok before)
+    (matched : BalancesMatch reset) :
+    ∃ (deposited : BeaconState preset f) (credit : ℕ → ℕ),
+      processPendingDeposits config checks reset electra = .ok deposited ∧
+      (∀ i < reset.validators.data.size,
+        actualBalanceAt ⟨f, before⟩ i ≤ actualBalanceAt ⟨f, reset⟩ i + credit i +
+          ((deposited.pendingConsolidations electra).data.toList.map fun c =>
+            if c.targetIndex.toNat = i then
+              consolidationGain deposited (getCurrentEpoch deposited + 1) c
+            else 0).sum) ∧
+      ∀ (U : Finset ℕ) (churn : Gwei), depositChurnLimit config reset = .ok churn →
+        (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
+          ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
+        ∑ i ∈ U, credit i ≤ (reset.depositBalanceToConsume electra).toNat + churn.toNat := by
+  unfold processPendingBalances at ok
+  simp only [electra, ↓reduceDIte] at ok
+  obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp ok
+  change processPendingDeposits config checks reset electra = .ok deposited at depositedOk
+  obtain ⟨credit, -, -, -, creditBound, creditSum⟩ := rise_pendingDeposits depositedOk matched
+  obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass consolidatedOk
+  obtain ⟨-, gainBound⟩ := passConsolidations_gain passed
+  refine ⟨deposited, credit, depositedOk, fun i inside => ?_, creditSum⟩
+  have after : actualBalanceAt ⟨f, before⟩ i = actualBalanceAt ⟨f, result.1⟩ i := by
+    simp only [actualBalanceAt, balances]
+  rw [after]
+  have one := gainBound i
+  have two := creditBound i inside
+  omega
 
 end EthLib.Consensus.Models.Network
