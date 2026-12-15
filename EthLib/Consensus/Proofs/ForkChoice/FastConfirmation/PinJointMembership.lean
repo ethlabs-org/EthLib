@@ -349,6 +349,23 @@ theorem not_read_of_left (window : RingWindow preset) {pq : .pq ≤ fork}
   rw [active] at inactive
   exact absurd inactive (by decide)
 
+/-- **A member of a branch update's read core is held along the branch's run.** -/
+theorem held_of_read {pq : .pq ≤ fork} {g : ForkedBeaconState preset}
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (i : ℕ) (h : i < updates.length) {v : ValidatorIndex}
+    (read : v ∈ updateRead pq updates[i]) : PinRunHeld config checks pq split last v := by
+  obtain ⟨m, epochM, -, ⟨toM⟩, ⟨toLastM⟩, sets, -, -⟩ := branch.update_facts pre i h
+  have epochU := branch.epoch_eq i h
+  have epochEq : getCurrentEpoch updates[i] = getCurrentEpoch m :=
+    UInt64.toNat_inj.mp (by omega)
+  have readEq : updateRead pq updates[i] = coreSetAt m pq (getCurrentEpoch m + 1) := by
+    rw [coreSetAt_eq_heldCore, ← epochEq]
+    exact heldCore_congr (sets _)
+  rw [readEq] at read
+  exact ⟨m, ⟨toM⟩, ⟨toLastM⟩, Finset.mem_union_right _ read⟩
+
 end PinBranchUpdates
 
 end EthLib.Consensus.Models.Network

@@ -830,7 +830,9 @@ theorem deepRiseA_le (window : RingWindow preset)
     (branch : PinBranchUpdates config checks pq split pulled updates)
     (voters : Finset ValidatorIndex)
     (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled)) (v : ValidatorIndex)
-    (clean : (slashedFlagAt pulled v.toNat).getD false = false) (d E : ℕ)
+    (d E : ℕ)
+    (clean : follows (creditedAt pq) updates v E = true →
+      (slashedFlagAt pulled v.toNat).getD false = false)
     (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
     (low : (getCurrentEpoch split).toNat ≤ E) :
     (if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
@@ -856,7 +858,7 @@ theorem deepRiseA_le (window : RingWindow preset)
     · have : (0 : ℤ) ≤ (PinDeepGeneric.riseExtraA d e : ℤ) := Int.natCast_nonneg _
       omega
   · obtain ⟨notCur, notNext, prev⟩ :=
-      creditedA_facts window twoSlots genesis toG runA pq branch v clean E credited
+      creditedA_facts window twoSlots genesis toG runA pq branch v (clean credited) E credited
     have placedE := follows_placed branch (creditedAt pq) v E credited
     have voterOut : v ∉ voters := fun h => notCur (voting h)
     rcases prev with inPrev | ⟨notPrev, early⟩
