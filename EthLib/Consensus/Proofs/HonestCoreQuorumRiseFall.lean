@@ -108,23 +108,6 @@ theorem capAt_of_slot {m n : ForkedBeaconState preset}
     isCompoundingWithdrawalCredential, sameW]
   rfl
 
-/-- The proposer credit of a block ending at `y` (`Run.balanceCorrections_of_same_epoch`).
-
-It sums the attester rewards of the validators active at `y`'s previous or current epoch. -/
-noncomputable def blockProposerCredit (config : Config) (y : ForkedBeaconState preset) : Nat :=
-  let state := y.state
-  let positions := Finset.range state.validators.data.size
-  let current (i : ℕ) := isActiveAt state (getCurrentEpoch state) i
-  let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
-  let recent (i : ℕ) := before i || current i
-  let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
-  let base (i : ℕ) := max
-    ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getPreviousEpoch state)).toOption.getD
-      0).toNat
-    ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getCurrentEpoch state)).toOption.getD
-      0).toNat
-  ∑ i ∈ positions with recent i, base i
-
 /-- Whether the validator at position `i` of `s` is slashed; no validator counts as unslashed. -/
 def slashedAt (s : ForkedBeaconState preset) (i : Nat) : Bool :=
   ((s.state.validators.data[i]?).map (·.slashed)).getD false
@@ -134,113 +117,215 @@ noncomputable def newlySlashedStake (m y : ForkedBeaconState preset) : Nat :=
   ∑ i ∈ Finset.range y.state.validators.data.size with slashedAt y i = true ∧ slashedAt m i = false,
     balanceAt y.state i
 
-/-- A block's credits to one validator beyond sync rewards and deposits, from `m` to `y`.
+/-! ## The flag credit of a block -/
 
-They are its proposer credit and the whistleblower rewards of the validators it slashes. -/
-noncomputable def blockCreditBound (config : Config) (m y : ForkedBeaconState preset) : Nat :=
-  blockProposerCredit config y +
-    newlySlashedStake m y / (parameters preset y.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+/-- The weight of position `i` in a block's flag credit: its larger attester reward at `s`.
 
-/-- From PQ, of the validators whose cap a step changes, only the block's proposer stays above.
+Only a validator active at `s`'s previous or current epoch weighs. -/
+noncomputable def flagWeight (config : Config) {fork : Fork} (s : BeaconState preset fork)
+    (i : Nat) : Nat :=
+  let total := (getBaseRewardTotal config s).toOption.getD 0
+  if (isActiveAt s (getPreviousEpoch s) i || isActiveAt s (getCurrentEpoch s) i) = true then
+    max ((attesterRewardAt s total (UInt64.ofNat i) (getPreviousEpoch s)).toOption.getD 0).toNat
+      ((attesterRewardAt s total (UInt64.ofNat i) (getCurrentEpoch s)).toOption.getD 0).toNat
+  else 0
 
-The bound is the activation balance. The set `P` has at most the step's block count of members.
+/-- The flag credit of a block from `s` to `t`: the growth of the recent flag sum.
 
-A validator outside `P` whose cap changed is within the activation balance.
+The flags weigh `flagWeight` at `s`, and the growth is over the proposer denominator.
 
-One in `P` is above it by at most `blockCreditBound`.
+It bounds the attestation credit of the block to its proposer (`credit_le_flagCredit`). -/
+noncomputable def flagCredit (config : Config) {fork : Fork} (s t : BeaconState preset fork) :
+    Nat :=
+  if altair : .altair ≤ fork then
+    (recentFlagSum t altair (flagWeight config s) (2 ^ 64) -
+      recentFlagSum s altair (flagWeight config s) (2 ^ 64)) / BlockCredits.proposerDenominator
+  else 0
 
-`Run.balanceCorrections_of_same_epoch` gives `P` as its proposer keys: off them `pc = 0`. -/
+/-- `flagWeight` bounds the attester rewards that `s` reads, and is zero off its registry. -/
+theorem flagWeight_reads {fork : Fork} (s : BeaconState preset fork) :
+    BlockCredits.Reads s (flagWeight config s) ∧
+      ∀ i, s.validators.data.size ≤ i → flagWeight config s i = 0 := by
+  refine ⟨fun index total reward target recentT isActive ⟨_, totalOk⟩ rewardOk => ?_,
+    fun i outside => ?_⟩
+  · -- The base reward total reads no configuration.
+    have totalEq : getBaseRewardTotal config s = .ok total := totalOk
+    have isRecent : (isActiveAt s (getPreviousEpoch s) index.toNat ||
+        isActiveAt s (getCurrentEpoch s) index.toNat) = true := by
+      rcases recentT with rfl | rfl <;> simp [isActive]
+    rcases recentT with rfl | rfl <;>
+    · simp only [flagWeight, isRecent, ↓reduceIte, totalEq, Except.toOption, Option.getD_some,
+        UInt64.ofNat_toNat, rewardOk]
+      omega
+  · have notRecent : (isActiveAt s (getPreviousEpoch s) i ||
+        isActiveAt s (getCurrentEpoch s) i) = false := by
+      simp [isActiveAt, Array.getElem?_eq_none outside]
+    simp only [flagWeight, notRecent, Bool.false_eq_true, ↓reduceIte]
+
+/-- A block credit that the growth of the recent flag sum weighs is at most its `flagCredit`. -/
+theorem credit_le_flagCredit {fork : Fork} {s t : BeaconState preset fork} {credit : Nat}
+    (altair : .altair ≤ fork)
+    (flagged : ∀ (altair : .altair ≤ fork) (base : Nat → Nat) (count : Nat), 2 ^ 64 ≤ count →
+      BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
+      credit * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
+        recentFlagSum t altair base count) :
+    credit ≤ flagCredit config s t := by
+  obtain ⟨reads, support⟩ := flagWeight_reads (config := config) s
+  have grown := flagged altair _ _ (Nat.le_refl _) reads support
+  simp only [flagCredit, altair, ↓reduceDIte]
+  exact (Nat.le_div_iff_mul_le (by decide)).mpr (by omega)
+
+/-- A sum of quotients is at most the quotient of the sum. -/
+private theorem sum_div_le_div_sum {ι : Type} (S : Finset ι) (f : ι → Nat) (q : Nat) :
+    ∑ x ∈ S, f x / q ≤ (∑ x ∈ S, f x) / q := by
+  rcases Nat.eq_zero_or_pos q with rfl | positive
+  · simp
+  apply (Nat.le_div_iff_mul_le positive).mpr
+  rw [Finset.sum_mul]
+  exact Finset.sum_le_sum fun x _ => Nat.div_mul_le_self _ _
+
+/-- From PQ, a block leaves at most one position whose cap it changes above the activation balance.
+
+That position is the proposer. It is above by at most the block's flag credit and slashing share.
+
+The share is the whistleblower reward of the validators the block slashes.
+
+The other positions whose cap the block changes are within the activation balance. -/
+theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
+    (ok : processBlock config checks engine s block = .ok t) :
+    ∃ proposer : ValidatorIndex, ∀ v : ValidatorIndex, v.toNat < s.validators.data.size →
+      StakeFall.capAt ⟨fork, t⟩ v.toNat ≠ StakeFall.capAt ⟨fork, s⟩ v.toNat →
+      actualBalanceAt ⟨fork, t⟩ v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
+        if v = proposer then flagCredit config s t +
+          newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩ /
+            (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+        else 0 := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have electra : .pectra ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨paid, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
+    ledger, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
+    flagged, -, -, -⟩ := BlockCredits.block_balances sets matched ok
+  have creditLe := credit_le_flagCredit (config := config) altair flagged
+  refine ⟨proposer, fun v inside changed => ?_⟩
+  obtain ⟨w, found⟩ : ∃ w, s.validators.data[v.toNat]? = some w :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  -- Off the converted validators the cap stays.
+  have member : v ∈ conv := by
+    by_contra notConv
+    obtain ⟨later, foundT, -, same⟩ := ledger.kept v w notConv found
+    exact changed (by
+      simp only [StakeFall.capAt, found, foundT, Option.map_some, Option.getD_some, same])
+  have bound := ledger.converted v member
+  -- From PQ no validator has a sync seat, and no block credits a deposit.
+  have syncZero : sync v = 0 := by
+    have seat := (syncs altair).1 v
+    have none : ¬ fork < .pq := Nat.not_lt_of_le pq
+    simp only [syncSeats, none, ↓reduceDIte, Nat.zero_mul] at seat
+    omega
+  have depositZero : deposit v = 0 := by
+    have empty : keys = ∅ := by
+      simp only [electra, ↓reduceIte] at keysCount
+      exact Finset.card_eq_zero.mp (Nat.le_zero.mp keysCount)
+    exact undeposited _ (by simp [empty])
+  -- The validators the block slashes are unslashed before it and slashed after it.
+  have whistle : ∑ x ∈ slashed, effectiveAt ⟨fork, t⟩ x.toNat /
+      (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat ≤
+      newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩ /
+        (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
+    refine (sum_div_le_div_sum _ _ _).trans (Nat.div_le_div_right ?_)
+    change ∑ x ∈ slashed, balanceAt t x.toNat ≤ newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩
+    unfold newlySlashedStake
+    rw [← Finset.sum_image (g := UInt64.toNat) (f := fun i => balanceAt t i)
+      (fun a _ b _ same => UInt64.toNat_inj.mp same)]
+    refine Finset.sum_le_sum_of_subset fun i mem => ?_
+    obtain ⟨x, inSlashed, rfl⟩ := Finset.mem_image.mp mem
+    obtain ⟨before, later, foundX, flag⟩ := newly x inSlashed
+    have insideX := (Array.getElem?_eq_some_iff.mp foundX).1
+    refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr insideX, ?_, ?_⟩
+    · simp [slashedAt, foundX, flag]
+    · cases old : s.validators.data[x.toNat]? with
+      | none => simp [slashedAt, old]
+      | some u => simp [slashedAt, old, before u old]
+  have bounded := credited v
+  have shareZero := noShare pq
+  simp only [Pi.add_apply] at bound
+  by_cases atProposer : v = proposer
+  · subst atProposer
+    simp only [↓reduceIte] at bounded ⊢
+    omega
+  · simp only [atProposer, ↓reduceIte] at bounded ⊢
+    omega
+
+/-- The flag credit of one step: `flagCredit` for a block, nothing for a slot. -/
+noncomputable def stepFlagCredit (config : Config) {m n : ForkedBeaconState preset} :
+    Step config checks m n → Nat
+  | .slot _ => 0
+  | .block (before := b) (after := a) .. => flagCredit config b a
+
+/-- The whistleblower part of a step's block credit: nothing for a slot. -/
+noncomputable def stepWhistleblower {m n : ForkedBeaconState preset} :
+    Step config checks m n → Nat
+  | .slot _ => 0
+  | .block (fork := f) (before := b) (after := a) .. =>
+    newlySlashedStake (⟨f, b⟩ : ForkedBeaconState preset) ⟨f, a⟩ /
+      (parameters preset f).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+
+/-- The block credit of one step: its flag credit and its whistleblower part. -/
+noncomputable def stepBlockCredit (config : Config) {m n : ForkedBeaconState preset}
+    (step : Step config checks m n) : Nat :=
+  stepFlagCredit config step + stepWhistleblower step
+
+/-- The block credits of a run: `stepBlockCredit` summed over its steps. -/
+noncomputable def blockCredits (config : Config) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre step => blockCredits config pre + stepBlockCredit config step
+
+/-- The flag credits of a run's blocks, each the growth of the flags that block sets. -/
+noncomputable def blockFlagCredits (config : Config) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre step => blockFlagCredits config pre + stepFlagCredit config step
+
+/-- The whistleblower rewards of a run's blocks, each over the validators that block slashes. -/
+noncomputable def blockWhistleblower {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre step => blockWhistleblower pre + stepWhistleblower step
+
+/-- A run's block credits are its blocks' flag credits and their whistleblower rewards. -/
+theorem blockCredits_eq {x : ForkedBeaconState preset} :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      blockCredits config tail = blockFlagCredits config tail + blockWhistleblower tail
+  | _, .nil => rfl
+  | _, .snoc pre step => by
+    simp only [blockCredits, blockFlagCredits, blockWhistleblower, stepBlockCredit,
+      blockCredits_eq pre]
+    omega
+
+/-- From PQ, a step leaves at most one position whose cap it changes above the activation balance.
+
+That position is the proposer of a block step, above by at most the step's block credit.
+
+A slot changes no cap of a registered position. -/
 theorem cap_step_proposer {g m n : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g m) (step : Step config checks m n) (pq : .pq ≤ m.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
-    ∃ P : Finset ValidatorIndex, P.card ≤ (Run.nil.snoc step).blockCount ∧
-      ∀ v : ValidatorIndex, v.toNat < m.state.validators.data.size →
-        StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat →
-        actualBalanceAt n v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
-          (if v ∈ P then blockCreditBound config m n else 0) := by
-  have stepLe := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
-  by_cases crossing : getCurrentEpoch m.state < getCurrentEpoch n.state
-  · obtain ⟨ok, -⟩ := step.eq_slot_of_crossing crossing
-    exact ⟨∅, by simp, fun v inside changed => absurd (capAt_of_slot ok pq inside) changed⟩
-  have same : getCurrentEpoch n.state = getCurrentEpoch m.state :=
-    UInt64.le_antisymm (UInt64.not_lt.mp crossing) stepLe
-  have invM := Run.invariant genesis.invariant history
-  have wellFormed : AttestingSetsWellFormed m.state :=
-    history.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)
-  have pqN : .pq ≤ n.fork := Nat.le_trans pq (fork_le_of_chainSteps (Run.nil.snoc step).chainSteps)
-  have bc := Run.balanceCorrections_of_same_epoch (Run.nil.snoc step) same invM.balancesMatch
-    invM.exitsOrdered (fun _ => lookahead) wellFormed
-  extract_lets state slots p positions validator effective current before recent slashed totalGwei
-    base seatReward seats sync syncProposer proposerCredit whistleblowerP slashBack blocks debited
-    blockDeposits creditedP at bc
-  obtain ⟨-, creditedKeys, pc, deposit, -, -, -, -, off, noDeposit, -,
-    ⟨slashedNow, slashedFacts, pcSum⟩, converted, ⟨proposerKeys, -, -, propCard, -, pcOff, -⟩,
-    -, -, -⟩ := bc
-  refine ⟨proposerKeys, ?_, fun v inside changed => ?_⟩
-  · simp only [blocks] at propCard
-    split at propCard <;> omega
-  obtain ⟨w, foundM⟩ : ∃ w, m.state.validators.data[v.toNat]? = some w :=
-    ⟨_, Array.getElem?_eq_getElem inside⟩
-  have insideN :=
-    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps)
-  obtain ⟨w', foundN⟩ : ∃ w', n.state.validators.data[v.toNat]? = some w' :=
-    ⟨_, Array.getElem?_eq_getElem insideN⟩
-  have differ : withdrawalMaxEffectiveBalance preset n.fork w' ≠
-      withdrawalMaxEffectiveBalance preset m.fork w := fun eq => changed (by
-    simp only [StakeFall.capAt, foundM, foundN, Option.map_some, Option.getD_some, eq])
-  have bound := converted v w w' foundM foundN differ
-  -- From PQ no block credits a sync reward or a deposit.
-  have noSeat : seatReward = 0 := by
-    simp only [seatReward]
-    split
-    · rename_i h
-      exact absurd h.2 (Nat.not_lt_of_le pqN)
-    · rfl
-  have noSync : sync v.toNat = 0 := by simp only [sync, noSeat, Nat.mul_zero]
-  have noSyncProposer : syncProposer = 0 := by
-    simp only [syncProposer]
-    split
-    · rename_i h
-      exact absurd h.2 (Nat.not_lt_of_le pqN)
-    · rfl
-  have zeroDeposit := noDeposit (Nat.le_trans (by decide) pqN) v
-  rw [noSync, Nat.mul_zero, zeroDeposit] at bound
-  by_cases proposer : v ∈ proposerKeys
-  · have pcLe : pc v ≤ ∑ k ∈ creditedKeys, pc k := by
-      by_cases member : v ∈ creditedKeys
-      · exact Finset.single_le_sum (fun _ _ => Nat.zero_le _) member
-      · rw [(off v member).1]
-        exact Nat.zero_le _
-    -- The validators the block slashes are among those slashed at `n` and not at `m`.
-    have slashedLe : ∑ k ∈ slashedNow, effective k.toNat ≤ newlySlashedStake m n := by
-      unfold newlySlashedStake
-      rw [← Finset.sum_image (g := UInt64.toNat) (f := fun i => balanceAt n.state i)
-        (fun a _ b _ same => UInt64.toNat_inj.mp same)]
-      refine Finset.sum_le_sum_of_subset fun i member => ?_
-      obtain ⟨k, inNow, rfl⟩ := Finset.mem_image.mp member
-      obtain ⟨unslashedM, slashedN, wm, foundK, -⟩ := slashedFacts k inNow
-      have insideK : k.toNat < n.state.validators.data.size :=
-        Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp foundK).1
-          (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps)
-      refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr insideK, slashedN, ?_⟩
-      simp only [slashedAt, foundK, Option.map_some, Option.getD_some]
-      exact unslashedM wm foundK
-    have whistle := Nat.div_le_div_right
-      (c := (parameters preset n.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat) slashedLe
-    have pcSum' : ∑ k ∈ creditedKeys, pc k ≤ blockProposerCredit config n +
-        (∑ k ∈ slashedNow, effective k.toNat) /
-          (parameters preset n.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat := by
-      have sum := pcSum
-      rw [noSyncProposer, Nat.add_zero] at sum
-      exact sum
-    have total : pc v ≤ blockCreditBound config m n := by
-      unfold blockCreditBound
-      omega
-    simp only [proposer, ↓reduceIte]
-    omega
-  · simp only [proposer, ↓reduceIte, pcOff v proposer] at bound ⊢
-    omega
+    ∃ proposer : ValidatorIndex, ∀ v : ValidatorIndex, v.toNat < m.state.validators.data.size →
+      StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat →
+      actualBalanceAt n v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
+        (if v = proposer then stepBlockCredit config step else 0) := by
+  cases step with
+  | slot ok => exact ⟨0, fun v inside changed => absurd (capAt_of_slot ok pq inside) changed⟩
+  | block engine signed due ok =>
+    have invM := Run.invariant genesis.invariant history
+    have wellFormed := history.attestingSetsWellFormed lookahead
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+    exact processBlock_capChanged_le pq wellFormed invM.balancesMatch blockRun.processedOk
 
 /-- The largest balance above the activation balance that a step of a run leaves at position `i`.
 
@@ -268,72 +353,9 @@ theorem conversionExcess_append (i : Nat) {x m : ForkedBeaconState preset}
     simp only [Run.append, conversionExcess, conversionExcess_append i first pre]
     omega
 
-/-- The block credit of one step: `blockCreditBound` for a block, nothing for a slot. -/
-noncomputable def stepBlockCredit (config : Config) {m n : ForkedBeaconState preset} :
-    Step config checks m n → Nat
-  | .slot _ => 0
-  | .block (fork := f) (before := b) (after := a) .. => blockCreditBound config ⟨f, b⟩ ⟨f, a⟩
-
-/-- The block credits of a run: `blockCreditBound` summed over its blocks. -/
-noncomputable def blockCredits (config : Config) {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Nat
-  | _, .nil => 0
-  | _, .snoc pre step => blockCredits config pre + stepBlockCredit config step
-
-/-- The whistleblower part of a step's block credit: nothing for a slot. -/
-noncomputable def stepWhistleblower {m n : ForkedBeaconState preset} :
-    Step config checks m n → Nat
-  | .slot _ => 0
-  | .block (fork := f) (before := b) (after := a) .. =>
-    newlySlashedStake (⟨f, b⟩ : ForkedBeaconState preset) ⟨f, a⟩ /
-      (parameters preset f).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
-
-/-- The whistleblower rewards of a run's blocks, each over the validators that block slashes. -/
-noncomputable def blockWhistleblower {x : ForkedBeaconState preset} :
-    {y : ForkedBeaconState preset} → Run config checks x y → Nat
-  | _, .nil => 0
-  | _, .snoc pre step => blockWhistleblower pre + stepWhistleblower step
-
-/-- A run's block credits are a proposer credit `P` per block and the whistleblower rewards.
-
-`P` bounds `blockProposerCredit` at each state of the run after its first. -/
-theorem blockCredits_le_split {x : ForkedBeaconState preset} (P : Nat) :
-    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
-      (∀ {z : ForkedBeaconState preset}, Run config checks x z → Run config checks z y →
-        blockProposerCredit config z ≤ P) →
-      blockCredits config tail ≤ tail.blockCount * P + blockWhistleblower tail
-  | _, .nil, _ => by simp [blockCredits]
-  | _, .snoc pre step, proposer => by
-    have earlier := blockCredits_le_split P pre fun first second =>
-      proposer first (second.snoc step)
-    have last := proposer (pre.snoc step) .nil
-    simp only [blockCredits, blockWhistleblower]
-    cases step with
-    | slot ok =>
-      simp only [stepBlockCredit, stepWhistleblower, Run.blockCount]
-      omega
-    | block engine signed due ok =>
-      simp only [stepBlockCredit, stepWhistleblower, Run.blockCount, blockCreditBound] at last ⊢
-      rw [Nat.add_mul, Nat.one_mul]
-      omega
-
-/-- A set of at most a step's blocks, each charged `blockCreditBound`, takes its block credit. -/
-theorem card_mul_le_stepBlockCredit {m n : ForkedBeaconState preset}
-    (step : Step config checks m n) {P : Finset ValidatorIndex}
-    (card : P.card ≤ (Run.nil.snoc step).blockCount) :
-    P.card * blockCreditBound config m n ≤ stepBlockCredit config step := by
-  cases step with
-  | slot ok =>
-    simp only [Run.blockCount] at card
-    simp [Nat.le_zero.mp card]
-  | block engine signed due ok =>
-    simp only [Run.blockCount] at card
-    simp only [stepBlockCredit]
-    exact (Nat.mul_le_mul_right _ card).trans (by omega)
-
 /-- From PQ, the conversion excesses of first-state positions take one block credit per block.
 
-That credit is the block's `blockCreditBound`, whatever the number of positions in `S`.
+That credit is the block's `stepBlockCredit`, whatever the number of positions in `S`.
 
 A block keeps a positive excess only at its proposer (`cap_step_proposer`), and a slot at none.
 
@@ -349,12 +371,12 @@ theorem sum_conversionExcess_le {g x : ForkedBeaconState preset}
   | y, .snoc (middle := m) pre step => by
     have earlier := sum_conversionExcess_le genesis history pq lookahead inside pre
     have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-    obtain ⟨P, card, bound⟩ := cap_step_proposer genesis (history.append pre) step pqM lookahead
-    -- The excess of the last step is within `blockCreditBound` at its proposer, and zero elsewhere.
+    obtain ⟨p, bound⟩ := cap_step_proposer genesis (history.append pre) step pqM lookahead
+    -- The excess of the last step is within the step's block credit at `p`, and zero elsewhere.
     have stepSum : ∑ v ∈ S, (if StakeFall.capAt y v.toNat = StakeFall.capAt m v.toNat then 0
         else actualBalanceAt y v.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) ≤
-        P.card * blockCreditBound config m y := by
-      calc _ ≤ ∑ v ∈ S, (if v ∈ P then blockCreditBound config m y else 0) :=
+        stepBlockCredit config step := by
+      calc _ ≤ ∑ v ∈ S, (if v = p then stepBlockCredit config step else 0) :=
             Finset.sum_le_sum fun v member => by
               split
               · exact Nat.zero_le _
@@ -362,11 +384,9 @@ theorem sum_conversionExcess_le {g x : ForkedBeaconState preset}
                 have one := bound v (Nat.lt_of_lt_of_le (inside v member)
                   (registryGrows_of_chainSteps pre.chainSteps)) changed
                 omega
-        _ = (S.filter (· ∈ P)).card * blockCreditBound config m y := by
-            rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul]
-        _ ≤ P.card * blockCreditBound config m y :=
-            Nat.mul_le_mul_right _ (Finset.card_le_card fun v member =>
-              (Finset.mem_filter.mp member).2)
+        _ ≤ stepBlockCredit config step := by
+            rw [Finset.sum_ite_eq']
+            split <;> omega
     have split : ∑ v ∈ S, conversionExcess v.toNat (pre.snoc step) ≤
         ∑ v ∈ S, conversionExcess v.toNat pre +
           ∑ v ∈ S, (if StakeFall.capAt y v.toNat = StakeFall.capAt m v.toNat then 0
@@ -375,7 +395,6 @@ theorem sum_conversionExcess_le {g x : ForkedBeaconState preset}
       refine Finset.sum_le_sum fun v _ => ?_
       simp only [conversionExcess]
       omega
-    have charged := card_mul_le_stepBlockCredit step card
     show _ ≤ blockCredits config pre + stepBlockCredit config step
     omega
 
@@ -831,7 +850,11 @@ def CreditsWithin (config : Config) (checks : SignatureChecks) (x : BeaconState 
 
 /-- The block credits (`blockCredits`) of a tail from `x` by epoch `x + 2` are at most `B`.
 
-Task 457 prices this from the proposer reward of one block and the whistleblower rewards. -/
+By `blockCredits_eq` they are the blocks' flag credits and their whistleblower rewards.
+
+The flag credits are priced once per window, by the proposer share of the flags the window sets.
+
+The whistleblower rewards are priced per newly slashed validator. -/
 def BlockCreditWithin (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
     (B : Nat) : Prop :=
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
@@ -918,6 +941,19 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     smul_eq_mul] at rise
   omega
 
+/-- The honest validators are unslashed at every state of the window from `x` to epoch `x + 2`.
+
+This is a premise of the honesty model, not a protocol fact.
+
+An honest validator signs no slashable message, and `Run` has no notion of honesty.
+
+It covers only the honest set. -/
+def HonestUnslashed (config : Config) (checks : SignatureChecks) (x : BeaconState preset .pq)
+    (honest : Finset ValidatorIndex) : Prop :=
+  ∀ (t : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) →
+    (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+    ∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false
+
 /-- **The premise `falls` of `quorum_of_genesis_top`, from the window sums.**
 
 `F` is the penalties `Pen`, the partials `Par` and the opening deficits of `x`'s positions.
@@ -932,9 +968,7 @@ theorem falls_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (history : Run config checks g ⟨.pq, x⟩) (honest : Finset ValidatorIndex)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : ∀ (t : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩) →
-      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-      ∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false)
+    (unslashed : HonestUnslashed config checks x honest)
     {Pen Par : Nat} (penalties : PenaltiesWithin config checks x config.CORE_SIZE.toNat Pen)
     (partials : PartialsWithin config checks x config.CORE_SIZE.toNat Par) :
     ∀ (s u : BeaconState preset .pq), Nonempty (Run config checks ⟨.pq, x⟩ ⟨.pq, s⟩) →
@@ -1005,9 +1039,7 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex)
     (room : AnchorRegistryRoom preset x (getCurrentEpoch x + 2))
-    (unslashed : ∀ (t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩) →
-      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-      ∀ v ∈ honest, ∀ w, t.validators.data[v.toNat]? = some w → w.slashed = false)
+    (unslashed : HonestUnslashed config .bls x honest)
     {Cred Pen Par B R F : Nat}
     (credits : CreditsWithin config .bls x config.CORE_SIZE.toNat Cred)
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
