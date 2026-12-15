@@ -2706,6 +2706,27 @@ theorem leaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
   simp only [f] at splitNext restLe heldPart inner queued popped admittedPart ⊢
   omega
 
+/-- **A run that starts at PQ derives no legacy key.**
+
+A slot derives keys only when it crosses into PQ, and a run from PQ never crosses. -/
+theorem Run.legacyKeys_eq_nil_of_pq {first last : ForkedBeaconState preset}
+    (run : Run config checks first last) (pq : .pq ≤ first.fork) : run.legacyKeys = [] := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    have middle := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have notEarly : ¬ (_ < Fork.pq) := Nat.not_lt_of_le middle
+    cases step <;> simp [Run.legacyKeys, Step.legacyKeys, ih, notEarly]
+
+/-- **No legacy key collision in a prefix that reaches PQ means none in its extension.** -/
+theorem noLegacyKeyCollision_append_of_pq {g x y : ForkedBeaconState preset}
+    (shared : Run config checks g x) (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (clear : ¬ LegacyKeyCollision shared.legacyKeys) :
+    NoLegacyKeyCollision (shared.append tail) := by
+  unfold NoLegacyKeyCollision
+  rw [Run.legacyKeys_append, Run.legacyKeys_eq_nil_of_pq tail pq, List.append_nil]
+  exact clear
+
 /-! ## The per-tail core membership law, drift-weighted (pq-orbit-swarm task 380) -/
 
 /-- The core entry bank that a PQ state holds, observed there; `0` before PQ. -/
