@@ -294,6 +294,22 @@ theorem rankedEntrants_ne_nil {state : BeaconState preset fork} {epoch : Epoch}
     rw [List.length_take] at this
     omega
 
+/-- A successful core update reads its retained core: `coreRetained` succeeds. -/
+theorem coreRetained_of_computed {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ retained, coreRetained state pq epoch = .ok retained := by
+  unfold computeCoreIndicesFrom at computed
+  obtain ⟨previousEpoch, previousEpochOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨previousSet, previousOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨active, activeOk, -⟩ := bind_ok_iff.mp computed
+  refine ⟨active.eraseDups, ?_⟩
+  unfold coreRetained
+  rw [previousEpochOk, ok_bind, previousOk, ok_bind]
+  dsimp only
+  rw [activeOk, ok_bind]
+  rfl
+
 /-- **A short retained core and an open candidate outside it give `RankedWithEntrant`.**
 
 The update returns early in a leak with a non-empty retained core, or it is ranked with an entrant.
@@ -562,15 +578,15 @@ theorem churnsRead_ge {churns : Nat → Gwei} {c : Nat} :
 
 It is ranked, an entrant waits and nobody is admitted (`RankedWithEntrant.stall`).
 
-`retained` is the update's retained core. -/
+The witness holds the update's retained core (`coreRetained`) up to order. -/
 def UpdateStalls (config : Config) (checks : SignatureChecks) (before : BeaconState preset fork)
     (pq : .pq ≤ fork) (churn : Gwei) : Prop :=
   ∀ next epoch candidates after core,
     EpochStage.action config checks .attestingSetUpdate before = .ok next →
     coreUpdateEpoch before = .ok epoch → getAttestingCandidates before epoch = .ok candidates →
     computeCoreIndicesFrom config before pq epoch candidates = .ok (after, core) →
-    ∃ retained, RankedWithEntrant config before after pq epoch core churn retained ∧
-      ∀ index ∈ core, index ∈ retained
+    ∃ retained kept, coreRetained before pq epoch = .ok retained ∧ kept.Perm retained ∧
+      RankedWithEntrant config before after pq epoch core churn kept ∧ ∀ index ∈ core, index ∈ kept
 
 /-- The current epoch of a forked state, as a number. -/
 abbrev epochAt (forked : ForkedBeaconState preset) : Nat :=
@@ -634,7 +650,7 @@ theorem Run.carry_of_stalls {checks : SignatureChecks} {x y : ForkedBeaconState 
           advanceSlot_carry_crossing pqM afterOk crossing
         obtain ⟨epoch, candidates, after', core, epochOk, candidatesOk, computed, nextEq⟩ :=
           attestingSetUpdate_core pqM updated
-        obtain ⟨retained, ranked, nobody⟩ := stalls ok (.last pre _) crossing pqM before input
+        obtain ⟨_, _, -, -, ranked, nobody⟩ := stalls ok (.last pre _) crossing pqM before input
           next' epoch candidates after' core updated epochOk candidatesOk computed
         obtain ⟨grows, -⟩ := ranked.stall nobody
         obtain ⟨-, -, -, -, -, -, -, -, churnOk, -⟩ := ranked
@@ -660,85 +676,149 @@ theorem Run.carry_of_stalls {checks : SignatureChecks} {x y : ForkedBeaconState 
 
 /-- **Progress along a run (task 411, item 2).** After a run of stalls, an entrant is admitted.
 
-A ranked update with an entrant admits once the carry it reads plus its churn reaches the cost.
+`updated` is the actual update from `before`, the update input of the slot after the run.
 
-The cost is `3 * B`, or `B` when its retained core is empty. -/
+Its retained core is short and an open candidate lies outside it, and it is ranked.
+
+It admits once the carry it reads plus its churn reaches `3 * B`, or `B` with an empty core.
+
+The admitted index is in the computed core and outside the retained core it read. -/
 theorem Run.admits_of_stalls {checks : SignatureChecks} {x y : ForkedBeaconState preset}
     (pq : .pq ≤ x.fork) (run : Run config checks x y) {churns : Nat → Gwei}
-    (stalls : run.Stalls churns) {pq' : .pq ≤ y.fork} {before after : BeaconState preset y.fork}
-    {epoch : Epoch} {core retained : List ValidatorIndex} {churn : Gwei}
+    (stalls : run.Stalls churns) {pq' : .pq ≤ y.fork} {before next : BeaconState preset y.fork}
     (input : UpdateInput config checks y.state before)
-    (last : RankedWithEntrant config before after pq' epoch core churn retained) (B : Nat)
+    (updated : EpochStage.action config checks .attestingSetUpdate before = .ok next) (B : Nat)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
       balance.toNat ≤ B)
-    (reached : 3 * B ≤ (x.state.coreEntryBalance pq).toNat +
-        churnsRead churns (epochAt y - epochAt x) + churn.toNat ∨
-      (retained = [] ∧ B ≤ (x.state.coreEntryBalance pq).toNat +
-        churnsRead churns (epochAt y - epochAt x) + churn.toNat)) :
-    ∃ index ∈ core, index ∉ retained := by
+    (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
+      getAttestingCandidates before epoch = .ok candidates →
+      coreRetained before pq' epoch = .ok retained →
+      retained.length < config.CORE_SIZE.toNat ∧
+        (inInactivityLeak before = .ok false ∨ retained = []) ∧
+        ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
+          before.validators.data[candidate.toNat]? = some validator ∧
+            validator.exitEpoch = FAR_FUTURE_EPOCH)
+    (reached : ∀ churn epoch retained, coreUpdateEpoch before = .ok epoch →
+      getCoreEntryChurnLimit config before = .ok churn →
+      coreRetained before pq' epoch = .ok retained →
+      3 * B ≤ (x.state.coreEntryBalance pq).toNat +
+          churnsRead churns (epochAt y - epochAt x) + churn.toNat ∨
+        (retained = [] ∧ B ≤ (x.state.coreEntryBalance pq).toNat +
+          churnsRead churns (epochAt y - epochAt x) + churn.toNat)) :
+    ∃ (epoch : Epoch) (candidates : List ValidatorIndex) (after : BeaconState preset y.fork)
+      (core retained : List ValidatorIndex),
+      coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
+      computeCoreIndicesFrom config before pq' epoch candidates = .ok (after, core) ∧
+      next.coreEntryBalance pq' = after.coreEntryBalance pq' ∧
+      coreRetained before pq' epoch = .ok retained ∧ ∃ index ∈ core, index ∉ retained := by
   obtain ⟨_, -, carried, -⟩ := run.carry_of_stalls pq stalls
   have read : (before.coreEntryBalance pq').toNat = (x.state.coreEntryBalance pq).toNat +
       churnsRead churns (epochAt y - epochAt x) := by
     rw [congrFun input.carry pq']
     exact carried
-  rw [← read] at reached
-  exact last.admits B bounded reached
+  obtain ⟨epoch, candidates, after, core, epochOk, candidatesOk, computed, nextEq⟩ :=
+    attestingSetUpdate_core pq' updated
+  obtain ⟨retained, retainedOk⟩ := coreRetained_of_computed computed
+  obtain ⟨short, ranked, candidate, member, outside, open_⟩ :=
+    entrant epoch candidates retained epochOk candidatesOk retainedOk
+  refine ⟨epoch, candidates, after, core, retained, epochOk, candidatesOk, computed, nextEq,
+    retainedOk, ?_⟩
+  rcases RankedWithEntrant.of_candidate computed retainedOk short member open_ outside with
+    ⟨leak, nonEmpty, -⟩ | ⟨kept, churn, perm, witness⟩
+  · rcases ranked with notLeak | empty
+    · rw [notLeak] at leak
+      exact absurd (Except.ok.inj leak) (by decide)
+    · exact absurd empty nonEmpty
+  obtain ⟨-, -, -, -, -, -, -, -, churnOk, -⟩ := id witness
+  have target := reached churn epoch retained epochOk churnOk retainedOk
+  rw [← read] at target
+  obtain ⟨index, inCore, notKept⟩ := witness.admits B bounded (by
+    rcases target with high | ⟨empty, high⟩
+    · exact .inl high
+    · exact .inr ⟨(empty ▸ perm).eq_nil, high⟩)
+  exact ⟨index, inCore, fun inside => notKept (perm.mem_iff.mpr inside)⟩
 
 /-- **On mainnet an entrant is admitted after at most 47 stalls, from a carry of 0 or more.**
 
 It is 15 stalls when the retained core of the update is empty.
 
 Each churn read is at least the floor of 128 ETH, and the update reads balances within the cap. -/
-theorem Run.admits_mainnet {checks : SignatureChecks}
-    {x y : ForkedBeaconState Preset.mainnet} (pq : .pq ≤ x.fork)
-    (run : Run Config.mainnet checks x y) {churns : Nat → Gwei} (stalls : run.Stalls churns)
-    {pq' : .pq ≤ y.fork} {before after : BeaconState Preset.mainnet y.fork} {epoch : Epoch}
-    {core retained : List ValidatorIndex} {churn : Gwei}
+theorem Run.admits_mainnet {checks : SignatureChecks} {x y : ForkedBeaconState Preset.mainnet}
+    (pq : .pq ≤ x.fork) (run : Run Config.mainnet checks x y) {churns : Nat → Gwei}
+    (stalls : run.Stalls churns) {pq' : .pq ≤ y.fork}
+    {before next : BeaconState Preset.mainnet y.fork}
     (input : UpdateInput Config.mainnet checks y.state before)
-    (last : RankedWithEntrant Config.mainnet before after pq' epoch core churn retained)
+    (updated : EpochStage.action Config.mainnet checks .attestingSetUpdate before = .ok next)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
       balance.toNat ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (late : 47 ≤ epochAt y - epochAt x ∨ (retained = [] ∧ 15 ≤ epochAt y - epochAt x)) :
-    ∃ index ∈ core, index ∉ retained := by
+    (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
+      getAttestingCandidates before epoch = .ok candidates →
+      coreRetained before pq' epoch = .ok retained →
+      retained.length < Config.mainnet.CORE_SIZE.toNat ∧
+        (inInactivityLeak before = .ok false ∨ retained = []) ∧
+        ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
+          before.validators.data[candidate.toNat]? = some validator ∧
+            validator.exitEpoch = FAR_FUTURE_EPOCH)
+    (late : 47 ≤ epochAt y - epochAt x ∨ (15 ≤ epochAt y - epochAt x ∧
+      ∀ epoch retained, coreRetained before pq' epoch = .ok retained → retained = [])) :
+    ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
+      (after : BeaconState Preset.mainnet y.fork) (core retained : List ValidatorIndex),
+      coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
+      computeCoreIndicesFrom Config.mainnet before pq' epoch candidates = .ok (after, core) ∧
+      next.coreEntryBalance pq' = after.coreEntryBalance pq' ∧
+      coreRetained before pq' epoch = .ok retained ∧ ∃ index ∈ core, index ∉ retained := by
   obtain ⟨-, a, -, -, b, -, -, -, -, -, -, -, aligned, -⟩ := coreEntry_figures
   obtain ⟨_, -, -, floor⟩ := run.carry_of_stalls pq stalls
   have read := churnsRead_ge _ (floor aligned)
-  obtain ⟨-, -, -, -, -, -, -, -, churnOk, -⟩ := id last
+  refine run.admits_of_stalls pq stalls input updated _ bounded entrant ?_
+  intro churn epoch retained _ churnOk retainedOk
   have own := getCoreEntryChurnLimit_ge churnOk aligned
-  refine run.admits_of_stalls pq stalls input last _ bounded ?_
-  rcases late with high | ⟨empty, high⟩
+  rcases late with high | ⟨high, empty⟩
   · refine .inl ?_
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
-  · refine .inr ⟨empty, ?_⟩
+  · refine .inr ⟨empty epoch retained retainedOk, ?_⟩
     have := Nat.mul_le_mul_right Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 
 /-- **On minimal an entrant is admitted after at most 95 stalls, from a carry of 0 or more.**
 
 It is 31 stalls when the retained core of the update is empty, at the floor of 64 ETH. -/
-theorem Run.admits_minimal {checks : SignatureChecks}
-    {x y : ForkedBeaconState Preset.minimal} (pq : .pq ≤ x.fork)
-    (run : Run Config.minimal checks x y) {churns : Nat → Gwei} (stalls : run.Stalls churns)
-    {pq' : .pq ≤ y.fork} {before after : BeaconState Preset.minimal y.fork} {epoch : Epoch}
-    {core retained : List ValidatorIndex} {churn : Gwei}
+theorem Run.admits_minimal {checks : SignatureChecks} {x y : ForkedBeaconState Preset.minimal}
+    (pq : .pq ≤ x.fork) (run : Run Config.minimal checks x y) {churns : Nat → Gwei}
+    (stalls : run.Stalls churns) {pq' : .pq ≤ y.fork}
+    {before next : BeaconState Preset.minimal y.fork}
     (input : UpdateInput Config.minimal checks y.state before)
-    (last : RankedWithEntrant Config.minimal before after pq' epoch core churn retained)
+    (updated : EpochStage.action Config.minimal checks .attestingSetUpdate before = .ok next)
     (bounded : ∀ index balance, effectiveBalanceAt before index = .ok balance →
       balance.toNat ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (late : 95 ≤ epochAt y - epochAt x ∨ (retained = [] ∧ 31 ≤ epochAt y - epochAt x)) :
-    ∃ index ∈ core, index ∉ retained := by
+    (entrant : ∀ epoch candidates retained, coreUpdateEpoch before = .ok epoch →
+      getAttestingCandidates before epoch = .ok candidates →
+      coreRetained before pq' epoch = .ok retained →
+      retained.length < Config.minimal.CORE_SIZE.toNat ∧
+        (inInactivityLeak before = .ok false ∨ retained = []) ∧
+        ∃ candidate ∈ candidates, candidate ∉ retained ∧ ∃ validator,
+          before.validators.data[candidate.toNat]? = some validator ∧
+            validator.exitEpoch = FAR_FUTURE_EPOCH)
+    (late : 95 ≤ epochAt y - epochAt x ∨ (31 ≤ epochAt y - epochAt x ∧
+      ∀ epoch retained, coreRetained before pq' epoch = .ok retained → retained = [])) :
+    ∃ (epoch : Epoch) (candidates : List ValidatorIndex)
+      (after : BeaconState Preset.minimal y.fork) (core retained : List ValidatorIndex),
+      coreUpdateEpoch before = .ok epoch ∧ getAttestingCandidates before epoch = .ok candidates ∧
+      computeCoreIndicesFrom Config.minimal before pq' epoch candidates = .ok (after, core) ∧
+      next.coreEntryBalance pq' = after.coreEntryBalance pq' ∧
+      coreRetained before pq' epoch = .ok retained ∧ ∃ index ∈ core, index ∉ retained := by
   obtain ⟨-, -, a, -, -, b, -, -, -, -, -, -, -, aligned⟩ := coreEntry_figures
   obtain ⟨_, -, -, floor⟩ := run.carry_of_stalls pq stalls
   have read := churnsRead_ge _ (floor aligned)
-  obtain ⟨-, -, -, -, -, -, -, -, churnOk, -⟩ := id last
+  refine run.admits_of_stalls pq stalls input updated _ bounded entrant ?_
+  intro churn epoch retained _ churnOk retainedOk
   have own := getCoreEntryChurnLimit_ge churnOk aligned
-  refine run.admits_of_stalls pq stalls input last _ bounded ?_
-  rcases late with high | ⟨empty, high⟩
+  rcases late with high | ⟨high, empty⟩
   · refine .inl ?_
     have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
-  · refine .inr ⟨empty, ?_⟩
+  · refine .inr ⟨empty epoch retained retainedOk, ?_⟩
     have := Nat.mul_le_mul_right Config.minimal.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat high
     omega
 

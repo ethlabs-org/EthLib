@@ -24,8 +24,12 @@ That budget is below the first entrant's cost.
   `RankedWithEntrant.of_candidate` builds the witness from the computation, a retained core (`coreRetained`) shorter than `CORE_SIZE`, and an actual non-exiting candidate outside it.
 - `Run.carry_of_stalls` (item 1): from PQ, over a run whose epoch updates all stall, the carry is the first carry plus the churns of the epochs crossed.
   Each churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` when that floor is aligned.
-  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`.
-- `Run.admits_of_stalls` (item 2): after such a run, a ranked update with an entrant admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its own retained core is empty.
+  Along a run from genesis, `RunBounded.coreEntry` keeps every carry below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA` or at 0 (`CoreEntryWithin`).
+  With a positive cap, as on mainnet and minimal (2,048 ETH on both), that is strictly below 6,144 ETH (`CoreEntryWithin.lt`).
+- `Run.admits_of_stalls` (item 2): after such a run, the actual update of the next crossing admits once the carry it reads plus its churn reaches `3 * B`, or `B` when its retained core is empty.
+  It reads that update from its stage output, at its own epoch, candidates and retained core (`coreRetained`).
+  Its premises are local to that update: the retained core is short, the update is ranked, and an actual non-exiting candidate lies outside the retained core.
+  The conclusion names an index of the computed core outside the retained core it read.
   This holds in a leak too, since a leak with an empty retained core is a ranked update.
 - `Run.admits_mainnet` and `Run.admits_minimal`: an entrant is admitted after at most 47 stalls on mainnet and 95 on minimal, or 15 and 31 when the update's retained core is empty.
   The churn floors come from each update's own churn read, through `getCoreEntryChurnLimit_ge` and the decided alignment, and the last update reads balances within the Electra cap.
@@ -40,6 +44,7 @@ That budget is below the first entrant's cost.
 
 The run form is a one-state invariant over the run (`Run.carry_of_stalls`).
 The stall premise `Run.Stalls` attaches to each slot of the run that crosses an epoch, through that slot's update input (`UpdateInput`: the slot cached and the epoch stages before the update).
+It speaks of the actual update: its stage output, its own epoch and candidates, and its retained core read by `coreRetained`, which the witness holds up to order.
 Blocks and slots inside one epoch keep the carry (`Run.carry_of_same_epoch`).
 A crossing slot's update reads the carry before the slot and writes it after (`advanceSlot_carry_crossing`), and no upgrade is due from PQ (`advanceSlotAcross_of_pq`).
 `attestingSetUpdate_core` ties the update stage to `computeCoreIndicesFrom` at the update's own epoch and candidates.
@@ -68,56 +73,6 @@ The displacing and ordered cases run the walk, not the whole update, since the k
 The fixture is `entry_budget_accumulates_while_entrant_waits`, from `test_entry_budget_accumulates_while_entrant_waits` in `test/pq/epoch_processing/test_process_attesting_set_update.py`.
 Its entrant costs three churns, `3 * churn - 64 ETH` plus twice 32 ETH; the test runs two stalls, which carry one and then two churns, and the captured update admits at a budget equal to the cost.
 The 2,048 ETH entrant of the control is a substitution: no pyspec test pins it, so that case is Lean-only.
-At pq-orbit `e8d281ddb98edaea273df7c69645c2c9074371c7` all 14 tests of that file pass and write the 14 committed `attesting_set_update` cases byte for byte, so no bytes change; `pq-reftests` agrees on all its cases.
-
-## What Lean proves
-
-- `RankedWithEntrant.stall`: a stall writes `carry + churn`, below `3 * B` for any bound `B` on the effective balances it reads, and below `B` when the retained core is empty.
-  With nobody staying, a walk that displaces errors, so no `0 < CORE_SIZE` premise is needed.
-- `Stalls.carry` (item 1): over consecutive stalls the carry is the first carry read plus the churns read, and stays below `3 * B`.
-- `Stalls.progress` (item 2): after `n` stalls, a ranked update with an entrant admits once the churns of the `n + 1` updates reach `3 * B`.
-  It admits once they reach `B` when its own retained core is empty; the earlier stalls may have retained members.
-  This holds in a leak too, since a leak with an empty retained core is a ranked update.
-- `coreEntry_figures` (item 3), decided: at `B = MAX_EFFECTIVE_BALANCE_ELECTRA` = 2,048 ETH, 16 updates at 384 ETH, 48 at the mainnet floor of 128 ETH and 96 at the minimal floor of 64 ETH; with an empty retained core 6, 16 and 32.
-  Each count is the least: one fewer update does not reach the cost.
-  `getCoreEntryChurnLimit_ge` gives the floor when `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` is a whole number of increments, as on both presets.
-  `Stalls.progress_mainnet` and `Stalls.progress_minimal` combine them: an entrant is admitted by the 48th (96th on minimal) ranked update with an entrant, or by the 16th (32nd) when the last retained core is empty.
-- `rankedEntrants_ne_nil` (item 5, a bridge): the entrant list is non-empty when the retained core has fewer than `CORE_SIZE` members and a non-exiting candidate lies outside it.
-  That candidate is a premise here; pq-orbit-swarm task 422's `Run.coreEntrant_of_decay` (EthLib PR 188, not yet landed) supplies one along a run, and this bridge should cite it once it lands.
-
-### The run link: proved for each two updates, premised for the indexing
-
-`Stalls.carry` and `Stalls.progress` take `CarryLinked`: each update reads the carry the update before it wrote.
-Along a run from PQ that link is proved for each two consecutive updates, in about 120 lines:
-
-- `Run.carry_of_same_epoch`: blocks and slots inside one epoch keep the carry, through `Run.induction_of_same_epoch`.
-- `advanceSlot_carry_crossing`: a slot that crosses an epoch runs the update, which reads the carry from before the slot and writes the carry after it. The other epoch stages keep it (`coreKept_epochTrace`, `coreEntryBalance_of_tail`), and no upgrade is due from PQ (`advanceSlotAcross_of_pq`).
-- `Run.carry_link` combines them, and `attestingSetUpdate_core` ties the update stage to `computeCoreIndicesFrom`.
-
-`CarryLinked` still stands for the indexing only: taking the `k`-th crossing of a run (`Run.cross_split`) as `states k` and `afters k`, as families of one fork type.
-That is plumbing with dependent types, estimated at 80 to 120 lines, and no stage of the transition is left in it.
-The existing run frames, such as the one behind `Run.sweepThresholdsWithin`, do not give it: they carry a one-state invariant from step to step, which fits a bound like `CoreEntryWithin`.
-The link is an equation between two states inside two different epoch transitions, which no step invariant names.
-
-### What it does not say
-
-- It bounds admission, not voting stake: an admitted entrant may displace a member of similar weight.
-- The first entrant can change at every update, since the ranking is redrawn; one tied validator can keep losing the redraw while others are admitted.
-  The progress is aggregate: someone outside the retained core is admitted.
-- An update with no entrant writes a carry of 0, so a stall run restarts after it.
-  A leak with a non-empty retained core leaves the carry unchanged and adds no churn, so it neither counts as a stall nor advances the run.
-- When every candidate is exiting there is no entrant, so an empty core has no recovery clock from this result.
-- The upgrade writes one core for two epochs, and writes a carry of 0 (`upgradeToPq_coreEntryWithin`).
-
-### Control and known answers
-
-`review/pq-ring/PqRing/CoreEntryProgressControl.lean` runs `computeCoreIndicesFrom` on one constructed PQ state with validators of 32, 2,048 and 64 ETH and a churn of 128 ETH.
-Two stalls carry 128 and then 256 ETH; with an empty retained core the update stalls one Gwei under 2,048 ETH and admits at it; and a displacing walk stops one Gwei under 2,112 ETH, past `B`.
-It also checks that a walk with no seat errors, and that an unaligned churn floor of 200.5 ETH rounds down to 200 ETH.
-The displacing case runs the walk, not the whole update, since the kernel does not unfold the sort of two validators.
-
-The fixture is `entry_budget_accumulates_while_entrant_waits`, from `test_entry_budget_accumulates_while_entrant_waits` in `test/pq/epoch_processing/test_process_attesting_set_update.py`.
-Its entrant costs three churns; the test runs two stalls, which carry one and then two churns, and the captured update admits at a budget equal to the cost.
 At pq-orbit `e8d281ddb98edaea273df7c69645c2c9074371c7` all 14 tests of that file pass and write the 14 committed `attesting_set_update` cases byte for byte, so no bytes change; `pq-reftests` agrees on all its cases.
 
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
