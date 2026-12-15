@@ -107,6 +107,32 @@ theorem withdrawable_gt_of_kept {f g : Fork} {x : BeaconState preset f} {z : Bea
     rw [farNat]
     omega
 
+/-- **`exitsLate`: on a run, each newly assigned exit is one epoch and the lookahead late.**
+
+At each step, a validator the step gives an exit leaves at least that late, or has no activation.
+
+It is a premise of the deep producer, not yet proved; its discharge is a filed follow-up task.
+
+It is believed true, since every path that assigns an exit in the PQ model meets it.
+
+`initiateValidatorExit` goes through the exit churn (`initiateValidatorExit_exitEpoch_first`).
+
+Slashings, voluntary exits, full-exit and PQ exit requests and ejections all call it.
+
+A queued consolidation goes through its churn (`queueConsolidation_exitEpoch_first`).
+
+A legacy deposit's refund record exits at its epoch, with no activation.
+
+The upgrade to PQ lowers exits to the fork epoch, but only at the crossing, before a PQ run. -/
+def PinExitsLate {x y : ForkedBeaconState preset} (run : Run config checks x y) : Prop :=
+  ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w), run.Contains step →
+    ∀ (i : ℕ) (v v' : Validator), u.state.validators.data[i]? = some v →
+      w.state.validators.data[i]? = some v' → v.exitEpoch = FAR_FUTURE_EPOCH →
+      v'.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      (getCurrentEpoch u.state).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+          v'.exitEpoch.toNat ∨
+        v.activationEpoch = FAR_FUTURE_EPOCH
+
 -- The first two conjuncts are `end_bounds_own_window`; the third is `balanceAt_le_idleFall`.
 /-- **The deep producer's choice covers every end of a branch run.**
 

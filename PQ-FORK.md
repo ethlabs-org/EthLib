@@ -5153,6 +5153,31 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
 - **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
 
+### The deep producer takes `exitsLate`, a premise with a filed discharge
+
+**Status: premise; discharge in its follow-up task. Premise not yet witnessed; discharge filed.**
+
+`PinExitsLate run` (`PinDeepEnds.lean`) is a property of the run from the call's split: at each step, a validator whose exit the step assigns gets an exit epoch at least the step's epoch + 1 + `MAX_SEED_LOOKAHEAD`, or it has no activation.
+The deep producer (pq-orbit-swarm task 350) takes it, by the integrator's ruling on task 350; the run-level proof is its own follow-up task.
+
+- **Why the producer needs it.** The rise of a key that `deepUp` misses is priced through the deposit churn, so no deep key may be withdrawn at an end of the window: the pending-deposit pass credits a deposit to a withdrawn key outside the churn.
+  For a deep key whose exit is already set at the core's state, the existing lemmas give that while the window is shorter than `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`Run.withdrawable_gt_of_exit_after`, `withdrawable_gt_of_coreSetAt`, `withdrawable_gt_of_kept`).
+  For an exit assigned later on the run, `exitsLate` puts it after the core's epoch.
+- **Scope.** The premise enters only that no-withdrawal step; no headline figure depends on it otherwise.
+- **Every path that assigns an exit epoch in the PQ model, at pq-orbit eda0e51e7:**
+
+| Path | Assigned exit | Covered by |
+|---|---|---|
+| `initiateValidatorExit`: slashings (`slashValidator`), voluntary exits, full-exit withdrawal requests, PQ voluntary exit requests, ejections in the registry updates | the exit churn, from epoch + 1 + `MAX_SEED_LOOKAHEAD` | `initiateValidatorExit_exitEpoch_first` |
+| A queued consolidation's source (`queueConsolidation`) | the consolidation churn, from epoch + 1 + `MAX_SEED_LOOKAHEAD` | `queueConsolidation_exitEpoch_first` |
+| A legacy deposit's refund record (`applyPendingDeposit`, beacon-chain.md:1987–1992) | the current epoch | no activation: `addValidatorToRegistry` leaves it at `FAR_FUTURE_EPOCH`; the step lemma is open |
+| The upgrade clamp in `upgradeToPq` | min(exit, fork epoch) | only at the crossing, which no step of a run from a PQ split takes |
+| Reserve exits (`initiateReserveExit`) | — | not in the model: pq-orbit eda0e51e7 has no `initiate_reserve_exit`; it is on the separate pq-fast/gloas-min line |
+
+  No path assigns an activated validator an exit earlier than the floor on a run from PQ.
+  The only path that lowers an exit, the upgrade clamp, runs at the crossing.
+  A partial withdrawal request reads the exit churn but assigns no exit epoch.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
