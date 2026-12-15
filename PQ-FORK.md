@@ -10259,7 +10259,8 @@ pq-orbit-swarm task 425 proves the window form of the residual of task 419, per 
   No other debit lowered that floor for an active validator.
   `window_fall_charged_sum` is its set form, over members active at `y`: the form for the stayers of a core, which tasks 381 and 415 read.
 - **Premises.** The main bounds take a run from genesis, PQ at `R`, and the bands at both ends; the cap cases and the set forms also take `CapOrder`.
-  `window_fall_charged` also takes `RegistryWithinLimit` at `y`, which the sweep reads, as in task 419; the main bounds do not.
+  `window_fall_charged` and `window_fall_charged_sum` also take `RegistryWithinLimit` at `y`, which the sweep reads, as in task 419; the main bounds do not.
+  A reader supplies it from the room an anchor leaves with `Run.registryWithinLimit_of_room` (`ForkChoice/BlockRuns.lean`).
 - **The mainnet figure.** For `CORE_SIZE` = 6,144 members the one-time term is at most 6,144 × 1.5 ETH = 9,216 ETH (`windowTerm_core_mainnet`).
   It replaces the per-epoch residual of up to 10,559.999991552 ETH of task 419, which grows with each epoch of a window.
 - **Scope.** Leavers are priced by task 419 at booking and by the core membership law at their exit; the bounds hold for any position, but their use is the members that stay.
