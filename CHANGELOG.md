@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A witness for the PQ honest-key premise
+
+pq-orbit-swarm task 434, part 2.
+
+- Changed: `upgradeToPq_carried` (`Proofs/Transition/Totality/RunUpgrades.lean`) is public. The witness reads the pending deposits, inactivity scores and slashings that the upgrade carries.
+- New: `upgradeToPq_exitBalanceToConsume` (same file): the upgrade carries the exit balance left to consume.
+- Changed: `size_beaconCommitteeOf` (`Proofs/Transition/Totality/PtcWindow.lean`) is public. The witness bounds the size of a beacon committee with it.
+- New: `upgradeToPq_hashAndDeposits` (`Proofs/Transition/Totality/RunUpgrades.lean`): the upgrade keeps the latest block hash, and at most the pending deposits.
+- New control: `HonestKeysWitness.pqProposalConditions_after` (`review/pq-ring/PqRing/HonestKeysWitness.lean`): `PqProposalConditions` at a state upgraded from a constructed Heze state, under one signing premise on the proposer's key.
+- New: `BeaconState.sized_of_counts` (`Proofs/ForkChoice/FastConfirmation/HeldStatesSized.lean`): from PQ a state whose twelve progressive lists count below `2^256` is sized. `ChainHolds.sized` now ends with it, with no change in statement.
+
 ### The balance charge weights on one real crossing
 
 pq-orbit-swarm task 466 adds controls only; no statement changes.
