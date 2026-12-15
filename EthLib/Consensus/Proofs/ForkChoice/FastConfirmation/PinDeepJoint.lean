@@ -1011,4 +1011,37 @@ theorem active_or_idle_of_riseWeightA_pos (window : RingWindow preset)
   · exact .inl (active_now_of_prev_of_later holds toPulled (Nat.le_refl _) prev later
       (UInt64.le_iff_toNat_le.mpr from_))
 
+/-- **A key with a positive rise weight on B at an end is active there, or was idle before it.**
+
+Its weight comes from the counted quorum, or from a later credit on B.
+
+The quorum lies in the counted state's current or previous core (`quorumVoters_subset_pq`).
+
+Either way it is active at the counted state in an epoch from `E` on. -/
+theorem active_or_idle_of_riseWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted z : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wf : AttestingSetsWellFormed counted) (holds : Invariant z)
+    (toCounted : Run config checks ⟨.pq, z⟩ ⟨.pq, counted⟩) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex}
+    (pos : 0 < riseWeightB pq counted voters updates v (getCurrentEpoch z).toNat) :
+    isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+  obtain ⟨t, from_, later⟩ : ∃ t : Epoch, (getCurrentEpoch z).toNat ≤ t.toNat ∧
+      isActiveAt counted t v.toNat = true := by
+    rcases riseWeightB_pos pos with ⟨early, voter⟩ | credited
+    · rcases Finset.mem_union.mp (quorumVoters_subset_pq pq counted (Finset.mem_sdiff.mp voter).1)
+        with current | previous
+      · exact ⟨_, Nat.le_of_lt early, PinBranchDrift.active_of_coreSetAt pq wf current⟩
+      · have prevNat := getPreviousEpoch_toNat counted
+        exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf previous⟩
+    · exact active_later_of_credited window twoSlots genesis pre branch credited
+  cases prev : isActiveAt z (getPreviousEpoch z) v.toNat
+  · exact .inr rfl
+  · exact .inl (active_now_of_prev_of_later holds toCounted (Nat.le_refl _) prev later
+      (UInt64.le_iff_toNat_le.mpr from_))
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
