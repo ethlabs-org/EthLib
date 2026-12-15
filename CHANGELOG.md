@@ -7,6 +7,36 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade to PQ drops unfinalized builder registrations too
+
+`pq-orbit` ab9d310cc makes the first step of `upgrade_to_pq` drop the validator and the builder registrations last written after the finalized slot, and `get_validator_pq_registrations` keeps only its derived-key test (pq-orbit-swarm task 403).
+The specification pin moves to ab9d310cc.
+
+- **Behaviour change, definition change:** `removeUnfinalizedRegistrations` also filters `builderPqRegistrations`, by the same test as the validator registrations.
+
+  ```text
+  old: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations }
+  new: removeUnfinalizedRegistrations pre = { pre with validatorPqRegistrations := finalized validator registrations, builderPqRegistrations := finalized builder registrations }
+  ```
+  A builder whose registration was last written after the finalized slot counts as unregistered: it takes the key derived from its BLS key, becomes withdrawable at the upgrade epoch, and its pending payments are settled or cleared as for a builder that never registered.
+- **Behaviour change, same text:** the statements below read the builder registrations of the filtered state, which now holds only finalized ones.
+  Each keeps its text; its meaning changes from "the builder registrations of `pre`" to "the finalized builder registrations of `pre`".
+  - `upgradeToPq_builderFields`: `post.builders _ = computeBuilders merged`, and the payments and withdrawals of `computeBuilderPendingPayments merged` and `computeBuilderPendingWithdrawals merged`.
+    Old meaning: a builder with any registration keeps its epochs and its payments. New meaning: only a builder with a finalized registration does.
+  - `upgradeToPqMerged_builderFields`, `computeBuilders`, `isRegisteredBuilder`, `upgradeBuilderPqData`, `upgradeBuilderRegistrations`, `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals`, when applied to `removeUnfinalizedRegistrations pre`, as the upgrade applies them.
+  - `mergedPayments_named`, `PqUpgradeObligations`, the obligation field of `PqUpgradeTotal`, and the `merged` premise of `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead`: their payment and quorum conjuncts quantify over the filtered state, whose builder list is unchanged; the payments that the upgrade settles now include those of builders with an unfinalized registration.
+  The statements on `pre` and `post` alone, such as `BuilderDebtCovered.upgradeToPq`, `paymentAt_upgradeToPq` and `upgradeToPq_registryKeysAt`, keep their text and their meaning.
+- **Statement change:** `removeUnfinalizedRegistrations_shape` names the builder registrations it writes.
+
+  ```text
+  old: ∃ vs bs registrations consolidations withdrawals, merged = { pre with validators := vs, balances := bs, validatorPqRegistrations := registrations, pendingConsolidations := consolidations, pendingPartialWithdrawals := withdrawals }
+  new: ∃ vs bs registrations builderRegistrations consolidations withdrawals, merged = { pre with …, builderPqRegistrations := builderRegistrations, … }
+  ```
+- **Renamed:** `upgradeValidatorRegistrations` is `getValidatorPqRegistrations`, the name of the specification, and `upgradeValidatorRegistrations_eq_filter` is `getValidatorPqRegistrations_eq_filter`; both keep their statements.
+- New: `BuilderRegistrationsFinalized`, `withFinalizedValidatorRegistrations` and `upgradeToPq_eq_finalized` (`Proofs/Transition/UpgradePq.lean`).
+  `upgradeToPq_eq_finalized` is the bridge to task 391: when every builder registration of `pre` is finalized, `upgradeToPq` equals the upgrade of task 391, which filtered the validator registrations only.
+- Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
+- Known answers: the new fork case `fork_drops_unfinalized_builder_registrations`; no other case changes.
 ### The readers drop the empty merge terms
 
 Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.

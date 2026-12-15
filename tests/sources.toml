@@ -87,6 +87,11 @@ directories = ["tests/consensus/pq"]
 commit = "621f48f1c7ee707eff97cd5f0300d0cac26a6b57"
 directories = ["tests/consensus/pq"]
 
+# The upgrade that drops unfinalized builder registrations, as it does validator registrations.
+[repositories."ethlabs-org/consensus-specs (PQ builder registration finality)"]
+commit = "ab9d310cc46eaeaf88d643bf84853e96185a856a"
+directories = ["tests/consensus/pq"]
+
 # The upgrade without the consolidation merge, where the kept fork and Heze cases regenerate as committed.
 # No vector directory comes from this commit: it checks the kept cases that the README names.
 [repositories."ethlabs-org/consensus-specs (PQ upgrade without the merge)"]
