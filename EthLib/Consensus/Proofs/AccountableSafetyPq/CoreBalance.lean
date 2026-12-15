@@ -559,8 +559,9 @@ theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
 
 Each key is charged at its first position.
 
-The charge is its penalties and partial withdrawals in the tail's replay, the window term, and its
-opening deficit at `x`. -/
+It pays its penalties and partial withdrawals in the tail's replay.
+
+It also pays the window term and its opening deficit at `x`. -/
 theorem refKeys_fall_le {g x u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
