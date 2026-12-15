@@ -575,8 +575,6 @@ Their terms over-charge under 5f07d0fe8, so the statements stay true; the reason
 - `derivedDepartureRise` and `slashedDroppedKeys`: a departure's balance funds no entry, so its rise after booking moves no budget.
 - EthLib PR 160's four bypass routes (exits and consolidation sources funding displacements at weight 5, slashed members refilling their seats, the opening rotation, and late credit on departing or slashed members) all ran through `departed_balance`, which 5f07d0fe8 removes.
 
-## The upgrade to PQ no longer merges consolidation registrations (pq-orbit dcf80de99, pq-orbit-swarm task 391)
-
 ## The consolidation pin moves to 60f972c2b (pq-orbit-swarm task 382)
 
 **Status: the pin moves with pq-orbit-swarm task 382, second part.**

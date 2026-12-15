@@ -7,7 +7,39 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)
+
+pq-ring is merged through 0cc049051, and the consolidation rules follow consensus-specs a38bf7c07.
+468953003 (EthLib PR 201) is deferred to a fixture sync.
+Where pq-ring and the consolidation specification differ, the consolidation specification wins; PQ-FORK names the side taken at each resolution.
+The merges of 20e2ced5d (PR 179), b9460af8d (PR 184) and ee2348ddc (PR 189) keep this line's tree.
+They port pq-orbit-swarm tasks 391, 392 and 393, which this line does not take: it keeps the merge, the 8,192 ETH cap and `sweep_threshold` as the last `Validator` field.
+
+- **New:** `getValidatorPqRegistrations` (a38bf7c07's `get_validator_pq_registrations`), with `getValidatorPqRegistrations_eq_filter`, `mem_getValidatorPqRegistrations`, `getValidatorPqRegistrations_setValidator` and `getConsolidationTargets_mem_getter`.
+  `upgradeValidatorRegistrations` is its self-registrations, and `getConsolidationTargets` folds over it.
+- **New:** `appliedConsolidations_finalized` and `appliedConsolidations_unfinalized` (`Proofs/Transition/MassConsolidation/Selection.lean`): every applied pair's entry and target self-registration are finalized in the state before the upgrade; a source whose registrations are all unfinalized is the source of no applied pair.
+- **New:** `mergeConsolidationRegistrations_balanceSum` (`Proofs/Transition/Totality/RunUpgrades.lean`): the registration pass keeps the sum of the balances, so `upgradeToPq_depositLedger` keeps the equality `balanceSum post = balanceSum pre`.
+- **Statement change:** `mem_getConsolidationTargets_iff` and `mem_getConsolidationTargets_iff_removeUnfinalizedPqRegistrations` gain a last conjunct: the source key is not a derived key. `getConsolidationTargets_eq_filter` filters the getter.
+- **Statement change:** `BuilderQueue.upgradeClears`, `upgradeAppended` and `isRegisteredBuilder` read the state after the finality filter; `upgradeToPq_coreEntryWithin` and `upgradeToPq_eq_finalized` read through the registration pass; `ExitedCapSame.of_fields` takes the threshold.
+- **Statement change:** `processParentExecutionPayload_floor` and `StakeFall.block_floor` take `floored : SweepThresholdsFloored s`; `StakeFall.boundary_fall` takes `caps`, `floored` and `own : Internal.OwnCapped z.state` for its effective-balance bound, and `boundary_floor` is unchanged.
+- **Statement change:** `StakeFall.capAt_mono` takes `pq : .pq ≤ x.fork` and `floored : SweepThresholdsFloored x.state`, and `window_fall_at_cap` takes `pq : .pq ≤ R.fork`.
+  Across the upgrade a cap can fall, from `MAX_EFFECTIVE_BALANCE_ELECTRA` to a stored threshold below it.
+- **Statement change:** `PinInflowForest.ExitedKept` keeps the sweep threshold, after the credentials.
+- **Statement change:** `PinBranchDrift.pinEndFall_le_falls` no longer takes `capsAligned`; it reads the own cap from `effectiveWithinThreshold`.
+- **Statement change:** the carry bound of the task 396 core entry is `3 * MAX_EFFECTIVE_BALANCE_PQ`; `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot` take `thresholds : SweepThresholdsBounded state`.
+- **Renamed:** this line's `RegisteredUnslashed` (`Proofs/Transition/Totality/PotentialUpgrades.lean`) is `ConsolidationSourcesUnslashed`, with its lemmas; pq-ring's `RegisteredUnslashed` (`Proofs/ForkChoice/CoreVoteReads.lean`) keeps the name.
+
 ### Requests for a moved source of the upgrade change nothing (pq-orbit-swarm task 385, corollary)
+
+No existing statement changes.
+
+- **New:** `upgradeToPq_exitingAt_of_moved` (`Proofs/Transition/ExitedRequests.lean`): after a successful upgrade, the source of each applied consolidation is `ExitingAt` the state after it.
+- **New:** `Run.processWithdrawalRequest_unchanged_of_moved`, `Run.processConsolidationRequest_unchanged_of_source_moved`, `Run.processConsolidationRequest_unchanged_of_target_moved` and `Run.processVoluntaryExitRequest_unchanged_of_moved`: along a run from the state after the upgrade, a request whose key EthLib's lookup resolves to a moved source returns the state unchanged, for a call that succeeds.
+  The consolidation forms include a request with one key for both, which may only switch that validator to compounding.
+  The `_xmss_` forms take the pin's lookup; the upgrade gives the registry the request form that they need, and the run keeps it.
+- Nothing is claimed about the balance of a moved source: a later pending deposit can credit it (`upgradeToPq_pendingDeposit_credit_of_moved`).
+  Nothing depends on how the upgrade treats unregistered validators (pq-orbit-swarm issue 378).
+
 ### A ranked core update is ordered
 
 pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
@@ -299,17 +331,6 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
 - **Statement change:** `computeCoreIndicesFrom_removed_left` and `computeCoreIndicesFrom_ledger` keep their statements; their size and repeat premises are no longer read.
 - `review/pq-ring`: `EntryCredit.Trace` reads `getCoreEntryChurnLimitBeforeDrift`; `EntryCredit.mainnet_period` and `mainnet_period_full_orbit` go from 1,150 and 705 to 1,291 and 775 epochs; `OrbitRedrawControl.small` sets `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` to 1 ETH, so its entry budget is 2 ETH, still below the 32 ETH entrant.
 - Known answers: the seven EthLib `attesting_set_update` cases and the family `pq-attesting-set-update` are removed; the 14 reference cases of pq-orbit 8474b4377 replace the six before, and `pq-reftests` runs them.
-
-### The upgrade to PQ no longer merges consolidation registrations
-
-No existing statement changes.
-
-- **New:** `upgradeToPq_exitingAt_of_moved` (`Proofs/Transition/ExitedRequests.lean`): after a successful upgrade, the source of each applied consolidation is `ExitingAt` the state after it.
-- **New:** `Run.processWithdrawalRequest_unchanged_of_moved`, `Run.processConsolidationRequest_unchanged_of_source_moved`, `Run.processConsolidationRequest_unchanged_of_target_moved` and `Run.processVoluntaryExitRequest_unchanged_of_moved`: along a run from the state after the upgrade, a request whose key EthLib's lookup resolves to a moved source returns the state unchanged, for a call that succeeds.
-  The consolidation forms include a request with one key for both, which may only switch that validator to compounding.
-  The `_xmss_` forms take the pin's lookup; the upgrade gives the registry the request form that they need, and the run keeps it.
-- Nothing is claimed about the balance of a moved source: a later pending deposit can credit it (`upgradeToPq_pendingDeposit_credit_of_moved`).
-  Nothing depends on how the upgrade treats unregistered validators (pq-orbit-swarm issue 378).
 
 ### Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372, second part)
 
