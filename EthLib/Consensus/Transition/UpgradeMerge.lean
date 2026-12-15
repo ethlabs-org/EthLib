@@ -92,18 +92,32 @@ def getConsolidationTargets (pre : BeaconState preset .hegota) :
   (pre.validatorPqRegistrations (by decide)).data.foldl
     (consolidationTargetStep (upgradeValidatorRegistrations pre)) []
 
-/-- PQ `apply_upgrade_consolidation` (60f972c2b, fork.md :93–107): move a source's balance.
+/-- PQ `apply_upgrade_consolidation` (b2ac52cef, fork.md :104–123): move `amount` to `target`.
 
-Then exit `source` at the upgrade epoch with no effective balance. -/
-def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target : ValidatorIndex) :
-    Except AccessorError (BeaconState preset .hegota) := do
-  -- The current epoch of the Heze state, which fails for `SLOTS_PER_EPOCH = 0`.
-  let epoch ← liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
-  let pre ← increaseBalance pre target (← getBalance pre source)
-  let pre ← pre.setBalance source 0
+The source's effective balance falls to its remainder in whole increments, if that is lower.
+
+A source left with no balance exits and is withdrawable at the upgrade epoch.
+
+A source with a remainder keeps its epochs here; `compute_validators` exits it, unregistered. -/
+def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target : ValidatorIndex)
+    (amount : Gwei) : Except AccessorError (BeaconState preset .hegota) := do
+  let pre ← increaseBalance pre target amount
+  let pre ← decreaseBalance pre source amount
   let sourceValidator ← getValidator pre source
-  pre.setValidator source
-    { sourceValidator with effectiveBalance := 0, exitEpoch := epoch, withdrawableEpoch := epoch }
+  let balance ← getBalance pre source
+  -- `balance % EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
+  if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
+  let effective := min sourceValidator.effectiveBalance
+    (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+  if balance = 0 then
+    -- The current epoch of the Heze state, which fails for `SLOTS_PER_EPOCH = 0`.
+    let epoch ← liftArith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
+    pre.setValidator source
+      { sourceValidator with
+        effectiveBalance := effective
+        exitEpoch := epoch
+        withdrawableEpoch := epoch }
+  else pre.setValidator source { sourceValidator with effectiveBalance := effective }
 
 /-- The threshold of a registration in Gwei (60f972c2b, fork.md :172–174).
 
@@ -160,19 +174,22 @@ def upgradeCredentials (pre : BeaconState preset .hegota) :
     Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) :=
   (upgradeValidatorRegistrations pre).foldlM upgradeCredentialsStep (pre, ∅)
 
-/-- One pass of the second loop of `process_validator_pq_registrations` (fork.md :184–192).
+/-- One pass of the second loop of `process_validator_pq_registrations` (fork.md :182–193).
 
 It skips a consolidation whose target recorded no threshold, so is not compounding.
 
 From fe6624861 it skips one whose source or target is not active at the upgrade epoch.
 
-It also skips one whose two balances exceed the PQ cap plus one increment.
+From b2ac52cef it skips one whose target already holds `MAX_EFFECTIVE_BALANCE_PQ`.
 
-Otherwise it applies the consolidation and appends its pair to `applied`. -/
+Otherwise the source moves as much as fits in the target up to that cap, in registration order.
+
+It appends the transfer, with its amount, to `applied`. -/
 def applyCappedConsolidation (thresholds : Std.TreeMap Nat Gwei)
-    (step : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex))
+    (step : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei))
     (pair : ValidatorIndex × ValidatorIndex) :
-    Except AccessorError (BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex)) := do
+    Except AccessorError
+      (BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei)) := do
   let (pre, applied) := step
   if !thresholds.contains pair.2.toNat then return (pre, applied)
   -- Both are active at the upgrade epoch, as EIP-7251 requires (fork.md :187–195 at fe6624861).
@@ -182,15 +199,13 @@ def applyCappedConsolidation (thresholds : Std.TreeMap Nat Gwei)
   unless isActiveValidator (← getValidator pre pair.1) epoch do return (pre, applied)
   unless isActiveValidator (← getValidator pre pair.2) epoch do return (pre, applied)
   -- The balances are those that the earlier passes left, so a target's grows with each source.
-  --
-  -- Both sums are `Gwei` additions, which fail on overflow.
-  let consolidated ← liftArith
-    (addChecked (← getBalance pre pair.1) (← getBalance pre pair.2))
-  let limit ← liftArith
-    (addChecked preset.MAX_EFFECTIVE_BALANCE_PQ preset.EFFECTIVE_BALANCE_INCREMENT)
-  if consolidated > limit then return (pre, applied)
-  -- The spec's `targets` are the targets of the applied pairs.
-  return (← applyUpgradeConsolidation pre pair.1 pair.2, applied ++ [pair])
+  let targetBalance ← getBalance pre pair.2
+  if targetBalance ≥ preset.MAX_EFFECTIVE_BALANCE_PQ then return (pre, applied)
+  -- The room is positive here, so the subtraction does not wrap.
+  let amount := min (← getBalance pre pair.1) (preset.MAX_EFFECTIVE_BALANCE_PQ - targetBalance)
+  -- The spec's `targets` are the targets of the applied transfers.
+  let pre ← applyUpgradeConsolidation pre pair.1 pair.2 amount
+  return (pre, applied ++ [(pair.1, pair.2, amount)])
 
 /-- One pass of the third loop of `process_validator_pq_registrations` (fork.md :194–203).
 
@@ -251,11 +266,11 @@ abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
     (·.slot.toNat ≤ finalizedSlot)
   { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
 
-/-- PQ `process_validator_pq_registrations`, at spec 60f972c2b (fork.md :162–203).
+/-- PQ `process_validator_pq_registrations`, at spec b2ac52cef (fork.md :156–203).
 
 It switches credentials and records thresholds.
 
-It applies each consolidation into a target with a threshold that the PQ cap allows.
+It fills each target with a threshold from its sources, in order, up to the PQ cap.
 
 Then it raises the thresholds with `raiseThresholds`.
 
@@ -266,7 +281,7 @@ def processValidatorPqRegistrations (pre : BeaconState preset .hegota) :
   let (pre, applied) ←
     (getConsolidationTargets pre).foldlM (applyCappedConsolidation thresholds) (pre, [])
   -- The set of the applied targets, read only for membership.
-  raiseThresholds (applied.map (·.2)) thresholds pre
+  raiseThresholds (applied.map (·.2.1)) thresholds pre
 
 /-- The state that `process_validator_pq_registrations` leaves.
 
