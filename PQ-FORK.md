@@ -8,7 +8,66 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Premise witnesses of the PQ headlines
+
+Each PQ headline below has a status line: "premises witnessed by `<control>`", or "premises not yet witnessed" (pq-orbit-swarm task 438).
+A headline counts as witnessed only where a kernel-checked control meets all its premises at one post-upgrade state.
+For a theorem about the upgrade step itself, that is the Heze state the upgrade starts from, together with the PQ state it reaches.
+A control that checks arithmetic, evaluates a definition, refutes an old statement or runs as compiled code witnesses nothing here.
+Where a witness meets a premise only because it is trivially true, the line says so: that shows the premises are consistent, not that the theorem is used.
+Until a headline is witnessed, it is not cited as coverage.
+Some premises are known to fail on every reachable state.
+The headlines that take them are pending three fix tasks: pq-orbit-swarm task 434 (BLS keys at PQ), pq-orbit-swarm task 436 (`PQ_FORK_EPOCH = FAR_FUTURE_EPOCH` in `Config.mainnet` and `Config.minimal`) and pq-orbit-swarm task 437 (`PinUpgradeCarries` at ordinary churn).
+
+The one witness so far is `BoundaryControl.upgradeToPq_heze_ok` (`review/pq-ring/PqRing/BoundaryControl.lean`).
+It proves that the upgrade succeeds from `heze`, a constructed Heze state at slot 80 (epoch 10) on the minimal preset, with eight registered validators at the cap.
+Its configuration is `Config.minimal` with `PQ_FORK_EPOCH := 10`, so the earlier fork epochs stay `FAR_FUTURE_EPOCH` and the schedule is not ordered.
+It is not a run from genesis.
+The state has no pending deposit, withdrawal or consolidation and no nonzero builder payment, so the builder-payment premise holds trivially.
+
+| Headline | Declarations | Premises |
+|---|---|---|
+| [Deposits from PQ](#from-pq-a-deposit-is-credited-or-lost-in-one-of-four-cases-pq-orbit-swarm-task-420) (pq-orbit-swarm task 420) | `upgradeToPq_depositLedger` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`; its one premise is a successful upgrade, and with no pending deposit the ledger's sums are empty: consistency, not use |
+| | `processDepositRequest_pq_cases`, `applyPendingDeposit_pq_outcome`, `processPendingDeposits_pq_ledger` | not yet witnessed |
+| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; vacuous on reachable states until pq-orbit-swarm task 434 (`ProposalConditions.registered` asks for BLS keys) |
+| The honest-block chain | `exists_honestBlock_gathersVotesPq`, `exists_signed_of_processBlock`, `applySignedBlock_of_processBlock_pq` | not yet witnessed; `exists_honestBlock_gathersVotesPq` is vacuous from PQ until pq-orbit-swarm task 434. `pqBlockSignature_ignores_bls` checks a frame at an arbitrary PQ state, not these premises |
+| [Core vote reads](#justification-and-fork-choice-weights-read-only-their-cores-votes-pq-orbit-ff59f2288-pq-orbit-swarm-task-412) (pq-orbit-swarm task 412) | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff`, `getCoreTargetBalance_withParticipation`, `Store.getAttestationScore_withVotes` and the other reads of its table | not yet witnessed |
+| [Drift-weighted core churn](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396) (pq-orbit-swarm task 396) | `walkCoreEntrants_spec`, `computeCoreIndicesFrom_spec`, `PinBridge.native_credits_le_removed` | not yet witnessed; `pinCoreCharge_mainnet_control` checks the pin rows' arithmetic only |
+| [Ranked core update](#a-ranked-core-update-is-ordered-pq-orbit-swarm-task-410) (pq-orbit-swarm task 410) | `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_stake_retained_le`, `coreUpdate_core_eq_target` | not yet witnessed; Its control runs the real update as compiled code, and its kernel checks are of a list model |
+| [Fast confirmation](#fast-confirmation-safety-has-a-pq-headline-and-each-open-premise-has-a-name) | `Execution.confirmedWalk_end_on_honest_heads_pq` | not yet witnessed; `PinUpgradeCarries` is false at ordinary churn until pq-orbit-swarm task 437 |
+| | `_pq_mainnet`, `_pq_minimal` and their `_of_windowsRead` forms | not yet witnessed; vacuous until pq-orbit-swarm task 436, and they inherit pq-orbit-swarm task 437 |
+| [Direct accountable safety](#direct-accountable-safety-bounds-core-stake-at-pq) | `accountableDriftBoundPq_of_laws`, `accountable_safety_signed`, `accountable_safety_signed_third`, `StakeMovement.stake_le_add_referenceLoss` | not yet witnessed; the guard of `CoreMembershipLaw` reads `PinUpgradeCarries` (pq-orbit-swarm task 437) |
+| [The upgrade's success](#the-upgrade-applies-only-finalized-registrations) | `upgradeToPq_exists_ok_of_lookahead` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`, at the state above |
+| | `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_run`, `upgradeToPq_exists_ok_of_run_draws`, `upgradeToPq_exists_ok_of_context`, `upgradeNext_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok` and their mainnet forms | not yet witnessed |
+| [The supply step](#the-pq-run-supply-bound-is-open) | `processEpoch_supply_le_pq`, `PqEpochSupplyOpenAt` | not yet witnessed; `PqEpochSupplyOpenAt.counterexample_mainnet` shows that the issuance arithmetic fails at the bounds it takes, an obstruction, not a witness |
+| [XMSS signing](#ethlib-signs-with-leanxmss-from-pq-pq-orbit-swarm-task-336) (pq-orbit-swarm task 336) | `honestXmssBlockSignature_of_getBlockXmssSignature`, `leanXmssVerify_xmssSign`, `SingleTree.sign_leafIndex` | not yet witnessed; the signing premise is a random-oracle premise, to be named as a definition (pq-orbit-swarm task 434) |
+| [Active stake falls](#from-pq-every-fall-in-active-stake-is-booked-churn-a-penalty-a-rise-or-rounding) (pq-orbit-swarm task 419) | `activeStakeSum_fall_attributed`, `activeStake_fall_attributed` | not yet witnessed; `residual_witness_kept`, `_lowered` and `_exceeds_increment` evaluate the update bound only |
+| [Falls over a window](#from-pq-over-any-number-of-epochs-a-fall-in-effective-balance-is-booked) (pq-orbit-swarm task 425) | `run_level`, `window_fall`, `window_rise`, `window_fall_charged` and their sums | not yet witnessed; `window_witness_*` and `sweep_witness_*` evaluate arithmetic only |
+| [Electra's cap at PQ](#pq-keeps-electras-maximum-effective-balance-pq-orbit-c49bb00df-pq-orbit-swarm-task-392) (pq-orbit-swarm task 392) | `hysteresis_of_run_slot`, `proposerDraw_eq_of_electra_iff` | not yet witnessed; `pq_accepts_4096` and its neighbours evaluate the draw threshold |
+| [No merge at the upgrade](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391) (pq-orbit-swarm task 391) | `upgradeToPq_effectiveBalance` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`; its one premise is a successful upgrade |
+| | `Run.effectiveAt_eq_of_balanceBand`, `Run.effectiveAt_ge_of_noEscape` | not yet witnessed |
+| [Unfinalized builder registrations](#the-upgrade-to-pq-drops-unfinalized-builder-registrations-pq-orbit-ab9d310cc-pq-orbit-swarm-task-403) (pq-orbit-swarm task 403) | `upgradeToPq_eq_finalized` | not yet witnessed; the control's state has an unfinalized builder registration, so it does not meet `BuilderRegistrationsFinalized` |
+| [Orbit signature cap](#a-blocks-attestations-carry-at-most-a-cap-of-orbit-signatures-pq-orbit-f48ccf95a-pq-orbit-swarm-task-365) (pq-orbit-swarm task 365) | `CollectedGroups.orbitSignatureCount_le` | not yet witnessed |
+| [Legacy deposits](#from-pq-a-legacy-validator-deposit-reaches-a-key-bound-to-its-withdrawal-credentials-pq-orbit-swarm-task-366) (pq-orbit-swarm task 366) | `applyPendingDeposit_legacy_refund`, `Run.carriedLegacyDeposit_refund_of_genesis` | not yet witnessed |
+| [Candidate floor across the upgrade](#a-run-across-the-upgrade-to-pq-carries-the-candidate-floor-of-the-later-epochs-pq-orbit-swarm-task-335) (pq-orbit-swarm task 335) | `ChainHolds.processSlotsAcross_exists_ok_of_candidates`, `CandidatesFillAtEnds.of_upgradeToPq` | not yet witnessed |
+| [PTC redraw at the upgrade](#the-upgrade-redraws-the-ptc-of-the-upgrade-epoch-and-the-next-pq-orbit-196f71028) | `upgradeToPqMerged_redraw`, `slots_le_active_of_upgradeToPqMergedLookahead` | not yet witnessed |
+| [Draws at sync-period ends](#the-key-premise-of-the-draws-failed-at-sync-period-ends-after-the-upgrade-pq-orbit-swarm-task-317) (pq-orbit-swarm task 317) | `processSlotsAcross_exists_ok_of_chain_pqMainnet`, `advanceSlotsAcross_exists_ok_of_run` | not yet witnessed |
+| [Quorum reserve](#the-pq-quorum-reserve-reads-the-pq-cap-the-next-core-and-the-orbit-scale) | `quorumDrift_le_quorumReserve`, `effectiveRise_le_pq` | not yet witnessed |
+| [XMSS keys from PQ](#validators-and-builders-hold-their-xmss-keys-from-pq) | `Run.validators_keysAt` and the key invariants of its section | not yet witnessed |
+| [PQ flag rewards](#pq-flag-rewards-use-the-previous-attesting-set) | `replayRewards_credits_le_pq`, `passPenalties_le_pq` | not yet witnessed |
+| [Core update and orbit](#the-core-update-ranks-and-cuts-and-the-core-is-stored-in-rank-order) | `computeUpgradeCore_spec`, `computeOrbitIndices_spec`, `processAttestingSetUpdate_spec` | not yet witnessed |
+| [Epoch totality at PQ](#the-epoch-of-a-bounded-run-at-pq) | `processEpoch_total_of_pq` | not yet witnessed |
+| [Per-validator band](#the-upward-band-of-hysteresis-fails-at-pq-and-a-per-validator-band-replaces-it) | `updateHysteresisAt_of_advanceSlotAcross_of_pq` | not yet witnessed |
+| [Balance within the band](#within-a-pq-epoch-a-balance-stays-within-the-band-plus-the-block-credits) | `Run.balance_le_band_creditBound` | not yet witnessed |
+| [Ring keys K0 to K2](#ring-k0-reads-a-ghost-legacy-set) | `legacy_not_active`, `KChain.legacy_not_active` | not yet witnessed |
+| [Ring accountable safety](#ring-accountable-safety-counts-the-core-only) | `accountable_safety_next`, `accountable_safety_next_of_indexable` | not yet witnessed |
+| [Split core exits](#the-split-cores-scheduled-exits) | `Run.splitCore_exitWeights_le`, `pinExitEnvelopeLaw_of_run` | not yet witnessed |
+
+A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
+
+**Premises:** `upgradeToPq_depositLedger` witnessed by `BoundaryControl.upgradeToPq_heze_ok`; the other declarations not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: proved; cross-family review done, findings addressed.**
 Spec lines are `pq-orbit` at b4a00e5ab, except the note at `compute_pending_deposits`, cited at 59201b2e6.
@@ -89,6 +148,8 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
 
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
+**Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 434 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 - **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.
 - **Statement:** a run from a genesis state reaches a PQ state `x` in an epoch `e` past the first. Then an honest run from `x` reaches a state that finalizes `e + 1`, above the justified epoch at `x`. Its votes are honest, and no honest validator becomes slashable. Or an honest run from `x` reaches a state where the honest vote data of two slots collide under `hash_tree_root`, as in `exists_honestBlock_gathersVotesPq`.
 - **Premises:**
@@ -150,6 +211,8 @@ The design lead accepted it with the fix proposed here. A text-only draft, conse
 - **Not stated here:** a corollary for a proposer that follows the guide, which is a separate task after the draft lands.
 
 ## PQ keeps Electra's maximum effective balance (pq-orbit c49bb00df, pq-orbit-swarm task 392)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: OPEN for review.**
 At `pq-orbit` [c49bb00df](https://github.com/ethlabs-org/consensus-specs/commit/c49bb00df4fd744e4bf899c401a77365264d88b2) the raised maximum effective balance goes.
@@ -276,6 +339,8 @@ The new draw threshold can change any PQ proposer lookahead and payload timeline
 
 ## Justification and fork-choice weights read only their core's votes (pq-orbit ff59f2288, pq-orbit-swarm task 412)
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: OPEN for review.**
 Each justification test and each fork-choice weight reads vote data only through one core, which differs from function to function.
 No single theorem says "votes outside the current core change nothing", and such a theorem would be false.
@@ -388,6 +453,8 @@ These reads include the orbit by design, and no theorem above covers them.
 - **The slashing total.** `process_slashings` (electra/beacon-chain.md:1105-1107) takes `get_total_active_balance` as its total, from `process_epoch` (pq/beacon-chain.md:1834).
 
 ## The upgrade to PQ drops unfinalized builder registrations (pq-orbit ab9d310cc, pq-orbit-swarm task 403)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: OPEN for review.**
 At `pq-orbit` [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) the first step of `upgrade_to_pq` drops each validator and each builder registration last written after the finalized slot.
@@ -505,6 +572,8 @@ It is a regression test of compiled code, not a kernel witness.
 
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: ported and landed (EthLib PR 185); cross-family review clean.**
 At `pq-orbit` 5f07d0fe8 (head 8474b4377) a core member stays while it is active, and a departure no longer funds entry.
 Entry is charged by quorum drift against `get_core_entry_churn_limit`, which is now the exit churn.
@@ -557,6 +626,8 @@ The old entry loop `updateCore` stays as the rule before 5f07d0fe8, since the `r
 The reference cases of 8474b4377 replace EthLib's seven cases of the old rule; each control in CHANGELOG fails on the old rule.
 
 ### A ranked core update is ordered (pq-orbit-swarm task 410)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: new lemmas, no statement change; cross-family review pending.**
 A *ranked* update passes the early return of an inactivity leak with a non-empty retained core.
@@ -625,6 +696,8 @@ Their terms over-charge under 5f07d0fe8, so the statements stay true; the reason
 - EthLib PR 160's four bypass routes (exits and consolidation sources funding displacements at weight 5, slashed members refilling their seats, the opening rotation, and late credit on departing or slashed members) all ran through `departed_balance`, which 5f07d0fe8 removes.
 
 ## The upgrade to PQ no longer merges consolidation registrations (pq-orbit dcf80de99, pq-orbit-swarm task 391)
+
+**Premises:** `upgradeToPq_effectiveBalance` witnessed by `BoundaryControl.upgradeToPq_heze_ok`; the other declarations not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: OPEN for review.**
 At `pq-orbit` [dcf80de99](https://github.com/ethlabs-org/consensus-specs/commit/dcf80de991b39b547e913441b86db00fafdf687a) the upgrade drops `merge_consolidation_registrations` and its helpers, and `PQ_CONSOLIDATION_PREFIX` goes.
@@ -706,6 +779,8 @@ The cases that pinned the merge are removed: `merge_consolidation_registrations/
 
 ## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: OPEN for review; same-family (Claude) reading and cross-family review pending.**
 At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`).
 `get_orbit_attestation_signature_count` (`:1565–1574`) counts, for each attestation, its attesters in the orbit of the attesting set of its target epoch.
@@ -773,6 +848,8 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
 - Known answers: `minimal/heze/operations/builder_pq_registration_request/` holds three reference cases of `test_process_builder_pq_registration_request.py` at 621f48f1c (`tests/consensus/pq/README.md`).
 
 ## From PQ a legacy validator deposit reaches a key bound to its withdrawal credentials (pq-orbit-swarm task 366)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: DRAFT; lands on the integrator's call.**
 This entry ports `ethlabs-org/consensus-specs` [9b46ad6ce](https://github.com/ethlabs-org/consensus-specs/tree/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8/specs/_features/pq), the base of `draft/pq-orbit-consolidations-5996`.
@@ -987,6 +1064,8 @@ six PQ headlines (conclusion):
 
 ## A run across the upgrade to PQ carries the candidate floor of the later epochs (pq-orbit-swarm task 335)
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: OPEN for review: same-family reader and cross-family review pending.**
 `ChainHolds.processSlotsAcross_exists_ok_of_candidates` (`Totality/UpgradeContinuity.lean`, new) proves that a run of slots of a chain succeeds across the upgrade to PQ and every epoch end after it, up to its last slot.
 Each state it reaches keeps `ChainHolds`, so a later proof can start from any state of `F` or `F + 1`, or later.
@@ -1066,6 +1145,8 @@ Its fields are the invariants that the library proves on runs: `Invariant` (the 
 `ChainHolds.of_advanceSlotAcross` already proves each of them through the upgrade, so no invariant breaks across the boundary.
 
 ## The upgrade redraws the PTC of the upgrade epoch and the next (pq-orbit 196f71028)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: same-family (Claude) reading done at `185f75fdd`, its two should-fix items taken; cross-family review pending.**
 At `pq-orbit` [196f71028](https://github.com/ethlabs-org/consensus-specs/commit/196f71028467b7ca50673f33ed70dee65070a78a), `upgrade_to_pq` ends by drawing the payload timeliness committees of the upgrade epoch `F` and of `F + 1` again, from the upgraded state, after the proposer lookahead (`fork.md`).
@@ -1212,6 +1293,8 @@ The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) carries 
 
 ## EthLib signs with leanXMSS from PQ (pq-orbit-swarm task 336)
 
+**Premises:** not yet witnessed; the signing premise is a random-oracle premise, to be named as a definition in pq-orbit-swarm task 434 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: Claude Opus 5.5 author; cross-family (non-Claude) review pending.**
 
 Every PQ function that signs with `xmss_sign` is translated at `pq-orbit` [196f71028](https://github.com/ethlabs-org/consensus-specs/tree/196f71028467b7ca50673f33ed70dee65070a78a/specs/_features/pq), and the export `getValidatorSignatureOf` returns the leanXMSS signatures of the four validator duties from PQ.
@@ -1281,6 +1364,8 @@ The families `pq-xmss-sign` and `pq-signing` of `lake exe known-answers` read ca
 `bindings/python/tests/consensus/test_pq_signing.py` runs the nine cases of the four validator duties through the export: two valid leaves for each duty, and the rejected block.
 
 ## The key premise of the draws failed at sync-period ends after the upgrade (pq-orbit-swarm task 317)
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: integrator ruling on pq-orbit-swarm task 317, (a) and (b) taken; Claude Opus reading done; GPT cross-family review ACCEPT-WITH-CHANGE at `2badab9ff`, wording only (pq-orbit-swarm task 317), wording changes taken.**
 
@@ -1476,6 +1561,8 @@ Block gossip checks the budget rejection reason at 64 and 65 signatures; slashin
 The cap, the 896-signature floor and the two-slot fit proofs belong to pq-orbit-swarm task 132 and are not added here.
 
 ## The upgrade applies only finalized registrations
+
+**Premises:** `upgradeToPq_exists_ok_of_lookahead` witnessed by `BoundaryControl.upgradeToPq_heze_ok`; the other declarations not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 At `pq-orbit` [895561cf3](https://github.com/ethlabs-org/consensus-specs/commit/895561cf369882efc5597d4683b96e71878a2b69), which holds `585ec6e07` and `cf754297d`, a Heze `ValidatorPQRegistration` records the slot of its last write, and `upgrade_to_pq` first removes every registration written after the finalized slot (`remove_unfinalized_registrations`).
 The finalized slot is `compute_start_slot_at_epoch` of the finalized epoch, the rule that pending deposits wait for.
@@ -1761,6 +1848,8 @@ The direct callers remove only the discarded arguments or add the unused anteced
 
 ## The PQ quorum reserve reads the PQ cap, the next core and the orbit scale
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: statement step of leaf L11; cross-family review pending.**
 `quorumReserve` (`Consensus/Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) changes from PQ in five terms, by the integrator's rulings on L11.
 Before PQ every term is unchanged, so `quorumDrift_le_quorumReserve`, the pin proofs and the theorem before Gloas keep their statements.
@@ -1892,6 +1981,8 @@ Even with zero block credits, the remaining charges are 214,358.667584768 ETH pe
 These scenario calculations are not a Lean mainnet corollary; `QuorumDriftWithin` remains an open caller hypothesis.
 
 ## Fast confirmation safety has a PQ headline, and each open premise has a name
+
+**Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 436 and task 437 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: cross-family review pending.**
 `Execution.confirmedWalk_end_on_honest_heads_pq` (`Consensus/Proofs/ForkChoice/FastConfirmationSafety.lean`) states fast confirmation safety from PQ, where fork choice counts the core only.
@@ -4453,6 +4544,8 @@ It is now a theorem, and the theorems of fast confirmation safety no longer take
 
 ## Validators and builders hold their XMSS keys from PQ
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
 
 Ring `pq-orbit` [`d42ababda`](https://github.com/ethlabs-org/consensus-specs/commit/d42ababda50e8a054778f65c9714fd32e3cf49ea) follows upstream PQ's EIP-8530 key model; the mirror reads it at `1747ff569`.
@@ -5135,6 +5228,8 @@ The proposer test uses the 72-byte validator and 36-byte builder PQ fields from 
 
 ## PQ flag rewards use the previous attesting set
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 Spec `cf229747e` moves the two sync reward units to the participation flags at PQ.
 Spec `2bd5af717` gives one unit to the source flag and one to the head flag, so the target flag keeps its Altair weight.
 Source, target and head weigh 15, 26 and 15 out of 64.
@@ -5525,6 +5620,8 @@ The illustration does not construct an accepted, reachable sequence of such bloc
 (b) The run starts where `ChainHolds … 0` holds, at a consensus fork and at the slot of its latest block header; no theorem builds `ChainHolds` at a deposit genesis.
 
 ## The core update ranks and cuts, and the core is stored in rank order
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
 
@@ -8208,6 +8305,8 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 
 ## Ring: K0 reads a ghost legacy set
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 `PqRing.Keys` restates K0 over a ghost set of legacy validators.
 K0 stays, because it ties "a common signer is not a legacy-key validator that should have exited" to the specification's rule that the upgrade exits every unregistered validator.
 The ghost set is proved state, so A3 gains no premise for it.
@@ -8255,6 +8354,8 @@ Cross-family review pending.
 - **Builders.** The upgrade also gives every unregistered builder a derived key and exits it (pq/fork.md `compute_builders`); K0 has no analogue for legacy builders.
 
 ## Ring: accountable safety counts the core only
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 `PqRing.AccountableSafety` restates its vote certificate over the core of a ring epoch (spec [613c2731b]).
 The spec now justifies with the core's target votes against the core's stake, and orbit votes no longer count.
@@ -9001,6 +9102,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## The epoch of a bounded run at PQ
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 - **Declarations:** `processEpoch_exists_ok_of_run` in `Proofs/Transition/Totality/RunStep`, and the new `Config.PqQuotientsFit` with `Config.pqQuotientsFit_mainnet` in `Proofs/Transition/Totality/Bound`.
 - **Before:** the theorem read `processEpoch_total_of_electra` at every fork from Electra.
 - **After:** before PQ it passes `beforePq` to `processEpoch_total_of_electra`.
@@ -9012,6 +9115,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - **Checks:** `lake build --wfail` of `RunStep` passes on the unit-2 base with its real imports.
 
 ## The PQ run supply bound is open
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declarations:** `RunBounded.of_processEpoch` (`Proofs/Transition/Totality/RunBounds`), and `AttestingSetHeld.of_processEpoch` (`Proofs/Transition/ActiveTotal`, new).
 - **Before:** it took `reserveFree : .pq ≤ fork → preset.reserveIssuanceAt config state = 0`, `capped`, `consolidationRoom` and `signers : SignersWithinActive state`.
@@ -9042,6 +9147,8 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 
 ## The upward band of hysteresis fails at PQ, and a per-validator band replaces it
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 **Superseded:** see [Effective-balance hysteresis at every fork](#effective-balance-hysteresis-at-every-fork).
 This section records the earlier seat-based frozen cap and its controls, not the ring's current update cap or theorem statements.
 
@@ -9068,6 +9175,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
   Until the upgrade slot (`middle.fork < .pq ≤ last.fork`) has its own form, the QuorumDrift PQ forms start at the first PQ epoch boundary.
 
 ## Within a PQ epoch a balance stays within the band plus the block credits
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declarations:** new in `Proofs/Transition/HysteresisBand`:
   - `Step.blockGain`, `Run.blockGain`, `Run.proposedCount`, `slashedEffectiveSum` and `whistleblowerShare`;
@@ -10103,6 +10212,8 @@ The change adapts the historical control to the current carrier and changes only
 
 ## Direct accountable safety bounds core stake at PQ
 
+**Premises:** not yet witnessed; the guard of `CoreMembershipLaw` reads `PinUpgradeCarries`, which pq-orbit-swarm task 437 restates ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
 The target conclusion of a ruling, a third of the core stake slashable less core churn including refills, is the a priori bound `AccountableDriftBoundPq`. It is proved from two open laws, as [the next section](#the-a-priori-bound-at-pq-rests-on-two-open-laws) records; the existing `AccountableDriftBound` is the pre-Gloas form (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
@@ -10245,6 +10356,8 @@ The rise inequality and reserve are unchanged; the PQ rise is still a caller ass
 
 ## The split core's scheduled exits
 
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+
 - No cap persistence law → `Run.scheduledCap_kept` proves that an assigned exit keeps its credential cap along a PQ run.
   A validator with an assigned exit cannot switch to compounding.
 - No split cohort → `nearExitCore` selects the supplied core's members whose assigned exit falls in `(epoch(S), epoch(S) + d]` at S.
@@ -10265,6 +10378,8 @@ Each departing index therefore contributes at most its own summand in the pulled
 The generic theorem constructs it from genesis, the cap order, the seed lookahead and the epoch length already in scope.
 
 ## From PQ, every fall in active stake is booked churn, a penalty, a rise or rounding
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 pq-orbit-swarm task 419 proves a per-step attribution of the falls in active effective stake, on the base branch.
 `EthLib/Consensus/Proofs/StakeFall/Floor.lean` holds the floors of a balance, and `StakeFall/Attribution.lean` holds the attribution.
@@ -10316,6 +10431,8 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
   The upgrade step itself is out of scope.
 
 ## From PQ, over any number of epochs, a fall in effective balance is booked
+
+**Premises:** not yet witnessed ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 pq-orbit-swarm task 425 proves the window form of the residual of task 419, per validator and over a set, on the base branch.
 `StakeFall/Ledger.lean` holds the two-sided ledger of a run, and `StakeFall/Window.lean` holds the bounds.
