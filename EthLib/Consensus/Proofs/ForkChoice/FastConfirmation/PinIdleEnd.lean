@@ -424,7 +424,7 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
       EffectiveKept z.state reset ∧
       (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
         reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
-      BalancesMatch reset ∧ reset.slot = z.state.slot ∧
+      BalancesMatch reset ∧ ExitsOrdered reset ∧ reset.slot = z.state.slot ∧
       reset.pendingConsolidations = z.state.pendingConsolidations ∧
       reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
       ∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
@@ -437,10 +437,10 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
   have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
   have inv : Invariant z.state := history.invariant genesis.invariant
   obtain ⟨cached, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
-    rewardedOk, lower, pendingOk, slotR, -, -, keptR, life, wd, -, persist, -, matched, -, queue,
-    carry, -, perKey⟩ := rise_edge ok altairZ next
-  refine ⟨reset, before, pendingOk, life, wd, keptR, persist, matched inv.balancesMatch, slotR,
-    queue, carry, fun v old found missed => ⟨?_, ?_⟩⟩
+    rewardedOk, lower, pendingOk, slotR, -, -, keptR, life, wd, -, persist, exitsR, matched, -,
+    queue, carry, -, perKey⟩ := rise_edge ok altairZ next
+  refine ⟨reset, before, pendingOk, life, wd, keptR, persist, matched inv.balancesMatch,
+    exitsR inv.exitsOrdered, slotR, queue, carry, fun v old found missed => ⟨?_, ?_⟩⟩
   rotate_left
   · rcases perKey v.toNat old found with kept | ⟨rises, top, -⟩
     · exact .inl kept
@@ -622,7 +622,7 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
     ∃ (reset : BeaconState preset z.fork) (credit : ℕ → ℕ),
       reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
       reset.slot = z.state.slot ∧ WithdrawableKept z.state reset ∧
-      RegistryLifecycle z.state reset ∧
+      RegistryLifecycle z.state reset ∧ ExitsOrdered reset ∧
       (∀ U : Finset ℕ, (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
         ∑ i ∈ U, credit i ≤
@@ -636,11 +636,12 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
                 consolidationGain z.state (getCurrentEpoch z.state + 1) c
               else 0).sum := by
   intro electra
-  obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, slotR, queue, carry,
-    perKey⟩ := crossing_reset_le_of_missed genesis history ok pq next lookahead
+  obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, queue,
+    carry, perKey⟩ := crossing_reset_le_of_missed genesis history ok pq next lookahead
   obtain ⟨deposited, credit, depositedOk, split, creditSum⟩ :=
     pendingBalances_split electra pendingOk matched
-  refine ⟨reset, credit, carry, slotR, wd, life, creditSum, fun v old found missed => ?_⟩
+  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, creditSum,
+    fun v old found missed => ?_⟩
   obtain ⟨resetLe, rise⟩ := perKey v old found missed
   rcases rise with kept | ⟨-, top⟩
   · exact .inl kept
@@ -711,7 +712,7 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
             consolidationGain z.state (getCurrentEpoch z.state + 1) c
           else 0).sum := by
   intro electra
-  obtain ⟨reset, credit, carry, slotR, wd, life, creditSum, perKey⟩ :=
+  obtain ⟨reset, credit, carry, slotR, wd, life, -, creditSum, perKey⟩ :=
     crossing_rise_of_missed genesis history ok pq next lookahead sources
   set inflow := fun v : ValidatorIndex =>
     ((z.state.pendingConsolidations electra).data.toList.map fun c =>
