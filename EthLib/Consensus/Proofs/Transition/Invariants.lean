@@ -372,7 +372,7 @@ theorem FlagsKeptOrZero.of_eq
   rw [previous, current]
   exact ⟨.inl, .inl⟩
 
-/-- A frame that also keeps the buffer of block roots.
+/-- A frame that also keeps the buffers of block and state roots.
 
 From Altair, each byte of flags after it is the byte at its position before, or zero.
 
