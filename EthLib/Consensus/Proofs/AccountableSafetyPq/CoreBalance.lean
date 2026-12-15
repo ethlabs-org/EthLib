@@ -221,6 +221,25 @@ theorem unwithdrawn_of_held {g R m : ForkedBeaconState preset}
     rw [unslashedV] at marked
     cases marked
 
+/-! ## The step into PQ -/
+
+/-- A run that starts before PQ and ends at PQ or later enters PQ by one step.
+
+It splits there: a run before PQ, the step into PQ, and a run from PQ. -/
+theorem _root_.EthLib.Consensus.Run.firstPqEntry {g : ForkedBeaconState preset} :
+    ∀ {z : ForkedBeaconState preset} (run : Run config checks g z), g.fork < .pq →
+      .pq ≤ z.fork →
+      ∃ (x p : ForkedBeaconState preset) (pre : Run config checks g x)
+        (step : Step config checks x p) (post : Run config checks p z),
+        (pre.snoc step).append post = run ∧ x.fork < .pq ∧ .pq ≤ p.fork
+  | _, .nil, before, late => absurd late (Nat.not_le_of_lt before)
+  | z, .snoc (middle := middle) pre step, before, late => by
+    by_cases crossed : .pq ≤ middle.fork
+    · obtain ⟨x, p, first, into, rest, split, beforeX, lateP⟩ :=
+        Run.firstPqEntry pre before crossed
+      exact ⟨x, p, first, into, rest.snoc step, by rw [← split]; rfl, beforeX, lateP⟩
+    · exact ⟨middle, z, pre, step, .nil, rfl, Nat.lt_of_not_le crossed, late⟩
+
 /-! ## The first state of the last epoch of a tail -/
 
 /-- A tail that ends in a later epoch than it starts enters that epoch by a slot.
