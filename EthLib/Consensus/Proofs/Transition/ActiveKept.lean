@@ -1178,6 +1178,16 @@ private theorem blockKeeps_processEpochAltair {altair : .altair ≤ fork}
   rw [processEpochAltair_eq_run] at computed
   exact blockKeeps_epochTrace altair (EpochTrace.run_ok_iff.mp computed)
 
+/-- **From Electra, an epoch transition exits only a validator activated by its start.**
+
+A validator with no exit before the epoch and one after it was activated by the current epoch. -/
+theorem processEpochAltair_exit_activated {altair : .altair ≤ fork} (electra : .pectra ≤ fork)
+    (computed : processEpochAltair config checks state altair = .ok after) {i : Nat}
+    {v w : Validator} (before : state.validators.data[i]? = some v)
+    (later : after.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) : v.activationEpoch ≤ getCurrentEpoch state :=
+  (blockKeeps_processEpochAltair computed).2 electra i v w before later unset set
+
 /-- At every fork, the epoch step from Altair keeps the slot and activity through the fixed epoch.
 -/
 private theorem stepKeeps_processEpochAltair {altair : .altair ≤ fork}
