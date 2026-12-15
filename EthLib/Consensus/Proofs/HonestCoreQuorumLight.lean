@@ -366,4 +366,87 @@ theorem quorum_two_epochs_top (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (netRises after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read)
     (falls after t ⟨toAfter⟩ ⟨post⟩ tEarly attestingSet read) excluded (by omega)
 
+/-- **The honest core quorum of `plausible_liveness_pq` for light cores, from genesis.**
+
+This is `quorum_of_genesis` with the excluded stake read from the source weights.
+
+In place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA` the margin charges `L`.
+
+`L` is the largest stake of `N` members of `x`'s core of `e + 1`, read at `x`.
+
+It adds two subset rises `R`, the carry at `x` and `coreEntryChurnCap`.
+
+`N` is `⌈(CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH⌉`, read from the configuration.
+
+`subsetRises` bounds the rise of each subset of a core; `rise_of_subsetRise` gives the net form.
+
+`quorum_of_genesis` stays as it is. -/
+theorem quorum_of_genesis_top (caps : CapOrder preset) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
+    {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
+    (honest : Finset ValidatorIndex) {R F : Nat}
+    (subsetRises : ∀ (s u : BeaconState preset .pq),
+      Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
+      Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
+      (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+      ∀ S ⊆ attestingSet.core.data.toList.toFinset,
+        stake (fun v => balanceAt u v.toNat) S ≤ stake (fun v => balanceAt s v.toNat) S + R)
+    (falls : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
+      Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
+      (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+        stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+          stake (fun v => balanceAt u v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (active : ∀ v ∈ honest.filter
+      (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
+      isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
+        2 * ((x.coreEntryBalance (by decide)).toNat +
+          Models.Network.coreEntryChurnCap config preset) + (2 * R + 3 * F) +
+        (2 * R + 3 * F + 3 * (topStake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1))
+          ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+            (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat) + 2 * R +
+          (x.coreEntryBalance (by decide)).toNat +
+          Models.Network.coreEntryChurnCap config preset)) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ (attestingSet : AttestingSet preset),
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+      ∀ committees : List (Array ValidatorIndex), (List.range
+          (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+        3 * stake (fun index => balanceAt t index.toNat)
+          (honest.filter (· ∈ attestingSet.core.data) \
+            (committees.flatMap Array.toList).toFinset) := by
+  intro t run after within attestingSet read committees committeesOk
+  have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  have sized : AttestingSetsSized config x := shared.attestingSetsSized_of_lt early
+  have count := count_of_run sized t ⟨run⟩ committees committeesOk
+  by_cases next : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 1
+  · have epochT : getCurrentEpoch x + 1 = getCurrentEpoch t := UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_add, UInt64.toNat_one,
+        Nat.mod_eq_of_lt (next ▸ (getCurrentEpoch t).toNat_lt)]
+      omega)
+    rw [epochT] at margin
+    exact quorum_next_epoch_top lookahead three run next read honest
+      (subsetRises x t ⟨.nil⟩ ⟨run⟩ within attestingSet read)
+      (falls x t ⟨.nil⟩ ⟨run⟩ within attestingSet read) count (by omega)
+  · have two : (getCurrentEpoch t).toNat = (getCurrentEpoch x).toNat + 2 := by omega
+    exact quorum_two_epochs_top lookahead three seedLookahead run sized
+      (shared.attestingSetsNodup_of_lt early) two read honest subsetRises falls count
+      (fun mid update input updateEpoch limit computed =>
+        Models.Network.runCoreChurnWithin_of_run caps (Nat.le_refl _) genesis shared update
+          (input.within (Nat.le_refl _) updateEpoch) limit computed)
+      active margin
+
 end EthLib.Consensus
