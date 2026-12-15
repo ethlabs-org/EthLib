@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [dcf80de99](https://github.com/ethlabs-org/consensus-specs/tree/dcf80de991b39b547e913441b86db00fafdf687a/specs/_features/pq), which removes the mass consolidation at the upgrade from `abe21137e`; that commit merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/tree/ab9d310cc46eaeaf88d643bf84853e96185a856a/specs/_features/pq), which drops unfinalized validator and builder registrations at the upgrade, after the removal of the mass consolidation at `dcf80de99`; that line merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 The core update and the weak subjectivity churn follow [5f07d0fe8](https://github.com/ethlabs-org/consensus-specs/commit/5f07d0fe810852a439a70c73069e56220b63ff34) at head 8474b4377 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)); the Electra cap of c49bb00df is not ported yet.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
@@ -68,9 +68,48 @@ The design lead accepted it with the fix proposed here. A text-only draft, conse
   - After a long run of missed slots more than 16 slots can wait. The `MAX_ATTESTATIONS_PQ` data limit then bounds the worst case, which the fix does not remove: only 16 slots' data fit in one block.
 - **Not stated here:** a corollary for a proposer that follows the guide, which is a separate task after the draft lands.
 
+## The upgrade to PQ drops unfinalized builder registrations (pq-orbit ab9d310cc, pq-orbit-swarm task 403)
+
+**Status: OPEN for review.**
+At `pq-orbit` [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) the first step of `upgrade_to_pq` drops each validator and each builder registration last written after the finalized slot.
+`get_validator_pq_registrations` keeps only its derived-key test.
+`67c2e66c5` had moved the validator filter into that getter; `ab9d310cc` replaces it, so this port follows `ab9d310cc` and the filter stays one step at the top of the upgrade, as at `dcf80de99`.
+The three listed documentation commits between them (`5e6d4d8fd`, `3aa8c09c6`, `456516592`) change notes and citations only, and no EthLib citation reads the text they change.
+
+| Registration | Before ab9d310cc | From ab9d310cc |
+|---|---|---|
+| Validator, last written after the finalized slot | Unregistered: derived key, exited at the upgrade epoch | Unchanged |
+| Builder, otherwise eligible, last written after the finalized slot | Registered: its XMSS key, keeps its epochs and payments | Unregistered: derived key, withdrawable by the upgrade epoch, payments settled or cleared |
+
+### What the library mirrors
+
+- `removeUnfinalizedRegistrations` filters both lists; `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`, as before.
+- `upgradeValidatorRegistrations` is renamed `getValidatorPqRegistrations`, the name of the specification.
+- The builder readers at the upgrade keep their text and now read only finalized builder registrations; the CHANGELOG lists each with its old and new meaning.
+- **Bridge:** `upgradeToPq_eq_finalized` proves that, when every builder registration of `pre` is finalized (`BuilderRegistrationsFinalized`), the upgrade equals that of task 391, which filtered only the validator registrations.
+
+### Control
+
+`review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`: on BoundaryControl's Heze state, finalized at slot 0, builder 0 registers at slot 0 and builder 1 at slot 1.
+`unfinalized_builder_exited`: after any successful upgrade builder 0 has no withdrawable epoch and builder 1 is withdrawable at the upgrade epoch, 10; `unfinalized_builder_exited_exists` shows such an upgrade.
+Before this change the filter kept builder 1's registration, so builder 1 kept `FAR_FUTURE_EPOCH` and the statement was false.
+The state is constructed, not a run from genesis.
+
+### Known answers
+
+At ab9d310cc the pyspec tests of the eleven kept fork cases, the three Heze `builder_pq_registration_request` cases and the new `fork_drops_unfinalized_builder_registrations` pass.
+The fork cases there also carry later rules of the line that EthLib does not mirror yet.
+So `ab9d310cc` is the new case's test and patch pin, and `dcf80de99` its generation base: its bytes come from `dcf80de99` with the change of `ab9d310cc` applied, where the eleven kept cases regenerate byte for byte (`tests/consensus/pq/README.md`, `tests/sources.toml`).
+`lake exe known-answers` agrees on all 54 reference cases, the new one included.
+
+### The ring model reads the unfiltered state
+
+`upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) reads the validator and builder registrations of the Heze state with no finality filter, as it did before this change for validators.
+This port leaves the model as it is; a late write of an otherwise eligible registration can change the specification's output and not the model's.
+pq-orbit-swarm task 421 tracks the gap.
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
-**Status: ported; cross-family review pending.**
+**Status: ported and landed (EthLib PR 185); cross-family review clean.**
 At `pq-orbit` 5f07d0fe8 (head 8474b4377) a core member stays while it is active, and a departure no longer funds entry.
 Entry is charged by quorum drift against `get_core_entry_churn_limit`, which is now the exit churn.
 The port is exact, and it costs fast confirmation: the pin's core charge grows, and on the Threshold row the deep pin stops confirming at depth 37, not 40.
@@ -229,6 +268,7 @@ Heze's `process_validator_pq_registration_request` returns to its upstream form:
   `removeUnfinalizedRegistrations` moves to `Transition/UpgradePq.lean`.
 - `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`.
   The names `upgradeToPqMerged` and `upgradeToPqMergedLookahead` stay.
+  From ab9d310cc the filter also drops unfinalized builder registrations ([entry](#the-upgrade-to-pq-drops-unfinalized-builder-registrations-pq-orbit-ab9d310cc-pq-orbit-swarm-task-403)).
 - `processValidatorPqRegistrationRequest` has no consolidation branch, and `validatorPqKeys` reads the key of every registration.
 - In the ring model, `upgradeToPqRing` and `hezePqData` read the Heze state directly.
 

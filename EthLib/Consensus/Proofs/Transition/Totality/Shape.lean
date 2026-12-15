@@ -521,7 +521,7 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
   have size := upgradeToPq_validators_size computed
   obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged computed
   obtain ⟨g, retargeted, moved⟩ := removeUnfinalizedRegistrations_retarget mergeOk
-  obtain ⟨vs, bs, registrations, consolidations, withdrawals, shape⟩ :=
+  obtain ⟨vs, bs, registrations, _, consolidations, withdrawals, shape⟩ :=
     removeUnfinalizedRegistrations_shape mergeOk
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded

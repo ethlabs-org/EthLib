@@ -91,11 +91,11 @@ private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset 
       pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
     have pending :
         (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-      obtain ⟨_, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
+      obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
       rw [shape]
     have bound := pendingAmount_le_of_amounts (upgradeToPqMerged_pendingAmounts mok)
     rwa [pending] at bound
-  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
   refine ⟨amounts, ?_⟩
   replace mok := upgradeToPqMerged_redraw mok
   obtain ⟨_, _, mok, -, rfl⟩ := mok

@@ -149,6 +149,7 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
 - `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
+- `fork`: `fork_drops_unfinalized_builder_registrations` does the same for builders: a builder registered at the finalized slot keeps its key, and one registered a slot later takes its derived key and becomes withdrawable at the upgrade epoch.
 - `fork`: `fork_branches_agreeing_on_finality_share_keys` upgrades one branch of two that split after the finalized checkpoint; the test asserts that both give each index the same key or the derived key.
 - `fork`: `fork_next_epoch_keeps_core_against_tied_activation` checks that an equal-balance validator activated next epoch cannot win a core seat on rank.
 - `fork`: `fork_next_epoch_keeps_core_against_larger_activation` checks the same rule with a 64 ETH entrant and a 32 ETH incumbent.
@@ -202,6 +203,13 @@ Two cases named above with the window were new there: `fork_ptc_window_matches_s
 From `dcf80de991b39b547e913441b86db00fafdf687a` the upgrade no longer merges consolidation registrations, so the cases that pinned the merge are removed: the Heze known answer `merge_consolidation_registrations/merge_retargets_pending_operations`, the six fork cases `fork_merge_above_cap`, `fork_merges_validators_sharing_a_key`, `fork_deposit_to_merged_validator`, `fork_invalid_consolidation_entries_dropped`, `fork_unfinalized_consolidation_not_merged` and `fork_ptc_redrawn_without_merged_sources`, and `operations/withdrawals/merged_target_swept_to_stored_cap`.
 At that commit the same commands pass and write every kept case of `minimal/pq/fork/fork/` and `minimal/heze/` byte for byte as committed.
 They are `make test reftests=true preset=minimal debug=true`, with `fork=pq` and the eleven kept fork tests as `k`, then with `fork=heze` and the three `builder_pq_registration_request` tests.
+
+`fork_drops_unfinalized_builder_registrations` takes its test and its patch from `ab9d310cc46eaeaf88d643bf84853e96185a856a`, where the upgrade drops unfinalized builder registrations too, and its bytes from the generation base `dcf80de991b39b547e913441b86db00fafdf687a`.
+At `ab9d310cc` its pyspec test passes, and so do the eleven kept fork tests and the three Heze tests.
+The fork cases there also carry later rules that EthLib does not mirror yet, so the bytes come from `dcf80de991b39b547e913441b86db00fafdf687a` with the change of `ab9d310cc` applied.
+In a checkout of `dcf80de99`, add the builder filter of `ab9d310cc` to `remove_unfinalized_registrations` in `fork.md`, apply the diff of `ab9d310cc` to `tests/core/pyspec/eth_consensus_specs/test/helpers/pq/fork.py` and `test/pq/fork/test_pq_fork_finalized_registrations.py`, with `register_xmss_pubkeys` imported from `helpers/pq/fork.py`, and run `make build`.
+Then run the reference-test command above with the test path `tests/core/pyspec/eth_consensus_specs/test/pq/fork`.
+It passes 33 tests, writes this case, and writes the eleven kept fork cases byte for byte as committed.
 
 The block attestation cases use `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, the pin of the orbit signature cap: run the same command in a checkout of that commit, with `test_pq_block_attestation_vectors.py` as the test path.
 The eleven earlier cases were generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, and the run at `f48ccf95a` writes the same bytes; their `data.yaml` gains the orbit limit.
