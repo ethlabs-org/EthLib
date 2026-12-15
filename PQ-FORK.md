@@ -71,7 +71,7 @@ The cap is `withdrawalMaxEffectiveBalance`: the Heze cap before the upgrade, and
 **The bound in the task text is false.** It claimed `excess(post) ≤ max(INC, excess(pre))` for every validator.
 A counterexample, on mainnet or minimal:
 - a `0x02` validator, with a kept self-registration whose threshold is 32 increments, holds 41.2 ETH with an effective balance of 40 ETH, and is no applied target;
-- this state is reachable: the upward hysteresis band is `floor(INC / HYSTERESIS_QUOTIENT) · HYSTERESIS_UPWARD_MULTIPLIER = 1.25` ETH on both presets, so the effective balance stays at 40 ETH below 41.25 ETH;
+- these balances are consistent with the Heze hysteresis update: the upward hysteresis band is `floor(INC / HYSTERESIS_QUOTIENT) · HYSTERESIS_UPWARD_MULTIPLIER = 1.25` ETH on both presets, so the effective balance stays at 40 ETH below 41.25 ETH;
 - before the upgrade its cap is 2,048 ETH, so its excess is 0;
 - the third loop raises its threshold to `max(32, 40) = 40` ETH (fork.md :202), its PQ cap, so its excess after is 1.2 ETH, above one increment.
 
