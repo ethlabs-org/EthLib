@@ -1079,7 +1079,11 @@ theorem pending_upgraded {post : BeaconState Preset.minimal .pq}
   rw [named] at upgraded
   refine ⟨_, upgraded, rfl, rfl, ?_, ?_, by decide +kernel⟩
   · -- The upgrade keeps the compounding credentials and writes the threshold of the pass.
-    rw [pending_caps.2.2 _ (by decide +kernel)]
+    have compounding : hasCompoundingWithdrawalCredential (upgradeSweepThreshold Preset.minimal
+        sweepThresholds 16 (upgradePqKeys (upgradePqData m 16)
+          (computeRegisteredValidator m pending))) = true :=
+      (by decide +kernel : hasCompoundingWithdrawalCredential pending = true)
+    rw [pending_caps.2.2 _ compounding]
     exact threshold
   · simp only [actualBalanceAt, upgradeToPq_balances ok mergeOk, balance, Option.map_some,
       Option.getD_some]
