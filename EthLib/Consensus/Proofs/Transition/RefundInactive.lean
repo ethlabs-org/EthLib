@@ -11,18 +11,21 @@ credentials
 
 From PQ a deposit that names a BLS key and finds no validator with its bound key creates one.
 
-That validator exits at the current epoch and is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`
-epochs later (`apply_pending_deposit`, pq/beacon-chain.md:1963–1997 at pq-orbit b4a00e5ab).
+That validator exits at the current epoch (`apply_pending_deposit`, pq/beacon-chain.md:1963–1997).
+
+It is withdrawable `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs later (pq-orbit b4a00e5ab).
 
 It is never active at any epoch, so it is never an attesting candidate.
 
 The sweep pays it only if its credentials are execution ones (0x01 or 0x02).
 
-Credentials with another prefix, 0x03 to 0xff, are credited but never paid: nothing from PQ can
-change them, and such validators have been locked since Electra.
+Credentials with another prefix, 0x03 to 0xff, are credited but never paid.
 
-A later deposit to the same key and credentials is postponed while it is not withdrawable, and
-credited outside the churn once it is.
+Nothing from PQ can change them, and such validators have been locked since Electra.
+
+A later deposit to the same key and credentials is postponed while it is not withdrawable.
+
+Once it is withdrawable, that deposit is credited outside the churn.
 -/
 
 @[expose] public section
@@ -120,8 +123,9 @@ The pass of that step applies the deposits `before`, reaching `u`, then the depo
 
 It adds a validator at position `u.validators.data.size`: the refund record.
 
-The record holds the bound key and the credentials of `d`, has no activation epoch, exits at
-the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+The record holds the bound key and the credentials of `d`, and has no activation epoch.
+
+It exits at the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
 At every state that a run reaches from the end of the slot, it keeps the exit epoch `e`.
 
@@ -242,16 +246,18 @@ theorem isFullyWithdrawableValidator_of_execution {validator : Validator} {balan
 
 Take a deposit that reaches the validator at position `i`, which exits at `e`.
 
-The premise `unmoved` is that its withdrawable epoch is still
-`e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+Let `w = e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+
+The premise `unmoved` is that the withdrawable epoch of that validator is still `w`.
 
 Only a slashing moves it (`slash_validator`), so it holds while the record is not slashed.
 
-At a pass whose current epoch is below `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY` the deposit has
-the status of a postponed one: it moves to the end of the queue.
+At a pass whose current epoch is below `w` the deposit has the status of a postponed one.
 
-From that epoch on it is withdrawn: the pass applies it outside the churn, and it tops up that
-validator. -/
+Then it moves to the end of the queue.
+
+From epoch `w` on it is withdrawn: the pass applies it outside the churn, and it tops up that one.
+-/
 theorem refund_followOn_status {fork : Base.Fork} {t : BeaconState preset fork}
     {follow : PendingDeposit} {i : Nat} {holder : Validator}
     (reaches : depositTargetPosition t follow.pubkey follow.withdrawalCredentials = some i)

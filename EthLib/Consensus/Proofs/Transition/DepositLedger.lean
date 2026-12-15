@@ -16,12 +16,15 @@ From PQ a deposit amount is credited to a balance, or it is lost in one of four 
 
 (d) The upgrade removes a pending deposit that names an XMSS key for no validator.
 
-These are `process_deposit_request`, `apply_pending_deposit`, `process_pending_deposits` and
-`compute_pending_deposits` at pq-orbit b4a00e5ab (pq/beacon-chain.md:2530–2556, 1963–1997,
-2004–2051, pq/fork.md:204–228).
+The spec is pq-orbit b4a00e5ab: `process_deposit_request` (pq/beacon-chain.md:2530–2556).
 
-Every other deposit the pass applies is credited: to the first validator that holds its key, or
-to a new validator whose balance is its amount.
+It is also `apply_pending_deposit` (1963–1997) and `process_pending_deposits` (2004–2051).
+
+At the upgrade it is `compute_pending_deposits` (pq/fork.md:204–228).
+
+Every other deposit that the pass applies is credited to a validator.
+
+It tops up the first validator that holds its key, or it creates a validator with its amount.
 -/
 
 @[expose] public section
@@ -140,8 +143,9 @@ theorem processDepositRequest_pq_unchanged_iff (electra : .pectra ≤ fork) (pq 
 
 /-- A pending deposit from PQ is credited by the step from `state` to `after`.
 
-It tops up the first validator that holds its key, or creates a validator whose balance is its
-amount, with its credentials and its key. -/
+It tops up the first validator that holds its key.
+
+Or it creates a validator with its credentials and key, whose balance is its amount. -/
 inductive PqDepositCredited (state : BeaconState preset fork) (deposit : PendingDeposit)
     (after : BeaconState preset fork) : Prop where
   /-- The first validator with the key of the deposit gains its amount. -/
@@ -353,8 +357,9 @@ The pending amounts after it, plus those of the deposits it removes, are those b
 
 It removes exactly the deposits that name an XMSS key for no validator (`keptAtPqUpgrade`).
 
-The deposits it keeps stay in order, each with its credentials, amount, signature and slot
-(`computePendingDepositsWith_kept`). -/
+The deposits it keeps stay in order (`computePendingDepositsWith_kept`).
+
+Each keeps its credentials, amount, signature and slot. -/
 theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     balanceSum post = balanceSum pre ∧
@@ -373,15 +378,17 @@ theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
 
 From Electra the pass postpones a deposit whose validator exits and is not yet withdrawable.
 
-It moves that deposit to the end of the queue, and counts it towards
-`MAX_PENDING_DEPOSITS_PER_EPOCH`.
+It moves that deposit to the end of the queue.
+
+It counts that deposit towards `MAX_PENDING_DEPOSITS_PER_EPOCH`.
 
 So a front of postponed deposits uses up the reads of a pass without crediting anything.
 
 The results of this section hold for the Electra pass and every later one (`.pectra ≤ fork`). -/
 
-/-- The validator that a deposit reaches at a state exits and is not yet withdrawable at the
-epoch after the current one.
+/-- The validator that a deposit reaches at a state exits and is not yet withdrawable.
+
+Withdrawable is read at the epoch after the current one.
 
 It is the first validator with the record key of the deposit. -/
 def ReachesExitedValidator (state : BeaconState preset fork) (deposit : PendingDeposit) : Prop :=
@@ -537,15 +544,17 @@ Take a deposit at position `q` of the queue, and `M = MAX_PENDING_DEPOSITS_PER_E
 
 Run `n` epochs, with `n * M ≤ q`; between two passes the queue only grows at its end.
 
-Suppose that at each pass the first `M` deposits are finalized and reach validators that exit
-and are not yet withdrawable: postponed ones.
+Suppose that at each pass the first `M` deposits are finalized and postponed.
+
+That is, they reach validators that exit and are not yet withdrawable.
 
 Then each pass moves the deposit `M` places closer to the front, and no closer.
 
 After `n` passes it is at position `q - n * M`.
 
-With `n = q / M` it is at position `q % M`, within the reads of the next pass, which reads it
-once it has read the postponed ones ahead of it (`passPendingDeposits_skipPostponed`).
+With `n = q / M` it is at position `q % M`, within the reads of the next pass.
+
+That pass reads it after the postponed ones ahead of it (`passPendingDeposits_skipPostponed`).
 
 So a deposit behind `q` postponed deposits waits `q / M` more epochs than at the front. -/
 theorem processPendingDeposits_postponedDelay {electra : .pectra ≤ fork}
@@ -608,8 +617,9 @@ theorem processPendingDeposits_postponedDelay {electra : .pectra ≤ fork}
 
 /-- **From PQ the postponement of a deposit to an XMSS key does not read its credentials.**
 
-A deposit that names an XMSS key reaches the first validator with that key, whatever its
-credentials, amount and signature.
+A deposit that names an XMSS key reaches the first validator with that key.
+
+That does not read its credentials, amount or signature.
 
 So whoever sends it, it is postponed while that validator exits and is not withdrawable. -/
 theorem depositTargetStatus_xmss_credentials (pq : .pq ≤ fork) {state : BeaconState preset fork}

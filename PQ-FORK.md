@@ -8,6 +8,76 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
+
+**Status: proved; cross-family review pending.**
+Spec lines are `pq-orbit` at b4a00e5ab, except the note at `compute_pending_deposits`, cited at 59201b2e6.
+The theorems are in `Proofs/Transition/DepositLedger.lean` and `Proofs/Transition/RefundInactive.lean`.
+
+From PQ each deposit amount ends up in one of three places.
+It is credited to the balance of the first validator that holds its key, or it creates a validator whose balance is that amount, or it is lost.
+It is lost in exactly four cases, and a staker loses the amount in each.
+
+- **(a) A deposit request names a BLS key.**
+  The request changes nothing (pq/beacon-chain.md:2532 at b4a00e5ab).
+  A BLS key is any key field whose first 12 bytes are not all zero.
+  This includes the requests of the last payload before the upgrade, which the first PQ block applies.
+- **(b) A preregistration of the request's key has other credentials or another VRF root.**
+  The request changes nothing (pq/beacon-chain.md:2539–2544 at b4a00e5ab).
+  Anyone who preregisters the key first, with other credentials or another VRF root, turns a later deposit request for that key into a loss.
+  On a match the preregistration is removed and the deposit joins the queue.
+- **(c) The pass applies a deposit with BLS credentials (prefix 0x00) whose key no validator holds.**
+  `apply_pending_deposit` returns without creating a validator, and the pass drops the deposit (pq/beacon-chain.md:1972–1974 at b4a00e5ab).
+  The key is judged when the pass applies the deposit, not at the start of the pass: a deposit earlier in the same pass may create the holder.
+- **(d) At the upgrade, a pending deposit names an XMSS key that no validator holds as its BLS key.**
+  `compute_pending_deposits` removes it (pq/fork.md:215–218 at b4a00e5ab).
+  Such a deposit was never valid before the upgrade, since its key field is no BLS key.
+
+One more case is credited but never paid.
+A deposit with credentials whose prefix is neither 0x00 nor an execution one (0x01, 0x02), so 0x03 to 0xff, is credited to a validator's balance, but the sweep pays only execution credentials (`is_fully_withdrawable_validator`, electra/beacon-chain.md:679–686 at b4a00e5ab).
+From PQ nothing can change such credentials: BLS-to-execution changes are removed (pq/beacon-chain.md:594, 2383 at b4a00e5ab), and withdrawal and consolidation requests need execution credentials (pq/beacon-chain.md:2751, 2876).
+Such validators have been locked since Electra.
+The spec note at `compute_pending_deposits` agrees: at 59201b2e6 it says the deposit "is refunded if its withdrawal credentials are ones the sweep pays" (pq/fork.md:185–189 at 59201b2e6).
+
+What Lean proves:
+
+1. `processDepositRequest_pq_cases` and `processDepositRequest_pq_unchanged_iff`: from PQ a request either changes nothing, exactly in cases (a) and (b) (`DepositRequestRejected`), or appends exactly its deposit, with its amount, removes the preregistration of its key, and keeps the registry and the balances.
+   A full queue is an error, so it gives no state.
+2. `applyPendingDeposit_pq_outcome` and `processPendingDeposits_pq_ledger`: from PQ each deposit that the pass applies is credited (`PqDepositCredited`: a top-up of the first holder of its key, or a new validator with its amount, credentials and key), or it is in case (c) at the state the pass applies it to (`PqDepositLost`).
+   The sum of the balances plus the pending amounts falls by exactly the amounts of the case (c) deposits (`PqDepositsTrace`).
+   The queue after is the deposits not read, in order, then the postponed ones, in order.
+   The premise is `BalancesMatch`: one balance for each validator.
+   `applyPendingDeposit_lost_judgedWhenApplied` is the control for the timing of (c): two deposits name one XMSS key that no validator holds, the first with 0x01 credentials and the second with 0x00; at the start the second is in case (c), yet the first creates the holder and the second tops it up.
+3. `upgradeToPq_depositLedger`: the upgrade keeps the balances, and the pending amounts after it plus those it removes are those before it; it removes exactly case (d) (`keptAtPqUpgrade_eq_false_iff`).
+   `computePendingDepositsWith_kept` (`UpgradePq.lean`) keeps the other deposits in order, with their credentials, amounts, signatures and slots.
+4. `legacyRefund_neverActive`: the validator that a BLS-named pending deposit creates after the upgrade has no activation epoch, exits at the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+   At every state that a run reaches from the end of that slot, it keeps the exit epoch `e`, is active at no epoch and is in no list of attesting candidates.
+   `isFullyWithdrawableValidator_of_execution` takes the premise of execution credentials (`hasExecutionWithdrawalCredential`) and makes a positive balance fully withdrawable from the withdrawable epoch on; `isFullyWithdrawableValidator_of_not_execution` is the control for the case credited but never paid.
+   `refund_followOn_status`: a later deposit that reaches the record is postponed while the current epoch is below `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, and from then on is withdrawn and tops up the record outside the churn.
+   Its premise `unmoved` is that the record's withdrawable epoch is still the one written at creation; only a slashing moves it, so it holds while the record is not slashed.
+5. The progress of postponed deposits: see the open entry below.
+
+## OPEN: postponed deposits hold the queue (inherited from Electra, pq-orbit-swarm task 420)
+
+**Status: open finding, passed to the spec owners; inherited, not introduced by PQ.**
+`process_pending_deposits` postpones a deposit whose validator has exited and is not yet withdrawable, moves it to the end of the queue, and counts it towards `MAX_PENDING_DEPOSITS_PER_EPOCH` (pq/beacon-chain.md:2017, 2029–2035, 2044–2046 at b4a00e5ab).
+Electra's `process_pending_deposits` already does all three, and a top-up to any existing key is already permissionless, so the same delay exists on mainnet today at the same cost.
+XMSS-named deposits add no new lever.
+
+What Lean proves, for the Electra pass and every later one (`.pectra ≤ fork`):
+
+- `processPendingDeposits_postponedFront`: if the first `M = MAX_PENDING_DEPOSITS_PER_EPOCH` deposits of the queue are finalized and reach validators that have exited and are not yet withdrawable (`ReachesExitedValidator`), the epoch credits nothing, keeps the registry and the balances, and moves those `M` deposits behind the rest, in order.
+- `processPendingDeposits_postponedDelay`: a deposit behind `q` such deposits moves exactly `M` places forward per epoch, while the queue only grows at its end between passes.
+  After `n` epochs, with `n · M ≤ q`, it is at position `q - n · M`; it is read in epoch `⌊q / M⌋ + 1`, so it waits `⌊q / M⌋` epochs more than at the front.
+  `passPendingDeposits_skipPostponed` gives the last pass: it reads the postponed deposits ahead, then the deposit.
+- `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended`: from PQ the status of a deposit that names an XMSS key does not read its credentials, amount or signature, and a request to a key with no preregistration joins the queue whoever sends it.
+  So a deposit naming any validator that has exited and is not yet withdrawable is postponed, whoever sends it.
+  The premise `unregistered` is that no preregistration has the key.
+
+On mainnet (`M = 16`, `MIN_VALIDATOR_WITHDRAWABILITY_DELAY = 256`), about 4,096 deposits of 1 ETH each to validators that have exited and are not yet withdrawable hold every later deposit for about 4,096 / 16 = 256 epochs, about 27 hours.
+Each of those deposits is credited back after the withdrawability delay, so the cost is the capital tied up, not the amount.
+The 1 ETH minimum is taken from the deposit contract, not from the consensus specification.
+
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
 **Status: ported; cross-family review pending.**

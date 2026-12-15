@@ -7,6 +7,22 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The ledger of a deposit from PQ
+
+New, no breaking change (pq-orbit-swarm task 420): from PQ a deposit amount is credited, or lost in exactly one of four cases.
+
+- New: `Proofs/Transition/DepositLedger.lean`.
+  `processDepositRequest_pq_cases` and `processDepositRequest_pq_unchanged_iff` give the requests that change nothing (`DepositRequestRejected`).
+  `applyPendingDeposit_pq_outcome`, `foldlM_applyPendingDeposit_pqTrace` and `processPendingDeposits_pq_ledger` give the pass: each applied deposit is credited (`PqDepositCredited`) or lost (`PqDepositLost`), and the balances plus the queue fall by exactly the lost amounts (`PqDepositsTrace`).
+  `applyPendingDeposit_lost_judgedWhenApplied` shows that a lost deposit is judged where the pass applies it.
+  `upgradeToPq_depositLedger` gives the upgrade.
+  `processPendingDeposits_postponedFront`, `processPendingDeposits_postponedDelay`, `passPendingDeposits_skipPostponed`, `passPendingDeposits_of_full`, `ReachesExitedValidator`, `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended` give the delay behind postponed deposits, from Electra on.
+- New: `Proofs/Transition/RefundInactive.lean`.
+  `legacyRefund_neverActive`: the refund record of a legacy deposit is never active and never an attesting candidate.
+  `isFullyWithdrawableValidator_of_execution` and `isFullyWithdrawableValidator_of_not_execution`: it pays out only to execution credentials.
+  `refund_followOn_status`: a later deposit to it waits until it is withdrawable, then tops it up.
+  `isActiveAt_eq_false_of_lateExit` and `not_mem_getAttestingCandidates` are the general steps.
+
 ### The core charges entry by quorum drift and keeps members until exit
 
 `pq-orbit` 5f07d0fe8 (head 8474b4377) replaces the core entry rule, and the specification pin moves to it (pq-orbit-swarm task 396).
