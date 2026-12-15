@@ -1068,21 +1068,16 @@ private theorem gain_sum_le {list due : List PendingConsolidation}
 
 /-- From Electra, every largest effective balance is at least the activation balance. -/
 private theorem minActivation_le_withdrawalMax (caps : CapOrder preset) {f : Fork}
-    (electra : .pectra ≤ f) (v : Validator) :
+    (electra : .pectra ≤ f) (v : Validator)
+    (floor : .pq ≤ f → preset.MIN_ACTIVATION_BALANCE ≤ v.sweepThreshold) :
     preset.MIN_ACTIVATION_BALANCE.toNat ≤ (withdrawalMaxEffectiveBalance preset f v).toNat := by
   have low := UInt64.le_iff_toNat_le.mp caps.compounding
   unfold withdrawalMaxEffectiveBalance
   split
-  · -- From PQ a compounding cap is a stored value in range, or Electra's maximum.
-    dsimp only
-    split
-    · rename_i range
-      have fits : (bytesToUint16 v.withdrawalCredentials[1] v.withdrawalCredentials[2]).toNat *
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-      omega
-    · exact low
+  · -- From PQ a compounding cap is its sweep threshold, which is floored.
+    rename_i pq
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at pq
+    exact UInt64.le_iff_toNat_le.mp (floor pq.1)
   · simp only [getMaxEffectiveBalance]
     split
     · exact low
@@ -2284,7 +2279,8 @@ theorem effectiveRise_le_pq_risers_inside
       · have notPq : ¬ Fork.pq ≤ F := fun pq => electra (Nat.le_trans (by decide) pq)
         simp only [withdrawalMaxEffectiveBalance, electra, notPq, decide_false, Bool.false_and,
           Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false] at differ
-      have low := minActivation_le_withdrawalMax caps electra vR
+      have low := minActivation_le_withdrawalMax caps electra vR fun pq =>
+        history.sweepThresholdsFloored genesis caps pq vR (Array.mem_of_getElem? readR)
       omega
     have one := rise_one (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
       (band := preset.upwardBand) (bal := actualBalanceAt ⟨F, beforeState⟩ i)

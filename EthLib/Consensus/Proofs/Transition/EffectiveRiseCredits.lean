@@ -1478,7 +1478,8 @@ theorem effectiveRise_le_pq_credits
       · have notPq : ¬ Fork.pq ≤ F := fun pq => electra (Nat.le_trans (by decide) pq)
         simp only [withdrawalMaxEffectiveBalance, electra, notPq, decide_false, Bool.false_and,
           Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false] at differ
-      have low := minActivation_le_withdrawalMax caps electra vR
+      have low := minActivation_le_withdrawalMax caps electra vR fun pq =>
+        history.sweepThresholdsFloored genesis caps pq vR (Array.mem_of_getElem? readR)
       omega
     have one := rise_one (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
       (band := preset.upwardBand) (bal := actualBalanceAt ⟨F, beforeState⟩ i)
