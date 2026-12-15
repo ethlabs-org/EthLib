@@ -28,6 +28,29 @@ pq-orbit-swarm task 381 proves leaf 3 of the a priori bound at PQ in `Accountabl
 - New lemmas outside the file: `Run.previousSet_empty_of_genesis` (`Transition/FfgSlackActive.lean`), and `run_validators_size_le_of_gloas` (`ForkChoice/BlockRuns.lean`) is now public.
 - New controls: `mid_epoch`, `bands_fail` and `surplus_eq` (`review/pq-ring/PqRing/OpeningSurplusControl.lean`), and `weighted` and `three_keys` (`review/pq-ring/PqRing/BalanceWeightsControl.lean`).
 
+### The transition sorts with a merge sort the kernel reduces
+
+pq-orbit-swarm task 443 adds `Base/Sort.lean`.
+Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck on every sort of two items, and so on every PQ epoch boundary.
+
+- New: `Base.merge` and `Base.mergeSort`, with `Base.mergeAux_eq`, `Base.merge_eq` and `Base.mergeSort_eq` (equal to Lean core's), `Base.mergeSort_perm`, `Base.mem_mergeSort`, `Base.pairwise_mergeSort`, `Base.length_mergeSort` and `Base.length_merge`.
+- Changed: `AttestingSet.members`, `sortedSet`, `activationQueue`, the entrant, core, rank and orbit sorts of the attesting sets, and the two payload attestation sorts call `Base.mergeSort`.
+  A proof that unfolded one of them reaches Lean core's sort through `AttestingSet.members_eq_mergeSort`, `sortedSet_eq`, `activationQueue_eq` or `Base.mergeSort_eq`.
+- Changed: the proofs of `AttesterActivityControl` and `EntryCreditControl` read the sort through `AttestingSet.members_eq_mergeSort` and `Base.mergeSort_eq`.
+- New control (`review/kernel-controls/KernelControls/EpochCrossingControl.lean`, target `KernelControls`): `crosses`, one slot across an epoch boundary of an eight-validator minimal PQ state, by `decide +kernel`.
+  It took 2 min 33 s and peaked at 22.8 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
+- No existing statement changes.
+
+### The honest core quorum for light cores
+
+pq-orbit-swarm task 458 adds `Proofs/HonestCoreQuorumLight.lean`.
+
+- New: `quorum_of_genesis_top`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the last slot's excluded core stake read from the weights at `x` in place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA`; it charges less than `quorum_of_genesis` only when the `N` heaviest members are light. It takes a per-subset rise premise `subsetRises`. `quorum_of_genesis` is unchanged.
+- New: `quorum_next_epoch_top`, `quorum_two_epochs_top`, `quorum_of_margin_excluded`, `stake_read_inter_le`, `updateWritten_admitted_le`, `topStake`, `stake_le_topStake`, `topStake_le_mul`, `rise_of_subsetRise`.
+- New: `updateWritten_cases` and `Run.UpdateAt.active_of_x` (`Proofs/HonestCoreQuorum.lean`), now used by the proofs of `updateWritten_honestQuorum` and `quorum_of_x`, whose statements do not change.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean`): `light_core_mainnet` and `mixed_core_mainnet` at the sizes of `Config.mainnet` (7,168 / 1,024), and `light_core_6144` at the former sizes.
+- No existing statement changes.
+
 ### PQ known answers at 160-bit leanXMSS
 
 pq-orbit-swarm task 452. The spec pin moves to pq-orbit eda0e51e7, which carries e956b70f8, fb56b74f1 and the orbit signature cap.

@@ -511,6 +511,8 @@ lake build
 
 It builds the library and every proof, with warnings treated as errors in CI.
 
+A change to the PQ transition also runs `lake build KernelControls`, alone and with 30 GiB of memory, as [BUILDING.md](BUILDING.md#kernel-controls) says; CI does not build it.
+
 Then check the compiled declarations:
 
 ```bash

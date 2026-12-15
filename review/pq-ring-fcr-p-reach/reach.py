@@ -41,6 +41,9 @@ def shared():
 
 
 PA = shared()
+# This tool is historical: it prices the former 8,192 ETH cap at sizes 6,144 and 2,048 only.
+# Its own constants are at those values, so it rejects other parameters rather than print a hybrid.
+PA.require("reach.py", [{}], [()])
 GWEI, INC, eth, group, N = PA.GWEI, PA.INC, PA.eth, PA.group, PA.N
 COEF_DUE = {2: 6, 3: 7, 4: 9}
 EXTRA_FALLS = {2: 0, 3: 1, 4: 5}

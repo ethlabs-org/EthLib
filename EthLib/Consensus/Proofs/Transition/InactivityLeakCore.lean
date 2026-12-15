@@ -444,7 +444,7 @@ theorem eligibleAtPosition_of_mem_core (pq : .pq ≤ fork) {state : BeaconState 
   simp only [pq, ↓reduceIte, Bool.or_eq_true]
   refine .inl ((markIndices_getD_iff indexable inside _).mpr ?_)
   unfold getActiveValidatorIndices
-  simp only [pq, ↓reduceDIte, held, AttestingSet.members]
+  simp only [pq, ↓reduceDIte, held, AttestingSet.members_eq_mergeSort]
   rw [(List.mergeSort_perm _ _).mem_iff, List.mem_append]
   exact .inl member
 

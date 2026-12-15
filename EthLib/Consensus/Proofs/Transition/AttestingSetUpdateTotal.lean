@@ -288,7 +288,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       core.length ≤ max config.CORE_SIZE.toNat previousSet.core.data.size := by
   have coreIn : ∀ index ∈ previousSet.core.data.toList,
       index.toNat < state.validators.data.size := fun index member =>
-    membersIn index ((List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ member))
+    membersIn index ((Base.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ member))
   -- The previous core cut to the candidates, and the validators of it that left.
   let kept := (previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups
   let left := (previousSet.core.data.toList.filter (!kept.contains ·)).eraseDups
@@ -351,7 +351,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       rw [previousRead, ok_bind, previousOk, ok_bind]
       dsimp only
       rw [departedOk', ok_bind, leakOk, ok_bind, ite_eq_left bank]
-      simp only [bankedOk, liftArith, Except.mapError,
+      simp only [bankedOk, Base.mergeSort_eq, liftArith, Except.mapError,
         bind, Except.bind, pure, Except.pure]
       rfl
     · rw [List.length_mergeSort]
@@ -369,7 +369,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       have admittedOk' : admitEntrants config state epoch
           (previousSet.core.data.toList.filter (fun x => candidates.contains x)).eraseDups
           entrants budget = .ok (core', kept') := admittedOk
-      simp only [churnOk,
+      simp only [churnOk, Base.mergeSort_eq,
         withChurnOk, budgetOk, liftArith, Except.mapError, bind, Except.bind, pure, Except.pure]
       rw [entrantsOk']
       dsimp only
@@ -492,7 +492,7 @@ theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : 
       core.length ≤ max config.CORE_SIZE.toNat previousSet.core.data.size := by
   have coreIn : ∀ index ∈ previousSet.core.data.toList,
       index.toNat < state.validators.data.size := fun index member =>
-    membersIn index ((List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ member))
+    membersIn index ((Base.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ member))
   obtain ⟨active, activeOk⟩ := activeKept_exists_ok (epoch := epoch) coreIn
   obtain ⟨activeSub, -⟩ := activeKept_spec activeOk
   let kept := active.eraseDups

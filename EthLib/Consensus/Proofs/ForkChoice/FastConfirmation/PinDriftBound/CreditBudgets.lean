@@ -35,7 +35,7 @@ private theorem activeIndex_of_justificationVoter {s : BeaconState preset fork} 
     | error _ => simp [justificationVoters, pq, read] at member
     | ok set =>
       refine (mem_getActiveValidatorIndices_pq pq).2 ⟨set, read, ?_⟩
-      unfold AttestingSet.members
+      simp only [AttestingSet.members_eq_mergeSort]
       rw [(List.mergeSort_perm _ _).mem_iff]
       exact List.mem_append_left _ (by simpa [justificationVoters, pq, read] using member)
   · simpa [justificationVoters, pq] using member

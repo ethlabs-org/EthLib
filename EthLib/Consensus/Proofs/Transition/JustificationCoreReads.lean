@@ -417,7 +417,7 @@ theorem mem_coreTargetParticipants_iff (pq : .pq ≤ fork) {state : BeaconState 
         simp only [read, Except.ok.injEq] at participantsOk
         subst participantsOk
         have member : index ∈ attestingSet.members :=
-          List.mem_mergeSort.mpr (List.mem_append.mpr (.inl inCore))
+          Base.mem_mergeSort.mpr (List.mem_append.mpr (.inl inCore))
         obtain ⟨entry, entryMember, step⟩ := exists_mem_of_mapM_ok read member
         unfold coreTargetVoter at voter
         unfold targetFlagStep at step

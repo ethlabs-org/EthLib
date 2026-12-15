@@ -98,8 +98,8 @@ theorem sortByCoreRank_sorted (named : ∀ index, (rank index).2.2 = index)
       sorted.Pairwise (RankLt rank) ∧ sorted.Perm indices := by
   have rankedOk := mapM_eq_ok_map ranks
   refine ⟨_, by unfold sortByCoreRank; rw [rankedOk]; rfl, ?_⟩
-  set merged := (indices.map rank).mergeSort fun a b => !coreRankBefore b a
-  have perm : merged.Perm (indices.map rank) := List.mergeSort_perm _ _
+  set merged := Base.mergeSort (indices.map rank) fun a b => !coreRankBefore b a
+  have perm : merged.Perm (indices.map rank) := Base.mergeSort_perm _ _
   have names : (indices.map rank).map (·.2.2) = indices := by
     rw [List.map_map]
     conv_rhs => rw [← List.map_id indices]
@@ -107,7 +107,7 @@ theorem sortByCoreRank_sorted (named : ∀ index, (rank index).2.2 = index)
   have sortedPerm : (merged.map (·.2.2)).Perm indices := names ▸ perm.map _
   refine ⟨?_, sortedPerm⟩
   have ordered : merged.Pairwise fun a b => (!coreRankBefore b a) = true :=
-    List.pairwise_mergeSort (fun a b c first second => by
+    Base.pairwise_mergeSort (fun a b c first second => by
       simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at first second ⊢
       cases third : coreRankBefore c a
       · rfl

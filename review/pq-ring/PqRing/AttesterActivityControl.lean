@@ -149,7 +149,7 @@ theorem found_entrant : source.validators.data[(1 : ValidatorIndex).toNat]? = so
 
 /-- Validator 1 is a member of the set of epoch 10. -/
 theorem member_set10 : (1 : ValidatorIndex) ∈ set10.members := by
-  simp only [AttestingSet.members, List.mem_mergeSort, set10]
+  simp only [AttestingSet.members_eq_mergeSort, List.mem_mergeSort, set10]
   decide
 
 /-- Validator 1 is among the active indices of the source at epoch 10. -/
