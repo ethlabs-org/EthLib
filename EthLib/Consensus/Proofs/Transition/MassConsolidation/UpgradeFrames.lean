@@ -626,6 +626,38 @@ theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState prese
       (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named))]
   simp [List.mem_map_of_mem applied]
 
+/-- **Each applied target of the merge loop ends within the limit.**
+
+Each pair applies only when its target's balance, with the sources applied into it so far and its
+own source, fits `limit`; a later pair into the same target applies only under the same check. -/
+theorem cappedSelect_target_le (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
+    (limit : Nat) :
+    ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
+      (∀ q ∈ acc, b q.2 + inflow b acc q.2 ≤ limit) →
+      ∀ q ∈ cappedSelect b recorded limit acc l,
+        b q.2 + inflow b (cappedSelect b recorded limit acc l) q.2 ≤ limit
+  | acc, [], within => by simpa [cappedSelect] using within
+  | acc, p :: l, within => by
+    unfold cappedSelect
+    split
+    · rename_i holds
+      refine cappedSelect_target_le b recorded limit (acc ++ [p]) l fun q member => ?_
+      have flow : ∀ x, inflow b (acc ++ [p]) x =
+          inflow b acc x + if p.2 = x then b p.1 else 0 := by
+        intro x
+        unfold inflow
+        by_cases same : p.2 = x <;> simp [List.filter_append, same]
+      rw [flow]
+      rcases List.mem_append.mp member with old | new
+      · by_cases same : p.2 = q.2
+        · rw [ite_eq_left_of_eq_true _ _ (eq_true same), ← same]
+          omega
+        · rw [ite_eq_right_of_eq_false _ _ (eq_false same)]
+          simpa using within q old
+      · rw [List.mem_singleton.mp new, ite_eq_left_of_eq_true _ _ (eq_true rfl)]
+        omega
+    · exact cappedSelect_target_le b recorded limit acc l within
+
 /-! ## Excess -/
 
 /-- The excess of a validator with balance `balance` at `fork`: what lies above its cap.
