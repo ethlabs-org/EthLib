@@ -70,7 +70,7 @@ private theorem lowest_fold_mem (rest : List (Gwei × Nat × ValidatorIndex)) :
 
 private theorem rank_exists {state : BeaconState preset fork} {epoch : Epoch} {seed : Bytes32}
     (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {i : ValidatorIndex} (inside : i.toNat < state.validators.data.size) :
     ∃ r, getCoreRank state epoch i = .ok r := by
   have fits := cap state.validators.data[i.toNat] (Array.getElem_mem inside)
@@ -90,7 +90,7 @@ private theorem rank_index {state : BeaconState preset fork} {epoch : Epoch} {i 
 /-- A nonempty core has a last validator in rank order when its seed and deficits can be read. -/
 theorem getLowestBalanceCoreValidator_exists_ok {fork : Fork} {state : BeaconState preset fork}
     {epoch : Epoch} {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {core : List ValidatorIndex} (nonempty : core ≠ [])
     (inside : ∀ index ∈ core, index.toNat < state.validators.data.size) :
     ∃ lowest, getLowestBalanceCoreValidator state epoch core = .ok lowest ∧ lowest ∈ core := by
@@ -138,7 +138,7 @@ The core it returns stays in the registry.
 It has at most the larger of `CORE_SIZE` and the starting core length. -/
 theorem admitEntrants_exists_ok {fork : Fork} {state : BeaconState preset fork}
     {epoch : Epoch} {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (coreSize : config.CORE_SIZE ≠ 0) :
     ∀ {core entrants : List ValidatorIndex} {budget : Gwei},
       (∀ index ∈ core, index.toNat < state.validators.data.size) →
@@ -273,7 +273,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
     {epoch previousEpoch : Epoch} {candidates : List ValidatorIndex}
     {previousSet : AttestingSet preset} {churn : Gwei}
     {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (previousIs : subChecked epoch 1 = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (membersIn : ∀ index ∈ previousSet.members, index.toNat < state.validators.data.size)
@@ -342,7 +342,7 @@ theorem updateCore_exists_ok {state : BeaconState preset .pq} (pq : Fork.pq ≤ 
       entrantsIn
   by_cases bank : (decide (preset.MIN_EPOCHS_TO_INACTIVITY_PENALTY < delay) && !kept.isEmpty) = true
   · let leaked : BeaconState preset .pq :=
-      { state with coreEntryBalance := fun _ => min banked preset.MAX_EFFECTIVE_BALANCE_PQ }
+      { state with coreEntryBalance := fun _ => min banked preset.MAX_EFFECTIVE_BALANCE_ELECTRA }
     refine ⟨leaked, kept.mergeSort, ?_, ?_⟩
     · have previousRead : liftArith (subChecked epoch 1) = .ok previousEpoch := by
         simp [liftArith, previousIs, Except.mapError]
@@ -403,7 +403,7 @@ theorem computeCoreIndicesFrom_exists_ok {state : BeaconState preset .pq} (pq : 
     {epoch previousEpoch : Epoch} {candidates : List ValidatorIndex}
     {previousSet : AttestingSet preset} {churn : Gwei}
     {seed : Bytes32} (seedOk : getSeed state epoch DOMAIN_ORBIT = .ok seed)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (previousIs : subChecked epoch 1 = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (membersIn : ∀ index ∈ previousSet.members, index.toNat < state.validators.data.size)
@@ -522,7 +522,7 @@ theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState p
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (finalized : FinalizedSettled state) (fits : AttestingSetFits preset config)
-    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ state.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn)
     (coreRoom : (state.coreEntryBalance pq).toNat + churn.toNat +
       effectiveBalanceSum state < 2 ^ 64) :

@@ -319,22 +319,18 @@ theorem capMaxAt_mono (caps : CapOrder preset) {f h : Fork} (le : f ≤ h) :
     (capMaxAt preset f).toNat ≤ (capMaxAt preset h).toNat := by
   have activation := UInt64.le_iff_toNat_le.mp caps.activation
   have compounding := UInt64.le_iff_toNat_le.mp caps.compounding
-  have pq := UInt64.le_iff_toNat_le.mp caps.pq
   unfold capMaxAt
-  by_cases hp : Fork.pq ≤ h <;> by_cases he : Fork.pectra ≤ h <;>
-    by_cases fp : Fork.pq ≤ f <;> by_cases fe : Fork.pectra ≤ f <;>
-    simp only [hp, he, fp, fe, ↓reduceIte] <;>
+  by_cases he : Fork.pectra ≤ h <;> by_cases fe : Fork.pectra ≤ f <;>
+    simp only [he, fe, ↓reduceIte] <;>
     first
       | omega
-      | exact absurd (Nat.le_trans fp le) hp
       | exact absurd (Nat.le_trans fe le) he
 
 /-- From Electra, the largest cap of a fork is at least `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
-theorem electra_le_capMaxAt (caps : CapOrder preset) {f : Fork} (electra : .pectra ≤ f) :
+theorem electra_le_capMaxAt {f : Fork} (electra : .pectra ≤ f) :
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ (capMaxAt preset f).toNat := by
-  have pq := UInt64.le_iff_toNat_le.mp caps.pq
   unfold capMaxAt
-  by_cases hp : Fork.pq ≤ f <;> simp only [hp, electra, ↓reduceIte] <;> omega
+  simp only [electra, ↓reduceIte, Nat.le_refl]
 
 /-- A validator of a state reached from genesis has at most the largest cap of the state's fork. -/
 theorem effectiveBalance_le_capMaxAt {checks : SignatureChecks} {g y : ForkedBeaconState preset}
@@ -1068,7 +1064,7 @@ Its near exit reserve fits `exitReserveBoundWithin` and two further terms.
 
 Each overshoot is at most `capMaxAt` of the source's fork:
 
-`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ and `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ.
 
 Its churn is that of a total `T` that bounds the total of every state of the run from Electra on.
 
@@ -1194,7 +1190,7 @@ theorem Run.exitReserveWithin_le_tight {g : ForkedBeaconState preset} {fork : Fo
       simp only [found, Option.any_some, Bool.and_eq_true, decide_eq_true_eq] at due
       exact ⟨validator, rfl, due.1.2, by simp [balanceAt, found], by simp [exitAt, found],
         due.2⟩
-  have electraLe := electra_le_capMaxAt caps electra
+  have electraLe := electra_le_capMaxAt (preset := preset) electra
   have minLe := UInt64.le_iff_toNat_le.mp caps.compounding
   -- The validators assigned an exit by the first Electra state: the cohorts before Electra.
   have headBefore : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),

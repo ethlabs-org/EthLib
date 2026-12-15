@@ -13,7 +13,7 @@ import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 
 From PQ the attesting-set update writes `core_entry_balance` (`update_core`, spec 56c37e91b).
 
-This module proves that every step keeps it at most `MAX_EFFECTIVE_BALANCE_PQ`.
+This module proves that every step keeps it at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 -/
 
 @[expose] public section
@@ -26,7 +26,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- From PQ, the core entry budget is at most the largest PQ effective balance. -/
 def CoreEntryWithin (state : BeaconState preset fork) : Prop :=
-  ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
 /-- Before PQ no budget is read. -/
 theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
@@ -38,7 +38,7 @@ theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset 
 theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
     {index : ValidatorIndex} {balance : Gwei} (read : effectiveBalanceAt state index = .ok balance) :
-    balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   unfold effectiveBalanceAt getValidator at read
   split at read
   · rename_i validator found
@@ -46,7 +46,8 @@ theorem effectiveBalanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
     subst read
     have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
       (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
-    simpa only [capMaxAt, pq, ↓reduceIte] using top
+    have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+    simpa only [capMaxAt, electra, ↓reduceIte] using top
   · cases read
 
 /-- The update of the core keeps a budget of at most the largest PQ effective balance.
@@ -62,8 +63,8 @@ theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .p
     {epoch : Epoch} {candidates core : List ValidatorIndex}
     (computed : updateCore config state pq epoch candidates = .ok (after, core))
     (bounded : ∀ index balance, effectiveBalanceAt state index = .ok balance →
-      balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) :
-    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+      balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
+    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   obtain ⟨previousEpoch, previousSet, left, -, -, -, -, cases⟩ := updateCore_budget computed
   rcases cases with ⟨-, -, leak⟩ | ⟨-, churn, budget, entrants, admitted, -, -, -, admittedOk, -⟩
   · rw [leak]
@@ -85,7 +86,7 @@ theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after)
     (capped : EffectiveBalancesCapped state) :
-    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed

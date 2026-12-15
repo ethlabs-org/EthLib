@@ -10,7 +10,7 @@ Before pq-orbit dcf80de99 `upgrade_to_pq` merged consolidation entries into thei
 
 That is `merge_consolidation_registrations`.
 
-That can raise a target's effective balance by up to `MAX_EFFECTIVE_BALANCE_PQ` at the upgrade.
+That can raise a target's effective balance by up to `MAX_EFFECTIVE_BALANCE_ELECTRA` at the upgrade.
 
 A window of the PQ pin, within depth 4 or past it, starts at the call's finalized state `fin`.
 

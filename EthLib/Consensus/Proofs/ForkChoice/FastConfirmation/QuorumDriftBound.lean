@@ -561,7 +561,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (caps : CapOrder preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
+    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits)
     -- The bands of hysteresis hold at the boundary state.
@@ -933,9 +933,9 @@ theorem quorumDrift_le_quorumReserve_of_pq
         (Finset.sum_le_sum fun v _ => by rw [electraZero electra v, Nat.add_zero])
     have maskEq : maskBudget = min (proposerCredit + whistleblowerP)
         (preset.MAX_PENDING_PARTIALS_PER_WITHDRAWALS_SWEEP.toNat *
-          (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)) := by
-      simp only [maskBudget, capMax, electra, pq, ↓reduceIte]
-    simp only [electra, pq, ↓reduceIte] at belowSum
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)) := by
+      simp only [maskBudget, capMax, electra, ↓reduceIte]
+    simp only [electra, ↓reduceIte] at belowSum
     rw [maskEq]
     exact le_min (byCredit.trans budget') (byBelow.trans belowSum)
   have fallBound : stake (fun v => balanceAt pulled v.toNat) voters ≤

@@ -1094,22 +1094,11 @@ private theorem minActivation_le_withdrawalMax (caps : CapOrder preset) {f : For
     (electra : .pectra ≤ f) (v : Validator) :
     preset.MIN_ACTIVATION_BALANCE.toNat ≤ (withdrawalMaxEffectiveBalance preset f v).toNat := by
   have low := UInt64.le_iff_toNat_le.mp caps.compounding
-  unfold withdrawalMaxEffectiveBalance
+  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
+  simp only [electra, ↓reduceIte]
   split
-  · -- From PQ a compounding cap is a stored value in range, or Electra's maximum.
-    dsimp only
-    split
-    · rename_i range
-      have fits : (bytesToUint16 v.withdrawalCredentials[1] v.withdrawalCredentials[2]).toNat *
-          preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt range.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' fits]
-      omega
-    · exact low
-  · simp only [getMaxEffectiveBalance]
-    split
-    · exact low
-    · exact Nat.le_refl _
+  · exact low
+  · exact Nat.le_refl _
 
 /-- Deltas applied in turn to one balance move it up by at most their rewards. -/
 private theorem foldlM_deltas_up {j : Nat} :
@@ -1446,7 +1435,7 @@ theorem effectiveRise_le_pq_risers_split
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
       ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
-    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
     let upcoming (i : ℕ) := riser i
@@ -2363,8 +2352,8 @@ theorem effectiveRise_le_pq_risers_split
       by_cases electra : .pectra ≤ F
       swap
       · have notPq : ¬ Fork.pq ≤ F := fun pq => electra (Nat.le_trans (by decide) pq)
-        simp only [withdrawalMaxEffectiveBalance, electra, notPq, decide_false, Bool.false_and,
-          Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false] at differ
+        simp only [withdrawalMaxEffectiveBalance, electra,
+          ↓reduceIte, ne_eq, not_true_eq_false] at differ
       have low := minActivation_le_withdrawalMax caps electra vR
       omega
     have one := rise_one (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
@@ -2736,7 +2725,7 @@ theorem effectiveRise_le_pq_risers_inside
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
       ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
-    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
     let upcoming (i : ℕ) := riser i
@@ -2920,7 +2909,7 @@ theorem effectiveRise_le_pq_risers
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
       ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
-    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
     let upcoming (i : ℕ) := riser i
@@ -3035,7 +3024,7 @@ theorem effectiveRise_le_pq_risers
 
 The sum runs over the validators of `keys` active in the next epoch.
 
-From PQ the cap is `MAX_EFFECTIVE_BALANCE_PQ`, and the orbit factors scale the credits. -/
+From PQ the cap is `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the orbit factors scale the credits. -/
 theorem effectiveRise_le_pq
   -- The epoch starts at `R`, right after its epoch transition.
   --
@@ -3090,7 +3079,7 @@ theorem effectiveRise_le_pq
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
       ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
-    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
     let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i

@@ -160,8 +160,8 @@ theorem Run.orbitScaleFitAt_recent_of_genesis {g last : ForkedBeaconState preset
 
 /-! ## The base reward bound on mainnet -/
 
-/-- On mainnet the base reward bound at the largest cap, 8192 ETH, is 16 579 846 144 Gwei. -/
-theorem baseRewardCeiling_mainnet : Preset.mainnet.baseRewardCeiling = 16579846144 := by
+/-- On mainnet the base reward bound at the largest cap, 2048 ETH, is 4 144 961 536 Gwei. -/
+theorem baseRewardCeiling_mainnet : Preset.mainnet.baseRewardCeiling = 4144961536 := by
   have root : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [Preset.baseRewardCeiling, Preset.largestEffectiveBalance, root]

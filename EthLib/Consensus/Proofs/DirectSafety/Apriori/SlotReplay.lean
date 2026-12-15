@@ -60,7 +60,7 @@ private theorem QuietStep.blsChange {fork : Fork} {electra : .pectra ≤ fork}
       withdrawalMaxEffectiveBalance preset fork run.validator := by
     simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance,
       hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, old, new,
-      Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      Bool.false_eq_true, ↓reduceIte]
   have registry := RegistryStep.set read set rfl rfl cap id ⟨fun _ => rfl, fun _ => rfl⟩
     (.inl rfl) (fun _ _ => rfl) (ordered run.validator (Array.mem_of_getElem? read)) ordered
   obtain ⟨_, rfl⟩ := setValidator_ok set

@@ -38,27 +38,10 @@ theorem effective_le_origin_max {fork : Fork} {fin split : BeaconState preset fo
   · rw [same]
     exact funded.trans ((noIncrease m pre post joined).trans (Nat.le_max_right _ _))
 
-/-- The withdrawal cap already includes the lower Electra cap when the PQ cap applies. -/
+/-- The bound of a validator is its withdrawal cap. -/
 private theorem cap_bound_eq (preset : Preset) (fork : Fork) (v : Validator) :
-    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v := by
-  unfold capBoundAt
-  split
-  · rename_i h
-    have lower : preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤
-        withdrawalMaxEffectiveBalance preset fork v := by
-      unfold withdrawalMaxEffectiveBalance
-      simp only [h.1, h.2, decide_true, Bool.true_and, ↓reduceIte]
-      split
-      · rename_i fits
-        apply UInt64.le_iff_toNat_le.mpr
-        rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt']
-        · exact fits.1
-        · exact lt_of_le_of_lt fits.2 preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
-      · exact UInt64.le_refl _
-    apply UInt64.toNat_inj.mp
-    rw [UInt64.toNat_max]
-    exact Nat.max_eq_left (UInt64.le_iff_toNat_le.mp lower)
-  · rfl
+    capBoundAt preset fork v = withdrawalMaxEffectiveBalance preset fork v :=
+  capBoundAt_eq_withdrawalMaxEffectiveBalance v
 
 /-- The cap cannot fall, including at the pre-upgrade state inside a slot step. -/
 theorem cap_le_on_balance_path {x y : ForkedBeaconState preset}

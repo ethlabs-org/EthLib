@@ -8,7 +8,7 @@ open Base Uint64
 private def config : Config :=
   { Config.minimal with CORE_SIZE := 3, CONSOLIDATION_CHURN_LIMIT_QUOTIENT := 1 }
 
-private def cap : Gwei := Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ
+private def cap : Gwei := Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA
 
 private def state : BeaconState Preset.minimal .pq := { EnterCoreControl.s0 with
   validators := .ofData #[EnterCoreControl.validatorWith 0 cap, EnterCoreControl.validatorWith 1 cap,
@@ -54,7 +54,7 @@ private theorem entrants_ok :
         let validator ← getValidator recovered index
         if validator.exitEpoch != FAR_FUTURE_EPOCH then return none
         return some (← coreRank recovered 12 index validator.effectiveBalance)) =
-      .ok [(0, h, 2), (7935000000000, k, 3)] := ⟨_, _, rfl⟩
+      .ok [(0, h, 2), (1791000000000, k, 3)] := ⟨_, _, rfl⟩
   obtain ⟨h, k, ranked⟩ := listed
   unfold Consensus.getCoreEntrants
   rw [ranked]
@@ -69,7 +69,7 @@ private theorem spendUpdate_ok : Consensus.updateCore config recovered (by decid
       Except AccessorError (List ValidatorIndex)), read [4] [2, 3, 4] = .ok [2, 3] →
       (do
         let next ← read [4] [2, 3, 4]
-        let (core, kept) ← Consensus.admitEntrants config recovered 12 [4] next 8449000000000
+        let (core, kept) ← Consensus.admitEntrants config recovered 12 [4] next 2305000000000
         return ({ recovered with coreEntryBalance := fun _ => kept }, core.mergeSort)) =
         .ok ({ recovered with coreEntryBalance := fun _ => 0 }, [2, 3, 4]) := by
     intro read ok
@@ -100,7 +100,9 @@ private def spend (banked : BeaconState Preset.minimal .pq) (kept : List Validat
 
 /-- Validator 4 stays in the core during the leak, so the core cannot refill.
 
-`update_core` banks `min(2 * 8192, 8192) = 8192` ETH for the two departures.
+`update_core` banks `min(2 * 2048, 2048) = 2048` ETH for the two departures.
+
+Before spec c49bb00df the bank was `min(2 * 2048, 8192) = 4096` ETH.
 
 After recovery the current attesting set contains only validator 4, with 514 ETH.
 
@@ -108,13 +110,13 @@ The consolidation quotient is one, so `get_core_entry_churn_limit` gives 257 ETH
 
 No validator leaves in the recovery update.
 
-Validators 2 and 3 spend `8192 + 257 = 8449` ETH to fill the two seats.
+Validators 2 and 3 spend `2048 + 257 = 2305` ETH to fill the two seats.
 
 The update leaves no credit. -/
 theorem capped_equality :
     (leakUpdate >>= fun (banked, kept) => spend banked kept).toOption =
-      some (8192000000000, [4], [2, 3, 4], 8449000000000, 257000000000, 0) ∧
-      cap.toNat + 257000000000 = 8449000000000 := by
+      some (2048000000000, [4], [2, 3, 4], 2305000000000, 257000000000, 0) ∧
+      cap.toNat + 257000000000 = 2305000000000 := by
   rw [leakUpdate_ok]
   constructor
   · simp only [bind, Except.bind, spend, recovered_ok, spendUpdate_ok, pure, Except.pure]

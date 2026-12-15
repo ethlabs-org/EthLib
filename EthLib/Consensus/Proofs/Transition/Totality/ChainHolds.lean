@@ -1824,7 +1824,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + consolidationChurnCeiling config moved +
         effectiveBalanceSum moved < 2 ^ 64
 
 /-- From PQ, the open inputs of the epoch of a chain, for some scale, count and bound. -/

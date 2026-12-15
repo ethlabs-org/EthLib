@@ -516,8 +516,8 @@ theorem computeCoreIndicesFrom_bounds {state after : BeaconState preset fork} {p
       getAttestingSet state pq previousEpoch = .ok previousSet ∧
       core.length ≤ max config.CORE_SIZE.toNat previousSet.core.data.size ∧
       ((∀ index balance, effectiveBalanceAt state index = .ok balance →
-          balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) →
-        (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) := by
+          balance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) →
+        (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) := by
   unfold computeCoreIndicesFrom at computed
   obtain ⟨previousEpoch, previousEpochOk, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨previous, previousOk, computed⟩ := bind_ok_iff.mp computed
@@ -536,8 +536,8 @@ theorem computeCoreIndicesFrom_bounds {state after : BeaconState preset fork} {p
     obtain ⟨rfl, rfl⟩ := computed
     refine ⟨Nat.le_trans (List.length_filter_le _ _) (by simpa using Nat.le_max_right _ _),
       fun _ => ?_⟩
-    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ then value
-      else preset.MAX_EFFECTIVE_BALANCE_PQ).toNat ≤ _
+    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA then value
+      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat ≤ _
     split
     · exact UInt64.le_iff_toNat_le.mp ‹_›
     · exact Nat.le_refl _
@@ -603,7 +603,7 @@ That holds for an entrant into a free seat and for one in place of the lowest-ba
 
 During an inactivity leak nothing enters, and `core_entry_balance` gains what left.
 
-Since spec 56c37e91b it gains at most up to `MAX_EFFECTIVE_BALANCE_PQ`.
+Since spec 56c37e91b it gains at most up to `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 The bound over a window of updates, and the weak subjectivity period it gives, are R4's.
 -/
@@ -800,7 +800,7 @@ It reads the previous epoch and the set stored for it.
 
 PQ `update_core` at bc90a2e25 tests the leak and the retained core:
 - During a leak with a nonempty `kept`, nothing enters and `coreEntryBalance` gains what left.
-  Since spec 56c37e91b the gain stops at `MAX_EFFECTIVE_BALANCE_PQ`;
+  Since spec 56c37e91b the gain stops at `MAX_EFFECTIVE_BALANCE_ELECTRA`;
 - Otherwise the entry loop runs on the entrants and writes the budget it keeps.
   It starts from the old `coreEntryBalance`, plus the churn, plus what left. -/
 theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -820,7 +820,7 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
             ).mergeSort ∧
           (after.coreEntryBalance pq).toNat =
             min ((state.coreEntryBalance pq).toNat + coreBalanceSum left)
-              preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) ∨
+              preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) ∨
         ((inInactivityLeak state = .ok false ∨
           (previousSet.core.data.toList.filter (candidates.contains ·)).eraseDups = []) ∧
           ∃ (churn budget : Gwei) (entrants admitted : List ValidatorIndex),
@@ -882,9 +882,9 @@ theorem updateCore_budget {state after : BeaconState preset fork} {pq : .pq ≤ 
     obtain rfl := Except.ok.inj keptOk
     refine .inl ⟨reason, rfl, ?_⟩
     have sum := (addChecked_ok_iff.mp valueOk).2
-    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ then value
-      else preset.MAX_EFFECTIVE_BALANCE_PQ).toNat = _
-    by_cases le : value ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
+    show (if value ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA then value
+      else preset.MAX_EFFECTIVE_BALANCE_ELECTRA).toNat = _
+    by_cases le : value ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA
     · have := UInt64.le_iff_toNat_le.mp le
       simp only [le, ↓reduceIte]
       omega

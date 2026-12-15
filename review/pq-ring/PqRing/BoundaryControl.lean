@@ -46,13 +46,11 @@ Epoch 9 is `PQ_FORK_EPOCH - 1`.
 
 It has eight validators, all registered, active from epoch 0 and not exiting.
 
-Each has an effective balance of 8192 ETH, the cap of the PQ draws.
+Each has an effective balance of 2048 ETH, the cap of the PQ draws since spec c49bb00df.
 
 At the cap every draw accepts the candidate it reads.
 
 So the draws of the upgrade end whatever the hashes, and the proof evaluates no hash.
-
-That balance is above the Heze cap of 2048 ETH, so a Heze run does not reach this state.
 
 The empty set at the epoch before does not depend on the balances.
 
@@ -75,9 +73,9 @@ open Base Uint64 Serialization.Ssz
 
 /-! ## The constructed state -/
 
-/-- A validator at the cap of the PQ draws, 8192 ETH, active from epoch 0 and not exiting. -/
+/-- A validator at the cap of the PQ draws, 2048 ETH, active from epoch 0 and not exiting. -/
 def member (key : UInt8) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 8192000000000, false, 0, 0,
+  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 2048000000000, false, 0, 0,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- The registration of validator `i`, written at slot 0, so finalized. -/
@@ -127,7 +125,7 @@ def heze : BeaconState Preset.minimal .hegota where
   eth1DepositIndex := fun h => absurd h (by decide)
   validators := .ofData #[member 1, member 2, member 3, member 4, member 5, member 6, member 7,
     member 8] (fun h => absurd h (by decide))
-  balances := ⟨Array.replicate 8 8192000000000, fun h => absurd h (by decide)⟩
+  balances := ⟨Array.replicate 8 2048000000000, fun h => absurd h (by decide)⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)

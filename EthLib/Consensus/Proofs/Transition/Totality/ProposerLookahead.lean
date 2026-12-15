@@ -188,9 +188,9 @@ theorem ProposersDrawEnd.of_atCap {state : BeaconState preset fork} {epoch : Epo
     omega
   exact computeSlotProposer_ok fits known full few
 
-/-- The proposer search is the same at two forks on the same side of Electra and of PQ. -/
+/-- The proposer search is the same at two forks on the same side of Electra. -/
 private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
-    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
     (validators : Array Validator)
     (indices : Array ValidatorIndex) (order : Nat → Nat) (seed : Bytes32) :
     ∀ left, ∀ {i : Nat}, left = 2 ^ 64 - i →
@@ -200,7 +200,7 @@ private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
   induction left using Nat.strongRecOn with
   | _ left ih =>
   intro i leftEq
-  conv_lhs => rw [proposerSearch, proposerDraw_eq_of_electra_iff electra pq]
+  conv_lhs => rw [proposerSearch, proposerDraw_eq_of_electra_iff electra]
   conv_rhs => rw [proposerSearch]
   by_cases next : i + 1 < 2 ^ 64
   · rw [ih _ (leftEq ▸ Nat.sub_lt_sub_left (by omega) (Nat.lt_succ_self i)) rfl]
@@ -208,17 +208,17 @@ private theorem proposerSearch_eq_of_electra_iff {fork' : Fork}
 
 /-- The proposer of a slot is the same on a state of another fork with the same validators.
 
-The two forks must be on the same side of Electra, of Gloas and of PQ. -/
+The two forks must be on the same side of Electra and of Gloas. -/
 private theorem computeSlotProposer_eq_of_eq {fork' : Fork}
     {state : BeaconState preset fork} {other : BeaconState preset fork'}
     (validators : other.validators.data = state.validators.data)
     (electra : .pectra ≤ fork' ↔ .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork) (pq : .pq ≤ fork' ↔ .pq ≤ fork)
+    (gloas : .glamsterdam ≤ fork' ↔ .glamsterdam ≤ fork)
     (indices : Array ValidatorIndex) (seed : Bytes32) :
     computeSlotProposer other indices seed = computeSlotProposer state indices seed := by
   unfold computeSlotProposer computeProposerIndex
-  simp only [gloas, computeBalanceWeightedSelection_eq_of_eq validators electra pq, validators,
-    proposerSearch_eq_of_electra_iff electra pq _ _ _ _ _ rfl]
+  simp only [gloas, computeBalanceWeightedSelection_eq_of_eq validators electra, validators,
+    proposerSearch_eq_of_electra_iff electra _ _ _ _ _ rfl]
 
 /-- The candidates to propose are the same on a state of another fork with the same validators.
 
@@ -242,7 +242,7 @@ theorem ProposersDrawEnd.of_eq {fork' : Fork}
     (ends : ProposersDrawEnd state epoch) : ProposersDrawEnd other epoch := by
   intro seed seedOk slot inEpoch candidates candidatesOk
   rw [getSeed_eq_of_eq mixes] at seedOk
-  rw [computeSlotProposer_eq_of_eq validators electra gloas pq]
+  rw [computeSlotProposer_eq_of_eq validators electra gloas]
   refine ends seed seedOk slot inEpoch candidates ?_
   rw [← candidatesOk]
   unfold proposerDrawCandidates

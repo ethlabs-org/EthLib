@@ -2,7 +2,7 @@
 
 # The attesting set cases pin the core entry of `update_core` at pq-fast/gloas-min-ring 41b45ffff.
 # A freed core seat is charged to the entry budget, which gains the effective balance that left.
-# A leak banks at most `MAX_EFFECTIVE_BALANCE_PQ` of it.
+# A leak banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` of it, since c49bb00df.
 #
 # Each holds the PQ state before and after `process_attesting_set_update`, in plain SSZ.
 # It also holds the configuration values the case overrides, in `config.yaml`.
@@ -93,17 +93,14 @@ def _set_effective_balance(state, index, eth):
 
 def _set_max_balance(spec, state, index):
     """
-    Give the validator `MAX_EFFECTIVE_BALANCE_PQ`, with compounding credentials that cap it there.
+    Give the validator compounding credentials and `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
     It does what `set_max_balance` of the spec test does.
     """
-    max_eth = spec.MAX_EFFECTIVE_BALANCE_PQ // ETH
+    max_eth = spec.MAX_EFFECTIVE_BALANCE_ELECTRA // ETH
     validator = state.validators[index]
     validator.withdrawal_credentials = (
-        spec.COMPOUNDING_WITHDRAWAL_PREFIX
-        + int(max_eth).to_bytes(2, "little")
-        + b"\x00" * 9
-        + validator.withdrawal_credentials[12:]
+        spec.COMPOUNDING_WITHDRAWAL_PREFIX + b"\x00" * 11 + validator.withdrawal_credentials[12:]
     )
     _set_effective_balance(state, index, max_eth)
 
@@ -170,13 +167,13 @@ def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
     """
     test_larger_entrant_waits_for_excess_over_freed_seat.
 
-    A candidate of `MAX_EFFECTIVE_BALANCE_PQ` waits for the excess over a freed 32 ETH seat.
+    A candidate of `MAX_EFFECTIVE_BALANCE_ELECTRA` waits for the excess over a freed 32 ETH seat.
     The seat stays empty, and the budget keeps what left.
     """
     next_epoch(spec, state)
     outside = _outside_core(spec, state)
     big = outside[0]
-    _set_effective_balance(state, big, spec.MAX_EFFECTIVE_BALANCE_PQ // ETH)
+    _set_effective_balance(state, big, spec.MAX_EFFECTIVE_BALANCE_ELECTRA // ETH)
     leaver = 0
     assert state.validators[leaver].effective_balance == 32 * ETH
     epoch = _target_epoch(spec, state)
@@ -194,8 +191,8 @@ def test_larger_entrant_waits_for_excess_over_freed_seat(spec, state):
 def test_leak_banks_at_most_max_effective_balance(spec, state):
     """test_leak_banks_at_most_max_effective_balance (spec 56c37e91b), as three cases.
 
-    `..._leak`: two core validators of `MAX_EFFECTIVE_BALANCE_PQ` leave during a leak.
-    The budget banks one `MAX_EFFECTIVE_BALANCE_PQ`.
+    `..._leak`: two core validators of `MAX_EFFECTIVE_BALANCE_ELECTRA` leave during a leak.
+    The budget banks one `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     `..._after_leak`: once finality resumes, the banked balance refills one seat.
     `..._later`: a later departure funds the other.
     """
@@ -216,7 +213,7 @@ def test_leak_banks_at_most_max_effective_balance(spec, state):
     _update(spec, state, "leak_banks_at_most_max_effective_balance_leak")
     assert spec.is_in_inactivity_leak(state)
     assert len(get_core(spec, state, epoch)) == CAP - 2
-    assert state.core_entry_balance == spec.MAX_EFFECTIVE_BALANCE_PQ
+    assert state.core_entry_balance == spec.MAX_EFFECTIVE_BALANCE_ELECTRA
 
     # Finality resumes: the banked balance refills one seat.
     state.finalized_checkpoint.epoch = spec.get_previous_epoch(state)

@@ -429,7 +429,7 @@ During an inactivity leak (9bc9e0553) no validator enters.
 
 Then `core_entry_balance` gains the departed balance, so the freed seats refill after the leak.
 
-It gains at most up to `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
+It gains at most up to one cap (56c37e91b), `MAX_EFFECTIVE_BALANCE_ELECTRA` since c49bb00df.
 
 The core is sorted. -/
 def updateCore (config : Config) (rc : RingConfig) (s : RingState preset) (epoch : Epoch)
@@ -442,7 +442,7 @@ def updateCore (config : Config) (rc : RingConfig) (s : RingState preset) (epoch
   -- No entrants while finality is stalled.
   if ← transition (isInInactivityLeak s.beacon) then
     let kept ← arith (addChecked s.coreEntryBalance departed)
-    return ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_PQ },
+    return ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_ELECTRA },
       core.mergeSort (· ≤ ·))
   let budget ← arith (addChecked s.coreEntryBalance (← getCoreEntryChurnLimit config s))
   let budget ← arith (addChecked budget departed)
@@ -457,7 +457,7 @@ The core is that set's core less the validators that are no longer candidates, s
 
 The entry budget is not reset: `core_entry_balance` gains the departed balance (b46f3d41e).
 
-It keeps at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b). -/
+It keeps at most one cap (56c37e91b), `MAX_EFFECTIVE_BALANCE_ELECTRA` since c49bb00df. -/
 theorem updateCore_of_leak {config : Config} {rc : RingConfig} {s : RingState preset}
     {epoch : Epoch} {candidates : List ValidatorIndex}
     (leak : isInInactivityLeak s.beacon = .ok true) {result}
@@ -468,7 +468,7 @@ theorem updateCore_of_leak {config : Config} {rc : RingConfig} {s : RingState pr
       departedBalance s previousSet.core
         ((previousSet.core.filter (candidates.contains ·)).dedup) = .ok departed ∧
       addChecked s.coreEntryBalance departed = .ok kept ∧
-      result = ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_PQ },
+      result = ({ s with coreEntryBalance := min kept preset.MAX_EFFECTIVE_BALANCE_ELECTRA },
         ((previousSet.core.filter (candidates.contains ·)).dedup).mergeSort (· ≤ ·)) := by
   unfold updateCore at ok
   simp only [transition, leak, Except.mapError, bind, Except.bind, pure, Except.pure,

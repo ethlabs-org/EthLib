@@ -137,9 +137,8 @@ def quorumReserve (config : Config) (state ancestor : BeaconState preset fork) :
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
     ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
-  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
-  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
-    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  let capMax := if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
   let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
@@ -1109,12 +1108,12 @@ It is the depth that `pinTerms` reads as `depthFin`. -/
 def pinDepth (state finalizedState : BeaconState preset fork) : ℕ :=
   (getCurrentEpoch state).toNat + 2 - (getCurrentEpoch finalizedState).toNat
 
-/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_PQ`.
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 As `get_total_active_balance` does, it reads at least one increment. -/
 def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
   UInt64.ofNat (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-    ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat))
+    ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat))
 
 /-- The largest core entry churn of one PQ epoch, at the largest PQ total.
 
@@ -1123,7 +1122,7 @@ PQ `get_core_entry_churn_limit` is half the consolidation churn of the total.
 It is the formula of `coreEntryChurnCap`. -/
 def pinCoreChurn (config : Config) (preset : Preset) : ℕ :=
   max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) /
+      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
     config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat / 2
 
 /-- What the exit and consolidation queues can land in `epochs` epochs at the largest PQ total.
@@ -1138,7 +1137,7 @@ def pinExitEnvelope (config : Config) (preset : Preset) (epochs : ℕ) : ℕ :=
       (pinCoreTotal config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat +
     (roundToIncrement preset
       (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat) +
-  2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
 /-- Whether a validator of the call's state exits in the pin's window.
 
@@ -1305,9 +1304,8 @@ def reserveGainLoss (config : Config) (state ancestor : BeaconState preset fork)
   let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
   let cap (i : ℕ) :=
     ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset fork v).toNat).getD 0
-  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
-  let capMax := if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
-    else if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+  -- Each fork's largest effective balance: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  let capMax := if .pectra ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     else preset.MAX_EFFECTIVE_BALANCE.toNat
   let current (i : ℕ) := isActiveAt state epoch i
   let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
@@ -1595,7 +1593,7 @@ That is at most `5 * b + 2 * U_call + 5 * U_counted`, below `5 * b + 7 * (envelo
 
 It is a bound, not a claim that the coefficients are the least possible. -/
 def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  5 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
+  5 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
 /-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 338).
@@ -1640,7 +1638,7 @@ The others are the counted branch's bookings after the split, `pinPostEnvelope`.
 
 That is `6 * b + 4 * U_call + 5 * U_counted`, at most `6 * b + 9 * cohort + 5 * post`. -/
 def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  6 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) + 9 * cohort +
+  6 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * pinCoreChurn config preset) + 9 * cohort +
     5 * pinPostEnvelope config preset depth
 
 /-- The core term of the pin reserve: `0` before PQ.

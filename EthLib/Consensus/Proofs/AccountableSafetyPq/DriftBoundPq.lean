@@ -161,9 +161,9 @@ theorem stateDrift_le_coreMembershipDrift_add {x y : ForkedBeaconState preset}
 
 /-! ## The a priori membership budget -/
 
-/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- The largest PQ total: `CORE_SIZE + ORBIT_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 def ringTotalCap (config : Config) (preset : Preset) : Nat :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 
 /-- An amount rounded down to a whole number of increments. -/
 def roundDownToIncrement (preset : Preset) (amount : Nat) : Nat :=
@@ -189,11 +189,11 @@ def coreEntryChurnCapPq (config : Config) (preset : Preset) : Nat :=
 The boundary stake is folded into the departures and displacements of the window. -/
 def coreChurnBudget (config : Config) (preset : Preset) (epochs : Nat) : Nat :=
   -- The bank, `core_entry_balance`, is at most one PQ cap.
-  let bank := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  let bank := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   -- Departures are the exit and consolidation churn, plus one overshoot of each queue.
   let departures :=
     epochs * (exitChurnCapPq config preset + consolidationChurnCapPq config preset) +
-      2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
   -- An entry of the core entry churn or of the bank counts three times: it joins and displaces.
   --
   -- A departure counts five times.
@@ -201,15 +201,17 @@ def coreChurnBudget (config : Config) (preset : Preset) (epochs : Nat) : Nat :=
   -- It leaves, and its balance pays for an entrant that joins and one that displaces.
   3 * (bank + epochs * coreEntryChurnCapPq config preset) + 5 * departures
 
-/-- On mainnet the core churn charge is 106,496 ETH plus 16,896 ETH per epoch. -/
+/-- On mainnet the core churn charge is 26,624 ETH plus 4,224 ETH per epoch.
+
+With the 8,192 ETH cap before spec c49bb00df it was 106,496 ETH plus 16,896 ETH per epoch. -/
 theorem coreChurnBudget_mainnet (epochs : Nat) :
     coreChurnBudget Config.mainnet Preset.mainnet epochs =
-      (106496 + 16896 * epochs) * 1000000000 := by
-  have exit : exitChurnCapPq Config.mainnet Preset.mainnet = 2048000000000 := by decide
-  have consolidation : consolidationChurnCapPq Config.mainnet Preset.mainnet = 1024000000000 := by
+      (26624 + 4224 * epochs) * 1000000000 := by
+  have exit : exitChurnCapPq Config.mainnet Preset.mainnet = 512000000000 := by decide
+  have consolidation : consolidationChurnCapPq Config.mainnet Preset.mainnet = 256000000000 := by
     decide
-  have entry : coreEntryChurnCapPq Config.mainnet Preset.mainnet = 512000000000 := by decide
-  have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat = 8192000000000 := by decide
+  have entry : coreEntryChurnCapPq Config.mainnet Preset.mainnet = 128000000000 := by decide
+  have cap : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 2048000000000 := by decide
   unfold coreChurnBudget
   dsimp only
   rw [exit, consolidation, entry, cap]
@@ -363,7 +365,7 @@ noncomputable def openingRotation (x : ForkedBeaconState preset) : Nat :=
 
 /-- A full core and a full orbit at the PQ cap fit `2 * 10^17` Gwei. -/
 def RingStakeFits (config : Config) (preset : Preset) : Prop :=
-  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤
+  (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤
     2 * 10 ^ 17
 
 /-- The mainnet stake fits. -/

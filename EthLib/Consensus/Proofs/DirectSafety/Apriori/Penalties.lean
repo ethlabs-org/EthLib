@@ -2370,8 +2370,8 @@ private theorem floorProducer_pre {g x y : ForkedBeaconState preset}
       (Nat.lt_trans before (by decide)) v (Array.mem_of_getElem? initial)
     have notAfter : ¬ .pectra ≤ x.fork := Nat.not_le_of_gt before
     have notPq : ¬ Fork.pq ≤ x.fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
-    simp only [withdrawalMaxEffectiveBalance, notAfter, notPq, decide_false, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte] at cap
+    simp only [withdrawalMaxEffectiveBalance, notAfter,
+      ↓reduceIte] at cap
     have numeric := UInt64.le_iff_toNat_le.mp cap
     have atStart : effectiveAt x i = v.effectiveBalance.toNat := by simp [effectiveAt, initial]
     simp only [base, before, ↓reduceIte]

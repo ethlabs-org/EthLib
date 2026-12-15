@@ -187,7 +187,7 @@ A run from PQ goes from a split state `S` that a run from genesis reaches to a l
 
 Then the run's updates up to the epoch before `L`'s form a `PinBranchLedger`.
 
-Its budget is `MAX_EFFECTIVE_BALANCE_PQ` and `depth` times `coreEntryChurnCap`. -/
+Its budget is `MAX_EFFECTIVE_BALANCE_ELECTRA` and `depth` times `coreEntryChurnCap`. -/
 theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -197,7 +197,7 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWi
     (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * coreEntryChurnCap config preset) := by
+        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
   obtain ⟨updates, ledger, admLe, dispLe⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis pre toMid
@@ -451,7 +451,7 @@ Then the run's updates up to the epoch before `L`'s form a `PinRunBranchLedger`.
 
 Each credit is in the core that its update reads, which the run's state at that update holds.
 
-Its budget is `MAX_EFFECTIVE_BALANCE_PQ` and `depth` times `coreEntryChurnCap`. -/
+Its budget is `MAX_EFFECTIVE_BALANCE_ELECTRA` and `depth` times `coreEntryChurnCap`. -/
 theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
@@ -460,7 +460,7 @@ theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : Rin
     (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinRunBranchLedger config checks pq split last updates
-        (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * coreEntryChurnCap config preset) := by
+        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
   obtain ⟨updates, ledger, admLe, dispLe⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis pre toMid

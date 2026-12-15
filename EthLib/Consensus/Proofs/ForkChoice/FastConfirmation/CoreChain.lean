@@ -141,7 +141,7 @@ private theorem stake_names_le {state : BeaconState preset fork} :
 private theorem rank_deficit {state : BeaconState preset fork} {epoch : Epoch}
     {index : ValidatorIndex} {rank : Gwei × Nat × ValidatorIndex}
     (read : getCoreRank state epoch index = .ok rank) :
-    rank.1.toNat + effectiveBalanceNat state index = preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    rank.1.toNat + effectiveBalanceNat state index = preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   unfold getCoreRank at read
   obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
   unfold coreRank at read
@@ -359,7 +359,7 @@ theorem updateCore_ledger {config : Config} {state after : BeaconState preset fo
         leftCandidates state epoch v = false) = ∅ :=
       Finset.filter_false_of_mem fun v inP ⟨gone, stays⟩ => gone ((member v).mpr (inK v inP stays))
     have kept := Nat.min_le_left ((state.coreEntryBalance pq).toNat + coreBalanceSum left)
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
     rw [← leakEq] at kept
     refine ⟨?_, ?_, fun v inP gone stays => absurd ((member v).mpr (inK v inP stays)) gone⟩
     · rw [admEmpty]
@@ -1048,11 +1048,11 @@ theorem Run.coreLedger {config : Config} {checks : SignatureChecks}
 
 For a split state that a run from genesis reaches, the ledger holds at `coreEntryChurnCap`.
 
-The bank at the source is at most `MAX_EFFECTIVE_BALANCE_PQ`.
+The bank at the source is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 So over `d` updates the stake admitted is at most `o + d · c` plus the core stake that left.
 
-Here `o` is `MAX_EFFECTIVE_BALANCE_PQ` and `c` is `coreEntryChurnCap`.
+Here `o` is `MAX_EFFECTIVE_BALANCE_ELECTRA` and `c` is `coreEntryChurnCap`.
 
 The same bounds the stake displaced. -/
 theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
@@ -1063,10 +1063,10 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
     (run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩) :
     ∃ updates, Run.CoreLedger pq run state (coreEntryChurnCap config preset) updates ∧
       coreAdmittedSum config pq updates ≤
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + updates.length * coreEntryChurnCap config preset +
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates ∧
       coreDisplacedSum config pq updates ≤
-        preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + updates.length * coreEntryChurnCap config preset +
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + updates.length * coreEntryChurnCap config preset +
           coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
   have churns : ∀ update, UpdateInputOn config checks source update →
@@ -1079,7 +1079,7 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
   obtain ⟨updates, ledger⟩ :=
     Run.coreLedger lookahead three pq run (pre.attestingSetsSized_of_lt early)
       (pre.attestingSetsNodup_of_lt early) churns
-  have opening : (source.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
+  have opening : (source.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     pre.coreEntryWithin caps genesis pq
   have := ledger.admitted
   have := ledger.displaced

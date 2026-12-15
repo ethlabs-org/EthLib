@@ -379,7 +379,7 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
         exact holds _ (Array.getElem_mem _)
       · simp [zero]
       · rw [target]
-        exact mergedEffective_aligned maxAligned.2.2.2
+        exact mergedEffective_aligned maxAligned.2.2
     -- Both lists of flags carry over as the same sequences.
     flags := fun _ current position flagged => by
       obtain ⟨flags, found, set⟩ := flagged

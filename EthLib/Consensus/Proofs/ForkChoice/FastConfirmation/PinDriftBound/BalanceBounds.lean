@@ -2059,14 +2059,13 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
   obtain ⟨shared⟩ := h.toFin
   have alignedMax := (Internal.cap_values_aligned h.aligned).2
   have startCap := (Internal.effectiveAt_le_capMax shared h.genesis h.caps i).trans
-    (Internal.capMaxAt_le_electra h.caps h.beforePq)
+    (Internal.capMaxAt_le_electra h.caps)
   have capCeil : ∀ z ∈ run.balancePath,
       PinTerms.capAt z i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := fun z member => by
     obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint run
       (Run.nil : Run config checks ⟨fork, a⟩ ⟨fork, a⟩) (Nat.le_refl _) member
     exact (Internal.capAt_le_capMax h.caps (Nat.le_trans h.electra
-      (fork_le_of_chainSteps r1.chainSteps)) i).trans (Internal.capMaxAt_le_electra h.caps
-        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq))
+      (fork_le_of_chainSteps r1.chainSteps)) i).trans (Internal.capMaxAt_le_electra h.caps)
   have notFar : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots fin
     have := congrArg UInt64.toNat far
@@ -2230,7 +2229,7 @@ theorem riseQ_le (h : Setting config checks g split fin pulled anc counted V)
       exact Internal.epochRewards_le step altair nEarly v (Or.inl inside)
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat P
         (.inr ((Internal.effectiveAt_le_capMax (shared.append (fromFin.append pre)) h.genesis
-          h.caps v).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)))
+          h.caps v).trans (Internal.capMaxAt_le_electra h.caps)))
         (.inr (rateAll (fromFin.append pre) (by simp only at mEpoch ⊢; omega))))
   have depthEq : (pinTerms config pulled anc fin).depth =
       (getCurrentEpoch pulled).toNat + 2 - anc.finalizedCheckpoint.epoch.toNat := rfl

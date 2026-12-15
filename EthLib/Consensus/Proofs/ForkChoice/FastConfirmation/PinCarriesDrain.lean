@@ -30,7 +30,7 @@ A queue whose epoch the run kept carries at most what it carried at `x`. -/
 theorem Run.pinCarries_drain {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (pq : .pq ≤ x.fork) (toX : Run config checks g x) (tail : Run config checks x y) :
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pq
     let ey : .pectra ≤ y.fork :=
@@ -92,7 +92,7 @@ theorem Run.pinCarries_past_horizon {g x : ForkedBeaconState preset}
     {split : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
     (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (pqx : .pq ≤ x.fork) (pq : .pq ≤ fork) (toX : Run config checks g x)
     (tail : Run config checks x ⟨fork, split⟩) :
     let ex : .pectra ≤ x.fork := Nat.le_trans (by decide) pqx
@@ -141,7 +141,7 @@ A queue whose epoch moved since `p` drains to one churn (`Run.pinCarries_drain`)
 theorem PinInheritedCarries.of_upgrade {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (upgrade : PinUpgradeCarries config checks g) :
     PinInheritedCarries (fork := fork) config checks g := by
   intro pq split ⟨run⟩

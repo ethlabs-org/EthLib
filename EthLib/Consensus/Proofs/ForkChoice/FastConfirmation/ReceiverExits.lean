@@ -89,7 +89,7 @@ It holds the churn of the window and one overshoot per queue.
 
 An overshoot is one departure, of at most the largest effective balance at the fork, `capMaxAt`:
 
-`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ, and `MAX_EFFECTIVE_BALANCE_PQ` from PQ.
+`MAX_EFFECTIVE_BALANCE_ELECTRA` before PQ, and `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ.
 
 From Electra, `Run.exitReserveWithin_le` bounds the reserve by it plus further terms.
 
@@ -121,12 +121,12 @@ theorem exitReserveBoundWithin_mainnet :
       8704 * 10 ^ 9 := by
   decide
 
-/-- On mainnet from PQ, at the same total, the base value over three epochs is 20992 ETH.
+/-- On mainnet from PQ, at the same total, the base value over three epochs is 8704 ETH.
 
-The churn is the same; the two overshoots are 8192 ETH each. -/
+The churn is the same, and PQ keeps the overshoots at 2048 ETH each. -/
 theorem exitReserveBoundWithin_mainnet_pq :
     exitReserveBoundWithin Config.mainnet Preset.mainnet .pq (16384 * 2048 * 10 ^ 9) 3 =
-      20992 * 10 ^ 9 := by
+      8704 * 10 ^ 9 := by
   decide
 
 /-- Active stake of the source state already scheduled to leave within three epochs. -/
@@ -1120,13 +1120,13 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain
 
 /-- On mainnet four full attesting sets at the PQ cap fit 64 bits. -/
 theorem windowVoterStakeFits_mainnet :
-    4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+    4 * Preset.mainnet.ATTESTING_SET_LIMIT.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
       2 ^ 64 := by
   decide
 
 /-- On minimal four full attesting sets at the PQ cap fit 64 bits. -/
 theorem windowVoterStakeFits_minimal :
-    4 * Preset.minimal.ATTESTING_SET_LIMIT.toNat * Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+    4 * Preset.minimal.ATTESTING_SET_LIMIT.toNat * Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
       2 ^ 64 := by
   decide
 
@@ -1154,7 +1154,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     -- An epoch has at least two slots, so each epoch's successor fits 64 bits.
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- Four full sets at the PQ cap fit 64 bits, as on mainnet and minimal.
-    (fits : 4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat <
+    (fits : 4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat <
       2 ^ 64)
     {time : ℕ} {u : ValidatorIndex} (caller : u ∈ J) {n : ℕ} {checkpoint : Checkpoint}
     {source : BeaconState preset fork} {parentRoot : Root} {parent : BeaconBlock preset fork}
@@ -1183,7 +1183,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
   have sets : AttestingSetsWellFormed source :=
     AttestingSetsWellFormed.of_run_of_lt window.seedRoom full genesisBefore
   -- Each validator of the source has at most the PQ cap.
-  have capped : ∀ index, balanceAt source index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+  have capped : ∀ index, balanceAt source index ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
     intro index
     unfold balanceAt
     cases found : source.validators.data[index]? with
@@ -1191,7 +1191,7 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
     | some validator =>
       have bound := UInt64.le_iff_toNat_le.mp
         (full.effectiveBalance_capped genesis caps validator (Array.mem_of_getElem? found))
-      simpa [capMaxAt, pq] using bound
+      simpa [capMaxAt_of_pq pq] using bound
   have room : (getCurrentEpoch source).toNat + 1 < 2 ^ 64 := by
     rw [getCurrentEpoch_toNat]
     have := source.slot.toNat_lt
@@ -1235,11 +1235,11 @@ theorem Execution.sourceWindowReadsAbove_of_sourceOnParentChain_of_pq
         (length_getActiveValidatorIndices_le pq source _)
       omega
     have sum : stake (fun v => balanceAt source v.toNat) (windowVoters source) ≤
-        (windowVoters source).card * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+        (windowVoters source).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
       unfold stake
       exact (Finset.sum_le_sum fun v _ => capped v.toNat).trans_eq
         (Finset.sum_const_nat fun _ _ => rfl)
-    have := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_PQ.toNat count
+    have := Nat.mul_le_mul_right preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat count
     omega
   have bounded : stake (fun v => balanceAt source v.toNat)
       (participants.toList.filter (voters.contains ·)).toFinset < 2 ^ 64 :=

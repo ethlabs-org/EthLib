@@ -2042,8 +2042,8 @@ private theorem withdrawalMax_le {f g : Fork} (hf : .pectra ≤ f) (hg : .pectra
     withdrawalMaxEffectiveBalance preset f w ≤ withdrawalMaxEffectiveBalance preset g v := by
   have nf : ¬ Fork.pq ≤ f := Nat.not_le_of_lt ef
   have ng : ¬ Fork.pq ≤ g := Nat.not_le_of_lt eg
-  simp only [withdrawalMaxEffectiveBalance, hf, hg, nf, ng, decide_false, Bool.false_and,
-    Bool.false_eq_true, ↓reduceIte, getMaxEffectiveBalance]
+  simp only [withdrawalMaxEffectiveBalance, hf, hg,
+    ↓reduceIte, getMaxEffectiveBalance]
   by_cases hw : hasCompoundingWithdrawalCredential w = true
   · simp [hw, frozen hw]
   · by_cases hv : hasCompoundingWithdrawalCredential v = true
@@ -4130,8 +4130,8 @@ private theorem Ctx.inv_step {g x z y q p' m : ForkedBeaconState preset} {high :
   exact (hysteresis_of_advanceSlot c.bands advanced first).of_data vr br (fun v => by
     have nP : ¬ Fork.pq ≤ p'.fork := Nat.not_le_of_lt (Nat.lt_trans pEarly (by decide))
     have nQ : ¬ Fork.pq ≤ q.fork := Nat.not_le_of_lt qEarly
-    simp only [withdrawalMaxEffectiveBalance, eN, eQ, nP, nQ, decide_false, Bool.false_and,
-      Bool.false_eq_true, ite_true, ite_false])
+    simp only [withdrawalMaxEffectiveBalance, eN, eQ,
+      ite_true])
 
 /-- The potential claim holds at the start of the epoch of every state of the climb.
 

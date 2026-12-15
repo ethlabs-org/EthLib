@@ -131,47 +131,24 @@ theorem Preset.horizon_anti (preset : Preset) (config : Config) (scoreStart : Na
   unfold Preset.horizon
   exact Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.div_le_div_left le positive) _)
 
-/-- Before PQ on mainnet, from scores of zero, the horizon is at least `2.25 * 10^6` epochs.
+/-- On mainnet, from scores of zero, the horizon is at least `2.25 * 10^6` epochs at every fork.
 
-It is read at the largest cap of the fork.
+It is read at the largest cap of the fork, which PQ keeps at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 An epoch of mainnet lasts 6.4 minutes, so that is about 27 years. -/
-theorem Preset.horizon_mainnet {fork : Base.Fork} (early : fork < .pq) :
+theorem Preset.horizon_mainnet {fork : Base.Fork} :
     2250000 ≤ Preset.mainnet.horizon Config.mainnet 0 (capMaxAt Preset.mainnet fork).toNat := by
   refine Nat.le_trans ?_ (Preset.mainnet.horizon_anti Config.mainnet 0 ?_
-    (capMaxAt_le_electra CapOrder.mainnet early))
+    (capMaxAt_le_electra CapOrder.mainnet))
   · decide
   · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.mainnet fork)
 
-/-- On mainnet, from scores of zero, the horizon is at least 562,949 epochs at every fork.
-
-It is read at the largest cap of the fork.
-
-From PQ that cap is `MAX_EFFECTIVE_BALANCE_PQ`, 8192 ETH.
-
-As in the spec, that balance times a score above 2,251,799 does not fit in 64 bits.
-
-So the horizon is about 6.9 years of a leak. -/
-theorem Preset.horizon_mainnet_pq (fork : Base.Fork) :
-    562949 ≤ Preset.mainnet.horizon Config.mainnet 0 (capMaxAt Preset.mainnet fork).toNat := by
-  refine Nat.le_trans ?_ (Preset.mainnet.horizon_anti Config.mainnet 0 ?_
-    (capMaxAt_le_pq CapOrder.mainnet fork))
-  · decide
-  · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.mainnet fork)
-
-/-- Before PQ on minimal, from scores of zero, the horizon is at least `2.25 * 10^6` epochs. -/
-theorem Preset.horizon_minimal {fork : Base.Fork} (early : fork < .pq) :
+/-- On minimal, from scores of zero, the horizon is at least `2.25 * 10^6` epochs at every fork.
+-/
+theorem Preset.horizon_minimal {fork : Base.Fork} :
     2250000 ≤ Preset.minimal.horizon Config.minimal 0 (capMaxAt Preset.minimal fork).toNat := by
   refine Nat.le_trans ?_ (Preset.minimal.horizon_anti Config.minimal 0 ?_
-    (capMaxAt_le_electra CapOrder.minimal early))
-  · decide
-  · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.minimal fork)
-
-/-- On minimal, from scores of zero, the horizon is at least 562,949 epochs at every fork. -/
-theorem Preset.horizon_minimal_pq (fork : Base.Fork) :
-    562949 ≤ Preset.minimal.horizon Config.minimal 0 (capMaxAt Preset.minimal fork).toNat := by
-  refine Nat.le_trans ?_ (Preset.minimal.horizon_anti Config.minimal 0 ?_
-    (capMaxAt_le_pq CapOrder.minimal fork))
+    (capMaxAt_le_electra CapOrder.minimal))
   · decide
   · exact Nat.lt_of_lt_of_le (by decide) (capMaxAt_ge CapOrder.minimal fork)
 

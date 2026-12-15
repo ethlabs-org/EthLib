@@ -545,7 +545,7 @@ theorem effectiveRise_le_pq_credits
     let actual (i : ℕ) := ((state.balances.data[i]?).map (·.toNat)).getD 0
     let cap (i : ℕ) :=
       ((validator i).map fun v => (withdrawalMaxEffectiveBalance preset P.fork v).toNat).getD 0
-    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_PQ`.
+    -- The fork's largest cap: from PQ, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
     let capMax := (capMaxAt preset P.fork).toNat
     let current (i : ℕ) := isActiveAt state epoch i
     let upcoming (i : ℕ) := isActiveAt state (epoch + 1) i
@@ -1468,8 +1468,8 @@ theorem effectiveRise_le_pq_credits
       by_cases electra : .pectra ≤ F
       swap
       · have notPq : ¬ Fork.pq ≤ F := fun pq => electra (Nat.le_trans (by decide) pq)
-        simp only [withdrawalMaxEffectiveBalance, electra, notPq, decide_false, Bool.false_and,
-          Bool.false_eq_true, ↓reduceIte, ne_eq, not_true_eq_false] at differ
+        simp only [withdrawalMaxEffectiveBalance, electra,
+          ↓reduceIte, ne_eq, not_true_eq_false] at differ
       have low := minActivation_le_withdrawalMax caps electra vR
       omega
     have one := rise_one (EB := effective i) (effY := effectiveAt y i - tailS.mergeGain i)
