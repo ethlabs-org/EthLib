@@ -15,6 +15,17 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### A witness for the PQ honest-key premise
+
+pq-orbit-swarm task 434, part 2.
+
+- Changed: `upgradeToPq_carried` (`Proofs/Transition/Totality/RunUpgrades.lean`) is public. The witness reads the pending deposits, inactivity scores and slashings that the upgrade carries.
+- New: `upgradeToPq_exitBalanceToConsume` (same file): the upgrade carries the exit balance left to consume.
+- Changed: `size_beaconCommitteeOf` (`Proofs/Transition/Totality/PtcWindow.lean`) is public. The witness bounds the size of a beacon committee with it.
+- New: `upgradeToPq_hashAndDeposits` (`Proofs/Transition/Totality/RunUpgrades.lean`): the upgrade keeps the latest block hash, and at most the pending deposits.
+- New control: `HonestKeysWitness.pqProposalConditions_after` (`review/pq-ring/PqRing/HonestKeysWitness.lean`): `PqProposalConditions` at a state upgraded from a constructed Heze state, under one signing premise on the proposer's key.
+- New: `BeaconState.sized_of_counts` (`Proofs/ForkChoice/FastConfirmation/HeldStatesSized.lean`): from PQ a state whose twelve progressive lists count below `2^256` is sized. `ChainHolds.sized` now ends with it, with no change in statement.
+
 ### The balance charge weights on one real crossing
 
 pq-orbit-swarm task 466 adds controls only; no statement changes.
