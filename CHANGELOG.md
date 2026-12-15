@@ -15,6 +15,58 @@ pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, wh
   Old hypothesis at the window's end: the validator exits after the epoch. New: it cannot withdraw in full in the epoch, and if it is slashed there it also exits after the epoch.
 - Unchanged statements: `run_floor`, `block_floor`, `boundary_floor`, `boundary_fall` and `processParentExecutionPayload_floor` keep their statements, now as corollaries.
 
+### The honest core quorum of plausible liveness from one margin
+
+pq-orbit-swarm task 429 adds `Proofs/HonestCoreQuorum.lean`.
+
+- New: `quorum_of_x` and `quorum_of_genesis`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the core's rise `R` and the honest fall `F` between states reached from `x`, by `e + 2`, as open premises.
+- New: `quorum_of_margins`, `quorum_next_epoch`, `quorum_two_epochs`, `quorum_of_margin`, `updateMargin_of_x`, `Run.core_two_epochs`, `heldCore_of_run_next`, `Run.UpdateAt.honestQuorum`, `Run.UpdateAt.heldCore_after`, `Run.UpdateAt.within`, `Run.UpdateAt.coreEntryBalance_eq`, `Run.coreEntryBalance_le_of_same_epoch`.
+- New: `computeCoreIndicesFrom_honestQuorum` and `updateWritten_honestQuorum`: one core update keeps the honest two thirds given twice its budget, with a slack.
+- New: `stake_le_sdiff_add_card`, `stake_balanceAt_of_validators`, `committees_card_le_slotCommitteeMembers`, `committees_card_le_of_sized`, `count_of_run`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumControl.lean`): `last_slot_term_needed` and `honestCoreMargin_mainnet`.
+- No existing statement changes.
+
+### The crossing carry bounds hold on every successful run
+
+pq-orbit-swarm task 449 adds `Run.upgradeCarries_le_of_run` and `Run.upgradeCarries_le_of_separated` (`ExitReserveBound.lean`), and `Run.upgradeCarryExcess_le_of_run` and `Run.upgradeCarryExcess_le_of_separated` (`PinCarriesDrain.lean`).
+
+- New: the `_of_run` forms drop `electra : .pectra ≤ x.fork` with no other premise: a successful step into PQ starts at Heze.
+- New: `Step.hegota_le_of_pq` (`EffectiveFall.lean`), that fact.
+- New: the `_of_separated` forms take `separated : config.ForkEpochsSeparated` and `twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat` in place of `electra`; `twoSlots_mainnet` and `twoSlots_minimal` discharge `twoSlots`.
+- Changed: `processUpgrades_not_pq_of_lt` is public.
+- `Run.upgradeCarries_le` and `Run.upgradeCarryExcess_le` are unchanged.
+  An attempted slot that runs the Electra and PQ upgrades together fails at the upgrade to PQ; a successful one does not exist, so the `_of_run` forms cover every run (PQ-FORK, task 437).
+
+### The weak subjectivity and leak stake theorems hold before PQ only
+
+pq-orbit-swarm task 444.
+From PQ their trusted set is the core and the orbit, and with the core as the justifying set their set-change premise fails once the orbit holds more than 7.5% of the core's stake, even with no turnover.
+
+- Changed: `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` take `(_beforePq : fork < .pq)` after `electra`.
+  Old: `accountable_safety_of_weakSubjectivityPeriod electra periodOk …`. New: `accountable_safety_of_weakSubjectivityPeriod electra beforePq periodOk …`.
+- New: `weakSubjectivityChange_not_of_heavyOrbit` (from PQ, the old `change` is false at zero turnover with a heavy orbit) and `heavyOrbit_mainnet` (decided mainnet controls).
+- Changed: for the same reason, `twoThirds_of_effectiveBalance_le`, `twoThirds_of_leak` (`InactivityLeakStake.lean`), `twoThirds_of_leakRun` and `twoThirds_of_leakRun_start` hold before PQ only: from PQ two thirds of the core and the orbit need not be two thirds of the core.
+  They take `(before : fork < .pq)` and drop `inRange` and `activeSets`, which are trivial before PQ.
+  Old: `twoThirds_of_leakRun altair apart … within inRange activeSets unnamed …`. New: `twoThirds_of_leakRun altair before apart … within unnamed …`; the stake theorems take `before` where `inRange activeSets` stood.
+  The PQ forms are `twoThirds_of_coreBalance_le`, `twoThirds_of_leakRun_core` and `twoThirds_of_coreTarget_leakRun`.
+- New: `orbitVoters_mainnet`, the decided control: the whole orbit and 3,414 core seats hold two thirds of 8,192 equal seats, while 3,414 is below two thirds of the 6,144 core seats.
+
+### The carries that PQ inherits are charged, not assumed
+
+pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it is removed, and each reader charges the inherited carry as a term read at a state.
+
+- Removed: `PinUpgradeCarries`, `PinInheritedCarries`, `PinInheritedCarries.of_upgrade` and `PinUpgradeCarries.of_inherited`.
+  At 34.8M ETH active a Heze booking can leave 1,036 ETH at the crossing against PQ's 512 ETH (`upgradeCarry_counterexample_queue`).
+- New (`QuorumReserve.lean`): `exitCarryExcess`, `consolidationCarryExcess`, `queueCarryExcess` and `pinCarryExcess`, what a state's queues carry above two caps where the carry still counts; `pinExitChurn` and `pinConsolidationChurn` move there from `PinInheritedCarries.lean`.
+- New: `Run.pinCarries_within`, `pinCarryExcess_eq_zero_of_moved`, `queueCarryExcess_eq_zero_of_past` and `Run.upgradeCarryExcess_le` (`PinCarriesDrain.lean`); `Run.upgradeCarries_le`, `DepartureQueueTrace.left_le_cap` and `trace_window_selected_carry_le` (`ExitReserveBound.lean`). `pinCoreTotal_bounds` moves to `PinCarriesDrain.lean`.
+- New controls: `upgradeCarry_counterexample_churns`, `upgradeCarry_counterexample_queue`, `upgradeCarry_counterexample_guard`, `upgradeCarry_counterexample_excess`, `upgradeCarryExcess_mainnet` and `upgradeCarry_counterexample_highCap`.
+- Changed: `pinPostEnvelope config preset depth carry` and `pinDeepCoreCharge config preset depth cohort carry` take the carry; `pinCoreReserve` passes `pinCarryExcess finalizedState`.
+- Changed: `PinRunExitLaw` bounds the bookings by `pinPostEnvelope … (pinCarryExcess fin)`; `pinRunExitLaw_of_run` drops `carries`; `Run.pinPostBookings_le` drops `carries`, takes `toFin` and `finToSplit`, and adds `pinCarryExcess fin`.
+- Changed: the six `Execution.confirmedWalk_end_on_honest_heads_pq*` theorems drop `carries`.
+- Changed: `CoreMembershipLaw` drops `PinUpgradeCarries` and adds `5 * pinCarryExcess x.state` to the budget; `AccountableDriftBoundPq` drops it and adds `10 * pinCarryExcess x.state`; `derivedDrift_le_coreDrift` drops `carries` and adds `5 * pinCarryExcess x.state`.
+  Task 374's restated budget moves the weight 5 to 2.
+- On mainnet the term is at most 825 ETH when every covered pre-PQ total is at most 34.8M ETH, 524 ETH at the counterexample (its exit part; the consolidation part is zero there), and 0 once the queues moved under PQ.
+
 ### A departure charge is exact across the upgrade for a validator active after it
 
 pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
