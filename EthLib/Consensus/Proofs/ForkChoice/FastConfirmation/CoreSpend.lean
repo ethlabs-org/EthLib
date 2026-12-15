@@ -197,13 +197,11 @@ theorem seatPrice_mainnet : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toN
 
 /-- The fewest epochs whose 449 ETH budget covers a third of a full mainnet core: 32,691.
 
-A full core at the cap and a 32 ETH orbit read an exit churn of 449 ETH (`SlashedThird.exitChurn`).
+449 ETH is the churn of a full capped core and 1,024 orbit members at 32 ETH (`exitChurn`).
 
 The carry at the start is below three caps.
 
-A third is the smallest set whose loss blocks justification, `CORE_SIZE / 3 + 1`: 2,390 seats.
-
-Each costs three caps. -/
+A third, the smallest set whose loss blocks justification, is `CORE_SIZE / 3 + 1`: 2,390 seats. -/
 theorem displacementThird_449_mainnet (carry d : ℕ)
     (within : carry < 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (spent : (Config.mainnet.CORE_SIZE.toNat / 3 + 1) *

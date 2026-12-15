@@ -11422,9 +11422,14 @@ pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the for
   Each count is `displacementThird_449_mainnet` and the like, tight for the inequality (`displacementThird_449_tight` and the like).
   No run that realizes the largest carry, the rankings or that throughput is exhibited.
   At 512 ETH the spend divides exactly, and the carry's strict bound adds the last epoch.
-  A full core at the cap cannot read a churn below 448 ETH: the core alone is 7,168 × 2,048 ETH = 14,680,064 ETH of active stake, and the exit churn, which is also the core entry churn, is that total over 32,768, 448 ETH, or more.
-  With an orbit of 1,024 members at 32 ETH it is 449 ETH (`SlashedThird.exitChurn`), and with an orbit at the cap 512 ETH, so the two columns are the rates a full capped core reads.
-  - **Statement change (pq-orbit-swarm task 464).** The 386 ETH counts were the light-orbit churn at 6,144 seats, a rate that no state of the table reads at 7,168 seats; they were true for that rate and overstated the pacing.
+  A full core at the cap cannot read a churn below 448 ETH.
+  The core alone is 7,168 × 2,048 ETH = 14,680,064 ETH of active stake, and the exit churn, which is also the core entry churn, is the active total over 32,768: 448 ETH or more.
+  With an orbit of 1,024 members at 32 ETH it is 449 ETH (`SlashedThird.exitChurn`).
+  It rises by 1 ETH for each further 32,768 ETH of orbit stake, to 512 ETH with an orbit at the cap.
+  A count at a rate bounds only the states whose churn is at most that rate.
+  So the 512 ETH column bounds every full capped core, and the 449 ETH column one whose orbit holds less than 65,536 ETH.
+  - **Statement change (pq-orbit-swarm task 464).** The 386 ETH counts were at the light-orbit churn at 6,144 seats, a rate that no state of the table reads at 7,168 seats.
+    They were true for that rate and overstated the pacing; 449 ETH is the light-orbit churn at 7,168 seats.
     ```text
     old: displacementThird_386_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 386 ETH) : 38026 ≤ d
     new: displacementThird_449_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 449 ETH) : 32691 ≤ d

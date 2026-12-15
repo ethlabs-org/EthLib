@@ -11,7 +11,7 @@ Not yet released.
 
 pq-orbit-swarm task 464.
 
-- Changed: `displacementThird_386_mainnet`, `displacementTwoThirds_386_mainnet` and their `_tight` forms are renamed `_449` and state 449 ETH an epoch, the exit churn of a full capped core with a 32 ETH orbit; the counts move from 38,026 to 32,691 and from 76,052 to 65,381 epochs. A full capped core cannot read 386 ETH, the churn at 6,144 seats.
+- Changed: `displacementThird_386_mainnet`, `displacementTwoThirds_386_mainnet` and their `_tight` forms are renamed `_449` and state 449 ETH an epoch. That is the exit churn of a full capped core with 1,024 orbit members at 32 ETH. The counts move from 38,026 to 32,691 and from 76,052 to 65,381 epochs. A full capped core reads at least 448 ETH, so it cannot read 386 ETH, the churn at 6,144 seats.
 
 ### PQ known answers at 160-bit leanXMSS
 
