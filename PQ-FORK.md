@@ -8,6 +8,27 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## What the upgrade exits, and what happens to its queue entries (pq-orbit c9ff9d9a8, pq-orbit-swarm task 432)
+
+On the base branch the upgrade merges nothing (`compute_validators`, fork.md:126-170). `Proofs/Transition/UpgradeExitsPq.lean` states the result in `upgradeToPq_exits`.
+
+- **Partition** (`upgradeToPq_partition`, `upgradeToPq_builder_partition`): after `remove_unfinalized_pq_registrations`, each validator is keyed or other.
+  - A keyed validator has a registration that the upgrade reads. It takes its key and VRF root and keeps every other field.
+  - An other validator takes the derived key and root. Its exit becomes `min(old, F)`, and unless it is slashed its withdrawable epoch becomes `min(old, F + 16,384)`. Every other field stays.
+  - A builder is keyed, or takes the derived key and a withdrawable epoch of `min(old, F)`.
+- **Conservation** (`upgradeToPq_conserved`, `upgradedValidator_kept`): balances, effective balances, slashed flags, credentials and activation epochs stay. The pending-deposit total falls only by task 420's case (d) (`upgradeToPq_depositLedger`). The exit and consolidation churn are carried (`upgradeToPq_departureQueues`).
+- **What leaves** (`upgradeToPq_exited_unregistered`, `upgradeToPq_activeStake`): a validator active before the upgrade and not after has no registration that the upgrade reads. From the upgrade epoch on, the active stake is that of the keyed validators. pq-orbit-swarm task 433 treats the validators that stay active.
+
+### What happens to the queue entries of a validator that the upgrade exits
+
+Each of these entries is a staker's balance. In plain words:
+
+1. **A pending partial withdrawal lapses, and the balance stays.** The validator now has an exit epoch, so it is no longer eligible for a queued partial withdrawal. The withdrawal step removes the entry without paying it (`isEligibleForPartialWithdrawals_of_exiting`). The amount stays in the balance, and the sweep pays the whole balance once the validator is withdrawable.
+2. **A pending deposit top-up waits, then is paid.** The deposit stays in the queue, keyed to the validator's derived key, and still reaches it (`upgradeToPq_topUp_status`). While the validator has exited but is not yet withdrawable, the deposit step moves it to the end of the queue. Once the validator is withdrawable, the step credits it without churn, and the sweep pays it out.
+3. **A pending consolidation whose source the upgrade exits still moves to its target, at its booked time.** The source's exit falls to `F`. Its withdrawable epoch, when the move happens, stays at the booked `W` unless `W > F + 16,384` (`upgradeToPq_source_withdrawable`). That needs a consolidation backlog of more than about 72 days at the fork. The churn booked for the exit is not returned: `consolidation_balance_to_consume` and `earliest_consolidation_epoch` are carried, so no later consolidation speeds up.
+   - **Accepted exception, reported as a finding on pq-orbit-swarm task 432 (rank: low).** When `W > F + 16,384`, the source becomes withdrawable earlier than the entries queued ahead of it. The consolidation pass stops at the first source that is not ready (`passPendingConsolidations_blocked`). If an entry ahead is still waiting, the sweep pays the source in full to the source's own withdrawal address first (`isFullyWithdrawableValidator_of_withdrawable`). The entry later moves nothing to the target. The stake is not lost, but it reaches the source's address instead of the target. A target may belong to another owner, since `process_consolidation_request` does not compare their addresses.
+4. **A pending consolidation whose target the upgrade exits still moves.** The pass reads nothing of the target but its balance, so the source's stake moves in as booked (`passPendingConsolidations_moves`). The sweep then pays it from the target's withdrawable epoch.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**

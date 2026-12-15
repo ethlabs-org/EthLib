@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### What the upgrade exits, and its carried queue entries (pq-orbit-swarm task 432)
+
+- **New:** `upgradeToPq_exits` (`Proofs/Transition/UpgradeExitsPq.lean`) states the partition into keyed and other validators and builders, conservation, the carried churn, and the active stake after the upgrade.
+- **New:** `upgradedValidator`, `upgradeKeyed`, `upgradeToPq_partition`, `upgradeToPq_builder_partition`, `upgradeToPq_conserved`, `upgradeToPq_exited_unregistered`, `upgradeToPq_activeStake` and `upgradePqData_eq_none`.
+- **New:** the fate of a carried entry of an exited validator: `isEligibleForPartialWithdrawals_of_exiting`, `upgradeToPq_topUp_status`, `upgradeToPq_source_withdrawable`, `passPendingConsolidations_moves`, `passPendingConsolidations_blocked` and `isFullyWithdrawableValidator_of_withdrawable`. `PQ-FORK.md` states the four outcomes.
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
