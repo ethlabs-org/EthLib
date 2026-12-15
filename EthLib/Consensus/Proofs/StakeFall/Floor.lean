@@ -137,7 +137,7 @@ theorem actualBalanceAt_le_of_notLowered {fork : Fork} {s t : BeaconState preset
 
 /-- From PQ, a block keeps the floor of a validator that cannot withdraw in full.
 
-The floor is the smaller of its balance and its effective balance before the block.
+The floor is the smaller of its balance before the block and an amount `L` within its cap.
 
 After the block, its balance plus what the block's recorded passes charge it is at least the floor.
 
@@ -152,8 +152,9 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
     (later : getCurrentEpoch s < val.withdrawableEpoch)
     (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork val)
+    (L : Nat) (limit : L ≤ (withdrawalMaxEffectiveBalance preset fork val).toNat)
     (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
-    min (actualBalanceAt ⟨fork, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+    min (actualBalanceAt ⟨fork, s⟩ v.toNat) L ≤
       actualBalanceAt ⟨fork, t⟩ v.toNat + charged v.toNat events := by
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) pq
@@ -179,8 +180,17 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
     (RegistryLifecycle.of_data (congrArg (·.data) inputValidators)).trans
       (registryLifecycle_processOperations operatedOk)
   -- The payload of the parent keeps the floor and the record of the validator.
-  obtain ⟨wp, foundP, effP, laterP, -, floorP⟩ :=
+  obtain ⟨wp, foundP, -, laterP, -, -⟩ :=
     processParentExecutionPayload_floor caps ordered paid lifeTail found later capped exiting
+  have floorP := processParentExecutionPayload_capFloor paid found limit
+  -- The payload lowers no cap, so `L` stays within the cap of the record.
+  have limitP : L ≤ (withdrawalMaxEffectiveBalance preset fork wp).toNat := by
+    obtain ⟨wp', foundP', raised⟩ :=
+      Internal.withdrawalMaxEffectiveBalance_processParentExecutionPayload caps paid v.toNat val
+        found
+    rw [foundP, Option.some.injEq] at foundP'
+    subst wp'
+    exact limit.trans (UInt64.le_iff_toNat_le.mp raised)
   have sizeP := (effectiveKept_parentPayload paid).2
   have slotP := (frame_processParentExecutionPayload paid).slot
   have headedWithin : run.headed.RegistryWithinLimit := by
@@ -198,7 +208,7 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
       actualBalanceAt ⟨fork, run.headed⟩ v.toNat = actualBalanceAt ⟨fork, run.parented⟩ v.toNat :=
     (congrArg (fun st => actualBalanceAt ⟨fork, st⟩ v.toNat) headedEq).trans rfl
   have executionFloor := processBlockExecution_floor headedWithin (run.executedOk bellatrix)
-    headedFound headedLater
+    headedFound headedLater L (.inr limitP)
   -- The replay of the block runs the same steps and records their passes.
   unfold gloasBlockBalanceReplay at replayed
   simp only [bind_ok_iff, notHeze, notBefore, ↓reduceDIte] at replayed
@@ -255,10 +265,9 @@ theorem block_floor {fork : Fork} (pq : .pq ≤ fork) {s t : BeaconState preset 
     have := inputSame.2
     rw [StateBeforeOperationsRun.result, run.votedSkipped heze] at this
     simp only [actualBalanceAt, this]
-  rw [effP] at executionFloor
   rw [headedBalance] at executionFloor
   have minLe := Nat.min_le_left (queuePaidOf run.headed v)
-    (val.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat)
+    (L - preset.MIN_ACTIVATION_BALANCE.toNat)
   omega
 
 /-- One recorded pass keeps the balance plus the charge from falling, if the pass itself does. -/
@@ -339,27 +348,30 @@ theorem pendingConsolidations_pass {fork : Fork} {s t : BeaconState preset fork}
   cases ok
   exact ⟨result, passed, rfl⟩
 
-/-- From PQ, the slot that ends an epoch lowers an effective balance by a charged amount.
+/-- From PQ, the slot that ends an epoch: the floor of a balance, and the fall of an effective one.
 
 Take a validator at the last state `z` of an epoch that exits after the next epoch starts.
+
+Its balance after the slot, plus the charges of the slot's recorded passes, is at least its balance.
 
 Its effective balance after the slot is at least its old value less three amounts.
 
 They are an increment less one Gwei, and the charges of the slot's recorded passes.
 
 The third is how far its effective balance lies above its balance at `z`, if it does. -/
-theorem boundary_fall {z y : ForkedBeaconState preset}
+private theorem boundary_step {z y : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
-    (bands : preset.IncrementWithinUpwardBand)
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
     (capped : EffectiveBalancesCapped z.state) (ordered : ExitsOrdered y.state)
     (matched : BalancesMatch y.state)
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
-    old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
-      (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
-        min (actualBalanceAt z i) old.effectiveBalance.toNat) := by
+    actualBalanceAt z i ≤ actualBalanceAt y i + charged i events ∧
+      (preset.IncrementWithinUpwardBand →
+        old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
+          (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
+            min (actualBalanceAt z i) old.effectiveBalance.toNat)) := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have yEq : y = ⟨z.fork, advanced⟩ := processUpgrades_eq_of_pq pq upgraded
   obtain ⟨run, advancedEq⟩ := advanceSlot_steps advancedOk
@@ -425,7 +437,6 @@ theorem boundary_fall {z y : ForkedBeaconState preset}
     rcases capCases with rfl | rfl
     · exact UInt64.le_refl _
     · exact cappedMid
-  have fall := update_fall bands capLe effOk
   have effY : effectiveAt ⟨z.fork, advanced⟩ i = eff'.toNat := by
     simp [effectiveAt, yValidators, atUpdated]
   have balMid : actualBalanceAt ⟨z.fork, middle⟩ i = balanceMid.toNat := by
@@ -500,9 +511,55 @@ theorem boundary_fall {z y : ForkedBeaconState preset}
     simp only [actualBalanceAt, justifiedBalance, scoredBalance, registeredBalance,
       resetBalance] at cachedBalance rewarded depositsLe consolidationsLe ⊢
     omega
-  rw [eventsEq, charged_append, crossingsFree, effY]
+  have yBalance : actualBalanceAt ⟨z.fork, advanced⟩ i = actualBalanceAt ⟨z.fork, middle⟩ i := by
+    simp only [actualBalanceAt, yBalances]
+  rw [eventsEq, charged_append, crossingsFree]
+  refine ⟨by rw [yBalance]; omega, fun bands => ?_⟩
+  have fall := update_fall bands capLe effOk
+  rw [effY]
   rw [effMid] at fall
   rw [balMid] at floor
   omega
+
+/-- From PQ, the slot that ends an epoch lowers an effective balance by a charged amount.
+
+Take a validator at the last state `z` of an epoch that exits after the next epoch starts.
+
+Its effective balance after the slot is at least its old value less three amounts.
+
+They are an increment less one Gwei, and the charges of the slot's recorded passes.
+
+The third is how far its effective balance lies above its balance at `z`, if it does. -/
+theorem boundary_fall {z y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
+    (bands : preset.IncrementWithinUpwardBand)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (capped : EffectiveBalancesCapped z.state) (ordered : ExitsOrdered y.state)
+    (matched : BalancesMatch y.state)
+    {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
+    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
+    old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
+      (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
+        min (actualBalanceAt z i) old.effectiveBalance.toNat) :=
+  (boundary_step ok pq next replayed capped ordered matched found stays).2 bands
+
+/-- From PQ, the slot that ends an epoch keeps the floor of a balance.
+
+Take a validator at the last state `z` of an epoch that exits after the next epoch starts.
+
+Its balance after the slot, plus the charges of the slot's recorded passes, is at least its balance.
+
+The pending consolidations pay out only a source that can withdraw, and so has exited. -/
+theorem boundary_floor {z y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (capped : EffectiveBalancesCapped z.state) (ordered : ExitsOrdered y.state)
+    (matched : BalancesMatch y.state)
+    {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)
+    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
+    actualBalanceAt z i ≤ actualBalanceAt y i + charged i events :=
+  (boundary_step ok pq next replayed capped ordered matched found stays).1
 
 end EthLib.Consensus.StakeFall

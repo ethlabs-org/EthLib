@@ -1022,20 +1022,26 @@ private theorem builders_unflagged_zero {f : Fork} {s : BeaconState preset f}
 
 /-- Take a validator that cannot withdraw in full, in a registry within its limit.
 
-The withdrawals of a payload leave it at least the smaller of its balance and its effective balance.
+Take an amount `L` within its effective balance or within its largest effective balance.
 
-From that, subtract what the queued partial withdrawals pay it. -/
+The withdrawals of a payload leave it at least the smaller of its balance and `L`.
+
+From that, subtract what the queued partial withdrawals pay it.
+
+The sweep pays only what lies above the largest effective balance, which is then its own. -/
 private theorem withdrawals_floor {f : Fork} {s t : BeaconState preset f}
     {capella : .shapella ≤ f} {payload : Until .glamsterdam f (ExecutionPayload preset f)}
     (within : s.RegistryWithinLimit)
     (computed : processWithdrawals s capella payload = .ok t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    (later : getCurrentEpoch s < val.withdrawableEpoch) :
-    min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+    (later : getCurrentEpoch s < val.withdrawableEpoch) (L : ℕ)
+    (limit : L ≤ val.effectiveBalance.toNat ∨
+      L ≤ (withdrawalMaxEffectiveBalance preset f val).toNat) :
+    min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤
       actualBalanceAt ⟨f, t⟩ v.toNat +
         min (queuePaidOf s v)
-          -- That amount is capped at its effective balance above the activation balance.
-          (val.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
+          -- That amount is capped at `L` above the activation balance.
+          (L - preset.MIN_ACTIVATION_BALANCE.toNat) := by
   -- From Gloas an empty parent pays no withdrawals.
   by_cases skipped : ∃ gloas : .glamsterdam ≤ f, isParentBlockFull s gloas = false
   · obtain ⟨gloas, empty⟩ := skipped
@@ -1127,13 +1133,17 @@ private theorem withdrawals_floor {f : Fork} {s t : BeaconState preset f}
       rw [read, Option.some.injEq] at read'
       subst balance'
       simp only [withdrawnFrom_append, zeros.1, zeros.2, Nat.zero_add, Nat.add_zero] at sum
-      rcases kind with ⟨full, -⟩ | ⟨-, cap, -, -, capped, excess, amount⟩
+      rcases kind with ⟨full, -⟩ | ⟨-, cap, sweepCap, -, capped, excess, amount⟩
       · simp only [isFullyWithdrawableValidator, Bool.and_eq_true, decide_eq_true_eq] at full
         exact absurd full.1.2 (UInt64.not_le.mpr later)
       · -- The sweep takes what lies above its cap, which is its effective balance.
         rw [amount, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt excess)] at total
         have above := UInt64.lt_iff_toNat_lt.mp excess
-        rw [← capped] at above total
+        have capLe : L ≤ cap.toNat := by
+          rcases limit with low | low
+          · rwa [← capped]
+          · have same : cap = sweepMaxEffectiveBalance preset f val := sweepCap
+            rwa [same]
         omega
     · -- Otherwise only the queued partial withdrawals pay it.
       have zero : withdrawnFrom sweep v = 0 := withdrawnFrom_eq_zero fun w member same => by
@@ -1159,19 +1169,19 @@ theorem processBlockExecution_floor {f : Fork} {s t : BeaconState preset f}
     {bellatrix : .bellatrix ≤ f} (within : s.RegistryWithinLimit)
     (computed : processBlockExecution config checks engine s body bellatrix = .ok t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    (later : getCurrentEpoch s < val.withdrawableEpoch) :
-    min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+    (later : getCurrentEpoch s < val.withdrawableEpoch) (L : ℕ)
+    (limit : L ≤ val.effectiveBalance.toNat ∨
+      L ≤ (withdrawalMaxEffectiveBalance preset f val).toNat) :
+    min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤
       actualBalanceAt ⟨f, t⟩ v.toNat +
-        min (queuePaidOf s v)
-          (val.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
+        min (queuePaidOf s v) (L - preset.MIN_ACTIVATION_BALANCE.toNat) := by
   obtain ⟨run, rfl⟩ := processBlockExecution_ok computed
   -- Before Capella no withdrawals run.
-  have floor : min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+  have floor : min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤
       actualBalanceAt ⟨f, run.withdrawn⟩ v.toNat +
-        min (queuePaidOf s v)
-          (val.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
+        min (queuePaidOf s v) (L - preset.MIN_ACTIVATION_BALANCE.toNat) := by
     by_cases capella : .shapella ≤ f
-    · exact withdrawals_floor within (run.withdrawnOk capella) found later
+    · exact withdrawals_floor within (run.withdrawnOk capella) found later L limit
     · rw [run.withdrawnBefore (Nat.lt_of_not_le capella)]
       omega
   -- The fields written after the withdrawals keep the balances.
@@ -1380,6 +1390,33 @@ theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconSta
       exact UInt64.le_trans capped raised
     · simp only [Pi.zero_apply, Nat.add_zero] at down
       omega
+
+/-- From Gloas, the payload of the parent leaves a validator at least the smaller of two amounts.
+
+They are its balance and any amount `L` within its largest effective balance.
+
+A switch to compounding credentials lowers a balance only to the activation balance.
+
+That is the largest effective balance of a validator that did not compound before. -/
+theorem processParentExecutionPayload_capFloor {f : Fork} {s parented : BeaconState preset f}
+    {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f}
+    (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
+    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    {L : ℕ} (limit : L ≤ (withdrawalMaxEffectiveBalance preset f val).toNat) :
+    min (actualBalanceAt ⟨f, s⟩ v.toNat) L ≤ actualBalanceAt ⟨f, parented⟩ v.toNat := by
+  have electra : .pectra ≤ f := Nat.le_trans (by decide) gloas
+  obtain ⟨conv, ledger, -⟩ := BlockLedger.ledger_processParentExecutionPayload computed
+  by_cases converted : v ∈ conv
+  · have fresh := ledger.fresh v converted val found
+    have lowered := ledger.lowered v converted (Finset.notMem_empty v)
+    have small : withdrawalMaxEffectiveBalance preset f val = preset.MIN_ACTIVATION_BALANCE := by
+      simp [withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, fresh]
+    rw [small] at limit
+    simp only [Pi.zero_apply, Nat.add_zero] at lowered
+    omega
+  · have down := ledger.down v (Finset.notMem_empty v) converted
+    simp only [Pi.zero_apply, Nat.add_zero] at down
+    omega
 
 /-- A validator unslashed at the end of a step was unslashed before it. -/
 private theorem unslashed_before {x y : ForkedBeaconState preset}
@@ -1591,7 +1628,7 @@ private theorem block_floor {f : Fork}
             (wp.effectiveBalance.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
     by_cases bellatrix : .bellatrix ≤ f
     · exact processBlockExecution_floor headedWithin (run.executedOk bellatrix) headedFound
-        headedLater
+        headedLater _ (.inl (Nat.le_refl _))
     · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
       omega
   have queue : blockQueuePaid (config := config) (checks := checks) s block v =
