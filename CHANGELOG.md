@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Requests for a moved source of the upgrade change nothing (pq-orbit-swarm task 385, corollary)
+
+No existing statement changes.
+
+- **New:** `upgradeToPq_exitingAt_of_moved` (`Proofs/Transition/ExitedRequests.lean`): after a successful upgrade, the source of each applied consolidation is `ExitingAt` the state after it.
+- **New:** `Run.processWithdrawalRequest_unchanged_of_moved`, `Run.processConsolidationRequest_unchanged_of_source_moved`, `Run.processConsolidationRequest_unchanged_of_target_moved` and `Run.processVoluntaryExitRequest_unchanged_of_moved`: along a run from the state after the upgrade, a request whose key EthLib's lookup resolves to a moved source returns the state unchanged, for a call that succeeds.
+  The consolidation forms include a request with one key for both, which may only switch that validator to compounding.
+  The `_xmss_` forms take the pin's lookup; the upgrade gives the registry the request form that they need, and the run keeps it.
+- Nothing is claimed about the balance of a moved source: a later pending deposit can credit it (`upgradeToPq_pendingDeposit_credit_of_moved`).
+  Nothing depends on how the upgrade treats unregistered validators (pq-orbit-swarm issue 378).
+
 ### Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372, second part)
 
 These facts are about the registration pass that pq-orbit-swarm task 382's second part ports, with its credential switch, its target rule (a self-registration) and its merge loop with the compounding skip.
