@@ -47,7 +47,8 @@ theorem header98 : processBlockHeader s98 block98 = .ok h98 := by
   | ok a =>
     simp only [computed, Except.toOption, Option.map_some, Option.some.injEq] at checked
     obtain ⟨root, rooted, rfl⟩ := processBlockHeader_eq computed
-    refine congrArg Except.ok (eq_of_withoutBodyRoot (eq_of_stateEq checked (by unfold h98; rfl)) ?_)
+    refine congrArg Except.ok
+      (eq_of_withoutBodyRoot (eq_of_stateEq checked (by unfold h98; rfl)) ?_)
     unfold h98 bodyRootOf
     simp only [rooted]
 
