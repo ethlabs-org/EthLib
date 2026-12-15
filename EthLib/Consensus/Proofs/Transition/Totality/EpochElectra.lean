@@ -1202,7 +1202,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       have churnOk : getCoreEntryChurnLimit config moved = .ok exit := exitOk
       have churnLe := getExitChurnLimit_le_ceiling exitOk
       obtain ⟨upd, updOk⟩ := processAttestingSetUpdate_exists_ok pq inputs.window ringMoved'
-        inRangeMoved nodupMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
+        inRangeMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
         finalizedMoved inputs.fits (by
           rw [validatorsMovedU]
           intro v member

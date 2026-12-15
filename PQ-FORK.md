@@ -28,7 +28,10 @@ The sections below give the rule, what Lean proves of it, the readers it changes
 
 **Slashed stake can count in the core until it exits.**
 A slashed core member is no longer a candidate (`get_attesting_candidates` drops it), but it stays in the core until its exit epoch, as an active validator stays in Gloas.
-So a core's stake, and the votes FFG counts against it, can include slashed stake for up to the exit delay that `slash_validator` books.
+So the core's total stake, the denominator of the FFG test (`get_total_core_balance`), can include slashed stake for up to the exit delay that `slash_validator` books.
+The target votes, the numerator, do not: `get_core_target_balance` (`getCoreTargetBalance`) counts only unslashed participants in the core.
+So until it exits, a slashed member raises the stake a checkpoint needs without being able to supply it.
+An active slashed member can also leave before its exit epoch, when an entrant displaces it at the bottom of the rank, at the usual price.
 The reference case `slashed_core_validator_stays_until_exit_epoch` pins this.
 Before 5f07d0fe8 the slashed member left at the next update, and its balance funded the entry budget.
 
@@ -60,7 +63,8 @@ The reference cases of 8474b4377 replace EthLib's seven cases of the old rule; e
 
 ### The readers of "a core member is a candidate"
 
-`computeCoreIndicesFrom_spec` now says a core member is a candidate or an active previous member, and `computeAttestingSet_spec` that a set member is a core member or a candidate.
+`computeCoreIndicesFrom_spec` now says a core member is a candidate, or a member of the previous core, read by `getAttestingSet` at the epoch before, that is in the registry and active at the epoch.
+`computeAttestingSet_spec` says that a set member is a core member or a candidate.
 Each reader was checked for a use of "core members are unslashed":
 
 | Reader | Uses | Unslashed used? | Now |
@@ -68,7 +72,7 @@ Each reader was checked for a use of "core members are unslashed":
 | `processAttestingSetUpdate_spec` (AttestingSetUpdate) | members active and in the registry | no | statement kept; the active-member branch supplies it |
 | `computeUpgradeAttestingSet_spec` (UpgradeAttestingSets) | members are candidates | no | statement kept; the upgrade core is filtered by the candidates |
 | `written_live` (PinBridgeBound, private) | written members active and unslashed | **yes** | restated to written members outside the core read, which are entrants and so candidates; its only reader, `event_mem_envelope`, applies it to admitted keys, so no public statement changes |
-| `PinBridge.native_credits_le_removed` (PinBridgeBound) | a key is credited once per branch, through `written_live` | **yes** | the bound becomes twice the removed stake: a slashed member stays and both updates of a branch can credit it |
+| `PinBridge.native_credits_le_removed` (PinBridgeBound) | a key is credited once per branch, through `written_live` | **yes** | the bound becomes twice the removed stake: a slashed member stays and both updates of a branch can credit it. Example: a member of the split's next core (epoch c + 1), already slashed, with its exit at c + 3 and no displacement; both reads see it slashed, the c + 2 write keeps it, and each update credits its unchanged positive effective balance |
 | AttestingKept (2), RingHolds, CandidateDraws, AttestingSetsSized, AttestingSetsCounted, OrbitSizes, CoreChain, CoreWindow (2), AttestingSetUpdateTotal, UpgradeAttestingSets (`AttestingSetsTagged`) | the state frame and the written epoch only | no | unchanged |
 | Invariants, Frames, ValidatorStep, BalanceNotRaised (2), ActiveKept, RegistryLifecycle (2), SyncCommitteeProvenance, EpochExits | the state frame only | no | unchanged |
 

@@ -31,7 +31,9 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
   ```text
   old: ∀ index ∈ core, index ∈ candidates
   new: ∀ index ∈ core, index ∈ candidates ∨
-         ∃ validator, state.validators.data[index.toNat]? = some validator ∧ isActiveValidator validator epoch = true
+         ∃ previousEpoch previousSet validator, liftArith (subChecked epoch 1) = .ok previousEpoch ∧
+           getAttestingSet state pq previousEpoch = .ok previousSet ∧ index ∈ previousSet.core.data.toList ∧
+           state.validators.data[index.toNat]? = some validator ∧ isActiveValidator validator epoch = true
   ```
 - **Statement change:** `computeAttestingSet_spec` drops its premise that the core holds candidates.
 
@@ -48,14 +50,16 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
          (carry < 3 * B ∨ carry = 0) → (after.coreEntryBalance pq).toNat < 3 * B ∨ (after.coreEntryBalance pq).toNat = 0
   ```
 - **Statement change:** `CoreEntryWithin`, read along a run, so `CoreEntryWithin.of_processEpoch` takes the bound before the epoch.
-  `processAttestingSetUpdate_coreEntry_le` becomes `processAttestingSetUpdate_coreEntry_lt`.
+  `processAttestingSetUpdate_coreEntry_le` becomes `processAttestingSetUpdate_coreEntry_lt`, which now also takes `CoreEntryWithin state`: the carry is kept in a leak, so its bound must hold before.
 
   ```text
   old: (state.coreEntryBalance pq).toNat ≤ MAX_EFFECTIVE_BALANCE_PQ
   new: (state.coreEntryBalance pq).toNat < 3 * MAX_EFFECTIVE_BALANCE_PQ ∨ (state.coreEntryBalance pq).toNat = 0
   ```
-  `runCoreOpeningWithin_of_run`, `Run.coreLedger_of_genesis` and `Run.pinBranchLedger_of_genesis` read `3 * MAX_EFFECTIVE_BALANCE_PQ` as the opening bank, and `safetyMargin_of_entryCarry` six caps in place of two.
-- **Statement change:** `coreEntryChurnCap` and `pinCoreChurn` are the exit churn at the largest PQ total; `pinCoreCharge` and `pinDeepCoreCharge` read `3 * o + d * c`.
+  `runCoreOpeningWithin_of_run`, `Run.coreLedger_of_genesis`, `Run.pinBranchLedger_of_genesis` and `Run.pinRunBranchLedger_of_genesis` read `3 * MAX_EFFECTIVE_BALANCE_PQ` as the opening bank, and `safetyMargin_of_entryCarry` six caps in place of two.
+  So do the premises `PinCoreLedgerLaw` and `PinRunLedgerLaw`: their branch ledger budget goes from `MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn` to `3 * MAX_EFFECTIVE_BALANCE_PQ + d * pinCoreChurn`, a weaker premise that a run from genesis meets.
+- **Statement change:** `coreEntryChurnCap` and `pinCoreChurn` bound the exit churn at the largest PQ total; `pinCoreCharge` and `pinDeepCoreCharge` read `3 * o + d * c`.
+  The bound does not round down to an increment, so for some presets it exceeds the churn the spec computes.
 
   ```text
   old: max EBI ((CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_PQ) / CONSOLIDATION_CHURN_LIMIT_QUOTIENT / 2
@@ -68,7 +72,12 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
   old: (coreRoom : carry + churn + effectiveBalanceSum state < 2 ^ 64)
   new: (coreRoom : carry + churn < 2 ^ 64) (costRoom : 3 * MAX_EFFECTIVE_BALANCE_PQ < 2 ^ 64)
   ```
-  `computeCoreIndicesFrom_exists_ok` no longer takes `membersNodup`.
+  `computeCoreIndicesFrom_exists_ok` no longer takes `membersNodup`, and `processAttestingSetUpdate_exists_ok` no longer takes `nodup : AttestingSetsNodup state` (a strengthening).
+
+  ```text
+  old: (inRange : AttestingSetsInRange state) (nodup : AttestingSetsNodup state)
+  new: (inRange : AttestingSetsInRange state)
+  ```
 - **Statement change:** the `coreEntry` and `movedRoom` fields of `PqEpochInputs`, `PqRunInputs` and `PqEpochSupplyInputs`, and `ChainHolds.movedRoom_pqMainnet`, re-proved from the same supply bound.
 
   ```text
@@ -78,6 +87,8 @@ The budget is the carry plus `get_core_entry_churn_limit`, now the exit churn; i
   New: `getExitChurnLimit_le_ceiling`.
 - **Statement change:** `gloasWeightedChurn_eq_ok_iff` reads `⌊2E/3⌋` at every fork from Gloas and `coreEntryTerm fork exit = ⌊E/3⌋` from PQ; `exitTerm` is removed.
 - **Statement change:** `PinBridge.native_credits_le_removed` bounds the departure credits by twice the removed stake, not once: a slashed member stays and both updates of a branch can credit it.
+  Example: a member of the split's next core, already slashed, with its exit three epochs on and no displacement, is credited at its unchanged effective balance by both updates.
+  It also drops its unused premise `lookahead : preset.MIN_SEED_LOOKAHEAD = 1`.
 - **Statement change:** `computeCoreIndicesFrom_removed_left` and `computeCoreIndicesFrom_ledger` keep their statements; their size and repeat premises are no longer read.
 - `review/pq-ring`: `EntryCredit.Trace` reads `getCoreEntryChurnLimitBeforeDrift`; `EntryCredit.mainnet_period` and `mainnet_period_full_orbit` go from 1,150 and 705 to 1,291 and 775 epochs; `OrbitRedrawControl.small` sets `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` to 1 ETH, so its entry budget is 2 ETH, still below the 32 ETH entrant.
 - Known answers: the seven EthLib `attesting_set_update` cases and the family `pq-attesting-set-update` are removed; the 14 reference cases of pq-orbit 8474b4377 replace the six before, and `pq-reftests` runs them.

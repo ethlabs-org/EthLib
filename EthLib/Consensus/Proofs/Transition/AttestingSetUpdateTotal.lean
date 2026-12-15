@@ -579,7 +579,7 @@ The ring window holds that set, and its members are in the registry.
 The seed of `w` exists, the registry fits the shuffle, and the entry budget fits 64 bits. -/
 theorem processAttestingSetUpdate_exists_ok {fork : Fork} {state : BeaconState preset fork}
     (pq : .pq ≤ fork) (window : RingWindow preset) (ring : RingHolds state (getCurrentEpoch state).toNat)
-    (inRange : AttestingSetsInRange state) (nodup : AttestingSetsNodup state)
+    (inRange : AttestingSetsInRange state)
     (few : state.validators.data.size ≤ 2 ^ 40)
     (seedRoom : (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 +
       preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64)

@@ -180,9 +180,7 @@ private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   obtain ⟨ring, ringOk, ok⟩ := bind_ok_iff.mp ok
   simp only [pure, Except.pure, Except.ok.injEq] at ok
   subst ok
-  obtain ⟨⟨kept, rfl⟩, _, _⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨previousEpoch, previous, _, admitted, previousEpochOk, previousOk, _, _, _, admittedIn,
-    coreFrom, _⟩ := computeCoreIndicesFrom_leaves coreOk
+  obtain ⟨⟨kept, rfl⟩, _, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨writtenEpoch, _, _⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
   have sumEq := (addChecked_ok_iff.mp sumOk).2
@@ -213,21 +211,23 @@ private theorem written_live (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     rw [readCircular_writeCircular ringOk]
     simp [writtenEpoch, bind, Except.bind, pure, Except.pure]
   refine ⟨fits, ?_⟩
-  -- The core read is the set of the epoch before the written one.
-  have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
-  simp only [UInt64.toNat_one] at previousEq
-  have previousIs : previousEpoch = getCurrentEpoch u + 1 := UInt64.toNat_inj.mp (by
-    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-    omega)
-  subst previousIs
-  have readSet : updateRead pq u = previous.core.data.toList.toFinset := heldCore_of_ok previousOk
-  rw [writtenEq, heldCore_of_ok read, coreEq, readSet]
+  rw [writtenEq, heldCore_of_ok read, coreEq]
   intro v member
   obtain ⟨inCore, outside⟩ := Finset.mem_sdiff.mp member
-  -- A written member outside the core read is an entrant, so a candidate.
-  rcases coreFrom v (List.mem_toFinset.mp inCore) with entered | old
-  · exact (getAttestingCandidates_spec candidatesOk).2 v (admittedIn v entered)
-  · exact absurd (List.mem_toFinset.mpr old) outside
+  -- A written member outside the core read is not a retained member, so it is a candidate.
+  rcases coreInside v (List.mem_toFinset.mp inCore) with candidate |
+    ⟨previousEpoch, previous, -, previousEpochOk, previousOk, inPrevious, -, -⟩
+  · exact (getAttestingCandidates_spec candidatesOk).2 v candidate
+  · -- The core read is the set of the epoch before the written one.
+    have previousEq := (Uint64.subChecked_ok_iff.mp (mapError_ok_iff.mp previousEpochOk)).2
+    simp only [UInt64.toNat_one] at previousEq
+    have previousIs : previousEpoch = getCurrentEpoch u + 1 := UInt64.toNat_inj.mp (by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      omega)
+    subst previousIs
+    have readSet : updateRead pq u = previous.core.data.toList.toFinset :=
+      heldCore_of_ok previousOk
+    exact absurd (readSet ▸ List.mem_toFinset.mpr inPrevious) outside
 
 /-- Each exposed admission or displacement belongs to the finalized-state envelope. -/
 private theorem event_mem_envelope {call fin event : BeaconState preset fork} (pq : .pq ≤ fork)
@@ -462,11 +462,14 @@ From pq-orbit 5f07d0fe8 a slashed core member stays in the core until its exit e
 
 So it can be read, already slashed, by both updates of a branch, and each credits it.
 
+For example, take a member of the split's next core, slashed, with its exit three epochs on.
+
+With no displacement, both updates read it, and each credits its unchanged effective balance.
+
 An unslashed key is credited at most once: once it leaves the candidates it leaves the core.
 
 The per-event price comparison is still an input. -/
 theorem native_credits_le_removed {split last : BeaconState preset fork} (pq : .pq ≤ fork)
-    (_lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     {updates : List (BeaconState preset fork)}
     (branch : PinBranchUpdates config checks pq split last updates)
     (short : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + 3)
