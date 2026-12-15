@@ -5,6 +5,7 @@ import EthLib.Consensus.Proofs.LivenessBlock
 import EthLib.Consensus.Proofs.Transition.Totality.Shape
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.RingHolds
+import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -346,5 +347,155 @@ theorem held_after {x : BeaconState Preset.minimal .pq}
   refine ⟨fun pq => (ring pq _).mpr ?_, fun pq => (ring pq _).mpr ?_⟩
   · rw [epoch]; unfold inWindow; decide
   · rw [previous, epoch]; unfold inWindow; decide
+
+/-! ## The budget of the upgraded state -/
+
+/-- The cap of the PQ draws, 2048 ETH, which every validator of `heze` holds. -/
+def cap : Nat := 2048000000000
+
+/-- The budget of the witness: eight validators at the cap. -/
+def budget : Nat := 8 * cap
+
+/-- The witness state differs from `BoundaryControl.heze` only in its registrations. -/
+theorem heze_validators : heze.validators = BoundaryControl.heze.validators := rfl
+
+@[inherit_doc heze_validators]
+theorem heze_slashings_eq : heze.slashings = BoundaryControl.heze.slashings := rfl
+
+@[inherit_doc heze_validators]
+theorem heze_pending_eq : heze.pendingDeposits = BoundaryControl.heze.pendingDeposits := rfl
+
+@[inherit_doc heze_validators]
+theorem heze_scores_eq : heze.inactivityScores = BoundaryControl.heze.inactivityScores := rfl
+
+@[inherit_doc heze_validators]
+theorem heze_deposit_eq :
+    heze.depositBalanceToConsume = BoundaryControl.heze.depositBalanceToConsume := rfl
+
+@[inherit_doc heze_validators]
+theorem heze_exit_eq : heze.exitBalanceToConsume = BoundaryControl.heze.exitBalanceToConsume := rfl
+
+/-- The upgrade's keys change neither the credentials nor the effective balance. -/
+theorem upgradePqKeys_credentials (data : Option (Vector UInt8 72)) (v : Validator) :
+    (upgradePqKeys data v).withdrawalCredentials = v.withdrawalCredentials ∧
+      (upgradePqKeys data v).effectiveBalance = v.effectiveBalance := ⟨rfl, rfl⟩
+
+/-- What the budget reads of `heze`, each by definition: no pending deposit, no slashing, scores
+of 0, no balance to consume, and every balance at the cap.
+
+A kernel decision over these lists does not end here, so each is stated as an equation. -/
+theorem heze_pending : (BoundaryControl.heze.pendingDeposits (by decide)).data.toList = [] := rfl
+
+@[inherit_doc heze_pending]
+theorem heze_slashings : BoundaryControl.heze.slashings.elements = Vector.replicate _ 0 := rfl
+
+@[inherit_doc heze_pending]
+theorem heze_scores :
+    (BoundaryControl.heze.inactivityScores (by decide)).data = Array.replicate 8 0 := rfl
+
+@[inherit_doc heze_pending]
+theorem heze_balances : BoundaryControl.heze.balances.data = Array.replicate 8 2048000000000 := rfl
+
+@[inherit_doc heze_pending]
+theorem heze_deposit : BoundaryControl.heze.depositBalanceToConsume (by decide) = 0 := rfl
+
+@[inherit_doc heze_pending]
+theorem heze_exit : BoundaryControl.heze.exitBalanceToConsume (by decide) = 0 := rfl
+
+/-- Each validator of `heze` has compounding credentials and an effective balance at the cap. -/
+theorem heze_validator_facts : ∀ v ∈ BoundaryControl.heze.validators.data,
+    v.withdrawalCredentials[0] = 2 ∧ v.effectiveBalance.toNat = cap := by
+  unfold cap
+  decide +kernel
+
+/-- Each validator after the upgrade has the credentials and effective balance of one of `heze`. -/
+theorem validator_after_facts {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    ∀ v ∈ x.validators.data, v.withdrawalCredentials[0] = 2 ∧ v.effectiveBalance.toNat = cap := by
+  intro v member
+  obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
+  have size : x.validators.data.size = 8 := by
+    rw [upgradeToPq_validators_size ok]; decide
+  have found := validator_after ok (i := i) (by omega)
+  rw [Array.getElem?_eq_getElem hi, Option.some.injEq] at found
+  rw [found, (upgradePqKeys_credentials _ _).1, (upgradePqKeys_credentials _ _).2]
+  have listed : heze.validators.data[i]'(by
+      have : heze.validators.data.size = 8 := by decide
+      omega) ∈ BoundaryControl.heze.validators.data := by
+    rw [← heze_validators]; exact Array.getElem_mem _
+  exact heze_validator_facts _ listed
+
+/-- A sum read in step over two lists is at most the length times a bound on each term. -/
+private theorem sum_zipWith_le {α β : Type} (f : α → β → Nat) (bound : Nat) :
+    ∀ (l : List α) (m : List β), (∀ a ∈ l, ∀ b ∈ m, f a b ≤ bound) →
+      (l.zipWith f m).sum ≤ l.length * bound
+  | [], _, _ => by simp
+  | _ :: _, [], _ => by simp
+  | a :: l, b :: m, each => by
+    simp only [List.zipWith_cons_cons, List.sum_cons, List.length_cons]
+    have head := each a (by simp) b (by simp)
+    have tail := sum_zipWith_le f bound l m fun a' ha b' hb =>
+      each a' (List.mem_cons_of_mem _ ha) b' (List.mem_cons_of_mem _ hb)
+    rw [Nat.succ_mul]
+    omega
+
+/-- The upgraded state is within the budget of eight validators at the cap, with scores of 0. -/
+theorem withinBudget_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : WithinBudget budget 0 x := by
+  obtain ⟨amounts, scores, -, -, deposit, -, -, -, slashings⟩ := upgradeToPq_carried ok
+  have exit := upgradeToPq_exitBalanceToConsume ok
+  have size : x.validators.data.size = 8 := by
+    rw [upgradeToPq_validators_size ok]; decide
+  have balances : x.balances.data = BoundaryControl.heze.balances.data := by
+    have carried := upgradeToPq_balances (merged := removeUnfinalizedPqRegistrations heze) ok rfl
+    rw [carried]
+    rfl
+  have facts := validator_after_facts ok
+  refine ⟨?_, (shaped_after ok).balancesMatch, ?_, ?_, ?_, ?_, ?_⟩
+  · unfold BeaconState.RegistryWithinLimit; rw [size]; decide
+  · intro v member
+    obtain ⟨credential, effective⟩ := facts v member
+    have prefixed : hasCompoundingWithdrawalCredential v = true := by
+      simp [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential,
+        COMPOUNDING_WITHDRAWAL_PREFIX, credential]
+    simp only [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ Fork.pq by decide, ↓reduceIte,
+      getMaxEffectiveBalance, prefixed]
+    rw [UInt64.le_iff_toNat_le, effective]
+    decide
+  · -- Every term of the stake is the cap, and the queue of deposits is empty.
+    have stake : stakeSum x ≤ budget := by
+      unfold stakeSum budget
+      have := sum_zipWith_le (fun (v : Validator) (b : Gwei) =>
+          max v.effectiveBalance.toNat b.toNat) cap x.validators.data.toList x.balances.data.toList
+        fun v hv b hb => by
+          rw [(facts v (Array.mem_toList_iff.mp hv)).2,
+            show b.toNat = cap from by
+              have := Array.mem_toList_iff.mp hb
+              rw [balances, heze_balances] at this
+              rw [(Array.mem_replicate.mp this).2]; rfl]
+          simp
+      simpa [size] using this
+    have pending : pendingDepositSum x = 0 := by
+      rw [pendingDepositSum_of_electra (by decide)]
+      have := amounts
+      have zero : pendingAmount (heze.pendingDeposits (by decide)).data.toList = 0 := by
+        rw [heze_pending_eq, heze_pending]; rfl
+      omega
+    omega
+  · unfold slashedBalanceSum
+    rw [slashings, heze_slashings_eq, heze_slashings]
+    simp
+  · intro _ score member
+    have : score ∈ (BoundaryControl.heze.inactivityScores (by decide)).data := by
+      have eq : (x.inactivityScores (by decide)).data =
+          (BoundaryControl.heze.inactivityScores (by decide)).data := by
+        rw [scores, heze_scores_eq]
+      rw [← eq]; exact member
+    rw [heze_scores] at this
+    rw [(Array.mem_replicate.mp this).2]; rfl
+  · intro _
+    refine ⟨?_, ?_⟩
+    · rw [deposit, heze_deposit_eq, heze_deposit]; decide
+    · rw [exit, heze_exit_eq, heze_exit]; decide
 
 end EthLib.Consensus.HonestKeysWitness
