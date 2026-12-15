@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The epoch transition and blocks keep the state roots
+
+pq-orbit-swarm task 470.
+
+- Changed: `EpochFrame` (`Proofs/Transition/Invariants.lean`) has the field `stateRoots : after.stateRoots = state.stateRoots` beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `EpochFrame.of_validators` takes it last, with a `by rfl` default.
+- New: `processJustificationAndFinalization_stateRoots` and `processEpoch_stateRoots` (justification and the epoch transition keep the state roots), and `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` (a slot step ends with the state roots that its `processSlot` wrote, epoch transition or not).
+- Changed: `BlockFrame` has the same field beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `BlockFrame.of_validators` takes it last, with a `by rfl` default.
+- New: `processAttestationAltair_stateRoots`, `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots`: a block keeps the state roots.
+- New control: `PqRing.StateRootsCrossingControl` chains a written state whose roots are `processSlot`'s term across a slot step, with no state hashed.
+
 ### The rise and fall premises of the honest core quorum
 
 pq-orbit-swarm task 457.
@@ -16,6 +26,7 @@ pq-orbit-swarm task 457.
 - New premises (same file): `PenaltiesWithin`, `PartialsWithin`, `CreditsWithin` and `BlockCreditWithin`, pending task 459, and `HonestUnslashed`, the honesty model.
 - New: `penaltiesWithin_of_debits` and `blockCreditWithin_of_window` (same file) take task 459's lemmas in their stated shapes.
 - New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry and fails at the carry bound.
+
 
 ### A witness for the PQ honest-key premise
 
