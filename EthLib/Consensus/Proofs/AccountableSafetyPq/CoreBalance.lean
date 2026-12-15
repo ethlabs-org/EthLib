@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
+public import EthLib.Consensus.Proofs.StakeFall.Window
 
 /-!
 # The core balance law from PQ (pq-orbit-swarm task 381)
@@ -56,5 +57,41 @@ theorem minWeight_attained {x : ForkedBeaconState preset} :
     · -- The end does not hold the key: the least price is an earlier one.
       obtain ⟨m, first, rest, split, heldAt, price⟩ := minWeight_attained pre eq
       exact ⟨m, first, rest.snoc step, by rw [← split]; rfl, heldAt, price⟩
+
+/-! ## A fall from a state inside an epoch -/
+
+/-- `StakeFall.window_fall_charged` from a start inside an epoch, with its deficit `d`.
+
+The start need not be within its bands: its effective balance may exceed the balance and the
+downward band by `d`, as after a payment earlier in its epoch. The fall then takes `d` more. -/
+theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
+    (caps : CapOrder preset) {i d : Nat}
+    -- At `R` the effective balance is at most the balance, the downward band and `d`.
+    (atR : effectiveAt R i ≤ actualBalanceAt R i + preset.downwardBand + d)
+    (atY : Hysteresis y.state) (within : y.state.RegistryWithinLimit)
+    {events : List (BalanceEvent preset)}
+    (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
+    (inside : i < R.state.validators.data.size) (stays : StakeFall.activeAt y i) :
+    effectiveAt R i ≤ effectiveAt y i + StakeFall.penalties i events +
+      StakeFall.partials i events + StakeFall.windowTerm preset + d := by
+  have exits : ∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.exitEpoch := fun w read => by
+    simp only [StakeFall.activeAt, read, Option.any_some, isActiveValidator, Bool.and_eq_true,
+      decide_eq_true_eq] at stays
+    exact stays.2
+  have floor := StakeFall.run_floor genesis history seg .nil pq caps within inside exits
+    (Nat.le_refl _) (by omega) replayed
+  rw [StakeFall.charged_eq] at floor
+  have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
+  have capR := StakeFall.effectiveAt_le_capAt genesis history caps i
+  have mono := StakeFall.capAt_mono seg caps i
+  have capY := StakeFall.effectiveAt_le_capAt genesis (history.append seg) caps i
+  unfold StakeFall.windowTerm
+  by_cases below : effectiveAt y i < StakeFall.capAt y i
+  · have up := StakeFall.actualBalanceAt_le_of_hysteresis atY matchedY below
+    omega
+  · omega
 
 end EthLib.Consensus.DirectSafety
