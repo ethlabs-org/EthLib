@@ -598,7 +598,11 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
       reset.pendingConsolidations = c.pendingConsolidations ∧
       reset.depositBalanceToConsume = c.depositBalanceToConsume ∧
       -- From PQ the attesting sets stay up to the pending balances.
-      SetsKept c reset := by
+      SetsKept c reset ∧
+      -- From Electra the steps up to the pending balances exit only activated validators.
+      (.pectra ≤ f → ∀ (i : ℕ) (v w : Validator), c.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch c) := by
   obtain ⟨run⟩ := (processEpoch_trace ok).through_payments
   match run with
   | { justified, justifiedOk := jA, scored, scoredOk := sA, rewarded, rewardedOk := rA,
@@ -738,7 +742,10 @@ theorem rise_epoch {f : Fork} {c t : BeaconState preset f} (altair : .altair ≤
     pendingOk, ⟨paid, pE, uOk⟩, last, ?_, growsReset, activeReset, keptReset, lifeReset, wdReset,
     totalReset, slashedReset,
     credReset, fun h => ?_,
-    fun h => ?_, fun h => ?_, ?_, ?_, ?_⟩
+    fun h => ?_, fun h => ?_, ?_, ?_, ?_,
+    fun electra _ _ _ found read unset set => epochTrace_exit_activated altair electra
+      (.cons jA (.cons sA (.cons rA (.cons gA (.cons lA (.cons eA .nil)))))) found read unset
+      set⟩
   · have one : actualBalanceAt ⟨f, reset⟩ i = actualBalanceAt ⟨f, slashed⟩ i := by
       simp only [actualBalanceAt, eRec.2.1]
     have two := slashings_lower lOk i
@@ -890,6 +897,10 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
       reset.pendingConsolidations = z.state.pendingConsolidations ∧
       reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
       SetsKept z.state reset ∧
+      -- From Electra the steps up to the pending balances exit only activated validators.
+      (.pectra ≤ z.fork → ∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
       -- An effective balance after the slot rises only past the upward band.
       --
       -- It rises to at most the balance after the pending balances and the largest value before.
@@ -916,13 +927,18 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
     omega
   obtain ⟨justified, scored, rewarded, reset, before, after, justifiedOk, scoredOk, rewardedOk,
     lower, pendingOk, ⟨paid, paidEdge, updated⟩, validators, slot, size, active, kept, life, wd,
-    total, persist, cred, exits, matched, holds, queue, carry, sets⟩ := rise_epoch altair epochedOk
+    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct⟩ :=
+    rise_epoch altair epochedOk
   refine ⟨_, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slot, size, active, kept,
     RegistryLifecycle.trans (RegistryLifecycle.of_data (by rfl)) life,
     wd, total, persist, exits,
     matched, holds, queue,
-    carry, SetsKept.trans SetsKept.of_eq sets, fun i v found => ?_⟩
+    carry, SetsKept.trans SetsKept.of_eq sets,
+    fun electra i v w found read unset set => by
+      simpa [getCurrentEpoch, cachedEq] using
+        exitAct electra i v w (by simpa [cachedEq] using found) read unset set,
+    fun i v found => ?_⟩
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨w, read, sameKeys⟩ := cred i v found
   have insideReset := (Array.getElem?_eq_some_iff.mp read).1
@@ -1658,7 +1674,7 @@ theorem effectiveRise_le_pq_risers_split
   obtain ⟨cached, justified, scored, rewarded, reset, beforeState, cachedOk, justifiedOk,
     scoredOk, rewardedOk, lower, pendingOk, resetSlot, resetSize, resetActive, resetKept,
     resetLife, resetWd, resetTotal, resetSlashed, resetExits, resetMatch, resetHolds, resetQueue,
-    resetCarry, resetSets, updateBound⟩ :=
+    resetCarry, resetSets, -, updateBound⟩ :=
     rise_edge edge altair nextZ
   -- The sums of effective balances active in an epoch up to the fixed one read the same.
   have sumPR : ∀ ep ≤ activityFixedEpoch r,

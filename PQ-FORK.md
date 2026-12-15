@@ -5335,6 +5335,25 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   The only path that lowers an exit, the upgrade clamp, runs at the crossing.
   A partial withdrawal request reads the exit churn but assigns no exit epoch.
 
+### `rise_epoch` and `rise_edge` also say which validators the steps before the pending balances exit
+
+**Status: statement change (one added conjunct), pq-orbit-swarm task 350.**
+
+`rise_epoch` and `rise_edge` (`EffectiveRise.lean`) gain a final conjunct about the state before the pending balances, `reset`. From Electra, the steps up to it give an exit only to a validator activated by the current epoch.
+
+```text
+old: … ∧ SetsKept c reset
+new: … ∧ SetsKept c reset ∧
+       (.pectra ≤ f → ∀ i v w, c.validators[i]? = some v → reset.validators[i]? = some w →
+          v.exitEpoch = FAR_FUTURE_EPOCH → w.exitEpoch ≠ FAR_FUTURE_EPOCH →
+          v.activationEpoch ≤ getCurrentEpoch c)
+```
+
+`rise_edge` states the same conjunct at the slot's input `z.state`, before its per-key clause.
+The proof is `epochTrace_exit_activated` (`ActiveKept.lean`, new) on the trace of the six stages up to `reset`.
+Nothing is weakened; the three call sites only take the extra component.
+The deep producer reads it for a key missed at an end whose activation is past the end's fixed epoch, or unset: its exit stays unset at `reset`, so it is not withdrawn there.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.

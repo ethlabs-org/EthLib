@@ -1151,6 +1151,17 @@ private theorem blockKeeps_epochTrace (altair : .altair ≤ fork) {stages : List
   trace.transport BlockKeeps BlockKeeps.refl (fun a b => a.trans b)
     fun _ _ _ _ ok => blockKeeps_stage altair ok
 
+/-- **From Electra, a trace of epoch stages exits only validators activated by its start.**
+
+A validator with no exit before the trace and one after it was activated by the current epoch. -/
+theorem epochTrace_exit_activated (altair : .altair ≤ fork) (electra : .pectra ≤ fork)
+    {stages : List EpochStage}
+    (trace : EpochTrace (EpochStage.action config checks) stages state after) {i : Nat}
+    {v w : Validator} (before : state.validators.data[i]? = some v)
+    (later : after.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
+    (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) : v.activationEpoch ≤ getCurrentEpoch state :=
+  (blockKeeps_epochTrace altair trace).2 electra i v w before later unset set
+
 /-- From Altair, a trace of epoch stages keeps the slot, the registry and activity.
 
 Activity is kept up to the fixed epoch of its first state. -/
