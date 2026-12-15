@@ -59,7 +59,7 @@ theorem setsKept_initiateValidatorExit {index : ValidatorIndex}
 
 /-- A new validator keeps every attesting-set read. -/
 theorem setsKept_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after) :

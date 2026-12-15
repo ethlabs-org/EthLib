@@ -500,7 +500,7 @@ It keeps the balance and the score at each position that holds a validator.
 
 It takes the score zero, and no other score moves. -/
 theorem addValidatorToRegistry_keeps {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei} (altair : .altair ≤ fork)
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -535,7 +535,7 @@ theorem addValidatorToRegistry_keeps {pubkey : Cryptography.Bls.BLSPubkey}
 
 It keeps the balance and the score at a position that holds a validator. -/
 theorem addValidatorToRegistry_kept {index : Nat} {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei} (altair : .altair ≤ fork)
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after)
@@ -549,7 +549,7 @@ theorem addValidatorToRegistry_kept {index : Nat} {pubkey : Cryptography.Bls.BLS
 
 The position holds a validator. -/
 private theorem credited_addValidatorToRegistry {quiet : Prop} {index : Nat}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey}
     {withdrawalCredentials : Bytes32} {amount : Gwei} (altair : .altair ≤ fork)
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot

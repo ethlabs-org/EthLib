@@ -148,7 +148,7 @@ structure ValidatorPQRegistrationRequest where
   /-- The key of the validator. -/
   validatorPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 72
+  pqData : PQData
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistrationRequest :=
@@ -167,7 +167,7 @@ structure ValidatorPQRegistration where
   /-- The validator. -/
   validatorIndex : ValidatorIndex
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 72
+  pqData : PQData
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
@@ -186,7 +186,7 @@ structure BuilderPQRegistrationRequest where
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 36
+  pqData : XMSSPubkey
   deriving DecidableEq, Repr
 
 instance : SszType BuilderPQRegistrationRequest :=
@@ -204,7 +204,7 @@ structure BuilderPQRegistration where
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 36
+  pqData : XMSSPubkey
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
@@ -245,7 +245,7 @@ abbrev ConsolidationRequests (preset : Preset) (fork : Fork) :=
 
 /-- A PQ exit requested with the signing key of the validator. -/
 structure VoluntaryExitRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   deriving DecidableEq, Repr
 
 instance : SszType VoluntaryExitRequest :=
@@ -253,7 +253,7 @@ instance : SszType VoluntaryExitRequest :=
 
 /-- A binding verified by the preregistration contract before it emits the request. -/
 structure ValidatorPreregistrationRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   withdrawalCredentials : Bytes32
   vrfRoot : VRFRoot
   deriving DecidableEq, Repr
@@ -275,7 +275,7 @@ instance : SszType ValidatorPreregistration :=
 
 /-- A builder key binding verified by the preregistration contract (PQ spec `b98ed259c`). -/
 structure BuilderPreregistrationRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   withdrawalCredentials : Bytes32
   deriving DecidableEq, Repr
 

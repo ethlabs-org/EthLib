@@ -363,7 +363,7 @@ private theorem builderKeysKept_processWithdrawals {state after : BeaconState pr
 private theorem builderKeysKept_addBuilderToRegistry {state after : BeaconState preset fork}
     {gloas : .glamsterdam ≤ fork} {pubkey : BLSPubkey} {version : UInt8}
     {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
-    {xmssPubkey : Vector UInt8 36} (pq : .pq ≤ fork) (request : pubkey = requestPubkey xmssPubkey)
+    {xmssPubkey : XMSSPubkey} (pq : .pq ≤ fork) (request : pubkey = requestPubkey xmssPubkey)
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
     BuilderKeysKept state after := by

@@ -374,7 +374,7 @@ theorem marksKept_processBlsToExecutionChange {signed : SignedBLSToExecutionChan
   exact MarksKept.setValidator run.validatorOk run.nextOk rfl rfl
 
 private theorem marksKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :

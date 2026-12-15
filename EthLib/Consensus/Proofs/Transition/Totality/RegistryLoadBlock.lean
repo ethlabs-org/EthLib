@@ -265,7 +265,7 @@ private theorem registryLoad_addPendingDeposit {electra : .pectra ≤ fork}
 
 /-- A new validator raises the count by one. -/
 private theorem registryLoad_addValidatorToRegistry {pubkey withdrawalCredentials amount}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     registryLoad after = registryLoad state + 1 := by

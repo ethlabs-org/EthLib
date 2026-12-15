@@ -23,7 +23,7 @@ open Base Uint64
 variable {preset : Preset} {fork : Base.Fork}
 
 /-- The first 36 bytes of the PQ data of a validator, meant for a PQ public key. -/
-def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
+def pqKey (pqData : PQData) : XMSSPubkey :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 

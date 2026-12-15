@@ -476,7 +476,7 @@ private theorem BuilderDebtSettled.applyBuilderDepositRequest {gloas : .glamster
     BuilderDebtSettled after gloas := by
   unfold Consensus.applyBuilderDepositRequest at computed
   split at computed
-  · have register {added} {key : Cryptography.Bls.BLSPubkey} {xmssPubkey : Vector UInt8 36}
+  · have register {added} {key : Cryptography.Bls.BLSPubkey} {xmssPubkey : XMSSPubkey}
         (ok : addBuilderToRegistry state gloas key PAYLOAD_BUILDER_VERSION
           (credentialAddress request.withdrawalCredentials) request.amount state.slot xmssPubkey =
           .ok added) : BuilderDebtSettled added gloas ∧

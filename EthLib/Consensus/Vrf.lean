@@ -4,6 +4,7 @@ public import EthLib.Base.ByteOrder
 public import EthLib.Base.Bytes
 public import EthLib.Cryptography.Hash.Keccak
 public import EthLib.Cryptography.Merkle.Tree
+public import EthLib.Consensus.DepositPubkey
 
 /-!
 # `Consensus.Vrf`
@@ -25,9 +26,6 @@ open Base
 
 /-- The depth of the tree of a VRF root: `2^32` leaves. -/
 def VRF_TREE_DEPTH : UInt64 := 32
-
-/-- The 36-byte root of a validator's VRF tree. -/
-abbrev VRFRoot := Vector UInt8 36
 
 /-- The bytes `VRF_LEAF` in ASCII, hashed before the secret of a leaf. -/
 def VRF_LEAF_DOMAIN : ByteArray := "VRF_LEAF".toUTF8
