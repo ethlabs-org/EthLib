@@ -2372,4 +2372,81 @@ theorem departures_le (window : RingWindow preset) (caps : CapOrder preset)
       fun k member => (Finset.mem_filter.mp member).2
   exact ⟨post, price, priced, by omega, bound⟩
 
+/-- **Keys admitted by a ledger of the tail cost at most the ledger's admitted stake.**
+
+Each key's member was admitted by an update of a ledger of the tail: written, not read.
+
+The keys are unslashed at the tail's end, so each costs at most what its update read.
+
+Distinct keys name distinct members of their update, and the updates are at distinct epochs. -/
+theorem admitted_sum_le (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {updates : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn updates)
+    (admitted : Finset BLSPubkey)
+    (each : ∀ k ∈ admitted, ∃ u ∈ updates,
+      ∃ v ∈ updateWritten config pq u \ updateRead pq u,
+      ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+    (unslashed : ∀ k ∈ admitted, ¬ SlashedAt y k) :
+    ∑ k ∈ admitted, (minWeight tail k).getD 0 ≤ coreAdmittedSum config pq updates := by
+  classical
+  rcases admitted.eq_empty_or_nonempty with rfl | ⟨k0, inA0⟩
+  · simp
+  obtain ⟨u0, -, -, -, w0, -⟩ := each k0 inA0
+  have : Nonempty (BeaconState preset fork) := ⟨u0⟩
+  have : Nonempty Validator := ⟨w0⟩
+  choose! upd inUpdates member inAdmitted validatorOf foundV keyV using each
+  -- Each key costs at most its admitted member's stake at its update.
+  have priced : ∀ k ∈ admitted,
+      (minWeight tail k).getD 0 ≤ effectiveBalanceNat (upd k) (member k) := by
+    intro k inA
+    obtain ⟨n, hn, atN⟩ := List.getElem_of_mem (inUpdates k inA)
+    obtain ⟨mid, onRun, -, -⟩ := ledger.onRun n hn
+    rw [atN] at onRun
+    have := minWeight_le_updateWritten twoSlots genesis pq shared tail clear onRun
+      (Finset.mem_sdiff.mp (inAdmitted k inA)).1 (foundV k inA)
+      (by rw [keyV k inA]; exact unslashed k inA)
+    rwa [keyV k inA] at this
+  -- The updates are at distinct epochs, so the list has no repeats.
+  have nodup : updates.Nodup := by
+    refine List.nodup_iff_injective_get.mpr fun a b same => Fin.ext ?_
+    have ea := ledger.epochAt a a.isLt
+    have eb := ledger.epochAt b b.isLt
+    simp only [List.get_eq_getElem] at same
+    rw [same] at ea
+    omega
+  unfold coreAdmittedSum
+  rw [← List.sum_toFinset _ nodup]
+  -- Group the keys by their update.
+  rw [← Finset.sum_fiberwise_of_maps_to (s := admitted) (t := updates.toFinset) (g := upd)
+    (fun k inA => List.mem_toFinset.mpr (inUpdates k inA))]
+  refine Finset.sum_le_sum fun u _ => ?_
+  -- Within one update, distinct keys name distinct members.
+  have injective : ∀ a ∈ admitted.filter (fun k => upd k = u),
+      ∀ b ∈ admitted.filter (fun k => upd k = u), member a = member b → a = b := by
+    intro a inA b inB same
+    obtain ⟨inAa, ua⟩ := Finset.mem_filter.mp inA
+    obtain ⟨inAb, ub⟩ := Finset.mem_filter.mp inB
+    have foundA := foundV a inAa
+    have foundB := foundV b inAb
+    rw [ua, same] at foundA
+    rw [ub, foundA] at foundB
+    have same' := Option.some.inj foundB
+    rw [← keyV a inAa, ← keyV b inAb, same']
+  calc ∑ k ∈ admitted.filter (fun k => upd k = u), (minWeight tail k).getD 0
+      ≤ ∑ k ∈ admitted.filter (fun k => upd k = u), effectiveBalanceNat u (member k) := by
+        refine Finset.sum_le_sum fun k inK => ?_
+        obtain ⟨inA, uk⟩ := Finset.mem_filter.mp inK
+        exact uk ▸ priced k inA
+    _ = ∑ v ∈ (admitted.filter (fun k => upd k = u)).image member, effectiveBalanceNat u v :=
+        (Finset.sum_image injective).symm
+    _ ≤ coreAdmittedAt config pq u := by
+        unfold coreAdmittedAt
+        refine Finset.sum_le_sum_of_subset fun v inImage => ?_
+        obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp inImage
+        obtain ⟨inA, uk⟩ := Finset.mem_filter.mp inK
+        exact uk ▸ inAdmitted k inA
+
 end EthLib.Consensus.DirectSafety
