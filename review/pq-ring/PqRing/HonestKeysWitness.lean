@@ -652,4 +652,48 @@ theorem committeeSizes_after {x : BeaconState Preset.minimal .pq}
   have : 8 ≤ Preset.minimal.MAX_VALIDATORS_PER_COMMITTEE.toNat := by decide
   omega
 
+/-- `heze` has no pending payment: each is empty. -/
+theorem heze_payments :
+    (BoundaryControl.heze.builderPendingPayments (by decide)).elements =
+      Vector.replicate _ BuilderPendingPayment.empty := rfl
+
+@[inherit_doc heze_validators]
+theorem heze_payments_eq : heze.builderPendingPayments = BoundaryControl.heze.builderPendingPayments :=
+  rfl
+
+/-- Each pending payment of the upgraded state is empty, so it weighs nothing. -/
+theorem payments_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    ∀ payment ∈ (x.builderPendingPayments (by decide)).elements.toList,
+      payment.weight.toNat + budget < 2 ^ 64 := by
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
+  obtain ⟨post, window, postOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
+  obtain ⟨payments, -, -, paid, -, -, -, -, -, written, -⟩ := upgradeToPqMergedLookahead_steps postOk
+  subst merge
+  intro payment member
+  -- The upgrade keeps each payment with no amount, and every payment of `heze` has none.
+  have kept : ∀ i (hi : i < 2 * Preset.minimal.SLOTS_PER_EPOCH.toNat),
+      payments.elements[i] = BuilderPendingPayment.empty := by
+    intro i hi
+    unfold computeBuilderPendingPayments at paid
+    obtain ⟨elements, mapped, built⟩ := bind_ok_iff.mp paid
+    simp only [pure, Except.pure, Except.ok.injEq] at built
+    subst built
+    have each := vector_mapM_ok_getElem mapped i hi
+    have source : ((removeUnfinalizedPqRegistrations heze).builderPendingPayments
+        (by decide)).elements[i] = BuilderPendingPayment.empty := by
+      show (heze.builderPendingPayments (by decide)).elements[i] = _
+      rw [heze_payments_eq, heze_payments, Vector.getElem_replicate]
+    rw [source] at each
+    have zero : (BuilderPendingPayment.empty.withdrawal.amount == 0) = true := rfl
+    simp only [zero, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at each
+    exact each.symm
+  have inPayments : payment ∈ payments.elements.toList := by
+    rw [← written]; exact member
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem inPayments
+  simp only [Vector.length_toList] at hi
+  rw [Vector.getElem_toList, kept i hi]
+  unfold budget cap
+  decide
+
 end EthLib.Consensus.HonestKeysWitness
