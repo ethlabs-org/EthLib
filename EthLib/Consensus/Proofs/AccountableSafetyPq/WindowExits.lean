@@ -1904,4 +1904,70 @@ theorem departedRef_sum_le (window : RingWindow preset)
   dsimp only at outer
   omega
 
+/-- A step of a run ends no later in epochs than the run. -/
+private theorem Run.contains_epoch_le {a b u v : ForkedBeaconState preset}
+    {run : Run config checks a b} {step : Step config checks u v} (member : run.Contains step) :
+    (getCurrentEpoch v.state).toNat ≤ (getCurrentEpoch b.state).toNat := by
+  obtain ⟨-, post, -⟩ := Run.contains_split run step member
+  exact UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps post.chainSteps)
+
+/-- **A run crosses each epoch boundary in one step.**
+
+Two steps of a run that both leave epoch `E` for epoch `E + 1` start at the same state. -/
+theorem Run.crossing_unique {a b : ForkedBeaconState preset} (run : Run config checks a b)
+    {s₁ t₁ s₂ t₂ : ForkedBeaconState preset} {step₁ : Step config checks s₁ t₁}
+    {step₂ : Step config checks s₂ t₂} (one : run.Contains step₁) (two : run.Contains step₂)
+    {E : ℕ} (from₁ : (getCurrentEpoch s₁.state).toNat = E)
+    (to₁ : (getCurrentEpoch t₁.state).toNat = E + 1)
+    (from₂ : (getCurrentEpoch s₂.state).toNat = E)
+    (to₂ : (getCurrentEpoch t₂.state).toNat = E + 1) : s₁ = s₂ := by
+  induction run with
+  | nil => cases one
+  | snoc pre step ih =>
+    cases one with
+    | last =>
+      cases two with
+      | last => rfl
+      | earlier member =>
+        have := Run.contains_epoch_le member
+        omega
+    | earlier member₁ =>
+      cases two with
+      | last =>
+        have := Run.contains_epoch_le member₁
+        omega
+      | earlier member₂ => exact ih member₁ member₂
+
+/-- **A run has one update input per epoch.**
+
+Two update inputs of a run at one epoch come from its one step across that epoch's end.
+
+That step's slot and the stages before the update are computed, so the inputs are equal. -/
+theorem Run.UpdateAt.unique {fork : Fork} (pq : .pq ≤ fork) {a b : ForkedBeaconState preset}
+    {run : Run config checks a b} {m m' u u' : BeaconState preset fork}
+    (one : Run.UpdateAt run m u) (two : Run.UpdateAt run m' u')
+    (same : getCurrentEpoch u = getCurrentEpoch u') : u = u' := by
+  obtain ⟨epochU, -, -, -, -⟩ := one.facts pq
+  obtain ⟨epochU', -, -, -, -⟩ := two.facts pq
+  obtain ⟨slotRun, next, computed, contains, boundary, -, head, -⟩ := one
+  obtain ⟨slotRun', next', computed', contains', boundary', -, head', -⟩ := two
+  -- Both steps leave the epoch of the inputs for the next one.
+  have crosses : ∀ {mid : BeaconState preset fork} (r : AdvanceSlotRun config checks mid),
+      r.next % preset.SLOTS_PER_EPOCH = 0 →
+        (getCurrentEpoch r.result).toNat = (getCurrentEpoch mid).toNat + 1 := by
+    intro mid r atBoundary
+    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+    exact nextSlot_epoch_of_boundary r.next_toNat atBoundary
+  have epochM : (getCurrentEpoch m').toNat = (getCurrentEpoch m).toNat := by
+    rw [← epochU, ← epochU', same]
+  have sameMid := Run.crossing_unique run contains contains' rfl (crosses slotRun boundary)
+    epochM (by rw [crosses slotRun' boundary', epochM])
+  cases sameMid
+  -- The slot caches the same roots, and the stages before the update are computed.
+  have cachedEq : slotRun.cached = slotRun'.cached := by
+    have := slotRun.cachedOk.symm.trans slotRun'.cachedOk
+    exact Except.ok.inj this
+  rw [cachedEq] at head
+  exact epochTrace_unique head head'
+
 end EthLib.Consensus.DirectSafety
