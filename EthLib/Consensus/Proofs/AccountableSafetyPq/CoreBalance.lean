@@ -74,6 +74,34 @@ theorem effectiveWeight_eq_effectiveAt_of_run {x s : ForkedBeaconState preset}
     (by simpa using Array.mem_of_getElem? located)]
   simp [effectiveAt, located]
 
+/-! ## A held key is active at the epoch of its core -/
+
+/-- From PQ, a key of the core of an epoch is active at that epoch, with distinct keys.
+
+The attesting sets must be well formed, as a run keeps them. -/
+theorem active_of_mem_keysAt_voters {fork : Fork} {s : BeaconState preset fork}
+    (pq : .pq ≤ fork) (active : AttestingSetsActive s) (unique : PubkeysDistinct s)
+    {epoch : Epoch} {v : Validator} (listed : v ∈ s.validators.data.toList)
+    (member : v.pubkey ∈ keysAt s (justificationVoters s epoch)) :
+    isActiveValidator v epoch = true := by
+  classical
+  unfold justificationVoters at member
+  simp only [pq, ↓reduceDIte] at member
+  split at member
+  · rename_i attesters read
+    simp only [keysAt, List.mem_toFinset, List.mem_filterMap, Option.map_eq_some_iff] at member
+    obtain ⟨j, inCore, w, found, key⟩ := member
+    have inMembers : j ∈ attesters.members := by
+      unfold AttestingSet.members
+      exact (List.mergeSort_perm _ _).symm.subset (List.mem_append_left _ inCore)
+    have wActive := active pq epoch attesters read j inMembers w found
+    -- Distinct keys make the core's record the record `v`.
+    have wListed : w ∈ s.validators.data.toList := by
+      simpa using Array.mem_of_getElem? found
+    have same : w = v := List.inj_on_of_nodup_map unique wListed listed key
+    exact same ▸ wActive
+  · simp [keysAt] at member
+
 /-! ## The first state of the last epoch of a tail -/
 
 /-- A tail that ends in a later epoch than it starts enters that epoch by a slot.
