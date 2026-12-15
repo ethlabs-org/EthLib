@@ -71,9 +71,9 @@ theorem registrationThreshold_toNat {r : ValidatorPQRegistration} {v : Validator
 
 /-! ## The credentials -/
 
-/-- Bytes 3 to 31 stay, and byte 0 stays or turns `0x01` into `0x02`. -/
+/-- Bytes 1 to 31 stay, and byte 0 stays or turns `0x01` into `0x02`. -/
 private def CredentialsKept (v w : Validator) : Prop :=
-  (∀ j (h : j < 32), 3 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]) ∧
+  (∀ j (h : j < 32), 1 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]) ∧
     (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
       (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
         w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0]))
@@ -83,7 +83,7 @@ private theorem CredentialsKept.refl (v : Validator) : CredentialsKept v v :=
 
 private theorem CredentialsKept.trans {u v w : Validator} (one : CredentialsKept u v)
     (two : CredentialsKept v w) : CredentialsKept u w := by
-  refine ⟨fun j h three => (two.1 j h three).trans (one.1 j h three), ?_⟩
+  refine ⟨fun j h first => (two.1 j h first).trans (one.1 j h first), ?_⟩
   rcases one.2 with same | ⟨eth1, compounding⟩ <;> rcases two.2 with same' | ⟨eth1', compounding'⟩
   · exact .inl (same'.trans same)
   · exact .inr ⟨same.symm.trans eth1', compounding'⟩
@@ -140,7 +140,7 @@ private theorem PositionsKept.write {s t : BeaconState preset .hegota} {i : Vali
   · exact ⟨u, by simpa [BeaconState.putValidator, Array.getElem?_set, same] using read,
       .refl u⟩
 
-/-- `process_validator_pq_registrations` keeps bytes 3 to 31 of every validator's credentials.
+/-- `process_validator_pq_registrations` keeps bytes 1 to 31 of every validator's credentials.
 
 So no execution address changes.
 
@@ -151,7 +151,7 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
     (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v) :
     ∃ w, merged.validators.data[i]? = some w ∧
-      (∀ j (h : j < 32), 3 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]) ∧
+      (∀ j (h : j < 32), 1 ≤ j → w.withdrawalCredentials[j] = v.withdrawalCredentials[j]) ∧
       (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
         (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
           w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0])) := by
