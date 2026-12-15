@@ -26,8 +26,11 @@ The states are `ReservedCrossingControl.heze` and a copy of it, not runs from ge
   The membership forms of `getConsolidationTargets` and `getConsolidationTargets_eq_filter` take it.
 
 These are checks of the raw registration pass.
+
 The entry of source 8 repeats the nonzero PQ data of its target's registration.
+
 The Heze handler of registration requests rejects such an entry, which must carry zero data.
+
 So no Heze run writes these registrations; pq-orbit-swarm task 441 tracks the missing witnesses.
 
 The kernel evaluates `appliedWith`; it cannot evaluate the search tree of the registrations read.
