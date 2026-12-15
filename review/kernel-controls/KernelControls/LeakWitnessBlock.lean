@@ -14,6 +14,10 @@ The header and the VRF reveal hash more.
 `LeakWitnessBlockHeader` and `LeakWitnessBlockReveal` check them as box jobs.
 
 Each check leaves out the state roots, which the stage keeps by a frame lemma.
+
+The bid and operations checks also leave out the latest header, which holds the body root as a term.
+
+A lemma carries the header through those stages, so no check hashes the body.
 -/
 
 namespace EthLib.Consensus.LeakWitness
@@ -32,15 +36,15 @@ set_option maxHeartbeats 0 in
 theorem bid98 :
     processBlockExecution config .acceptAll (.constant true) h98 block98.body bellatrixPq =
       .ok x98 :=
-  ok_of_stateEq_kept (d := h98) (by decide +kernel) (fun _ => blockExecution_keeps)
-    (by unfold x98; rfl)
+  ok_of_stateEq_withoutHeader (d := h98) (by decide +kernel) (fun _ => blockExecution_keeps)
+    (fun _ => blockExecution_header) (by unfold x98; rfl) (by unfold x98; rfl)
 
 set_option maxHeartbeats 0 in
 /-- The operations of the block of slot 98: the attestations of the online members. -/
 theorem operations98 :
     processOperations config .acceptAll r98 block98.body s98.latestBlockHeader.slot = .ok sF :=
-  ok_of_stateEq_kept (d := r98) (by decide +kernel)
-    (fun _ => EthLib.Consensus.processOperations_stateRoots)
-    (by unfold sF; rfl)
+  ok_of_stateEq_withoutHeader (d := r98) (by decide +kernel)
+    (fun _ => EthLib.Consensus.processOperations_stateRoots) (fun _ => operations_header)
+    (by unfold sF; rfl) (by unfold sF; rfl)
 
 end EthLib.Consensus.LeakWitness

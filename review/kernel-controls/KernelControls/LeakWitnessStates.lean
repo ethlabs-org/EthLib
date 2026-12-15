@@ -424,12 +424,19 @@ def s98 : BeaconState Preset.minimal .pq := { c97 with slot := 98 }
 /-- The block of slot 98, with the attestations of slots 88, 91, 92 and 93. -/
 def block98 : BeaconBlock Preset.minimal .pq := block s98 [88, 91, 92, 93] (by decide)
 
+/-- The root of the body of the block of slot 98, as the term that computes it.
+
+No step of the run reads its value, so no check makes the kernel hash the body. -/
+def bodyRootOf : Root :=
+  match Serialization.Ssz.SszType.hashTreeRoot block98.body with
+  | .ok root => root
+  | .error _ => Vector.replicate 32 0
+
 /-- The state at slot 98 after the header of its block (`processBlockHeader`). -/
 def h98 : BeaconState Preset.minimal .pq := { s98 with
   latestBlockHeader := ⟨98, 2, #v[59, 89, 236, 40, 55, 216, 145, 45, 124, 196, 118, 141, 228, 35,
       115, 79, 103, 40, 56, 142, 88, 101, 79, 162, 173, 106, 187, 116, 6, 109, 249, 249],
-      Vector.replicate 32 0, #v[105, 229, 102, 185, 48, 137, 193, 11, 243, 159, 39, 180, 103, 241,
-      148, 220, 227, 102, 49, 181, 95, 156, 89, 142, 91, 173, 59, 142, 239, 192, 246, 129]⟩ }
+    Vector.replicate 32 0, bodyRootOf⟩ }
 
 /-- The state at slot 98 after the bid of its block (`processBlockExecution`). -/
 def x98 : BeaconState Preset.minimal .pq := { h98 with
