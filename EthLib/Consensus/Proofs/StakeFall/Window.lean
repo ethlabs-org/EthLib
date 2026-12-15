@@ -111,8 +111,13 @@ theorem effectiveAt_le_capAt {g s : ForkedBeaconState preset}
   cases found : s.state.validators.data[i]? with
   | none => simp [effectiveAt, found]
   | some v =>
-    have bound := reach.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? found)
-    rw [capBoundAt_eq_withdrawalMaxEffectiveBalance] at bound
+    -- Before PQ the cap bound is the own cap; from PQ every validator keeps within its own cap.
+    have bound : v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset s.fork v := by
+      by_cases early : s.fork < .pq
+      · exact reach.effectiveBalance_capped_of_lt_pq genesis caps early v
+          (Array.mem_of_getElem? found)
+      · exact effectiveWithinThreshold reach genesis caps (Nat.le_of_not_gt early) v
+          (Array.mem_of_getElem? found)
     simpa [effectiveAt, capAt, found] using UInt64.le_iff_toNat_le.mp bound
 
 /-- Along a run, a cap only rises. -/

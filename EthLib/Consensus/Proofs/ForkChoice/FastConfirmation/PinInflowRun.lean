@@ -186,8 +186,8 @@ theorem Run.pinInflow_le_share {g fin y : ForkedBeaconState preset}
     have invM := histM.invariant genesis.invariant
     have cappedM : ∀ v ∈ middle.state.validators.data,
         v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset middle.fork v :=
-      fun v member => capBoundAt_eq_withdrawalMaxEffectiveBalance (preset := preset) v ▸
-        histM.effectiveBalance_le_capBoundAt genesis caps v member
+      if early : middle.fork < .pq then histM.effectiveBalance_capped_of_lt_pq genesis caps early
+      else effectiveWithinThreshold histM genesis caps (Nat.le_of_not_gt early)
     have wellFormedM : AttestingSetsWellFormed middle.state :=
       Run.attestingSetsWellFormed lookahead histM (.of_lt (by rw [genesis.phase0]; decide) _)
     have activeM : LookaheadActive middle.state := Run.lookaheadActive lookahead genesis histM
