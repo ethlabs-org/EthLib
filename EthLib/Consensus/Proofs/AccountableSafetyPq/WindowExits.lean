@@ -137,6 +137,34 @@ theorem minWeight_sum_le_charges {x y : ForkedBeaconState preset} (tail : Run co
   subst key
   exact priced unique isHeld
 
+/-- **Booked exits cost at least their keys' least held prices.**
+
+Each position of `post` has a key, distinct across `post`, and a booking charge of the tail.
+
+Where a booking is made, the position holds its key, the keys are distinct, and a held core has it.
+
+Then the keys' least held prices sum to at most the booked prices. -/
+theorem minWeight_sum_le_booked {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      charge.amount = booked v)
+    (keyOf : ValidatorIndex → BLSPubkey)
+    (distinct : ∀ a ∈ post, ∀ b ∈ post, keyOf a = keyOf b → a = b)
+    (held : ∀ v ∈ post, ∀ (m : ForkedBeaconState preset) (pre : Run config checks x m)
+      (rest : Run config checks m y) (w : Validator), pre.append rest = tail →
+      m.state.validators.data[v.toNat]? = some w →
+        w.pubkey = keyOf v ∧ PubkeysDistinct m.state ∧ keyOf v ∈ heldRefKeys m.state) :
+    ∑ k ∈ post.image keyOf, (minWeight tail k).getD 0 ≤ Models.stake booked post := by
+  classical
+  rw [Finset.sum_image distinct]
+  refine Finset.sum_le_sum fun v member => ?_
+  obtain ⟨charge, inCharges, index, amount⟩ := charged v member
+  obtain ⟨m, pre, rest, w, split, read, -, priced⟩ := minWeight_le_charge tail inCharges
+  rw [index] at read
+  obtain ⟨key, unique, isHeld⟩ := held v member m pre rest w split read
+  rw [← amount, ← key]
+  exact priced unique (key ▸ isHeld)
+
 /-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
 The update at epoch `E` runs `computeCoreIndicesFrom` for `E + 2`, which reads the core of `E + 1`.
