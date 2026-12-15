@@ -15,6 +15,17 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### The crossing carry bounds hold on every successful run
+
+pq-orbit-swarm task 449 adds `Run.upgradeCarries_le_of_run` and `Run.upgradeCarries_le_of_separated` (`ExitReserveBound.lean`), and `Run.upgradeCarryExcess_le_of_run` and `Run.upgradeCarryExcess_le_of_separated` (`PinCarriesDrain.lean`).
+
+- New: the `_of_run` forms drop `electra : .pectra ≤ x.fork` with no other premise: a successful step into PQ starts at Heze.
+- New: `Step.hegota_le_of_pq` (`EffectiveFall.lean`), that fact.
+- New: the `_of_separated` forms take `separated : config.ForkEpochsSeparated` and `twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat` in place of `electra`; `twoSlots_mainnet` and `twoSlots_minimal` discharge `twoSlots`.
+- Changed: `processUpgrades_not_pq_of_lt` is public.
+- `Run.upgradeCarries_le` and `Run.upgradeCarryExcess_le` are unchanged.
+  An attempted slot that runs the Electra and PQ upgrades together fails at the upgrade to PQ; a successful one does not exist, so the `_of_run` forms cover every run (PQ-FORK, task 437).
+
 ### The weak subjectivity and leak stake theorems hold before PQ only
 
 pq-orbit-swarm task 444.
