@@ -33,7 +33,9 @@ From PQ the active validators are the core and the orbit, while justification co
 
 With the core as the justifying set and no turnover at all, the change is then twice the orbit.
 
-The allowance is at most 15% of the core's stake, so that fails once the orbit holds over 7.5%.
+The allowance is at most 15% of `max(increment, core stake)`.
+
+So that fails once the orbit holds over 7.5% of it.
 
 `weakSubjectivityChange_not_of_heavyOrbit` states that failure, with mainnet controls.
 -/
@@ -180,7 +182,7 @@ theorem accountable_safety_of_weakSubjectivityPeriod {config : Config}
 open scoped Classical in
 /-- From Electra to before PQ: churn windows of activations and exits keep a slashable fraction.
 
-From PQ its `exits` premise fails once the orbit holds over 5% of the core's stake.
+From PQ its `exits` premise fails once the orbit holds above 5% of `max(increment, core stake)`.
 
 This splits the change assumption of the theorem above into its two churn sources.
 
@@ -256,15 +258,25 @@ theorem accountable_safety_of_weakSubjectivityPeriod_of_windows {config : Config
 open scoped Classical in
 /-- From PQ, take the core as the justifying set with no turnover: `V c` is the core at every `c`.
 
-Then the `change` premise of `accountable_safety_of_weakSubjectivityPeriod` is false at times.
+Then the pointwise `change` inequality of `accountable_safety_of_weakSubjectivityPeriod` fails.
 
-It is false when the active validators outside the core hold over 7.5% of the core's stake.
+It fails when the active validators outside the core hold over 7.5% of `max(increment, core stake)`.
 
 The trusted set is the active validators, the core and the orbit.
 
-The allowance `(period - W) · 3 c` is at most 15% of the core's stake, at least one increment.
+The allowance `(period - W) · 3 c` is at most 15% of `max(increment, core stake)`.
 
-The core is the justifying set because the spec justifies with two thirds of the core. -/
+The allowance itself need not be at least one increment; it can be zero.
+
+The core is the justifying set because the spec justifies with two thirds of the core.
+
+This negates the inequality for `V c` the core at one checkpoint.
+
+Contradicting the quantified premise needs a justified `c` in the interval.
+
+A finalized endpoint provides one.
+
+So it does not refute the old implication, and it does not certify a reachable fork conflict. -/
 theorem weakSubjectivityChange_not_of_heavyOrbit {config : Config} (pq : .pq ≤ fork)
     {state : BeaconState preset fork} {period churn : UInt64}
     (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
@@ -301,9 +313,13 @@ theorem weakSubjectivityChange_not_of_heavyOrbit {config : Config} (pq : .pq ≤
 
 /-- Mainnet controls at a full core of 6,144 members at 2,048 ETH, for `heavy` above, in ETH.
 
+The orbit is full too, 2,048 members; seat counts alone do not set the thresholds.
+
 An orbit of 2,048 members at 2,048 ETH meets it, 4.4 times over the 7.5% threshold.
 
-An average of 461 ETH meets it, and 460 ETH does not: the threshold is 460.8 ETH.
+An average of 461 ETH meets it, and 460 ETH does not.
+
+So 460.8 ETH is a sufficient-failure threshold for these full sets.
 
 A core and an orbit all at 32 ETH meet it. -/
 theorem heavyOrbit_mainnet :
