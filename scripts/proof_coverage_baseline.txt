@@ -11652,7 +11652,15 @@ touched fusaka EthLib.Consensus.getCoreEntrants
 touched glamsterdam EthLib.Consensus.getCoreEntrants
 touched hegota EthLib.Consensus.getCoreEntrants
 touched pq EthLib.Consensus.getCoreEntrants
+touched phase0 EthLib.Consensus.getCoreEntryChurnLimit
+touched altair EthLib.Consensus.getCoreEntryChurnLimit
+touched bellatrix EthLib.Consensus.getCoreEntryChurnLimit
+touched shapella EthLib.Consensus.getCoreEntryChurnLimit
+touched dencun EthLib.Consensus.getCoreEntryChurnLimit
+touched pectra EthLib.Consensus.getCoreEntryChurnLimit
+touched fusaka EthLib.Consensus.getCoreEntryChurnLimit
 touched glamsterdam EthLib.Consensus.getCoreEntryChurnLimit
+touched hegota EthLib.Consensus.getCoreEntryChurnLimit
 touched pq EthLib.Consensus.getCoreEntryChurnLimit
 touched glamsterdam EthLib.Consensus.getCoreEntryChurnLimitBeforeDrift
 touched pq EthLib.Consensus.getCoreEntryChurnLimitBeforeDrift
