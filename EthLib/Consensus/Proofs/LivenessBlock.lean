@@ -591,7 +591,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
       swap
       · -- Each committee of the slot is read at a position below the count.
         obtain ⟨position, positionListed, read⟩ := mapM_ok_mem listedOk committee committeeListed
-        exact conditions.committeeKeys beforePq slot position.toUInt64 committee sameEpoch before within
+        exact conditions.committeeKeys beforePq slot position.toUInt64 committee
+          sameEpoch before within
           (Uint64.toUInt64_lt_of_lt (List.mem_range.mp positionListed)) read signer root
           (voteRoot slot member 0 _ domain root (fun later => absurd electra later) domained
             rooted)
@@ -766,7 +767,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         (fun _ => by rw [voteDataEq]; simp [electra]) (by rw [voteDataEq]; exact committeeOk)
         ?_ (fun electra' => absurd electra' electra) someSigner
         (fun domain root domained rooted =>
-          conditions.committeeKeys beforePq slot committeeIndex members sameEpoch before within below
+          conditions.committeeKeys beforePq slot committeeIndex members
+            sameEpoch before within below
             committeeOk someSigner root
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted))
@@ -845,7 +847,8 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         -- Signatures that do not cancel come from keys that do not sum to zero.
         obtain ⟨domain, root, domained, rooted⟩ := rootOfVote slot committeeIndex
         exact Signatures.sum_ne_zero_of_apart (by simpa using someSigner)
-          (conditions.committeeKeys beforePq slot committeeIndex _ sameEpoch before within below membersOk
+          (conditions.committeeKeys beforePq slot committeeIndex _
+            sameEpoch before within below membersOk
             someSigner root
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted)))
