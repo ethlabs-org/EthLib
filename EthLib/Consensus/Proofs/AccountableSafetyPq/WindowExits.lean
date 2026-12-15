@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinPostBookings
 import EthLib.Consensus.Proofs.PlausibleLivenessSteps
+import EthLib.Consensus.Proofs.Transition.InactivityLeakCore
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 
 /-!
@@ -1481,5 +1482,62 @@ theorem queued_sum_le {x y : ForkedBeaconState preset} (tail : Run config checks
     rw [eq, Option.getD_some]
     exact le
   · exact Finset.mem_filter.mpr ⟨Finset.mem_union_right _ (next member), set k member⟩
+
+/-- A trace of the epoch stages from a state ends at one state. -/
+private theorem epochTrace_unique {config : Config} {checks : SignatureChecks}
+    {fork : Fork} {stages : List EpochStage} {s t t' : BeaconState preset fork}
+    (one : EpochTrace (EpochStage.action config checks) stages s t)
+    (two : EpochTrace (EpochStage.action config checks) stages s t') : t = t' := by
+  induction one generalizing t' with
+  | nil => cases two; rfl
+  | cons ok _ ih =>
+    cases two with
+    | cons ok' rest' =>
+      rw [ok] at ok'
+      cases ok'
+      exact ih rest'
+
+/-- **After an update's slot, the run holds the update's registry and its read core as current.**
+
+The slot that runs the update ends at a state `n` of the run, one epoch after its input `m`.
+
+The stages after the update keep the registry, so `n` holds the validators the update read.
+
+The ring keeps the core of `m`'s next epoch to `n`, where it is current: the update's read core. -/
+theorem Run.UpdateAt.post (window : RingWindow preset) {fork : Fork} (pq : .pq ≤ fork)
+    {first last : ForkedBeaconState preset} {run : Run config checks first last}
+    {m u : BeaconState preset fork} (input : Run.UpdateAt run m u) :
+    ∃ n : BeaconState preset fork, n.validators = u.validators ∧
+      heldCore pq n (getCurrentEpoch n) = updateRead pq u ∧
+      ∃ (pre : Run config checks first ⟨fork, n⟩) (post : Run config checks ⟨fork, n⟩ last),
+        pre.append post = run := by
+  obtain ⟨epochEq, sets, -, -, -⟩ := input.facts pq
+  obtain ⟨slotRun, next, computed, contains, boundary, epoched, head, updated⟩ := input
+  refine ⟨slotRun.result, ?_, ?_, ?_⟩
+  · -- The update and the stages after it keep the registry.
+    obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epoched
+    obtain rfl := epochTrace_unique head head'
+    rw [updated] at updated'
+    cases updated'
+    have edge := EpochStage.action_cases.mp updated
+    simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+    have tailKeeps : slotRun.epoched.validators = next.validators :=
+      tail.transport (fun (s t : BeaconState preset fork) => t.validators = s.validators)
+        (fun _ => rfl) (fun one two => two.trans one)
+        (fun _ member _ _ ok => validators_of_tail member ok)
+    show slotRun.epoched.validators = u.validators
+    rw [tailKeeps, processAttestingSetUpdate_validators edge]
+  · -- One slot from `m` to `n`, across the epoch boundary.
+    have step : Run config checks ⟨fork, m⟩ ⟨fork, slotRun.result⟩ :=
+      Run.nil.snoc (Step.slot computed)
+    have nextEpoch : (getCurrentEpoch slotRun.result).toNat = (getCurrentEpoch m).toNat + 1 := by
+      rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat]
+      exact nextSlot_epoch_of_boundary slotRun.next_toNat boundary
+    rw [heldCore_current_of_run window pq step nextEpoch]
+    unfold updateRead
+    rw [epochEq]
+    exact heldCore_congr (sets _).symm
+  · obtain ⟨pre, post, split⟩ := Run.contains_split run (Step.slot computed) contains
+    exact ⟨pre.snoc (Step.slot computed), post, split.symm⟩
 
 end EthLib.Consensus.DirectSafety
