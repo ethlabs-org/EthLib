@@ -50,6 +50,22 @@ theorem minWeight_le_of_held {x m y : ForkedBeaconState preset} (pre : Run confi
   rw [eq, Option.getD_some]
   exact le'.trans le
 
+/-- **Keys priced at a held state cost at most that price.**
+
+Take keys that a state of a tail holds, each priced at its effective balance there.
+
+Their least held prices sum to at most their prices. -/
+theorem minWeight_sum_le_held {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (keys : Finset BLSPubkey) (price : BLSPubkey → Nat)
+    (priced : ∀ k ∈ keys, ∃ (m : ForkedBeaconState preset) (pre : Run config checks x m)
+      (rest : Run config checks m y), pre.append rest = tail ∧ k ∈ heldRefKeys m.state ∧
+        price k = effectiveWeight m.state k) :
+    ∑ k ∈ keys, (minWeight tail k).getD 0 ≤ ∑ k ∈ keys, price k := by
+  refine Finset.sum_le_sum fun k member => ?_
+  obtain ⟨m, pre, rest, rfl, held, eq⟩ := priced k member
+  rw [eq]
+  exact minWeight_le_of_held pre rest held
+
 /-- An update's core step, with the cores that `updateWritten` and `updateRead` name.
 
 The update at epoch `E` runs `computeCoreIndicesFrom` for `E + 2`, which reads the core of `E + 1`.
