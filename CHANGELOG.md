@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The crossing carry bounds hold without `electra` when Electra starts before PQ
+
+pq-orbit-swarm task 449 adds `Run.upgradeCarries_le_of_separated` (`ExitReserveBound.lean`) and `Run.upgradeCarryExcess_le_of_separated` (`PinCarriesDrain.lean`).
+
+- New: both take `separated : config.ForkEpochsSeparated` and `twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat` in place of `electra : .pectra ≤ x.fork`; `Run.upgradeCarries_le` and `Run.upgradeCarryExcess_le` are unchanged.
+- New: `twoSlots_mainnet` and `twoSlots_minimal` discharge `twoSlots` for the mainnet (32) and minimal (8) presets.
+- Not covered: a configuration with ELECTRA_FORK_EPOCH = PQ_FORK_EPOCH, where one slot runs both upgrades (PQ-FORK, task 437).
+
 ### The carries that PQ inherits are charged, not assumed
 
 pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it is removed, and each reader charges the inherited carry as a term read at a state.

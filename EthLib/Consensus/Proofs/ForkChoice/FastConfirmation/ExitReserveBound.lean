@@ -1750,4 +1750,35 @@ theorem Run.upgradeCarries_le {g x p : ForkedBeaconState preset}
   exact afterTrace.left_le_cap _ (rates exitsAfter fun y inY => List.mem_append_right _ inY)
     (by rw [carried]; exact atPre)
 
+/-- **`Run.upgradeCarries_le` without `electra`, when Electra starts before PQ.**
+
+`ForkEpochsSeparated` and two slots an epoch put a reached Electra before PQ.
+
+Then the step that reaches PQ does not reach Electra (`crossing_before_pq`), so `x` is from Electra. -/
+theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
+    (separated : config.ForkEpochsSeparated) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (toX : Run config checks g x) (early : x.fork < .pq)
+    (step : Step config checks x p) (pq : .pq ≤ p.fork) {T : Gwei}
+    (totals : ∀ {u : ForkedBeaconState preset} (pre : Run config checks g u)
+      (post : Run config checks u x), pre.append post = toX → .pectra ≤ u.fork →
+        ∀ total, getTotalActiveBalance u.state = .ok total → total.toNat ≤ T.toNat) :
+    let ep : .pectra ≤ p.fork := Nat.le_trans (by decide) pq
+    (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
+      (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T := by
+  -- `p` is from Electra, and with two slots an epoch no slot is at the far future epoch.
+  -- So Electra's epoch is below the far future, and `ForkEpochsSeparated` puts it before PQ.
+  have separate : config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH := by
+    rcases separated.2.1 with lt | far
+    · exact lt
+    · have reached := reachable_electra_epoch (toX.snoc step) genesis
+        (Nat.le_trans (by decide) pq)
+      have below := getCurrentEpoch_succ_lt_farFuture twoSlots p.state
+      rw [far] at reached
+      omega
+  -- A step from before Electra ends before PQ, so `x` is from Electra.
+  have electra : .pectra ≤ x.fork := Nat.le_of_not_lt fun before =>
+    Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (crossing_before_pq step before separate) pq)
+  exact Run.upgradeCarries_le genesis order toX electra early step pq totals
+
 end Bound
