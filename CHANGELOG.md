@@ -22,6 +22,15 @@ pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_p
 
 - Renamed: `removeUnfinalizedRegistrations` is `removeUnfinalizedPqRegistrations`, and each lemma named after it, such as `removeUnfinalizedRegistrations_shape`, follows.
 
+### The PQ known answers take the pq-orbit test batch
+
+pq-orbit-swarm task 406 adds the new cases of consensus-specs PRs 8 and 10 to 29 that a known-answer family reads, from pq-orbit 3ae1fd487, and lists the others in `tests/consensus/pq/README.md` with the reason. No Lean statement changes.
+
+- Known answers: three `operations/attestation` cases and four `fork` cases (`pq-reftests`), two `sanity/blocks` signature-limit cases (`pq-slashing-blocks`), and eight `general/pq/xmss/verify` cases (`pq-xmss-verify`), from 3ae1fd487. From ff59f2288, four `epoch_processing/preregistration_expiry` cases and `sanity/slots/top_up_at_epoch_end_ranks_candidate_into_core` (`pq-reftests`).
+- `pq-reftests` runs the `preregistration_expiry` epoch step through `processPreregistrationExpiry`, which the exports do not dispatch, and the `sanity/slots` cases through `processSlots`.
+- `pq-xmss-verify` reads the expected output as exactly `true` or `false`. A signature that is not 1,894 bytes must fail `decodeSignature` and the case must expect `false`; a 1,894-byte signature still reports the verifier's result. It takes `xmss_verify_invalid_wrong_length`, which the old reader failed.
+- `pq-slashing-blocks` takes an invalid block's signature count from its operations and its limit from the preset, attestations before attester slashings, as the specification checks them. It takes `invalid_attestation_and_slashing_signatures_over_limit` (129 against 128), which the old reader failed against its fixed 65 or 66 against 64.
+
 ### From PQ, over any number of epochs, a fall in effective balance is booked
 
 pq-orbit-swarm task 425 adds `Proofs/StakeFall/Ledger.lean` and `Proofs/StakeFall/Window.lean`.
