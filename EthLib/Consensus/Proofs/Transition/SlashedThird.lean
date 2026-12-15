@@ -10,27 +10,29 @@ import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 /-!
 # Proofs: a slashed third of a full core, and slashed members that block justification
 
-On mainnet take a full core of 6,144 members at 2,048 ETH, and slash a third of it in epoch `s`.
+On mainnet take a full core of 7,168 members at 2,048 ETH, and slash a third of it in epoch `s`.
 
-Only that third is in the vector, so `3 S` is the stake of the core.
+A third is the smallest set whose loss blocks justification, `CORE_SIZE / 3 + 1`: 2,390 members.
 
-When the charge reads the full core and the orbit, the charge per increment is the core's share.
+Only that third is in the vector, so `3 S` is just over the stake of the core.
 
-That is exactly 75% with an orbit at 2,048 ETH, and 192/193 rounded down with one at 32 ETH.
+With the full core and the orbit at the charge, the charge per increment is near the core's share.
 
-With the 32 ETH orbit the exit churn is 386 ETH an epoch.
+That is about 87.5% with an orbit at 2,048 ETH, and about 99.8% with one at 32 ETH.
 
-On a fresh exit queue the third books 10,867 epochs, and its last member exits at `s + 10,871`.
+With the 32 ETH orbit the exit churn is 449 ETH an epoch.
 
-That is within the bound of 12,031 epochs, with 448,118 ETH of exit stake to spare.
+On a fresh exit queue the third books 10,902 epochs, and its last member exits at `s + 10,906`.
 
-In that scenario, 386 ETH at booking, 771 members have exited by the first charge at `s + 4,096`.
+That is within the bound of 12,031 epochs, with 505,403 ETH of exit stake to spare.
+
+In that scenario, 449 ETH at booking, 897 members have exited by the first charge at `s + 4,096`.
 
 With 512 ETH at booking, the 2,048 ETH orbit, 1,023 have.
 
 If no one refills the exited seats and the other weights stay, the charge is a snapshot.
 
-It is about 82.8% and 100% after 771 exits, and about 85.7% after 1,023 with the heavy orbit.
+It is about 98.3% and 100% after 897 exits, and 100% after 1,023 with the heavy orbit.
 
 None of these predicts balances after leak penalties.
 
@@ -42,7 +44,7 @@ Then the current epoch is not justified while slashed members hold over a third 
 
 The previous epoch's test needs its own bound on the tested core's unslashed stake.
 
-Exactly a third does not block: 4,096 votes of 6,144 equal members meet the test.
+A floor third does not block: 4,779 votes of 7,168 equal members meet the test.
 
 A slashed member leaves the core no later than its exit epoch.
 
@@ -166,8 +168,8 @@ def memberBalance : Nat := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
 /-- The stake of a full core: `CORE_SIZE` members at 2,048 ETH. -/
 def coreStake : Nat := Config.mainnet.CORE_SIZE.toNat * memberBalance
 
-/-- The stake of a third of the core. -/
-def thirdStake : Nat := Config.mainnet.CORE_SIZE.toNat / 3 * memberBalance
+/-- The stake of a third of the core: the smallest set whose loss blocks justification. -/
+def thirdStake : Nat := (Config.mainnet.CORE_SIZE.toNat / 3 + 1) * memberBalance
 
 /-- The stake of an orbit of `ORBIT_SIZE` members at 2,048 ETH. -/
 def heavyOrbitStake : Nat := Config.mainnet.ORBIT_SIZE.toNat * memberBalance
@@ -184,41 +186,41 @@ def multiplier : Nat := (parameters Preset.mainnet .pq).PROPORTIONAL_SLASHING_MU
 
 /-- The members of the third that have exited by the first charge, `s + 4,096`, on a fresh queue.
 
-This is the scenario with 386 ETH of exit churn at booking, the 32 ETH orbit. -/
-def exitedByCharge : Nat := 771
+This is the scenario with 449 ETH of exit churn at booking, the 32 ETH orbit. -/
+def exitedByCharge : Nat := 897
 
 /-- The same count with 512 ETH of exit churn at booking, the 2,048 ETH orbit. -/
 def exitedByChargeHeavy : Nat := 1023
 
-/-- The third is 2,048 members, and three times its stake is the stake of the core. -/
-theorem third_eq : Config.mainnet.CORE_SIZE.toNat / 3 = 2048 ∧ thirdStake * multiplier = coreStake ∧
-    memberBalance = 2048 * 10 ^ 9 := by decide
+/-- The third is 2,390 members, and three times its stake is above the stake of the core. -/
+theorem third_eq : Config.mainnet.CORE_SIZE.toNat / 3 + 1 = 2390 ∧
+    coreStake < thirdStake * multiplier ∧ memberBalance = 2048 * 10 ^ 9 := by decide
 
-/-- With an orbit at 2,048 ETH the charge is 75% exactly: the core is 3/4 of the attesting stake.
+/-- With an orbit at 2,048 ETH the charge is about 87.5%: the core is 7/8 of the attesting stake.
 
 This reads the full core and orbit at the charge. -/
 theorem charge_heavyOrbit :
     slashingPerIncrement increment (coreStake + heavyOrbitStake) thirdStake multiplier =
-        750000000 ∧
-      coreStake * 4 = (coreStake + heavyOrbitStake) * 3 := by decide
+        875244140 ∧
+      coreStake * 8 = (coreStake + heavyOrbitStake) * 7 := by decide
 
-/-- With an orbit at 32 ETH the charge is `floor(192 · 10^9 / 193)` Gwei per ETH, about 99.48%.
+/-- With an orbit at 32 ETH the charge is about 99.81% per ETH.
 
-The core is 192/193 of the attesting stake. -/
+The core is 448/449 of the attesting stake. -/
 theorem charge_lightOrbit :
     slashingPerIncrement increment (coreStake + lightOrbitStake) thirdStake multiplier =
-        994818652 ∧
-      coreStake * 193 = (coreStake + lightOrbitStake) * 192 := by decide
+        998051224 ∧
+      coreStake * 449 = (coreStake + lightOrbitStake) * 448 := by decide
 
-/-- A snapshot: the 2,048 ETH orbit with the 771 exited members not replaced, about 82.8%.
+/-- A snapshot: the 2,048 ETH orbit with the 897 exited members not replaced, about 98.3%.
 
-The 771 exits are the scenario with 386 ETH of churn at booking. -/
+The 897 exits are the scenario with 449 ETH of churn at booking. -/
 theorem charge_heavyOrbit_unrefilled :
     slashingPerIncrement increment
         (coreStake - exitedByCharge * memberBalance + heavyOrbitStake) thirdStake multiplier =
-      827920765 := by decide
+      982864976 := by decide
 
-/-- With the 32 ETH orbit and the 771 exited members not replaced, the stake falls below `3 S`.
+/-- With the 32 ETH orbit and the 897 exited members not replaced, the stake falls below `3 S`.
 
 So the charge is the whole effective balance. -/
 theorem charge_lightOrbit_unrefilled :
@@ -227,27 +229,29 @@ theorem charge_lightOrbit_unrefilled :
           (coreStake - exitedByCharge * memberBalance + lightOrbitStake) thirdStake multiplier =
         increment := by decide
 
-/-- With the 2,048 ETH orbit at booking and at the charge, 1,023 exits, not replaced: about 85.7%.
--/
-theorem charge_heavyOrbit_heavyChurn_unrefilled :
-    slashingPerIncrement increment
-        (coreStake - exitedByChargeHeavy * memberBalance + heavyOrbitStake) thirdStake
-        multiplier =
-      857023294 := by decide
+/-- With the 2,048 ETH orbit at booking and at the charge, 1,023 exits, not replaced.
 
-/-- The exit churn of Gloas for the attesting stake of each orbit: 386 ETH and 512 ETH. -/
+The stake falls below `3 S`, so the charge is the whole effective balance. -/
+theorem charge_heavyOrbit_heavyChurn_unrefilled :
+    coreStake - exitedByChargeHeavy * memberBalance + heavyOrbitStake ≤ thirdStake * multiplier ∧
+      slashingPerIncrement increment
+          (coreStake - exitedByChargeHeavy * memberBalance + heavyOrbitStake) thirdStake
+          multiplier =
+        increment := by decide
+
+/-- The exit churn of Gloas for the attesting stake of each orbit: 449 ETH and 512 ETH. -/
 theorem exitChurn :
     roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
         ((coreStake + lightOrbitStake).toUInt64 / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS)) =
-      (386 * 10 ^ 9 : Nat).toUInt64 ∧
+      (449 * 10 ^ 9 : Nat).toUInt64 ∧
     roundToIncrement Preset.mainnet (max Config.mainnet.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
         ((coreStake + heavyOrbitStake).toUInt64 / Config.mainnet.CHURN_LIMIT_QUOTIENT_GLOAS)) =
       (512 * 10 ^ 9 : Nat).toUInt64 := by decide
 
-/-- The exit stake that may wait ahead of the third with all of it retained, at 386 ETH:
+/-- The exit stake that may wait ahead of the third with all of it retained, at 449 ETH:
 
-`12,027 · 386 ETH - 2,048 · 2,048 ETH = 448,118 ETH`. -/
-theorem stakeAhead : 12027 * (386 * 10 ^ 9) = 2048 * memberBalance + 448118 * 10 ^ 9 := by decide
+`12,027 · 449 ETH - 2,390 · 2,048 ETH = 505,403 ETH`. -/
+theorem stakeAhead : 12027 * (449 * 10 ^ 9) = 2390 * memberBalance + 505403 * 10 ^ 9 := by decide
 
 /-- Member `k` of the third, booked in turn after the first `k - 1` at churn `C`.
 
@@ -262,26 +266,26 @@ theorem member_exit_le_iff {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
   rw [churnQueue_foldlM_epoch_le_iff (by simpa using Nat.pos_iff_ne_zero.mp positive) computed L]
   simp [List.map_replicate, List.sum_replicate, memberBalance]
 
-/-- On a fresh queue at 386 ETH, from `f = s + 5`, member `k` exits at `f + ⌈2,048 k / 386⌉ - 1`.
+/-- On a fresh queue at 449 ETH, from `f = s + 5`, member `k` exits at `f + ⌈2,048 k / 449⌉ - 1`.
 
-So the third books 10,867 epochs: its last member exits at `s + 10,871`, its first at `s + 10`.
+So the third books 10,902 epochs: its last member exits at `s + 10,906`, its first at `s + 9`.
 
-Member `k` has exited by the first charge, `s + 4,096`, exactly when `k ≤ 771`.
+Member `k` has exited by the first charge, `s + 4,096`, exactly when `k ≤ 897`.
 
-Its charge is at `s + 4,096` exactly when `k ≤ 1,494`: then `x + W ≤ s + V`.
+Its charge is at `s + 4,096` exactly when `k ≤ 1,738`: then `x + W ≤ s + V`.
 
 Every member is retained, the delay to its exit at most 12,031. -/
 theorem freshQueue {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
     (first : f.toNat = s + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat)
-    (churn : C.toNat = 386 * 10 ^ 9) (fresh : E < f)
+    (churn : C.toNat = 449 * 10 ^ 9) (fresh : E < f)
     (computed : (List.replicate k Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
       (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
         .ok (x, l)) :
-    (k = 2048 → x.toNat = s + 10871) ∧ (k = 1 → x.toNat = s + 10) ∧
+    (k = 2390 → x.toNat = s + 10906) ∧ (k = 1 → x.toNat = s + 9) ∧
       (x.toNat ≤ s + 4096 ↔ k ≤ exitedByCharge) ∧
       (x.toNat + Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          s + Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat ↔ k ≤ 1494) ∧
-      (k ≤ 2048 → x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet) := by
+          s + Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat ↔ k ≤ 1738) ∧
+      (k ≤ 2390 → x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet) := by
   have opened : max E f = f := by
     apply UInt64.toNat_inj.mp
     have below := UInt64.lt_iff_toNat_lt.mp fresh
@@ -301,12 +305,12 @@ theorem freshQueue {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 0 < k)
   have atMost := fun L => (exitIff L)
   refine ⟨fun last => ?_, fun one => ?_, ?_, ?_, fun within => ?_⟩
   · subst last
-    have high := (atMost (s + 10871)).mpr ⟨by omega, by omega⟩
-    have low := mt (atMost (s + 10870)).mp (by omega)
+    have high := (atMost (s + 10906)).mpr ⟨by omega, by omega⟩
+    have low := mt (atMost (s + 10905)).mp (by omega)
     omega
   · subst one
-    have high := (atMost (s + 10)).mpr ⟨by omega, by omega⟩
-    have low := mt (atMost (s + 9)).mp (by omega)
+    have high := (atMost (s + 9)).mpr ⟨by omega, by omega⟩
+    have low := mt (atMost (s + 8)).mp (by omega)
     omega
   · rw [atMost (s + 4096)]
     omega
@@ -348,28 +352,28 @@ theorem freshQueue_heavy {s : Nat} {f C E R x l : UInt64} {k : Nat} (positive : 
     omega
   refine ⟨exact, ?_, ?_⟩ <;> omega
 
-/-- On any queue at 386 ETH, from `f = s + 5`, the whole third is retained exactly when it fits.
+/-- On any queue at 449 ETH, from `f = s + 5`, the whole third is retained exactly when it fits.
 
 It fits when the queue's fields leave room for it by epoch `s + 12,031`.
 
 Let the queue be open at `E ≥ f` with `R` left there.
 
-Then it fits when `(E + 1 - f) · 386 ETH - R ≤ 448,118 ETH`, the exit stake ahead of the third.
+Then it fits when `(E + 1 - f) · 449 ETH - R ≤ 505,403 ETH`, the exit stake ahead of the third.
 
 That form needs `R ≤ C`, which holds unless the churn fell since the queue was last booked. -/
 theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
     (first : f.toNat = s + 1 + Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat)
-    (churn : C.toNat = 386 * 10 ^ 9)
-    (computed : (List.replicate 2048 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
+    (churn : C.toNat = 449 * 10 ^ 9)
+    (computed : (List.replicate 2390 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
       (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R) =
         .ok (x, l)) :
     (x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet ↔
       (max E f).toNat ≤ s + 12031 ∧
-        2048 * memberBalance ≤ (if E < max E f then C else R).toNat +
+        2390 * memberBalance ≤ (if E < max E f then C else R).toNat +
           (s + 12031 - (max E f).toNat) * C.toNat) ∧
     (f ≤ E → R.toNat ≤ C.toNat →
       (x.toNat ≤ s + slashingRetentionBound Preset.mainnet Config.mainnet ↔
-        (E.toNat + 1 - f.toNat) * (386 * 10 ^ 9) ≤ 448118 * 10 ^ 9 + R.toNat)) := by
+        (E.toNat + 1 - f.toNat) * (449 * 10 ^ 9) ≤ 505403 * 10 ^ 9 + R.toNat)) := by
   have exitIff := member_exit_le_iff (by decide) computed
   rw [slashingRetentionBound_mainnet]
   refine ⟨exitIff _, fun opened room => ?_⟩
@@ -382,12 +386,12 @@ theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
   rw [exitIff, openedMax]
   simp only [notFresh, ↓reduceIte, churn]
   have lookahead : Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat = 4 := by decide
-  have balance : 2048 * memberBalance = 4194304000000000 := by decide
+  have balance : 2390 * memberBalance = 4894720000000000 := by decide
   have openedNat := UInt64.le_iff_toNat_le.mp opened
   rw [lookahead] at first
   rw [churn] at room
-  rw [balance, show (386 * 10 ^ 9 : Nat) = 386000000000 from rfl,
-    show (448118 * 10 ^ 9 : Nat) = 448118000000000 from rfl]
+  rw [balance, show (449 * 10 ^ 9 : Nat) = 449000000000 from rfl,
+    show (505403 * 10 ^ 9 : Nat) = 505403000000000 from rfl]
   -- The epochs ahead of the third and those left to the bound add up to 12,027.
   generalize hahead : E.toNat + 1 - f.toNat = ahead
   generalize hleft : s + 12031 - E.toNat = left
@@ -400,7 +404,7 @@ theorem third_retained_iff {s : Nat} {f C E R x l : UInt64}
 
 /-- The last exit epoch and the churn left after booking the third, from a queue's fields. -/
 def bookThird (f C E R : UInt64) : Except ArithError (UInt64 × UInt64) :=
-  (List.replicate 2048 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
+  (List.replicate 2390 Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA).foldlM
     (fun (queue : UInt64 × UInt64) amount => churnQueue queue.1 f C queue.2 amount) (E, R)
 
 /-- Whether a booking succeeded with a given last exit epoch and churn left. -/
@@ -409,21 +413,21 @@ def bookedAt (booked : Except ArithError (UInt64 × UInt64)) (epoch left : UInt6
   | .ok (x, l) => x == epoch && l == left
   | .error _ => false
 
-/-- Controls of the fold, at `s = 10`, `f = 15` and 386 ETH: the queue is computed in the kernel.
+/-- Controls of the fold, at `s = 10`, `f = 15` and 449 ETH: the queue is computed in the kernel.
 
-A fresh queue books the third with its last exit at `f + 10,866`, 358 ETH left.
+A fresh queue books the third with its last exit at `f + 10,901`, 278 ETH left.
 
-With `E = f + 1,160` and `R = 28 ETH`, exactly 448,118 ETH wait ahead.
+With `E = f + 1,125` and `R = 171 ETH`, exactly 505,403 ETH wait ahead.
 
 Then the last exit is `s + 12,031`, retained.
 
 With one Gwei less in `R` it is `s + 12,032`, past the bound. -/
 theorem foldControls :
-    bookedAt (bookThird 15 386000000000 0 0) (15 + 10866) 358000000000 = true ∧
-    bookedAt (bookThird 15 386000000000 (15 + 1160) 28000000000) (10 + 12031) 0 = true ∧
-    bookedAt (bookThird 15 386000000000 (15 + 1160) 27999999999) (10 + 12032) 385999999999 =
+    bookedAt (bookThird 15 449000000000 0 0) (15 + 10901) 278000000000 = true ∧
+    bookedAt (bookThird 15 449000000000 (15 + 1125) 171000000000) (10 + 12031) 0 = true ∧
+    bookedAt (bookThird 15 449000000000 (15 + 1125) 170999999999) (10 + 12032) 448999999999 =
       true ∧
-    (1160 + 1) * 386 - 28 = 448118 := by
+    (1125 + 1) * 449 - 171 = 505403 := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 end SlashedThird
@@ -519,14 +523,17 @@ theorem not_stepJustifies_current_of_slashed (pq : .pq ≤ fork) {state : Beacon
   exact not_stepJustifies_of_unslashed pq true nowHeld (by simpa using nowHeld) totalOk
     (by simpa using balanceOk) large (by omega)
 
-/-- Exactly a third does not block.
+/-- A floor third does not block.
 
-With 6,144 equal members and 2,048 slashed, the other 4,096 voting meet `2 B ≤ 3 V`.
+With 7,168 equal members and 2,389 slashed, the other 4,779 voting meet `2 B ≤ 3 V`.
 
-So the slashed-stake obstruction ends at a third; whether a checkpoint is justified needs votes.
+With 2,390 slashed, the other 4,778 do not.
+
+So the slashed-stake obstruction ends below `CORE_SIZE / 3 + 1`; justification still needs votes.
 -/
 theorem slashedThird_votes_suffice :
-    2 * (6144 * SlashedThird.memberBalance) ≤ 3 * (4096 * SlashedThird.memberBalance) := by
+    2 * (7168 * SlashedThird.memberBalance) ≤ 3 * (4779 * SlashedThird.memberBalance) ∧
+      3 * (4778 * SlashedThird.memberBalance) < 2 * (7168 * SlashedThird.memberBalance) := by
   decide
 
 /-! ## How long a slashed member stays in the core -/
