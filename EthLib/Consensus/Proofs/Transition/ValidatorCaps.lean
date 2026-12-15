@@ -444,7 +444,7 @@ def EffectiveWithinThreshold (preset : Preset) (config : Config) (checks : Signa
 
 The upgrade raises each registered threshold to the effective balance.
 
-Other validators take `MAX_EFFECTIVE_BALANCE_ELECTRA`, their cap before PQ.
+Every other validator takes the default threshold, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 No later step raises an effective balance above its cap.
 
@@ -478,9 +478,9 @@ def EffectiveWithinOwnCap (preset : Preset) (config : Config) (checks : Signatur
 
 /-- Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370).
 
-The preset's caps must be whole numbers of increments.
+It follows from `effectiveWithinThreshold`, which needs no alignment.
 
-Otherwise the upgrade to PQ can store a registered validator's maximum rounded down. -/
+The premise `aligned` is unused, and is kept only so that existing callers still compile. -/
 theorem effectiveWithinOwnCap (_aligned : MaxEffectiveBalancesAligned preset) :
     EffectiveWithinOwnCap preset config checks := fun run genesis caps pq v member _ =>
   effectiveWithinThreshold run genesis caps pq v member

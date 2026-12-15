@@ -1,5 +1,6 @@
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Transition.EpochUpdates
+import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import PqRing.RegistrationKeysControl
 
 /-!
@@ -24,6 +25,14 @@ The EffectiveFall statements drop their allowance for a voter above its cap on t
   The effective balance becomes 32 ETH: a fall of 2,016 ETH for a balance fall of 1 ETH.
   The EffectiveFall statements bound a fall by what the balance lost.
   So without `effectiveWithinThreshold` they need the term that charges the whole effective balance.
+
+Both are mechanism controls: they also hold on the base, and check what the proofs rest on.
+
+- `compounding_within_threshold`: a typed example of the strengthened bound.
+  It takes any compounding member of a PQ state reached from genesis.
+  It reads `effectiveWithinThreshold` from `CapOrder` alone.
+  It concludes `effective_balance ≤ sweep_threshold`.
+  On the base it does not compile: the bound there needs `MaxEffectiveBalancesAligned` and liveness.
 
 The file has no `module` header, so the kernel reads the bodies of the definitions it evaluates.
 -/
@@ -61,5 +70,18 @@ theorem fall_above_threshold :
     updatedEffectiveBalance Preset.minimal 32000000000 2047000000000 2048000000000 =
       .ok 32000000000 := by
   decide +kernel
+
+/-- From `CapOrder` alone, a compounding member of a PQ state is within its threshold.
+
+The state is reached from genesis, and the member may have exited. -/
+theorem compounding_within_threshold {preset : Preset} {config : Config}
+    {checks : SignatureChecks} {g x : ForkedBeaconState preset} (run : Run config checks g x)
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    {v : Validator} (member : v ∈ x.state.validators.data)
+    (compounding : hasCompoundingWithdrawalCredential v = true) :
+    v.effectiveBalance ≤ v.sweepThreshold := by
+  have bound := effectiveWithinThreshold run genesis caps pq v member
+  simpa only [withdrawalMaxEffectiveBalance, decide_eq_true pq, compounding, Bool.and_self,
+    ↓reduceIte] using bound
 
 end EthLib.Consensus.WithinThresholdControl

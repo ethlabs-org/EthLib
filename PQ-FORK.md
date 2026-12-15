@@ -329,7 +329,7 @@ A switch to compounding credentials raises a cap from `MIN_ACTIVATION_BALANCE` t
 **Status: proved, along a run from genesis, on every preset with `CapOrder`.** It supersedes the liveness filter and the alignment premise of the next section.
 
 At 60f972c2b (spec text of 88a61e5f2) `get_max_effective_balance` returns `sweep_threshold` for compounding credentials (pq/beacon-chain.md:1265–1273), and effective-balance updates clamp to it.
-The upgrade sets each registered threshold to `max(threshold, effective_balance)` after a merge target takes its rounded balance (fork.md :194–203), and every other validator takes `MAX_EFFECTIVE_BALANCE_ELECTRA`, its cap before PQ.
+The upgrade sets each registered threshold to `max(threshold, effective_balance)` after a merge target takes its rounded balance (fork.md :194–203), and every other validator takes the default threshold, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 Nothing after the upgrade writes a threshold.
 
 ### What the base already gave
@@ -347,15 +347,20 @@ Nothing after the upgrade writes a threshold.
 | `effectiveFall_le_of_scales_risers`, `effectiveFall_le_of_scales`, `effectiveFall_le` | the bound adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0` → no such term | `effectiveWithinThreshold` at `R` rules the case out |
 | `quorumDrift_le_quorumReserve_of_pq`, `Execution.quorumDriftWithin_of_pq` | take `capsAligned` → do not | They read it only to discharge that term |
 
-New: `EffectiveWithinThreshold`, `effectiveWithinThreshold`, `ThresholdRises` and `thresholdRises`.
-`thresholdRises` is stronger than "no step lowers a threshold": from a PQ state, each position keeps the same threshold, since every later write keeps the key fields and a new validator takes a new position.
+New:
+- `EffectiveWithinThreshold` and `effectiveWithinThreshold`: the own-cap bound above, with only `CapOrder`.
+- `Run.keyFields_prefix_of_pq` (`SweepThresholds.lean`): from a PQ state, a run keeps the registry's key fields as a prefix. They are the BLS key, the XMSS key, the VRF root and the sweep threshold, so a new validator only appends.
+- `Run.sweepThreshold_eq_of_pq`: its corollary at one position, which keeps a validator with the same key fields and so the same threshold.
+- `ThresholdRises` and `thresholdRises`: the inequality "no step lowers a threshold", a corollary of the equality.
 The switch to compounding credentials keeps the bound: the effective balance was at most `MIN_ACTIVATION_BALANCE`, and the threshold is at least that (`floored`).
 
-### Fail-without checks
+### Controls
 
-`PqRing.WithinThresholdControl`, by `decide +kernel`:
+`PqRing.WithinThresholdControl` holds two mechanism controls, by `decide +kernel`. They check the mechanisms the proofs rest on; they are not counterexamples to the old statements, and both also hold on the base.
 - `raise_reaches_effective`: a registered compounding validator with 64 ETH and a recorded threshold of 32 ETH leaves the registration pass with threshold 64 ETH. Without the raise, `effectiveWithinThreshold` fails at the first PQ state.
 - `fall_above_threshold`: at threshold 32 ETH, an effective balance of 2,048 ETH falls to 32 ETH when the balance falls 1 ETH. So without `effectiveWithinThreshold`, the EffectiveFall statements need the removed term.
+
+It also holds a typed example of the strengthened statements. `compounding_within_threshold` reads `effectiveWithinThreshold` for an arbitrary registry member of a PQ state reached from genesis, from `CapOrder` alone. It concludes `effective_balance ≤ sweep_threshold` for a compounding member. It does not compile on the base, where the bound needs `MaxEffectiveBalancesAligned` and a validator that has not exited.
 
 The liveness filter was needed at d6491af02, where an unregistered `0x02` validator kept 2,048 ETH above a stored 100 ETH cap (next section, checked in pyspec there).
 
@@ -6826,8 +6831,8 @@ Integrator ruling and cross-family review pending.
 
 - **Declaration:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`).
 - **Orbit scaling:** a new `{scale}` and `orbit : ∀ (pq : .pq ≤ P.fork) set, getAttestingSet P.state pq (getPreviousEpoch P.state) = .ok set → C ≤ max 1 scale * K`. From PQ the base penalty in `penalty` is `base i * max 1 scale`, matching the scaled down bound of EpochReads :463.
-- **Cap:** from PQ the conclusion adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0`, with `capR` the voter's own cap read at `R`, and `maskCap` reads `MAX_EFFECTIVE_BALANCE_PQ`. From PQ an effective balance can exceed the voter's own cap (the run law is `capBoundAt`), and the update then clamps it to that cap. The control is a 0x02 voter with credential bytes `0x40 0x00`, cap 64 ETH, effective balance 2048 ETH: `updatedEffectiveBalance` gives 64 ETH (kernel-checked, arbitrary state).
-- **Loose by design:** a voter above its cap at `R` is charged its whole effective balance rather than `effective − cap`. A 0x01 voter's cap is `MIN_ACTIVATION_BALANCE`, and bytes 1–2 are never read for it. Only 0x02 credentials decode bytes 1–2 as the cap; zero there, or a value out of range, gives the Electra cap. So only nonstandard 0x02 credentials sit above their cap. The tight charge would restate the block floors on `min(effective, cap)`; it is a follow-up if a PQ reader needs it.
+- **Cap (superseded by pq-orbit-swarm task 398, which removes this term):** from PQ the conclusion adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0`, with `capR` the voter's own cap read at `R`, and `maskCap` reads `MAX_EFFECTIVE_BALANCE_PQ`. From PQ an effective balance can exceed the voter's own cap (the run law is `capBoundAt`), and the update then clamps it to that cap. The control is a 0x02 voter with credential bytes `0x40 0x00`, cap 64 ETH, effective balance 2048 ETH: `updatedEffectiveBalance` gives 64 ETH (kernel-checked, arbitrary state).
+- **Loose by design (superseded by pq-orbit-swarm task 398):** a voter above its cap at `R` is charged its whole effective balance rather than `effective − cap`. A 0x01 voter's cap is `MIN_ACTIVATION_BALANCE`, and bytes 1–2 are never read for it. Only 0x02 credentials decode bytes 1–2 as the cap; zero there, or a value out of range, gives the Electra cap. So only nonstandard 0x02 credentials sit above their cap. The tight charge would restate the block floors on `min(effective, cap)`; it is a follow-up if a PQ reader needs it.
 - **Proof:** a voter within its cap at `R` stays within it through the epoch, since no block, slot or parent payload lowers a cap (`Internal.withdrawalMaxEffectiveBalance_processBlock`, `_advanceSlot`, `_processParentExecutionPayload`, through `CapStepR.capRises`).
 - **Before PQ:** the statement is unchanged up to `if False`. The one reader, `QuorumDriftBound`, discharges both vacuously.
 
