@@ -455,4 +455,99 @@ theorem epochPass_kept {f : Fork} {checks : SignatureChecks}
     rw [validators]
     exact indexable
 
+/-- At an epoch's rewards pass, each score is at most a bound at the slot's start plus the bias.
+
+The justification keeps the scores, and the inactivity update raises each by at most the bias. -/
+theorem ScoresAtMost.pass {f : Fork} {checks : SignatureChecks} (altair : .altair ≤ f)
+    {u cached just pass : BeaconState preset f} {bound : Nat}
+    (scored : ScoresAtMost bound ⟨f, u⟩) (cachedOk : processSlot u = .ok cached)
+    (justified : EpochStage.Edge config checks .justification cached just)
+    (updated : EpochStage.Edge config checks .inactivity just pass) (j : Nat) (score : UInt64)
+    (found : (pass.inactivityScores altair).data[j]? = some score) :
+    score.toNat ≤ bound + config.INACTIVITY_SCORE_BIAS.toNat := by
+  have justOk : processJustificationAndFinalization cached = .ok just := justified
+  have updateOk : processInactivityUpdates config just altair = .ok pass := by
+    simpa only [EpochStage.Edge, altair, ↓reduceDIte] using updated
+  obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+  have below : DirectSafety.Apriori.Internal.ScoresBelow (j + 1) bound ⟨f, just⟩ := by
+    intro altair' i _ score' found'
+    rw [processJustificationAndFinalization_inactivityScores justOk] at found'
+    exact scored altair' score' (Array.mem_of_getElem? found')
+  exact (DirectSafety.Apriori.Internal.ScoresBelow.inactivity altair updateOk below) altair j
+    (Nat.lt_succ_self j) score found
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, one epoch replay's penalty debits over `S`, priced at the slot's start `u`.**
+
+`E`, `T` and `U` are read at `u`: the pass reads the same validators, slot and attesting sets.
+
+The scores at `u` are at most `bound`, so those at the pass are at most `bound` plus the bias. -/
+theorem epochReplay_penaltyDebits_priced {f : Fork} {checks : SignatureChecks} (pq : .pq ≤ f)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {u cached : BeaconState preset f} {post : BalanceReplay preset f}
+    (cachedOk : processSlot u = .ok cached)
+    (replayOk : epochBalanceReplay (config := config) (checks := checks) cached = .ok post)
+    (wellFormed : AttestingSetsWellFormed u) (indexable : u.RegistryIndexable)
+    {bound : Nat} (scored : ScoresAtMost bound ⟨f, u⟩)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < u.validators.data.size)
+    {E T U : Nat} (weight : ∑ j ∈ S, eligibleWeight u j ≤ E)
+    (floor : ∀ total, getBaseRewardTotal config u = .ok total → T ≤ total.toNat)
+    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (uplift : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum ≤
+      U * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
+        E * (bound + config.INACTIVITY_SCORE_BIAS.toNat) /
+          (config.INACTIVITY_SCORE_BIAS.toNat *
+            (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  obtain ⟨just, pass, rewarded, later, justified, updated, rewardedOk, split, laterSources,
+    -⟩ := epochReplay_events altair (epochBalanceReplay_trace replayOk)
+  obtain ⟨validators, slot, sets, wellKept, indexKept⟩ :=
+    epochPass_kept lookahead cachedOk justified updated
+  -- The later events record no penalty debit.
+  have laterZero : ∀ j, (later.map (penaltyDebit j)).sum = 0 := fun j =>
+    List.sum_eq_zero fun _ member => by
+      obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+      simp only [penaltyDebit]
+      rcases laterSources e inside with s | s | s | ⟨_, s⟩ <;> simp [s]
+  have total : ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum =
+      ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum := by
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [split, List.map_append, List.sum_append, laterZero, Nat.add_zero]
+  rw [total]
+  -- The pass reads the previous epoch's set, or records no debit.
+  have passInside : ∀ j ∈ S, j < pass.validators.data.size := fun j member => by
+    rw [validators]
+    exact inside j member
+  rcases replayRewards_read_pq pq rewardedOk with quiet | ⟨set, read⟩
+  · rw [Finset.sum_eq_zero fun j _ => quiet j]
+    exact Nat.zero_le _
+  rcases replayRewards_penalty_scalar_cases altair (indexKept indexable) rewardedOk S passInside
+    with ⟨totalGwei, -, totalOk, -⟩ | quiet
+  swap
+  · rw [quiet]
+    exact Nat.zero_le _
+  -- The pass reads the validators and the slot of `u`, so its reads are those at `u`.
+  have previous : getPreviousEpoch pass = getPreviousEpoch u := by
+    simp only [getPreviousEpoch, getCurrentEpoch, slot]
+  have totalAtU : getBaseRewardTotal config u = .ok totalGwei := by
+    rw [← totalOk]
+    unfold getBaseRewardTotal getTotalActiveStake getTotalBalance getCurrentEpoch
+    simp only [pq, ↓reduceIte]
+    rw [validators, slot]
+  have readAtU : getAttestingSet u pq (getPreviousEpoch u) = .ok set := by
+    rw [← previous, ← sets.getAttestingSet_eq pq]
+    exact read
+  have weightAtPass : ∑ j ∈ S, eligibleWeight pass j ≤ E := by
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) weight
+    simp only [eligibleWeight, previous, validators]
+  exact passPenalties_le_priced pq (indexKept indexable) (wellKept wellFormed) read rewardedOk
+    totalOk S passInside
+    (fun j _ score found => ScoresAtMost.pass altair scored cachedOk justified updated j score
+      found)
+    weightAtPass (floor totalGwei totalAtU) positive atLeastOne (uplift set readAtU)
+
 end EthLib.Consensus
