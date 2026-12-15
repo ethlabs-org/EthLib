@@ -90,12 +90,16 @@ private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconSt
       exact absurd (named.trans (UInt64.toNat_inj.mp here)) (unregistered r stored)
     · simpa [BeaconState.putValidator, here] using held
   · -- Each transfer writes its source's record, which is not `x`.
-    intro _ source target _ _ _ _ _ member _ held _ inc zero _ set
+    intro _ source target _ _ _ _ _ _ member _ held inc dec _ _ _ set
     obtain ⟨_, rfl⟩ := setValidator_ok set
-    obtain ⟨_, rfl⟩ := setBalance_ok zero
+    unfold decreaseBalance at dec
+    simp only [bind_ok_iff] at dec
+    obtain ⟨_, -, set2⟩ := dec
+    obtain ⟨_, rfl⟩ := setBalance_ok set2
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
     have apart : source.toNat ≠ x.toNat := fun same =>
-      (outside (source, target) member).1 (UInt64.toNat_inj.mp same).symm
+      (outside (source, target) (mem_appliedConsolidations_of_transfer member)).1
+        (UInt64.toNat_inj.mp same).symm
     simpa [BeaconState.putValidator, BeaconState.putBalance, apart] using held
 
 /-- After the filters, a validator without a registration is neither registered nor moved. -/
@@ -117,11 +121,11 @@ private theorem registeredAt_movedAt_of_unregistered {pre : BeaconState preset .
     have stored := member.1
     simp only [Array.mem_filter] at stored
     exact unregistered t stored.1 (UInt64.toNat_inj.mp named)
-  · rw [movedAt, List.any_eq_false]
-    intro e member hit
-    have same : e.1 = x := UInt64.toNat_inj.mp (by simpa using hit)
+  · rw [Bool.eq_false_iff]
+    intro moved
+    obtain ⟨e, member, hit⟩ := movedAt_source moved
     exact (not_mem_getConsolidationTargets unregistered e
-      ((appliedConsolidations_sublist _).subset member)).1 same.symm
+      ((appliedConsolidations_sublist _).subset member)).1 (UInt64.toNat_inj.mp hit).symm
 
 /-- The upgrade keeps an unregistered validator's effective balance, slashed flag and balance.
 
@@ -174,9 +178,10 @@ theorem upgradeToPq_source_of_unregistered {config : Config} {pre : BeaconState 
   have balances := upgradeToPq_balances ok merge
   have moved := balanceOf_mergeConsolidationRegistrations merge
   have kept : balanceOf merged x = balanceOf pre x := by
-    rw [moved, unrelatedBalance fun e member =>
-      not_mem_getConsolidationTargets unregistered e
-        ((appliedConsolidations_sublist _).subset member)]
+    rw [moved, foldl_transfer_unrelated fun e member =>
+      not_mem_getConsolidationTargets unregistered (e.1, e.2.1)
+        ((appliedConsolidations_sublist _).subset (by
+          rw [← map_fst_transferEvents]; exact List.mem_map_of_mem member))]
     rfl
   simpa [balanceAt, balanceOf, balances] using kept
 
