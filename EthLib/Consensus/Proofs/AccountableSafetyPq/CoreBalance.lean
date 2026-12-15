@@ -525,9 +525,13 @@ theorem key_fall_of_run {g x u : ForkedBeaconState preset}
 
 /-! ## The rise of a position from a state to a later one -/
 
-/-- How far the balance at a position lies above its effective balance and the upward band. -/
+/-- How far the balance at a position below its cap lies above its effective balance and the band.
+
+At its cap the position's rise is bounded by its cap's rise, so it counts zero there. -/
 def openingSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
+  if effectiveAt s i < StakeFall.capAt s i then
+    actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
+  else 0
 
 /-- `StakeFall.window_rise` and `window_rise_at_cap` together, from a start with a surplus `d`.
 
@@ -542,7 +546,8 @@ theorem window_rise_of_surplus {g R y : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
     (caps : CapOrder preset) {i d : Nat}
-    (atR : actualBalanceAt R i ≤ effectiveAt R i + preset.upwardBand + d)
+    (atR : effectiveAt R i < StakeFall.capAt R i →
+      actualBalanceAt R i ≤ effectiveAt R i + preset.upwardBand + d)
     (atY : Hysteresis y.state) {high : Nat} (cover : (getCurrentEpoch y.state).toNat ≤ high + 1)
     {events : List (BalanceEvent preset)} (replayed : seg.balanceEvents high = .ok events) :
     effectiveAt y i ≤ effectiveAt R i + StakeFall.credits i events + StakeFall.windowTerm preset +
@@ -551,6 +556,7 @@ theorem window_rise_of_surplus {g R y : ForkedBeaconState preset}
   · have ledger := StakeFall.run_level seg pq cover replayed i
     have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
     have down := StakeFall.effectiveAt_le_of_hysteresis atY matchedY i
+    have up := atR below
     unfold StakeFall.windowTerm
     omega
   · have capped := StakeFall.window_rise_at_cap genesis history seg caps (Nat.le_of_not_lt below)
@@ -597,6 +603,33 @@ theorem keyPosition_spec {fork : Fork} {s : BeaconState preset fork} {k : BLSPub
 /-- How far the effective balance at a position lies above its balance and the downward band. -/
 def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
   effectiveAt s i - (actualBalanceAt s i + preset.downwardBand)
+
+/-- The opening deficit of `x`: each reference key's deficit at its first position. -/
+noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
+  ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
+
+/-- The opening surplus of `x`: each held key's surplus at its first position. -/
+noncomputable def openingSurplus (x : ForkedBeaconState preset) : Nat :=
+  ∑ k ∈ heldRefKeys x.state, openingSurplusAt x (keyPosition x.state k)
+
+/-- Within its bands, as at the first state of an epoch, a state has no opening deficit. -/
+theorem openingDeficit_eq_zero_of_epochStart {x : ForkedBeaconState preset}
+    (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingDeficit x = 0 :=
+  Finset.sum_eq_zero fun k _ => by
+    have down := StakeFall.effectiveAt_le_of_hysteresis atStart matched (keyPosition x.state k)
+    unfold openingDeficitAt
+    omega
+
+/-- Within its bands, as at the first state of an epoch, a state has no opening surplus. -/
+theorem openingSurplus_eq_zero_of_epochStart {x : ForkedBeaconState preset}
+    (atStart : Hysteresis x.state) (matched : BalancesMatch x.state) : openingSurplus x = 0 :=
+  Finset.sum_eq_zero fun k _ => by
+    unfold openingSurplusAt
+    split
+    · rename_i below
+      have up := StakeFall.actualBalanceAt_le_of_hysteresis atStart matched below
+      omega
+    · rfl
 
 /-- The unslashed FFG voters of a state are among the keys its cores hold. -/
 theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
