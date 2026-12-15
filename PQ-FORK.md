@@ -4738,6 +4738,40 @@ pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from
 - **Still open.** Moving the branches' weighted ends to the call's parts in `pinCallAllowance` is task 349's transport, and the deep form for task 350 is stage 3 of task 390.
   The joint weights at some ends exceed the extras that `pinCallAllowance` charges ([the task 349 entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only)); this entry proves the left side, not that it fits.
 
+### Past depth 4, the drift and the deep ledger bridge are bounded jointly at the branches' ends
+
+**Status: pq-orbit-swarm task 390, stage 3, for the producer of `PinDeepBalanceDriftWithin` (pq-orbit-swarm task 350); cross-family review pending.
+No headline premise changes: `PinDeepBalanceDriftWithin` stays open until task 350's producer lands.**
+
+**Each key's drift and deep bridge terms are its moves at the two branches' epoch ends.**
+`PinDeepKeyPath.pinDeepLedgerBridge_le_setTerms` bounds the deep bridge by per-key set terms: each set prices a key once.
+`PinDeepKeyPath.keyBranch_le` bounds one key's drift and terms on one branch, at any number of updates, by its weighted rises and falls at the ends.
+A rise weighs the drift weight and the credit weight, and a fall the drift weight and the admission and displacement weights, each event's weight only while that event is still to come.
+`PinDeepJoint.jointDrift_le_ends` sums them over the keys and ends through stage 1's `Run.endAmount_keys_le`.
+
+```text
+jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' core updates and
+  credit classes, EndsCovered on every branch run) ⊢
+  ∃ runA runB,
+    drift side + pinDeepLedgerBridge ≤ turnover side
+      + Σ_ends (2 + riseExtraA d e) · restPart + (4 + fallLastA d e) · fallPart      (branch A)
+      + Σ_ends (3 + riseExtraB d e) · restPart + (2 + fallLastB d e) · fallPart      (branch B)
+      + 11 · pinUplift
+      + 3 · (A's inflow and uncovered rises) + 6 · (B's)
+      + 7 · (A's due) + 5 · (B's due)
+```
+
+- **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
+  A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
+  The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.
+- **The last-update bound permits `1` above the drift, not `3`, at the latest possible offset of that update's end.** That update writes the current core of the branch's last state, so a key it admits is in that core and a key it displaces is outside it (`fallA_last`, `fallB_last`).
+  The tables are indexed by the depth: `fallLastA d` charges `1` at offset `d − 4` and `fallLastB d` at `d − 3`, and `3` before; a shorter branch has no event there, so its last update's end falls under the `3`.
+  For `d ≥ 5` the full tables sum to `6 · d − 19` (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, where B's table is `[3, 3, 1, 0]`, and 4 less than `6 · d − 15` from depth 6.
+  The rises extras are `PinDeepGeneric.risesExtra_eq`'s `4 · d − 10`.
+- **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` does not fall there.
+  Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
+- **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
+
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
 **Status: new lemmas, cross-family review pending.
