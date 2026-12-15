@@ -76,7 +76,7 @@ theorem upgradeToPq_exiting_of_moved {config : Config} {pre : BeaconState preset
 /-! ## The address through the upgrade -/
 
 /-- `compute_validators` on one validator keeps its credentials. -/
-private theorem upgradePqValidator_credentials {epoch delay : Epoch} {registered : Bool}
+theorem upgradePqValidator_credentials {epoch delay : Epoch} {registered : Bool}
     {v w : Validator} (ok : upgradePqValidator epoch delay registered v = .ok w) :
     w.withdrawalCredentials = v.withdrawalCredentials := by
   unfold upgradePqValidator at ok
@@ -97,7 +97,7 @@ private theorem upgradePqValidator_credentials {epoch delay : Epoch} {registered
 
 /-- A successful upgrade keeps the address that each validator's credentials name.
 
-The threshold pass keeps bytes 3 to 31 of the credentials, and the address is bytes 12 to 31. -/
+The threshold pass keeps bytes 1 to 31 of the credentials, and the address is bytes 12 to 31. -/
 theorem upgradeToPq_credentialAddress {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     (inRange : i < pre.validators.data.size) :
@@ -106,7 +106,7 @@ theorem upgradeToPq_credentialAddress {config : Config} {pre : BeaconState prese
         credentialAddress pre.validators.data[i].withdrawalCredentials := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   have computed := upgradeToPq_validators ok merge
-  -- The filter keeps the registry, and the pass keeps bytes 3 to 31 of each credential.
+  -- The filter keeps the registry, and the pass keeps bytes 1 to 31 of each credential.
   obtain ⟨v, found, kept, -⟩ := mergeConsolidationRegistrations_credentials merge
     (i := i) (v := pre.validators.data[i]) (Array.getElem?_eq_getElem inRange)
   have hi : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1

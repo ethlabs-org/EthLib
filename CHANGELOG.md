@@ -21,6 +21,17 @@ Not yet released.
 - **New control:** `PqRing.ActiveMergeControl`: the pass skips a pending source into an active target, and applies an active one; the code before fe6624861 applies the pending source.
 - **Fixture:** the fork case `fork_consolidation_requires_active_source_and_target`, from its test at fe6624861.
 
+### The credentials and thresholds that the upgrade to PQ writes (pq-orbit-swarm task 386)
+
+- **New, item 1** (`UpgradeFrames.lean`): `excess`, balance minus cap; `upgradeToPq_excess_unkeyed`, `upgradeToPq_excess_target` and `upgradeToPq_excess_keyed`, the excess at the upgrade for an unkeyed validator, an applied target (at most one increment) and a keyed validator in no applied pair (at most its Heze balance above its Heze effective balance).
+  They rest on `upgradeToPq_balance_of_unrelated`, `upgradeToPq_balance_of_source`, `processValidatorPqRegistrations_target`, `processValidatorPqRegistrations_effectiveBalance`, `cappedSelect_target_le` and `withdrawalMaxEffectiveBalance_pq_default`.
+  The bound `excess(post) ≤ max(INC, excess(pre))` of the task text is false for a keyed validator; PQ-FORK gives the counterexample and the ruling.
+
+- **New** (`Proofs/Transition/MassConsolidation/UpgradeFrames.lean`): `processValidatorPqRegistrations_position`, `processValidatorPqRegistrations_registered`, `keepsEth1Credentials_of_outOfRange`, `upgradeCredentials_positions`, `upgradeCredentials_registered`, `upgradeToPq_position` and `upgradeToPq_unkeyed`.
+  A validator with no returned threshold keeps its credentials whole and gets `MAX_EFFECTIVE_BALANCE_ELECTRA`; a registered one ends as the first loop leaves it, with its threshold raised to its effective balance when compounding.
+- **Statement change:** `RegistrationWrite` and `Ranked.mergeConsolidationRegistrations_credentials` keep bytes 1 to 31 of the credentials, where they kept bytes 3 to 31.
+  `upgradePqValidator_credentials` (`MassConsolidation/Withdrawals.lean`) is public.
+
 ### Requests for a moved source of the upgrade change nothing (pq-orbit-swarm task 385, corollary)
 
 No existing statement changes.
