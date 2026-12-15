@@ -20,7 +20,7 @@ The Heze state is `BoundaryControl.heze` with other registrations.
 
 Each validator `i` registers the XMSS key of seed `xmssSeed i` and the VRF root of `vrfSeed i`.
 
-Both stay unevaluated terms: the proofs read the 18 bytes of each key's public parameter only.
+Both stay unevaluated terms: the proofs read the bytes of each key's public parameter only.
 -/
 
 namespace EthLib.Consensus.HonestKeysWitness
@@ -38,8 +38,8 @@ def xmssSeed (i : Nat) : Bytes32 := Vector.replicate 32 (20 + i).toUInt8
 /-- The VRF seed of validator `i`. -/
 def vrfSeed (i : Nat) : Bytes32 := Vector.replicate 32 (40 + i).toUInt8
 
-/-- The 36-byte XMSS key of validator `i`: the root of its tree, then its public parameter. -/
-def xmssKey (i : Nat) : Vector UInt8 36 :=
+/-- The XMSS key of validator `i`: the root of its tree, then its public parameter. -/
+def xmssKey (i : Nat) : XMSSPubkey :=
   (publicKey (xmssSeed i) leaves).root ++ (publicKey (xmssSeed i) leaves).publicParam
 
 /-- The key bytes are the encoding of the public key. -/
@@ -49,7 +49,7 @@ theorem packBytes_xmssKey (i : Nat) :
   simp only [xmssKey, packBytes, encodePublicKey, Vector.toArray_append, ByteArray.data_append]
 
 /-- The PQ data that validator `i` registers: its XMSS key, then its VRF root. -/
-def pqData (i : Nat) : Vector UInt8 72 := xmssKey i ++ computeVrfRoot (vrfSeed i)
+def pqData (i : Nat) : PQData := xmssKey i ++ computeVrfRoot (vrfSeed i)
 
 /-- The registration of validator `i`, written at slot 0, so finalized. -/
 def registration (i : Nat) : ValidatorPQRegistration := ⟨i.toUInt64, pqData i, 0⟩
@@ -61,25 +61,27 @@ theorem pqKey_pqData (i : Nat) : pqKey (pqData i) = xmssKey i := by
 
 /-- The public parameters of the eight seeds. -/
 def paramList : List (List UInt8) :=
-  [[5, 102, 223, 18, 126, 30, 37, 186, 202, 103, 165, 138, 106, 124, 207, 172, 88, 5],
-    [231, 81, 91, 173, 13, 163, 43, 208, 33, 222, 87, 150, 102, 207, 33, 138, 86, 50],
-    [36, 76, 206, 52, 232, 62, 30, 62, 162, 32, 50, 59, 16, 122, 41, 19, 143, 64],
-    [90, 45, 250, 139, 241, 105, 56, 47, 45, 59, 154, 199, 159, 100, 14, 254, 17, 26],
-    [123, 70, 71, 76, 127, 169, 201, 123, 89, 203, 23, 75, 208, 245, 48, 160, 231, 132],
-    [106, 42, 82, 175, 92, 59, 204, 247, 127, 165, 140, 234, 160, 106, 91, 225, 60, 51],
-    [65, 41, 125, 213, 139, 228, 144, 247, 12, 49, 33, 222, 5, 143, 101, 40, 98, 129],
-    [172, 7, 145, 167, 9, 230, 123, 19, 45, 64, 160, 44, 215, 206, 197, 134, 27, 255]]
+  [[0, 144, 195, 55, 170, 49, 147, 194, 31, 125, 8, 142, 127, 130, 253, 195, 21, 248, 25, 78],
+    [137, 10, 206, 93, 5, 62, 77, 249, 183, 58, 92, 129, 35, 53, 42, 83, 12, 171, 164, 64],
+    [196, 179, 163, 248, 164, 186, 122, 200, 118, 205, 220, 120, 237, 77, 159, 251, 36, 137,
+      125, 5],
+    [125, 188, 106, 156, 252, 234, 183, 89, 56, 224, 68, 112, 93, 33, 186, 41, 200, 60, 226, 158],
+    [87, 76, 21, 31, 187, 13, 103, 21, 240, 108, 39, 175, 255, 174, 25, 176, 95, 25, 165, 36],
+    [186, 233, 218, 229, 222, 202, 72, 97, 61, 7, 249, 84, 94, 111, 176, 187, 89, 199, 32, 21],
+    [132, 29, 239, 66, 3, 204, 33, 47, 163, 13, 85, 106, 79, 89, 42, 203, 16, 18, 172, 156],
+    [223, 129, 220, 97, 219, 164, 127, 95, 124, 16, 104, 131, 84, 101, 49, 166, 32, 143, 50, 29]]
 
-/-- The derived keys of the eight validators of `BoundaryControl.heze`, from byte 18 on. -/
+/-- The derived keys of the eight validators of `BoundaryControl.heze`, after their root bytes. -/
 def legacyList : List (List UInt8) :=
-  [[203, 67, 162, 63, 197, 190, 108, 90, 206, 209, 102, 217, 234, 128, 202, 118, 250, 26],
-    [36, 24, 23, 243, 146, 253, 218, 63, 205, 29, 17, 1, 29, 114, 41, 52, 19, 150],
-    [136, 134, 184, 125, 48, 137, 223, 140, 128, 240, 16, 166, 11, 91, 18, 45, 235, 63],
-    [102, 95, 22, 197, 10, 38, 214, 13, 155, 76, 233, 228, 150, 206, 71, 10, 22, 186],
-    [111, 244, 67, 184, 36, 48, 105, 218, 217, 179, 53, 133, 239, 172, 82, 2, 81, 208],
-    [76, 210, 203, 39, 205, 131, 71, 59, 11, 225, 163, 205, 214, 91, 137, 163, 143, 64],
-    [191, 181, 16, 229, 227, 71, 118, 52, 178, 241, 145, 45, 119, 20, 81, 57, 82, 11],
-    [151, 175, 165, 207, 145, 90, 173, 67, 236, 239, 126, 247, 100, 214, 112, 195, 76, 174]]
+  [[162, 63, 197, 190, 108, 90, 206, 209, 102, 217, 234, 128, 202, 118, 250, 26, 17, 137, 94, 41],
+    [23, 243, 146, 253, 218, 63, 205, 29, 17, 1, 29, 114, 41, 52, 19, 150, 70, 197, 148, 62],
+    [184, 125, 48, 137, 223, 140, 128, 240, 16, 166, 11, 91, 18, 45, 235, 63, 189, 131, 25, 74],
+    [22, 197, 10, 38, 214, 13, 155, 76, 233, 228, 150, 206, 71, 10, 22, 186, 30, 178, 20, 69],
+    [67, 184, 36, 48, 105, 218, 217, 179, 53, 133, 239, 172, 82, 2, 81, 208, 117, 186, 252, 223],
+    [203, 39, 205, 131, 71, 59, 11, 225, 163, 205, 214, 91, 137, 163, 143, 64, 95, 72, 201, 44],
+    [16, 229, 227, 71, 118, 52, 178, 241, 145, 45, 119, 20, 81, 57, 82, 11, 243, 9, 251, 218],
+    [165, 207, 145, 90, 173, 67, 236, 239, 126, 247, 100, 214, 112, 195, 76, 174, 248, 205, 13,
+      144]]
 
 /-- No public parameter is the tail of a derived key. -/
 theorem paramList_ne : ∀ i < 8, ∀ j < 8, paramList[i]! ≠ legacyList[j]! := by decide
@@ -89,9 +91,10 @@ theorem params : (List.range 8).map (fun i => (keyValues (xmssSeed i) leaves).1.
     paramList := by
   decide +kernel
 
-/-- The derived keys of the eight validators of `BoundaryControl.heze`, from byte 18 on. -/
+/-- The derived keys of the eight validators of `BoundaryControl.heze`, after their root bytes. -/
 theorem legacyTails : (List.range 8).map (fun j =>
-    ((computeLegacyXmssPubkey (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.drop 18)) =
+    ((computeLegacyXmssPubkey
+      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.drop 20)) =
     legacyList := by
   decide +kernel
 
@@ -99,15 +102,15 @@ theorem legacyTails : (List.range 8).map (fun j =>
 theorem legacy_ne_xmssKey {i j : Nat} (hi : i < 8) (hj : j < 8) :
     computeLegacyXmssPubkey (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes ≠ xmssKey i := by
   intro same
-  have tail := congrArg (fun v : Vector UInt8 36 => v.toList.drop 18) same
-  have keyTail : (xmssKey i).toList.drop 18 = (keyValues (xmssSeed i) leaves).1.toList := by
+  have tail := congrArg (fun v : XMSSPubkey => v.toList.drop 20) same
+  have keyTail : (xmssKey i).toList.drop 20 = (keyValues (xmssSeed i) leaves).1.toList := by
     simp only [xmssKey, publicKey, Vector.toList, Vector.toArray_append, Array.toList_append]
     exact List.drop_left' (by simp)
   have param : (keyValues (xmssSeed i) leaves).1.toList = paramList[i]! := by
     have := congrArg (·[i]!) params
     simpa [List.getElem!_eq_getElem?_getD, hi] using this
   have legacy : ((computeLegacyXmssPubkey
-      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.drop 18) = legacyList[j]! := by
+      (BoundaryControl.member (j + 1).toUInt8).pubkey.bytes).toList.drop 20) = legacyList[j]! := by
     have := congrArg (·[j]!) legacyTails
     simpa [List.getElem!_eq_getElem?_getD, hj] using this
   rw [keyTail, param, legacy] at tail
@@ -148,16 +151,19 @@ theorem registrations_kept :
   obtain ⟨i, hi, rfl⟩ := mem_registrations member
   have keyed : pqKey (registration i).pqData = xmssKey i := pqKey_pqData i
   rw [keyed, Bool.not_eq_true']
-  cases contained : (heze.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+  cases contained :
+      (heze.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
     (xmssKey i) with
   | false => rfl
   | true =>
     exfalso
     obtain ⟨v, listed, same⟩ := Array.mem_map.mp (Array.mem_of_contains_eq_true contained)
-    have members : v = BoundaryControl.member (0 + 1).toUInt8 ∨ v = BoundaryControl.member (1 + 1).toUInt8 ∨
+    have members : v = BoundaryControl.member (0 + 1).toUInt8 ∨
+        v = BoundaryControl.member (1 + 1).toUInt8 ∨
         v = BoundaryControl.member (2 + 1).toUInt8 ∨ v = BoundaryControl.member (3 + 1).toUInt8 ∨
         v = BoundaryControl.member (4 + 1).toUInt8 ∨ v = BoundaryControl.member (5 + 1).toUInt8 ∨
-        v = BoundaryControl.member (6 + 1).toUInt8 ∨ v = BoundaryControl.member (7 + 1).toUInt8 := by
+        v = BoundaryControl.member (6 + 1).toUInt8 ∨
+        v = BoundaryControl.member (7 + 1).toUInt8 := by
       simpa [heze, BoundaryControl.heze, List.mem_toArray] using listed
     rcases members with h | h | h | h | h | h | h | h <;> subst h <;>
       exact legacy_ne_xmssKey hi (by decide) same
@@ -242,8 +248,9 @@ theorem proposer_after {x : BeaconState Preset.minimal .pq}
 
 /-! ## The restated premise holds -/
 
-/-- After the upgrade, the restated `registered` of `ProposalConditions` holds for any set of the
-eight validators, with the keys of their seeds. -/
+/-- After the upgrade, the restated `registered` of `ProposalConditions` holds for the eight.
+
+Any honest set among them meets it, with the keys of their seeds. -/
 theorem registered_after {x : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config heze = .ok x) {honest : Finset ValidatorIndex}
     (eight : ∀ index ∈ honest, index.toNat < 8) (key : ValidatorIndex → Signatures.SecretKey) :
@@ -291,8 +298,9 @@ theorem unslashed_after {x : BeaconState Preset.minimal .pq}
 
 /-- `heze` has one entry for each validator in every list the registry indexes, and its caps. -/
 theorem shaped_heze : Shaped heze := by
-  -- Every list that the shape reads is that of `BoundaryControl.heze`, so the kernel never
-  -- reaches the unevaluated keys of the registrations.
+  -- Every list that the shape reads is that of `BoundaryControl.heze`.
+  --
+  -- So the kernel never reaches the unevaluated keys of the registrations.
   have base : Shaped BoundaryControl.heze := by
     refine ⟨?_, ?_, ?_, ?_, ?_⟩
     · unfold BalancesMatch; decide +kernel
@@ -302,7 +310,8 @@ theorem shaped_heze : Shaped heze := by
     · intro _; unfold BoundaryControl.heze; simp
   have validators : heze.validators = BoundaryControl.heze.validators := rfl
   have balances : heze.balances = BoundaryControl.heze.balances := rfl
-  have previous : heze.previousEpochParticipation = BoundaryControl.heze.previousEpochParticipation :=
+  have previous :
+      heze.previousEpochParticipation = BoundaryControl.heze.previousEpochParticipation :=
     rfl
   have current : heze.currentEpochParticipation = BoundaryControl.heze.currentEpochParticipation :=
     rfl
@@ -380,12 +389,15 @@ theorem heze_deposit_eq :
 theorem heze_exit_eq : heze.exitBalanceToConsume = BoundaryControl.heze.exitBalanceToConsume := rfl
 
 /-- The upgrade's keys change neither the credentials nor the effective balance. -/
-theorem upgradePqKeys_credentials (data : Option (Vector UInt8 72)) (v : Validator) :
+theorem upgradePqKeys_credentials (data : Option PQData) (v : Validator) :
     (upgradePqKeys data v).withdrawalCredentials = v.withdrawalCredentials ∧
       (upgradePqKeys data v).effectiveBalance = v.effectiveBalance := ⟨rfl, rfl⟩
 
-/-- What the budget reads of `heze`, each by definition: no pending deposit, no slashing, scores
-of 0, no balance to consume, and every balance at the cap.
+/-- What the budget reads of `heze`, each by definition.
+
+There is no pending deposit, no slashing and no balance to consume.
+
+Every score is 0, and every balance is at the cap.
 
 A kernel decision over these lists does not end here, so each is stated as an equation. -/
 theorem heze_pending : (BoundaryControl.heze.pendingDeposits (by decide)).data.toList = [] := rfl
@@ -616,7 +628,8 @@ theorem committee_size_le {x : BeaconState Preset.minimal .pq} {slot : Slot}
     {index : CommitteeIndex} {committee : Array ValidatorIndex}
     (below : index < getCommitteeCountPerSlot x (computeEpochAtSlot Preset.minimal slot))
     (found : getBeaconCommittee x slot index = .ok committee) :
-    committee.size ≤ (getActiveValidatorIndices x (computeEpochAtSlot Preset.minimal slot)).length := by
+    committee.size ≤
+      (getActiveValidatorIndices x (computeEpochAtSlot Preset.minimal slot)).length := by
   rw [getBeaconCommittee_eq] at found
   obtain ⟨⟨active, shuffled⟩, shuffleOk, cut⟩ := bind_ok_iff.mp found
   obtain ⟨_, -, -, activeEq⟩ := attesterShuffle_ok shuffleOk
@@ -659,7 +672,8 @@ theorem heze_payments :
       Vector.replicate _ BuilderPendingPayment.empty := rfl
 
 @[inherit_doc heze_validators]
-theorem heze_payments_eq : heze.builderPendingPayments = BoundaryControl.heze.builderPendingPayments :=
+theorem heze_payments_eq :
+    heze.builderPendingPayments = BoundaryControl.heze.builderPendingPayments :=
   rfl
 
 /-- Each pending payment of the upgraded state is empty, so it weighs nothing. -/
@@ -669,7 +683,8 @@ theorem payments_after {x : BeaconState Preset.minimal .pq}
       payment.weight.toNat + budget < 2 ^ 64 := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨post, window, postOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
-  obtain ⟨payments, -, -, paid, -, -, -, -, -, written, -⟩ := upgradeToPqMergedLookahead_steps postOk
+  obtain ⟨payments, -, -, paid, -, -, -, -, -, written, -⟩ :=
+    upgradeToPqMergedLookahead_steps postOk
   subst merge
   intro payment member
   -- The upgrade keeps each payment with no amount, and every payment of `heze` has none.
@@ -699,9 +714,11 @@ theorem payments_after {x : BeaconState Preset.minimal .pq}
 
 /-! ## The sizes of the lists of the upgraded state
 
-These lemmas are local to the witness. They bound the twelve progressive lists of the state, and
-of the state after its one honest block, through the steps that block takes. They make no claim
-about `processBlock` in general. -/
+These lemmas are local to the witness.
+
+They bound the twelve progressive lists of the state, and of the state after its one honest block.
+
+They follow the steps that block takes, and make no claim about `processBlock` in general. -/
 
 /-- The twelve progressive lists of a PQ state count below `2^256`, as `sized_of_counts` asks. -/
 def Counts (s : BeaconState Preset.minimal .pq) : Prop :=
@@ -731,8 +748,9 @@ theorem heze_lists :
       (heze.builderPendingWithdrawals (by decide)).data.size = 0 :=
   ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The lists of the upgraded state are small: eight validators, at most 16 builder withdrawals,
-and every other queue empty. -/
+/-- The lists of the upgraded state are small.
+
+It has eight validators, at most 16 builder withdrawals, and every other queue empty. -/
 theorem counts_after {x : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config heze = .ok x) : Counts x := by
   have shaped := shaped_after ok
@@ -748,8 +766,9 @@ theorem counts_after {x : BeaconState Preset.minimal .pq}
   have spe : Preset.minimal.SLOTS_PER_EPOCH.toNat = 8 := by decide
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> omega
 
-/-- Frame of one attestation step, for the witness: it sets flags in place, raises the proposer's
-balance, and writes the pending payments, so every count is kept. -/
+/-- Frame of one attestation step, for the witness: every count is kept.
+
+The step sets flags in place, raises the proposer's balance, and writes the pending payments. -/
 theorem counts_processAttestation {s t : BeaconState Preset.minimal .pq}
     {parentSlot : Slot} {attestation : Attestation Preset.minimal .pq}
     (computed : processAttestation BoundaryControl.config .bls s parentSlot attestation = .ok t)
@@ -761,7 +780,8 @@ theorem counts_processAttestation {s t : BeaconState Preset.minimal .pq}
   have keeps := foldlM_ok_invariant (g := addAttesterFlags s _ _ attestation.data.target.epoch)
     (fun pair : EpochParticipation Preset.minimal .pq × Gwei =>
       pair.1.data.size = (if attestation.data.target.epoch == getCurrentEpoch s then
-        s.currentEpochParticipation (by decide) else s.previousEpochParticipation (by decide)).data.size)
+        s.currentEpochParticipation (by decide)
+      else s.previousEpochParticipation (by decide)).data.size)
     (fun pair _ next held step => by
       obtain ⟨first, second⟩ := pair
       obtain ⟨third, fourth⟩ := next
@@ -771,7 +791,8 @@ theorem counts_processAttestation {s t : BeaconState Preset.minimal .pq}
   obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12⟩ := counts
   unfold setEpochParticipation at keeps ⊢
   split <;> rename_i current <;> simp only [current, ↓reduceIte] at keeps
-  · exact ⟨c1, by simpa [BeaconState.putBalance] using c2, by simpa [BeaconState.putBalance] using c3,
+  · exact ⟨c1, by simpa [BeaconState.putBalance] using c2,
+      by simpa [BeaconState.putBalance] using c3,
       by simpa [BeaconState.putBalance, keeps] using c4, c5, c6, c7, c8, c9, c10, c11, c12⟩
   · exact ⟨c1, by simpa [BeaconState.putBalance] using c2,
       by simpa [BeaconState.putBalance, keeps] using c3, by simpa [BeaconState.putBalance] using c4,
@@ -851,8 +872,9 @@ theorem parent_empty {x : BeaconState Preset.minimal .pq}
 
 /-- **The state after the honest block of the witness is sized.**
 
-Each step keeps or lowers the count of each progressive list, from the counts of the upgraded
-state. The frames are for this block only. -/
+Each step keeps the count of each progressive list, from the counts of the upgraded state.
+
+The frames are for this block only. -/
 theorem sized_after_block {x : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
     {attestations : List (Attestation Preset.minimal .pq)}
@@ -937,8 +959,9 @@ theorem sized_after_block {x : BeaconState Preset.minimal .pq}
   subst rest
   exact counted
 
-/-- The withdrawals of the witness's honest block pass: the parent has no payload, so they keep
-the state. -/
+/-- The withdrawals of the witness's honest block pass.
+
+The parent has no payload, so they keep the state. -/
 theorem withdrawals_pass {x : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
     {attestations : List (Attestation Preset.minimal .pq)}

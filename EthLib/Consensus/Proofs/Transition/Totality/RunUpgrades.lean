@@ -149,7 +149,8 @@ theorem upgradeToPq_exitBalanceToConsume {config : Config} {pre : BeaconState pr
 theorem upgradeToPq_hashAndDeposits {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.latestBlockHash (by decide) = pre.latestBlockHash (by decide) ∧
-      (post.pendingDeposits (by decide)).data.size ≤ (pre.pendingDeposits (by decide)).data.size := by
+      (post.pendingDeposits (by decide)).data.size ≤
+        (pre.pendingDeposits (by decide)).data.size := by
   obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
   replace mok := upgradeToPqMerged_redraw mok
