@@ -3248,11 +3248,11 @@ That bound is not justified by ordinary churn: the queue arithmetic below separa
   `Run.upgradeCarries_le_of_separated` and `Run.upgradeCarryExcess_le_of_separated` (pq-orbit-swarm task 449) drop it for `ForkEpochsSeparated` and two slots an epoch (`twoSlots_mainnet`, `twoSlots_minimal`): there the step that reaches PQ cannot also reach Electra (`crossing_before_pq`).
   What remains is a run that starts before Electra on a configuration with ELECTRA_FORK_EPOCH = PQ_FORK_EPOCH, which `ScheduledFrom` allows.
   A preset with one slot an epoch also leaves the case where both forks are at the far future epoch.
-  Outside `ForkEpochsSeparated` (for example Altair at genesis) or two slots an epoch, the bound also holds when Electra starts before PQ, but no theorem states it.
   There one slot runs both upgrades, and the Electra upgrade writes the churn fields at a state inside that slot that is not on the run.
   So `T` on the run's totals bounds nothing there.
   The bound is then false as stated: at `T` = 0 the exit cap is the 128 ETH floor.
   At a 34M ETH total the mainnet Electra upgrade opens the exit queue at 256 ETH, and the later upgrades carry it to `p`.
+  Outside `ForkEpochsSeparated` (for example with Altair at genesis) or with one slot an epoch, the bound also holds when ELECTRA_FORK_EPOCH < PQ_FORK_EPOCH, but no theorem states it.
   No reader depends on `Run.upgradeCarries_le`, `Run.upgradeCarryExcess_le` or their separated forms; each reads the carry term at a state.
 - **The term, read at a state.** `exitCarryExcess`, `consolidationCarryExcess` and `queueCarryExcess cE cC s` (`QuorumReserve.lean`) read each queue's carry above its cap, counted only while the queue's epoch is at or past `epoch(s) + 1 + MAX_SEED_LOOKAHEAD`; `pinCarryExcess s` takes the PQ churns at `pinCoreTotal`.
   From a PQ state `fin` that a run from genesis reaches, every later split's guarded carry fits a churn and that queue's part of `pinCarryExcess fin` (`Run.pinCarries_within`): a queue whose epoch moved fits a churn (`Run.pinCarries_drain`), and one that kept it carries no more than at `fin`, where the same guard holds.
