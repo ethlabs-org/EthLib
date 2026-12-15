@@ -66,7 +66,7 @@ It changes the registry and the balances.
 The pending deposits keep at most their amounts: the upgrade rewrites keys and removes some.
 
 The registration filter before it keeps the pending consolidations. -/
-private theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
+theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
