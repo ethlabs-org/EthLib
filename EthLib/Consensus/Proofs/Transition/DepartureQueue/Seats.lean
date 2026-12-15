@@ -99,7 +99,7 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read

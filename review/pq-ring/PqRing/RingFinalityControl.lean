@@ -8,7 +8,7 @@ Control for the finality filter of the ring model's upgrade (pq-orbit-swarm task
 
 From pq-orbit ab9d310cc `upgrade_to_pq` drops each registration written after the finalized slot.
 
-The ring's `upgradeToPqRing` now applies EthLib's `removeUnfinalizedRegistrations` first.
+The ring's `upgradeToPqRing` now applies EthLib's `removeUnfinalizedPqRegistrations` first.
 
 `hezeBuilders` is BuilderFinalityControl's Heze state, finalized at slot 0, with two builders.
 

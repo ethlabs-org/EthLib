@@ -209,7 +209,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   -- The filter keeps the key at every position.
-  have positions := removeUnfinalizedRegistrations_positions merge
+  have positions := removeUnfinalizedPqRegistrations_positions merge
   have sameKeys : validatorKeys merged = validatorKeys pre := by
     refine List.ext_getElem (by simp [validatorKeys, positions.1]) fun i inMerged inPre => ?_
     simp only [validatorKeys, List.length_map, Array.length_toList] at inMerged inPre
@@ -221,7 +221,7 @@ theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
   have regs : ((merged.validatorPqRegistrations (by decide)).data.toList.map
       (pqKey ·.pqData)).Nodup := by
     rw [← merge]
-    exact keys.removeUnfinalizedRegistrations.1
+    exact keys.removeUnfinalizedPqRegistrations.1
   have mergedDistinct : PubkeysDistinct merged := by
     unfold PubkeysDistinct
     rw [sameKeys]
@@ -448,13 +448,13 @@ theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureCh
   -- The filter keeps the pending deposits.
   have pending :
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data := by
-    obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
     rw [shape]
   -- The filter keeps the key of each validator, so the first holder of the key stays.
   have firstMerged :
       merged.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position := by
     have keys : merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) :=
-      Array.toList_inj.mp (by simpa using removeUnfinalizedRegistrations_pubkeys merge)
+      Array.toList_inj.mp (by simpa using removeUnfinalizedPqRegistrations_pubkeys merge)
     have found := congrArg (Array.findIdx? (· == deposit.pubkey)) keys
     simp only [Array.findIdx?_map, Function.comp_def] at found
     exact found.trans first

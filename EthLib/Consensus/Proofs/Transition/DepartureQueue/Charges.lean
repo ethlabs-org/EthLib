@@ -96,7 +96,7 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
     have fits := upgradeToPq_epoch_lt ok
     intro far
@@ -616,7 +616,7 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
   -- Take a source's exit and withdrawable epoch.

@@ -92,11 +92,11 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
   have computed := upgradeToPq_validators ok merge
   obtain ⟨indices, nodup, many, each⟩ := (draws merged merge).1 0 (Nat.zero_le _)
   -- The merge and the filter keep the slot.
-  obtain ⟨vs, bs, regs, _, cons, ws, shape⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨vs, bs, regs, _, cons, ws, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
   have epochEq : getCurrentEpoch merged = getCurrentEpoch pre := by
     rw [shape]
     rfl
-  have kept := registered.removeUnfinalizedRegistrations
+  have kept := registered.removeUnfinalizedPqRegistrations
   refine ⟨indices, nodup, many, fun i member => ?_⟩
   obtain ⟨v, found, isRegistered, unslashed, active⟩ := each i member
   have zero : getCurrentEpoch merged + (0 : Nat).toUInt64 = getCurrentEpoch pre := by
@@ -109,7 +109,7 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
   obtain ⟨u, uFound, far, -⟩ :=
     kept r (by rw [← merge] at listed; exact listed)
   rw [named] at uFound
-  obtain ⟨w, wFound, exits⟩ := removeUnfinalizedRegistrations_exits merge i u uFound
+  obtain ⟨w, wFound, exits⟩ := removeUnfinalizedPqRegistrations_exits merge i u uFound
   rw [Option.some.inj (wFound.symm.trans found)] at exits
   -- An exit at the upgrade epoch would end the activity in it.
   have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := by
