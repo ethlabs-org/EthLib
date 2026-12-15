@@ -257,7 +257,8 @@ A Heze state built with an effective balance of 64 ETH + 1 Gwei would give 64 ET
 
 ### Stage 2: the cap reads the field
 
-From PQ `withdrawalMaxEffectiveBalance` is the `sweepThreshold` of a compounding validator, as `get_max_effective_balance` is at 60f972c2b (beacon-chain.md:1256–1262), and `MAX_EFFECTIVE_BALANCE_ELECTRA` or `MIN_ACTIVATION_BALANCE` as before otherwise.
+At PQ a compounding key uses `sweep_threshold`; every other key uses `MIN_ACTIVATION_BALANCE`. Earlier forks are unchanged (`get_max_effective_balance`, beacon-chain.md:1265–1273 at 60f972c2b; 1267–1275 at 93750f5a1).
+In EthLib this is `withdrawalMaxEffectiveBalance` (Credentials.lean:71–76).
 `MergeCap` loses its byte-cap clause, and `CapStepR.upgradeToPq` reads the threshold that the upgrade writes (`upgradeToPq_at`): a position with a returned threshold is compounding with an effective balance at most that threshold, and any other keeps its credentials and an effective balance that does not rise.
 
 **Why a bound is no longer free.**
@@ -274,12 +275,13 @@ So every state reached from genesis has them (`Run.sweepThresholdsFloored`, `Run
 - `minimum_cap` takes the floor of its validator; `minimum_cap_of_lt_pq` discharges it before PQ, and every caller is before PQ.
 
 **Exceptions.** These statements are about a run from an arbitrary state, not from genesis, so no run supplies the floor of their start; they take it as a premise.
+The helpers forward the floor to each other internally, and the outer callers discharge it before PQ or from a run from genesis.
 
 | Public statement | Old → new | Callers |
 | --- | --- | --- |
-| `Run.withdrawalMax_mono_of_pq` | gains `(floored : SweepThresholdsFloored x.state)` | CoreExitEnvelope passes `Run.sweepThresholdsFloored` of its run from genesis; `cap_le_on_balance_path` passes its own premise |
-| `cap_le_cap_of_run` | `range : y.fork < .pq ∨ .pq ≤ z.fork` → `range : y.fork < .pq ∨ .pq ≤ z.fork ∧ SweepThresholdsFloored z.state` | Every caller takes the case before PQ |
-| `capCeil_path` | gains `(floored : SweepThresholdsFloored c.state)` | Every caller is before PQ, where the premise holds trivially |
+| `Run.withdrawalMax_mono_of_pq` | gains `(floored : SweepThresholdsFloored x.state)` | CoreExitEnvelope passes `Run.sweepThresholdsFloored` of its run from genesis; `cap_le_on_balance_path` and PinBridgePrice forward their own floor premise |
+| `cap_le_cap_of_run` | `range : y.fork < .pq ∨ .pq ≤ z.fork` → `range : y.fork < .pq ∨ .pq ≤ z.fork ∧ SweepThresholdsFloored z.state` | `capCeil_path` (BalanceBounds) calls it on both arms and forwards its own floor on the PQ arm; its outer callers discharge that floor before PQ or from genesis |
+| `capCeil_path` | gains `(floored : SweepThresholdsFloored c.state)` | Its callers discharge it before PQ or from a run from genesis |
 | `cap_le_on_balance_path` | gains `(floored : SweepThresholdsFloored x.state)` | Both callers pass it from their run from genesis |
 
 A switch to compounding credentials raises a cap from `MIN_ACTIVATION_BALANCE` to the threshold, so without the floor the cap can fall, and these statements are false.
@@ -6118,7 +6120,8 @@ The other readers keep their statements: `FloorTrace.run`, `LeakFloor.referenceD
 
 Mainnet: a compounding key with a sweep threshold of 8,192 ETH has the cap 8,192 ETH at `.pq` and 2,048 ETH at `.hegota`.
 Known answers (`decide`, mainnet), as theorems in `tests/kernel/KernelVectors/CapBound.lean`: that key at 8,192 ETH fails the cap at Heze and meets it at PQ (`capBound_pre_pq_reading_fails`, `capBound_pq_reading_holds`); the PQ cap is the field, not credential bytes 1 and 2, which store 8,192 increments while the field holds 2,048 ETH (`capBound_pq_reads_field`); `capBoundAt = withdrawalMaxEffectiveBalance` at `.pq` for thresholds of 8,192, 4,096 and 2,048 ETH (`capBound_eq_cap_pq_cases`); for a threshold of 100 ETH the cap is 100 ETH and `capBoundAt` stays at 2,048 ETH (`capBound_below_electra_pq`).
-Old → new: `capBoundKey (high : UInt8) (effective : Gwei)`, whose cap was read from byte 2 → `capBoundKey (high : UInt8) (threshold effective : Gwei)`, whose cap is `sweepThreshold := threshold`; the cases over stored counts of 8,192 ETH, 2,048 ETH, zero and 0xff00 increments are replaced by the cases above, since no cap reads the bytes and a threshold is never out of range.
+Old → new: `capBoundKey (high : UInt8) (effective : Gwei)`, whose cap was read from byte 2 → `capBoundKey (high : UInt8) (threshold effective : Gwei)`, whose cap is `sweepThreshold := threshold`; the cases over stored counts of 8,192 ETH, 2,048 ETH, zero and 0xff00 increments are replaced by the cases above, since no cap reads the bytes.
+An arbitrary `Validator` can store a threshold of 0 or one above the maximum, and the read does not clamp it; the bounds hold on runs from genesis under `CapOrder` (`Run.sweepThresholdsFloored`, `Run.sweepThresholdsBounded`, ValidatorCaps.lean:168–185).
 They pin the cap definitions and kill two definition mutants; they are not fail-without checks of the dropped premise, which a proof removes.
 Follow-up, out of scope: `Run.effectiveBalance_capped_of_lt_pq` (ValidatorCaps) could drop its `early` the same way.
 

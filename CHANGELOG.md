@@ -9,7 +9,7 @@ Not yet released.
 
 ### The cap of a PQ compounding validator is its sweep threshold (pq-orbit-swarm task 395, stage 2)
 
-**BREAKING CHANGE:** from PQ `withdrawalMaxEffectiveBalance` reads the `sweepThreshold` field of a compounding validator, as `get_max_effective_balance` does at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b (beacon-chain.md:1256–1262).
+**BREAKING CHANGE:** from PQ `withdrawalMaxEffectiveBalance` reads the `sweepThreshold` field of a compounding validator. At PQ a compounding key uses `sweep_threshold`; every other key uses `MIN_ACTIVATION_BALANCE`. Earlier forks are unchanged (`get_max_effective_balance` at consensus-specs `work/pq-orbit-upstream-ready` 60f972c2b, beacon-chain.md:1265–1273; 1267–1275 at 93750f5a1).
 It no longer reads a cap from bytes 1 and 2 of the credentials.
 `MergeCap`, `CapStepR.upgradeToPq` and their readers, which the registration pass of task 382 left failing, build again against the field.
 
@@ -19,7 +19,7 @@ Both are proved from the steps along every run from genesis (`Run.sweepThreshold
 `Shaped` and `WithinBudget` carry the bound as a field.
 A state-level statement that reads it takes it as a premise; a statement about a run from genesis gets it from the run.
 Four statements about a run from an arbitrary state take the floor of their start state instead, since no run from genesis supplies it: `Run.withdrawalMax_mono_of_pq`, `cap_le_cap_of_run` (its PQ case), `capCeil_path` and `cap_le_on_balance_path`.
-Every caller of the last three is before PQ, or has a run from genesis to its start.
+The helpers among them forward the floor to each other internally (`capCeil_path` to `cap_le_cap_of_run`, `cap_le_on_balance_path` and PinBridgePrice to `Run.withdrawalMax_mono_of_pq`), and the outer callers discharge it before PQ or from a run from genesis.
 
 - **New definitions** (`Proofs/Accessors.lean`): `SweepThresholdsAligned`, `SweepThresholdsFloored`, `SweepThresholdsBounded`; `SweepThresholdWithin` moves here from `SweepThresholds.lean`.
 - **New module** `Proofs/Transition/UpgradeThresholds.lean`: the registration-threshold lemmas move there from `SweepThresholds.lean`, with `processValidatorPqRegistrations_sweepThresholdsAligned`, `_sweepThresholdsFloored`, `_sweepThresholdsBounded`, `computeValidators_sweepThreshold`, `upgradeToPq_sweepThresholdsAligned` and `upgradeToPq_sweepThresholdsBounded`.
