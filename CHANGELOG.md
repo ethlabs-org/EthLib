@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The balance charge weights on one real crossing
+
+pq-orbit-swarm task 466 adds controls only; no statement changes.
+
+- New control (`review/pq-ring/PqRing/BalanceWeightsWitness.lean`): `WeightsWitnessed`, positive fall and credit charges on one real crossing with effective balances unchanged, and `witness_of_check`, which derives it from `check = true`.
+- New kernel control (`review/kernel-controls/KernelControls/BalanceWeightsWitnessControl.lean`): `check_true` and `witness`. It needs about 30 GiB, as BUILDING.md says.
+
 ### The window floor holds for a validator that cannot withdraw yet
 
 pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, where it is no longer active, so the floor lemmas now need only that it cannot withdraw in full.
