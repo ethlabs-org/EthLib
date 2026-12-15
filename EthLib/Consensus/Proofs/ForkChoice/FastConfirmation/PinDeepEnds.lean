@@ -49,6 +49,22 @@ theorem deepUp_pq (z : BeaconState preset .pq) (v : ValidatorIndex) :
       !((slashedFlagAt z v.toNat).getD false)) := by
   simp [deepUp]
 
+/-- **Under `deepUp`, a key's uncovered rise is its rise when it is not upcoming or slashed.**
+
+At a PQ end's input it is `0` for a key upcoming at the end's own window and unslashed.
+
+Otherwise it is the key's whole effective rise over the end. -/
+theorem outsideRise_deep_pq (z : BeaconState preset .pq) (v : ValidatorIndex)
+    (w : ForkedBeaconState preset) :
+    outsideRise deepUp v ⟨.pq, z⟩ w =
+      if pinUpcomingAt z (activityFixedEpoch z) v.toNat = true ∧
+          (slashedFlagAt z v.toNat).getD false = false then 0
+      else effectiveAt w v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat := by
+  unfold outsideRise
+  rw [deepUp_pq]
+  cases pinUpcomingAt z (activityFixedEpoch z) v.toNat <;>
+    cases (slashedFlagAt z v.toNat).getD false <;> simp
+
 -- The first two conjuncts are `end_bounds_own_window`; the third is `balanceAt_le_idleFall`.
 /-- **The deep producer's choice covers every end of a branch run.**
 
