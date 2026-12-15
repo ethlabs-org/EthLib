@@ -156,18 +156,22 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some pubkey := (field yaml "pubkey").bind hexBytes | return false
       let some message := (field yaml "message").bind hexBytes | return false
       let some signature := (field yaml "signature").bind hexBytes | return false
-      let some output := field yaml "output" | return false
+      -- The expected result is exactly `true` or `false`.
+      let some expected := (match field yaml "output" with
+        | some "true" => some true
+        | some "false" => some false
+        | _ => none) | return false
       -- A pubkey or message of another length is not a case of this format, so it fails.
       let some ⟨pubkey, hk⟩ := (if hk : pubkey.size = 36 then some ⟨pubkey, hk⟩ else none :
         Option { b : ByteArray // b.size = 36 }) | return false
       let some ⟨message, hm⟩ := (if hm : message.size = 36 then some ⟨message, hm⟩ else none :
         Option { b : ByteArray // b.size = 36 }) | return false
-      -- A signature of another length does not decode, so it is reported as not verifying.
       if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
         let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
           ⟨signature.data, hs⟩
-        return verdict == (output == "true")
-      else return output == "false"
+        return verdict == expected
+      -- A signature of another length must fail to decode, and so not verify.
+      else return (Cryptography.Xmss.SingleTree.decodeSignature signature).isNone && !expected
     tally := tally.add case.toString ok
   return tally
 
@@ -293,7 +297,18 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runOperation config .bls true handler state operation).toOption.bind
       encode
   | "epoch_processing" =>
+    -- The exports have no preregistration expiry step, so the fixtures call the rule itself.
+    if handler == "preregistration_expiry" then
+      return encode (Consensus.processPreregistrationExpiry state (by decide))
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
+  | "sanity" =>
+    -- A slots case runs the slots it names, as the export of `processSlots` does.
+    --
+    -- The file holds the count on its first line, then the end-of-document marker.
+    let text ← IO.FS.readFile (case / "slots.yaml")
+    let some slots := ((text.splitOn "\n").headD "").trimAscii.toString.toNat? | return none
+    let some target := (Base.Uint64.addChecked state.slot slots.toUInt64).toOption | return none
+    return (Consensus.processSlots config .bls state target).toOption.bind encode
   | _ => return none
 
 /-- The Heze state after one operation of a reference test, or none when the operation fails. -/
@@ -315,10 +330,12 @@ A case agrees when the step gives exactly that state, or fails where no state af
 def pqReftests (root : System.FilePath) : IO Tally := do
   let mut tally : Tally := {}
   let base := root / "tests/consensus/pq/minimal/pq"
-  for runner in ["operations", "epoch_processing", "fork"] do
+  for runner in ["operations", "epoch_processing", "fork", "sanity"] do
     for handler in ← caseDirs (base / runner) do
       -- EthLib's own cases of the same runner have no `pyspec_tests` directory.
       unless ← (handler / "pyspec_tests").pathExists do continue
+      -- The family `pq-slashing-blocks` reads the block cases of `sanity`.
+      if runner == "sanity" && handler.fileName != some "slots" then continue
       for case in ← caseDirs (handler / "pyspec_tests") do
         let yaml ← if ← (case / "config.yaml").pathExists then IO.FS.readFile (case / "config.yaml")
           else pure ""
