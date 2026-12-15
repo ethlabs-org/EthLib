@@ -7,6 +7,19 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ, over any number of epochs, a fall in effective balance is booked
+
+pq-orbit-swarm task 425 adds `Proofs/StakeFall/Ledger.lean` and `Proofs/StakeFall/Window.lean`.
+
+- New: `StakeFall.run_level`: from PQ, along a run, the balance at a position moves by exactly the `credits` and `debits` of the replay's events, with `parent_level`, `block_level`, `epoch_level`, `slot_level` and `upgradeBalanceReplay_of_pq`.
+- New: `StakeFall.window_fall`, `window_fall_at_cap`, `window_rise`, `window_rise_at_cap`, `window_fall_sum` and `window_rise_sum`: over any number of PQ epochs between two states within their bands, a fall in effective balance is at most the debits less the credits plus `windowTerm`, the downward band and the upward band.
+  The debits split into `penalties`, `partials` and `otherDebits` (`debits_le`).
+- New: `StakeFall.window_fall_charged` and `window_fall_charged_sum`: a validator active at the end falls by at most its penalties, its queued partial withdrawals and `windowTerm`, with no credits or other debits.
+- New: `StakeFall.capAt`, `next_of_boundary`, `boundary_floor`, `effectiveAt_le_capAt`, `capAt_mono`, `fallersIn`, `risersIn`, `cappedRisersIn`, and the controls `sweep_witness_lowered`, `sweep_witness_exceeds`, `window_witness_kept`, `window_witness_tight` and `windowTerm_core_mainnet`.
+- New: `processParentExecutionPayload_capFloor` (`Proofs/Transition/EffectiveFall.lean`).
+- Changed: `processBlockExecution_floor` and `StakeFall.block_floor` take an amount `L` within the cap and bound the smaller of the balance and `L`.
+- Renamed before release: `StakeFall.epoch_floor` is `run_floor`, which spans any number of epochs and takes an amount within the cap at its start.
+
 ### From PQ, falls in active stake are attributed per epoch
 
 pq-orbit-swarm task 419 adds `Proofs/StakeFall/Floor.lean` and `Proofs/StakeFall/Attribution.lean`.
