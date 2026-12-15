@@ -733,4 +733,29 @@ theorem KeptUnlessSlashed.of_processProposerSlashing {f : Fork} {checks : Signat
     KeptUnlessSlashed i s t :=
   .of_slashValidator (slashValidator_of_processProposerSlashing ok) i
 
+/-- From Electra, the epoch slashings pass keeps every position unless it is slashed.
+
+It lowers only the balances whose penalty is due, which needs the validator slashed.
+
+It writes only balances, so it keeps every slashed flag. -/
+theorem KeptUnlessSlashed.of_processSlashings {f : Fork} (electra : .pectra ≤ f)
+    {s t : BeaconState preset f} (indexable : s.RegistryIndexable)
+    (ok : processSlashings s = .ok t) (i : Nat) : KeptUnlessSlashed i s t := by
+  have frame := processSlashings_frame ok
+  have validators : t.validators = s.validators := by rw [frame]
+  have flags : slashedFlagAt t i = slashedFlagAt s i := by
+    simp only [slashedFlagAt, validators]
+  refine ⟨fun open' => ?_, fun slashed => flags ▸ slashed⟩
+  obtain ⟨_, _, _, _, balances⟩ := processSlashings_balances_of_electra electra indexable ok
+  by_cases inside : i < s.validators.data.size
+  · obtain ⟨v, found, value⟩ := (balances i).1 inside
+    have notDue : ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v := by
+      intro due
+      apply open'
+      rw [flags]
+      simp [slashedFlagAt, found, due.1]
+    simp only [actualBalanceAt, value, notDue, ↓reduceIte, Option.map_map]
+    cases s.balances.data[i]? <;> simp
+  · simp only [actualBalanceAt, (balances i).2 (Nat.le_of_not_lt inside), Nat.le_refl]
+
 end EthLib.Consensus
