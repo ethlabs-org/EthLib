@@ -151,11 +151,16 @@ commit = "8474b4377e38dbdbff3064bfce86d9ce35723420"
 directories = []
 
 # The consolidation pin of the sync with pq-ring (pq-orbit-swarm task 405).
-# Every case whose test exists here was regenerated from its own test: the reference cases,
-# and the attesting set, withdrawal, signature, signing, signature list and block attestation
-# cases of the generator. Each test passed, and two generator runs gave the same bytes.
+# Its cases were generated here, and now come from the 160-bit consolidation pin below.
 [repositories."ethlabs-org/consensus-specs (PQ consolidation sync)"]
 commit = "a38bf7c07e61621b96714f1eed20ebba0928e85c"
+directories = []
+
+# The 160-bit leanXMSS, 40-byte keys and 7,168 / 1,024 sizes on the consolidation line
+# (pq-orbit-swarm task 454). Every PQ case whose test exists here was regenerated from its own test,
+# the reference cases and the generator cases alike; each test passed.
+[repositories."ethlabs-org/consensus-specs (PQ 160-bit consolidations)"]
+commit = "3cfe84014b5f785fea3c65697a07b7ad7394751e"
 directories = ["tests/consensus/pq"]
 
 # The PQ presets that a Python test reads as values.

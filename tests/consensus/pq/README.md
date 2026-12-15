@@ -262,6 +262,14 @@ The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of
 
 ## How the cases were produced
 
+### The 160-bit consolidation pin (pq-orbit-swarm task 454)
+
+The consolidation line moves its PQ cases to `3cfe84014b5f785fea3c65697a07b7ad7394751e` of `work/pq-orbit-upstream-ready`, which carries pq-orbit e956b70f8 (40-byte keys and VRF roots, 80-byte registration data, 2,264-byte signatures), fb56b74f1 (`CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024) and eda0e51e7 (orbit cap 128 on mainnet, 16 on minimal).
+Every case whose test exists at `3cfe84014` was regenerated there from its own test, with `py-lean-pq` `0.24.0b1`: 78 reference cases, `orbit_flag_deltas_scaled_inactivity_not` among them as below, and the 162 files of the generator, the `general/pq/xmss` cases included.
+Every test passed: the reference run 78 of 78, the generator 27 with 3 skipped, as at `a38bf7c07`.
+The three pending fork cases still have no test and keep their bytes from `d6491af02`; `scripts/KnownAnswers.lean` sets them aside (`pqPending`).
+The commands below ran in a checkout of `3cfe84014`; where they name `a38bf7c07`, read `3cfe84014`.
+
 ### The consolidation sync pin
 
 The consolidation line syncs pq-ring and moves its pin to `a38bf7c07e61621b96714f1eed20ebba0928e85c` of `work/pq-orbit-upstream-ready` (pq-orbit-swarm task 405).
@@ -302,8 +310,8 @@ Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `work/pq-orbit-upstream-ready`
-- Generation commit: `a38bf7c07e61621b96714f1eed20ebba0928e85c` for every case whose test exists there; the three pending fork cases keep `d6491af02`, and the Heze cases keep the pins named below.
-- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
+- Generation commit: `3cfe84014b5f785fea3c65697a07b7ad7394751e` (`a38bf7c07e61621b96714f1eed20ebba0928e85c` before pq-orbit-swarm task 454) for every case whose test exists there; the three pending fork cases keep `d6491af02`, and the Heze cases keep the pins named below.
+- leanXMSS: `py-lean-pq` `0.24.0b1` from `3cfe84014` (`0.23.0b3` before), a beta that uses pruned keys in these tests.
 
 ### The sweep threshold field
 
