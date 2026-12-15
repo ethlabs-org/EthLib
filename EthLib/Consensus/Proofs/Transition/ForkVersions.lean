@@ -138,8 +138,9 @@ private theorem mergeConsolidationRegistrations_forkVersions
     (fun _ _ _ _ _ _ kept _ set _ => (setV set).trans kept) rfl credsOk
   have one : first.forkVersions = pre.forkVersions :=
     (applyUpgradeConsolidations_invariant (fun b => b.forkVersions = pre.forkVersions)
-      (fun _ _ _ _ _ _ _ _ _ _ kept _ inc zero _ set =>
-        (setV set).trans ((setB zero).trans ((incB inc).trans kept))) zero.1 firstFold).1
+      (fun _ _ _ _ _ _ _ _ _ _ _ kept inc dec _ _ _ set =>
+        (setV set).trans ((setB (decreaseBalance_ok dec).choose_spec).trans
+          ((incB inc).trans kept))) zero.1 firstFold).1
   have two : merged.forkVersions = first.forkVersions :=
     (raiseThresholds_invariant zero.2.2 (fun b => b.forkVersions = first.forkVersions)
       (fun _ _ _ _ _ _ kept _ set _ => (setV set).trans kept) rfl secondFold).1
