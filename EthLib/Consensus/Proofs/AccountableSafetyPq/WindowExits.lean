@@ -3526,4 +3526,44 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
     ledgerTail hi entered read heldAfter ⟨_, ms⟩ a pre step rest w w' split atM unexited atA setA
   exact ⟨sameKey.trans key, unique, key ▸ inHeld⟩
 
+/-- **Two disjoint booked sets share one window bound.**
+
+Take two disjoint sets of positions, each charged by the tail in the window.
+
+One call of `Run.windowExitsPartials_le_of_charges` on their union prices both.
+
+Each part keeps the union's prices, and their stakes add to the union's. -/
+theorem Run.windowExitsPartials_le_of_two {g : ForkedBeaconState preset} {fork : Fork}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (one two : Finset ValidatorIndex) (apart : Disjoint one two)
+    (charged : ∀ v ∈ one ∪ two, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+      charge.epoch ≤ (getCurrentEpoch u).toNat) :
+    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail one booked ∧
+      PinPostBooked config checks tail two booked ∧
+      Models.stake booked one + Models.stake booked two = Models.stake booked (one ∪ two) ∧
+      ∃ exits : List (IndexedDepartureCall preset config),
+        DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
+          (u.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (u.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+        let H := (getCurrentEpoch u).toNat
+        let partials := exits.filter fun p =>
+          p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        Models.stake booked (one ∪ two) + (partials.map fun p => p.call.amount.toNat).sum ≤
+          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+            pinCarryExcess (config := config) x := by
+  obtain ⟨booked, priced, bound⟩ :=
+    Run.windowExitsPartials_le_of_charges genesis caps order fits pq shared tail (one ∪ two) charged
+  refine ⟨booked, fun v member => priced v (Finset.mem_union_left _ member),
+    fun v member => priced v (Finset.mem_union_right _ member), ?_, bound⟩
+  unfold Models.stake
+  exact (Finset.sum_union apart).symm
+
 end EthLib.Consensus.DirectSafety
