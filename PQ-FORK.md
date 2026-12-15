@@ -21,9 +21,8 @@ At `pq-orbit` [c49bb00df](https://github.com/ethlabs-org/consensus-specs/commit/
 - `drawAccepts`, which serves the proposer, sync and PTC draws, compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
 - `coreRank` takes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`.
   The old rule `updateCore`, which the review model reads, banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
-  `computeCoreIndicesFrom`, task 396's rule, has no leak line: its carry is unchanged during a leak.
+  During a leak with a non-empty surviving core, `computeCoreIndicesFrom` returns without crediting the carry.
   Task 396's carry bound `CoreEntryWithin` takes `B = MAX_EFFECTIVE_BALANCE_ELECTRA`, 2,048 ETH on mainnet: the carry is below `3B` = 6,144 ETH, or 0, a disjunct that matters only for a preset whose cap is 0.
-  In the live leak branch the carry is unchanged.
 
 ### What holds outright, since no cap rises at the PQ upgrade
 
@@ -70,7 +69,7 @@ Each new figure has its own `decide` proof; every one that read the cap is four 
 ### The pin rows on the capped ring: every Threshold row confirms
 
 Task 396 landed first, so this port instantiates its carry bound at `B = MAX_EFFECTIVE_BALANCE_ELECTRA`, so that the carry is below `3B` = 6,144 ETH or 0, and reprices the pin rows.
-Its leak line is gone with its rule: during a leak with a non-empty core the carry is unchanged.
+Its leak credit is gone with its rule: during a leak with a non-empty core the carry is unchanged.
 On the capped ring the opening bank is `o = 3 · 2,048 = 6,144` ETH, and the core entry churn is `c = 512` ETH, the exit churn of 16,777,216 ETH.
 The rows come from task 396's scripts with the cap as a parameter: `PIN_CAP=2048` sets the cap, the opening bank, the churns, the free seat's key, the heavy orbit members and the joiner.
 On the two-heavy-orbits row the deposit churn reads the current set, the core and one orbit of 2,048 keys: 4,390,912 ETH gives 134 ETH, where the 8,192 ETH row keeps 256 ETH.

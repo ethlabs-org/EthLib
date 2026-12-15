@@ -18,7 +18,7 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
 - **Behaviour change:** `withdrawalMaxEffectiveBalance` has no PQ branch; from Electra it is `getMaxEffectiveBalance` at every fork.
   `drawAccepts` compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
   `coreRank` computes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the old rule `updateCore` banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
-  `computeCoreIndicesFrom` (pq-orbit-swarm task 396) keeps its carry unchanged during a leak, so it has no leak line.
+  During a leak with a non-empty surviving core, `computeCoreIndicesFrom` (pq-orbit-swarm task 396) returns without crediting the carry.
 - **Removed:** `capRaised`, `HysteresisUnraised` with `Hysteresis.unraised`, `HysteresisUnraised.hysteresis` and `HysteresisUnraised.updateHysteresisAt`, `hysteresisUnraised_of_run_slot`, `drawMax` and `drawMax_of_lt_pq`, `capMaxAt_le_pq`, `withdrawalMaxEffectiveBalance_setMax_pq`, `storedPq_mainnet`, `storedPq_minimal`, `Preset.horizon_mainnet_pq`, `Preset.horizon_minimal_pq`, `rewardsFit_mainnet_pq`, `rewardsFit_minimal_pq` and `rewardsCeiling_mainnet_pq`; `rewardsFitRoot_mainnet_maxPq` is renamed `rewardsFitRoot_mainnet_electra` and reads the 2,048 ETH cap.
   No cap rises at the PQ upgrade, so these separated nothing; the statements below hold outright in their place.
 - **Statement change (stronger):** the bands of hysteresis hold at every position across the PQ upgrade.
