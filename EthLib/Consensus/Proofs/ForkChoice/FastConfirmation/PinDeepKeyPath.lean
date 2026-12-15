@@ -155,7 +155,8 @@ theorem credits_le_creditTerm (C : BeaconState preset fork → Finset ValidatorI
       (stake price removed : ℤ) := by
     rw [Finset.sum_ite_mem]
     have := (Nat.cast_le (α := ℤ)).mpr
-      (Finset.sum_le_sum_of_subset (f := price) (Finset.inter_subset_right (s₁ := U) (s₂ := removed)))
+      (Finset.sum_le_sum_of_subset (f := price)
+        (Finset.inter_subset_right (s₁ := U) (s₂ := removed)))
     push_cast at this
     simpa [stake] using this
   have each : ∀ v, PinDeepGeneric.creditTerm 1 (price v) (eventPrices C updates v)
@@ -245,8 +246,9 @@ def follows (S : BeaconState preset fork → Finset ValidatorIndex)
     (updates : List (BeaconState preset fork)) (v : ValidatorIndex) (e : ℕ) : Bool :=
   updates.any fun x => decide (v ∈ S x) && decide (e < (getCurrentEpoch x).toNat + 1)
 
-/-- A key's moves at the ends up to one update, read as its price there, lie between its falls
-and its rises at those ends. -/
+/-- A key's moves at the ends up to one update, read as its price there, are within its ends.
+
+They lie between its falls and its rises at those ends. -/
 private theorem prefix_bounds {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (i : ℕ) (T : ℕ) (d : ℤ)
     (read : d = run.endAmount fun z w =>
@@ -259,12 +261,14 @@ private theorem prefix_bounds {x y : ForkedBeaconState preset} (run : Run config
   constructor
   · refine run.endAmount_mono_of_le _ _ fun z w => ?_
     split
-    · simp only [keyEndMove, keyFall]; have := Int.natCast_nonneg (effectiveAt w i - effectiveAt z i)
+    · simp only [keyEndMove, keyFall]
+      have := Int.natCast_nonneg (effectiveAt w i - effectiveAt z i)
       linarith
     · simp
   · refine run.endAmount_mono_of_le _ _ fun z w => ?_
     split
-    · simp only [keyEndMove, keyRise]; have := Int.natCast_nonneg (effectiveAt z i - effectiveAt w i)
+    · simp only [keyEndMove, keyRise]
+      have := Int.natCast_nonneg (effectiveAt z i - effectiveAt w i)
       linarith
     · simp
 
@@ -440,8 +444,9 @@ The drift weighs `w` against the key's price at the branch's last state.
 
 Its admissions weigh `kA`, its displacements `kD` and its credits `kC`, each set once.
 
-At an end of epoch `e`, the rise weighs the drift weight before the last epoch, and `kC` while a
-credit follows.
+At an end of epoch `e`, the rise weighs the drift weight before the last epoch.
+
+It adds `kC` while a credit follows.
 
 The fall weighs the drift weight's negation, and `kA` and `kD` while such an event follows.
 
@@ -468,10 +473,12 @@ theorem keyBranch_le (pq : .pq ≤ fork) {split last : BeaconState preset fork}
         ((if e < (getCurrentEpoch last).toNat then w else 0) +
             kC * PinJoint.bit (follows cred updates v e)) * keyRise v.toNat z z' +
           (-(if e < (getCurrentEpoch last).toNat then w else 0) +
-            kA * PinJoint.bit (follows adm updates v e) + kD * PinJoint.bit (follows disp updates v e)) *
+            kA * PinJoint.bit (follows adm updates v e) +
+            kD * PinJoint.bit (follows disp updates v e)) *
             keyFall v.toNat z z') +
         (-w + kA * PinJoint.bit (eventPrices adm updates v != []) +
-          kD * PinJoint.bit (eventPrices disp updates v != []) - kC * PinJoint.bit removed) * u := by
+          kD * PinJoint.bit (eventPrices disp updates v != []) -
+          kC * PinJoint.bit removed) * u := by
   have sA := setTerm_le_ends run updates read adm kA v u
   have sD := setTerm_le_ends run updates read disp kD v u
   have cC := creditTerm_le_ends run updates read cred kC v u removed once classified
@@ -489,7 +496,8 @@ theorem keyBranch_le (pq : .pq ≤ fork) {split last : BeaconState preset fork}
         ((if e < (getCurrentEpoch last).toNat then w else 0) +
             kC * PinJoint.bit (follows cred updates v e)) * keyRise v.toNat z z' +
           (-(if e < (getCurrentEpoch last).toNat then w else 0) +
-            kA * PinJoint.bit (follows adm updates v e) + kD * PinJoint.bit (follows disp updates v e)) *
+            kA * PinJoint.bit (follows adm updates v e) +
+            kD * PinJoint.bit (follows disp updates v e)) *
             keyFall v.toNat z z') =
       w * run.endAmount (fun z z' =>
           if (getCurrentEpoch z.state).toNat < (getCurrentEpoch last).toNat then
@@ -659,8 +667,9 @@ theorem creditedA_facts (window : RingWindow preset)
 
 At an end of input `z`, the keys `up z` are those the caller's end bounds cover.
 
-Their rises less their inflow are at most `restPart`, and their falls less their due at most
-`fallPart`.
+Their rises less their inflow are at most `restPart`.
+
+Their falls less their due are at most `fallPart`.
 
 A key outside `up z` does not fall there, and its whole rise goes to the inflow side.
 
@@ -820,8 +829,9 @@ theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch
 
 /-- **A's rise weight at an end of epoch `E` is within `riseA_at`'s bound.**
 
-Its drift weight counts before the call's epoch, and its credit weight `3` while a credit
-follows. -/
+Its drift weight counts before the call's epoch.
+
+Its credit weight `3` counts while a credit follows. -/
 theorem deepRiseA_le (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {split pulled : BeaconState preset .pq}
@@ -879,8 +889,9 @@ theorem deepRiseA_le (window : RingWindow preset)
 
 /-- **A's fall weight at an end of epoch `E` is within `fallA_at`'s bound.**
 
-Its drift weight's negation counts before the call's epoch, and the admission weight `2` and the
-displacement weight `1` while such an event follows. -/
+Its drift weight's negation counts before the call's epoch.
+
+The admission weight `2` and the displacement weight `1` count while such an event follows. -/
 theorem deepFallA_le {split pulled : BeaconState preset .pq} (pq : .pq ≤ Fork.pq)
     {updates : List (BeaconState preset .pq)}
     (branch : PinBranchUpdates config checks pq split pulled updates)
@@ -1002,8 +1013,9 @@ theorem deepFallB_le {split pulled counted : BeaconState preset .pq} (pq : .pq �
 
 /-- A's fall extra at its end `c + e`, at depth `d`: `3` before its last update's end, `1` there.
 
-A's last update writes the call's current core, so a key it admits is in that core, and a key it
-displaces is in the call's previous core only. -/
+A's last update writes the call's current core, so a key it admits is in that core.
+
+A key it displaces is in the call's previous core only. -/
 def fallLastA (d e : ℕ) : ℕ := if e + 4 < d then 3 else if e + 4 = d then 1 else 0
 
 /-- B's fall extra at its end `c + e`, at depth `d`: `3` before its last update's end, `1` there.
@@ -1014,7 +1026,8 @@ def fallLastB (d e : ℕ) : ℕ := if e + 3 < d then 3 else if e + 3 = d then 1 
 /-- At A's last update, an admission and a displacement weigh at most `4 + 1` with the drift. -/
 theorem fallA_last : ∀ prev cur next voter adm disp : Bool,
     (!voter || cur) = true → (!adm || cur) = true → (!disp || (prev && !cur)) = true →
-    -PinJoint.weightA prev cur next voter + 2 * PinJoint.bit adm + 1 * PinJoint.bit disp ≤ 4 + 1 := by
+    -PinJoint.weightA prev cur next voter + 2 * PinJoint.bit adm + 1 * PinJoint.bit disp ≤
+      4 + 1 := by
   decide
 
 /-- At B's last update, an admission and a displacement weigh at most `2 + 1` with the drift. -/
@@ -1023,8 +1036,8 @@ theorem fallB_last : ∀ other counted adm disp : Bool,
     -PinJoint.weightB other counted + 1 * PinJoint.bit adm + 2 * PinJoint.bit disp ≤ 2 + 1 := by
   decide
 
-/-- A key with an event that follows an end two epochs before the branch's last state has it at
-the branch's last update. -/
+/-- A key's event after an end two epochs before the branch's last state is at the last update.
+-/
 theorem follows_last {pq : .pq ≤ fork} {split last : BeaconState preset fork}
     {updates : List (BeaconState preset fork)}
     (branch : PinBranchUpdates config checks pq split last updates)

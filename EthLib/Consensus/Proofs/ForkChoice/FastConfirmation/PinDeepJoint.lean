@@ -9,15 +9,19 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 
 Past depth 4 the drift and the deep ledger bridge weigh each key at the ends of the two branch runs.
 
-Each set of the bridge prices a key once, so a key's weight at an end is its drift weight and the
-event weights of the events still to come (`PinDeepKeyPath.keyBranch_le`).
+Each set of the bridge prices a key once (`PinDeepKeyPath.keyBranch_le`).
 
-`PinDeepGeneric`'s per-end bounds hold on reached memberships, so the ends are weighted by
-`2 + riseExtraA d e` and `4 + fallLastA d e` on A, and `3 + riseExtraB d e` and
-`2 + fallLastB d e` on B.
+So a key's weight at an end is its drift weight and the weights of the events still to come.
 
-A branch's last update writes the current core of its last state, so its end's falls weigh `1`
-more than the drift, not `3` (`PinDeepKeyPath.fallsLast_eq`: `6 * d - 19` in all).
+`PinDeepGeneric`'s per-end bounds hold on reached memberships.
+
+So A's ends weigh `2 + riseExtraA d e` on rises and `4 + fallLastA d e` on falls.
+
+B's ends weigh `3 + riseExtraB d e` on rises and `2 + fallLastB d e` on falls.
+
+A branch's last update writes the current core of its last state.
+
+So its end's falls weigh `1` more than the drift, not `3`: `6 * d - 19` in all (`fallsLast_eq`).
 -/
 
 @[expose] public section
@@ -30,8 +34,9 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-- The keys that the deep joint inequality weighs for one call.
 
-They are the call's voters and cores, the counted quorum outside the voters, the counted current
-core, the call's near-exit cohort, and every key of a branch update's events. -/
+They are the call's voters and cores, the counted quorum outside the voters and the counted core.
+
+They also take the call's near-exit cohort and every key of a branch update's events. -/
 def deepKeys (config : Config) (pq : .pq ≤ fork) (pulled counted fin : BeaconState preset fork)
     (voters : Finset ValidatorIndex) (updatesA updatesB : List (BeaconState preset fork)) :
     Finset ValidatorIndex :=
@@ -47,8 +52,9 @@ def deepKeys (config : Config) (pq : .pq ≤ fork) (pulled counted fin : BeaconS
 
 /-- What a caller's end bounds give at each epoch end of one branch run.
 
-At the end from `z` to `w`, the keys `up` covers rise by at most `restPart` beyond their inflow,
-and fall by at most `fallPart` beyond their due.
+At the end from `z` to `w`, the keys that `up` covers rise by at most `restPart` past their inflow.
+
+They fall by at most `fallPart` beyond their due.
 
 A weighed key that `up` does not cover does not fall there. -/
 def EndsCovered (config : Config) (checks : SignatureChecks) (fin : BeaconState preset .pq)
@@ -79,8 +85,9 @@ From PQ, take a split at or after the call's finalized state.
 
 Each branch run's ends are weighted by `PinDeepGeneric`'s per-end bounds at depth `d`.
 
-Each key's inflow and uncovered rise weigh at most `3` on A and `6` on B, and its due at most
-`7` on A and `5` on B.
+Each key's inflow and uncovered rise weigh at most `3` on A and `6` on B.
+
+Its due weighs at most `7` on A and `5` on B.
 
 The cohort's uplift weighs at most `11`. -/
 theorem jointDrift_le_ends {g : ForkedBeaconState preset}
@@ -287,8 +294,8 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     fun v E low => deepRiseB_le (pulled := pulled) pq branchB voters v d E near deep low
   have fallB : ∀ v E, (getCurrentEpoch split).toNat ≤ E →
       φB v E ≤ ((2 + fallLastB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) :=
-    fun v E low => deepFallBLast_le (pulled := pulled) window twoSlots toG runB pq branchB voters v d
-      E near deep low
+    fun v E low => deepFallBLast_le (pulled := pulled) window twoSlots toG runB pq branchB voters
+      v d E near deep low
   have endsA' := deepEnds_le runA U ρA φA (fun e => 2 + PinDeepGeneric.riseExtraA d e)
     (fun e => 4 + fallLastA d e) up restPart fallPart inflow due
     fun z w computed member crossing => by
@@ -349,11 +356,13 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
   rw [outside] at endsA' endsB'
   -- The uplift, at most `11` per unit of the cohort's.
   let upA := fun v : ValidatorIndex =>
-    -PinJointRun.wA pq pulled voters v + ((2 : ℕ) : ℤ) * PinJoint.bit (eventPrices admS updatesA v != []) +
+    -PinJointRun.wA pq pulled voters v +
+      ((2 : ℕ) : ℤ) * PinJoint.bit (eventPrices admS updatesA v != []) +
       ((1 : ℕ) : ℤ) * PinJoint.bit (eventPrices dispS updatesA v != []) -
       ((3 : ℕ) : ℤ) * PinJoint.bit (decide (v ∈ departedA ∪ slashedA))
   let upB := fun v : ValidatorIndex =>
-    -PinJointRun.wB pq counted voters v + ((1 : ℕ) : ℤ) * PinJoint.bit (eventPrices admS updatesB v != []) +
+    -PinJointRun.wB pq counted voters v +
+      ((1 : ℕ) : ℤ) * PinJoint.bit (eventPrices admS updatesB v != []) +
       ((2 : ℕ) : ℤ) * PinJoint.bit (eventPrices dispS updatesB v != []) -
       ((3 : ℕ) : ℤ) * PinJoint.bit (decide (v ∈ departedB ∪ slashedB))
   have upl : ∑ v ∈ U, (upA v + upB v) * (u v : ℤ) ≤
