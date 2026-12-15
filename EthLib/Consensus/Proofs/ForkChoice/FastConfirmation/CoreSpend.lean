@@ -197,7 +197,7 @@ theorem seatPrice_mainnet : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toN
 
 /-- The fewest epochs whose 449 ETH budget covers a third of a full mainnet core: 32,691.
 
-449 ETH is the churn of a full capped core and 1,024 orbit members at 32 ETH (`exitChurn`).
+It applies when the update limits sum to at most 449 ETH an epoch, as below 65,536 ETH of orbit.
 
 The carry at the start is below three caps.
 

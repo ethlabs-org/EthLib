@@ -11474,10 +11474,13 @@ pq-orbit-swarm task 431 bounds how fast anyone can gain core stake after the for
   At 512 ETH the spend divides exactly, and the carry's strict bound adds the last epoch.
   A full core at the cap cannot read a churn below 448 ETH.
   The core alone is 7,168 × 2,048 ETH = 14,680,064 ETH of active stake, and the exit churn, which is also the core entry churn, is the active total over 32,768: 448 ETH or more.
-  With an orbit of 1,024 members at 32 ETH it is 449 ETH (`SlashedThird.exitChurn`).
-  It rises by 1 ETH for each further 32,768 ETH of orbit stake, to 512 ETH with an orbit at the cap.
-  A count at a rate bounds only the states whose churn is at most that rate.
-  So the 512 ETH column bounds every full capped core, and the 449 ETH column one whose orbit holds less than 65,536 ETH.
+  From PQ the active stake is the core and the orbit, so with a full capped core and an orbit holding `O` ETH the rate is exactly `448 + ⌊O / 32,768⌋` ETH.
+  That is 448 ETH below 32,768 ETH of orbit stake, 449 ETH from 32,768 to 65,535 ETH (1,024 members at 32 ETH, `SlashedThird.exitChurn`), 450 ETH at 65,536 ETH, and 512 ETH at the capped maximum of 1,024 × 2,048 ETH.
+  The ledger sums the limit that each update actually reads (`Run.CoreLedger.limits`), and each count assumes `d` epochs of budget at its rate.
+  So a column bounds a spend over `d` epochs when the `d` update limits sum to at most `d` times its rate.
+  The 512 ETH column holds for every full capped core.
+  For the 449 ETH column it suffices that the core is full and capped, with an orbit under 65,536 ETH, at every update of the `d` epochs.
+  One state's orbit does not establish that for the later updates.
   - **Statement change (pq-orbit-swarm task 464).** The 386 ETH counts were at the light-orbit churn at 6,144 seats, a rate that no state of the table reads at 7,168 seats.
     They were true for that rate and overstated the pacing; 449 ETH is the light-orbit churn at 7,168 seats.
     ```text
