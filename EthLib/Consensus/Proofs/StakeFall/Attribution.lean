@@ -201,4 +201,130 @@ theorem epoch_floor {g R z y : ForkedBeaconState preset}
       simp only [getCurrentEpoch_toNat, slotEq] at epochs
       exact not_boundary_of_same_epoch sum boundary epochs
 
+/-- At the first state of an epoch entered by a PQ slot, effective balances are within their bands.
+-/
+theorem hysteresis_of_pq_boundary {m R : ForkedBeaconState preset}
+    (entry : advanceSlotAcross config checks m = .ok R) (pq : .pq ≤ m.fork)
+    (bands : preset.IncrementWithinUpwardBand)
+    (crossing : getCurrentEpoch m.state < getCurrentEpoch R.state) : Hysteresis R.state := by
+  obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp entry
+  have same := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
+  refine hysteresis_of_crossing_slot entry bands (.inl ?_) (UInt64.lt_iff_toNat_lt.mp crossing)
+  rw [same]
+  exact Nat.le_refl _
+
+/-- From PQ, over one epoch, a validator that stays active loses little effective balance.
+
+The epoch runs from its first state `R`, where effective balances are within their bands, to a
+state `y` of the next epoch, whose registry is within its limit (`RegistryWithinLimit`).
+
+Its effective balance falls by at most three amounts: what the epoch's recorded passes charge it
+(`charged`), the downward band, and one increment less one Gwei.
+
+The last two are the residual of rounding and hysteresis. -/
+theorem stayer_fall {g R y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g R) (seg : Run config checks R y)
+    (pq : .pq ≤ R.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (hysteresis : Hysteresis R.state)
+    (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch R.state).toNat + 1)
+    (within : y.state.RegistryWithinLimit)
+    {events : List (BalanceEvent preset)}
+    (replayed : seg.balanceEvents (getCurrentEpoch R.state).toNat = .ok events)
+    {i : Nat} (inside : i < R.state.validators.data.size)
+    (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
+    effectiveAt R i ≤ effectiveAt y i +
+      (charged i events + preset.downwardBand + (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1)) := by
+  obtain ⟨z, n, pre, ok, rest, split, zEpoch, nEpoch⟩ :=
+    seg.cross_split (getCurrentEpoch R.state).toNat (Nat.le_refl _) (by omega)
+  subst split
+  -- The events of the epoch, of its last slot, and of the next epoch up to `y`.
+  have high := (getCurrentEpoch R.state).toNat
+  obtain ⟨preEvents, preOk⟩ := pre.balanceEvents_ok_any_fork (getCurrentEpoch R.state).toNat
+  obtain ⟨slotEvents, slotOk⟩ := (Step.slot ok : Step config checks z n).balanceEvents_ok_any_fork
+  obtain ⟨restEvents, restOk⟩ := rest.balanceEvents_ok_any_fork (getCurrentEpoch R.state).toNat
+  have firstOk : (pre.snoc (.slot ok)).balanceEvents (getCurrentEpoch R.state).toNat =
+      .ok (preEvents ++ slotEvents) := by
+    simp only [Run.balanceEvents, preOk, zEpoch, bind, Except.bind, slotOk, pure, Except.pure]
+    simp
+  have joined := Apriori.Internal.balanceEvents_append (pre.snoc (.slot ok)) rest _ firstOk restOk
+  have eventsEq := Except.ok.inj (replayed.symm.trans joined)
+  subst eventsEq
+  rw [charged_append, charged_append]
+  -- The validator at the start, within its band.
+  have reachR := history.invariant genesis.invariant
+  obtain ⟨vR, foundR⟩ : ∃ v, R.state.validators.data[i]? = some v :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  obtain ⟨bR, ownedR⟩ : ∃ b, R.state.balances.data[i]? = some b := by
+    refine ⟨_, Array.getElem?_eq_getElem ?_⟩
+    have matched := reachR.balancesMatch
+    unfold BalancesMatch at matched
+    omega
+  have band := hysteresis.down i vR bR foundR ownedR
+  have effR : effectiveAt R i = vR.effectiveBalance.toNat := by simp [effectiveAt, foundR]
+  have balR : actualBalanceAt R i = bR.toNat := by simp [actualBalanceAt, ownedR]
+  -- Inside the epoch, the floor falls by the charges of its steps.
+  have zSame : getCurrentEpoch z.state = getCurrentEpoch R.state := UInt64.toNat_inj.mp zEpoch
+  have floor := epoch_floor genesis history pre ((Run.nil.snoc (.slot ok)).append rest) pq caps
+    zSame within inside stays preOk
+  -- The last slot of the epoch lowers the effective balance by its charges and the rounding.
+  have reachZ := history.append pre
+  have forkZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have reachN : Run config checks g n := reachZ.snoc (.slot ok)
+  have holdsN := reachN.invariant genesis.invariant
+  obtain ⟨old, foundZ⟩ : ∃ v, z.state.validators.data[i]? = some v :=
+    ⟨_, Array.getElem?_eq_getElem
+      (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps))⟩
+  have keptZ := pre.effectiveKept_of_same_epoch zSame i inside
+  have effOld : old.effectiveBalance.toNat = effectiveAt R i := by
+    simpa [effectiveAt, foundZ] using keptZ
+  have forkN : .pq ≤ n.fork := Nat.le_trans forkZ (Step.slot ok).chainStep.fork_le
+  have epochNY := currentEpoch_le_of_chainSteps rest.chainSteps
+  have staysN : ∀ w, n.state.validators.data[i]? = some w →
+      getCurrentEpoch n.state < w.exitEpoch := fun w read =>
+    UInt64.lt_of_le_of_lt epochNY (exit_after rest forkN stays read)
+  have boundary := boundary_fall ok forkZ bands (by omega) slotOk
+    (reachZ.effectiveBalance_le_capBoundAt genesis caps) holdsN.exitsOrdered holdsN.balancesMatch
+    foundZ staysN
+  -- The next epoch keeps the effective balance up to `y`.
+  have nSame : getCurrentEpoch y.state = getCurrentEpoch n.state :=
+    UInt64.toNat_inj.mp (by omega)
+  have keptY := rest.effectiveKept_of_same_epoch nSame i
+    (Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps
+      (pre.snoc (Step.slot ok : Step config checks z n)).chainSteps))
+  rw [effOld] at boundary
+  rw [keptY]
+  have minLe := Nat.min_le_right (actualBalanceAt R i) (effectiveAt R i)
+  have keepMin : min (actualBalanceAt R i) (effectiveAt R i) ≤
+      min (actualBalanceAt z i) (effectiveAt R i) + charged i preEvents := by omega
+  rw [effR, balR] at keepMin minLe
+  rw [effR] at boundary
+  change effectiveAt R i ≤ effectiveAt n i + _
+  rw [effR]
+  omega
+
+/-- The validators active at `R` and no longer active at `y`: they leave the active set. -/
+def leavers (R y : ForkedBeaconState preset) : Finset Nat :=
+  (Finset.range R.state.validators.data.size).filter fun i => activeAt R i ∧ ¬ activeAt y i
+
+/-- The validators active at both `R` and `y`. -/
+def stayers (R y : ForkedBeaconState preset) : Finset Nat :=
+  (Finset.range R.state.validators.data.size).filter fun i => activeAt R i ∧ activeAt y i
+
+/-- The validators active at both `R` and `y` whose effective balance falls between them. -/
+def fallers (R y : ForkedBeaconState preset) : Finset Nat :=
+  (stayers R y).filter fun i => effectiveAt y i < effectiveAt R i
+
+/-- The price a run books for the exit of position `i`.
+
+It is the effective balance at the input of the step that assigns its exit, which is the amount
+`initiate_validator_exit` and `initiate_validator_consolidation` pass to the churn.
+
+An exit the run does not assign, one already assigned at its first state `x`, is priced at `x`. -/
+noncomputable def bookedPrice {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (i : Nat) : Nat :=
+  match (Classical.choice (Apriori.Internal.Stop.exists run i)).charge with
+  | some c => c.amount
+  | none => effectiveAt x i
+
 end EthLib.Consensus.StakeFall
