@@ -61,13 +61,13 @@ instance : SszType Checkpoint :=
     (fun (epoch, root) => ⟨epoch, root⟩)
 
 /-- PQ data of a validator registration: an XMSS public key, then a VRF root. -/
-abbrev PQData := Vector UInt8 72
+abbrev PQData := Vector UInt8 80
 
 /-- A validator; the fork picks its layout, and the fields that layout omits are fixed. -/
 structure Validator where
   /-- Before PQ: the BLS public key that signs for the validator.
 
-  From PQ: the 48 bytes that requests name the validator by, 12 zero bytes then its XMSS key. -/
+  From PQ: the 48 bytes that requests name the validator by, 8 zero bytes then its XMSS key. -/
   pubkey : BLSPubkey
   /-- The commitment to the key or address that may withdraw the balance. -/
   withdrawalCredentials : Bytes32
@@ -92,7 +92,7 @@ structure Validator where
 namespace Validator
 
 /-- The zero XMSS key or VRF root, which the layout before PQ reads back. -/
-def zeroKey : XMSSPubkey := Vector.replicate 36 0
+def zeroKey : XMSSPubkey := Vector.replicate 40 0
 
 /-- Before PQ: the eight fields of Phase 0, with the BLS key; the PQ fields read back as zero. -/
 @[instance_reducible] def sszPhase0 : SszType Validator :=
@@ -302,8 +302,8 @@ instance : SszType BeaconBlockHeader :=
     (fun (slot, proposerIndex, parentRoot, stateRoot, bodyRoot) =>
       ⟨slot, proposerIndex, parentRoot, stateRoot, bodyRoot⟩)
 
-/-- PQ signatures contain 1,894 bytes, including the leaf index. -/
-def XMSS_SIGNATURE_SIZE : UInt64 := 1894
+/-- PQ signatures contain 2,264 bytes, including the leaf index (pq-orbit e956b70f8). -/
+def XMSS_SIGNATURE_SIZE : UInt64 := 2264
 
 abbrev XMSSSignature := Vector UInt8 XMSS_SIGNATURE_SIZE.toNat
 

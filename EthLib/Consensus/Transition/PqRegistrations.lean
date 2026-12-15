@@ -22,7 +22,7 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The first 36 bytes of the PQ data of a validator, meant for a PQ public key. -/
+/-- The first 40 bytes of the PQ data of a validator, meant for a PQ public key. -/
 def pqKey (pqData : PQData) : XMSSPubkey :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
@@ -53,7 +53,7 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   unless credentialAddress validator.withdrawalCredentials == request.sourceAddress do
     return state
   let registrations := (state.validatorPqRegistrations heze).data
-  -- No registration of another validator has the same first 36 bytes of PQ data.
+  -- No registration of another validator has the same first 40 bytes of PQ data.
   if registrations.any fun r =>
       r.validatorIndex != validatorIndex && pqKey r.pqData == pqKey request.pqData then
     return state
