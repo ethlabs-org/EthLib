@@ -11,9 +11,11 @@ Not yet released.
 
 pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
 
-- New: `upgradeToPq_exitEpoch_of_active` (a validator active at the first PQ state keeps its exit epoch) and `upgradeToPq_exit_far_of_active` (with eligible registrations, that exit is unassigned before and after).
-- New: `Run.departureCharge_endpoint` (along any run a charge ends at its epoch, or the upgrade lowered it to `PQ_FORK_EPOCH`), `Run.ChargesExact`, `Run.chargesExact_of_noCrossing`, `Run.chargesExact_of_active`, and the control `upgradePqValidator_lowers_control`.
-- New: `StakeFall.bookedPrice_spec_of_leaver`: a leaver's booking before the upgrade is its exact exit.
+- New: `upgradeToPq_exitEpoch_of_active` (a validator active at the first PQ state keeps its exit epoch), `upgradeToPq_exit_far_of_active` (with eligible registrations, that exit is unassigned before and after) and `upgradeToPq_inactive_of_assigned` (a validator with an exit assigned before the upgrade is not active after it).
+- New: `Run.departureCharge_endpoint` (along any run a charge ends at its epoch, or the upgrade lowered it to `PQ_FORK_EPOCH`), `Run.ChargesExact`, `Run.chargesExact_of_noCrossing`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, and the control `upgradePqValidator_lowers_control`.
+- Newly public, moved from `ForkChoice/FastConfirmation/QuorumDrift.lean` to `Transition/UpgradeActiveExit.lean`: `processUpgrades_epoch_of_crossing` and `advanceSlotAcross_epoch_of_crossing`.
+- New: `StakeFall.bookedPrice_spec_of_leaver`: each leaver's bookings end at its exit, on a run that may start before PQ.
+  On reachable states a leaver has no booking before the upgrade (`upgradeToPq_inactive_of_assigned`), so the gain is the earlier start of the run, not the price of a pre-upgrade booking.
 - Changed, stronger: `Stop.charge_endpoint`, `Stop.charge_cutoff` and `Stop.inactive_charge_cutoff`.
   ```text
   old: … (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork)
@@ -25,7 +27,9 @@ pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
   new: bookedPrice_spec run i (exact : run.ChargesExact i)
   ```
 - Changed, stronger: `StakeFall.activeStakeSum_fall_attributed` and `activeStake_fall_attributed` take `pq : .pq ≤ m.fork` in place of `pq : .pq ≤ x.fork`; `exit_assigned_of_unbooked` drops `pq : .pq ≤ x.fork`.
-- Still under `noCrossing`: a validator whose exit was booked before the upgrade after `PQ_FORK_EPOCH` and which the upgrade lowers; the control shows the lowering.
+- Not covered: a validator whose exit was booked before the upgrade after `PQ_FORK_EPOCH` and which the upgrade lowers.
+  For it `noCrossing` is false, so the exact endpoint and cutoff fail; the endpoint disjunction of `Run.departureCharge_endpoint` still holds.
+  The control checks only the local lowering of one `upgradePqValidator` call, from 10 to 5, not a booking or a crossing run.
 
 ### A ranked core update is ordered
 

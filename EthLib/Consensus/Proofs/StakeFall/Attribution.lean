@@ -453,14 +453,23 @@ theorem leaver_exit {R y : ForkedBeaconState preset} (run : Run config checks R 
   · exact absurd (activation ▸ UInt64.le_trans isActive.1 epochs) notYet
   · exact ⟨w, foundY, UInt64.not_lt.mp exited⟩
 
-/-- Each leaver's exit is booked exactly, also on a run that starts before the upgrade to PQ.
+/-- Each leaver's bookings end at its exit, also on a run that starts before the upgrade to PQ.
 
-A leaver is active at the PQ state `R`, so the upgrade lowered none of its charged exits.
+A leaver is active at the PQ state `R`.
 
-So a booking before the upgrade is the validator's actual exit (`Run.chargesExact_of_active`). -/
-theorem bookedPrice_spec_of_leaver {g x m R y : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g x) (tail : Run config checks x m)
+So the upgrade lowered none of its charged exits (`Run.chargesExact_of_active`).
+
+On a reachable state a leaver has no booking before the upgrade at all.
+
+A booking sets a finite exit that stays set.
+
+A registered validator active after the upgrade has no exit before or after it.
+
+An unregistered one exits by the fork epoch (`upgradeToPq_inactive_of_assigned`).
+
+So the gain is that the run may start before PQ, not that a pre-upgrade booking is priced. -/
+theorem bookedPrice_spec_of_leaver {x m R y : ForkedBeaconState preset}
+    (tail : Run config checks x m)
     (entry : advanceSlotAcross config checks m = .ok R) (seg : Run config checks R y)
     (pq : .pq ≤ R.fork) {i : Nat} (leaves : i ∈ leavers R y) :
     (∃ c ∈ ((tail.snoc (.slot entry)).append seg).departureCharges, c.index = i ∧
@@ -475,9 +484,7 @@ theorem bookedPrice_spec_of_leaver {g x m R y : ForkedBeaconState preset}
     cases found : R.state.validators.data[i]? with
     | none => simp [found] at activeR
     | some u => exact ⟨u, rfl, by simpa [found] using activeR⟩
-  have reached := ((history.append tail).snoc (.slot entry)).pqForkEpoch_le genesis pq
-  exact bookedPrice_spec _ i
-    ((tail.snoc (.slot entry)).chargesExact_of_active seg pq reached active)
+  exact bookedPrice_spec _ i ((tail.snoc (.slot entry)).chargesExact_of_active seg pq active)
 
 /-- From PQ, every fall in the raw sum of active effective stake over one epoch is attributed.
 
@@ -487,7 +494,9 @@ The run from the first state `x` to `y` books each exit (`bookedPrice`).
 
 The state `x` may come before the upgrade to PQ: only `m`, the input of the entering slot, is PQ.
 
-A leaver's booking before the upgrade is then its exact exit (`bookedPrice_spec_of_leaver`).
+Each leaver's bookings then end at its exit (`bookedPrice_spec_of_leaver`).
+
+On reachable states none of them comes before the upgrade.
 
 The drop is at most five amounts:
 

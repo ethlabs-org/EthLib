@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.DepartureQueue.Charges
 public import EthLib.Consensus.Proofs.Transition.PqRegistrations
 import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
+import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import Batteries.Data.UInt
@@ -108,6 +109,86 @@ theorem upgradeToPq_exit_far_of_active {pre : BeaconState preset .hegota}
   exact absurd (UInt64.lt_of_lt_of_le active.2
     (by rw [UInt64.min_def]; split <;> [assumption; exact UInt64.le_refl _])) (UInt64.lt_irrefl _)
 
+/-- A validator with an exit assigned before the upgrade is not active at the first PQ state.
+
+Every registration of `pre` must name an unexited validator.
+
+Then no validator booked before the upgrade is active after it.
+
+A booking sets a finite exit, and a finite exit stays set (`Run.exitsFall`). -/
+theorem upgradeToPq_inactive_of_assigned {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (later : post.validators.data[i]? = some w) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    isActiveValidator w (getCurrentEpoch post) = false := by
+  cases active : isActiveValidator w (getCurrentEpoch post)
+  · rfl
+  · exact absurd (upgradeToPq_exit_far_of_active ok eligible before later active).1 assigned
+
+/-- Upgrades that cross into PQ run at the first slot of the PQ fork epoch.
+
+An upgrade is due only at the epoch of the next fork, and only Heze's next fork is PQ. -/
+theorem processUpgrades_epoch_of_crossing {forked after : ForkedBeaconState preset}
+    (computed : processUpgrades config checks forked = .ok after) (early : forked.fork < .pq)
+    (late : .pq ≤ after.fork) :
+    computeEpochAtSlot preset forked.state.slot = config.PQ_FORK_EPOCH := by
+  obtain ⟨-, crossed⟩ := processUpgrades_induction_due
+    (property := fun s => s.state.slot = forked.state.slot ∧
+      (s.fork < .pq ∨ computeEpochAtSlot preset forked.state.slot = config.PQ_FORK_EPOCH))
+    (fun {pre post} due ⟨slot, held⟩ stepOk => by
+      refine ⟨(upgradeFrame_upgradeNext stepOk).slot.trans slot, ?_⟩
+      by_cases below : post.val.fork < .pq
+      · exact .inl below
+      · -- An upgrade that reaches PQ starts at Heze, whose next fork is PQ.
+        right
+        have reached := upgradeNext_fork stepOk
+        have start := fork_lt_pq_of_upgradeNext stepOk
+        obtain ⟨fork, state⟩ := pre
+        dsimp only at slot reached start
+        cases fork <;> simp only [Config.nextFork, Option.map_some, Option.map_none,
+          Option.some.injEq, reduceCtorEq] at reached <;>
+          first
+            | exact absurd (reached ▸ (by decide : _ < Fork.pq)) below
+            | (simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
+                beq_iff_eq] at due
+               rw [← slot]
+               exact due.2))
+    ⟨rfl, .inl early⟩ computed
+  rcases crossed with below | epoch
+  · exact absurd late (Nat.not_le_of_lt below)
+  · exact epoch
+
+/-- A slot step that crosses into PQ ends at the first slot of the PQ fork epoch. -/
+theorem advanceSlotAcross_epoch_of_crossing {middle last : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks middle = .ok last) (early : middle.fork < .pq)
+    (late : .pq ≤ last.fork) : getCurrentEpoch last.state = config.PQ_FORK_EPOCH := by
+  obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp ok
+  have epoch := processUpgrades_epoch_of_crossing upgraded early late
+  simp only [getCurrentEpoch, processUpgrades_slot upgraded]
+  exact epoch
+
+/-- A run that ends from PQ starts from PQ, or its last state has reached `PQ_FORK_EPOCH`.
+
+The slot step that crosses into PQ ends at the first slot of the fork epoch.
+
+No step moves the epoch back. -/
+theorem Run.pq_or_pqForkEpoch_le {x R : ForkedBeaconState preset} (run : Run config checks x R)
+    (pq : .pq ≤ R.fork) : .pq ≤ x.fork ∨ config.PQ_FORK_EPOCH ≤ getCurrentEpoch R.state := by
+  induction run with
+  | nil => exact .inl pq
+  | @snoc middle last pre step ih =>
+    have epochs := step.chainStep.currentEpoch_le
+    by_cases middlePq : .pq ≤ middle.fork
+    · rcases ih middlePq with start | reached
+      · exact .inl start
+      · exact .inr (UInt64.le_trans reached epochs)
+    · have early := Nat.lt_of_not_le middlePq
+      cases crossing : step.chainStep with
+      | slot ok =>
+        exact .inr (UInt64.le_of_eq (advanceSlotAcross_epoch_of_crossing ok early pq).symm)
+      | block => exact absurd pq (Nat.not_le_of_lt early)
+
 /-! ## Departure charges across the upgrade -/
 
 /-- Each departure charge of a run ends at its epoch, unless the run crosses the upgrade to PQ.
@@ -202,10 +283,9 @@ A charge before `R` is not lowered, since a lowered exit is at most the epoch of
 
 A charge after `R` is inside PQ, where each assigned exit is kept.
 
-`Run.pqForkEpoch_le` gives `reached` for a state reached from genesis. -/
+A lowered charge needs a front that crosses into PQ, so `R` has reached `PQ_FORK_EPOCH`. -/
 theorem Run.chargesExact_of_active {x R y : ForkedBeaconState preset}
-    (front : Run config checks x R) (seg : Run config checks R y) (pq : .pq ≤ R.fork)
-    (reached : config.PQ_FORK_EPOCH ≤ getCurrentEpoch R.state) {i : Nat}
+    (front : Run config checks x R) (seg : Run config checks R y) (pq : .pq ≤ R.fork) {i : Nat}
     (active : ∃ u, R.state.validators.data[i]? = some u ∧
       isActiveValidator u (getCurrentEpoch R.state) = true) :
     (front.append seg).ChargesExact i := fun c member index => by
@@ -216,7 +296,8 @@ theorem Run.chargesExact_of_active {x R y : ForkedBeaconState preset}
     obtain ⟨u', atR, isActive⟩ := active
     obtain rfl : u = u' := Option.some.inj (read.symm.trans atR)
     -- A lowered exit is at most the epoch of `R`, where the validator is active.
-    have atEpoch : u.exitEpoch.toNat = c.epoch := epoch.resolve_right fun ⟨_, _, _, fell⟩ => by
+    have atEpoch : u.exitEpoch.toNat = c.epoch := epoch.resolve_right fun ⟨early, _, _, fell⟩ => by
+      have reached := (front.pq_or_pqForkEpoch_le pq).resolve_left (Nat.not_le_of_lt early)
       simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, fell] at isActive
       exact absurd (UInt64.lt_of_le_of_lt reached isActive.2) (UInt64.lt_irrefl _)
     obtain ⟨w, final, kept⟩ := (seg.registryLifecycle_of_pq pq).validators i u atR
@@ -227,9 +308,13 @@ theorem Run.chargesExact_of_active {x R y : ForkedBeaconState preset}
 
 /-- A control: the upgrade lowers an unregistered validator's assigned exit to the upgrade epoch.
 
-The exit was booked at epoch 10, and the upgrade at epoch 5 makes it 5.
+It checks only the local lowering, from 10 to 5, of one `upgradePqValidator` call.
 
-`Run.ChargesExact` fails for such a validator, so the readers keep `noCrossing` for it. -/
+It is neither a booking nor a crossing run.
+
+For a booking the upgrade lowers, the endpoint disjunction of `Run.departureCharge_endpoint` holds.
+
+`Run.ChargesExact` fails there, and `noCrossing` is false, so the exact endpoint and cutoff fail. -/
 theorem upgradePqValidator_lowers_control (v : Validator) (booked : v.exitEpoch = 10) :
     ∃ w, upgradePqValidator 5 256 false v = .ok w ∧ w.exitEpoch = 5 := by
   unfold upgradePqValidator

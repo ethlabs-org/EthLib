@@ -9177,18 +9177,23 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Before (second form):** each took `noCrossing : y.fork < .pq ∨ .pq ≤ x.fork`.
 - **After (pq-orbit-swarm task 433):** each takes `exact : tail.ChargesExact i`, that each departure charge of `i` on the run ends at its epoch.
   `Run.chargesExact_of_noCrossing` gives it from `noCrossing`, so the old statements follow.
-  `Run.chargesExact_of_active` gives it, across the upgrade, for a validator active at a PQ state `R` of the run, reached from genesis (`Run.pqForkEpoch_le`).
+  `Run.chargesExact_of_active` gives it, across the upgrade, for a validator active at a PQ state `R` of the run.
+  A lowered charge needs a run that crosses into PQ, and then `R` has reached `PQ_FORK_EPOCH` (`Run.pq_or_pqForkEpoch_le`).
 - **Why it holds.** `Run.departureCharge_endpoint`: along any run, a charge's validator ends at the charge's epoch, or the run crossed the upgrade and its exit fell to `PQ_FORK_EPOCH` from after it.
   A lowered exit is at most the epoch of every PQ state, so a validator active at a PQ state was not lowered.
   Inside PQ each assigned exit is kept (`Run.registryLifecycle_of_pq`).
 - **At the upgrade.** `upgradeToPq_exitEpoch_of_active`: a validator active at the epoch of the first PQ state has the exit epoch it had before.
   `upgradeToPq_exit_far_of_active`: with each registration naming an unexited validator (`RegisteredValidatorsEligible.Eligible`, which every reachable state has), that exit is unassigned before and after.
   So of the two cases, an unassigned exit and an assigned exit that the upgrade keeps, only the first occurs.
+  `upgradeToPq_inactive_of_assigned` states the exclusion: a validator with an exit assigned before the upgrade is not active after it.
+  Since a booking sets a finite exit that stays set (`Run.exitsFall`), no validator active at a reachable PQ state has a booking before the upgrade.
   Heze removes a validator's registration when its exit or consolidation starts, and an unregistered validator's exit falls to the upgrade epoch.
-- **What still needs `noCrossing`.** A validator whose exit the run booked before the upgrade at an epoch after `PQ_FORK_EPOCH`, and which the upgrade lowers to it.
+- **What is not covered.** A validator whose exit the run booked before the upgrade at an epoch after `PQ_FORK_EPOCH`, and which the upgrade lowers to it.
+  For such a booking `noCrossing` is false, so it is no remedy: the exact endpoint and cutoff fail there.
   It is unregistered at the upgrade, and leaves the active set there; pq-orbit-swarm task 432 describes these validators and their queue entries.
-  For it the booked epoch is later than its exit, and `Run.departureCharge_endpoint` states the gap.
-  `upgradePqValidator_lowers_control` checks the lowering in the kernel: an exit at 10 falls to 5 at an upgrade at epoch 5.
+  For it the booked epoch is later than its exit, and the endpoint disjunction of `Run.departureCharge_endpoint` still holds and states the gap.
+  `upgradePqValidator_lowers_control` checks only a local lowering in the kernel: one `upgradePqValidator` call takes an exit at 10 to 5 at an upgrade at epoch 5.
+  It is not a booking or a crossing run.
 - **Callers:** `Penalties`, `Contracts/Cohorts` and `Assembly` pass `Run.chargesExact_of_noCrossing` with the left disjunct before Gloas; `bookedPrice_spec` reads `exact` (see the attribution section).
 
 ## The epoch prefix keeps the exit delays up to an unqueued PQ exit
@@ -10298,8 +10303,9 @@ pq-orbit-swarm task 419 proves a per-step attribution of the falls in active eff
 - **Exits booked before the run.** `bookedPrice_spec` gives each leaver a booking on the run, a departure charge whose epoch is its exit at `y`, or no booking.
   With no booking the exit is priced at the run's first state `x`, and its rise is measured from `x`.
   `exit_assigned_of_unbooked` shows, at every fork, that an unbooked validator of `x` with an exit at `y` already had it assigned at `x`.
-- **Exits booked before the upgrade (pq-orbit-swarm task 433).** The first state `x` may come before the upgrade to PQ: the two theorems take `pq : .pq ≤ m.fork`, for the input `m` of the slot that enters `R`, in place of `pq : .pq ≤ x.fork`.
-  A leaver is active at `R`, so the upgrade lowered none of its charged exits, and a booking before the upgrade is its exact exit (`bookedPrice_spec_of_leaver`, through `Run.chargesExact_of_active`).
+- **A history that starts before PQ (pq-orbit-swarm task 433).** The first state `x` may come before the upgrade to PQ: the two theorems take `pq : .pq ≤ m.fork`, for the input `m` of the slot that enters `R`, in place of `pq : .pq ≤ x.fork`.
+  A leaver is active at `R`, so each of its bookings ends at its exit (`bookedPrice_spec_of_leaver`, through `Run.chargesExact_of_active`).
+  On reachable states no leaver has a booking before the upgrade (`upgradeToPq_inactive_of_assigned`), so the gain is the earlier start of the history, not an exact price for a pre-upgrade booking.
   `bookedPrice_spec` takes `exact : run.ChargesExact i` in place of `pq : .pq ≤ x.fork`.
 - **The exceptions.** The validator of a legacy deposit is created with its exit at the current epoch and is never active (`pq/beacon-chain.md:1986`), so it counts on neither side.
   Exits that the upgrade assigns at the fork epoch (`PqUnqueuedExit`) leave the active set at the upgrade, before the first PQ epoch, so no step here sees them.
