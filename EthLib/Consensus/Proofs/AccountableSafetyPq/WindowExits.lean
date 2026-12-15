@@ -680,6 +680,62 @@ theorem held_or_popped_at_booking (window : RingWindow preset) (caps : CapOrder 
     exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
       validator, found, stillActive⟩
 
+/-- **At each booking of a tail from `x`, a member of `x`'s next core is held by key or popped.**
+
+Take a member of `x`'s next core, with its validator `old` at `x`.
+
+Split the tail at any state `ms` where the member still has no exit.
+
+There the member holds `old`'s key, the keys are distinct, and a held core of `ms` has the key.
+
+Or an update of the run from `x` to `ms` popped it, so its stake is in that update's spend.
+
+It needs no collision among the legacy keys that the run derives. -/
+theorem Run.booked_held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
+    {old : Validator} (found : x.validators.data[v.toNat]? = some old)
+    {ms : BeaconState preset fork} (pre : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+    (rest : Run config checks ⟨fork, ms⟩ ⟨fork, u⟩) {w : Validator}
+    (split : pre.append rest = tail) (read : ms.validators.data[v.toNat]? = some w)
+    (unexited : w.exitEpoch = FAR_FUTURE_EPOCH) :
+    w.pubkey = old.pubkey ∧ PubkeysDistinct ms ∧
+      (old.pubkey ∈ heldRefKeys ms ∨
+        ∃ updates, Run.CoreLedger pq pre ms (coreEntryChurnCap config preset) updates ∧
+          ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i]) := by
+  -- Distinct keys at `ms`: the run to `ms` derives a part of the legacy keys.
+  have unique : PubkeysDistinct ms := by
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+    refine clear (LegacyKeyCollision.mono ?_ bad)
+    rw [← split, Run.append_assoc, Run.legacyKeys_append _ rest]
+    exact List.subset_append_left _ _
+  -- The position keeps its key from `x` to `ms`.
+  have key : w.pubkey = old.pubkey := by
+    obtain ⟨current, at', same⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1 found
+    rw [read] at at'
+    cases at'
+    exact same
+  refine ⟨key, unique, ?_⟩
+  rcases held_or_popped_at_booking window caps twoSlots genesis pq shared pre start read
+      unexited with ⟨held, inNext⟩ | popped
+  · -- An unexited validator is unslashed, and with distinct keys the slashed key would be its.
+    refine .inl (Finset.mem_union_right _
+      (key ▸ inNext fun ⟨other, inList, otherKey, slashed⟩ => ?_))
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem inList
+    have foundJ : ms.validators.data[j]? = some ms.validators.data.toList[j] := by
+      simp [Array.getElem?_eq_getElem (by simpa using hj)]
+    obtain rfl := unique.index_eq foundJ read otherKey
+    rw [read] at foundJ
+    cases foundJ
+    exact run_slashed_exit_assigned (shared.append pre) genesis caps delay _ _ read slashed unexited
+  · exact .inr popped
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
