@@ -998,4 +998,233 @@ theorem deepFallB_le {split pulled counted : BeaconState preset .pq} (pq : .pq �
     push_cast
     linarith
 
+/-! ## The falls at a branch's last update -/
+
+/-- A's fall extra at its end `c + e`, at depth `d`: `3` before its last update's end, `1` there.
+
+A's last update writes the call's current core, so a key it admits is in that core, and a key it
+displaces is in the call's previous core only. -/
+def fallLastA (d e : ℕ) : ℕ := if e + 4 < d then 3 else if e + 4 = d then 1 else 0
+
+/-- B's fall extra at its end `c + e`, at depth `d`: `3` before its last update's end, `1` there.
+
+B's last update writes the counted state's current core. -/
+def fallLastB (d e : ℕ) : ℕ := if e + 3 < d then 3 else if e + 3 = d then 1 else 0
+
+/-- At A's last update, an admission and a displacement weigh at most `4 + 1` with the drift. -/
+theorem fallA_last : ∀ prev cur next voter adm disp : Bool,
+    (!voter || cur) = true → (!adm || cur) = true → (!disp || (prev && !cur)) = true →
+    -PinJoint.weightA prev cur next voter + 2 * PinJoint.bit adm + 1 * PinJoint.bit disp ≤ 4 + 1 := by
+  decide
+
+/-- At B's last update, an admission and a displacement weigh at most `2 + 1` with the drift. -/
+theorem fallB_last : ∀ other counted adm disp : Bool,
+    (!adm || counted) = true → (!disp || !counted) = true →
+    -PinJoint.weightB other counted + 1 * PinJoint.bit adm + 2 * PinJoint.bit disp ≤ 2 + 1 := by
+  decide
+
+/-- A key with an event that follows an end two epochs before the branch's last state has it at
+the branch's last update. -/
+theorem follows_last {pq : .pq ≤ fork} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)}
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (S : BeaconState preset fork → Finset ValidatorIndex) (v : ValidatorIndex) (E : ℕ)
+    (later : follows S updates v E = true) (close : (getCurrentEpoch last).toNat ≤ E + 2) :
+    ∃ i, ∃ h : i < updates.length, i + 1 = updates.length ∧ v ∈ S updates[i] := by
+  obtain ⟨x, member, hx⟩ := List.any_eq_true.mp later
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+  obtain ⟨i, h, rfl⟩ := List.mem_iff_getElem.mp member
+  have epoch := branch.epoch_eq i h
+  have lengthEq := branch.length_eq
+  refine ⟨i, h, ?_, hx.1⟩
+  rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with m | m <;>
+    rw [m] at lengthEq <;> omega
+
+/-- **The falls extra at depth `d ≥ 5`, with each branch's last update: `6 * d - 19`.** -/
+theorem fallsLast_eq (d : ℕ) (deep : 5 ≤ d) :
+    ∑ e ∈ Finset.range (d - 2), fallLastA d e + ∑ e ∈ Finset.range (d - 1), fallLastB d e =
+      6 * d - 19 := by
+  have generic := PinDeepGeneric.fallsExtra_eq d deep
+  have a : ∀ e, fallLastA d e + 2 * (if e = d - 4 then 1 else 0) = PinDeepGeneric.fallExtraA d e :=
+    fun e => by unfold fallLastA PinDeepGeneric.fallExtraA; split_ifs <;> omega
+  have b : ∀ e, fallLastB d e + 2 * (if e = d - 3 then 1 else 0) = PinDeepGeneric.fallExtraB d e :=
+    fun e => by unfold fallLastB PinDeepGeneric.fallExtraB; split_ifs <;> omega
+  have sa : ∑ e ∈ Finset.range (d - 2), fallLastA d e + 2 =
+      ∑ e ∈ Finset.range (d - 2), PinDeepGeneric.fallExtraA d e := by
+    rw [← Finset.sum_congr rfl fun e _ => a e, Finset.sum_add_distrib, ← Finset.mul_sum,
+      Finset.sum_ite_eq' (Finset.range (d - 2)) (d - 4) (fun _ => 1)]
+    simp [show d - 4 < d - 2 by omega]
+  have sb : ∑ e ∈ Finset.range (d - 1), fallLastB d e + 2 =
+      ∑ e ∈ Finset.range (d - 1), PinDeepGeneric.fallExtraB d e := by
+    rw [← Finset.sum_congr rfl fun e _ => b e, Finset.sum_add_distrib, ← Finset.mul_sum,
+      Finset.sum_ite_eq' (Finset.range (d - 1)) (d - 3) (fun _ => 1)]
+    simp [show d - 3 < d - 1 by omega]
+  omega
+
+/-- The falls extra with each branch's last update is within the deep allowance's `pinDeepFalls`.
+-/
+theorem fallsLast_le (d : ℕ) (deep : 5 ≤ d) :
+    ∑ e ∈ Finset.range (d - 2), fallLastA d e + ∑ e ∈ Finset.range (d - 1), fallLastB d e ≤
+      pinDeepFalls d := by
+  rw [fallsLast_eq d deep]
+  unfold pinDeepFalls
+  split <;> omega
+
+/-- **A branch's last update reads the last state's previous core and writes its current core.** -/
+theorem last_cores (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {pq : .pq ≤ fork} {g : ForkedBeaconState preset} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (i : ℕ) (h : i < updates.length) (lastIndex : i + 1 = updates.length) :
+    updateWritten config pq updates[i] = coreSetAt last pq (getCurrentEpoch last) ∧
+      updateRead pq updates[i] = coreSetAt last pq (getPreviousEpoch last) := by
+  have lengthEq := branch.length_eq
+  have lastLen : (getCurrentEpoch split).toNat + updates.length =
+      (getCurrentEpoch last).toNat - 1 := by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; exact lengthEq
+  refine ⟨(branch.coreSetAt_eq_written_of_fresh window twoSlots pre i h _ (by omega)
+    (by omega)).symm, read_last window twoSlots pre run branch i h lastIndex⟩
+
+/-- **A's fall weight at an end of epoch `E` is within `4 + fallLastA d e`.** -/
+theorem deepFallALast_le (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
+    {split pulled : BeaconState preset .pq} (toG : Run config checks g ⟨.pq, split⟩)
+    (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩) (pq : .pq ≤ Fork.pq)
+    {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (voters : Finset ValidatorIndex)
+    (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled)) (v : ValidatorIndex)
+    (d E : ℕ) (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
+    (low : (getCurrentEpoch split).toNat ≤ E) :
+    -(if E < (getCurrentEpoch pulled).toNat then PinJointRun.wA pq pulled voters v else 0) +
+        (2 : ℕ) * PinJoint.bit
+          (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+        (1 : ℕ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E) ≤
+      ((4 + fallLastA d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) := by
+  by_cases early : E - (getCurrentEpoch split).toNat + 4 < d
+  · have bound := deepFallA_le pq branch voters voting v d E deep low
+    have same : PinDeepGeneric.fallExtraA d (E - (getCurrentEpoch split).toNat) =
+        fallLastA d (E - (getCurrentEpoch split).toNat) := by
+      unfold PinDeepGeneric.fallExtraA fallLastA; split_ifs <;> omega
+    rwa [same] at bound
+  set b1 := follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E
+  set b2 := follows (updateDisplaced config pq) updates v E
+  have inCur : (!decide (v ∈ voters) ||
+      decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled))) = true := by
+    by_cases h : v ∈ voters
+    · simp [h, voting h]
+    · simp [h]
+  have extra : (0 : ℤ) ≤ (fallLastA d (E - (getCurrentEpoch split).toNat) : ℤ) :=
+    Int.natCast_nonneg _
+  by_cases quiet : b1 = false ∧ b2 = false
+  · obtain ⟨f1, f2⟩ := quiet
+    have drift := PinDeepGeneric.fallA_le
+      (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)))
+      (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)))
+      (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) (decide (v ∈ voters))
+      false inCur
+    simp only [f1, f2, PinJoint.bit, Bool.false_eq_true, ↓reduceIte, mul_zero, add_zero]
+      at drift ⊢
+    split
+    · simp only [PinJointRun.wA]; push_cast; linarith
+    · push_cast; linarith
+  -- An event follows, so the end is the last update's, two epochs before the call's.
+  have placed : E + 2 = (getCurrentEpoch pulled).toNat := by
+    rcases Bool.eq_false_or_eq_true b1 with h | h <;> rcases Bool.eq_false_or_eq_true b2 with k | k
+    · have := follows_placed branch _ v E h; omega
+    · have := follows_placed branch _ v E h; omega
+    · have := follows_placed branch _ v E k; omega
+    · exact absurd ⟨h, k⟩ quiet
+  have lastExtra : fallLastA d (E - (getCurrentEpoch split).toNat) = 1 := by
+    unfold fallLastA; split_ifs <;> omega
+  have admIn : b1 = true → v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) := fun h => by
+    obtain ⟨i, hi, lastIndex, inS⟩ := follows_last branch _ v E h (by omega)
+    obtain ⟨written, -⟩ := last_cores window twoSlots toG runA branch i hi lastIndex
+    rw [← written]; exact (Finset.mem_sdiff.mp inS).1
+  have dispIn : b2 = true → v ∈ coreSetAt pulled pq (getPreviousEpoch pulled) ∧
+      v ∉ coreSetAt pulled pq (getCurrentEpoch pulled) := fun h => by
+    obtain ⟨i, hi, lastIndex, inS⟩ := follows_last branch _ v E h (by omega)
+    obtain ⟨written, read⟩ := last_cores window twoSlots toG runA branch i hi lastIndex
+    obtain ⟨inRead, notWritten, -⟩ := Finset.mem_filter.mp inS
+    rw [← written, ← read]
+    exact ⟨inRead, notWritten⟩
+  have bound := fallA_last (decide (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled)))
+    (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled)))
+    (decide (v ∈ coreSetAt pulled pq (getCurrentEpoch pulled + 1))) (decide (v ∈ voters)) b1 b2
+    inCur (by cases h : b1 <;> simp [admIn, h])
+    (by
+      cases h : b2
+      · simp
+      · simp [(dispIn h).1, (dispIn h).2])
+  rw [lastExtra]
+  simp only [show E < (getCurrentEpoch pulled).toNat by omega, ↓reduceIte, PinJointRun.wA]
+  push_cast
+  linarith
+
+/-- **B's fall weight at an end of epoch `E` is within `2 + fallLastB d e`.** -/
+theorem deepFallBLast_le (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
+    {split pulled counted : BeaconState preset .pq} (toG : Run config checks g ⟨.pq, split⟩)
+    (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩) (pq : .pq ≤ Fork.pq)
+    {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (voters : Finset ValidatorIndex) (v : ValidatorIndex) (d E : ℕ)
+    (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (deep : (getCurrentEpoch pulled).toNat + 2 ≤ d + (getCurrentEpoch split).toNat)
+    (low : (getCurrentEpoch split).toNat ≤ E) :
+    -(if E < (getCurrentEpoch counted).toNat then PinJointRun.wB pq counted voters v else 0) +
+        (1 : ℕ) * PinJoint.bit
+          (follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E) +
+        (2 : ℕ) * PinJoint.bit (follows (updateDisplaced config pq) updates v E) ≤
+      ((2 + fallLastB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) := by
+  by_cases early : E - (getCurrentEpoch split).toNat + 3 < d
+  · have bound := deepFallB_le (pulled := pulled) pq branch voters v d E near deep low
+    have same : PinDeepGeneric.fallExtraB d (E - (getCurrentEpoch split).toNat) =
+        fallLastB d (E - (getCurrentEpoch split).toNat) := by
+      unfold PinDeepGeneric.fallExtraB fallLastB; split_ifs <;> omega
+    rwa [same] at bound
+  set b1 := follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E
+  set b2 := follows (updateDisplaced config pq) updates v E
+  have extra : (0 : ℤ) ≤ (fallLastB d (E - (getCurrentEpoch split).toNat) : ℤ) :=
+    Int.natCast_nonneg _
+  by_cases quiet : b1 = false ∧ b2 = false
+  · obtain ⟨f1, f2⟩ := quiet
+    have drift := PinDeepGeneric.fallB_le (decide (v ∈ quorumVoters counted \ voters))
+      (decide (v ∈ coreSetAt counted pq (getCurrentEpoch counted))) false
+    simp only [f1, f2, PinJoint.bit, Bool.false_eq_true, ↓reduceIte, mul_zero, add_zero]
+      at drift ⊢
+    split
+    · simp only [PinJointRun.wB]; push_cast; linarith
+    · push_cast; linarith
+  have placed : E + 2 = (getCurrentEpoch counted).toNat := by
+    rcases Bool.eq_false_or_eq_true b1 with h | h <;> rcases Bool.eq_false_or_eq_true b2 with k | k
+    · have := follows_placed branch _ v E h; omega
+    · have := follows_placed branch _ v E h; omega
+    · have := follows_placed branch _ v E k; omega
+    · exact absurd ⟨h, k⟩ quiet
+  have lastExtra : fallLastB d (E - (getCurrentEpoch split).toNat) = 1 := by
+    unfold fallLastB; split_ifs <;> omega
+  have admIn : b1 = true → v ∈ coreSetAt counted pq (getCurrentEpoch counted) := fun h => by
+    obtain ⟨i, hi, lastIndex, inS⟩ := follows_last branch _ v E h (by omega)
+    obtain ⟨written, -⟩ := last_cores window twoSlots toG runB branch i hi lastIndex
+    rw [← written]; exact (Finset.mem_sdiff.mp inS).1
+  have dispOut : b2 = true → v ∉ coreSetAt counted pq (getCurrentEpoch counted) := fun h => by
+    obtain ⟨i, hi, lastIndex, inS⟩ := follows_last branch _ v E h (by omega)
+    obtain ⟨written, -⟩ := last_cores window twoSlots toG runB branch i hi lastIndex
+    rw [← written]; exact (Finset.mem_filter.mp inS).2.1
+  have bound := fallB_last (decide (v ∈ quorumVoters counted \ voters))
+    (decide (v ∈ coreSetAt counted pq (getCurrentEpoch counted))) b1 b2
+    (by cases h : b1 <;> simp [admIn, h])
+    (by
+      cases h : b2
+      · simp
+      · simp [dispOut h])
+  rw [lastExtra]
+  simp only [show E < (getCurrentEpoch counted).toNat by omega, ↓reduceIte, PinJointRun.wB]
+  push_cast
+  linarith
+
 end EthLib.Consensus.Models.Network.PinDeepKeyPath

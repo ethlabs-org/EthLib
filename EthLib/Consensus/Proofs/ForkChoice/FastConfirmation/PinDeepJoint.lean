@@ -13,8 +13,11 @@ Each set of the bridge prices a key once, so a key's weight at an end is its dri
 event weights of the events still to come (`PinDeepKeyPath.keyBranch_le`).
 
 `PinDeepGeneric`'s per-end bounds hold on reached memberships, so the ends are weighted by
-`2 + riseExtraA d e` and `4 + fallExtraA d e` on A, and `3 + riseExtraB d e` and
-`2 + fallExtraB d e` on B.
+`2 + riseExtraA d e` and `4 + fallLastA d e` on A, and `3 + riseExtraB d e` and
+`2 + fallLastB d e` on B.
+
+A branch's last update writes the current core of its last state, so its end's falls weigh `1`
+more than the drift, not `3` (`PinDeepKeyPath.fallsLast_eq`: `6 * d - 19` in all).
 -/
 
 @[expose] public section
@@ -126,11 +129,11 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
         ((PinBranchDrift.runEndPartWeightedAt config fin windowEnd restPart
               (fun e => 2 + PinDeepGeneric.riseExtraA (pinDepth pulled fin) e) runA +
             PinBranchDrift.runEndPartWeightedAt config fin windowEnd fallPart
-              (fun e => 4 + PinDeepGeneric.fallExtraA (pinDepth pulled fin) e) runA +
+              (fun e => 4 + fallLastA (pinDepth pulled fin) e) runA +
             PinBranchDrift.runEndPartWeightedAt config fin windowEnd restPart
               (fun e => 3 + PinDeepGeneric.riseExtraB (pinDepth pulled fin) e) runB +
             PinBranchDrift.runEndPartWeightedAt config fin windowEnd fallPart
-              (fun e => 2 + PinDeepGeneric.fallExtraB (pinDepth pulled fin) e) runB +
+              (fun e => 2 + fallLastB (pinDepth pulled fin) e) runB +
             11 * pinUplift split pulled fin : ℕ) : ℤ) +
         3 * runA.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters
           updatesA updatesB, ((inflow v z w + outsideRise up v z w : ℕ) : ℤ)) +
@@ -277,23 +280,24 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
     fun v E low => deepRiseA_le window twoSlots genesis toG runA pq branchA voters voting v d E
       (fun h => credClean branchA cleanA v (followsNonempty h)) deep low
   have fallA : ∀ v E, (getCurrentEpoch split).toNat ≤ E →
-      φA v E ≤ ((4 + PinDeepGeneric.fallExtraA d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) :=
-    fun v E low => deepFallA_le pq branchA voters voting v d E deep low
+      φA v E ≤ ((4 + fallLastA d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) :=
+    fun v E low => deepFallALast_le window twoSlots toG runA pq branchA voters voting v d E deep low
   have riseB : ∀ v E, (getCurrentEpoch split).toNat ≤ E →
       ρB v E ≤ ((3 + PinDeepGeneric.riseExtraB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) :=
     fun v E low => deepRiseB_le (pulled := pulled) pq branchB voters v d E near deep low
   have fallB : ∀ v E, (getCurrentEpoch split).toNat ≤ E →
-      φB v E ≤ ((2 + PinDeepGeneric.fallExtraB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) :=
-    fun v E low => deepFallB_le (pulled := pulled) pq branchB voters v d E near deep low
+      φB v E ≤ ((2 + fallLastB d (E - (getCurrentEpoch split).toNat) : ℕ) : ℤ) :=
+    fun v E low => deepFallBLast_le (pulled := pulled) window twoSlots toG runB pq branchB voters v d
+      E near deep low
   have endsA' := deepEnds_le runA U ρA φA (fun e => 2 + PinDeepGeneric.riseExtraA d e)
-    (fun e => 4 + PinDeepGeneric.fallExtraA d e) up restPart fallPart inflow due
+    (fun e => 4 + fallLastA d e) up restPart fallPart inflow due
     fun z w computed member crossing => by
       obtain ⟨riseH, fallH, noFall⟩ := endsA runA z w computed member crossing
       have low := lowOf runA member
       exact ⟨riseH, fallH, fun v inside =>
         ⟨noFall v inside, riseA v _ low, fallA v _ low⟩⟩
   have endsB' := deepEnds_le runB U ρB φB (fun e => 3 + PinDeepGeneric.riseExtraB d e)
-    (fun e => 2 + PinDeepGeneric.fallExtraB d e) up restPart fallPart inflow due
+    (fun e => 2 + fallLastB d e) up restPart fallPart inflow due
     fun z w computed member crossing => by
       obtain ⟨riseH, fallH, noFall⟩ := endsB runB z w computed member crossing
       have low := lowOf runB member
@@ -334,13 +338,13 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       push_cast at *; omega
   have dueA := conv runA φA 7 due fun v E low => by
       have := fallA v E low
-      have : PinDeepGeneric.fallExtraA d (E - (getCurrentEpoch split).toNat) ≤ 3 := by
-        unfold PinDeepGeneric.fallExtraA; split <;> omega
+      have : fallLastA d (E - (getCurrentEpoch split).toNat) ≤ 3 := by
+        unfold fallLastA; split_ifs <;> omega
       push_cast at *; omega
   have dueB := conv runB φB 5 due fun v E low => by
       have := fallB v E low
-      have : PinDeepGeneric.fallExtraB d (E - (getCurrentEpoch split).toNat) ≤ 3 := by
-        unfold PinDeepGeneric.fallExtraB; split <;> omega
+      have : fallLastB d (E - (getCurrentEpoch split).toNat) ≤ 3 := by
+        unfold fallLastB; split_ifs <;> omega
       push_cast at *; omega
   rw [outside] at endsA' endsB'
   -- The uplift, at most `11` per unit of the cohort's.
