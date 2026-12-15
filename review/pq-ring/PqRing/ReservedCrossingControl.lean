@@ -368,7 +368,7 @@ def passWith (selves : Array ValidatorPQRegistration) (pre : BeaconState Preset.
   let targets := (creds.validatorPqRegistrations (by decide)).data.foldl
     (consolidationTargetStep selves) []
   let (moved, applied) ← targets.foldlM (applyCappedConsolidation thresholds) (creds, [])
-  raiseThresholds (applied.map (·.2)) thresholds moved
+  raiseThresholds (applied.map (·.2.1)) thresholds moved
 
 /-- When the upgrade reads `selves` at `pre`, the registration pass is `passWith selves`.
 
