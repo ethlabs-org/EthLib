@@ -342,6 +342,33 @@ theorem coreLedger_joined_key (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork 
     exact key.symm
   · exact .inr admitted
 
+/-- **The join side of a ledger, for an FFG voter key at the end.**
+
+A key of the end state's current FFG voters is a held core member's key at the start.
+
+Or an update admitted its position, with no exit set at that update's input. -/
+theorem coreLedger_joined_justificationKey (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    {fork : Fork} {pq : .pq ≤ fork} {source state : BeaconState preset fork}
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) (inRange : AttestingSetsInRange source)
+    {k : BLSPubkey} (member : k ∈ justificationKeys state) :
+    (∃ v ∈ heldCores pq source, ∃ old, source.validators.data[v.toNat]? = some old ∧
+        old.pubkey = k) ∨
+      ∃ u ∈ updates, ∃ v ∈ updateWritten config pq u \ updateRead pq u,
+        (∃ w, state.validators.data[v.toNat]? = some w ∧ w.pubkey = k) ∧
+        ∃ validator, u.validators.data[v.toNat]? = some validator ∧
+          validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨v, inCore, w, read, key⟩ := mem_keysAt_justificationVoters pq member
+  have held : v ∈ heldCores pq state := by
+    unfold heldCores
+    exact Finset.mem_union_left _ (Finset.mem_union_right _ inCore)
+  rcases coreLedger_joined_key lookahead ledger held read with ⟨old, sameKey⟩ | admitted
+  · obtain ⟨old', found⟩ := heldCores_registered inRange old
+    exact .inl ⟨v, old, old', found, (sameKey old' found).trans key⟩
+  · obtain ⟨u, inUpdates, entered, unexited⟩ := admitted
+    exact .inr ⟨u, inUpdates, v, entered, ⟨w, read, key⟩, unexited⟩
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
