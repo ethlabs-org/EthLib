@@ -14,6 +14,7 @@ pq-orbit-swarm task 453 ports pq-orbit fb56b74f1 and eda0e51e7.
 - Changed: `Config.mainnet` and `Config.minimal` set `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, from 6,144 and 2,048; `Preset.mainnet` and `Preset.minimal` set `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` 128 and 16, from 256 and 32.
 - Re-decided, numbers only: `heavyOrbit_mainnet` (1,075 / 1,076 ETH), `orbitVoters_mainnet` (4,438 core seats), `epochConsolidationChargeCapped_mainnet` (459,776), `windowTerm_core_mainnet` (10,752 ETH), `fullCore_mainnet` (14,680,064 ETH), and `ChainHolds.scoredHead_pqMainnet` (`OrbitScaleFit` at scale 20,512, from 10,256).
 - Changed form: thirds of the core use the ceiling. `SlashedThird.thirdStake` reads `CORE_SIZE / 3 + 1` (2,390 members) and `third_eq` states `coreStake < thirdStake · multiplier`; `charge_heavyOrbit_heavyChurn_unrefilled` states the whole charge; `slashedThird_votes_suffice` states both the floor and the ceiling third. `CoreSpend.displacementThird_*` read `CORE_SIZE / 3 + 1` and `displacementTwoThirds_*` read `(2 · CORE_SIZE + 2) / 3`.
+  With the third at 2,390 members and the light-orbit churn at 449 ETH, `SlashedThird`'s `exitChurn`, `freshQueue`, `third_retained_iff`, `stakeAhead`, `foldControls` and charges are re-decided.
   ```text
   old: displacementThird_386_mainnet … (spent : CORE_SIZE / 3 * (3 * B) ≤ carry + d * 386 ETH) : 32583 ≤ d
   new: displacementThird_386_mainnet … (spent : (CORE_SIZE / 3 + 1) * (3 * B) ≤ carry + d * 386 ETH) : 38026 ≤ d
