@@ -42,7 +42,7 @@ The vote data of fork choice is the latest messages and the equivocating indices
 The justification theorems ask for two things of the two flag lists, through `TargetFlagsAgree`.
 Each attesting-set member, core or orbit, has an entry in both or in neither, because EthLib indexes the flags of every member before it keeps the core (altair/beacon-chain.md:408-412 at ff59f2288 does the same).
 The timely target flag agrees at each core member that is registered and unslashed, since a slashed or missing member reads the same in both.
-Lists of one length are enough but not needed: `TargetFlagsAgree.of_size` derives the premise from them.
+Equal lengths plus target-bit agreement on the whole core imply the new premise (`TargetFlagsAgree.of_size`); equal lengths are not needed.
 `Store.getAncestor_congr_blocks` shows that a walk to an ancestor reads only the blocks, with the error equal too.
 
 ### No theorem at the head
@@ -99,7 +99,7 @@ Store.isHeadWeak_withVotes, its equivocation premise
 ```
 
 Both premises are weaker, so each theorem that takes them is stronger.
-The first takes the state whose registry it reads, and its old form follows from `TargetFlagsAgree.of_size`.
+The first takes the state whose registry it reads; equal lengths plus target-bit agreement on the whole core imply it (`TargetFlagsAgree.of_size`).
 
 ### What reads the orbit
 
@@ -115,7 +115,7 @@ These reads include the orbit by design, and no theorem above covers them.
   `process_builder_pending_payments` (gloas/beacon-chain.md:1760) applies it, from `process_epoch` (pq/beacon-chain.md:1837).
 - **Rewards.** `get_flag_index_deltas` (pq/beacon-chain.md:1883-1922) rewards orbit flags, divides by the previous attesting set's stake (1903-1905) and scales the orbit (1916-1921).
   `get_eligible_validator_indices` (pq/beacon-chain.md:1317-1327) includes the orbit, and `get_attester_base_reward` (pq/beacon-chain.md:1550-1559) scales the proposer reward of an orbit attestation (pq/beacon-chain.md:2480).
-  The base reward per increment (pq/beacon-chain.md:1533-1538) divides by `get_total_active_stake` (pq/beacon-chain.md:1351-1364), which counts every active validator, inside the attesting set or not.
+  The base reward per increment (pq/beacon-chain.md:1533-1538) divides by the integer square root of `get_total_active_stake` (pq/beacon-chain.md:1351-1364), which counts every active validator, inside the attesting set or not.
   That total differs from the attesting-set stake that `get_flag_index_deltas` divides by.
 - **The churn limits.** `get_balance_churn_limit` (electra/beacon-chain.md:764), `get_activation_churn_limit` (gloas/beacon-chain.md:1493), `get_exit_churn_limit` (gloas/beacon-chain.md:1509) and `get_consolidation_churn_limit` (gloas/beacon-chain.md:1526) read `get_total_active_balance`.
   `get_core_entry_churn_limit` (pq/beacon-chain.md:1421-1425) is the exit churn limit.
