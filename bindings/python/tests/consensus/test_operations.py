@@ -605,3 +605,25 @@ def test_paid_self_built_bid_carries_its_value():
     with raises(consensus.TransitionError, message) as info:
         consensus.process_operation("minimal", "glamsterdam", "execution_payload_bid", pre, signed)
     assert info.value.code == 21
+
+
+@pytest.mark.parametrize("threshold, kept", [(0, False), (1, True)])
+def test_consolidation_request_needs_zero_threshold(threshold, kept):
+    # From the Heze case where a zero-data consolidation into a self-registered target sends 64.
+    # A consolidation is admitted only with a zero sweep threshold, so 1 keeps the state.
+    # Threshold 0 is the control: the same request is then admitted, and the state changes.
+    case = (
+        Path(__file__).resolve().parents[4]
+        / "tests/consensus/pq/minimal/heze/operations/validator_pq_registration_request"
+        / "pyspec_tests"
+        / "process_validator_pq_registration_request__consolidation_nonzero_sweep_threshold"
+    )
+    pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
+    sent = snappy.decompress((case / "validator_pq_registration_request.ssz_snappy").read_bytes())
+    # The last two bytes of the 190-byte request are its sweep threshold, little-endian.
+    request = sent[:188] + threshold.to_bytes(2, "little")
+    config = replacements(YAML(typ="safe").load((case / "config.yaml").read_text()), "minimal")
+    after = consensus.process_operation(
+        "minimal", "hegota", "validator_pq_registration_request", pre, request, True, config
+    )
+    assert (after == pre) == kept
