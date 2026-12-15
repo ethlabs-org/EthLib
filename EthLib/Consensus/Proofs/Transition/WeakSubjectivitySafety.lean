@@ -26,6 +26,16 @@ Then validators with at least `1/3 - SAFETY_DECAY/100` of the stake of `V₀` ar
 The state transition does not give that bound as stated, so it is an assumption.
 
 The bound follows Gasper Theorem 8.3, [arXiv 2003.03052v3](https://arxiv.org/abs/2003.03052v3).
+
+The two theorems from Electra hold before PQ only.
+
+From PQ the active validators are the core and the orbit, while justification counts the core.
+
+With the core as the justifying set and no turnover at all, the change is then twice the orbit.
+
+The allowance is at most 15% of the core's stake, so that fails once the orbit holds over 7.5%.
+
+`weakSubjectivityChange_not_of_heavyOrbit` states that failure, with mainnet controls.
 -/
 
 @[expose] public section
@@ -37,7 +47,11 @@ open Base Uint64 Models Models.Ffg
 variable {preset : Preset} {fork : Base.Fork} {β : Type*} [Preorder β]
 
 open scoped Classical in
-/-- From Electra: a slow change of the validator sets keeps a slashable fraction of the stake.
+/-- From Electra to before PQ: a slow change of the validator sets keeps a slashable fraction.
+
+The fraction is of the trusted stake.
+
+From PQ its `change` premise fails with a heavy orbit (`weakSubjectivityChange_not_of_heavyOrbit`).
 
 The trusted set is the active validators of the state at the checkpoint, weighed by its balances.
 
@@ -49,7 +63,8 @@ Then two justified checkpoints in that range have slashable validators of both s
 
 They hold at least `1/3 - SAFETY_DECAY/100` of the trusted stake. -/
 theorem accountable_safety_of_weakSubjectivityPeriod {config : Config}
-    {state : BeaconState preset fork} (electra : .pectra ≤ fork) {period churn : UInt64}
+    {state : BeaconState preset fork} (electra : .pectra ≤ fork) (_beforePq : fork < .pq)
+    {period churn : UInt64}
     (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
     -- The churn `c` is the one the period uses.
     --
@@ -163,7 +178,9 @@ theorem accountable_safety_of_weakSubjectivityPeriod {config : Config}
   omega
 
 open scoped Classical in
-/-- From Electra: churn windows for activations and exits keep a slashable fraction of the stake.
+/-- From Electra to before PQ: churn windows of activations and exits keep a slashable fraction.
+
+From PQ its `exits` premise fails once the orbit holds over 5% of the core's stake.
 
 This splits the change assumption of the theorem above into its two churn sources.
 
@@ -183,7 +200,8 @@ Then slashable validators of both sets hold at least `1/3 - SAFETY_DECAY/100` of
 
 [EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061 -/
 theorem accountable_safety_of_weakSubjectivityPeriod_of_windows {config : Config}
-    {state : BeaconState preset fork} (electra : .pectra ≤ fork) {period churn : UInt64}
+    {state : BeaconState preset fork} (electra : .pectra ≤ fork) (_beforePq : fork < .pq)
+    {period churn : UInt64}
     (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
     (churnOk : if .glamsterdam ≤ fork then gloasWeightedChurn config state = .ok churn
       else getBalanceChurnLimit config state = .ok churn)
@@ -223,7 +241,7 @@ theorem accountable_safety_of_weakSubjectivityPeriod_of_windows {config : Config
         300 * stake (fun index => balanceAt state index.toNat)
           {v ∈ V l ∩ V r | Slashable votes v} :=
   -- The change is the join plus twice the leave, so three windows of churn bound it.
-  accountable_safety_of_weakSubjectivityPeriod electra periodOk churnOk large h₁ h₂ hc
+  accountable_safety_of_weakSubjectivityPeriod electra _beforePq periodOk churnOk large h₁ h₂ hc
     fun c lo hi hj => by
       have joined := activations c lo hi hj
       have left := exits c lo hi hj
@@ -232,6 +250,69 @@ theorem accountable_safety_of_weakSubjectivityPeriod_of_windows {config : Config
           3 * ((period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) * churn.toNat) :=
         Nat.mul_left_comm _ 3 _
       omega
+
+/-! ## From PQ the change premise fails with a heavy orbit -/
+
+open scoped Classical in
+/-- From PQ, take the core as the justifying set with no turnover: `V c` is the core at every `c`.
+
+Then the `change` premise of `accountable_safety_of_weakSubjectivityPeriod` is false at times.
+
+It is false when the active validators outside the core hold over 7.5% of the core's stake.
+
+The trusted set is the active validators, the core and the orbit.
+
+The allowance `(period - W) · 3 c` is at most 15% of the core's stake, at least one increment.
+
+The core is the justifying set because the spec justifies with two thirds of the core. -/
+theorem weakSubjectivityChange_not_of_heavyOrbit {config : Config} (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {period churn : UInt64}
+    (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
+    (churnOk : gloasWeightedChurn config state = .ok churn)
+    {attestingSet : AttestingSet preset}
+    (held : getAttestingSet state pq (getCurrentEpoch state) = .ok attestingSet)
+    (heavy : 3 * max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+        (stake (fun index => balanceAt state index.toNat) attestingSet.core.data.toList.toFinset) <
+      40 * stake (fun index => balanceAt state index.toNat)
+        ((getActiveValidatorIndices state (getCurrentEpoch state)).toFinset \
+          attestingSet.core.data.toList.toFinset)) :
+    ¬ stake (fun index => balanceAt state index.toNat)
+          (attestingSet.core.data.toList.toFinset \
+            (getActiveValidatorIndices state (getCurrentEpoch state)).toFinset) +
+        2 * stake (fun index => balanceAt state index.toNat)
+          ((getActiveValidatorIndices state (getCurrentEpoch state)).toFinset \
+            attestingSet.core.data.toList.toFinset) ≤
+        (period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) * (3 * churn.toNat) := by
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨total, totalOk, periodOk⟩ :=
+    balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok (Nat.le_trans (by decide) pq)
+      periodOk (by simpa [gloas] using churnOk)
+  -- From PQ the period's total is the core's stake, at least one increment.
+  have coreTotal : total.toNat = max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+      (stake (fun index => balanceAt state index.toNat)
+        attestingSet.core.data.toList.toFinset) := by
+    simp only [wsBalance, pq, ↓reduceDIte, getTotalCoreBalance, held, bind, Except.bind] at totalOk
+    exact (getTotalBalance_ok_iff_stake.mp totalOk).2.2
+  have spent := churn_le_of_balanceChurnPeriod_eq_ok periodOk
+  rw [show SAFETY_DECAY.toNat = 10 from rfl, coreTotal] at spent
+  rw [Nat.mul_left_comm (period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)]
+  intro change
+  omega
+
+/-- Mainnet controls at a full core of 6,144 members at 2,048 ETH, for `heavy` above, in ETH.
+
+An orbit of 2,048 members at 2,048 ETH meets it, 4.4 times over the 7.5% threshold.
+
+An average of 461 ETH meets it, and 460 ETH does not: the threshold is 460.8 ETH.
+
+A core and an orbit all at 32 ETH meet it. -/
+theorem heavyOrbit_mainnet :
+    3 * (Config.mainnet.CORE_SIZE.toNat * 2048) <
+        40 * (Config.mainnet.ORBIT_SIZE.toNat * 2048) ∧
+      3 * (Config.mainnet.CORE_SIZE.toNat * 2048) < 40 * (Config.mainnet.ORBIT_SIZE.toNat * 461) ∧
+      40 * (Config.mainnet.ORBIT_SIZE.toNat * 460) ≤ 3 * (Config.mainnet.CORE_SIZE.toNat * 2048) ∧
+      3 * (Config.mainnet.CORE_SIZE.toNat * 32) < 40 * (Config.mainnet.ORBIT_SIZE.toNat * 32) := by
+  decide
 
 /-! ## Phase 0 to Deneb -/
 

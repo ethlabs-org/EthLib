@@ -8,6 +8,21 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The weak subjectivity safety theorems hold before PQ only (pq-orbit-swarm task 444)
+
+**Status: proved; cross-family review pending.**
+`accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Proofs/Transition/WeakSubjectivitySafety.lean`) now take `fork < .pq` on the anchor state.
+Old: `(electra : .pectra ≤ fork)`. New: `(electra : .pectra ≤ fork) (_beforePq : fork < .pq)`; no reader outside that file calls either, and `_of_windows` passes the premise on.
+The reason: their trusted set is `getActiveValidatorIndices`, which from PQ is the core and the orbit, while the spec justifies with two thirds of the core, so the justifying set `V c` has to be a core.
+Their allowance is at most 15% of the core's stake (5% for each window of `_of_windows`), since from PQ the period reads the core's stake.
+With `V c` the core and no turnover at all, `change` reads `2 · orbit ≤ allowance`, which fails once the orbit holds more than 7.5% of the core's stake; `_of_windows` fails at 5%.
+At a full mainnet core that is an average orbit balance above 460.8 ETH (307.2 ETH), and an orbit at 2,048 ETH is 4.4 times over.
+`weakSubjectivityChange_not_of_heavyOrbit` proves that `change` is false there, from PQ, on the period and churn the theorem reads; `heavyOrbit_mainnet` decides the mainnet rows (a 2,048 ETH orbit, the 460.8 ETH threshold between 460 and 461 ETH, and a core and orbit all at 32 ETH).
+The control is the risk register's, posted on pq-orbit-swarm task 415.
+Taking `V c` as core and orbit does not rescue the theorems: that needs two thirds of all attesters, which the spec does not ask, and the orbit is redrawn every epoch.
+The PQ route of pq-orbit-swarm task 415 (`safetyMargin_of_entryCarry`, `AccountableDriftBoundPq`) reads core stake only and is not affected.
+The theorems were not PQ headlines in the [premise witnesses](#premise-witnesses-of-the-pq-headlines) table, and they no longer apply at PQ, so the table gains no row.
+
 ## Mainnet and minimal PQ theorems take a configuration with a finite schedule (pq-orbit-swarm task 436)
 
 `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), and so do the forks from Gloas on.
@@ -6096,7 +6111,8 @@ The exit and consolidation churn limits still read the whole attesting set.
 Core stake cannot exceed that set's stake, so the mainnet upper bound of 1658 epochs from Gloas still applies.
 Both proofs keep the pre-PQ reads.
 `wsBalance_le_active` compares both reads with the same increment floor.
-`accountable_safety_of_weakSubjectivityPeriod` keeps its stake bound under its stated set-change premise: the smaller numerator permits no more churn.
+`accountable_safety_of_weakSubjectivityPeriod` keeps its stake bound under its stated set-change premise before PQ, where the smaller numerator permits no more churn.
+From PQ that premise fails with a heavy orbit even at zero turnover, so it and `_of_windows` now hold before PQ only ([entry](#the-weak-subjectivity-safety-theorems-hold-before-pq-only-pq-orbit-swarm-task-444)).
 `source_safety_of_weakSubjectivityPeriod` applies before Gloas, so its numerator remains the active balance.
 
 The FFG proofs compare two justifying reads of checkpoint epoch `e`. Within one epoch no ring update intervenes. If the reads straddle a transition, the second boundary step starts at `e + 1`. Its successful inactivity update reads the checked previous attesting set even when no validator is eligible. A colliding write would have replaced the tag `e` with a later epoch and made this read fail. Agreement therefore needs no ring-size or lookahead premise. At the epoch before the PQ upgrade the two reads differ and no premise is needed: the PQ step's test of that epoch fails (`not_stepJustifies_beforePq`), so only the Heze read counts ([entry](#the-ffg-chain-theorems-read-the-justifying-sets)).
@@ -6293,7 +6309,7 @@ The readers that depend on the PQ total are all in the library or read the libra
 
 - `computeWeakSubjectivityPeriodGloas_eq_ok_iff`, `balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok`, `wsBalance_le_active`, the private `gloasWeightedChurn_bounds`, `computeWeakSubjectivityPeriodGloas_le` and `computeWeakSubjectivityPeriodGloas_le_mainnet` (`Proofs/WeakSubjectivity.lean`);
 - `safetyMargin_of_entryCarry` (`FastConfirmation/EntryCarry.lean`), which takes `getTotalCoreBalance`;
-- `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Transition/WeakSubjectivitySafety.lean`), through `wsBalance_le_active`;
+- `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` (`Transition/WeakSubjectivitySafety.lean`), through `wsBalance_le_active`; since pq-orbit-swarm task 444 they take `fork < .pq`, so they no longer read the PQ total;
 - the private `mainnet_period_eq`, and `mainnet_period` and `mainnet_period_full_orbit` (`review/pq-ring/PqRing/EntryCredit.lean`), which read the library's period with `getTotalCoreBalance`.
 
 The checkpoint and export callers consume the period, not its choice of total.

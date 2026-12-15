@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The weak subjectivity safety theorems hold before PQ only
+
+pq-orbit-swarm task 444.
+From PQ their trusted set is the core and the orbit, and with the core as the justifying set their set-change premise fails once the orbit holds more than 7.5% of the core's stake, even with no turnover.
+
+- Changed: `accountable_safety_of_weakSubjectivityPeriod` and `accountable_safety_of_weakSubjectivityPeriod_of_windows` take `(_beforePq : fork < .pq)` after `electra`.
+  Old: `accountable_safety_of_weakSubjectivityPeriod electra periodOk …`. New: `accountable_safety_of_weakSubjectivityPeriod electra beforePq periodOk …`.
+- New: `weakSubjectivityChange_not_of_heavyOrbit` (from PQ, the old `change` is false at zero turnover with a heavy orbit) and `heavyOrbit_mainnet` (decided mainnet controls).
+
 ### A departure charge is exact across the upgrade for a validator active after it
 
 pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.

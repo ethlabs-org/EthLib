@@ -4277,7 +4277,8 @@ Three readings of the rule go wrong, and a theorem covers each.
 `checkWeakSubjectivitySync_stateRoot` rejects the state root of the checkpoint block when it differs from the root of the block, so a state root does not stand for a block root.
 It is the case of a state root of `checkWeakSubjectivitySync_of_ne`, which rejects every other root.
 
-From Electra, `accountable_safety_of_weakSubjectivityPeriod` (`Consensus/Proofs/Transition/WeakSubjectivitySafety.lean`) relates the period to the safety margin that the rule intends, under an assumption on the change of the validator sets.
+From Electra to before PQ, `accountable_safety_of_weakSubjectivityPeriod` (`Consensus/Proofs/Transition/WeakSubjectivitySafety.lean`) relates the period to the safety margin that the rule intends, under an assumption on the change of the validator sets.
+From PQ the trusted set would be the core and the orbit while justification counts the core, and the assumption fails with a heavy orbit even at zero turnover (`weakSubjectivityChange_not_of_heavyOrbit`), so both theorems take `fork < .pq`.
 The trusted set is the active validators of the state at the checkpoint, weighed by their effective balances, with at least one increment of stake.
 Take two conflicting finalized checkpoints of the Casper FFG model.
 The change of a set since the trusted set counts the stake that joined plus twice the stake that left.
