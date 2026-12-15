@@ -29,11 +29,10 @@ The only kernel crossing measured so far holds 8 validators (task 443), so neith
 
 ### The x-level forms take `N` and `C` from the run, but 64 ETH of churn is too much for 8 light validators
 
-`quorum_of_x` and `quorum_two_epochs_top` take `N` and `C` as parameters, bounded by the committees read (`count`) and the churn read at the update (`churns`).
-On the minimal family a successful churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, 64 ETH (`churn_floor`); `churns` constrains `C` only where the read at an update of the run succeeds.
+`quorum_of_x` and `quorum_two_epochs_top` take `N` and `C` as parameters: `N` is an upper bound on the size of each successful committee read (`count`), and `C` an upper bound on each applicable successful churn read at an update (`churns`).
+On the minimal family a successful churn read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, 64 ETH (`churn_floor`), so `C` is at least 64 ETH once such a read applies. A failed or absent read imposes no lower bound on `C`.
 `quorum_next_epoch_top`, the half at `e + 1`, has no churn term, and 8 members at 32 ETH with one dishonest meet its margin (608 ETH against 672 ETH).
-The last slot's committees hold `⌈k / 8⌉` of `k` attesting members.
-With `k` core members at 32 ETH, one dishonest, zero carry and `R = F = 0`, `xLevel_counts` decides:
+`xLevel_counts` is arithmetic on assumed values, not a witness of `count` or `churns`: `k` core members at 32 ETH, one of them dishonest, zero carry, `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the size of the last slot's committees when all `k` members attest. It decides:
 
 | Form | Smallest `k` that meets the margin | At `k = 8` |
 |---|---|---|
@@ -41,17 +40,17 @@ With `k` core members at 32 ETH, one dishonest, zero carry and `R = F = 0`, `xLe
 | cap (`quorum_of_x`) | 13 | charge 736 ETH, above three times the 7 honest members, 672 ETH |
 
 A larger churn, carry, `R`, `F` or `M` only raises these counts; the cap form's row takes `M = 32 ETH`, while `bounded` reads every run from `x`, so a valid `M` is no smaller. By the integrator's projection of about 2.6 GiB a validator, 13 and 22 validators exceed one 30 GiB kernel job per epoch crossing; neither is measured.
-A core that is not light meets both x-level margins on minimal: seven honest members at the cap and one dishonest member at 32 ETH do (`heavy_meets`, churn 898 ETH). The task needs a light core, so its witness changes two churn constants instead.
+A core that is not light meets both x-level margins on minimal in the same arithmetic: `heavy_meets` prices seven honest members at the cap and one dishonest member at 32 ETH with `N = 1` and `C = 898 ETH`, the churn formula at that stake. It executes no read. The task needs a light core, so its witness changes two churn constants instead.
 
 ### Liveness and the genesis forms need a run from genesis
 
 `quorum_of_genesis`, `quorum_of_genesis_top` and `plausible_liveness_pq` take `genesis` and `shared`, a run from a Phase 0 genesis state to `x`.
-A constructed state upgraded to PQ does not meet them, so `genesis` / `shared` is the first premise a constructed witness cannot reach for all three. This is a ruling on the witness of task 465, not a control: no Lean statement rules out a small run from a Phase 0 genesis, which is outside the kernel budget.
+The witness of task 465 starts from a constructed state upgraded to PQ, not a run from genesis, so it does not reach `genesis` / `shared`, the first premise of all three that it leaves open. This is a ruling on that witness, not a control: no Lean statement rules out a run from a Phase 0 genesis, and none is attempted here.
 
 ### Next
 
-The witness of task 465 checks the premises and conclusions of the x-level forms on one run, on a config that changes two churn constants of minimal, so that `C` is one increment at 8 validators of 32 ETH.
-It will show only that the premises are jointly satisfiable for some config, not for the mainnet or minimal constants.
+The witness of task 465 runs on a config that changes two churn constants of minimal, so that `C` is one increment at 8 validators of 32 ETH.
+It checks that run's own margins, reads and conclusions only: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed. It does not show that the x-level premises are jointly satisfiable, and the three headlines stay "premises not yet witnessed".
 
 ## The window floor needs only that a validator cannot withdraw yet (pq-orbit-swarm task 381)
 
@@ -162,7 +161,7 @@ At a mid-epoch `x` a key's balance can lie above its effective balance and the u
 
 ## The honest core quorum for light cores reads the excluded stake at the source (pq-orbit-swarm task 458)
 
-**Status: proved with open premises `subsetRises` and `F` (pq-orbit-swarm task 457); premises not yet witnessed; not met on minimal by a light kernel-scale core, nor reachable from a constructed state, whose first unreachable premise is `genesis` / `shared` ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)); same-family reader done; cross-family review clean at a5bf9b5cb.**
+**Status: proved with open premises `subsetRises` and `F` (pq-orbit-swarm task 457); premises not yet witnessed; not met on minimal by a light kernel-scale core; the task 465 witness is a constructed state, not a run from genesis, so it leaves `genesis` / `shared` open ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)); same-family reader done; cross-family review clean at a5bf9b5cb.**
 Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 `quorum_of_genesis` (task 429) stays as it is. `Proofs/HonestCoreQuorumLight.lean` (new) adds `quorum_of_genesis_top` beside it.
 
@@ -327,7 +326,7 @@ The XMSS, signature and registration vectors stay at the old widths until pq-orb
 
 ## The honest core quorum of plausible liveness follows from one margin at `x` (pq-orbit-swarm task 429)
 
-**Status: proved with open premises `F` and `R` (pq-orbit-swarm task 457); heavy cores only (pq-orbit-swarm task 458); premises not yet witnessed; not met on minimal by a light kernel-scale core; from a constructed state the first unreachable premise of `quorum_of_genesis` is `genesis` / `shared` ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)); cross-family review done, findings addressed.**
+**Status: proved with open premises `F` and `R` (pq-orbit-swarm task 457); heavy cores only (pq-orbit-swarm task 458); premises not yet witnessed; not met on minimal by a light kernel-scale core; the task 465 witness is a constructed state, not a run from genesis, so it leaves `genesis` / `shared` open ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)); cross-family review done, findings addressed.**
 Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 `plausible_liveness_pq` (task 414) takes the honest core quorum as its premise `quorum`, at the last slots of `e + 1` and `e + 2`.
 `Proofs/HonestCoreQuorum.lean` (new) derives that premise from one margin at the PQ state `x` in epoch `e`.
@@ -739,7 +738,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 |---|---|---|
 | [Deposits from PQ](#from-pq-a-deposit-is-credited-or-lost-in-one-of-four-cases-pq-orbit-swarm-task-420) (pq-orbit-swarm task 420) | `upgradeToPq_depositLedger` | witnessed by `BoundaryControl.upgradeToPq_heze_ok`; its one premise is a successful upgrade, and with no pending deposit the ledger's sums are empty: consistency, not use |
 | | `processDepositRequest_pq_cases`, `applyPendingDeposit_pq_outcome`, `processPendingDeposits_pq_ledger` | not yet witnessed |
-| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2; from a constructed state the first unreachable premise is `genesis` / `shared` (pq-orbit-swarm task 465) |
+| [Plausible liveness](#plausible-liveness-from-pq-two-thirds-of-the-core-justify-and-finalize-pq-orbit-swarm-task-414) (pq-orbit-swarm task 414) | `plausible_liveness_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2; a constructed state, not a run from genesis, leaves `genesis` / `shared` open (pq-orbit-swarm task 465) |
 | The honest-block chain | `exists_honestBlock_gathersVotesPq`, `exists_signed_of_processBlock`, `applySignedBlock_of_processBlock_pq` | not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2. `pqBlockSignature_ignores_bls` checks a frame at an arbitrary PQ state, not these premises |
 | [Core vote reads](#justification-and-fork-choice-weights-read-only-their-cores-votes-pq-orbit-ff59f2288-pq-orbit-swarm-task-412) (pq-orbit-swarm task 412) | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff`, `getCoreTargetBalance_withParticipation`, `Store.getAttestationScore_withVotes` and the other reads of its table | not yet witnessed |
 | [Drift-weighted core churn](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396) (pq-orbit-swarm task 396) | `walkCoreEntrants_spec`, `computeCoreIndicesFrom_spec`, `PinBridge.native_credits_le_removed` | not yet witnessed; `pinCoreCharge_mainnet_control` checks the pin rows' arithmetic only |
@@ -777,8 +776,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438 |
-| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and `genesis` / `shared` is unreachable from a constructed state (pq-orbit-swarm task 465) |
-| [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and `genesis` / `shared` is unreachable from a constructed state (pq-orbit-swarm task 465) |
+| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open (pq-orbit-swarm task 465) |
+| [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open (pq-orbit-swarm task 465) |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
@@ -1076,7 +1075,7 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
 
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
-**Premises:** not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2; from a constructed state the first unreachable premise is `genesis` / `shared` ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)) ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
+**Premises:** not yet witnessed; BLS-key premise fixed by pq-orbit-swarm task 434 part 1; witness is part 2; a constructed state, not a run from genesis, leaves `genesis` / `shared` open ([task 465](#the-honest-core-quorum-margins-are-not-met-by-a-light-kernel-scale-core-on-minimal-pq-orbit-swarm-task-465)) ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
 
 - **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.
 - **Statement:** a run from a genesis state reaches a PQ state `x` in an epoch `e` past the first. Then an honest run from `x` reaches a state that finalizes `e + 1`, above the justified epoch at `x`. Its votes are honest, and no honest validator becomes slashable. Or an honest run from `x` reaches a state where the honest vote data of two slots collide under `hash_tree_root`, as in `exists_honestBlock_gathersVotesPq`.

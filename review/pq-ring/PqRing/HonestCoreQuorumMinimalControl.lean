@@ -24,23 +24,25 @@ So the core has at least 2,560 or 4,096 members, far above the 8 measured in the
 
 The x-level forms `quorum_of_x` and `quorum_two_epochs_top` take `N` and `C` as parameters.
 
-`count` bounds `N` by the committees read, and `churns` bounds `C` by the churn read at the update.
+`N` is an upper bound on each successful committee read (`count`).
+
+`C` is an upper bound on each applicable successful churn read at an update (`churns`).
 
 So the genesis bounds do not apply to them.
 
 `churn_floor` shows that a successful read is at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`, 64 ETH.
 
-`churns` constrains `C` only where the read at an update of the run succeeds.
+So `C` is at least 64 ETH once such a read applies; a failed or absent read imposes no lower bound.
 
 `quorum_next_epoch_top`, the half at `e + 1`, has no churn term.
 
 Its margin is met by 8 members at 32 ETH with one dishonest: 608 ETH against 672 ETH.
 
-`xLevel_counts` then decides the smallest light cores that meet the margins of those two forms.
+`xLevel_counts` is arithmetic on assumed values, not a witness of `count` or `churns`.
 
-The core has `k` members at 32 ETH, one dishonest, zero carry, and `R = F = 0`.
+The core has `k` members at 32 ETH, one dishonest, zero carry, `R = F = 0` and `C = 64 ETH`.
 
-The last slot's committees hold `⌈k / 8⌉` members, the smallest `N` that `count` admits.
+`N` is `⌈k / 8⌉`, the size of the last slot's committees when all `k` members attest.
 
 The cap form needs 13 members and the top form 22, so 8 light validators meet neither.
 
@@ -48,7 +50,7 @@ The cap form's charge takes `M = 32 ETH`.
 
 `bounded` reads every run from `x`, so a valid `M` is no smaller, and the count only rises.
 
-A core that is not light can meet them on minimal: `heavy_meets` decides one with 8 members.
+A core that is not light meets them in the same arithmetic: `heavy_meets` prices 8 members.
 
 The light core is what the witness of task 465 needs, so it changes two churn constants instead.
 -/
@@ -82,7 +84,7 @@ theorem minimal_constants {config : Config} (scheduled : config.ScheduledFrom Co
 
 /-- **The margin of `quorum_of_genesis_top` on the minimal family needs a core stake of `5C`.**
 
-`C` is `coreEntryChurnCap`, 2,560 caps by `minimal_constants`. -/
+`C` is `coreEntryChurnCap`, 512 caps, so `5C` is 2,560 caps by `minimal_constants`. -/
 theorem genesisTop_margin_needs {config : Config} (scheduled : config.ScheduledFrom Config.minimal)
     {x : BeaconState Preset.minimal .pq} (honest : Finset ValidatorIndex) {R F : Nat}
     (margin : 2 * stake (fun v => balanceAt x v.toNat)
@@ -200,13 +202,13 @@ theorem xLevel_counts :
       capCharge 8 C = 736 * 10 ^ 9 ∧ 3 * (7 * w) = 672 * 10 ^ 9 := by
   decide +kernel
 
-/-- **A core that is not light meets the x-level margins on minimal.**
+/-- **A core that is not light meets the x-level margins on minimal, in arithmetic.**
 
 Seven honest members at the cap and one dishonest member at 32 ETH have `T` = 14,368 ETH.
 
-The churn read is then `T / 16` rounded to an increment, 898 ETH.
+It prices `C = 898 ETH`, the churn formula `T / 16` rounded to an increment, and `N = 1`.
 
-The last slot seats one member.
+It executes no read of a state.
 
 The top form charges `2T + 5C + 3 · 2,048` = 39,370 ETH and the cap form 36,676 ETH (`M` = the cap).
 
