@@ -786,6 +786,65 @@ theorem held_current_or_popped (window : RingWindow preset) (caps : CapOrder pre
     exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
       validator, found, stillActive⟩
 
+/-- **A member of `x`'s next core whose key leaves the recent cores was booked or popped.**
+
+Take a state `y` of a tail from `x`, one epoch after the tail's state `z`.
+
+Let the member's key at `y` be unslashed there and outside `y`'s current and previous cores.
+
+Then the tail charged its departure, its exit was set at `x`, or a run update to `z` popped it. -/
+theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
+    (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
+    {old : Validator} (found : x.validators.data[v.toNat]? = some old)
+    {w : Validator} (read : y.validators.data[v.toNat]? = some w)
+    (departed : w.pubkey ∉ recentRefKeys y) (unslashed : ¬ SlashedAt y w.pubkey) :
+    (∃ charge ∈ (pre.append rest).departureCharges, charge.index = v.toNat) ∨
+      old.exitEpoch ≠ FAR_FUTURE_EPOCH ∨
+      ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
+        ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
+  classical
+  -- The member is a validator at `z`.
+  obtain ⟨atZ, readZ, -⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1 found
+  by_cases unexited : atZ.exitEpoch = FAR_FUTURE_EPOCH
+  · -- With no exit at `z`, it is active at `y`'s epoch there, so held in `y`'s current core.
+    have early := activated_of_heldCore window twoSlots genesis pq shared pre start readZ
+    have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch z).toNat at later
+    have boundX := getCurrentEpoch_succ_lt_farFuture twoSlots x
+    have boundZ := getCurrentEpoch_succ_lt_farFuture twoSlots z
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have activated : atZ.activationEpoch ≤ getCurrentEpoch z + 1 := by
+      rw [UInt64.le_iff_toNat_le] at early ⊢
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at early
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      omega
+    have before : getCurrentEpoch z + 1 < FAR_FUTURE_EPOCH := by
+      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_one,
+        Nat.mod_eq_of_lt (by omega)]
+      exact boundZ
+    rcases held_current_or_popped window caps genesis pq shared pre rest next start
+        (isActiveAt_of_unexited readZ unexited activated before) with held | popped
+    · refine absurd ?_ departed
+      unfold recentRefKeys
+      exact Finset.mem_filter.mpr
+        ⟨Finset.mem_union_left _ (mem_keysAt_of_heldCore pq held read), unslashed⟩
+    · exact .inr (.inr popped)
+  · by_cases set : old.exitEpoch = FAR_FUTURE_EPOCH
+    · -- Its exit was set on the way to `z`, so the tail charged its departure.
+      obtain ⟨charge, charged, index, -⟩ :=
+        departure_charge_of_assigned_lowered pre v.toNat old atZ found readZ set unexited
+      refine .inl ⟨charge, ?_, index⟩
+      rw [Run.departureCharges_append]
+      exact List.mem_append_left _ charged
+    · exact .inr (.inl set)
+
 /-- **At each booking of a tail from `x`, a member of `x`'s next core is held by key or popped.**
 
 Take a member of `x`'s next core, with its validator `old` at `x`.
