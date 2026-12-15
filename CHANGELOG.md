@@ -15,6 +15,13 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### The honest core quorum premises on minimal
+
+pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
+
+- New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and, as arithmetic with one dishonest member, zero carry and `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light meets them in the same arithmetic.
+- No existing statement changes.
+
 ### The window floor holds for a validator that cannot withdraw yet
 
 pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, where it is no longer active, so the floor lemmas now need only that it cannot withdraw in full.
