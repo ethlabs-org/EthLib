@@ -4,37 +4,37 @@ Output of `deep_pin2.py`. ETH, exact to the Gwei, maximum-count, steady, at 80% 
 
 ## The capped ring, full core: the headline basis (2,048 ETH cap)
 
-A full core of 6,144 keys at 2,048 ETH, each at its cap, so no key rises. The core charge, its opening bank and the exit envelope read the same cap.
+A full core of 7,168 keys at 2,048 ETH, each at its cap, so no key rises. The core charge, its opening bank and the exit envelope read the same cap. Its 80% margin is 5,872,025.600000000 ETH, of its core's 14,680,064 ETH.
 
 | Depth | Post-split envelope | Rise past the fixed epoch | Parts form (in force) | Margin used |
 |---:|---:|---:|---:|---:|
-| 5 | 0 | 0 | 168,568.742256640 | 3.35% |
-| 6 | 24,320 | 2,484 | 235,817.621299200 | 4.69% |
-| 8 | 32,000 | 7,452 | 329,355.379384320 | 6.54% |
-| 12 | 47,360 | 17,388 | 516,430.895554560 | 10.26% |
-| 16 | 62,720 | 27,324 | 703,506.411724800 | 13.98% |
-| 24 | 93,440 | 47,196 | 1,077,657.444065280 | 21.41% |
-| 32 | 124,160 | 67,068 | 1,451,808.476405760 | 28.84% |
-| 36 | 139,520 | 77,004 | 1,638,883.992576000 | 32.56% |
-| 40 | 154,880 | 86,940 | 1,825,959.508746240 | 36.28% |
-| 41 | 158,720 | 89,424 | 1,872,728.387788800 | 37.21% |
+| 5 | 0 | 0 | 182,931.311468544 | 3.12% |
+| 6 | 24,320 | 2,484 | 254,796.482551808 | 4.34% |
+| 8 | 32,000 | 7,452 | 357,566.824718336 | 6.09% |
+| 12 | 47,360 | 17,388 | 563,107.509051392 | 9.59% |
+| 16 | 62,720 | 27,324 | 768,648.193384448 | 13.09% |
+| 24 | 93,440 | 47,196 | 1,179,729.562050560 | 20.09% |
+| 32 | 124,160 | 67,068 | 1,590,810.930716672 | 27.09% |
+| 36 | 139,520 | 77,004 | 1,796,351.615049728 | 30.59% |
+| 40 | 154,880 | 86,940 | 2,001,892.299382784 | 34.09% |
+| 41 | 158,720 | 89,424 | 2,053,277.470466048 | 34.97% |
 
-The deepest depth below the margin: 108.
+The deepest depth below the margin: 115.
 
-With a consolidation queue, on the same row: the inflow term `9 * ((d - 2) * C + 2,048 + excess)`. C = 192 ETH is the row's total over 2^16; C = 256 ETH is the largest consolidation churn at the capped ring's largest total. The observed column is the mainnet window, as in the section below. The figures are conditional on the chained-inflow and booking invariant.
+With a consolidation queue, on the same row: the inflow term `9 * ((d - 2) * C + 2,048 + excess)`. C = 224 ETH is the row's total over 2^16; C = 256 ETH is the largest consolidation churn at the capped ring's largest total. The observed column is the mainnet window, as in the section below. The figures are conditional on the chained-inflow and booking invariant.
 
-| Depth | C = 192 | Margin used | C = 256 | Margin used | Observed | Margin used |
+| Depth | C = 224 | Margin used | C = 256 | Margin used | Observed | Margin used |
 |---:|---:|---:|---:|---:|---:|---:|
-| 5 | 25,150.500000000 | 3.85% | 26,878.500000000 | 3.88% | 170,878.158580968 | 6.74% |
-| 8 | 30,334.500000000 | 7.15% | 33,790.500000000 | 7.22% | 170,878.158580968 | 9.94% |
-| 16 | 44,158.500000000 | 14.85% | 52,222.500000000 | 15.01% | 170,878.158580968 | 17.37% |
-| 24 | 57,982.500000000 | 22.56% | 70,654.500000000 | 22.81% | 170,878.158580968 | 24.81% |
-| 32 | 71,806.500000000 | 30.27% | 89,086.500000000 | 30.61% | 170,878.158580968 | 32.24% |
-| 36 | 78,718.500000000 | 34.13% | 98,302.500000000 | 34.51% | 170,878.158580968 | 35.96% |
-| 39 | 83,902.500000000 | 37.02% | 105,214.500000000 | 37.44% | 170,878.158580968 | 38.74% |
-| 40 | 85,630.500000000 | 37.98% | 107,518.500000000 | 38.41% | 170,878.158580968 | 39.67% |
+| 5 | 26,014.500000000 | 3.56% | 26,878.500000000 | 3.57% | 170,878.158580968 | 6.03% |
+| 8 | 32,062.500000000 | 6.64% | 33,790.500000000 | 6.66% | 170,878.158580968 | 9.00% |
+| 16 | 48,190.500000000 | 13.91% | 52,222.500000000 | 13.98% | 170,878.158580968 | 16.00% |
+| 24 | 64,318.500000000 | 21.19% | 70,654.500000000 | 21.29% | 170,878.158580968 | 23.00% |
+| 32 | 80,446.500000000 | 28.46% | 89,086.500000000 | 28.61% | 170,878.158580968 | 30.00% |
+| 36 | 88,510.500000000 | 32.10% | 98,302.500000000 | 32.27% | 170,878.158580968 | 33.50% |
+| 39 | 94,558.500000000 | 34.83% | 105,214.500000000 | 35.01% | 170,878.158580968 | 36.13% |
+| 40 | 96,574.500000000 | 35.74% | 107,518.500000000 | 35.92% | 170,878.158580968 | 37.00% |
 
-The deepest depth below the margin: 104 (C = 192), 103 (C = 256), 104 (observed).
+The deepest depth below the margin: 110 (C = 224), 110 (C = 256), 111 (observed).
 
 ## The shared rows at the 2,048 ETH cap
 

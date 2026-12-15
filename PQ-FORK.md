@@ -3502,12 +3502,12 @@ Each law bounds its own window and adds the term once, as an expanded addend; no
 Per queue the window sum adds that queue's own part (`exitCarryExcess`, `consolidationCarryExcess`), so the two parts sum to `pinCarryExcess` once, not twice.
 pq-orbit-swarm task 374's restated budget moves it to 2, and the drift bound's weight to 4 (1,048 and 2,096 ETH at 524 ETH), with its own old → new entry; orbit-77 agreed the term on task 374.
 
-**The deep guard at the crossing.** On mainnet's capped Threshold row (`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table) the 80% margin is 0.4 × 6,144 × 2,048 = 5,033,164.8 ETH.
-At the crossing, with T = 34.8M ETH, the deep charge adds at most 5 × 825 = 4,125 ETH, 0.08196 percentage points of that margin.
-At depth 40 the parts reserve rises from 1,825,959.509 to 1,830,084.509 ETH (36.28% to 36.36%), leaving 3,203,080.291 ETH.
-The row grows by 46,768.87904256 ETH per depth, so depth 108 still has 22,796.516 ETH spare and 109 falls short by 23,972.363 ETH: the priced cutoff stays 108, and the guard stays 40.
+**The deep guard at the crossing.** On mainnet's capped ring row (`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table), with `CORE_SIZE` = 7,168 (pq-orbit eda0e51e7), the 80% margin is 0.4 × 7,168 × 2,048 = 5,872,025.6 ETH.
+At the crossing, with T = 34.8M ETH, the deep charge adds at most 5 × 825 = 4,125 ETH, 0.07025 percentage points of that margin.
+At depth 40 the parts reserve rises from 2,001,892.299 to 2,006,017.299 ETH (34.09% to 34.16%), leaving 3,866,008.301 ETH.
+The row grows by 51,385.171083264 ETH per depth, so depth 115 still has 12,120.469 ETH spare and 116 falls short by 39,264.702 ETH: the priced cutoff stays 115, and the guard stays 40.
 Past the queue epochs the term is 0 and the row is unchanged.
-These figures are arithmetic on the table, not a rerun of `deep_pin2.py`; the 8,192 ETH cap rows of `deep_pin2.md` are historical.
+These figures are `deep_pin2.py`'s ring row with the 4,125 ETH added; the 8,192 ETH cap rows of `deep_pin2.md` are historical.
 
 - **The drain law, proved from PQ with no carry premise** (`Run.pinCarries_drain`). Along a run from a PQ state `x` to `y`, a queue whose epoch the run moved carries at most one churn at `pinCoreTotal` at `y`, and a queue whose epoch it kept carries at most what it carried at `x`.
   It reads the PQ trace of both queues (`Run.departureCallTraces_seatsLowered`), whose rates are at most the churns at `pinCoreTotal` (`pinCoreTotal_bounds`, now in `PinCarriesDrain.lean`).
@@ -3811,18 +3811,18 @@ new: max (quorumReserve …) (pinDeepWeightedEnds …) + … + (3 + 6) * pinDepo
   - **How large it can be on mainnet.** The proved bound for this part is per source: `pinInflowMass` ≤ its cap, 2,048 ETH, with no limit per window on the number of sources. Under the spec rules every queued source is booked through the same consolidation churn, so all due sources together stay within one consolidation churn per epoch: k · 256 ETH plus one 2,048 ETH overshoot on the ring's largest total. That is what the table's `C` rows price. That holds by the spec, not yet by Lean. Today the part is 0 ETH, since no validator can have been created after a fork that has not happened. It grows only as new validators deposit, activate and consolidate after F.
   - **pq-orbit-swarm task 416 closes it.** It extends the charge lemma to validators created after a split. It also proves that a validator appended from PQ has no activation and an exit that is either unset or the current epoch, and that no pending source is an exit-before-entry validator.
 
-- **Basis.** The headline basis is the pq-orbit line's capped ring with a full core: 6,144 keys at the 2,048 ETH cap, as the design lead set. The 8,192 ETH rows below are the former basis, kept and labelled. Both bases share the 80% margin 5,033,164.8 ETH, since both cores hold 12,582,912 ETH. From PQ the maximum effective balance is Electra's 2,048 ETH (pq-orbit-swarm task 392). `PIN_CAP=2048` reprices the shared calculator `pin_allowance.py` at that cap (`deep_pin2_electra.md`), and the capped-ring figures below are the same at either setting: on the ring row neither the per-block whistleblower bound nor the mask binds. So the task 392 cap moves none of them.
+- **Basis.** The headline basis is the pq-orbit line's capped ring with a full core: `CORE_SIZE` = 7,168 keys at the 2,048 ETH cap, with `ORBIT_SIZE` = 1,024 (pq-orbit eda0e51e7). Its core holds 14,680,064 ETH, so its 80% margin is 5,872,025.6 ETH. The 8,192 ETH rows below are the former basis, kept and labelled. They are rows of the shared calculator `pin_allowance.py`, which still reads a 6,144-key core of 12,582,912 ETH and the 80% margin 5,033,164.8 ETH. From PQ the maximum effective balance is Electra's 2,048 ETH (pq-orbit-swarm task 392). `PIN_CAP=2048` reprices the shared calculator `pin_allowance.py` at that cap (`deep_pin2_electra.md`), and the capped-ring figures below are the same at either setting: on the ring row neither the per-block whistleblower bound nor the mask binds. So the task 392 cap moves none of them.
 
-These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task 396): the opening bank is three caps and the core churn is the exit churn at the largest PQ total, so 6,144 and 512 ETH on the capped ring. That rule adds 116,736 ETH at d40 to every capped-ring row (2.32% of the margin) and 466,944 ETH to every 8,192 ETH row (9.28%). The rise column adds the earlier rise term to the new base. The deepest depths are without the rise, from `deep_pin2.md`.
+These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task 396): the opening bank is three caps and the core churn is the exit churn at the largest PQ total, so 6,144 and 512 ETH on the capped ring. `CORE_SIZE + ORBIT_SIZE` is still 8,192, so the largest PQ total and both churns are unchanged. That rule adds 116,736 ETH at d40 to every capped-ring row (1.99% of the margin) and 466,944 ETH to every 8,192 ETH row (9.28%). The deepest depths are without the rise, from `deep_pin2.md`. The capped ring's rise column is not yet restated for pq-orbit eda0e51e7. The rise reads `creditBound` at `pinOrbitScaleAt`, and the orbit scale grows as `ORBIT_SIZE` falls from 2,048 to 1,024.
 
 | Capped ring, full core (headline, 2,048 ETH cap) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Deepest depth that fits |
 |---|---:|---:|---:|---:|
-| Steady (no queued consolidation) | 0 | 36.28% | 36.28% | 108 |
-| C = 192 ETH (row total / 2^16) | 85,630.5 ETH | 37.98% | 41.25% | 104 |
-| C = 256 ETH (largest consolidation churn at the ring's largest total) | 107,518.5 ETH | 38.41% | 41.92% | 103 |
-| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 39.67% | 43.76% (40.56% with `cap − booked`) | 104 |
+| Steady (no queued consolidation) | 0 | 34.09% | 34.09% | 115 |
+| C = 224 ETH (row total / 2^16) | 96,574.5 ETH | 35.74% | not yet restated | 110 |
+| C = 256 ETH (largest consolidation churn at the ring's largest total) | 107,518.5 ETH | 35.92% | not yet restated | 110 |
+| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 37.00% | not yet restated | 111 |
 
-On the capped ring every deep depth up to `pinDeepLimit` fits on every reading, so the queue costs no depth.
+On the capped ring every deep depth up to `pinDeepLimit` fits on every reading without the rise, so the queue costs no depth there.
 
 | Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | With the rise, W ≤ 1,845 epochs | Cap-only rise | Deepest depth that fits |
 |---|---:|---:|---:|---:|---:|

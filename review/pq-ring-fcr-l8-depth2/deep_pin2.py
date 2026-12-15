@@ -30,8 +30,9 @@ GWEI = PA.GWEI
 # The shared rows read the cap of `pin_allowance.py`: 8,192 ETH, the former basis, by default.
 # `PIN_CAP=2048` reprices them on the capped ring too.
 RING_CAP, WIDE_CAP = 2048, PA.CAP
-# Mainnet `CORE_SIZE + ORBIT_SIZE`, and the churn quotients of exits and consolidations.
-RING_SIZE, EXIT_QUOTIENT, CONSOLIDATION_QUOTIENT = 6144 + 2048, 2**15, 2**16
+# Mainnet `CORE_SIZE` and `ORBIT_SIZE` (pq-orbit eda0e51e7), and the churn quotients.
+CORE_SIZE, ORBIT_SIZE = 7168, 1024
+RING_SIZE, EXIT_QUOTIENT, CONSOLIDATION_QUOTIENT = CORE_SIZE + ORBIT_SIZE, 2**15, 2**16
 
 
 def opening(cap):
@@ -223,15 +224,17 @@ def row_margin(row):
     return (3 * Fraction(8, 10) - 2) * PA.ROWS[row][4] * GWEI
 
 
-# The headline row: a full core of 6,144 keys at the 2,048 ETH cap, each 1.25 ETH and a Gwei over.
+# The headline row: a full core of `CORE_SIZE` keys at the 2,048 ETH cap, each 1.25 ETH over.
 RING_ROW = (
     "Capped ring, full core",
-    [PA.group(6144, RING_CAP, (RING_CAP + 1) * GWEI + GWEI // 4 + 1, RING_CAP)],
+    [PA.group(CORE_SIZE, RING_CAP, (RING_CAP + 1) * GWEI + GWEI // 4 + 1, RING_CAP)],
     256 * GWEI,
     0,
-    6144 * RING_CAP,
+    CORE_SIZE * RING_CAP,
     0,
 )
+# Its 80% vote margin reads its own core stake, `(3 * 0.8 - 2) * C0`, in Gwei.
+RING_MARGIN = (3 * Fraction(8, 10) - 2) * RING_ROW[4] * GWEI
 
 
 def ring_section(margin):
@@ -244,8 +247,10 @@ def ring_section(margin):
     out = [
         f"## The capped ring, full core: the headline basis ({RING_CAP:,} ETH cap)",
         "",
-        f"A full core of 6,144 keys at {RING_CAP:,} ETH, each at its cap, so no key rises."
-        " The core charge, its opening bank and the exit envelope read the same cap.",
+        f"A full core of {CORE_SIZE:,} keys at {RING_CAP:,} ETH, each at its cap, so no key rises."
+        " The core charge, its opening bank and the exit envelope read the same cap."
+        f" Its 80% margin is {PA.eth(int(margin))} ETH, of its core's"
+        f" {CORE_SIZE * RING_CAP:,} ETH.",
         "",
         "| Depth | Post-split envelope | Rise past the fixed epoch | Parts form (in force) |"
         " Margin used |",
@@ -309,7 +314,7 @@ def main():
         f" ({PA.eth(int(margin))} ETH).",
         "",
     ]
-    out += ring_section(margin)
+    out += ring_section(RING_MARGIN)
     out += [
         "",
         f"## The shared rows at the {WIDE_CAP:,} ETH cap"
