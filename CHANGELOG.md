@@ -12,10 +12,11 @@ Not yet released.
 pq-orbit-swarm task 451 ports the containers and handlers of pq-orbit e956b70f8 (upstream: consensus-specs PR 6005, 03107a1c5), on top of task 450's 160-bit leanXMSS.
 
 - Breaking, wire format: `ValidatorPQRegistrationRequest` is 148 bytes (`pq_data` 80, was 72 in a 140-byte record), and `BuilderPQRegistrationRequest` is 108 bytes (`pq_data` 40, was 36 in a 104-byte record). `ValidatorPQRegistration` and `BuilderPQRegistration` hold the same widths.
-- Changed: requests read an XMSS key as `pubkey[8:]`, a deposit's VRF root is `signature[:40]`, uniqueness compares 40 bytes, and the upgrade splits registration data at byte 40.
-- Changed, same text, new widths (PQ-FORK lists each with its old → new row), among them: `requestPubkey_injective`, `isLegacyPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey`, `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some`, `requestPubkey_requestXmssPubkey`, `Validator.pubkey_beq_of_keysAt`, `Run.pubkey_beq_of_keysAt`, `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `requestVrfRoot`, `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` and `skToPk_ne_requestPubkey`.
+- Changed: requests read an XMSS key as `pubkey[8:]`, the VRF root of a deposit with a key that is not legacy is `signature[:40]` (a legacy key still derives its root from the key), uniqueness compares 40 bytes, and the upgrade splits registration data at byte 40.
+- Changed, same logical shape, new widths in binders, literals or the definitions read (PQ-FORK lists each with its old → new row), among them: `requestPubkey_injective`, `isLegacyPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey`, `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some`, `requestPubkey_requestXmssPubkey`, `Validator.pubkey_beq_of_keysAt`, `Run.pubkey_beq_of_keysAt`, `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `requestVrfRoot`, `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` and `skToPk_ne_requestPubkey`.
 - Changed: `lake exe known-answers` reads 40-byte keys and messages in `pq-xmss-verify` and `pq-xmss-sign`. The PQ vectors keep the old widths until pq-orbit-swarm task 452 regenerates them.
 - Python: `consensus.ssz_static` and `consensus.get_execution_requests` take the new record sizes.
+- Action: re-encode PQ registration requests at 148 and 108 bytes, and regenerate PQ fixtures written at the old widths; do not pad old keys or signatures, since a 1,894-byte signature does not verify under the 2,264-byte scheme.
 
 ### The honest core quorum of plausible liveness from one margin
 
