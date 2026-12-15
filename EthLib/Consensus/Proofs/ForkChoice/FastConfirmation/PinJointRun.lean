@@ -1251,7 +1251,7 @@ theorem branchB_ends {g : ForkedBeaconState preset}
 /-- A key that left the candidates at a branch update is in no later core of the last state.
 
 That is, from two epochs after the update on. -/
-private theorem not_mem_of_left (window : RingWindow preset) {g : ForkedBeaconState preset}
+theorem not_mem_of_left (window : RingWindow preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {split last : BeaconState preset .pq}
     (toG : Run config checks g ⟨.pq, split⟩) (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
     (pq : .pq ≤ Fork.pq) {updates : List (BeaconState preset .pq)}

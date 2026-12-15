@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointKeys
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepGeneric
-public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointRun
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreWindow
 
 /-!
@@ -576,5 +576,244 @@ theorem credited_once (window : RingWindow preset) {pq : .pq ≤ fork}
   obtain ⟨read, left⟩ := Finset.mem_filter.mp (of_decide_eq_true first)
   have readJ := (Finset.mem_filter.mp (of_decide_eq_true second)).1
   exact branch.not_read_of_left window genesis pre i hi read left clean j hj lt readJ
+
+/-! ## The reached memberships behind the per-end coefficients -/
+
+/-- **The last update of a branch reads the last state's previous core.** -/
+theorem read_last (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {pq : .pq ≤ fork} {g : ForkedBeaconState preset} {split last : BeaconState preset fork}
+    {updates : List (BeaconState preset fork)} (pre : Run config checks g ⟨fork, split⟩)
+    (run : Run config checks ⟨fork, split⟩ ⟨fork, last⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (i : ℕ) (h : i < updates.length) (lastIndex : i + 1 = updates.length) :
+    updateRead pq updates[i] = coreSetAt last pq (getPreviousEpoch last) := by
+  have lengthEq := branch.length_eq
+  have prevNat := getPreviousEpoch_toNat last
+  have farS := getCurrentEpoch_succ_lt_farFuture twoSlots split
+  have far : FAR_FUTURE_EPOCH.toNat < 2 ^ 64 := UInt64.toNat_lt _
+  have lastLen : (getCurrentEpoch split).toNat + updates.length =
+      (getCurrentEpoch last).toNat - 1 := by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; exact lengthEq
+  cases i with
+  | zero =>
+    rw [branch.read_zero h]
+    have nextNat : (getCurrentEpoch split + 1).toNat = (getCurrentEpoch split).toNat + 1 := by
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    rw [coreSetAt_congr pq (t := getPreviousEpoch last) (t' := getCurrentEpoch split + 1)
+      (by rw [prevNat, nextNat]; omega)]
+    exact (coreSetAt_kept window pq run (hi := (getCurrentEpoch last).toNat)
+      (fun E lo hi => by rw [nextNat]; omega) le_rfl).symm
+  | succ j =>
+    rw [branch.read_succ j h]
+    exact (branch.coreSetAt_eq_written_of_fresh window twoSlots pre j (by omega) _
+      (by rw [prevNat]; omega) (by rw [prevNat]; omega)).symm
+
+/-- **A key that a credit on branch A follows at an end is in neither of the call's later cores.**
+
+It is in the call's previous core exactly when the credit is at A's last update.
+
+Otherwise the end is at least three epochs before the call's. -/
+theorem creditedA_facts (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) {split pulled : BeaconState preset .pq}
+    (toG : Run config checks g ⟨.pq, split⟩) (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (pq : .pq ≤ Fork.pq) {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split pulled updates) (v : ValidatorIndex)
+    (clean : (slashedFlagAt pulled v.toNat).getD false = false) (E : ℕ)
+    (credited : follows (creditedAt pq) updates v E = true) :
+    v ∉ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
+      v ∉ coreSetAt pulled pq (getCurrentEpoch pulled + 1) ∧
+      (v ∈ coreSetAt pulled pq (getPreviousEpoch pulled) ∨
+        (v ∉ coreSetAt pulled pq (getPreviousEpoch pulled) ∧
+          E + 3 ≤ (getCurrentEpoch pulled).toNat)) := by
+  obtain ⟨x, member, hx⟩ := List.any_eq_true.mp credited
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+  obtain ⟨i, h, rfl⟩ := List.mem_iff_getElem.mp member
+  have epoch := branch.epoch_eq i h
+  have lengthEq := branch.length_eq
+  have prevNat := getPreviousEpoch_toNat pulled
+  have farP := getCurrentEpoch_succ_lt_farFuture twoSlots pulled
+  have far : FAR_FUTURE_EPOCH.toNat < 2 ^ 64 := UInt64.toNat_lt _
+  have nextNat : (getCurrentEpoch pulled + 1).toNat = (getCurrentEpoch pulled).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+  have lastLen : (getCurrentEpoch split).toNat + updates.length =
+      (getCurrentEpoch pulled).toNat - 1 := by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch pulled).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; exact lengthEq
+  have gone := fun t lo =>
+    PinJointRun.not_mem_of_left window genesis toG runA pq branch i h hx.1 clean t lo
+  refine ⟨gone _ (by omega), gone _ (by rw [nextNat]; omega), ?_⟩
+  by_cases lastIndex : i + 1 = updates.length
+  · left
+    rw [← read_last window twoSlots toG runA branch i h lastIndex]
+    exact (Finset.mem_filter.mp hx.1).1
+  · right
+    exact ⟨gone _ (by rw [prevNat]; omega), by omega⟩
+
+/-! ## A deep branch run's keys at its ends -/
+
+/-- **A deep branch run's keys, with their own rise and fall weights, at most its ends' parts.**
+
+At an end of input `z`, the keys `up z` are those the caller's end bounds cover.
+
+Their rises less their inflow are at most `restPart`, and their falls less their due at most
+`fallPart`.
+
+A key outside `up z` does not fall there, and its whole rise goes to the inflow side.
+
+The weights are at most `αR` and `αF` of the end's offset from the split. -/
+theorem deepEnds_le {split last fin : BeaconState preset .pq} {windowEnd : Epoch}
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+    (U : Finset ValidatorIndex) (ρ φ : ValidatorIndex → ℕ → ℤ) (αR αF : ℕ → ℕ)
+    (up : ForkedBeaconState preset → ValidatorIndex → Bool)
+    (restPart fallPart : BeaconState preset .pq → ReserveParts → ℕ)
+    (inflow due : ValidatorIndex → ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (ends : ∀ (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
+        (∀ V ⊆ U, (∀ v ∈ V, up ⟨.pq, z⟩ v = true) →
+          ∑ v ∈ V, (effectiveAt w v.toNat - balanceAt z v.toNat - inflow v ⟨.pq, z⟩ w) ≤
+            restPart z (pinEndGainLoss config z fin windowEnd)) ∧
+        (∀ C ⊆ U, (∀ v ∈ C, up ⟨.pq, z⟩ v = true) →
+          ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat - due v ⟨.pq, z⟩ w) ≤
+            fallPart z (pinEndGainLoss config z fin windowEnd)) ∧
+        ∀ v ∈ U, (up ⟨.pq, z⟩ v = false → balanceAt z v.toNat ≤ effectiveAt w v.toNat) ∧
+          ρ v (getCurrentEpoch z).toNat ≤
+            αR ((getCurrentEpoch z).toNat - (getCurrentEpoch split).toNat) ∧
+          φ v (getCurrentEpoch z).toNat ≤
+            αF ((getCurrentEpoch z).toNat - (getCurrentEpoch split).toNat)) :
+    run.endAmount (fun z w => ∑ v ∈ U,
+        (ρ v (getCurrentEpoch z.state).toNat * keyRise v.toNat z w +
+          φ v (getCurrentEpoch z.state).toNat * keyFall v.toNat z w)) ≤
+      ((PinBranchDrift.runEndPartWeightedAt config fin windowEnd restPart αR run +
+        PinBranchDrift.runEndPartWeightedAt config fin windowEnd fallPart αF run : ℕ) : ℤ) +
+        run.endAmount (fun z w => ∑ v ∈ U, max (ρ v (getCurrentEpoch z.state).toNat) 0 *
+          ((inflow v z w : ℤ) + (if up z v = false then keyRise v.toNat z w else 0))) +
+        run.endAmount (fun z w => ∑ v ∈ U, max (φ v (getCurrentEpoch z.state).toNat) 0 *
+          (due v z w : ℤ)) := by
+  let off := fun z : ForkedBeaconState preset =>
+    (getCurrentEpoch z.state).toNat - (getCurrentEpoch split).toNat
+  let ep := fun z : ForkedBeaconState preset => (getCurrentEpoch z.state).toNat
+  let partOf := fun (p : BeaconState preset .pq → ReserveParts → ℕ)
+      (z : ForkedBeaconState preset) =>
+    if same : z.fork = .pq then
+      p (cast (congrArg (BeaconState preset) same) z.state)
+        (pinEndGainLoss config (cast (congrArg (BeaconState preset) same) z.state) fin windowEnd)
+    else 0
+  let rise := fun (v : ValidatorIndex) (z w : ForkedBeaconState preset) =>
+    effectiveAt w v.toNat - effectiveAt z v.toNat
+  let fall := fun (v : ValidatorIndex) (z w : ForkedBeaconState preset) =>
+    effectiveAt z v.toNat - effectiveAt w v.toNat
+  -- The inflow side of a rise: its inflow for a covered key, its whole rise otherwise.
+  let aIn := fun v (z w : ForkedBeaconState preset) =>
+    if up z v = true then min (inflow v z w) (rise v z w) else rise v z w
+  let dIn := fun v (z w : ForkedBeaconState preset) => min (due v z w) (fall v z w)
+  have bound := run.endAmount_keys_le U (fun _ _ => true) (fun _ _ => true)
+    (fun v z => ρ v (ep z)) (fun v z => φ v (ep z)) aIn
+    (fun v z w => rise v z w - aIn v z w) (fun v z w => fall v z w - dIn v z w)
+    (fun z => αR (off z)) (fun z => αF (off z)) (partOf restPart) (partOf fallPart)
+    (fun z w computed member crossing => by
+      have zPq : z.fork = .pq := PinBranchDrift.eq_pq_of_le
+        (fork_le_of_chainSteps (Run.contains_split run _ member).choose.chainSteps)
+      obtain ⟨zf, zs⟩ := z
+      dsimp only at zPq
+      subst zPq
+      obtain ⟨riseH, fallH, keys⟩ := ends zs w computed member crossing
+      have filterAll : ∀ (f : ValidatorIndex → ℕ),
+          ∑ k ∈ U with (fun _ => true) k = true, f k = ∑ k ∈ U, f k := fun f => by
+        simp
+      refine ⟨?_, ?_, fun v inside _ => (keys v inside).2.1, fun _ _ h => by simp at h,
+        fun v inside _ => (keys v inside).2.2, fun _ _ h => by simp at h⟩
+      · rw [filterAll]
+        have split : ∑ v ∈ U, (rise v ⟨.pq, zs⟩ w - aIn v ⟨.pq, zs⟩ w) =
+            ∑ v ∈ U.filter (fun v => up ⟨.pq, zs⟩ v = true),
+              (effectiveAt w v.toNat - balanceAt zs v.toNat - inflow v ⟨.pq, zs⟩ w) := by
+          rw [Finset.sum_filter]
+          refine Finset.sum_congr rfl fun v _ => ?_
+          by_cases h : up ⟨.pq, zs⟩ v = true
+          · simp only [aIn, rise, h, ↓reduceIte, effectiveAt, balanceAt]
+            omega
+          · simp [aIn, h]
+        simp only [partOf, ↓reduceDIte]
+        rw [split]
+        exact riseH _ (Finset.filter_subset _ _) fun v member => (Finset.mem_filter.mp member).2
+      · rw [filterAll]
+        have split : ∑ v ∈ U, (fall v ⟨.pq, zs⟩ w - dIn v ⟨.pq, zs⟩ w) =
+            ∑ v ∈ U.filter (fun v => up ⟨.pq, zs⟩ v = true),
+              (balanceAt zs v.toNat - effectiveAt w v.toNat - due v ⟨.pq, zs⟩ w) := by
+          rw [Finset.sum_filter]
+          refine Finset.sum_congr rfl fun v inside => ?_
+          by_cases h : up ⟨.pq, zs⟩ v = true
+          · simp only [dIn, fall, h, ↓reduceIte, effectiveAt, balanceAt]
+            omega
+          · have none := (keys v inside).1 (by simpa using h)
+            simp only [dIn, fall, h, Bool.false_eq_true, ↓reduceIte]
+            simp only [effectiveAt, balanceAt] at none ⊢
+            omega
+        simp only [partOf, ↓reduceDIte]
+        rw [split]
+        exact fallH _ (Finset.filter_subset _ _) fun v member => (Finset.mem_filter.mp member).2)
+  -- The left side: each rise is its inflow side and the rest, each fall its due and the rest.
+  have lhs : run.endAmount (fun z w => ∑ v ∈ U,
+      (ρ v (ep z) * keyRise v.toNat z w + φ v (ep z) * keyFall v.toNat z w)) =
+      run.endAmount (fun z w => ∑ v ∈ U, (ρ v (ep z) *
+        ((aIn v z w + (rise v z w - aIn v z w) : ℕ) : ℤ) +
+          φ v (ep z) * ((fall v z w - dIn v z w : ℕ) : ℤ))) +
+        run.endAmount (fun z w => ∑ v ∈ U, φ v (ep z) * (dIn v z w : ℤ)) := by
+    rw [← Run.endAmount_add]
+    congr 1
+    funext z w
+    rw [← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun v _ => ?_
+    have aLe : aIn v z w ≤ rise v z w := by
+      simp only [aIn]; split
+      · exact Nat.min_le_right _ _
+      · exact le_rfl
+    have dLe : dIn v z w ≤ fall v z w := Nat.min_le_right _ _
+    rw [Nat.add_sub_cancel' aLe]
+    simp only [keyRise, keyFall, rise, fall] at dLe ⊢
+    push_cast [Nat.cast_sub dLe]
+    ring
+  have inflowLe : run.endAmount (fun z w => ∑ k ∈ U, max (ρ k (ep z)) 0 * (aIn k z w : ℤ)) ≤
+      run.endAmount (fun z w => ∑ v ∈ U, max (ρ v (getCurrentEpoch z.state).toNat) 0 *
+        ((inflow v z w : ℤ) + (if up z v = false then keyRise v.toNat z w else 0))) :=
+    run.endAmount_mono_of_le _ _ fun z w => Finset.sum_le_sum fun k _ => by
+      refine Int.mul_le_mul_of_nonneg_left ?_ (le_max_right _ _)
+      by_cases h : up z k = true
+      · simp only [aIn, h, ↓reduceIte, Bool.true_eq_false]
+        have := Nat.min_le_left (inflow k z w) (rise k z w)
+        omega
+      · simp only [aIn, h, Bool.false_eq_true, ↓reduceIte, keyRise, rise]
+        have := Int.natCast_nonneg (inflow k z w)
+        omega
+  have dueLe : run.endAmount (fun z w => ∑ v ∈ U, φ v (ep z) * (dIn v z w : ℤ)) ≤
+      run.endAmount (fun z w => ∑ v ∈ U, max (φ v (getCurrentEpoch z.state).toNat) 0 *
+        (due v z w : ℤ)) :=
+    run.endAmount_mono_of_le _ _ fun z w => Finset.sum_le_sum fun v _ => by
+      have d0 := Int.natCast_nonneg (dIn v z w)
+      have dLe : (dIn v z w : ℤ) ≤ due v z w := by exact_mod_cast Nat.min_le_left _ _
+      calc φ v (ep z) * (dIn v z w : ℤ) ≤ max (φ v (ep z)) 0 * (dIn v z w : ℤ) :=
+            Int.mul_le_mul_of_nonneg_right (le_max_left _ _) d0
+        _ ≤ max (φ v (ep z)) 0 * (due v z w : ℤ) :=
+            Int.mul_le_mul_of_nonneg_left dLe (le_max_right _ _)
+  have rhs : run.endAmount (fun z _ => ((αR (off z) : ℕ) : ℤ) * (partOf restPart z : ℕ) +
+      ((αF (off z) : ℕ) : ℤ) * (partOf fallPart z : ℕ)) =
+      ((PinBranchDrift.runEndPartWeightedAt config fin windowEnd restPart αR run : ℕ) : ℤ) +
+        ((PinBranchDrift.runEndPartWeightedAt config fin windowEnd fallPart αF run : ℕ) : ℤ) := by
+    rw [PinBranchDrift.runEndPartWeightedAt_eq_endAmount,
+      PinBranchDrift.runEndPartWeightedAt_eq_endAmount, ← Run.endAmount_add]
+    congr 1
+    funext z _
+    simp only [partOf]
+    split <;> push_cast <;> ring
+  rw [rhs] at bound
+  change run.endAmount (fun z w => ∑ v ∈ U,
+      (ρ v (ep z) * keyRise v.toNat z w + φ v (ep z) * keyFall v.toNat z w)) ≤ _
+  rw [lhs]
+  rw [Nat.cast_add]
+  linarith
 
 end EthLib.Consensus.Models.Network.PinDeepKeyPath
