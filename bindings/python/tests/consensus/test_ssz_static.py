@@ -135,7 +135,7 @@ def test_unknown_container():
 
 @pytest.mark.parametrize(
     "container, size",
-    [("ValidatorPQRegistrationRequest", 190), ("BuilderPQRegistrationRequest", 104)],
+    [("ValidatorPQRegistrationRequest", 198), ("BuilderPQRegistrationRequest", 108)],
 )
 def test_pq_registration_request_size(container, size):
     # The pinned Heze spec gives each request the size of its predeploy contract record.

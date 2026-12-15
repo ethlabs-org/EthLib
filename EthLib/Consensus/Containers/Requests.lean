@@ -141,6 +141,8 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address of a source, to register PQ data for it.
 
+Its encoding is the 198-byte record of the validator predeploy contract.
+
 The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment.
 
 A target other than the source asks to consolidate the source into it at the PQ fork.
@@ -149,7 +151,7 @@ Such a consolidation sends zero PQ data and a zero sweep threshold.
 
 A self-registration's sweep threshold is stored without a check.
 
-Spec 60f972c2b states it in heze/beacon-chain.md:138–157. -/
+Upstream-ready 3cfe84014 states it in heze/beacon-chain.md:136–155. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
@@ -198,6 +200,8 @@ instance : SszType ValidatorPQRegistration :=
       ⟨validatorIndex, targetIndex, pqData, sweepThreshold, slot⟩)
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
+
+Its encoding is the 108-byte record of the builder predeploy contract.
 
 The data has 40 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
 structure BuilderPQRegistrationRequest where

@@ -471,7 +471,7 @@ The published spec pin above does not move.
 The rule, as EthLib now states it from PQ:
 
 - A validator deposit reaches `computeValidatorDepositPubkey key credentials` (`compute_validator_deposit_pubkey`).
-  A BLS-named key gives SHAKE256 of the 48 key bytes, the 32 credential bytes and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02`; an XMSS-named key gives `key[12:]`, whatever the credentials.
+  A BLS-named key gives SHAKE256 of the 48 key bytes, the 32 credential bytes and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02`; an XMSS-named key gives `key[8:]`, whatever the credentials.
 - `applyPendingDeposit`, the pass of `processPendingDeposits`, `processDepositRequest` and the pending-deposit lookup of `processValidatorPreregistrationRequest` use that key.
   Builder deposits keep `compute_deposit_pubkey`.
 - At the upgrade, `computePendingDeposits` renames a deposit for an existing validator to that validator's XMSS key, keeps a BLS-named deposit for an unknown key, and removes an XMSS-named deposit for an unknown key.
@@ -495,7 +495,7 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
    Its scope is exactly that: a zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
    The carried follow-on in this example is BLS-named; the theorem also applies to an XMSS-named pending deposit satisfying the same premises.
-   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 12 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
+   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 8 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
    `validatorDepositRecordPubkey_legacy_eq` shows why it does not join the validator of a deposit with other credentials: two legacy deposits with one bound key have one BLS key and one set of credentials, or SHAKE256 collides (`Shake256Collision`).
 4. `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers keep their statements: a deposit still creates a validator only under the key it searched and found absent.
 5. `upgradeToPq_pendingAmount`: the pending amounts after the upgrade plus those of the removed deposits are the amounts before; `keptAtPqUpgrade_eq_false_iff` names the removed ones (XMSS-named, no validator), which the upstream note calls not valid before the upgrade.
@@ -985,7 +985,7 @@ The finding is traced through the definitions and kernel-checked below; it is no
 From Altair, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Transition/Totality/CandidateDraws.lean`) asked that every validator's 48-byte key pass BLS `KeyValidate` at each sync-period end.
 A sync period is 256 epochs on mainnet, about 27 hours, and 8 epochs on minimal.
 From PQ the keys that the fork writes never pass that check:
-- the upgrade writes `requestPubkey key`, 12 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
+- the upgrade writes `requestPubkey key`, 8 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
 - a PQ deposit writes the same form (`depositRecordPubkey`, through `applyPendingDeposit`);
 - a first byte of `0x00` has no compression bit, so `G1.uncompress` rejects it (BLS signature draft, Appendix C.2, step 2).
 
@@ -4709,7 +4709,7 @@ No deposit writes a registration any more.
 
 - `depositRecordPubkey fork key` (`Transition/Operations.lean`) is the 48-byte key by which a deposit names its validator: the key itself before PQ, and `requestPubkey (computeDepositPubkey key)` from PQ.
   `depositTargetPosition` is the first validator with that 48-byte key.
-  EthLib compares the 48-byte request form, not the 36-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
+  EthLib compares the 48-byte request form, not the 40-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
   The new validator's own key is `depositRecordPubkey`, so a deposit that reaches no validator adds a key that no validator has (`depositRecordPubkey_not_mem`), which the frame laws read.
 - `getValidatorFromDeposit`, `addValidatorToRegistryAltair` and `addValidatorToRegistry` take the XMSS key and VRF root of the new validator, by default `Validator.zeroKey`, which no layout before PQ reads.
   Every lemma about `addValidatorToRegistry` is stated for any keys (`{xmssPubkey vrfRoot}`); its other premises and conclusions are unchanged.
@@ -4770,7 +4770,7 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   `LegacyRequests` proves that it agrees with the pin's `pubkey[12:]` lookup on a registry in request form:
   - `processWithdrawalRequest_legacy` and `processConsolidationRequest_legacy`: a request with a legacy key returns `.ok state`, with no premise on the registry;
   - `findValidatorByPubkey_legacy`: a legacy key names no validator in request form;
-  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes.
+  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 40 bytes.
   `ConsolidationAccepted` gains the field `current`: from PQ neither key is legacy.
 - Statements that change:
   - `builderBalanceSum_processBuilderDepositRequest_pq` takes `useBuilderPreregistration state request = some checked`.

@@ -1099,7 +1099,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 ### The key premise of the draws holds only before PQ
 
 - In Lean, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Consensus/Proofs/Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Totality/CandidateDraws.lean`) asks `.altair ≤ fork ∧ fork < .pq` in place of `.altair ≤ fork`.
-  From PQ the upgrade and PQ deposits write 12 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
+  From PQ the upgrade and PQ deposits write 8 zero bytes and an XMSS key into the key field, which BLS key validation rejects.
   So the old arm failed at a reached sync-period end whose ready stages succeed and whose registry holds such a key.
   `processEpoch_exists_ok_of_run`, `PqRunInputs.epochInputs`, `ChainHolds.advanceSlotAcross_exists_ok`, `ChainHolds.processSlotsAcross_exists_ok`, `processSlotsAcross_exists_ok_of_chain`, `_of_chain_pqMainnet` and `HeldHeadAdvanceInputs.advance` held only vacuously there; the theorems of `Totality/Run.lean` and `_of_chain_mainnet` stop before PQ by `EpochsBeforePq`.
   The premise is weaker; a producer that refuted the guard with `.altair ≤ fork` alone takes its first half, and the statements of the readers do not change.
