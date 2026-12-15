@@ -807,7 +807,11 @@ The margin covers twice `x`'s core of `e + 1` and twice the carry and churn boun
 
 It adds `2R + 3F` to reach the update, and `2R + 3F + 3NM` to reach the last slots.
 
-The honest members counted at a run's update must be active at `e + 2` there. -/
+The honest members counted must be active at `e + 2` at `x`.
+
+From PQ no step moves that activity, since `e + 2` is within `MAX_SEED_LOOKAHEAD` of `x`.
+
+Slashing does not enter: a slashed core member stays in the core and in the premise's count. -/
 theorem quorum_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (three : preset.ATTESTING_SET_EPOCHS = 3) {x : BeaconState preset .pq}
     (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
@@ -830,13 +834,12 @@ theorem quorum_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       (committees.flatMap Array.toList).toFinset.card ≤ N)
     (churns : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
-      ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
-    (active : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
-      ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
       getCurrentEpoch update = getCurrentEpoch x →
-      ∀ v ∈ honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
-        ∃ validator, update.validators.data[v.toNat]? = some validator ∧
-          isActiveValidator validator (getCurrentEpoch update + 2) = true)
+      ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (active : ∀ v ∈ honest.filter
+      (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
+      isActiveAt x (getCurrentEpoch x + 2) v.toNat = true)
     (margin : 2 * stake (fun v => balanceAt x v.toNat)
           (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
         2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F) +
@@ -858,12 +861,71 @@ theorem quorum_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   refine quorum_of_margins (C := C) lookahead three sized nodup honest rises falls bounded count
     (by omega) ?_
   intro t run mid update input updateEpoch readEq
-  refine ⟨?_, churns t run mid update input, ?_⟩
-  · rw [readEq]
-    exact active t run mid update input updateEpoch
+  refine ⟨?_, churns t run mid update input updateEpoch, ?_⟩
+  · -- Activity at `e + 2` is fixed at `x`, and the update input has the validators of a later
+    -- state of the run.
+    rw [readEq]
+    intro v member
+    obtain ⟨after, computed, pre, -, -, same, -, -⟩ := input.heldCore_after (pq := Nat.le_refl _)
+    have toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩ := pre.snoc (Step.slot computed)
+    have fixed : getCurrentEpoch x + 2 ≤ activityFixedEpoch x := by
+      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add,
+        show (2 : UInt64).toNat = 2 from rfl]
+      have := Nat.mod_le ((getCurrentEpoch x).toNat + 2) (2 ^ 64)
+      have := Nat.mod_lt ((getCurrentEpoch x).toNat + 2) (show 0 < 2 ^ 64 by decide)
+      omega
+    have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (Nat.le_refl _)
+      (getCurrentEpoch x + 2) fixed v.toNat
+    rw [active v member] at kept
+    obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp kept
+    refine ⟨validator, ?_, ?_⟩
+    · rw [← same]
+      exact found
+    · rw [updateEpoch]
+      exact isActive
   · have moved := updateMargin_of_x lookahead three input updateEpoch readEq honest
       (S := 2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F + 3 * (N * M)))
       rises falls (by omega)
     omega
+
+/-- The slot committees at a state with sets within the sizes have at most a slot's share.
+
+That share is `⌈(CORE_SIZE + ORBIT_SIZE) / SLOTS_PER_EPOCH⌉` members. -/
+theorem committees_card_le_of_sized {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (sized : AttestingSetsSized config state) {committees : List (Array ValidatorIndex)}
+    (read : (List.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat).mapM
+      (fun position => getBeaconCommittee state state.slot position.toUInt64) = .ok committees) :
+    (committees.flatMap Array.toList).toFinset.card ≤
+      (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+        (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat := by
+  obtain ⟨members, found, card⟩ := committees_card_le_slotCommitteeMembers read
+  refine card.trans ?_
+  cases setOk : getAttestingSet state pq (computeEpochAtSlot preset state.slot) with
+  | ok attestingSet =>
+    obtain ⟨core, orbit⟩ := sized pq _ attestingSet setOk
+    exact (size_slotCommitteeMembers_le_of_attestingSet pq setOk found).trans
+      (Nat.div_le_div_right (by omega))
+  | error _ =>
+    -- No set is read, so there are no active indices to cut.
+    have bound := size_slotCommitteeMembers_le_ceil found
+    simp only [getActiveValidatorIndices, pq, ↓reduceDIte, setOk, List.length_nil,
+      Nat.zero_add] at bound
+    exact bound.trans (Nat.div_le_div_right (by omega))
+
+/-- Every state that a run from `x` reaches keeps `x`'s sizes.
+
+So its slot committees are bounded as in `committees_card_le_of_sized`.
+
+This discharges the premise `count` of `quorum_of_x`. -/
+theorem count_of_run {x : BeaconState preset .pq} (sized : AttestingSetsSized config x) :
+    ∀ (t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩) →
+    ∀ committees : List (Array ValidatorIndex),
+      (List.range (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      (committees.flatMap Array.toList).toFinset.card ≤
+        (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat +
+          (preset.SLOTS_PER_EPOCH.toNat - 1)) / preset.SLOTS_PER_EPOCH.toNat :=
+  fun _ ⟨run⟩ _ read => committees_card_le_of_sized (Nat.le_refl _)
+    (run.attestingSetsSized sized) read
 
 end EthLib.Consensus
