@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The anchor's registry room follows from the run from genesis
+
+pq-orbit-swarm task 448. The registry grows by at most `MAX_DEPOSITS · SLOTS_PER_EPOCH` per epoch through Electra, from block deposits, plus `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch from Electra on.
+
+- New (`Proofs/Transition/RegistryGrowth.lean`): `blockDepositCount_le`, `advanceSlotAcross_validators_size_le`, `Step.validators_size_le`, `Run.validators_size_le_blocks` and `Run.validators_size_le`.
+- New (`Proofs/ForkChoice/AnchorRegistryRoomRun.lean`): `AnchorRegistryRoom.of_run`, `AnchorRegistryRoom.of_genesis`, `AnchorRegistryRoom.of_genesis_mainnet` and `AnchorRegistryRoom.of_genesis_minimal`.
+- New: `_of_genesisRoom` forms of the six `Execution.confirmedWalk_end_on_honest_heads_pq*` headlines, of `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.callerEpochWindowsRead_of_run`, `Execution.quorumDriftWithin` and `Execution.quorumDriftWithin_of_pq`; each replaces `room` by a bound on the genesis registry and the horizon.
+
 ### The carries that PQ inherits are charged, not assumed
 
 pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it is removed, and each reader charges the inherited carry as a term read at a state.

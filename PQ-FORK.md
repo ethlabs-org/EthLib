@@ -8,6 +8,36 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The anchor's registry room follows from the run from genesis (pq-orbit-swarm task 448)
+
+**Status: proved; cross-family review pending.**
+`AnchorRegistryRoom preset anchorState horizon` was a premise of the fast-confirmation headlines and their supporting readers.
+On a run from genesis to the anchor it now follows from a bound on the genesis registry and the horizon.
+
+**Every path that appends to the registry, and its most per epoch.**
+- The block-deposit path: `processDeposit`, from Phase 0 to Electra, adds at most one validator per deposit and at most `MAX_DEPOSITS` deposits per block (`processBlock_validators_size_le`, `blockDepositCount_le`); in Electra `applyDeposit` still adds a new validator directly.
+  A run has at most one block per slot (`Run.blockCount_le_epochs`).
+  From Fulu a block holds no deposit, and from Gloas the list limit is 0.
+- The pending-deposit pass of the epoch, from Electra on, PQ included: at most `MAX_PENDING_DEPOSITS_PER_EPOCH` (`advanceSlot_validators_size_le`).
+- Every upgrade keeps the size of the registry (`upgradeNext_validators_size_eq`); deposit requests only queue, builder deposits and the Gloas onboarding join the builders, and the Heze and PQ registrations are lists apart.
+
+So the per-epoch maximum is 512 on mainnet (128 on minimal) through Deneb, 528 (144) in Electra, and 16 from Fulu to PQ.
+This corrects the task's estimate, which counted 16 per epoch from genesis.
+The bound used is the uniform true rate, `MAX_DEPOSITS · SLOTS_PER_EPOCH` per epoch touched plus `MAX_PENDING_DEPOSITS_PER_EPOCH` per epoch crossed (`Run.validators_size_le`, on a run from any state, at every fork).
+
+**The room.**
+`AnchorRegistryRoom.of_run` derives the room from a run to the anchor, and `AnchorRegistryRoom.of_genesis` from a run from genesis, which starts at epoch 0.
+On mainnet and minimal, `AnchorRegistryRoom.of_genesis_mainnet` and `_minimal` take a genesis registry of at most `2^20`, the anchor within the horizon, and a horizon below `2^30` epochs, about 13,000 years on mainnet; `2^20 + 512 · 2^30 + 16 · 2^30 < 2^40`.
+At 16 per epoch the reach would be about `2^36` epochs; the pre-Gloas block deposits bring it to about `2^31`.
+
+**Corollaries.**
+Each reader that holds a run from genesis to the anchor gets an `_of_genesisRoom` form that replaces `room` by the genesis bound and keeps every other premise:
+the six `Execution.confirmedWalk_end_on_honest_heads_pq*` headlines (the mainnet and minimal forms take the decided bound), `Execution.isAncestor_getHead_of_duty_epoch_or_accountable`, `Execution.callerEpochWindowsRead_of_run`, `Execution.quorumDriftWithin` and `Execution.quorumDriftWithin_of_pq`.
+No landed statement changes.
+Readers without a run from genesis to the anchor keep the premise form: the `pin*` readers hold `Genesis` but no run to `anchorState`; `callInvariant_step`, `confirmedRoot_covers` and `StepCtx` run from an arbitrary state; the store-level lemmas have no run.
+
+**Follow-up, not part of this task.** Once pq-orbit-swarm tasks 374 and 381 land, the same corollary discharges `AnchorRegistryRoom` in `CoreBalanceLaw` and `AccountableDriftBoundPq`.
+
 ## Mainnet and minimal PQ theorems take a configuration with a finite schedule (pq-orbit-swarm task 436)
 
 `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), and so do the forks from Gloas on.
@@ -2633,7 +2663,7 @@ The premises that were gated on a fork are stated without the gate.
 | `pqFits` | four attesting sets at the PQ cap fit a Gwei value | proved on both presets (`windowVoterStakeFits_mainnet`, `_minimal`) | L1 |
 | `ringWindow : RingWindow preset` | the ring window of the preset | proved on both presets (`RingWindow.mainnet`, `RingWindow.minimal`) | |
 | `weights : config.HeadWeightsFit preset (2 * 10 ^ 17)` | the head weights of the configuration fit | proved on both (`Config.headWeightsFit_mainnet`, `_minimal`) | |
-| `room : AnchorRegistryRoom preset anchorState horizon` | the anchor's registry leaves room up to the horizon | an assumption on the anchor, as from Gloas | |
+| `room : AnchorRegistryRoom preset anchorState horizon` | the anchor's registry leaves room up to the horizon | an assumption on the anchor, as from Gloas; the `_of_genesisRoom` forms derive it from the run from genesis ([entry](#the-anchors-registry-room-follows-from-the-run-from-genesis-pq-orbit-swarm-task-448)) | |
 
 `ledger`, `exits` and `balance` replace the two premises `pinned` and `pinOrGuard` of the theorem before Gloas, whose guard route (`justifiedPinned_of_setting`) holds from Electra up to Gloas only.
 The headline derives the pin from them with `justifiedPinned_of_pq_setting`.
