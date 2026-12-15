@@ -111,9 +111,11 @@ theorem withdrawable_gt_of_kept {f g : Fork} {x : BeaconState preset f} {z : Bea
 
 At each step, a validator the step gives an exit leaves at least that late, or has no activation.
 
-It is a premise of the deep producer, not yet proved; its discharge is a filed follow-up task.
+It holds on every run from PQ: `pinExitsLate_of_pq` discharges it (pq-orbit-swarm task 467).
 
-It is believed true, since every path that assigns an exit in the PQ model meets it.
+The deep producer reads it from that lemma on its run from the call's split, with no premise.
+
+Every path that assigns an exit in the PQ model meets it.
 
 `initiateValidatorExit` goes through the exit churn (`initiateValidatorExit_exitEpoch_first`).
 
