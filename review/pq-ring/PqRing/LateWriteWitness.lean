@@ -32,7 +32,9 @@ With `x = pre = heze`, `z = t` the upgrade's output and `KChain.refl` from `L₀
 
 This is a consistency check, not a run from genesis.
 
-The state repeats keys across fields, and its credentials are not execution credentials.
+The nine validator BLS public keys are distinct.
+
+All nine validators share the same 0x02 compounding withdrawal credentials.
 
 The proof follows `BoundaryControl.upgrade_ok`, with nine validators in place of eight.
 -/
