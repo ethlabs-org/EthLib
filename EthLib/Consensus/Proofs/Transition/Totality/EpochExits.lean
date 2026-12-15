@@ -1027,64 +1027,36 @@ theorem bookingCost_append (one two : List (Nat × Nat)) :
 def bidCap (preset : Preset) : Nat :=
   max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat preset.MIN_ACTIVATION_BALANCE.toNat
 
-/-- The largest bid of an admission at a fork: `bidCap` before PQ.
+/-- The largest bid of an admission at a fork: `bidCap` at every fork.
 
-From PQ compounding credentials can store a cap up to `MAX_EFFECTIVE_BALANCE_PQ`. -/
-def bidCapAt (preset : Preset) (fork : Base.Fork) : Nat :=
-  if .pq ≤ fork then max preset.MAX_EFFECTIVE_BALANCE_PQ.toNat (bidCap preset) else bidCap preset
+PQ keeps Electra's caps since spec c49bb00df, so the fork no longer changes it. -/
+def bidCapAt (preset : Preset) (_fork : Base.Fork) : Nat :=
+  bidCap preset
 
 private theorem getMaxEffectiveBalance_le_bidCap (validator : Validator) :
     (getMaxEffectiveBalance preset validator).toNat ≤ bidCap preset := by
   unfold getMaxEffectiveBalance bidCap
   split <;> omega
 
-/-- From Electra, the cap of a validator is at most the largest bid of its fork.
-
-From PQ a stored cap is at most `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- From Electra, the cap of a validator is at most the largest bid of its fork. -/
 theorem withdrawalMaxEffectiveBalance_le_bidCapAt (electra : .pectra ≤ fork)
     (validator : Validator) :
     (withdrawalMaxEffectiveBalance preset fork validator).toNat ≤ bidCapAt preset fork := by
-  have old := getMaxEffectiveBalance_le_bidCap (preset := preset) validator
-  unfold withdrawalMaxEffectiveBalance bidCapAt
-  by_cases pq : Fork.pq ≤ fork
-  · by_cases compounding : hasCompoundingWithdrawalCredential validator <;>
-      simp only [pq, electra, compounding, decide_true, Bool.true_and, Bool.false_eq_true,
-        ↓reduceIte]
-    · split
-      · rename_i within
-        have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-        simp only [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
-        exact Nat.le_trans within.2 (Nat.le_max_left _ _)
-      · unfold bidCap
-        omega
-    · exact Nat.le_trans old (Nat.le_max_right _ _)
-  · simp only [pq, decide_false, Bool.false_and, Bool.false_eq_true, electra, ↓reduceIte]
-    exact old
+  simp only [withdrawalMaxEffectiveBalance, bidCapAt, electra, ↓reduceIte]
+  exact getMaxEffectiveBalance_le_bidCap validator
 
 /-- The largest bid of a fork is at most that of PQ, the largest at any fork. -/
 theorem bidCapAt_le_largest (fork : Base.Fork) :
-    bidCapAt preset fork ≤ bidCapAt preset .pq := by
-  unfold bidCapAt
-  split <;> simp only [show Fork.pq ≤ Fork.pq from Nat.le_refl _, ↓reduceIte] <;> omega
+    bidCapAt preset fork ≤ bidCapAt preset .pq :=
+  Nat.le_refl _
 
 /-- Take the bound of a validator's effective balance.
 
-From Electra it is at most the largest bid of its fork.
-
-From PQ a compounding bound also covers `MAX_EFFECTIVE_BALANCE_ELECTRA`, within `bidCap`. -/
+From Electra it is at most the largest bid of its fork. -/
 theorem capBoundAt_le_bidCapAt (electra : .pectra ≤ fork) (v : Validator) :
     (capBoundAt preset fork v).toNat ≤ bidCapAt preset fork := by
-  have within := withdrawalMaxEffectiveBalance_le_bidCapAt (preset := preset) electra v
-  unfold capBoundAt
-  split
-  · rename_i pq
-    have electraCap : preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ bidCapAt preset fork := by
-      unfold bidCapAt bidCap
-      simp only [pq.1, ↓reduceIte]
-      omega
-    simp only [max]
-    split <;> assumption
-  · exact within
+  rw [capBoundAt_eq_withdrawalMaxEffectiveBalance]
+  exact withdrawalMaxEffectiveBalance_le_bidCapAt electra v
 
 /-- A write of a validator with the same effective balance keeps the effective balances. -/
 private theorem effectiveBalances_putValidator {state : BeaconState preset fork} {index : Nat}
@@ -1333,10 +1305,9 @@ theorem consolidationEnvelope_le_epochConsolidationCharge (config : Config)
   unfold epochConsolidationCharge
   have capLe : bidCapAt preset fork ≤ 2 ^ 64 - 1 := by
     unfold bidCapAt bidCap
-    have := preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt
     have := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat_lt
     have := preset.MIN_ACTIVATION_BALANCE.toNat_lt
-    split <;> omega
+    omega
   exact Nat.mul_le_mul (Nat.add_le_add_right (Nat.min_le_left _ _) _)
     (Nat.add_le_add_right (Nat.div_le_div_right capLe) 1)
 

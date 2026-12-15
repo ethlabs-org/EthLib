@@ -388,7 +388,7 @@ def BlockStep.mainnet : BlockStep :=
   { supply := 10 ^ 9, effective := 16 * 32 * 10 ^ 9, ceiling := 2 ^ 32,
     -- In each epoch, the rewards for the attestations of active validators are at most 6 ETH.
     --
-    -- A validator that leaves the active set costs about 2 ETH, once, at the 8192 ETH cap.
+    -- A validator that leaves the active set costs about 0.5 ETH, once, at the 2048 ETH cap.
     --
     -- The registry load at the top of the chain is 21,004,288, so 42 million ETH covers them all.
     --
@@ -427,7 +427,7 @@ def BlockStep.mainnetAt (last : Fork) : BlockStep :=
 theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : fork ≤ last) :
     (BlockStep.mainnetAt last).Covers Preset.mainnet BlockLimits.mainnet
       (RunStart.mainnet startEpoch) (2 ^ 57) 6500 fork := by
-  have largest : Preset.mainnet.largestEffectiveBalance = 8192 * 10 ^ 9 := by decide
+  have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have perIncrement : Preset.mainnet.largestPerIncrement = 2023907 := by
@@ -457,7 +457,7 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
     rw [root57, perIncrement]
     cases fork <;> decide
   have departure : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 2072480768 else 1998463598) := by
+      (if .pq ≤ fork then 518120192 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, increment, perIncrement]
     cases fork <;> decide
@@ -648,7 +648,7 @@ theorem ScenarioEnds.flagNumerator {f n} (ends : ScenarioEnds checks f n) {steps
 
 /-- The step of a block on a mainnet chain with PQ blocks, at a budget of `2^57` Gwei.
 
-Under `TotalActiveFloor`, the block orbit weight is at most 1393230062551040 Gwei.
+Under `TotalActiveFloor`, the block orbit weight is at most 348307515637760 Gwei.
 
 The epoch orbit allowance at flag weight 56 is 10891518894144 Gwei.
 
@@ -657,7 +657,7 @@ def BlockStep.pqMainnet : BlockStep :=
   { supply := 10 ^ 9, effective := 16 * 32 * 10 ^ 9, ceiling := 2 ^ 32,
     rewards := 3116 * 10 ^ 9, epochOrbit := 10891518894144, departures := 43530983 * 10 ^ 9,
     cap := 76029 * 10 ^ 9,
-    orbit := 1393230062551040,
+    orbit := 348307515637760,
     whistle := 791 * 10 ^ 12, slashed := 41 * 10 ^ 16,
     allowance := ⟨10 ^ 15, 2 ^ 23⟩,
     reserve := ⟨10 ^ 13, 2 ^ 14⟩ }
@@ -666,7 +666,7 @@ def BlockStep.pqMainnet : BlockStep :=
 theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
     BlockStep.pqMainnet.Covers Preset.mainnet BlockLimits.mainnet (RunStart.mainnet startEpoch)
       (2 ^ 57) 1894 fork := by
-  have largest : Preset.mainnet.largestEffectiveBalance = 8192 * 10 ^ 9 := by decide
+  have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
   have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have perIncrement : Preset.mainnet.largestPerIncrement = 2023907 := by
@@ -694,7 +694,7 @@ theorem blockStep_covers_pqMainnet (startEpoch : Nat) (fork : Fork) :
     rw [root57, perIncrement]
     cases fork <;> decide
   have departure (fork : Fork) : Preset.mainnet.departureReward fork =
-      (if .pq ≤ fork then 2072480768 else 1998463598) := by
+      (if .pq ≤ fork then 518120192 else 499615900) := by
     unfold Preset.departureReward Preset.departureWeight
     rw [largest, increment, perIncrement]
     cases fork <;> decide
@@ -814,7 +814,7 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
 
 /-- PQ `get_base_reward_per_increment` reads all active stake, including stake outside the set.
 
-At weight 56 the count estimate is at most 10,884,609,863,680 Gwei. -/
+At weight 56 the count estimate is at most 2,721,152,465,920 Gwei. -/
 theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Preset.mainnet fork}
     (pq : .pq ≤ fork) (floor : TotalActiveFloor Config.mainnet state)
     {prev : AttestingSet Preset.mainnet} {total per : Gwei}
@@ -822,7 +822,7 @@ theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Pre
     (rewardTotal : getBaseRewardTotal Config.mainnet state = .ok total)
     (perOk : getBaseRewardPerIncrement Preset.mainnet total = .ok per)
     (budgeted : total.toNat ≤ 2 ^ 57) :
-    orbitIssuance prev.orbitCandidateCount.toNat (8192 * per.toNat) ≤ 10884609863680 := by
+    orbitIssuance prev.orbitCandidateCount.toNat (2048 * per.toNat) ≤ 2721152465920 := by
   have countFloor := floor pq _ (.inl rfl) _ _ read rewardTotal
   have product := count_mul_perIncrement_le (key := 64000000000) (by decide : 0 < 16000000000) countFloor
   have perValue := toNat_getBaseRewardPerIncrement perOk
@@ -833,7 +833,7 @@ theorem epochOrbitFits_of_floor_pqMainnet {fork : Fork} {state : BeaconState Pre
   rw [root] at rootLe
   have paired : prev.orbitCandidateCount.toNat * per.toNat ≤ 1518500260 := by omega
   -- The cap in increments is divisible by 64, so the count side loses no precision here.
-  have scaled : 8192 * per.toNat * 56 / 64 = per.toNat * 7168 := by omega
+  have scaled : 2048 * per.toNat * 56 / 64 = per.toNat * 1792 := by omega
   rw [orbitIssuance, scaled, ← Nat.mul_assoc]
   omega
 
@@ -874,11 +874,11 @@ theorem horizon_half_pqChainMainnet (fork : Fork) (startEpoch : Nat) (spent : Ch
       (((RunStart.mainnet startEpoch).spend spent).scores)
       (capMaxAt Preset.mainnet fork).toNat ∧
     Preset.mainnet.rewardsCeiling (2 ^ 57) (capMaxAt Preset.mainnet fork).toNat < 2 ^ 63 := by
-  refine ⟨Nat.le_trans (by decide : 1894 ≤ 562949) (Preset.horizon_mainnet_pq fork), ?_⟩
+  refine ⟨Nat.le_trans (by decide : 1894 ≤ 2250000) Preset.horizon_mainnet, ?_⟩
   have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   refine Nat.lt_of_le_of_lt (Preset.mainnet.rewardsCeiling_mono _
-    (capMaxAt_le_pq CapOrder.mainnet fork)) ?_
+    (capMaxAt_le_electra CapOrder.mainnet)) ?_
   simp only [Preset.rewardsCeiling, Preset.baseRewardCeiling, root]
   decide
 
@@ -890,13 +890,13 @@ theorem scaledRewardsFit_pqChainMainnet (fork : Fork) {scale : Nat}
     Preset.mainnet.baseRewardCeiling (capMaxAt Preset.mainnet fork).toNat * 26 < 2 ^ 38 * 64 ∧
     Preset.mainnet.rewardsCeilingPq (2 ^ 57) scale (capMaxAt Preset.mainnet fork).toNat < 2 ^ 64 := by
   refine ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Preset.mainnet.baseRewardCeiling_mono
-    (capMaxAt_le_pq CapOrder.mainnet fork))) orbitDeltaFit_mainnet, ?_⟩
+    (capMaxAt_le_electra CapOrder.mainnet))) orbitDeltaFit_mainnet, ?_⟩
   rw [Preset.rewardsCeilingPq_of_le _ room]
   have root : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat.sqrt = 31622 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   apply Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.div_le_div_right
     (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right 56 (Preset.mainnet.baseRewardCeiling_mono
-      (capMaxAt_le_pq CapOrder.mainnet fork))))) _)
+      (capMaxAt_le_electra CapOrder.mainnet))))) _)
   simp only [Preset.baseRewardCeiling, root]
   decide
 
@@ -934,7 +934,7 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
       getBaseRewardPerIncrement Preset.mainnet total = .ok per ∧
       ∀ scored, EpochTrace (EpochStage.action Config.mainnet checks) [.justification, .inactivity]
         state scored → OrbitHeadFit Config.mainnet scored pq prev.orbitCandidateCount.toNat
-          (8192 * per.toNat) ∧ OrbitScaleFit scored pq 10256 ∧ BaseRewardRoom scored := by
+          (2048 * per.toNat) ∧ OrbitScaleFit scored pq 10256 ∧ BaseRewardRoom scored := by
   have size := holds.bounded.size_le
   change state.validators.data.size ≤ 4194304 + 2 * spent.load at size
   have load := spentLe.2
@@ -977,13 +977,13 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
     have capped := UInt64.le_iff_toNat_le.mp <| UInt64.le_trans
       (holds.shaped.capped _ (Array.getElem_mem (xs := state.validators.data) inside))
       (capBoundAt_le_capMaxAt .mainnet fork _)
-    simp only [capMaxAt, pq, ↓reduceIte] at capped
-    have fits : 8192 * per.toNat < 2 ^ 64 := by
+    simp only [capMaxAt_of_pq pq] at capped
+    have fits : 2048 * per.toNat < 2 ^ 64 := by
       have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
       change per.toNat ≤ 10 ^ 9 * 64 / (10 ^ 9 : Nat).sqrt at perLe
       rw [root] at perLe
       omega
-    obtain ⟨b, ok, le⟩ := getBaseReward_le_mul (state := state) (cap := 8192 * 10 ^ 9)
+    obtain ⟨b, ok, le⟩ := getBaseReward_le_mul (state := state) (cap := 2048 * 10 ^ 9)
       altair perOk fits (Array.getElem?_eq_getElem inside) capped
     obtain rfl := Except.ok.inj (ok.symm.trans computed)
     exact le
@@ -1006,7 +1006,7 @@ private theorem movedRoom_of_rewardedSupply {fork : Fork} {state moved : BeaconS
     (funded : ∀ rewarded, EpochTrace (action Config.mainnet checks) [.justification, .inactivity, .rewards]
       state rewarded → balanceSum rewarded + pendingDepositSum rewarded < 2 ^ 63)
     (computed : run (action Config.mainnet checks) (readyStages ++ [.syncCommittees, .proposerLookahead])
-      state = .ok moved) : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+      state = .ok moved) : 3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
       exitChurnCeiling Config.mainnet moved < 2 ^ 64 := by
   have trace := run_ok_iff.mp computed
   obtain ⟨before, updated, head, update, tail⟩ := cut.mp (show EpochTrace _
@@ -1025,7 +1025,7 @@ private theorem movedRoom_of_rewardedSupply {fork : Fork} {state moved : BeaconS
   have same : effectiveBalanceSum moved = effectiveBalanceSum updated := by
     unfold effectiveBalanceSum; rw [kept.1]
   change effectiveBalanceSum updated * 3 ≤ balanceSum updated * 4 at ratio
-  change 3 * 8192000000000 + (128000000000 + effectiveBalanceSum moved + 1000000000) < 2 ^ 64
+  change 3 * 2048000000000 + (128000000000 + effectiveBalanceSum moved + 1000000000) < 2 ^ 64
   omega
 
 /-- Mainnet `process_attesting_set_update` has room for three caps and one exit churn ceiling.
@@ -1041,7 +1041,7 @@ theorem ChainHolds.movedRoom_pqMainnet {fork : Fork} {state moved : BeaconState 
       state pq scale count bound)
     (computed : EpochTrace.run (EpochStage.action Config.mainnet checks)
       (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved) :
-    3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat + exitChurnCeiling Config.mainnet moved <
+    3 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling Config.mainnet moved <
       2 ^ 64 := by
   apply movedRoom_of_rewardedSupply holds.invariant _ computed
   intro rewarded trace
@@ -1113,7 +1113,7 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
     change total.toNat ≤ 2 ^ 57 at budget
     have countFit := epochOrbitFits_of_floor_pqMainnet pq floor prevOk totalOk perOk budget
     have inputs : PqEpochSupplyInputs Config.mainnet checks (2 ^ 57) 10891518894144 c pq
-        10256 prev.orbitCandidateCount.toNat (8192 * per.toNat) := by
+        10256 prev.orbitCandidateCount.toNat (2048 * per.toNat) := by
       refine ⟨fun scored trace => ⟨(head scored trace).1,
         fun set read => ((head scored trace).2.1 set read).2.2⟩, 19456 * 10 ^ 9,
         previous _, fun curve read => ?_⟩
@@ -1124,7 +1124,7 @@ private theorem ScenarioEnds.epochs {f n} {startEpoch blocks : Nat} {spent : Cha
       rw [root]
       change _ ≤ 24296004096 + 10891518894144
       have smaller := Nat.min_le_left (orbitIssuance prev.orbitCandidateCount.toNat
-        (8192 * per.toNat)) (orbitIssuanceRootSlack Preset.mainnet 10256 (2 ^ 57)
+        (2048 * per.toNat)) (orbitIssuanceRootSlack Preset.mainnet 10256 (2 ^ 57)
           (19456 * 10 ^ 9) total.toNat)
       omega
     have horizon := horizon_half_pqChainMainnet r.fork startEpoch spent
@@ -1151,12 +1151,12 @@ inductive ScenarioChain (checks : SignatureChecks) (f : ForkedBeaconState Preset
       ScenarioChain checks f (count + 1) (spent + blockSpend signed.message.body) ⟨fork, after⟩
 
 private theorem scenarioCap {fork} {s : BeaconState Preset.mainnet fork} (shaped : Shaped s)
-    (i : Nat) : effectiveAt ⟨fork, s⟩ i ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    (i : Nat) : effectiveAt ⟨fork, s⟩ i ≤ Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
   by_cases inside : i < s.validators.data.size
   · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
     exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
       ((UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt .mainnet fork _)).trans
-        (capMaxAt_le_pq .mainnet fork))
+        (capMaxAt_le_electra .mainnet))
   · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
 
 /-- Each block's charge follows from the chain before it, without assuming its own charge. -/
@@ -1196,7 +1196,8 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
       fun _ read => getBaseRewardTotal_le_budget (advancedHolds.bounded.size_le.trans run.load.1)
         (advancedHolds.bounded.effective_le run elapsed) (by decide) read
     have charge : PqBlockCharge Config.mainnet checks (orbitFloorBound Preset.mainnet
-        Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat (2 ^ 57)) r signed after := by
+        Config.mainnet
+          Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat (2 ^ 57)) r signed after := by
       apply PqBlockCharge.of_floor (by decide)
       · intro pq s read
         cases Except.ok.inj (advancedOk.symm.trans read)
@@ -1223,7 +1224,7 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
 
 /-- On mainnet, after a chain of blocks that may be at PQ, the advance succeeds, over 1894 epochs.
 
-The chain's blocks charge the orbit within `orbitFloorBound` at the 8192 ETH cap.
+The chain's blocks charge the orbit within `orbitFloorBound` at the 2048 ETH cap.
 
 `PqBlockCharge.of_floor` gives that under the scenario assumption `TotalActiveFloor`.
 

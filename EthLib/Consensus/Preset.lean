@@ -200,8 +200,6 @@ structure Preset where
   ATTESTING_SET_EPOCHS : UInt64
   /-- From PQ: the most validators that the core or the orbit of an attesting set lists. -/
   ATTESTING_SET_LIMIT : UInt64
-  /-- From PQ: the largest maximum effective balance that compounding credentials can store. -/
-  MAX_EFFECTIVE_BALANCE_PQ : UInt64
   /-- From PQ: the most attestations in one block.
 
   It replaces `MAX_ATTESTATIONS_ELECTRA`. -/
@@ -324,7 +322,6 @@ def mainnet : Preset where
   PTC_SIZE_PQ := 2 ^ 5
   ATTESTING_SET_EPOCHS := 3
   ATTESTING_SET_LIMIT := 2 ^ 14
-  MAX_EFFECTIVE_BALANCE_PQ := 2 ^ 13 * 10 ^ 9
   MAX_ATTESTATIONS_PQ := 2 ^ 4
   MAX_ATTESTATION_SIGNATURES_PER_BLOCK := 2 ^ 10
   MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK := 2 ^ 7

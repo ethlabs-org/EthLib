@@ -408,8 +408,7 @@ private theorem active_stake_le_window_of_prefix {g x a y : ForkedBeaconState pr
       rw [UInt64.le_iff_toNat_le] at bound
       -- Before PQ the cap does not read the stored bytes.
       have noPq : ¬ Fork.pq ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans earlyA (by decide))
-      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, noPq, decide_false,
-        Bool.false_and, Bool.false_eq_true, ↓reduceIte] at bound
+      simp only [withdrawalMaxEffectiveBalance, getMaxEffectiveBalance] at bound
       split at bound
       · split at bound <;> omega
       · omega
@@ -5375,8 +5374,8 @@ private theorem intervalGain_active_path {g x y : ForkedBeaconState preset}
     have bound := capped w (Array.mem_of_getElem? after)
     have notElectra : ¬ Fork.pectra ≤ y.fork := Nat.not_le_of_lt early
     have notPq : ¬ Fork.pq ≤ y.fork := Nat.not_le_of_lt (Nat.lt_trans early (by decide))
-    simp only [withdrawalMaxEffectiveBalance, notElectra, notPq, decide_false, Bool.false_and,
-      Bool.false_eq_true, ↓reduceIte] at bound
+    simp only [withdrawalMaxEffectiveBalance, notElectra,
+      ↓reduceIte] at bound
     simpa only [effectiveAt, after, Option.map_some, Option.getD_some] using
       UInt64.le_iff_toNat_le.mp bound
   simp only [before, Option.map_some, Option.getD_some]

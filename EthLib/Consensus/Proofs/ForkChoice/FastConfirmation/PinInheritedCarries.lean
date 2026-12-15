@@ -38,11 +38,11 @@ def pinConsolidationChurn (config : Config) (preset : Preset) : ℕ :=
   (roundToIncrement preset
     (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat
 
-/-- The envelope over `epochs` epochs is the two churns per epoch and two PQ caps. -/
+/-- The envelope over `epochs` epochs is the two churns per epoch and two caps. -/
 theorem pinExitEnvelope_eq_churns (config : Config) (preset : Preset) (epochs : ℕ) :
     pinExitEnvelope config preset epochs =
       epochs * (pinExitChurn config preset + pinConsolidationChurn config preset) +
-        2 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
+        2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
   rfl
 
 /-- **The departure queues' carries at a split state.**
@@ -68,13 +68,13 @@ def PinInheritedCarries (config : Config) (checks : SignatureChecks)
     (opens ≤ (split.earliestConsolidationEpoch electra).toNat →
       (split.consolidationBalanceToConsume electra).toNat ≤ pinConsolidationChurn config preset)
 
-/-- On mainnet one epoch's exit churn at `pinCoreTotal` is 2,048 ETH. -/
-theorem pinExitChurn_mainnet : pinExitChurn Config.mainnet Preset.mainnet = 2048 * 10 ^ 9 := by
+/-- On mainnet one epoch's exit churn at `pinCoreTotal` is 512 ETH. -/
+theorem pinExitChurn_mainnet : pinExitChurn Config.mainnet Preset.mainnet = 512 * 10 ^ 9 := by
   decide
 
-/-- On mainnet one epoch's consolidation churn at `pinCoreTotal` is 1,024 ETH. -/
+/-- On mainnet one epoch's consolidation churn at `pinCoreTotal` is 256 ETH. -/
 theorem pinConsolidationChurn_mainnet :
-    pinConsolidationChurn Config.mainnet Preset.mainnet = 1024 * 10 ^ 9 := by
+    pinConsolidationChurn Config.mainnet Preset.mainnet = 256 * 10 ^ 9 := by
   decide
 
 end EthLib.Consensus.Models.Network

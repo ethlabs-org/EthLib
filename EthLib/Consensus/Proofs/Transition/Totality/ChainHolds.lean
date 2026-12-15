@@ -1826,7 +1826,7 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
-      3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + exitChurnCeiling config moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling config moved < 2 ^ 64
 
 /-- From PQ, the open inputs of the epoch of a chain, for some scale, count and bound. -/
 def PqEpochOpenAt (config : Config) (checks : SignatureChecks) (start : RunStart)

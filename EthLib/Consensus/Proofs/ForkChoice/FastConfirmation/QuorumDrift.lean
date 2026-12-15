@@ -116,14 +116,8 @@ private theorem run_boundaryEpoch {g : ForkedBeaconState preset}
       by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
       -- The epoch transition of that step sets the bands.
       --
-      -- The step does not cross into PQ, so no upgrade raises a cap.
       · exact ⟨last.state, fun _ => rfl, rfl,
-          hysteresis_of_run_slot genesis bands caps activation pre ok first
-            fun early late => by
-              rcases settled with before | after
-              · exact absurd late (Nat.not_le_of_lt before)
-              · rw [advanceSlotAcross_epoch_of_crossing ok early late] at after
-                exact absurd after (UInt64.lt_irrefl _),
+          hysteresis_of_run_slot genesis bands caps activation pre ok first,
           ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
       -- Any other state is in the epoch of the state before its last step, at the same fork.
       · have next := (advanceSlotAcross_cases ok).1
@@ -826,7 +820,7 @@ theorem Execution.quorumDriftWithin_of_pq
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
+    (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64)
     -- The withdrawability delays fit the upgrade to PQ.
     (delays : config.UpgradeDelayFits) :
     QuorumDriftWithin (e := e) horizon limit := by

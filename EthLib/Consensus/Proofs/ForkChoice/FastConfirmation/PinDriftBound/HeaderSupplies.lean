@@ -938,7 +938,7 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
     Nat.le_trans (Internal.effective_le_cap_pulled h fromFin tail v.toNat)
       (Internal.capAt_le_capFor config pulled anc fin v.toNat
         ((Internal.capAt_le_capMax (z := ⟨fork, pulled⟩) h.caps electra v.toNat).trans
-          (Internal.capMaxAt_le_electra h.caps h.beforePq)))
+          (Internal.capMaxAt_le_electra h.caps)))
   have incPos : 1 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     have := h.facts.incrementSize
     omega
@@ -1043,10 +1043,10 @@ private theorem cut_balance_core (h : Setting config checks g split fin pulled a
   · have headroom := Internal.rise_of_notKept h v.toNat kept
     have capped : balanceAt split v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
       (Internal.effectiveAt_le_capMax (toFin.append fromFin) h.genesis h.caps v.toNat).trans
-        (Internal.capMaxAt_le_electra h.caps h.beforePq)
+        (Internal.capMaxAt_le_electra h.caps)
     have cappedR : balanceAt pulled v.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
       (Internal.effectiveAt_le_capMax (toFin.append (fromFin.append tail)) h.genesis h.caps
-        v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)
+        v.toNat).trans (Internal.capMaxAt_le_electra h.caps)
     omega
 
 /-- A key that the shared run slashes is bounded by its finalized balance or by R's balance.
@@ -2475,7 +2475,7 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
   have aElectra : .pectra ≤ a.fork := Nat.le_trans electra (fork_le_of_chainSteps pre.chainSteps)
   have aPq : a.fork < .pq := Nat.lt_of_le_of_lt aFork h.beforePq
   have capEnd := (Internal.capAt_le_capMax h.caps aElectra i).trans
-    (Internal.capMaxAt_le_electra h.caps aPq)
+    (Internal.capMaxAt_le_electra h.caps)
   have toCC : Run config checks ⟨fork, split⟩ cc := pre0.snoc (Step.slot ok)
   have cFork : fork ≤ cc.fork := fork_le_of_chainSteps toCC.chainSteps
   have startEff : effectiveAt cc i ≤ PinTerms.capAt cc i :=

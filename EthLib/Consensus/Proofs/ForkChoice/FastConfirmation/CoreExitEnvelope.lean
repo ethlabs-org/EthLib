@@ -251,21 +251,8 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       obtain ⟨b', readB', up⟩ := toPulled.validatorCap_mono caps _ _ read
       obtain rfl := Option.some.inj (readB.symm.trans readB')
       have bal := pre.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? read)
-      have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := by
-        unfold capBoundAt
-        split
-        next h =>
-          apply UInt64.toNat_inj.mp
-          rw [UInt64.toNat_max]
-          apply Nat.max_eq_left
-          simp only [withdrawalMaxEffectiveBalance, pq, h.2, decide_true, Bool.true_and, ↓reduceIte]
-          split
-          next valid =>
-            rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt
-              (valid.2.trans_lt preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt)]
-            exact valid.1
-          next => exact Nat.le_refl _
-        next => rfl
+      have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := 
+        capBoundAt_eq_withdrawalMaxEffectiveBalance b
       rw [floor] at up
       refine ⟨(Array.getElem?_eq_some_iff.mp readB).1, cohort, ?_⟩
       simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using
@@ -282,7 +269,7 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
 
 Its effective balance at the split is at most its cap, which the pulled branch keeps or raises. -/
 private theorem pinPrice_le_capAt {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
-    (caps : CapOrder preset) (pq : .pq ≤ fork) {fin split pulled : BeaconState preset fork}
+    (caps : CapOrder preset) {fin split pulled : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, split⟩)
     (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) {i : ValidatorIndex}
     (cohort : pinCohortMember pulled fin i.toNat = true) :
@@ -292,21 +279,8 @@ private theorem pinPrice_le_capAt {g : ForkedBeaconState preset} (genesis : Gene
   | some v =>
     obtain ⟨b, readB, up⟩ := toPulled.validatorCap_mono caps _ _ read
     have bal := pre.effectiveBalance_le_capBoundAt genesis caps v (Array.mem_of_getElem? read)
-    have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := by
-      unfold capBoundAt
-      split
-      next h =>
-        apply UInt64.toNat_inj.mp
-        rw [UInt64.toNat_max]
-        apply Nat.max_eq_left
-        simp only [withdrawalMaxEffectiveBalance, pq, h.2, decide_true, Bool.true_and, ↓reduceIte]
-        split
-        next valid =>
-          rw [Nat.toUInt64_eq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt
-            (valid.2.trans_lt preset.MAX_EFFECTIVE_BALANCE_PQ.toNat_lt)]
-          exact valid.1
-        next => exact Nat.le_refl _
-      next => rfl
+    have floor : capBoundAt preset fork b = withdrawalMaxEffectiveBalance preset fork b := 
+      capBoundAt_eq_withdrawalMaxEffectiveBalance b
     rw [floor] at up
     simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using
       UInt64.le_iff_toNat_le.mp (UInt64.le_trans bal up)
@@ -329,7 +303,7 @@ On the call's branch the pulled cohort holds every departure. -/
 theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ 2 * 10 ^ 17)
+      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ≤ 2 * 10 ^ 17)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (slots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     -- An assumption on the run: the departure queues' carries at the split.
@@ -484,10 +458,10 @@ theorem pinRunExitLaw_of_run {g : ForkedBeaconState preset} (genesis : Genesis c
       intro i member
       rcases (Finset.mem_filter.mp (rest member)).2 with cohort | absent
       · simp only [cohort, ↓reduceIte]
-        exact pinPrice_le_capAt genesis caps pq pre toPulled cohort
+        exact pinPrice_le_capAt genesis caps pre toPulled cohort
       · by_cases cohort : pinCohortMember pulled fin i.toNat = true
         · simp only [cohort, ↓reduceIte]
-          exact pinPrice_le_capAt genesis caps pq pre toPulled cohort
+          exact pinPrice_le_capAt genesis caps pre toPulled cohort
         · simp [cohort, pinPrice, balanceAt, absent]
     refine (Finset.sum_le_sum priced).trans ?_
     rw [← Finset.sum_filter]

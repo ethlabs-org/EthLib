@@ -1417,7 +1417,7 @@ structure StepCtx {g : ForkedBeaconState preset}
   caps : CapOrder preset
   -- Four attesting sets at the PQ cap fit the window weight in a Gwei value.
   pqFits : .pq ≤ fork →
-    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64
+    4 * preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64
   -- From PQ the near receivers' committee windows read, an open assumption on the run.
   --
   -- It is asked only for a parent at or after the slot of the anchor block.

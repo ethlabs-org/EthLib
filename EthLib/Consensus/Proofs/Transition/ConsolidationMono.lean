@@ -1068,17 +1068,17 @@ Then a booking amount is at most `bidCapAt` of its fork.
 
 So it is at most `bidCapAt preset .pq`.
 
-That holds since from PQ a stored cap reaches `MAX_EFFECTIVE_BALANCE_PQ`.
+That holds since PQ keeps Electra's caps.
 
-A request then charges at most `requestChargeCapped`, 256 epochs on mainnet.
+A request then charges at most `requestChargeCapped`, 64 epochs on mainnet.
 
-A block charges at most `blockChargeCapped`, 512 epochs on mainnet.
+A block charges at most `blockChargeCapped`, 128 epochs on mainnet.
 
-The epoch side is `epochConsolidationChargeCapped`, 1,576,960 epochs on mainnet.
+The epoch side is `epochConsolidationChargeCapped`, 394,240 epochs on mainnet.
 
-An epoch of 32 blocks then charges the queue at most 1,593,344 epochs.
+An epoch of 32 blocks then charges the queue at most 398,336 epochs.
 
-From a low anchor, `FAR_FUTURE_EPOCH` is then about `1.2e13` epochs away, about `1.4e8` years.
+From a low anchor, `FAR_FUTURE_EPOCH` is then about `4.6e13` epochs away, about `5.6e8` years.
 
 Every state that a run from genesis reaches has capped effective balances. -/
 
@@ -1090,12 +1090,12 @@ def requestChargeCapped (preset : Preset) : Nat :=
 def blockChargeCapped (preset : Preset) : Nat :=
   preset.MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD.toNat * requestChargeCapped preset
 
-/-- On mainnet a block charges the queue at most 512 epochs with capped balances. -/
-theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 512 := by decide
+/-- On mainnet a block charges the queue at most 128 epochs with capped balances. -/
+theorem blockChargeCapped_mainnet : blockChargeCapped Preset.mainnet = 128 := by decide
 
-/-- On mainnet an epoch charges the queue at most 1,576,960 epochs with capped balances. -/
+/-- On mainnet an epoch charges the queue at most 394,240 epochs with capped balances. -/
 theorem epochConsolidationChargeCapped_mainnet :
-    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 1576960 := by decide
+    epochConsolidationChargeCapped Preset.mainnet Config.mainnet = 394240 := by decide
 
 /-- From Electra, an effective balance within its credential cap is at most `bidCapAt .pq`. -/
 private theorem effectiveBalance_le_bidCapAt {s : BeaconState preset fork}
@@ -1545,11 +1545,11 @@ It is `max (queueEnd x) (epochOf y + 1 + MAX_SEED_LOOKAHEAD)`, plus the charges.
 
 The second term of the `max` is read at the final state, so it can advance by one each epoch.
 
-On mainnet, with the capped charges and 32 blocks an epoch, its charges add 1,593,344 per epoch.
+On mainnet, with the capped charges and 32 blocks an epoch, its charges add 398,336 per epoch.
 
-From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `1.75e13` epochs.
+From a low anchor it stays below `FAR_FUTURE_EPOCH` for about `4.6e13` epochs.
 
-That is about 213 million years at 384 seconds an epoch.
+That is about 560 million years at 384 seconds an epoch.
 
 There is no uniform horizon from an arbitrary reached anchor, whose queue end may be near FAR. -/
 def runCeilingCapped (epochCharge blocks : Nat) (x y : ForkedBeaconState preset) : Nat :=

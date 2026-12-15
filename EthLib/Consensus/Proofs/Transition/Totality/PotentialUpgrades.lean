@@ -417,8 +417,7 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
     have order := UInt64.le_iff_toNat_le.mp caps.activation
     -- Before PQ the bound is the cap, and before Electra the cap is the least balance.
     rw [capBoundAt_of_lt_pq (show Fork.dencun < .pq by decide)] at cap
-    simp only [withdrawalMaxEffectiveBalance, show ¬Fork.pq ≤ Fork.dencun by decide,
-      decide_false, Bool.false_and, Bool.false_eq_true,
+    simp only [withdrawalMaxEffectiveBalance,
       show ¬Fork.pectra ≤ Fork.dencun by decide, ↓reduceIte] at cap
     omega
   have first := queuePreActivations_le epoch queued least

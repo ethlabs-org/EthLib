@@ -1,5 +1,8 @@
 """Price task 322's bridge change and report task 324's separate branch weights."""
 
+# `python3 matrix.py > matrix.md` writes the committed output.
+# On the capped ring of pq-orbit c49bb00df: `PIN_CAP=2048 python3 matrix.py > matrix_electra.md`.
+
 import importlib.util
 from itertools import product
 from pathlib import Path
@@ -38,7 +41,7 @@ def gain_loss(model, groups, churn, joining):
     gain = joining + 624 * model.UPWARD_BAND + 576 * credit_max + crossing
     gain += churn + proposer + total // 4096
     loss = falls + 32 * (model.INC + 2 * model.DOWNWARD_BAND)
-    loss += min(proposer, 8 * (8192 - 32) * model.GWEI)
+    loss += min(proposer, 8 * (model.CAP - 32) * model.GWEI)
     assert 2 * gain + 3 * loss == model.quorum_reserve(groups, churn, joining)
     return gain, loss
 
@@ -84,11 +87,15 @@ def main():
         " Projected 80% | Projected 90% |"
     )
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-    for (name, groups, churn, joining, core, turnover), expected in zip(
+    # The signs of the before/after cells, by row label, for the capped summary.
+    signs = {}
+    for (name, groups, churn, joining, core, turnover), landed in zip(
         model.ROWS, model.EXPECTED, strict=True
     ):
         gain, loss = gain_loss(model, groups, churn, joining)
-        assert 2 * gain + 3 * loss == expected
+        # The landed totals are at the 8,192 ETH cap; `PIN_CAP` reprices them.
+        expected = model.quorum_reserve(groups, churn, joining)
+        assert model.CAP != 8192 or expected == landed
         for trace in (False, True):
             for depth in (4, 2):
                 before = model.allowance(expected, depth, trace)
@@ -115,11 +122,37 @@ def main():
                 ]
                 label = name + (" + trace" if trace else "")
                 print(f"| {label} | {depth} | " + " | ".join(map(model.eth, values)) + " |")
-    print(
-        "\nIn the before/after columns, threshold confirms in all cells; free seat confirms except"
-    )
-    print("the trace at 80% at both depths. Quiet, 512 compounding and heavy orbits never confirm.")
-    print("Signs are unchanged. Non-partial repricing remains OPEN in BridgeFits.")
+                for share, cell in (
+                    (80, values[0]),
+                    (80, values[1]),
+                    (90, values[2]),
+                    (90, values[3]),
+                ):
+                    signs.setdefault(label, set()).add((depth, share, cell > 0))
+    if model.CAP == 8192:
+        print(
+            "\nIn the before/after columns, threshold confirms in all cells; free seat confirms"
+            " except"
+        )
+        print(
+            "the trace at 80% at both depths."
+            " Quiet, 512 compounding and heavy orbits never confirm."
+        )
+        print("Signs are unchanged. Non-partial repricing remains OPEN in BridgeFits.")
+    else:
+        # The summary at another cap is read from the cells above.
+        print("\nIn the before/after columns, by row:")
+        for label, cells in signs.items():
+            passing = sorted({(d, p) for d, p, ok in cells if ok}, key=lambda c: (-c[0], c[1]))
+            failing = sorted({(d, p) for d, p, ok in cells if not ok}, key=lambda c: (-c[0], c[1]))
+            if not failing:
+                verdict = "confirms in every cell"
+            elif not passing:
+                verdict = "confirms in no cell"
+            else:
+                verdict = "confirms at " + ", ".join(f"d{d} / {p}%" for d, p in passing)
+            print(f"- {label}: {verdict}.")
+        print("Non-partial repricing remains OPEN in BridgeFits.")
     print("These five registries do not establish a free-seat claim at mainnet registry size.")
     print("Task 324's composition/activation analysis qualifies that claim separately.")
 

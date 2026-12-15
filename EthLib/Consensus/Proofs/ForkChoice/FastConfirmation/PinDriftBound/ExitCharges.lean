@@ -1450,14 +1450,14 @@ theorem capAt_of_found {z : ForkedBeaconState preset} {i : ℕ} {v : Validator}
   rw [found]
   have after : ¬ Fork.pq ≤ z.fork := Nat.not_le_of_lt early
   by_cases compounds : hasCompoundingWithdrawalCredential v = true <;>
-    simp [withdrawalMaxEffectiveBalance, electra, after, getMaxEffectiveBalance, compounds]
+    simp [withdrawalMaxEffectiveBalance, electra, getMaxEffectiveBalance, compounds]
 
 /-- The activation balance and the largest balance are whole numbers of increments. -/
 theorem cap_values_aligned (aligned : MaxEffectiveBalancesAligned preset) :
     preset.MIN_ACTIVATION_BALANCE.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 ∧
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 :=
   ⟨by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.1,
-    by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2.1⟩
+    by simpa [UInt64.toNat_mod] using congrArg UInt64.toNat aligned.2.2⟩
 
 /-- A key's cap is a whole number of increments. -/
 theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
@@ -1465,25 +1465,11 @@ theorem capAt_aligned (aligned : MaxEffectiveBalancesAligned preset)
     (found : z.state.validators.data[i]? = some w) :
     PinTerms.capAt z i % preset.EFFECTIVE_BALANCE_INCREMENT.toNat = 0 := by
   have values := Internal.cap_values_aligned aligned
-  by_cases early : z.fork < .pq
-  · rw [Internal.capAt_of_found electra early found]
-    split <;> first | exact values.1 | exact values.2
-  -- From PQ a compounding cap is a stored number of increments, or the Electra cap.
-  have pq : Fork.pq ≤ z.fork := Nat.le_of_not_lt early
   unfold PinTerms.capAt
   rw [found]
-  simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance]
-  by_cases compounds : hasCompoundingWithdrawalCredential w = true
-  · simp only [pq, decide_true, compounds, Bool.and_self, ↓reduceIte]
-    split
-    · rename_i range
-      have small := (preset.MAX_EFFECTIVE_BALANCE_PQ).toNat_lt
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (show _ < 2 ^ 64 by omega)]
-      exact Nat.mul_mod_left _ _
-    · exact values.2
-  · simp only [pq, decide_true, compounds, Bool.and_false, Bool.false_eq_true, ↓reduceIte, electra,
-      getMaxEffectiveBalance]
-    exact values.1
+  simp only [Option.map_some, Option.getD_some, withdrawalMaxEffectiveBalance, electra,
+    ↓reduceIte, getMaxEffectiveBalance]
+  split <;> first | exact values.1 | exact values.2
 
 /-- From Electra, the upgrades of a slot keep the withdrawal credentials at each position.
 

@@ -1029,9 +1029,8 @@ private theorem split_epoch_start_data (h : Setting config checks g split fin pu
       have crossing := earlier last (.last before last)
       have ok := DirectSafety.Apriori.Internal.slot_of_crossing last crossing
       apply hysteresis_of_run_slot h.genesis h.bands h.caps h.facts.activation before ok
-      · exact nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
-          (by simpa only [getCurrentEpoch_toNat] using crossing)
-      · exact fun _ pq => absurd pq (Nat.not_le_of_lt h.beforePq)
+      exact nextSlot_boundary_of_crossing (advanceSlotAcross_cases ok).1
+        (by simpa only [getCurrentEpoch_toNat] using crossing)
   have below : getCurrentEpoch p.state < FAR_FUTURE_EPOCH := UInt64.lt_iff_toNat_lt.mpr (by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots p.state; omega)
   have qEarly : q.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest.chainSteps)
@@ -2661,7 +2660,7 @@ private theorem beyond_keys (h : Setting config checks g split fin pulled anc co
     have capped (v : ValidatorIndex) : countedBalance counted v ≤
       preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
       (Internal.effectiveAt_le_capMax (shared.append (fromFin.append tailC)) h.genesis h.caps
-        v.toNat).trans (Internal.capMaxAt_le_electra h.caps h.beforePq)
+        v.toNat).trans (Internal.capMaxAt_le_electra h.caps)
     have highGain : (pinTerms config pulled anc fin).gainHigh = true :=
       gainHigh_eq_true_iff.mpr low
     have total := Finset.sum_le_card_nsmul

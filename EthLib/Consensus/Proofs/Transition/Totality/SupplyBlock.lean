@@ -3787,10 +3787,10 @@ theorem orbitFlagBound_le_floor {state : BeaconState preset fork} {c budget : Na
     rw [show 2 * 56 = 56 + 56 from rfl, Nat.add_mul, Nat.add_mul]
   exact (Nat.add_le_add previous current).trans shape.ge
 
-/-- With cap 8192 ETH and budget `2^57` Gwei, the mainnet orbit weight is about `1.39 * 10^15`. -/
+/-- With cap 2048 ETH and budget `2^57` Gwei, the mainnet orbit weight is about `3.48 * 10^14`. -/
 theorem orbitFloorBound_mainnet :
-    orbitFloorBound Preset.mainnet Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ.toNat
-      (2 ^ 57) = 1393230062551040 := by
+    orbitFloorBound Preset.mainnet Config.mainnet Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+      (2 ^ 57) = 348307515637760 := by
   have root : (2 ^ 57 : Nat).sqrt = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   unfold orbitFloorBound
   rw [root]

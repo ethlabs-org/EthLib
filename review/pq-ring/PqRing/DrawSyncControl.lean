@@ -71,8 +71,8 @@ noncomputable def drawState (fork : Fork) (late : .glamsterdam ≤ fork)
 /-- The validator at the Electra cap. -/
 def electraV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
 
-/-- The validator at the PQ cap. -/
-def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_PQ
+/-- The validator at the PQ cap, which is the Electra cap since spec c49bb00df. -/
+def pqV : Validator := activeAt Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA
 
 /-- The PQ state with `electraV`. -/
 noncomputable abbrev pqState := drawState .pq (by decide) #[electraV]
