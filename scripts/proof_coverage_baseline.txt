@@ -13143,7 +13143,16 @@ touched fusaka EthLib.Consensus.keepNew
 touched glamsterdam EthLib.Consensus.keepNew
 touched hegota EthLib.Consensus.keepNew
 touched pq EthLib.Consensus.keepNew
+touched phase0 EthLib.Consensus.keepsEth1Credentials
+touched altair EthLib.Consensus.keepsEth1Credentials
+touched bellatrix EthLib.Consensus.keepsEth1Credentials
+touched shapella EthLib.Consensus.keepsEth1Credentials
+touched dencun EthLib.Consensus.keepsEth1Credentials
+touched pectra EthLib.Consensus.keepsEth1Credentials
+touched fusaka EthLib.Consensus.keepsEth1Credentials
+touched glamsterdam EthLib.Consensus.keepsEth1Credentials
 touched hegota EthLib.Consensus.keepsEth1Credentials
+touched pq EthLib.Consensus.keepsEth1Credentials
 touched phase0 EthLib.Consensus.latestStarted
 touched altair EthLib.Consensus.latestStarted
 touched bellatrix EthLib.Consensus.latestStarted
