@@ -1693,217 +1693,6 @@ theorem popped_sum_le (window : RingWindow preset)
         obtain ⟨inP, uk⟩ := Finset.mem_filter.mp inK
         exact uk ▸ inPopped k inP
 
-open Classical in
-/-- **Departed next keys of `x` split into booked, queued and popped keys.**
-
-Take a state `y` of a tail from `x`, one epoch after the tail's state `z`, and a ledger to `z`.
-
-Take each next key of `x` that is unslashed at `y` and outside its recent cores.
-
-It is in one of three parts.
-
-Booked: its member's exit was set by the tail, lands by `y`'s epoch, and was charged.
-
-Queued: a validator of `x` with the key has its exit set there, landing by `y`'s epoch.
-
-Popped: an update of the ledger popped a member with the key.
-
-So the departed keys cost at most the three parts' least held prices. -/
-theorem departedNext_sum_le (window : RingWindow preset)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
-    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
-    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
-    (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
-    (split : pre.append rest = tail)
-    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
-    {churn : ℕ} {updates : List (BeaconState preset fork)}
-    (ledger : Run.CoreLedger pq pre z churn updates)
-    (departed : Finset BLSPubkey) (sub : departed ⊆ nextRefKeys x)
-    (left : ∀ k ∈ departed, k ∉ recentRefKeys y ∧ ¬ SlashedAt y k) :
-    ∑ k ∈ departed, (minWeight tail k).getD 0 ≤
-      ∑ k ∈ departed.filter (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
-          x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
-          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
-          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
-          ∃ charge ∈ tail.departureCharges, charge.index = v.toNat),
-        (minWeight tail k).getD 0 +
-      ∑ k ∈ departed.filter (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
-          old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat),
-        (minWeight tail k).getD 0 +
-      ∑ k ∈ departed.filter (fun k => ∃ u ∈ updates, ∃ v ∈ updatePopped config pq u,
-          ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
-        (minWeight tail k).getD 0 := by
-  classical
-  set f := fun k => (minWeight tail k).getD 0
-  -- Every departed key is in one of the three parts.
-  refine (Finset.sum_le_sum_of_subset (t := _ ∪ _ ∪ _) fun k inD => ?_).trans
-    ((Models.stake_union_le (w := f) _ _).trans
-      (Nat.add_le_add_right (Models.stake_union_le (w := f) _ _) _))
-  obtain ⟨notRecent, unslashed⟩ := left k inD
-  obtain ⟨v, start, old, found, key⟩ :=
-    mem_keysAt_justificationVoters pq (Finset.mem_filter.mp (sub inD)).1
-  obtain ⟨w, read, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
-  rcases departed_booked_or_popped window twoSlots genesis pq shared pre ledger rest next start
-      found read (sameKey.trans key ▸ notRecent) (sameKey.trans key ▸ unslashed) with
-    ⟨unset, assigned, landed, charge, charged, index⟩ | ⟨set, landed⟩ | ⟨i, h, popped⟩
-  · refine Finset.mem_union_left _ (Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inD, ?_⟩))
-    exact ⟨v, start, old, w, found, key, read, unset, assigned, landed, charge,
-      split ▸ charged, index⟩
-  · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
-    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq pq).validators _ old found
-    rw [read] at atY
-    cases atY
-    refine Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inD, ?_⟩))
-    exact ⟨old, Array.mem_toList_iff.mpr (Array.mem_of_getElem? found), key, set,
-      life.exitEpoch set ▸ landed⟩
-  · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inD, ?_⟩)
-    -- The popped member holds the key at its update, which the run after the update keeps.
-    have inP := popped
-    unfold updatePopped at inP
-    obtain ⟨-, validator, atU, -⟩ := Finset.mem_filter.mp inP
-    obtain ⟨mid, onRun, -, -⟩ := ledger.onRun i h
-    obtain ⟨n, validatorsEq, -, toN, -, -⟩ := Run.UpdateAt.post window pq onRun
-    obtain ⟨atN, readN, keyN⟩ := validators_getElem?_of_validatorKeys_prefix
-      (validatorKeys_prefix_and_distinct_of_chainSteps toN.chainSteps (.of_pq_le pq)).1 found
-    rw [validatorsEq, atU] at readN
-    cases readN
-    exact ⟨updates[i], List.getElem_mem h, v, popped, validator, atU, keyN.trans key⟩
-
-/-- **An exit that a tail sets on a member of `x`'s next core lands after the seed lookahead.**
-
-The member is active at `x` from its core's epoch on, with no exit there.
-
-A tail from `x` keeps activity up to `x`'s fixed epoch, `MAX_SEED_LOOKAHEAD` after its own.
-
-So an exit at or before that epoch would end an activity the tail keeps. -/
-theorem booked_lands_late (window : RingWindow preset)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
-    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
-    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
-    {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
-    {old : Validator} (found : x.validators.data[v.toNat]? = some old)
-    (unset : old.exitEpoch = FAR_FUTURE_EPOCH)
-    {w : Validator} (read : y.validators.data[v.toNat]? = some w)
-    (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
-    (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat := by
-  by_contra notLate
-  have activated := activated_of_heldCore window twoSlots genesis pq shared .nil start found
-  have bound := getCurrentEpoch_succ_lt_farFuture twoSlots x
-  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have seed := window.seedRoom
-  rw [window.lookahead] at seed
-  have one : (1 : UInt64).toNat = 1 := rfl
-  have nextNat : (getCurrentEpoch x + 1).toNat = (getCurrentEpoch x).toNat + 1 := by
-    rw [UInt64.toNat_add, one, Nat.mod_eq_of_lt (by omega)]
-  rw [UInt64.le_iff_toNat_le, nextNat] at activated
-  -- An epoch the tail keeps, where the member is active at `x` but not at `y`.
-  let e : Epoch := if w.exitEpoch ≤ getCurrentEpoch x + 1 then getCurrentEpoch x + 1
-    else w.exitEpoch
-  have exitSize := w.exitEpoch.toNat_lt_size
-  simp only [UInt64.size] at exitSize
-  have assignedNat : w.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
-    assigned (UInt64.toNat_inj.mp (same.trans farNat.symm))
-  -- `e` is past the exit and the core's epoch, and within the lookahead.
-  have eFacts : w.exitEpoch.toNat ≤ e.toNat ∧ (getCurrentEpoch x).toNat + 1 ≤ e.toNat ∧
-      e.toNat ≤ (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ∧
-      e.toNat < 2 ^ 64 - 1 := by
-    simp only [e]
-    split
-    · rename_i le
-      rw [UInt64.le_iff_toNat_le, nextNat] at le
-      rw [nextNat]
-      omega
-    · rename_i lt
-      rw [UInt64.le_iff_toNat_le, nextNat] at lt
-      omega
-  have fixed : e ≤ activityFixedEpoch x := by
-    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
-    omega
-  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq e fixed v.toNat
-  have atX : isActiveAt x e v.toNat = true := by
-    refine isActiveAt_of_unexited found unset ?_ ?_
-    · rw [UInt64.le_iff_toNat_le]
-      omega
-    · rw [UInt64.lt_iff_toNat_lt]
-      omega
-  have atY : isActiveAt y e v.toNat = false := by
-    cases h : isActiveAt y e v.toNat
-    · rfl
-    · obtain ⟨w', read', active⟩ := isActiveAt_eq_true_iff.mp h
-      rw [read] at read'
-      cases read'
-      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
-      have := UInt64.lt_iff_toNat_lt.mp active.2
-      omega
-  rw [kept, atX] at atY
-  cases atY
-
-open Classical in
-/-- **The membership drift's departures fit bookings, queued exits, pops and opening rotation.**
-
-Take the reference keys of `x` that are unslashed at `y` and outside its recent cores.
-
-Those outside `x`'s next core cost at most their stake at `x`, part of `openingRotation`.
-
-The rest cost at most the booked keys' least prices and the window's queued exits.
-
-They also add the ledger's popped stake. -/
-theorem departedRef_sum_le (window : RingWindow preset)
-    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
-    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
-    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
-    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
-    (clear : NoLegacyKeyCollision (shared.append tail))
-    (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
-    (split : pre.append rest = tail)
-    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
-    {churn : ℕ} {updates : List (BeaconState preset fork)}
-    (ledger : Run.CoreLedger pq pre z churn updates)
-    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) :
-    ∑ k ∈ ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y),
-        (minWeight tail k).getD 0 ≤
-      ∑ k ∈ ((((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y)).filter
-          (· ∈ nextRefKeys x)).filter (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1),
-          ∃ old w, x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
-          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
-          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
-          ∃ charge ∈ tail.departureCharges, charge.index = v.toNat),
-        (minWeight tail k).getD 0 +
-      windowQueuedCoreExitStake ⟨fork, x⟩ high +
-      (updates.map fun u =>
-        Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum +
-      Models.stake (effectiveWeight x) (refKeys x \ nextRefKeys x) := by
-  set D := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y)
-  have sub : D ⊆ refKeys x := fun k member =>
-    (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1
-  have outer := departed_sum_le_next tail D sub
-  have inner := departedNext_sum_le window twoSlots genesis pq shared tail pre rest split next
-    ledger (D.filter (· ∈ nextRefKeys x)) (fun k member => (Finset.mem_filter.mp member).2)
-    (fun k member => by
-      obtain ⟨inD, -⟩ := Finset.mem_filter.mp member
-      obtain ⟨inF, notRecent⟩ := Finset.mem_filter.mp inD
-      exact ⟨notRecent, (Finset.mem_filter.mp inF).2⟩)
-  have queued := queued_sum_le tail high ((D.filter (· ∈ nextRefKeys x)).filter fun k =>
-      ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
-        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat)
-    (fun k member =>
-      (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).2)
-    (fun k member => by
-      obtain ⟨old, inList, key, set, landed⟩ := (Finset.mem_filter.mp member).2
-      exact ⟨old, inList, key, set, by omega⟩)
-  have popped := popped_sum_le window genesis pq shared tail clear pre rest split ledger
-    ((D.filter (· ∈ nextRefKeys x)).filter fun k => ∃ u ∈ updates,
-      ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
-    (fun k member => (Finset.mem_filter.mp member).2)
-    (fun k member => by
-      have inD := (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1
-      exact (Finset.mem_filter.mp (Finset.mem_filter.mp inD).1).2)
-  dsimp only at outer
-  omega
-
 /-- A step of a run ends no later in epochs than the run. -/
 private theorem Run.contains_epoch_le {a b u v : ForkedBeaconState preset}
     {run : Run config checks a b} {step : Step config checks u v} (member : run.Contains step) :
@@ -2001,5 +1790,273 @@ theorem Run.CoreLedger.mem_of_prefix {fork : Fork} {pq : .pq ≤ fork}
     ((ledgerShort.epochAt i hi).trans (ledgerLong.epochAt i hj).symm))
   rw [same]
   exact List.getElem_mem hj
+
+/-- A member popped by a ledger update of a run from `x` holds its key from `x` there. -/
+private theorem popped_key (window : RingWindow preset) {fork : Fork} {pq : .pq ≤ fork}
+    {x m : BeaconState preset fork} {pre : Run config checks ⟨fork, x⟩ ⟨fork, m⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq pre m churn updates)
+    {i : ℕ} (h : i < updates.length) {v : ValidatorIndex}
+    (popped : v ∈ updatePopped config pq updates[i]) {old : Validator}
+    (found : x.validators.data[v.toNat]? = some old) :
+    ∃ w, updates[i].validators.data[v.toNat]? = some w ∧ w.pubkey = old.pubkey := by
+  have inP := popped
+  unfold updatePopped at inP
+  obtain ⟨-, validator, atU, -⟩ := Finset.mem_filter.mp inP
+  obtain ⟨mid, onRun, -, -⟩ := ledger.onRun i h
+  obtain ⟨n, validatorsEq, -, toN, -, -⟩ := Run.UpdateAt.post window pq onRun
+  obtain ⟨atN, readN, keyN⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps toN.chainSteps (.of_pq_le pq)).1 found
+  rw [validatorsEq, atU] at readN
+  cases readN
+  exact ⟨validator, atU, keyN⟩
+
+open Classical in
+/-- **Departed next keys of `x` split into held bookings, queued exits and pops.**
+
+Take a state `y` of a tail from `x`, one epoch after the tail's state `z`.
+
+Take a ledger to `z` and a ledger of the whole tail.
+
+Take each next key of `x` that is unslashed at `y` and outside its recent cores.
+
+It is in one of three parts.
+
+Booked and held: its member's exit was set by the tail, lands by `y`'s epoch, and was charged.
+
+Wherever that booking can be made, a held core has the key.
+
+Queued: a validator of `x` with the key has its exit set there, landing by `y`'s epoch.
+
+Popped: an update of the tail's ledger popped a member with the key.
+
+So the departed keys cost at most the three parts' least held prices. -/
+theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (split : pre.append rest = tail)
+    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
+    {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre z churn updates)
+    {churn' : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn' long)
+    (departed : Finset BLSPubkey) (sub : departed ⊆ nextRefKeys x)
+    (left : ∀ k ∈ departed, k ∉ recentRefKeys y ∧ ¬ SlashedAt y k) :
+    ∑ k ∈ departed, (minWeight tail k).getD 0 ≤
+      ∑ k ∈ departed.filter (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        (minWeight tail k).getD 0 +
+      ∑ k ∈ departed.filter (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
+          old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat),
+        (minWeight tail k).getD 0 +
+      ∑ k ∈ departed.filter (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+          ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
+        (minWeight tail k).getD 0 := by
+  classical
+  set f := fun k => (minWeight tail k).getD 0
+  -- Every departed key is in one of the three parts.
+  refine (Finset.sum_le_sum_of_subset (t := _ ∪ _ ∪ _) fun k inD => ?_).trans
+    ((Models.stake_union_le (w := f) _ _).trans
+      (Nat.add_le_add_right (Models.stake_union_le (w := f) _ _) _))
+  obtain ⟨notRecent, unslashed⟩ := left k inD
+  obtain ⟨v, start, old, found, key⟩ :=
+    mem_keysAt_justificationVoters pq (Finset.mem_filter.mp (sub inD)).1
+  obtain ⟨w, read, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+  -- A member popped by a ledger of a prefix of the tail is in the popped part.
+  have poppedPart : ∀ {m : BeaconState preset fork} {pre' : Run config checks ⟨fork, x⟩ ⟨fork, m⟩}
+      {rest' : Run config checks ⟨fork, m⟩ ⟨fork, y⟩} (_ : pre'.append rest' = tail) {c : ℕ}
+      {short : List (BeaconState preset fork)} (_ : Run.CoreLedger pq pre' m c short)
+      (i : ℕ) (h : i < short.length), v ∈ updatePopped config pq short[i] →
+        k ∈ departed.filter (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+          ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k) := by
+    intro m pre' rest' split' c short ledger' i h popped
+    obtain ⟨validator, atU, keyU⟩ := popped_key window ledger' h popped found
+    exact Finset.mem_filter.mpr ⟨inD, short[i],
+      Run.CoreLedger.mem_of_prefix split' ledger' ledgerTail (List.getElem_mem h),
+      v, popped, validator, atU, keyU.trans key⟩
+  rcases departed_booked_or_popped window twoSlots genesis pq shared pre ledger rest next start
+      found read (sameKey.trans key ▸ notRecent) (sameKey.trans key ▸ unslashed) with
+    ⟨unset, assigned, landed, charge, charged, index⟩ | ⟨set, landed⟩ | ⟨i, h, popped⟩
+  · by_cases always : ∀ (ms : BeaconState preset fork)
+        (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+        (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+        pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+          w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms
+    · refine Finset.mem_union_left _ (Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inD, ?_⟩))
+      exact ⟨v, start, old, w, found, key, read, unset, assigned, landed,
+        ⟨charge, split ▸ charged, index⟩, always⟩
+    · -- At some booking the key is not held, so its member was popped before it.
+      push Not at always
+      obtain ⟨ms, pre', rest', w', split', read', unexited', missing⟩ := always
+      rcases held_or_popped_at_booking window caps twoSlots genesis pq shared pre' start read'
+          unexited' with ⟨-, inNext⟩ | ⟨short, ledger', i, h, popped⟩
+      · obtain ⟨atMs, readMs, keyMs⟩ := validators_getElem?_of_validatorKeys_prefix
+          (validatorKeys_prefix_and_distinct_of_chainSteps pre'.chainSteps (.of_pq_le pq)).1 found
+        rw [read'] at readMs
+        cases readMs
+        refine absurd (Finset.mem_union_right _ ?_) missing
+        rw [← key, ← keyMs]
+        exact inNext fun slashed => unslashed
+          (slashedAt_forward rest' (.of_pq_le pq) (keyMs.trans key ▸ slashed))
+      · exact Finset.mem_union_right _ (poppedPart split' ledger' i h popped)
+  · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
+    obtain ⟨later, atY, life⟩ := (tail.registryLifecycle_of_pq pq).validators _ old found
+    rw [read] at atY
+    cases atY
+    refine Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inD, ?_⟩))
+    exact ⟨old, Array.mem_toList_iff.mpr (Array.mem_of_getElem? found), key, set,
+      life.exitEpoch set ▸ landed⟩
+  · exact Finset.mem_union_right _ (poppedPart split ledger i h popped)
+
+/-- **An exit that a tail sets on a member of `x`'s next core lands after the seed lookahead.**
+
+The member is active at `x` from its core's epoch on, with no exit there.
+
+A tail from `x` keeps activity up to `x`'s fixed epoch, `MAX_SEED_LOOKAHEAD` after its own.
+
+So an exit at or before that epoch would end an activity the tail keeps. -/
+theorem booked_lands_late (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
+    {old : Validator} (found : x.validators.data[v.toNat]? = some old)
+    (unset : old.exitEpoch = FAR_FUTURE_EPOCH)
+    {w : Validator} (read : y.validators.data[v.toNat]? = some w)
+    (assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat := by
+  by_contra notLate
+  have activated := activated_of_heldCore window twoSlots genesis pq shared .nil start found
+  have bound := getCurrentEpoch_succ_lt_farFuture twoSlots x
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have seed := window.seedRoom
+  rw [window.lookahead] at seed
+  have one : (1 : UInt64).toNat = 1 := rfl
+  have nextNat : (getCurrentEpoch x + 1).toNat = (getCurrentEpoch x).toNat + 1 := by
+    rw [UInt64.toNat_add, one, Nat.mod_eq_of_lt (by omega)]
+  rw [UInt64.le_iff_toNat_le, nextNat] at activated
+  -- An epoch the tail keeps, where the member is active at `x` but not at `y`.
+  let e : Epoch := if w.exitEpoch ≤ getCurrentEpoch x + 1 then getCurrentEpoch x + 1
+    else w.exitEpoch
+  have exitSize := w.exitEpoch.toNat_lt_size
+  simp only [UInt64.size] at exitSize
+  have assignedNat : w.exitEpoch.toNat ≠ 2 ^ 64 - 1 := fun same =>
+    assigned (UInt64.toNat_inj.mp (same.trans farNat.symm))
+  -- `e` is past the exit and the core's epoch, and within the lookahead.
+  have eFacts : w.exitEpoch.toNat ≤ e.toNat ∧ (getCurrentEpoch x).toNat + 1 ≤ e.toNat ∧
+      e.toNat ≤ (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ∧
+      e.toNat < 2 ^ 64 - 1 := by
+    simp only [e]
+    split
+    · rename_i le
+      rw [UInt64.le_iff_toNat_le, nextNat] at le
+      rw [nextNat]
+      omega
+    · rename_i lt
+      rw [UInt64.le_iff_toNat_le, nextNat] at lt
+      omega
+  have fixed : e ≤ activityFixedEpoch x := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat]
+    omega
+  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq e fixed v.toNat
+  have atX : isActiveAt x e v.toNat = true := by
+    refine isActiveAt_of_unexited found unset ?_ ?_
+    · rw [UInt64.le_iff_toNat_le]
+      omega
+    · rw [UInt64.lt_iff_toNat_lt]
+      omega
+  have atY : isActiveAt y e v.toNat = false := by
+    cases h : isActiveAt y e v.toNat
+    · rfl
+    · obtain ⟨w', read', active⟩ := isActiveAt_eq_true_iff.mp h
+      rw [read] at read'
+      cases read'
+      simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+      have := UInt64.lt_iff_toNat_lt.mp active.2
+      omega
+  rw [kept, atX] at atY
+  cases atY
+
+open Classical in
+/-- **The membership drift's departures fit bookings, queued exits, pops and opening rotation.**
+
+Take the reference keys of `x` that are unslashed at `y` and outside its recent cores.
+
+Those outside `x`'s next core cost at most their stake at `x`, part of `openingRotation`.
+
+The rest cost at most the booked keys' least prices and the window's queued exits.
+
+They also add the ledger's popped stake. -/
+theorem departedRef_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (split : pre.append rest = tail)
+    (next : (getCurrentEpoch y).toNat = (getCurrentEpoch z).toNat + 1)
+    {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre z churn updates)
+    {churn' : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn' long)
+    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    ∑ k ∈ ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y),
+        (minWeight tail k).getD 0 ≤
+      ∑ k ∈ ((((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y)).filter
+          (· ∈ nextRefKeys x)).filter (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1),
+          ∃ old w, x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        (minWeight tail k).getD 0 +
+      windowQueuedCoreExitStake ⟨fork, x⟩ high +
+      (long.map fun u =>
+        Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum +
+      Models.stake (effectiveWeight x) (refKeys x \ nextRefKeys x) := by
+  set D := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y)
+  have sub : D ⊆ refKeys x := fun k member =>
+    (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1
+  have outer := departed_sum_le_next tail D sub
+  have inner := departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split
+    next ledger ledgerTail (D.filter (· ∈ nextRefKeys x))
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member => by
+      obtain ⟨inD, -⟩ := Finset.mem_filter.mp member
+      obtain ⟨inF, notRecent⟩ := Finset.mem_filter.mp inD
+      exact ⟨notRecent, (Finset.mem_filter.mp inF).2⟩)
+  have queued := queued_sum_le tail high ((D.filter (· ∈ nextRefKeys x)).filter fun k =>
+      ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
+        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat)
+    (fun k member =>
+      (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).2)
+    (fun k member => by
+      obtain ⟨old, inList, key, set, landed⟩ := (Finset.mem_filter.mp member).2
+      exact ⟨old, inList, key, set, by omega⟩)
+  have popped := popped_sum_le window genesis pq shared tail clear tail .nil rfl ledgerTail
+    ((D.filter (· ∈ nextRefKeys x)).filter fun k => ∃ u ∈ long,
+      ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member => by
+      have inD := (Finset.mem_filter.mp (Finset.mem_filter.mp member).1).1
+      exact (Finset.mem_filter.mp (Finset.mem_filter.mp inD).1).2)
+  dsimp only at outer
+  omega
+
 
 end EthLib.Consensus.DirectSafety
