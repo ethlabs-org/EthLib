@@ -609,6 +609,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `PinDeepJoint.active_or_idle_of_fallWeightA_pos`: a key with a positive fall weight on A at an end is active at the end's epoch, or was not active at the epoch before it.
 - New: `PinDeepJoint.active_or_idle_of_fallWeightB_pos`: the same on B, from the counted core or a later update of B.
 - New: `PinDeepJoint.pinUpcomingAt_of_active_now`, `upcoming_or_idle_of_fallWeightA_pos` and `upcoming_or_idle_of_fallWeightB_pos`: a key with a positive fall weight at an end is upcoming there, for a window that reaches the end's epoch, or was idle at the epoch before it.
+- New: `PinDeepJoint.exits_after_of_active_later`: from PQ, a key active at a later state in an epoch from a state's on exits after that state's epoch.
 - New: `effective_le_at_crossing_of_idle` (`EffectiveFall.lean`): from PQ, a key that is unslashed, still exits after the epoch and was not active at the previous epoch keeps its balance through the end's rewards, so its effective balance falls only past the downward band of its balance at the epoch's last state.
 - New: `effectiveAt_le_at_crossing_of_idle_uncharged` (`FastConfirmation/PinIdleEnd.lean`): from PQ, a key that is unslashed, exits after the epoch, was idle at the previous epoch and is charged nothing by the epoch's recorded passes does not fall at the epoch's end.
 - New: `effectiveAt_le_at_crossing_of_idle` (same file): with a charge `c` in the epoch, such a key falls at its end by at most `c`, the downward band and one increment.

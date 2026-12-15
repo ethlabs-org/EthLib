@@ -810,4 +810,28 @@ theorem upcoming_or_idle_of_fallWeightB_pos (window : RingWindow preset)
   (active_or_idle_of_fallWeightB_pos window twoSlots genesis pre branch wf holds toCounted
     pos).imp_left (pinUpcomingAt_of_active_now reach)
 
+/-- **A key active later on a run exits after the run's first epoch.**
+
+From PQ, a key active at `X` in an epoch `t` from `x`'s epoch on has its exit after `x`'s epoch.
+
+An assigned exit at `x` is kept to `X`, where it is after `t`. -/
+theorem exits_after_of_active_later {x X : ForkedBeaconState preset} (holds : Invariant x.state)
+    (run : Run config checks x X) (pq : .pq ≤ x.fork) {i : ℕ} {t : Epoch} {v : Validator}
+    (found : x.state.validators.data[i]? = some v)
+    (later : isActiveAt X.state t i = true) (from_ : getCurrentEpoch x.state ≤ t) :
+    getCurrentEpoch x.state < v.exitEpoch := by
+  obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeW
+  have kept := Run.registryKept holds run (.inr pq)
+  obtain ⟨w', read', life⟩ := kept.life.validators i v found
+  rw [read, Option.some.injEq] at read'
+  subst read'
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · rw [far]
+    refine UInt64.lt_of_le_of_lt from_ (UInt64.lt_of_lt_of_le activeW.2 ?_)
+    rw [UInt64.le_iff_toNat_le]
+    exact Nat.le_of_lt_succ (w.exitEpoch.toNat_lt)
+  · rw [← life.exitEpoch far]
+    exact UInt64.lt_of_le_of_lt from_ activeW.2
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
