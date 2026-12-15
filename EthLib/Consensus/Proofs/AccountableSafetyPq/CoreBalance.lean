@@ -901,11 +901,4 @@ theorem coreBalanceLaw :
   rw [tailEv]
   omega
 
-/-- The a priori bound from PQ at the observed balance budget, from the membership law alone. -/
-theorem accountableDriftBoundPq_of_membership
-    (membership : CoreMembershipLaw (preset := preset) (config := config) (checks := checks)) :
-    AccountableDriftBoundPq (preset := preset) (config := config) (checks := checks)
-      coreBalanceBudget :=
-  accountableDriftBoundPq_of_laws membership coreBalanceLaw
-
 end EthLib.Consensus.DirectSafety
