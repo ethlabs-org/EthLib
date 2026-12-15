@@ -573,7 +573,7 @@ theorem Run.CoreLedger.limitSum_le {g : ForkedBeaconState preset}
 
 Below one increment `pinCoreTotal` is the increment, so the two can differ.
 
-An example is `CORE_SIZE + ORBIT_SIZE = 0`. -/
+An example is `CORE_SIZE + ORBIT_SIZE = 0`, `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA = 0`, quotient 1. -/
 theorem pinExitChurn_eq_exitChurnCapPq (fits : RingStakeFits config preset)
     (floor : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ ringTotalCap config preset) :
     pinExitChurn config preset = exitChurnCapPq config preset := by
