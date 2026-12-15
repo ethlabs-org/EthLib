@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The core ledger's leave side
+
+pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
+
+- New: `Run.CoreLedger.departed` (`Proofs/ForkChoice/FastConfirmation/CoreChain.lean`): a member of the source's next core outside the state's next core is in some update's read core and outside its written core.
+- New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
+  No statement of `Run.CoreLedger` or its producers changes.
+
 ### Justification and fork-choice weights read only their core's votes
 
 pq-orbit-swarm task 412: from PQ, each justification test and each fork-choice weight depends on vote data only through the core it reads.

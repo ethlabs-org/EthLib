@@ -788,6 +788,40 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
   covered : ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
     ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u
 
+/-- **A member that leaves the next core over a ledger's run was dropped by one of its updates.**
+
+The source's next core is the chain's first read, and the state's next core its last write.
+
+So the least update after which the member is out read it and did not write it. -/
+theorem Run.CoreLedger.departed {config : Config} {checks : SignatureChecks} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)} {v : ValidatorIndex}
+    (ledger : Run.CoreLedger pq run state churn updates)
+    (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
+    (gone : v ∉ heldCore pq state (getCurrentEpoch state + 1)) :
+    ∃ i, ∃ h : i < updates.length,
+      v ∈ updateRead pq updates[i] ∧ v ∉ updateWritten config pq updates[i] := by
+  classical
+  have first : v ∈ chainRead config pq source updates 0 := by simpa [chainRead] using start
+  have out : ∃ k, v ∉ chainRead config pq source updates k :=
+    ⟨updates.length, by rw [← ledger.lastNext]; exact gone⟩
+  set k := Nat.find out with hk
+  have kOut : v ∉ chainRead config pq source updates k := Nat.find_spec out
+  have kPos : 0 < k := Nat.pos_of_ne_zero fun zero => kOut (zero ▸ first)
+  have kLe : k ≤ updates.length := Nat.find_min' out (by rw [← ledger.lastNext]; exact gone)
+  have before : v ∈ chainRead config pq source updates (k - 1) := by
+    by_contra h
+    exact Nat.find_min out (by omega : k - 1 < k) h
+  have lt : k - 1 < updates.length := by omega
+  refine ⟨k - 1, lt, ?_, ?_⟩
+  · rw [ledger.readAt (k - 1) lt]; exact before
+  · have written :
+        chainRead config pq source updates k = updateWritten config pq updates[k - 1] := by
+      unfold chainRead
+      simp [show k ≠ 0 by omega, List.getElem?_eq_getElem lt]
+    rw [← written]; exact kOut
+
 /-- A step that keeps the epoch, the sets and the bank keeps the ledger. -/
 private theorem Run.CoreLedger.keep {config : Config} {checks : SignatureChecks}
     {pq : .pq ≤ fork} {source m result : BeaconState preset fork}
