@@ -16,6 +16,7 @@
 # - mainnet, a full epoch of blocks, no queued deposits or consolidations, no carry;
 # - inactivity scores 0, nobody slashed, everyone active in E − 1, E and E + 1.
 
+import os
 from fractions import Fraction
 from math import isqrt
 
@@ -215,9 +216,25 @@ RESERVE_WINDOW = 0
 TERMS_WINDOW = 1
 
 
-def core_charge(depth):
-    """`pinCoreCharge config preset depth 0` on mainnet, in ETH."""
-    return 5 * (8192 + 512 * depth) + 7 * (2 * 8192 + depth * (2048 + 1024))
+# The opening bank and the core entry churn per epoch on mainnet, in ETH (pq-orbit 5f07d0fe8).
+# The bank is below three PQ caps, and the churn is the exit churn at the largest PQ total.
+# Before 5f07d0fe8 they were 8,192 and 512 ETH (half the consolidation churn).
+# Set `PIN_OPENING` and `PIN_CORE_CHURN` to reprice, such as 6,144 and 512 under the Electra cap.
+OPENING = int(os.environ.get("PIN_OPENING", 3 * 8192))
+CORE_CHURN = int(os.environ.get("PIN_CORE_CHURN", 2048))
+
+
+def core_charge(depth, opening=None, churn=None):
+    """
+    `pinCoreCharge config preset depth 0` on mainnet, in ETH.
+
+    `opening` and `churn` default to `OPENING` and `CORE_CHURN`.
+
+    The task 324 check passes the rule before pq-orbit 5f07d0fe8: 8,192 and 512 ETH.
+    """
+    opening = OPENING if opening is None else opening
+    churn = CORE_CHURN if churn is None else churn
+    return 5 * (opening + churn * depth) + 7 * (2 * 8192 + depth * (2048 + 1024))
 
 
 def allowance(reserve, depth, overlay):
@@ -366,7 +383,8 @@ def block_bound(slashed=SLASHED_PER_BLOCK):
 
 def main():
     """Print the table."""
-    assert core_charge(4) == 251_904 and core_charge(2) == 203_776
+    if (OPENING, CORE_CHURN) == (3 * 8192, 2048):
+        assert core_charge(4) == 364_544 and core_charge(2) == 301_056
     out = [
         "# The restated PQ pin allowance on the mainnet rows of EthLib PR 69",
         "",
@@ -424,7 +442,12 @@ def main_block_bound():
         gain, loss = gain_loss(groups, churn, 8192 * GWEI)
         pin_gain, pin_loss = gain_loss(groups, churn, 8192 * GWEI, pin=True)
         allow = shape_a(pin_gain, pin_loss, 4, 2 * gain + 3 * loss)
-        slack = Fraction(4, 10) * 982_880 * GWEI - allow - (core_charge(4) + 8192) * GWEI
+        # Task 324 priced the core charge of the rule before pq-orbit 5f07d0fe8.
+        slack = (
+            Fraction(4, 10) * 982_880 * GWEI
+            - allow
+            - (core_charge(4, opening=8192, churn=512) + 8192) * GWEI
+        )
         assert slack == expected, (orbits, balance)
     out, flips = block_bound()
     out += ["", f"Rows that change status: {len(flips)}."]
@@ -506,7 +529,7 @@ def admit_bound(depth):
 
     The opening bank, the core entry churn and the departures, as `pinCoreCharge` counts them.
     """
-    return 8192 + depth * 512 + exit_envelope(depth)
+    return OPENING + depth * CORE_CHURN + exit_envelope(depth)
 
 
 def reach_joining(joining, depth, in_next_core=0):

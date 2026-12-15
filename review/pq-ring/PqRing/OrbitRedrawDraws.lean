@@ -132,8 +132,13 @@ def source : BeaconState Preset.minimal .pq where
 
 The core stays empty all the same: validator 1, the only candidate with no exit, is never funded.
 
-Its 32 ETH exceeds the entry budget, which `entrant_unfunded` checks. -/
-def small : Config := { Config.minimal with ORBIT_SIZE := 1 }
+Its 32 ETH exceeds the entry budget, which `entrant_unfunded` checks.
+
+From pq-orbit 5f07d0fe8 that budget is the exit churn, at least `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA`.
+
+The minimal 64 ETH would fund validator 1, so the control lowers that floor to 1 ETH. -/
+def small : Config :=
+  { Config.minimal with ORBIT_SIZE := 1, MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA := 1000000000 }
 
 /-- The set of epoch 10 in the source's ring is the set the draw gives for that epoch.
 
@@ -212,11 +217,11 @@ theorem redrawn_ring :
 
 #print axioms redrawn_ring
 
-/-- The core of epoch 13 is empty, and the update keeps the unspent entry budget of 0.5 ETH. -/
-theorem redrawn_core : readCore redrawn = (some [], 500000000) := by
+/-- The core of epoch 13 is empty, and the update keeps the unspent entry budget of 2 ETH. -/
+theorem redrawn_core : readCore redrawn = (some [], 2000000000) := by
   -- `Except` here has no `DecidableEq`, so the kernel decides the `ok` value instead.
   have h : (match (processAttestingSetUpdate small source (by decide)).map readCore with
-      | .ok x => decide (x = (some [], 500000000))
+      | .ok x => decide (x = (some [], 2000000000))
       | .error _ => false) = true := by
     decide +kernel
   unfold redrawn
@@ -225,11 +230,11 @@ theorem redrawn_core : readCore redrawn = (some [], 500000000) := by
 
 #print axioms redrawn_core
 
-/-- The core entry budget of epoch 11 is 0.5 ETH, below validator 1's 32 ETH.
+/-- The core entry budget of epoch 11 is 2 ETH, below validator 1's 32 ETH.
 
 So the core update admits no entrant, and the core stays empty at the minimal `CORE_SIZE`. -/
 theorem entrant_unfunded :
-    (getCoreEntryChurnLimit small source).toOption = some 500000000 ∧
+    (getCoreEntryChurnLimit small source).toOption = some 2000000000 ∧
       source.validators.data[1]?.map (·.effectiveBalance) = some 32000000000 := by
   decide +kernel
 
