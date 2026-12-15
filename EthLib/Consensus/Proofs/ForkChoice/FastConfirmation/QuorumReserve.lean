@@ -1616,16 +1616,67 @@ Past `MAX_SEED_LOOKAHEAD + 1` the counted branch's bookings after the split land
 def pinDeepLimit (_preset : Preset) : ℕ :=
   pinDeepGuard
 
+/-- The exit churn of one epoch at the largest PQ total: the per-epoch exit term of the envelope.
+-/
+def pinExitChurn (config : Config) (preset : Preset) : ℕ :=
+  (roundToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
+    (pinCoreTotal config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS))).toNat
+
+/-- The consolidation churn of one epoch at the largest PQ total: the envelope's other term. -/
+def pinConsolidationChurn (config : Config) (preset : Preset) : ℕ :=
+  (roundToIncrement preset
+    (pinCoreTotal config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT)).toNat
+
+/-- What the exit queue of a state carries above a cap, where the carry still counts.
+
+The carry counts while the queue's epoch is no earlier than a booking at the state would land in.
+
+Before that epoch a booking restarts the queue at its own churn, so the carry no longer counts.
+
+Before Electra there is no queue. -/
+def exitCarryExcess (cap : ℕ) (s : BeaconState preset fork) : ℕ :=
+  if electra : .pectra ≤ fork then
+    if (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        (s.earliestExitEpoch electra).toNat then
+      (s.exitBalanceToConsume electra).toNat - cap
+    else 0
+  else 0
+
+/-- What the consolidation queue of a state carries above a cap, where the carry still counts. -/
+def consolidationCarryExcess (cap : ℕ) (s : BeaconState preset fork) : ℕ :=
+  if electra : .pectra ≤ fork then
+    if (getCurrentEpoch s).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
+        (s.earliestConsolidationEpoch electra).toNat then
+      (s.consolidationBalanceToConsume electra).toNat - cap
+    else 0
+  else 0
+
+/-- What the departure queues of a state carry above two caps, where each carry still counts. -/
+def queueCarryExcess (exitCap consolidationCap : ℕ) (s : BeaconState preset fork) : ℕ :=
+  exitCarryExcess exitCap s + consolidationCarryExcess consolidationCap s
+
+/-- What the departure queues of a state carry above the PQ churns at `pinCoreTotal`.
+
+From PQ each booking moves the queue under those churns, so this is what the state inherited.
+
+At the first PQ state it is what Heze's churn left, at most one epoch of the largest churn read.
+
+From PQ it falls to `0` once each queue has moved (`pinCarryExcess_eq_zero_of_moved`). -/
+def pinCarryExcess (s : BeaconState preset fork) : ℕ :=
+  queueCarryExcess (pinExitChurn config preset) (pinConsolidationChurn config preset) s
+
 /-- What the counted branch's exits booked after the split land by its state, at depth `d`.
 
 A booking in the split's epoch or later lands `MAX_SEED_LOOKAHEAD + 1` epochs on.
 
 Up to that depth none lands by the counted state, at most `d - 1` epochs after the split.
 
-Past it the charge is the exit envelope of the epochs after the split's epoch plus the lookahead. -/
-def pinPostEnvelope (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
+Past it the charge is the exit envelope of the epochs after the split's epoch plus the lookahead.
+
+It adds `carry` once: what the queues carry above the PQ churns at the finalized state. -/
+def pinPostEnvelope (config : Config) (preset : Preset) (depth carry : ℕ) : ℕ :=
   if depth ≤ preset.MAX_SEED_LOOKAHEAD.toNat + 1 then 0
-  else pinExitEnvelope config preset (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1))
+  else pinExitEnvelope config preset (depth - (preset.MAX_SEED_LOOKAHEAD.toNat + 1)) + carry
 
 /-- The charge for both branches' core updates past depth 4.
 
@@ -1641,17 +1692,21 @@ The call's departures are in its cohort, and so are the counted ones with an exi
 
 The others are the counted branch's bookings after the split, `pinPostEnvelope`.
 
-That is `6 * b + 4 * U_call + 5 * U_counted`, at most `6 * b + 9 * cohort + 5 * post`. -/
-def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
+That is `6 * b + 4 * U_call + 5 * U_counted`, at most `6 * b + 9 * cohort + 5 * post`.
+
+The post bookings include `carry` once, what the queues carry above the PQ churns. -/
+def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort carry : ℕ) : ℕ :=
   6 * (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * pinCoreChurn config preset) +
     9 * cohort +
-    5 * pinPostEnvelope config preset depth
+    5 * pinPostEnvelope config preset depth carry
 
 /-- The core term of the pin reserve: `0` before PQ.
 
 Within depth 4 it charges both branches' core updates since their split, and the call's turnover.
 
 Past depth 4 and up to `pinDeepLimit` it charges them with `pinDeepCoreCharge`.
+
+That charge reads the finalized state's queue carries above the PQ churns, `pinCarryExcess`.
 
 Past that it is three times the call's core, so no voter set meets the reserved count. -/
 def pinCoreReserve (config : Config) (state finalizedState : BeaconState preset fork) : ℕ :=
@@ -1662,7 +1717,7 @@ def pinCoreReserve (config : Config) (state finalizedState : BeaconState preset 
         pinTurnover state pq
     else if pinDepth state finalizedState ≤ pinDeepLimit preset then
       pinDeepCoreCharge config preset (pinDepth state finalizedState)
-          (pinCohort state finalizedState) +
+          (pinCohort state finalizedState) (pinCarryExcess (config := config) finalizedState) +
         pinTurnover state pq
     else 3 * stake (fun v => balanceAt state v.toNat) (coreSetAt state pq (getCurrentEpoch state))
   else 0
@@ -2078,7 +2133,8 @@ theorem pinReserve_of_deep (pq : .pq ≤ fork) (config : Config)
     pinReserve config state ancestor finalizedState =
       pinDeepAllowance config state ancestor finalizedState +
         (pinDeepCoreCharge config preset (pinDepth state finalizedState)
-            (pinCohort state finalizedState) + pinTurnover state pq) := by
+            (pinCohort state finalizedState) (pinCarryExcess (config := config) finalizedState) +
+          pinTurnover state pq) := by
   have shallow : ¬ (.pq ≤ fork ∧ pinDepth state finalizedState ≤ 4) :=
     fun both => Nat.not_le_of_lt deep both.2
   rw [pinReserve, ite_eq_right shallow, ite_eq_left ⟨pq, guarded⟩]
