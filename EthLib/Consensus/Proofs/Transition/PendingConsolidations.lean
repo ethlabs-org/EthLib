@@ -1844,8 +1844,8 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   obtain ⟨x, atMerged, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
   -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
-  have filtered := eligible.eligible.removeUnfinalizedRegistrations
+  have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
+  have filtered := eligible.eligible.removeUnfinalizedPqRegistrations
   obtain ⟨x', atMerged', exits⟩ := mergeConsolidationRegistrations_exits merge filtered i v found
   obtain rfl : x' = x := Option.some.inj (atMerged'.symm.trans atMerged)
   have kept : x'.exitEpoch = v.exitEpoch ∧ x'.withdrawableEpoch = v.withdrawableEpoch :=
@@ -1859,7 +1859,7 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
       obtain ⟨u, read, far, -⟩ :=
         filtered r (mergeConsolidationRegistrations_registrations merge r
-          (Array.mem_filter.mp member).1)
+          (mem_getValidatorPqRegistrations.mp (Array.mem_filter.mp member).1).1)
       rw [named, found] at read
       cases read
       exact absurd far assigned

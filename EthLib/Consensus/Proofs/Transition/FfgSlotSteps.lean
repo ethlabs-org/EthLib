@@ -35,7 +35,7 @@ That state has the epoch, the stake and the target votes of the state before the
 It also has its current justified checkpoint and its bits of justification.
 
 The state after the step keeps the checkpoints and the bits that justification left. -/
-private theorem advanceSlotAcross_justification {forked after : ForkedBeaconState preset}
+theorem advanceSlotAcross_justification {forked after : ForkedBeaconState preset}
     (altair : .altair ≤ forked.fork) (advanced : advanceSlotAcross config checks forked = .ok after)
     -- A run of the chain ends an epoch with the slot step of its last slot.
     (lastSlot : (forked.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0) :

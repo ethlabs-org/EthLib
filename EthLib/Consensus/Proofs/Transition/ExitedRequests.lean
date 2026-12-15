@@ -424,7 +424,7 @@ variable {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
 /-- **A successful upgrade leaves each source of an applied consolidation exiting.** -/
 theorem upgradeToPq_exitingAt_of_moved (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre)) :
     ExitingAt post source.toNat := by
   obtain ⟨w, found, -, exiting, -⟩ :=
     MassConsolidation.Ranked.upgradeToPq_exiting_of_moved upgraded selected
@@ -444,7 +444,7 @@ private theorem Run.keysAt_of_upgradeToPq (run : Run config checks ⟨.pq, post�
 /-- **After the upgrade, a withdrawal request that resolves to a moved source is a no-op.** -/
 theorem Run.processWithdrawalRequest_unchanged_of_moved (run : Run config checks ⟨.pq, post⟩ last)
     (upgraded : upgradeToPq config pre = .ok post) {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {electra : .pectra ≤ last.fork} {request : WithdrawalRequest}
     (resolved :
       (findValidatorByPubkey last.state request.validatorPubkey).map (·.val) = some source.toNat)
@@ -460,7 +460,7 @@ This includes a request with one key for both, which may only switch it to compo
 theorem Run.processConsolidationRequest_unchanged_of_source_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved :
       (findValidatorByPubkey last.state request.sourcePubkey).map (·.val) = some source.toNat)
@@ -476,7 +476,7 @@ This includes a request with one key for both, which may only switch it to compo
 theorem Run.processConsolidationRequest_unchanged_of_target_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved :
       (findValidatorByPubkey last.state request.targetPubkey).map (·.val) = some source.toNat)
@@ -490,7 +490,7 @@ theorem Run.processConsolidationRequest_unchanged_of_target_moved
 theorem Run.processVoluntaryExitRequest_unchanged_of_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {late : .pq ≤ last.fork} {request : VoluntaryExitRequest}
     (resolved : (findValidatorByPubkey last.state (requestPubkey request.pubkey)).map (·.val) =
       some source.toNat)
@@ -506,7 +506,7 @@ A legacy key changes nothing by the guard. -/
 theorem Run.processWithdrawalRequest_unchanged_of_xmss_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {electra : .pectra ≤ last.fork} {request : WithdrawalRequest}
     (resolved : (findValidatorByXmssPubkey last.state
       (requestXmssPubkey request.validatorPubkey.bytes)).map (·.val) = some source.toNat)
@@ -523,7 +523,7 @@ A legacy key changes nothing by the guard. -/
 theorem Run.processConsolidationRequest_unchanged_of_xmss_source_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved : (findValidatorByXmssPubkey last.state
       (requestXmssPubkey request.sourcePubkey.bytes)).map (·.val) = some source.toNat)
@@ -540,7 +540,7 @@ A legacy key changes nothing by the guard. -/
 theorem Run.processConsolidationRequest_unchanged_of_xmss_target_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {electra : .pectra ≤ last.fork} {request : ConsolidationRequest}
     (resolved : (findValidatorByXmssPubkey last.state
       (requestXmssPubkey request.targetPubkey.bytes)).map (·.val) = some source.toNat)
@@ -555,7 +555,7 @@ theorem Run.processConsolidationRequest_unchanged_of_xmss_target_moved
 theorem Run.processVoluntaryExitRequest_unchanged_of_xmss_moved
     (run : Run config checks ⟨.pq, post⟩ last) (upgraded : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {late : .pq ≤ last.fork} {request : VoluntaryExitRequest}
     (resolved :
       (findValidatorByXmssPubkey last.state request.pubkey).map (·.val) = some source.toNat)

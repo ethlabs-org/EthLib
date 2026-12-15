@@ -849,7 +849,7 @@ The supply must be within the budget, which covers what the upgrade to Electra q
 A Heze state must name only unslashed sources in its consolidation entries. -/
 private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconState preset}
     {budget : Nat} (caps : CapOrder preset) (shaped : Shaped forked.state)
-    (registered : RegisteredUnslashed forked)
+    (registered : ConsolidationSourcesUnslashed forked)
     (eligible : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
       RegisteredValidatorsEligible.Eligible forked.state ⟨heze, before⟩)
     (budgeted : balanceSum forked.state + pendingDepositSum forked.state ≤ budget)
@@ -857,7 +857,7 @@ private theorem processUpgrades_sharedPotential_le {forked after : ForkedBeaconS
     sharedPotential after.state epoch + (if after.fork < .pectra then budget else 0) ≤
       sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) := by
   refine (processUpgrades_induction
-    (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
+    (property := fun state => Shaped state.state ∧ ConsolidationSourcesUnslashed state ∧
       balanceSum state.state + pendingDepositSum state.state ≤ budget ∧
       sharedPotential state.state epoch + (if state.fork < .pectra then budget else 0) ≤
         sharedPotential forked.state epoch + (if forked.fork < .pectra then budget else 0) ∧
@@ -1144,7 +1144,7 @@ private theorem processUpgrades_departedSince {forked after : ForkedBeaconState 
           (slotNext.trans (mergeConsolidationRegistrations_frame merge).1.symm) first).trans
           (departedSince_merge merge
             (eligible (show Fork.hegota ≤ Fork.hegota by decide)
-              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedRegistrations
+              (show Fork.hegota < Fork.pq by decide)).eligible.removeUnfinalizedPqRegistrations
             first))
     ⟨rfl, rfl, registered⟩ computed).1
 
@@ -1862,12 +1862,13 @@ structure PqEpochOpen (config : Config) (checks : SignatureChecks) (start : RunS
     preset.rewardsCeilingPq budget scale (capMaxAt preset fork).toNat < 2 ^ 64
   /-- Before the attesting-set update, these fit 64 bits together:
 
-  the largest PQ effective balance, one consolidation churn and the effective balances. -/
+  three times the largest PQ effective balance and one exit churn ceiling (pq-orbit 5f07d0fe8).
+
+  That ceiling counts the effective balances. -/
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
-        effectiveBalanceSum moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + exitChurnCeiling config moved < 2 ^ 64
 
 /-- From PQ, the open inputs of the epoch of a chain, for some scale, count and bound. -/
 def PqEpochOpenAt (config : Config) (checks : SignatureChecks) (start : RunStart)

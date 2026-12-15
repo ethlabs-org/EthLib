@@ -623,10 +623,10 @@ theorem RegisteredValidatorsEligible.eligible (held : RegisteredValidatorsEligib
   held.1
 
 /-- The filter of the upgrade to PQ keeps each registration eligible. -/
-theorem RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations
+theorem RegisteredValidatorsEligible.Eligible.removeUnfinalizedPqRegistrations
     {pre : BeaconState preset .hegota}
     (held : RegisteredValidatorsEligible.Eligible pre (by decide)) :
-    RegisteredValidatorsEligible.Eligible (removeUnfinalizedRegistrations pre) (by decide) :=
+    RegisteredValidatorsEligible.Eligible (removeUnfinalizedPqRegistrations pre) (by decide) :=
   fun r member => held r (Array.mem_filter.mp member).1
 
 /-- No two registrations name the same validator. -/

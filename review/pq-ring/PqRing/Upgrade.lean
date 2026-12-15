@@ -10,13 +10,19 @@ import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
 
 Ring lane R2, rows U4 and K1, and the base of K0 and K2.
 
-Spec: consensus-specs `pq-orbit` at 1747ff569, `specs/_features/pq/fork.md`, `upgrade_to_pq`.
+Spec: consensus-specs `pq-orbit` at ab9d310cc, `specs/_features/pq/fork.md`, `upgrade_to_pq`.
 
 `upgradeToPqRing` is the ring model's form.
 
-`upgrade_to_pq` runs `process_validator_pq_registrations(pre)` (at d6491af02).
+`upgrade_to_pq` first drops unfinalized registrations, then runs the registration pass.
 
-That pass keeps the registrations.
+That is fork.md:510–512 at a38bf7c07.
+
+The ring reads `removeUnfinalizedPqRegistrations pre`, EthLib's filter, as `upgradeToPq` does.
+
+So the statements below read the Heze state through that filter.
+
+The pass keeps the registrations.
 
 `compute_validators` then gives each validator its XMSS key and VRF root.
 
@@ -30,24 +36,27 @@ Nothing writes an eligibility epoch.
 
 So there is no stamp, and every validator the upgrade does not register exits by the upgrade epoch.
 
+Write `pre'` for the filtered state, `removeUnfinalizedPqRegistrations pre`.
+
 The statements, on `upgradeToPqRing config rc pre = .ok r`:
 - `mergeConsolidationRegistrations_spec`: the registration pass keeps every registration.
   It keeps the finalized checkpoint, the slot, the size of the registry and every eligibility epoch.
-- U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from the Heze state.
+- U4.2 `upgradeToPqRing_keyOf`: the record key is the one `hezeKeyOf` reads from `pre'`.
 - U4.3 `upgradeToPqRing_eligibilityOf` (no stamp), and U4.4 `upgradeToPqRing_finalized`.
 - U4.5 `carried_keys_agree_ring`: PQ keeps agreement or disagreement of the keys of the Heze tips.
 
-  Writes after their last shared finalized checkpoint can make the tips disagree.
-
-  From pq-orbit 895561cf3 EthLib's upgrade drops such writes, but the ring upgrade does not.
+  Both upgrades drop each registration written after the finalized slot.
 - The base of K0: `upgradeLegacy`, the legacy set `L₀`, and `upgradeLegacy_complete`.
 
-  Then `upgradeToPqRing_exited`, `LegacyExited L₀ F r.beacon` at the upgrade epoch `F`.
+  Then `upgradeToPqRing_exited`, `LegacyExited (upgradeLegacy pre') F r.beacon` at the epoch `F`.
 - K1 `cohortKey_kept`: take a PQ segment from `r`.
-  On it, a validator registered at the upgrade keeps its Heze key.
+  On it, a validator registered at the upgrade keeps its key of `pre'`.
 - The K0 and K2 headlines from the upgrade:
   - `upgrade_legacy_not_active` and
   - `upgrade_depositKey`, a created validator keeps the key of its record.
+- The agreement with EthLib's `upgradeToPq` on the crossing:
+  - `upgradeToPqRing_agrees`: the ring's beacon state is that of `upgradeToPq`, but the lookahead;
+  - `upgradeToPq_keyOf` and `upgradeToPq_exited`: U4.2 and the base of K0 on `upgradeToPq` itself.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -189,8 +198,10 @@ They are those of the merged Heze state, with the validators through `compute_va
 theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) :
-    ∃ merged sweepThresholds, processValidatorPqRegistrations pre = .ok (merged, sweepThresholds) ∧
-      mergeConsolidationRegistrations pre = .ok merged ∧
+    ∃ merged sweepThresholds,
+      processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre) =
+        .ok (merged, sweepThresholds) ∧
+      mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
       Ring.computeValidators config sweepThresholds merged = .ok r.beacon.validators.data ∧
       r.beacon.finalizedCheckpoint = merged.finalizedCheckpoint ∧ r.beacon.slot = merged.slot := by
   unfold upgradeToPqRing at ok
@@ -198,7 +209,9 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
   repeat' split at ok
   all_goals (first | (cases ok; done) | skip)
   cases ok
-  have passOk := mapError_ok_iff.mp ‹accessor (processValidatorPqRegistrations pre) = Except.ok _›
+  have passOk := mapError_ok_iff.mp
+    ‹accessor (processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre)) =
+      Except.ok _›
   have validatorsOk := ‹Ring.computeValidators config _ _ = Except.ok _›
   have baseOk := ‹transition (upgradeToPqMerged config _ _) = Except.ok _›
   have beacon := upgradeAttestingSets_beacon ‹upgradeAttestingSets rc _ = Except.ok _›
@@ -247,11 +260,13 @@ theorem upgradePqKeys_keys_of_pubkey (data : Option (PQData)) {v w : Validator}
 
 /-- **U4.2.** The key of a validator after the upgrade is the one `hezeKeyOf` gives it.
 
+`hezeKeyOf` reads the filtered Heze state, which holds only the finalized registrations.
+
 That is its registered key, or the one derived from its BLS key. -/
 theorem upgradeToPqRing_keyOf {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) (i : ValidatorIndex) :
-    keyOf r.beacon i = hezeKeyOf pre i := by
+    keyOf r.beacon i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i := by
   obtain ⟨merged, _, _, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   obtain ⟨size, each⟩ := computeValidators_ring_spec validators
   have positions := mergeConsolidationRegistrations_positions mergedOk
@@ -321,15 +336,15 @@ theorem upgradeToPqRing_finalized {config : Config} {rc : RingConfig}
 
 Two branches take the upgrade from `pre₁` and `pre₂` and then run PQ segments to `w₁` and `w₂`.
 
-They count the key of `i` alike exactly when the two Heze states give `i` the same key.
+They count the key of `i` alike exactly when the two filtered Heze states give `i` the same key.
 
 PQ keeps agreement or disagreement of the keys at the two Heze tips.
 
 The upgrade stamps nothing (U4.3).
 
-Writes after their last shared finalized checkpoint can make the tips disagree.
+From pq-orbit ab9d310cc the ring's upgrade drops the registrations written after the finalized slot.
 
-From pq-orbit 895561cf3 EthLib's upgrade drops such writes, but the ring upgrade does not. -/
+EthLib's does too, so each tip's key reads only finalized registrations. -/
 theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
     {pre₁ pre₂ : BeaconState preset .hegota} {r₁ r₂ : RingState preset}
     {w₁ w₂ : BeaconState preset .pq} {i : ValidatorIndex}
@@ -337,7 +352,9 @@ theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
     {L₁ L₁' L₂ L₂' : ValidatorIndex → Prop}
     (segment₁ : KChain r₁.beacon w₁ L₁ L₁') (segment₂ : KChain r₂.beacon w₂ L₂ L₂')
     (carried₁ : (keyOf r₁.beacon i).isSome) (carried₂ : (keyOf r₂.beacon i).isSome) :
-    keyOf w₁ i = keyOf w₂ i ↔ hezeKeyOf pre₁ i = hezeKeyOf pre₂ i := by
+    keyOf w₁ i = keyOf w₂ i ↔
+      hezeKeyOf (removeUnfinalizedPqRegistrations pre₁) i =
+        hezeKeyOf (removeUnfinalizedPqRegistrations pre₂) i := by
   rw [segment₁.registrationsKept carried₁, segment₂.registrationsKept carried₂,
     upgradeToPqRing_keyOf ok₁, upgradeToPqRing_keyOf ok₂]
 
@@ -348,6 +365,10 @@ theorem carried_keys_agree_ring {config : Config} {rc : RingConfig}
 It holds the validators of the merged Heze state that no kept registration names.
 
 The kept registrations are those of `get_validator_pq_registrations`.
+
+The upgrade reads it on `removeUnfinalizedPqRegistrations pre`.
+
+So its `L₀` is `upgradeLegacy` there.
 
 `compute_validators` gives each of them the keys derived from its BLS key.
 
@@ -417,7 +438,7 @@ The premise `merge` adds no assumption: `upgradeToPqRing_cases ok` supplies such
 theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     {pre merged : BeaconState preset .hegota} {r : RingState preset} {i : ValidatorIndex}
     (ok : upgradeToPqRing config rc pre = .ok r)
-    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     (inside : i.toNat < r.beacon.validators.data.size) (notLegacy : ¬ upgradeLegacy merged i) :
     ∃ reg ∈ upgradeValidatorRegistrations merged, reg.validatorIndex.toNat = i.toNat ∧
       keyOf r.beacon i = some (pqKey reg.pqData ++ reg.pqData.extract 40 80) := by
@@ -451,11 +472,13 @@ theorem upgradeLegacy_registeredKey {config : Config} {rc : RingConfig}
     rw [Array.getElem?_eq_getElem inside, record, data]
     rfl
 
-/-- **The base of K0.** At the upgrade epoch `F`, every validator of `L₀` has exited by `F`. -/
+/-- **The base of K0.** At the upgrade epoch `F`, every validator of `L₀` has exited by `F`.
+
+`L₀` is read on the filtered Heze state, as the upgrade reads it. -/
 theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
     {pre merged : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r)
-    (merge : mergeConsolidationRegistrations pre = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) r.beacon := by
   obtain ⟨merged', _, _, mergedOk, validators, -, -⟩ := upgradeToPqRing_cases ok
   rw [merge] at mergedOk
@@ -475,12 +498,12 @@ theorem upgradeToPqRing_exited {config : Config} {rc : RingConfig}
 
 /-- **K1.** Take a PQ segment from the upgrade.
 
-On it, a validator registered at the upgrade keeps its Heze key. -/
+On it, a validator registered at the upgrade keeps the key of the filtered Heze state. -/
 theorem cohortKey_kept {config : Config} {rc : RingConfig} {pre : BeaconState preset .hegota}
     {r : RingState preset} {s : BeaconState preset .pq} {i : ValidatorIndex}
     {L L' : ValidatorIndex → Prop} (ok : upgradeToPqRing config rc pre = .ok r)
     (segment : KChain r.beacon s L L') (registered : (keyOf r.beacon i).isSome) :
-    keyOf s i = hezeKeyOf pre i := by
+    keyOf s i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i := by
   rw [segment.registrationsKept registered, upgradeToPqRing_keyOf ok]
 
 /-- **K0 from the upgrade.** No legacy validator is active from the upgrade epoch on.
@@ -498,7 +521,7 @@ The merge is a function, so that `merged` is unique.
 theorem upgrade_legacy_not_active {config : Config} {rc : RingConfig}
     {pre merged : BeaconState preset .hegota} {r : RingState preset} {s : BeaconState preset .pq}
     {L : ValidatorIndex → Prop} (ok : upgradeToPqRing config rc pre = .ok r)
-    (merge : mergeConsolidationRegistrations pre = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     (segment : KChain r.beacon s (upgradeLegacy merged) L) {i : ValidatorIndex} (legacy : L i)
     {v : Validator} {e : Epoch} (found : s.validators.data[i.toNat]? = some v)
     (active : isActiveValidator v e = true) (late : (getCurrentEpoch pre).toNat ≤ e.toNat) :
@@ -539,6 +562,188 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
   obtain ⟨-, mfinalized, -⟩ := mergeConsolidationRegistrations_spec mergedOk
   exact finalized.trans mfinalized
 
+/-! ## Agreement with EthLib's `upgradeToPq` on the crossing -/
+
+/-- The ring's `compute_validators` and EthLib's give the same validators when both succeed.
+
+The ring places the keys and then the epochs, and EthLib the epochs and then the keys. -/
+theorem computeValidators_ring_eq {config : Config} {sweepThresholds : Std.TreeMap Nat Gwei}
+    {pre : BeaconState preset .hegota} {out out' : Array Validator}
+    (ring : Ring.computeValidators config sweepThresholds pre = .ok out)
+    (lib : EthLib.Consensus.computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+      pre sweepThresholds = .ok out') :
+    out = out' := by
+  have lenLib := (computeValidators_spec lib).1
+  unfold Ring.computeValidators at ring
+  obtain ⟨len, mapped⟩ := array_mapM_ok ring
+  have size : pre.validators.data.toList.zipIdx.toArray.size = pre.validators.data.size := by simp
+  refine Array.ext (by rw [len, size, lenLib]) fun j ho ho' => ?_
+  have hj : j < pre.validators.data.size := by rw [len, size] at ho; exact ho
+  have each := computeValidators_eq lib j hj ho'
+  simp only at each
+  rw [each]
+  have step := mapped j (size ▸ hj) ho
+  have read : pre.validators.data.toList.zipIdx.toArray[j]'(size ▸ hj) =
+      (pre.validators.data[j], j) := by simp
+  rw [read] at step
+  simp only [bind, Except.bind, pure, Except.pure] at step
+  by_cases c : (pqRegisteredIndices pre).contains j = true
+  · simp only [c, ↓reduceIte, Except.ok.injEq] at step ⊢
+    exact step.symm
+  · have off : (pqRegisteredIndices pre).contains j = false := Bool.eq_false_iff.mpr c
+    simp only [off, Bool.false_eq_true, ↓reduceIte] at step ⊢
+    cases slashed : pre.validators.data[j].slashed
+    · -- The ring's checked sum is EthLib's sum, since the ring's succeeds.
+      cases sum :
+          addChecked (getCurrentEpoch pre) config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY with
+      | error e => simp [slashed, arith, Except.mapError, sum] at step
+      | ok late =>
+        have lateEq : late =
+            getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY :=
+          Except.ok.inj (sum.symm.trans (addChecked_of_lt (addChecked_ok_iff.mp sum).1))
+        subst lateEq
+        simp [slashed, arith, Except.mapError, sum] at step ⊢
+        exact step.symm
+    · simp [slashed] at step ⊢
+      exact step.symm
+
+/-- **Agreement on the crossing.** When the ring's upgrade succeeds, so does EthLib's `upgradeToPq`.
+
+The ring's beacon state is then EthLib's post-state, but for the proposer lookahead.
+
+The ring draws that lookahead itself, from its own attesting candidates.
+
+So the ring's statements read the keys, exits, builders and payments of `upgradeToPq`. -/
+theorem upgradeToPqRing_agrees {config : Config} {rc : RingConfig}
+    {pre : BeaconState preset .hegota} {r : RingState preset}
+    (ok : upgradeToPqRing config rc pre = .ok r) :
+    ∃ post lookahead, upgradeToPq config pre = .ok post ∧
+      r.beacon = { post with proposerLookahead := fun _ => lookahead } := by
+  unfold upgradeToPqRing at ok
+  obtain ⟨start, guardOk, ok⟩ := bind_ok_iff.mp ok
+  -- The registration pass of the filtered state gives the merged state and its thresholds.
+  obtain ⟨⟨merged, sweepThresholds⟩, passOk, ok⟩ := bind_ok_iff.mp ok
+  dsimp only at ok
+  obtain ⟨validators, validatorsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨payments, paymentsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨withdrawals, withdrawalsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨base, baseOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨s, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨lookahead, -, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at ok
+  subst ok
+  -- The ring runs EthLib's checks, then EthLib's upgrade of the filtered state.
+  have libBase := mapError_ok_iff.mp baseOk
+  have libOk : upgradeToPq config pre = .ok base := by
+    unfold upgradeToPq
+    rw [bind_ok_iff]
+    refine ⟨start, by rw [mapError_ok_iff.mp guardOk]; rfl, ?_⟩
+    rw [bind_ok_iff]
+    exact ⟨(merged, sweepThresholds), by rw [mapError_ok_iff.mp passOk]; rfl, libBase⟩
+  refine ⟨base, lookahead, libOk, ?_⟩
+  -- The four fields that the ring writes over EthLib's are EthLib's.
+  obtain ⟨-, -, builders, paid, withdrawn, -⟩ := upgradeToPqMerged_builderFields libBase
+  have paidEq : payments = base.builderPendingPayments (by decide) :=
+    Except.ok.inj ((mapError_ok_iff.mp paymentsOk).symm.trans paid)
+  have withdrawnEq : withdrawals = base.builderPendingWithdrawals (by decide) :=
+    Except.ok.inj ((mapError_ok_iff.mp withdrawalsOk).symm.trans withdrawn)
+  have validatorsEq : validators = base.validators.data :=
+    computeValidators_ring_eq validatorsOk (upgradeToPqMerged_validators libBase)
+  subst paidEq withdrawnEq
+  dsimp only
+  rw [upgradeAttestingSets_beacon setsOk]
+  dsimp only
+  congr 1
+  all_goals first
+    | exact Serialization.Ssz.RootedForkList.ext validatorsEq
+    | (funext h; exact builders.symm)
+
+/-- **U4.2 on EthLib's upgrade.** After `upgradeToPq` a validator holds the key `hezeKeyOf` gives.
+
+`hezeKeyOf` reads the filtered Heze state, as in the ring's U4.2 (`upgradeToPqRing_keyOf`).
+
+So the two upgrades give every index the same key, with no premise on the ring. -/
+theorem upgradeToPq_keyOf {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (i : ValidatorIndex) :
+    keyOf post i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i := by
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  have validators := upgradeToPq_validators ok mergedOk
+  obtain ⟨size, -⟩ := computeValidators_spec validators
+  have positions := mergeConsolidationRegistrations_positions mergedOk
+  unfold keyOf hezeKeyOf
+  by_cases inside : i.toNat < merged.validators.data.size
+  · have outside : i.toNat < post.validators.data.size := size ▸ inside
+    have inPre : i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size :=
+      positions.1 ▸ inside
+    rw [Array.getElem?_eq_getElem outside, Array.getElem?_eq_getElem inPre]
+    simp only [Option.map_some, Option.some.injEq]
+    obtain ⟨w, found, keep⟩ := positions.2.2 i.toNat _ (Array.getElem?_eq_getElem inPre)
+    have wEq : merged.validators.data[i.toNat] = w :=
+      Option.some.inj ((Array.getElem?_eq_getElem inside).symm.trans found)
+    have pub : merged.validators.data[i.toNat].pubkey =
+        (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat].pubkey := wEq ▸ keep.1
+    -- The keys read only the data and the 48-byte key, which the merge and the epochs leave.
+    have keys : ∀ X : Validator,
+        X.pubkey = (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat].pubkey →
+        (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i) X).xmssPubkey ++
+            (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i) X).vrfRoot =
+          (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i)
+              (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat]).xmssPubkey ++
+            (upgradePqKeys (hezePqData (removeUnfinalizedPqRegistrations pre) i)
+              (removeUnfinalizedPqRegistrations pre).validators.data[i.toNat]).vrfRoot := by
+      intro X same
+      obtain ⟨xmss, root⟩ :=
+        upgradePqKeys_keys_of_pubkey (hezePqData (removeUnfinalizedPqRegistrations pre) i) same
+      rw [xmss, root]
+    have each := computeValidators_eq validators _ inside outside
+    simp only at each
+    rw [each, upgradePqData_merge mergedOk]
+    simp only [upgradeSweepThreshold_xmssPubkey, upgradeSweepThreshold_vrfRoot]
+    split <;> exact keys _ pub
+  · have outside : ¬ i.toNat < post.validators.data.size := size ▸ inside
+    have outPre : ¬ i.toNat < (removeUnfinalizedPqRegistrations pre).validators.data.size :=
+      positions.1 ▸ inside
+    rw [Array.getElem?_eq_none (Nat.le_of_not_lt outside),
+      Array.getElem?_eq_none (Nat.le_of_not_lt outPre)]
+    rfl
+
+/-- **The base of K0 on EthLib's upgrade.** After `upgradeToPq`, each validator of `L₀` has exited.
+
+It has exited by the upgrade epoch, where `L₀` is read on the merged Heze state.
+
+That merged state is the one the upgrade computes; the only premise is the upgrade's success.
+
+That is the ring's `upgradeToPqRing_exited`, on EthLib's post-state. -/
+theorem upgradeToPq_exited {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    ∃ merged, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
+      LegacyExited (upgradeLegacy merged) (getCurrentEpoch pre) post := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  refine ⟨merged, merge, ?_⟩
+  have validators := upgradeToPq_validators ok merge
+  obtain ⟨slot, -⟩ := upgradeToPq_builderFields ok merge
+  have mergedEpoch : getCurrentEpoch merged = getCurrentEpoch pre := by
+    unfold getCurrentEpoch; rw [(mergeConsolidationRegistrations_spec merge).2.2.1]
+  obtain ⟨size, -⟩ := computeValidators_spec validators
+  intro i legacy
+  obtain ⟨inside, unregistered⟩ := legacy
+  have outside : i.toNat < post.validators.data.size := size ▸ inside
+  refine ⟨outside, fun w read => ?_⟩
+  rw [Array.getElem?_eq_getElem outside, Option.some.injEq] at read
+  subst read
+  have each := computeValidators_eq validators _ inside outside
+  simp only [unregistered, Bool.false_eq_true, ↓reduceIte] at each
+  rw [each]
+  have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
+    unfold getCurrentEpoch
+    rw [slot]
+  rw [epoch, mergedEpoch]
+  have le : (min merged.validators.data[i.toNat].exitEpoch
+      (getCurrentEpoch pre)).toNat ≤ (getCurrentEpoch pre).toNat := by
+    rw [UInt64.toNat_min]; exact Nat.min_le_right _ _
+  exact ⟨le, .inr (.inr le)⟩
+
 #print axioms upgradeToPq_carries
 #print axioms upgradeLegacy_computeValidators
 #print axioms mergeConsolidationRegistrations_spec
@@ -552,5 +757,10 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
 #print axioms upgrade_legacy_not_active
 #print axioms upgradeLegacy_registeredKey
 #print axioms upgrade_depositKey
+#print axioms upgradeToPqRing_cases
+#print axioms computeValidators_ring_eq
+#print axioms upgradeToPqRing_agrees
+#print axioms upgradeToPq_keyOf
+#print axioms upgradeToPq_exited
 
 end EthLib.Consensus.Ring

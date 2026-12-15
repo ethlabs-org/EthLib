@@ -26,7 +26,25 @@ namespace EthLib.Consensus
 
 open Base Uint64
 
-/-- The registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
+/-- The registrations that `get_validator_pq_registrations` keeps, as it scans them.
+
+They are those whose key is the derived key of no validator (a38bf7c07, fork.md :209–222). -/
+theorem getValidatorPqRegistrations_eq_filter (pre : BeaconState preset .hegota) :
+    getValidatorPqRegistrations pre =
+      (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
+        !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+          (pqKey r.pqData) := by
+  simp [getValidatorPqRegistrations, Std.TreeSet.contains_ofList]
+
+/-- `get_validator_pq_registrations` keeps a registration exactly when no derived key is its. -/
+theorem mem_getValidatorPqRegistrations {pre : BeaconState preset .hegota}
+    {r : ValidatorPQRegistration} :
+    r ∈ getValidatorPqRegistrations pre ↔ r ∈ (pre.validatorPqRegistrations (by decide)).data ∧
+      ∀ v ∈ pre.validators.data, computeLegacyXmssPubkey v.pubkey.bytes ≠ pqKey r.pqData := by
+  rw [getValidatorPqRegistrations_eq_filter, Array.mem_filter]
+  simp
+
+/-- The self-registrations that the upgrade keeps, as `get_validator_pq_registrations` scans them.
 
 They are the self-registrations whose key is the derived key of no validator (spec 50179bbb9). -/
 theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegota) :
@@ -35,7 +53,7 @@ theorem upgradeValidatorRegistrations_eq_filter (pre : BeaconState preset .hegot
         !isConsolidationEntry r &&
           !(pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
             (pqKey r.pqData) := by
-  simp [upgradeValidatorRegistrations, Std.TreeSet.contains_ofList]
+  rw [upgradeValidatorRegistrations, getValidatorPqRegistrations_eq_filter, Array.filter_filter]
 
 private theorem foldl_insertIfNew_getElem? (key : Cryptography.Bls.BLSPubkey) :
     ∀ (validators : List Validator) (start : Nat)
@@ -717,24 +735,69 @@ From spec 1747ff569 nothing restarts the departure queues, so the result is the 
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged mid,
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
-      upgradeToPqMerged config (registrationThresholds (removeUnfinalizedRegistrations pre))
+      mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
+      upgradeToPqMerged config (registrationThresholds (removeUnfinalizedPqRegistrations pre))
         merged = .ok mid ∧ mid = post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, ⟨merged, thresholds⟩, computed, upgraded⟩ := ok
   have pass := mapError_ok_iff.mp computed
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = thresholds := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = thresholds := by
     unfold registrationThresholds
     rw [pass]
   have merge : mergeConsolidationRegistrations
-    (removeUnfinalizedRegistrations pre) = .ok merged := by
+    (removeUnfinalizedPqRegistrations pre) = .ok merged := by
     unfold mergeConsolidationRegistrations
     rw [pass]
     rfl
   refine ⟨merged, post, merge, ?_, rfl⟩
   rw [named]
   exact upgraded
+
+/-- Every builder registration of a Heze state was last written by its finalized slot. -/
+def BuilderRegistrationsFinalized (pre : BeaconState preset .hegota) : Prop :=
+  ∀ r ∈ (pre.builderPqRegistrations (by decide)).data,
+    r.slot.toNat ≤ pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+
+/-- The Heze state with only its finalized validator registrations, the filter before ab9d310cc.
+
+pq-orbit cf754297d to 8474b4377 filtered only the validator registrations. -/
+def withFinalizedValidatorRegistrations (pre : BeaconState preset .hegota) :
+    BeaconState preset .hegota :=
+  let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
+  { pre with validatorPqRegistrations := fun _ =>
+      ⟨(pre.validatorPqRegistrations (by decide)).data.filter (·.slot.toNat ≤ finalizedSlot)⟩ }
+
+/-- **The bridge to the filter before ab9d310cc.**
+
+With every builder registration finalized, nothing else changes.
+
+There `upgradeToPq` at pq-orbit ab9d310cc equals the upgrade before it.
+
+That upgrade ran the same checks.
+
+Then it ran the registration pass on the state with its finalized validator registrations only.
+
+So each earlier statement about validators carries over; builders are the behaviour change. -/
+theorem upgradeToPq_eq_finalized (config : Config) {pre : BeaconState preset .hegota}
+    (finalized : BuilderRegistrationsFinalized pre) :
+    upgradeToPq config pre = (do
+      let _ ← liftAccessor (liftArith do
+        let _ ← Uint64.divChecked pre.slot preset.SLOTS_PER_EPOCH
+        computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
+      let (merged, sweepThresholds) ←
+        liftAccessor (processValidatorPqRegistrations (withFinalizedValidatorRegistrations pre))
+      upgradeToPqMerged config sweepThresholds merged) := by
+  have same : removeUnfinalizedPqRegistrations pre = withFinalizedValidatorRegistrations pre := by
+    unfold removeUnfinalizedPqRegistrations withFinalizedValidatorRegistrations
+    have kept : (pre.builderPqRegistrations (by decide)).data.filter
+        (fun r => decide (r.slot.toNat ≤
+          pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)) =
+        (pre.builderPqRegistrations (by decide)).data :=
+      Array.filter_eq_self.mpr fun r member => decide_eq_true (finalized r member)
+    simp only [kept]
+  unfold upgradeToPq
+  rw [same]
 
 /-- The lookahead of proposers does not read the departure queues. -/
 theorem initializeProposerLookahead_queues {fork : Base.Fork} (s : BeaconState preset fork)
@@ -1027,11 +1090,11 @@ theorem registrationThreshold_aligned (aligned : MaxEffectiveBalancesAligned pre
     rw [UInt64.toNat_mod, product.2]
     simp
 
-/-- A write of a validator that keeps its key keeps the registrations that the upgrade keeps. -/
-theorem upgradeValidatorRegistrations_setValidator {s t : BeaconState preset .hegota}
+/-- A write of a validator that keeps its key keeps the registrations that the getter keeps. -/
+theorem getValidatorPqRegistrations_setValidator {s t : BeaconState preset .hegota}
     {i : ValidatorIndex} {v w : Validator} (found : getValidator s i = .ok v)
     (set : s.setValidator i w = .ok t) (key : w.pubkey = v.pubkey) :
-    upgradeValidatorRegistrations t = upgradeValidatorRegistrations s := by
+    getValidatorPqRegistrations t = getValidatorPqRegistrations s := by
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   have read := getValidator_eq_ok_iff.mp found
   have legacy : ((s.putValidator i.toNat inside w).validators.data.map fun v =>
@@ -1046,8 +1109,16 @@ theorem upgradeValidatorRegistrations_setValidator {s t : BeaconState preset .he
       subst same
       simp [read, key]
     · rfl
-  rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
+  rw [getValidatorPqRegistrations_eq_filter, getValidatorPqRegistrations_eq_filter, legacy]
   rfl
+
+/-- A write of a validator that keeps its key keeps the registrations that the upgrade keeps. -/
+theorem upgradeValidatorRegistrations_setValidator {s t : BeaconState preset .hegota}
+    {i : ValidatorIndex} {v w : Validator} (found : getValidator s i = .ok v)
+    (set : s.setValidator i w = .ok t) (key : w.pubkey = v.pubkey) :
+    upgradeValidatorRegistrations t = upgradeValidatorRegistrations s := by
+  unfold upgradeValidatorRegistrations
+  rw [getValidatorPqRegistrations_setValidator found set key]
 
 /-- The thresholds that the first loop records, by position.
 
@@ -1284,16 +1355,19 @@ theorem upgradeCredentials_frame {pre creds : BeaconState preset .hegota}
       creds.slot = pre.slot := by
   obtain ⟨⟨regs, keys, size, bal⟩, slot, -⟩ := upgradeCredentials_invariant (targets := [])
     (fun b => b.validatorPqRegistrations = pre.validatorPqRegistrations ∧
-      upgradeValidatorRegistrations b = upgradeValidatorRegistrations pre ∧
+      getValidatorPqRegistrations b = getValidatorPqRegistrations pre ∧
       b.validators.data.size = pre.validators.data.size ∧ b.balances = pre.balances)
     (fun b i v w b' _ ⟨regs, keys, size, bal⟩ vOk set ⟨⟨wEq, _⟩, _⟩ => by
-      have keys' := upgradeValidatorRegistrations_setValidator vOk set (by rw [wEq])
+      have keys' := getValidatorPqRegistrations_setValidator vOk set (by rw [wEq])
       obtain ⟨_, rfl⟩ := setValidator_ok set
       exact ⟨regs, keys'.trans keys, by simp [BeaconState.putValidator, size], bal⟩)
     ⟨rfl, rfl, rfl, rfl⟩ ok
-  refine ⟨regs, keys, ?_, size, bal, slot⟩
+  have selves : upgradeValidatorRegistrations creds = upgradeValidatorRegistrations pre := by
+    unfold upgradeValidatorRegistrations
+    rw [keys]
+  refine ⟨regs, selves, ?_, size, bal, slot⟩
   unfold getConsolidationTargets
-  rw [keys, regs]
+  rw [keys, selves]
 
 /-- The applied pairs are a sublist of the pairs of `getConsolidationTargets`. -/
 theorem appliedConsolidations_sublist (pre : BeaconState preset .hegota) :
@@ -1428,24 +1502,26 @@ theorem mem_setConsolidationTarget {targetOf : List (ValidatorIndex × Validator
     · exact .inl old
     · exact .inr (List.mem_singleton.mp new)
 
-/-- Each pair of `get_consolidation_targets` comes from a stored consolidation entry of its source.
+/-- Each pair of `get_consolidation_targets` comes from a consolidation entry that the getter keeps.
 
-Its target holds a self-registration that the upgrade keeps (6f8de97e2, fork.md :91–105). -/
-theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
+So no validator's derived key is that entry's key (a38bf7c07, fork.md :81–97).
+
+Its target holds a self-registration that the upgrade keeps. -/
+theorem getConsolidationTargets_mem_getter {pre : BeaconState preset .hegota}
     {targetOf : List (ValidatorIndex × ValidatorIndex)}
     (ok : getConsolidationTargets pre = targetOf) :
-    ∀ p ∈ targetOf, ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+    ∀ p ∈ targetOf, ∃ r ∈ getValidatorPqRegistrations pre,
       isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
       ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 := by
   subst ok
   unfold getConsolidationTargets
   rw [← Array.foldl_toList]
   let Q := fun p : ValidatorIndex × ValidatorIndex =>
-    ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+    ∃ r ∈ getValidatorPqRegistrations pre,
       isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
       ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2
   suffices each : ∀ (l : List ValidatorPQRegistration) acc,
-      (∀ r ∈ l, r ∈ (pre.validatorPqRegistrations (by decide)).data) →
+      (∀ r ∈ l, r ∈ getValidatorPqRegistrations pre) →
       (∀ p ∈ acc, Q p) →
       ∀ p ∈ l.foldl (consolidationTargetStep (upgradeValidatorRegistrations pre)) acc, Q p from
     each _ [] (fun r member => Array.mem_toList_iff.mp member) (by simp)
@@ -1471,6 +1547,19 @@ theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
         exact ⟨r, within r List.mem_cons_self, entry, rfl, rfl, t, tIn, by simpa using tNamed⟩
     · exact held p member
 
+/-- Each pair of `get_consolidation_targets` comes from a stored consolidation entry of its source.
+
+Its target holds a self-registration that the upgrade keeps (6f8de97e2, fork.md :91–105). -/
+theorem getConsolidationTargets_mem {pre : BeaconState preset .hegota}
+    {targetOf : List (ValidatorIndex × ValidatorIndex)}
+    (ok : getConsolidationTargets pre = targetOf) :
+    ∀ p ∈ targetOf, ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      isConsolidationEntry r = true ∧ r.validatorIndex = p.1 ∧ r.targetIndex = p.2 ∧
+      ∃ t ∈ upgradeValidatorRegistrations pre, t.validatorIndex = p.2 := by
+  intro p member
+  obtain ⟨r, rIn, rest⟩ := getConsolidationTargets_mem_getter ok p member
+  exact ⟨r, (mem_getValidatorPqRegistrations.mp rIn).1, rest⟩
+
 /-- The merge of consolidation entries keeps the slot, the block header and the latest bid.
 
 It also keeps the builders and their payments and withdrawals. -/
@@ -1495,9 +1584,10 @@ theorem mergeConsolidationRegistrations_epoch {pre merged : BeaconState preset .
 It assigns the validators that `computeValidators` gives on the merged state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged
-      (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok post.validators.data := by
+      (registrationThresholds (removeUnfinalizedPqRegistrations pre)) =
+        .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok
@@ -1507,7 +1597,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
 /-- A successful upgrade to PQ carries the balances of the merged state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
@@ -1526,7 +1616,7 @@ Their pending payments and withdrawals are those of spec ff6b25d3e.
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
       computeBuilderPendingPayments merged = .ok (post.builderPendingPayments (by decide)) ∧
@@ -1560,7 +1650,7 @@ It comes from the one at its index in the merged state.
 `upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, merged.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
@@ -1573,7 +1663,7 @@ theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState
   cases mok
   subst midPost
   -- The filter keeps the slot, so the epoch.
-  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedRegistrations pre) from rfl,
+  rw [show getCurrentEpoch pre = getCurrentEpoch (removeUnfinalizedPqRegistrations pre) from rfl,
     ← mergeConsolidationRegistrations_epoch merge]
   exact upgradeToPqMerged_validator_bounds (post := mid) upgraded found
 
@@ -1594,10 +1684,12 @@ It switches no credentials, records no threshold and applies no consolidation. -
 theorem mergeConsolidationRegistrations_eq_self {pre : BeaconState preset .hegota}
     (none : (pre.validatorPqRegistrations (by decide)).data = #[]) :
     mergeConsolidationRegistrations pre = .ok pre := by
+  have empty : getValidatorPqRegistrations pre = #[] := by
+    simp [getValidatorPqRegistrations, none]
   have targets : getConsolidationTargets pre = [] := by
-    simp [getConsolidationTargets, none]
+    simp [getConsolidationTargets, empty]
   have kept : upgradeValidatorRegistrations pre = #[] := by
-    simp [upgradeValidatorRegistrations, none]
+    simp [upgradeValidatorRegistrations, empty]
   unfold mergeConsolidationRegistrations processValidatorPqRegistrations upgradeCredentials
     raiseThresholds
   simp [targets, kept, pure, Except.pure, bind, Except.bind, Functor.map, Except.map]

@@ -359,6 +359,27 @@ theorem kept_of_bytes {pre : BeaconState Preset.minimal .hegota}
       exact absurd (same ▸ own r (Array.mem_toList_iff.mp member) entry) (derived v inside)
   · rfl
 
+/-- The getter reads every registration when no derived key can equal a registration's key.
+
+Bytes 0 and 1 of each registration's key are equal, and those of each derived key differ. -/
+theorem got_of_bytes {pre : BeaconState Preset.minimal .hegota}
+    (derived : ∀ v ∈ pre.validators.data, (computeLegacyXmssPubkey v.pubkey.bytes)[0] ≠
+      (computeLegacyXmssPubkey v.pubkey.bytes)[1])
+    (own : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
+      (pqKey r.pqData)[0] = (pqKey r.pqData)[1]) :
+    getValidatorPqRegistrations pre = (pre.validatorPqRegistrations (by decide)).data := by
+  rw [getValidatorPqRegistrations_eq_filter]
+  apply Array.toList_inj.mp
+  simp only [Array.toList_filter]
+  apply List.filter_eq_self.mpr
+  intro r member
+  simp only [Bool.not_eq_eq_eq_not, Bool.not_true]
+  cases found : (pre.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
+      (pqKey r.pqData)
+  · rfl
+  · obtain ⟨v, inside, same⟩ := Array.mem_map.mp (Array.contains_iff_mem.mp found)
+    exact absurd (same ▸ own r (Array.mem_toList_iff.mp member)) (derived v inside)
+
 /-- The registration pass, with `selves` for the registrations that the upgrade reads.
 
 It returns the state and the sweep thresholds, as `processValidatorPqRegistrations` does. -/
@@ -376,7 +397,8 @@ The switch of credentials keeps the registrations that the upgrade reads.
 
 The kernel evaluates `passWith`; it cannot evaluate the search tree of the registrations read. -/
 theorem pass_eq {selves : Array ValidatorPQRegistration} {pre : BeaconState Preset.minimal .hegota}
-    (kept : upgradeValidatorRegistrations pre = selves) :
+    (kept : upgradeValidatorRegistrations pre = selves)
+    (got : getValidatorPqRegistrations pre = (pre.validatorPqRegistrations (by decide)).data) :
     processValidatorPqRegistrations pre = passWith selves pre := by
   have loop : upgradeCredentials pre = selves.foldlM upgradeCredentialsStep (pre, ∅) := by
     unfold upgradeCredentials
@@ -387,20 +409,23 @@ theorem pass_eq {selves : Array ValidatorPQRegistration} {pre : BeaconState Pres
   | error e => rfl
   | ok step =>
     obtain ⟨creds, thresholds⟩ := step
-    have frame := (upgradeCredentials_frame credsOk).2.1
+    have frame := upgradeCredentials_frame credsOk
+    -- The targets read the getter, which reads every registration here.
     have targets : getConsolidationTargets creds =
         (creds.validatorPqRegistrations (by decide)).data.foldl
           (consolidationTargetStep selves) [] := by
+      rw [frame.2.2.1]
       unfold getConsolidationTargets
-      rw [frame, kept]
+      rw [got, kept, frame.1]
     simp only [bind, Except.bind, targets]
 
 /-- When the upgrade reads `selves` at `pre`, the merged state is that of `passWith selves`. -/
 theorem merge_eq {selves : Array ValidatorPQRegistration} {pre : BeaconState Preset.minimal .hegota}
-    (kept : upgradeValidatorRegistrations pre = selves) :
+    (kept : upgradeValidatorRegistrations pre = selves)
+    (got : getValidatorPqRegistrations pre = (pre.validatorPqRegistrations (by decide)).data) :
     mergeConsolidationRegistrations pre = (·.1) <$> passWith selves pre := by
   unfold mergeConsolidationRegistrations
-  rw [pass_eq kept]
+  rw [pass_eq kept got]
 
 /-- The upgrade from a state at epoch 10 with the decided facts succeeds.
 
@@ -410,12 +435,13 @@ So the proposer and committee draws end whatever the hashes. -/
 theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurrentEpoch pre = 10)
     (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ)
     (matched : BalancesMatch pre)
-    (registered : ∀ i < 8, ∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedRegistrations pre),
-      r.validatorIndex.toNat = i)
+    (registered : ∀ i < 8,
+      ∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations pre),
+        r.validatorIndex.toNat = i)
     (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64) (finalized : PqFinalizedNotAhead pre)
-    (facts : (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) with
+    (facts : (match mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) with
       | .ok m => decide (MergedFacts m) | .error _ => false) = true) :
     ∃ post, upgradeToPq config pre = .ok post := by
   refine upgradeToPq_exists_ok_of_lookahead cap minSeedLookahead_pos_minimal
@@ -428,7 +454,7 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
   have registered : ∀ i < 8, (pqRegisteredIndices m).contains i = true :=
     fun i lt => registered_of_merge mergeOk (registered i lt)
   have epochM : getCurrentEpoch m = getCurrentEpoch pre :=
-    mergeConsolidationRegistrations_epoch (pre := removeUnfinalizedRegistrations pre) mergeOk
+    mergeConsolidationRegistrations_epoch (pre := removeUnfinalizedPqRegistrations pre) mergeOk
   -- Each of the eight validators is active at the epochs that the upgrade draws for.
   have liveAt : ∀ i < 8, ∀ {offset : Nat}, offset ≤ 1 →
       ∃ v, m.validators.data[i]? = some v ∧ v.slashed = false ∧
@@ -468,7 +494,7 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurren
       · exact .inr active
     refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 keptCap
       ⟨upgradeSweepThreshold Preset.minimal
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) 0
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) 0
           (upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m v)),
         Array.mem_of_getElem? (postValidators ▸ upgraded), active, fun _ => clean,
         atCap v (Array.mem_of_getElem? found) tenOrEleven⟩ few⟩
@@ -827,12 +853,17 @@ instance (m : BeaconState Preset.minimal .hegota) : Decidable (TargetFacts m) :=
 
 No derived key of a validator equals the key of a registration (`kept_of_bytes`). -/
 theorem kept_heze :
-    upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze) = selves :=
+    upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations heze) = selves :=
   kept_of_bytes (derived_of_keys (by decide +kernel)) (by decide +kernel) (by decide +kernel)
+
+/-- The getter reads every registration of `heze`: no derived key equals one. -/
+theorem got_heze : getValidatorPqRegistrations (removeUnfinalizedPqRegistrations heze) =
+    ((removeUnfinalizedPqRegistrations heze).validatorPqRegistrations (by decide)).data :=
+  got_of_bytes (derived_of_keys (by decide +kernel)) (by decide +kernel)
 
 /-- The upgrade reads a registration of each target of `heze`. -/
 theorem registered_heze : ∀ i < 8, ∃ r ∈ upgradeValidatorRegistrations
-    (removeUnfinalizedRegistrations heze), r.validatorIndex.toNat = i := by
+    (removeUnfinalizedPqRegistrations heze), r.validatorIndex.toNat = i := by
   rw [kept_heze]
   decide +kernel
 
@@ -840,9 +871,9 @@ theorem registered_heze : ∀ i < 8, ∃ r ∈ upgradeValidatorRegistrations
 
 Each consolidation entry matches its target's registration, so all eight apply. -/
 theorem mergedFacts_heze :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
+    (match mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations heze) with
       | .ok m => decide (MergedFacts m) && decide (TargetFacts m) | .error _ => false) = true := by
-  rw [merge_eq kept_heze]
+  rw [merge_eq kept_heze got_heze]
   decide +kernel
 
 theorem upgradeDue_heze : upgradeDue config hezeF = true := by decide +kernel
@@ -855,7 +886,7 @@ theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
     (by unfold PqFinalizedNotAhead; decide +kernel) ?_
   have facts := mergedFacts_heze
   revert facts
-  cases mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
+  cases mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations heze) with
   | ok m => simp only [Bool.and_eq_true]; exact fun facts => facts.1
   | error => simp
 
@@ -998,28 +1029,34 @@ instance (m : BeaconState Preset.minimal .hegota) (sweepThresholds : Std.TreeMap
 
 /-- The upgrade reads the key registrations of the targets and of validator 16. -/
 theorem kept_hezePending : upgradeValidatorRegistrations
-    (removeUnfinalizedRegistrations hezePending) = selves.push pendingRegistration :=
+    (removeUnfinalizedPqRegistrations hezePending) = selves.push pendingRegistration :=
   kept_of_bytes (derived_of_keys (by decide +kernel)) (by decide +kernel) (by decide +kernel)
+
+/-- The getter reads every registration of `hezePending`. -/
+theorem got_hezePending :
+    getValidatorPqRegistrations (removeUnfinalizedPqRegistrations hezePending) =
+    ((removeUnfinalizedPqRegistrations hezePending).validatorPqRegistrations (by decide)).data :=
+  got_of_bytes (derived_of_keys (by decide +kernel)) (by decide +kernel)
 
 /-- The upgrade reads a registration of each target of `hezePending`, and of validator 16. -/
 theorem registered_hezePending : ∀ i < 17, i < 8 ∨ i = 16 → ∃ r ∈ upgradeValidatorRegistrations
-    (removeUnfinalizedRegistrations hezePending), r.validatorIndex.toNat = i := by
+    (removeUnfinalizedPqRegistrations hezePending), r.validatorIndex.toNat = i := by
   rw [kept_hezePending]
   decide +kernel
 
 /-- The merge succeeds on `hezePending`, and its state has `MergedFacts`. -/
 theorem mergedFacts_hezePending :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations hezePending) with
+    (match mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations hezePending) with
       | .ok m => decide (MergedFacts m) | .error _ => false) = true := by
-  rw [merge_eq kept_hezePending]
+  rw [merge_eq kept_hezePending got_hezePending]
   decide +kernel
 
 /-- The registration pass on `hezePending` succeeds, and its result has `PendingFacts`. -/
 theorem pendingFacts_hezePending :
-    (match processValidatorPqRegistrations (removeUnfinalizedRegistrations hezePending) with
+    (match processValidatorPqRegistrations (removeUnfinalizedPqRegistrations hezePending) with
       | .ok (m, sweepThresholds) => decide (PendingFacts m sweepThresholds)
       | .error _ => false) = true := by
-  rw [pass_eq kept_hezePending]
+  rw [pass_eq kept_hezePending got_hezePending]
   decide +kernel
 
 theorem upgradeDue_hezePending : upgradeDue config hezePendingF = true := by decide +kernel
@@ -1066,7 +1103,7 @@ theorem pending_upgraded {post : BeaconState Preset.minimal .pq}
   have facts := pendingFacts_hezePending
   rw [pass] at facts
   obtain ⟨found, balance, threshold⟩ := of_decide_eq_true facts
-  have named : registrationThresholds (removeUnfinalizedRegistrations hezePending) =
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations hezePending) =
       sweepThresholds := by
     unfold registrationThresholds
     rw [pass]

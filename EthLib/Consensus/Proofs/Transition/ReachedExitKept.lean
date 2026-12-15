@@ -225,9 +225,9 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
   -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
+  have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
   obtain ⟨x, xFound, exits⟩ := mergeConsolidationRegistrations_exits merge
-    registered.removeUnfinalizedRegistrations index validator found
+    registered.removeUnfinalizedPqRegistrations index validator found
   rw [epochEq] at exits
   -- The merge keeps the exit: a source had the far exit, so the reached epoch is the far one.
   have exitEq : x.exitEpoch = validator.exitEpoch := by

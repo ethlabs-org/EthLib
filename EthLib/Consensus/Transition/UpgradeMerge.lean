@@ -39,7 +39,9 @@ open Base Uint64
 
 variable {preset : Preset}
 
-/-- PQ `get_validator_pq_registrations` (60f972c2b, fork.md :215–228): the self-registrations.
+/-- PQ `get_validator_pq_registrations` (a38bf7c07, fork.md :209–222).
+
+It returns the validator registrations, for themselves or consolidations.
 
 It leaves out a registration that holds a validator's derived key.
 
@@ -49,13 +51,23 @@ Anyone can compute such a key, so two validators could otherwise share one XMSS 
 
 The derived keys sit in a search tree, so each registration looks its key up in `O(log V)` steps.
 
-`upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
-def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
+`getValidatorPqRegistrations_eq_filter` states the scan of the specification. -/
+def getValidatorPqRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
   let legacy : Std.TreeSet (XMSSPubkey) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
-  (pre.validatorPqRegistrations (by decide)).data.filter fun r =>
-    !isConsolidationEntry r && !legacy.contains (pqKey r.pqData)
+  (pre.validatorPqRegistrations (by decide)).data.filter fun r => !legacy.contains (pqKey r.pqData)
+
+/-- The self-registrations of `get_validator_pq_registrations` (a38bf7c07).
+
+The threshold loop of `process_validator_pq_registrations` (fork.md :156–158) reads only these.
+
+So do `compute_validators` (fork.md :265–269) and the registered set of `get_consolidation_targets`.
+
+`upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
+def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
+    Array ValidatorPQRegistration :=
+  (getValidatorPqRegistrations pre).filter fun r => !isConsolidationEntry r
 
 /-- `target_of[source] = target`:
 
@@ -82,14 +94,18 @@ def consolidationTargetStep (registered : Array ValidatorPQRegistration)
     setConsolidationTarget targetOf registration.validatorIndex registration.targetIndex
   else targetOf
 
-/-- PQ `get_consolidation_targets` (60f972c2b, fork.md :73–86), read on `pre`.
+/-- PQ `get_consolidation_targets` (a38bf7c07, fork.md :81–97), read on `pre`.
 
 It gives the target of each consolidation whose target holds a registration for itself.
+
+Both the consolidations and the self-registrations come from `get_validator_pq_registrations`.
+
+So neither a source's entry nor a target's self-registration may hold a validator's derived key.
 
 They come as pairs of a source and its target, in the order of the dictionary. -/
 def getConsolidationTargets (pre : BeaconState preset .hegota) :
     List (ValidatorIndex × ValidatorIndex) :=
-  (pre.validatorPqRegistrations (by decide)).data.foldl
+  (getValidatorPqRegistrations pre).foldl
     (consolidationTargetStep (upgradeValidatorRegistrations pre)) []
 
 /-- PQ `apply_upgrade_consolidation` (60f972c2b, fork.md :93–107): move a source's balance.
@@ -222,16 +238,23 @@ def raiseThresholds (targets : List ValidatorIndex) (thresholds : Std.TreeMap Na
     Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) :=
   thresholds.toList.foldlM (raiseThresholdStep targets) (pre, thresholds)
 
-/-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
+/-- Only finalized registrations stay.
 
-It removes each validator registration last written after the finalized slot.
+This is `remove_unfinalized_pq_registrations` in the PQ fork document at pq-orbit c9ff9d9a8.
+
+`upgrade_to_pq` calls it first.
+
+It removes each validator and each builder registration last written after the finalized slot.
 
 The finalized slot is the first slot of the finalized epoch.
 
-Its validator counts as unregistered, even if an earlier version of the registration was finalized.
+Its validator or builder counts as unregistered, even if an earlier version was finalized.
 
-Registrations into another validator are removed by the same rule. -/
-abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
+Registrations into another validator are removed by the same rule.
+
+Before ab9d310cc only the validator registrations were filtered (spec cf754297d).
+ -/
+abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
     BeaconState preset .hegota :=
   -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.
   --
@@ -241,7 +264,11 @@ abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
   let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
   let kept := (pre.validatorPqRegistrations (by decide)).data.filter
     (·.slot.toNat ≤ finalizedSlot)
-  { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
+  let builders := (pre.builderPqRegistrations (by decide)).data.filter
+    (·.slot.toNat ≤ finalizedSlot)
+  { pre with
+    validatorPqRegistrations := fun _ => ⟨kept⟩
+    builderPqRegistrations := fun _ => ⟨builders⟩ }
 
 /-- PQ `process_validator_pq_registrations`, at spec 60f972c2b (fork.md :162–203).
 

@@ -5783,7 +5783,7 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota} {post : Beacon
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergedOk
   have assigned := upgradeToPq_validators ok mergedOk
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   rw [named] at assigned
@@ -5793,7 +5793,7 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota} {post : Beacon
   obtain ⟨credsW, effectiveW, -⟩ := computeValidators_kept assigned i inMerged inPost
   have threshold := computeValidators_sweepThreshold_eq assigned i inMerged inPost
   obtain ⟨m, atMerged, cases⟩ :=
-    processValidatorPqRegistrations_at (pre := removeUnfinalizedRegistrations pre) pass before
+    processValidatorPqRegistrations_at (pre := removeUnfinalizedPqRegistrations pre) pass before
   obtain rfl := Option.some.inj ((Array.getElem?_eq_getElem inMerged).symm.trans atMerged)
   have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
   have pectra : Fork.pectra ≤ Fork.pq := by decide
@@ -5890,7 +5890,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   -- The filter of the upgrade keeps each registration it keeps eligible.
   have keeps := mergeCap_merge (Q := True)
-    (fun _ => registered.removeUnfinalizedRegistrations) mergedOk
+    (fun _ => registered.removeUnfinalizedPqRegistrations) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   have live := currentEpoch_ne_far ok

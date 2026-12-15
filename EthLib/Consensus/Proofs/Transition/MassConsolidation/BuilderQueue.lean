@@ -175,23 +175,29 @@ variable {config : Config} {pre merged : BeaconState preset .hegota}
 
 /-- The filter and the registration pass keep what the two steps read, but for the quorum. -/
 private theorem merged_reads
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
-    upgradeClears merged = upgradeClears pre ∧ upgradePayments merged = upgradePayments pre ∧
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
+    upgradeClears merged = upgradeClears (removeUnfinalizedPqRegistrations pre) ∧
+      upgradePayments merged = upgradePayments pre ∧
       merged.builderPendingWithdrawals = pre.builderPendingWithdrawals ∧
       merged.builders = pre.builders := by
-  -- The filter and the pass write validators, balances, registrations and two validator queues.
+  -- The pass writes validators, balances, registrations and two validator queues.
   --
-  -- So every field that the two steps read, but the quorum, is that of `pre`.
+  -- The filter writes only the validator and builder registrations.
+  --
+  -- So `upgradeClears` reads the filtered builder registrations, and the rest is that of `pre`.
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- After a successful upgrade, each pending payment that `upgradeClears` names is cleared.
 
+`upgradeClears` reads the builder registrations that the finality filter keeps (ab9d310cc).
+
 Every other pending payment is kept. -/
 theorem upgradeToPq_builderPendingPayments_getElem (ok : upgradeToPq config pre = .ok post)
     (i : Fin (2 * preset.SLOTS_PER_EPOCH.toNat)) :
     (post.builderPendingPayments (by decide)).elements[i] =
-      if upgradeClears pre (upgradePayments pre)[i] then .empty else (upgradePayments pre)[i] := by
+      if upgradeClears (removeUnfinalizedPqRegistrations pre) (upgradePayments pre)[i] then .empty
+        else (upgradePayments pre)[i] := by
   obtain ⟨m, mid, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨-, -, -, paid, -, -⟩ := upgradeToPq_builderFields ok merge
   obtain ⟨cleared, payments, -, -⟩ := merged_reads merge
@@ -200,7 +206,7 @@ theorem upgradeToPq_builderPendingPayments_getElem (ok : upgradeToPq config pre 
 /-- A successful upgrade reads a quorum on the merged Heze state. -/
 theorem upgradeToPq_quorum (ok : upgradeToPq config pre = .ok post) :
     ∃ merged quorum,
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧
+      mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
         getBuilderPaymentQuorumThreshold merged = .ok quorum := by
   obtain ⟨m, mid, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨-, -, -, -, withdrawn, -⟩ := upgradeToPq_builderFields ok merge
@@ -211,11 +217,12 @@ theorem upgradeToPq_quorum (ok : upgradeToPq config pre = .ok post) :
 
 Then come the withdrawals of the positions appended at the quorum of the merged state, in order. -/
 theorem upgradeToPq_builderPendingWithdrawals_toList (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {quorum : Gwei} (quorumOk : getBuilderPaymentQuorumThreshold merged = .ok quorum) :
     (post.builderPendingWithdrawals (by decide)).data.toList =
       (pre.builderPendingWithdrawals (by decide)).data.toList ++
-        (upgradeAppended pre quorum).map fun i => (upgradePayments pre)[i].withdrawal := by
+        (upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum).map fun i =>
+          (upgradePayments pre)[i].withdrawal := by
   obtain ⟨-, -, -, -, withdrawn, -⟩ := upgradeToPq_builderFields ok merge
   obtain ⟨cleared, payments, withdrawals, -⟩ := merged_reads merge
   rw [computeBuilderPendingWithdrawals_toList withdrawn quorumOk]
@@ -237,29 +244,30 @@ theorem upgradeToPq_builderPendingWithdrawals_getElem?_of_lt
 There is no entry past the last appended position. -/
 theorem upgradeToPq_builderPendingWithdrawals_getElem?_add
     (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {quorum : Gwei} (quorumOk : getBuilderPaymentQuorumThreshold merged = .ok quorum) (k : Nat) :
     (post.builderPendingWithdrawals (by decide)).data[
         (pre.builderPendingWithdrawals (by decide)).data.size + k]? =
-      ((upgradeAppended pre quorum)[k]?).map fun i => (upgradePayments pre)[i].withdrawal := by
+      ((upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum)[k]?).map fun i =>
+        (upgradePayments pre)[i].withdrawal := by
   have lists := upgradeToPq_builderPendingWithdrawals_toList ok merge quorumOk
   rw [← Array.getElem?_toList, lists, List.getElem?_append_right (by simp)]
   simp
 
 /-- After a successful upgrade, the builder withdrawals grow by one entry per appended position. -/
 theorem upgradeToPq_builderPendingWithdrawals_size (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {quorum : Gwei} (quorumOk : getBuilderPaymentQuorumThreshold merged = .ok quorum) :
     (post.builderPendingWithdrawals (by decide)).data.size =
       (pre.builderPendingWithdrawals (by decide)).data.size +
-        (upgradeAppended pre quorum).length := by
+        (upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum).length := by
   have lists := upgradeToPq_builderPendingWithdrawals_toList ok merge quorumOk
   have sizes := congrArg List.length lists
   simpa using sizes
 
 /-- After a successful upgrade, each payment with an amount names a builder.
 
-A registered builder's payment is kept, and no quorum appends it.
+A builder registered on the filtered state keeps its payment, and no quorum appends it.
 
 An unregistered builder's payment is cleared, and appended exactly at a quorum up to its weight. -/
 theorem upgradeToPq_builderPayment (ok : upgradeToPq config pre = .ok post)
@@ -267,12 +275,13 @@ theorem upgradeToPq_builderPayment (ok : upgradeToPq config pre = .ok post)
     (nonzero : (upgradePayments pre)[i].withdrawal.amount ≠ 0) :
     ∃ builder, (pre.builders (by decide)).data[
         (upgradePayments pre)[i].withdrawal.builderIndex.toNat]? = some builder ∧
-      (isRegisteredBuilder pre builder = true →
+      (isRegisteredBuilder (removeUnfinalizedPqRegistrations pre) builder = true →
         (post.builderPendingPayments (by decide)).elements[i] = (upgradePayments pre)[i] ∧
-          ∀ quorum, i ∉ upgradeAppended pre quorum) ∧
-      (isRegisteredBuilder pre builder = false →
+          ∀ quorum, i ∉ upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum) ∧
+      (isRegisteredBuilder (removeUnfinalizedPqRegistrations pre) builder = false →
         (post.builderPendingPayments (by decide)).elements[i] = .empty ∧
-          ∀ quorum, i ∈ upgradeAppended pre quorum ↔ quorum ≤ (upgradePayments pre)[i].weight) := by
+          ∀ quorum, i ∈ upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum ↔
+            quorum ≤ (upgradePayments pre)[i].weight) := by
   obtain ⟨m, mid, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨-, -, -, paid, -, -⟩ := upgradeToPq_builderFields ok merge
   obtain ⟨-, payments, -, builders⟩ := merged_reads merge
@@ -294,7 +303,7 @@ theorem upgradeToPq_builderPayment_of_zero (ok : upgradeToPq config pre = .ok po
     (i : Fin (2 * preset.SLOTS_PER_EPOCH.toNat))
     (zero : (upgradePayments pre)[i].withdrawal.amount = 0) :
     (post.builderPendingPayments (by decide)).elements[i] = (upgradePayments pre)[i] ∧
-      ∀ quorum, i ∉ upgradeAppended pre quorum := by
+      ∀ quorum, i ∉ upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum := by
   refine ⟨?_, fun quorum appended => amount_ne_zero_of_mem_upgradeAppended appended zero⟩
   have after := upgradeToPq_builderPendingPayments_getElem ok i
   simp only [Fin.getElem_fin] at zero after ⊢
@@ -305,7 +314,8 @@ theorem upgradeToPq_builderPayment_of_zero (ok : upgradeToPq config pre = .ok po
 So no payment is both kept and appended. -/
 theorem upgradeToPq_builderPayment_of_mem_upgradeAppended
     (ok : upgradeToPq config pre = .ok post) {quorum : Gwei}
-    {i : Fin (2 * preset.SLOTS_PER_EPOCH.toNat)} (appended : i ∈ upgradeAppended pre quorum) :
+    {i : Fin (2 * preset.SLOTS_PER_EPOCH.toNat)}
+    (appended : i ∈ upgradeAppended (removeUnfinalizedPqRegistrations pre) quorum) :
     (post.builderPendingPayments (by decide)).elements[i] = .empty ∧
       (post.builderPendingPayments (by decide)).elements[i] ≠ (upgradePayments pre)[i] := by
   have after := upgradeToPq_builderPendingPayments_getElem ok i

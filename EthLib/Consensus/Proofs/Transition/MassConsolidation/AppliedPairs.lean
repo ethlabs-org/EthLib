@@ -366,17 +366,23 @@ theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMa
 
 /-- **Registration order.** With distinct owners, `get_consolidation_targets` follows the list.
 
-Its pairs are the consolidation entries whose target keeps a self-registration, in list order. -/
+Its pairs are the consolidation entries whose target keeps a self-registration, in list order.
+
+The entries are those that `get_validator_pq_registrations` keeps (a38bf7c07, fork.md :81–97). -/
 theorem getConsolidationTargets_eq_filter {s : BeaconState preset .hegota}
     (owners : OwnersDistinct s (by decide)) :
     getConsolidationTargets s =
-      ((s.validatorPqRegistrations (by decide)).data.toList.filter fun r =>
+      ((getValidatorPqRegistrations s).toList.filter fun r =>
           isConsolidationEntry r &&
             (upgradeValidatorRegistrations s).any (·.validatorIndex == r.targetIndex)).map
         fun r => (r.validatorIndex, r.targetIndex) := by
   unfold getConsolidationTargets
   rw [← Array.foldl_toList]
   unfold OwnersDistinct at owners
+  -- The getter keeps a sublist of the registrations, so their owners stay distinct.
+  replace owners : ((getValidatorPqRegistrations s).toList.map (·.validatorIndex)).Nodup := by
+    rw [getValidatorPqRegistrations_eq_filter, Array.toList_filter]
+    exact owners.sublist (List.filter_sublist.map _)
   suffices each : ∀ (l : List ValidatorPQRegistration)
       (acc : List (ValidatorIndex × ValidatorIndex)),
       (l.map (·.validatorIndex)).Nodup → (∀ r ∈ l, r.validatorIndex ∉ acc.map Prod.fst) →

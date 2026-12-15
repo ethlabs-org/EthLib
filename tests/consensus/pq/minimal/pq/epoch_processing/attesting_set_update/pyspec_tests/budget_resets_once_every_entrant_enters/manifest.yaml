@@ -1,0 +1,6 @@
+preset: minimal
+fork: pq
+runner: epoch_processing
+handler: attesting_set_update
+suite: pyspec_tests
+case: budget_resets_once_every_entrant_enters

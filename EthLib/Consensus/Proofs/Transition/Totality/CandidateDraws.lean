@@ -351,9 +351,9 @@ theorem processAttestingSetUpdate_written {state after : BeaconState preset fork
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨candidatesNodup, -⟩ := getAttestingCandidates_spec candidatesOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   refine ⟨candidates, written, candidatesOk, ?_, ?_⟩
   · -- The ring holds the written set at its epoch, which the read checks.
     unfold getAttestingSet

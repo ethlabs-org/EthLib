@@ -470,7 +470,9 @@ def upgradeToPqMerged (config : Config) (sweepThresholds : Std.TreeMap Nat Gwei)
 
 /-- Upgrade a Heze state at the PQ boundary.
 
-It first removes the registrations written after the finalized slot (spec cf754297d).
+It first removes the validator and builder registrations written after the finalized slot.
+
+That step is pq-orbit ab9d310cc; before it, spec cf754297d removed only validator registrations.
 
 It switches credentials, applies the consolidations and records the sweep thresholds.
 
@@ -489,9 +491,9 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   let _ ← liftAccessor (liftArith do
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
-  -- Only finalized registrations count, consolidations too.
+  -- Only finalized validator and builder registrations count, consolidations too (ab9d310cc).
   let (merged, sweepThresholds) ←
-    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedRegistrations pre))
+    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre))
   upgradeToPqMerged config sweepThresholds merged
 
 end EthLib.Consensus

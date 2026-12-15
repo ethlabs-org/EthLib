@@ -1239,7 +1239,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
       rw [congrFun (processEpoch_consolidation_eq computed).2 electra]
       exact holds.consolidationChurn electra,
     QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed,
-    .of_processEpoch caps computed capped thresholds, fun gloas => ?_,
+    .of_processEpoch caps computed capped thresholds holds.coreEntry, fun gloas => ?_,
     fun gloas => by
       rw [((processEpoch_lists computed).1 gloas).1,
         (processEpoch_lists computed).2.2.2 (Nat.le_trans (by decide) gloas)]
