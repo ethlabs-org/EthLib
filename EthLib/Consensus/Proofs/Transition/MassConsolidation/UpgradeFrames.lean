@@ -599,4 +599,40 @@ theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState prese
       (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named))]
   simp [List.mem_map_of_mem applied]
 
+/-! ## Excess -/
+
+/-- The excess of a validator with balance `balance` at `fork`: what lies above its cap.
+
+The cap is `withdrawalMaxEffectiveBalance`, the most that the sweep leaves in place. -/
+def excess (preset : Preset) (fork : Base.Fork) (v : Validator) (balance : Nat) : Nat :=
+  balance - (withdrawalMaxEffectiveBalance preset fork v).toNat
+
+/-- With the default threshold, the PQ cap is the Heze cap of the same credentials. -/
+theorem withdrawalMaxEffectiveBalance_pq_default {v w : Validator}
+    (credentials : w.withdrawalCredentials = v.withdrawalCredentials)
+    (threshold : w.sweepThreshold = preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
+    withdrawalMaxEffectiveBalance preset .pq w = withdrawalMaxEffectiveBalance preset .hegota v := by
+  unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+  rw [credentials, threshold]
+  cases isCompoundingWithdrawalCredential v.withdrawalCredentials <;> simp +decide
+
+/-- **An unkeyed validator in no applied pair keeps its excess** (option (a) of item 1).
+
+The pass returns no threshold for it, so it keeps its credentials and gets the Electra maximum.
+
+So its cap stays, and so does its balance. -/
+theorem upgradeToPq_excess_unkeyed {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
+    {v : Validator} (found : pre.validators.data[i.toNat]? = some v)
+    (unkeyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i.toNat]? = none)
+    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+      i ≠ e.1 ∧ i ≠ e.2) :
+    ∃ w, post.validators.data[i.toNat]? = some w ∧
+      excess preset .pq w ((post.balances.data[i.toNat]?).getD 0).toNat =
+        excess preset .hegota v (balanceOf pre i) := by
+  obtain ⟨w, wFound, credentials, threshold⟩ := upgradeToPq_unkeyed ok found unkeyed
+  refine ⟨w, wFound, ?_⟩
+  rw [excess, excess, upgradeToPq_balance_of_unrelated ok outside,
+    withdrawalMaxEffectiveBalance_pq_default credentials threshold]
+
 end EthLib.Consensus.MassConsolidation.Ranked
