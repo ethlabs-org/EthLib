@@ -166,8 +166,9 @@ pq-orbit-swarm task 421 closes that gap.
 `upgradeToPqRing` now runs the checks of `upgradeToPq`, the epoch and then the finalized slot (`compute_start_slot_at_epoch`, fork.md:353 at ab9d310cc).
 Then it binds `removeUnfinalizedRegistrations pre`, the library's filter, not a copy, and every reader reads that state.
 Those readers are `computeValidators`, `computeBuilders`, the two builder payment functions and the base `upgradeToPqMerged`.
-The ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` are now `transition` of the library's, as its `computeBuilders` already was.
-So they test `isRegisteredBuilder`, which reads `get_builder_pq_registrations` (fork.md:76–87).
+The ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to the library's through `transition`, which maps the library's errors to the ring's.
+So the two payment functions test `isRegisteredBuilder`, which reads `get_builder_pq_registrations` (fork.md:76–87).
+All three builder readers now delegate to the library; the ring's `computeBuilders` already returned the library's pure `Builders` value.
 The ring's `paymentBuilder` is gone.
 
 **What the review found.**
@@ -234,7 +235,8 @@ That tips which agree on finality give each index the same key, or the derived k
 **Control.** `review/pq-ring/PqRing/RingFinalityControl.lean`, built by `lake build PqRing`: `ring_unfinalized_builder_exited` says that after any successful ring upgrade of BuilderFinalityControl's `hezeBuilders`, builder 0 has no withdrawable epoch and builder 1, registered one slot after the finalized slot, is withdrawable at 10, the upgrade epoch.
 It follows from `upgradeToPqRing_agrees` and `unfinalized_builder_exited`; on the ring model before task 421 builder 1 kept `FAR_FUTURE_EPOCH`, so the statement was false.
 The kernel does not reduce the ring upgrade (`decide +kernel` gets stuck), so the control has no kernel-checked witness that the upgrade succeeds.
-Compiled evaluation (`#eval`) of the ring upgrade of `hezeBuilders` returns `.ok`, with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
+An executable check in the same file stands in: a `#guard_msgs` around a compiled `#eval` fails `lake build PqRing` unless the ring upgrade of `hezeBuilders` succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
+It is a regression test of compiled code, not a kernel witness.
 
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 

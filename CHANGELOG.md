@@ -87,9 +87,11 @@ Only `review/pq-ring` changes; no library statement changes.
   It then binds `removeUnfinalizedRegistrations pre`, EthLib's filter, and every reader reads it: `computeValidators`, `computeBuilders`, both builder payment functions and the base `upgradeToPqMerged`.
   Old meaning: a registration last written after the finalized slot counted in the ring model, so the model could give a late-registered validator or builder its registered key, keep the builder's withdrawable epoch and keep its payments, and the pending deposits, the carried registration lists and the PTC window came from the unfiltered state.
   New meaning: such a registration is dropped, as `upgradeToPq` drops it.
-- **Behaviour change, definition change:** the ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` are `transition` of EthLib's functions, as the ring's `computeBuilders` already was.
+- **Behaviour change, definition change:** the ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to EthLib's functions through `transition`, which maps EthLib's errors to the ring's.
+  All three builder readers of the ring now delegate to EthLib: the ring's `computeBuilders` already returned EthLib's pure `Builders` value.
   Old: a builder counted as registered when any raw builder registration named its key, also one of its derived key, while the ring's `computeBuilders` exited it.
-  New: a builder is registered when `isRegisteredBuilder` holds (`get_builder_pq_registrations`); a payment that names a builder outside the registry fails with EthLib's `builderIndexOutOfRange`, not `positionOutOfRange`.
+  New: a builder is registered when `isRegisteredBuilder` holds (`get_builder_pq_registrations`).
+  A nonzero payment that names a builder outside the registry fails with EthLib's `builderIndexOutOfRange`, not `positionOutOfRange`; a zero payment skips the lookup, as before.
   The ring's `paymentBuilder` is removed.
 - **Statement change:** the key and legacy statements read the filtered state, written `F pre` for `removeUnfinalizedRegistrations pre`.
 
@@ -125,7 +127,8 @@ Only `review/pq-ring` changes; no library statement changes.
   `upgradeToPq_keyOf` and `upgradeToPq_exited` state U4.2 and the base of K0 on `upgradeToPq` itself.
 - New: `regsNaming_removeUnfinalizedRegistrations` and `hezeKeyOf_removeUnfinalized_processParentPqRegistrations` (`review/pq-ring/PqRing/HezeKeys.lean`), the payload step of U4.5 on the filtered states.
 - Ring review: the new control `review/pq-ring/PqRing/RingFinalityControl.lean` shows that after any successful ring upgrade of BuilderFinalityControl's state the builder registered one slot after the finalized slot is withdrawable at the upgrade epoch; the statement is false on the ring model before this change.
-  The kernel does not evaluate the ring upgrade, so the control proves no witness that the upgrade succeeds; compiled evaluation returns one.
+  The kernel does not evaluate the ring upgrade, so the control proves no witness that the upgrade succeeds.
+  An executable check in the same file, a `#guard_msgs` around a compiled `#eval`, fails `lake build PqRing` unless the ring upgrade of that state succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10; it is a regression test, not a kernel witness.
 
 ### The core charges entry by quorum drift and keeps members until exit
 
