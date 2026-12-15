@@ -1609,4 +1609,88 @@ theorem minWeight_le_updateRead (window : RingWindow preset)
   rw [balance]
   exact priced
 
+/-- **Departed keys popped by a ledger of the tail cost at most the ledger's popped stake.**
+
+Each key's member was popped by an update of a ledger of the run to a state of the tail.
+
+The keys are unslashed at the tail's end, so each costs at most what its update read.
+
+Distinct keys name distinct members of their update, and the updates are at distinct epochs. -/
+theorem popped_sum_le (window : RingWindow preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x z y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩) (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩)
+    (split : pre.append rest = tail) {churn : ℕ} {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq pre z churn updates) (popped : Finset BLSPubkey)
+    (each : ∀ k ∈ popped, ∃ u ∈ updates, ∃ v ∈ updatePopped config pq u,
+      ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+    (unslashed : ∀ k ∈ popped, ¬ SlashedAt y k) :
+    ∑ k ∈ popped, (minWeight tail k).getD 0 ≤
+      (updates.map fun u =>
+        Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum := by
+  classical
+  rcases popped.eq_empty_or_nonempty with rfl | ⟨k0, inP0⟩
+  · simp
+  obtain ⟨u0, -, -, -, w0, -⟩ := each k0 inP0
+  have : Nonempty (BeaconState preset fork) := ⟨u0⟩
+  have : Nonempty Validator := ⟨w0⟩
+  choose! upd inUpdates member inPopped validatorOf foundV keyV using each
+  -- Each key costs at most its popped member's stake at its update.
+  have priced : ∀ k ∈ popped,
+      (minWeight tail k).getD 0 ≤ effectiveBalanceNat (upd k) (member k) := by
+    intro k inP
+    obtain ⟨n, hn, atN⟩ := List.getElem_of_mem (inUpdates k inP)
+    obtain ⟨mid, onRun, -, -⟩ := ledger.onRun n hn
+    rw [atN] at onRun
+    -- The update is one of the tail's.
+    have input : Run.UpdateAt tail mid (upd k) := by
+      obtain ⟨slotRun, next, computed, contains, more⟩ := onRun
+      exact ⟨slotRun, next, computed,
+        split ▸ (Run.contains_append pre rest _).mpr (.inl contains), more⟩
+    have inP' := inPopped k inP
+    unfold updatePopped at inP'
+    have inRead := (Finset.mem_sdiff.mp (Finset.mem_filter.mp inP').1).1
+    have := minWeight_le_updateRead window genesis pq shared tail clear input inRead
+      (foundV k inP) (by rw [keyV k inP]; exact unslashed k inP)
+    rwa [keyV k inP] at this
+  -- The updates are at distinct epochs, so the list has no repeats.
+  have nodup : updates.Nodup := by
+    refine List.nodup_iff_injective_get.mpr fun a b same => Fin.ext ?_
+    have ea := ledger.epochAt a a.isLt
+    have eb := ledger.epochAt b b.isLt
+    simp only [List.get_eq_getElem] at same
+    rw [same] at ea
+    omega
+  rw [← List.sum_toFinset _ nodup]
+  -- Group the keys by their update.
+  rw [← Finset.sum_fiberwise_of_maps_to (s := popped) (t := updates.toFinset) (g := upd)
+    (fun k inP => List.mem_toFinset.mpr (inUpdates k inP))]
+  refine Finset.sum_le_sum fun u _ => ?_
+  -- Within one update, distinct keys name distinct members.
+  have injective : ∀ a ∈ popped.filter (fun k => upd k = u),
+      ∀ b ∈ popped.filter (fun k => upd k = u), member a = member b → a = b := by
+    intro a inA b inB same
+    obtain ⟨inPa, ua⟩ := Finset.mem_filter.mp inA
+    obtain ⟨inPb, ub⟩ := Finset.mem_filter.mp inB
+    have foundA := foundV a inPa
+    have foundB := foundV b inPb
+    rw [ua, same] at foundA
+    rw [ub, foundA] at foundB
+    have same' := Option.some.inj foundB
+    rw [← keyV a inPa, ← keyV b inPb, same']
+  calc ∑ k ∈ popped.filter (fun k => upd k = u), (minWeight tail k).getD 0
+      ≤ ∑ k ∈ popped.filter (fun k => upd k = u), effectiveBalanceNat u (member k) := by
+        refine Finset.sum_le_sum fun k inK => ?_
+        obtain ⟨inP, uk⟩ := Finset.mem_filter.mp inK
+        exact uk ▸ priced k inP
+    _ = ∑ v ∈ (popped.filter (fun k => upd k = u)).image member, effectiveBalanceNat u v :=
+        (Finset.sum_image injective).symm
+    _ ≤ Models.stake (effectiveBalanceNat u) (updatePopped config pq u) := by
+        refine Finset.sum_le_sum_of_subset fun v inImage => ?_
+        obtain ⟨k, inK, rfl⟩ := Finset.mem_image.mp inImage
+        obtain ⟨inP, uk⟩ := Finset.mem_filter.mp inK
+        exact uk ▸ inPopped k inP
+
 end EthLib.Consensus.DirectSafety
