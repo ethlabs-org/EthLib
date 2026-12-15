@@ -3080,4 +3080,37 @@ theorem previousCore_admitted_early (window : RingWindow preset) (caps : CapOrde
     ((ledger.epochAt j hj).trans (ledgerTail.epochAt j hi).symm))
   exact ⟨j, hi, by omega, same ▸ entered⟩
 
+open Classical in
+/-- **The drift's departure and boundary sums are one sum over keys leaving `y`'s current core.**
+
+The departures are `x`'s reference keys outside `y`'s recent cores.
+
+The boundary keys are `y`'s recent keys outside its reference keys.
+
+They are disjoint, both unslashed at `y` and outside its reference keys. -/
+theorem departBoundary_sum_eq {x y : ForkedBeaconState preset} (tail : Run config checks x y) :
+    ∑ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter (· ∉ recentRefKeys y.state),
+        (minWeight tail k).getD 0 +
+      ∑ k ∈ recentRefKeys y.state \ refKeys y.state, (minWeight tail k).getD 0 =
+    ∑ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
+        (· ∉ recentRefKeys y.state) ∪ (recentRefKeys y.state \ refKeys y.state),
+      (minWeight tail k).getD 0 := by
+  refine (Finset.sum_union ?_).symm
+  refine Finset.disjoint_left.mpr fun k inD inB => ?_
+  exact (Finset.mem_filter.mp inD).2 (Finset.mem_sdiff.mp inB).1
+
+open Classical in
+/-- Each key of the departure and boundary union is outside `y`'s reference keys and unslashed. -/
+theorem departBoundary_left {x y : ForkedBeaconState preset} {k : BLSPubkey}
+    (member : k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
+        (· ∉ recentRefKeys y.state) ∪ (recentRefKeys y.state \ refKeys y.state)) :
+    k ∉ refKeys y.state ∧ ¬ SlashedAt y.state k := by
+  rcases Finset.mem_union.mp member with inD | inB
+  · obtain ⟨inF, notRecent⟩ := Finset.mem_filter.mp inD
+    exact ⟨fun inRef => notRecent (refKeys_subset_recentRefKeys _ inRef),
+      (Finset.mem_filter.mp inF).2⟩
+  · obtain ⟨inRecent, notRef⟩ := Finset.mem_sdiff.mp inB
+    unfold recentRefKeys at inRecent
+    exact ⟨notRef, (Finset.mem_filter.mp inRecent).2⟩
+
 end EthLib.Consensus.DirectSafety
