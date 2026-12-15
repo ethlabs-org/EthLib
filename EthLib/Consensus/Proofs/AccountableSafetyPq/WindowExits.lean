@@ -792,7 +792,9 @@ Take a state `y` of a tail from `x`, one epoch after the tail's state `z`.
 
 Let the member's key at `y` be unslashed there and outside `y`'s current and previous cores.
 
-Then the tail charged its departure, its exit was set at `x`, or a run update to `z` popped it. -/
+Then its exit at `y` was set by the tail, lands by `y`'s epoch and was charged.
+
+Or its exit was set at `x`, or an update of the run to `z` popped it. -/
 theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
@@ -804,45 +806,61 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
     {old : Validator} (found : x.validators.data[v.toNat]? = some old)
     {w : Validator} (read : y.validators.data[v.toNat]? = some w)
     (departed : w.pubkey ∉ recentRefKeys y) (unslashed : ¬ SlashedAt y w.pubkey) :
-    (∃ charge ∈ (pre.append rest).departureCharges, charge.index = v.toNat) ∨
+    (old.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+        ∃ charge ∈ (pre.append rest).departureCharges, charge.index = v.toNat) ∨
       old.exitEpoch ≠ FAR_FUTURE_EPOCH ∨
       ∃ updates, Run.CoreLedger pq pre z (coreEntryChurnCap config preset) updates ∧
         ∃ i, ∃ h : i < updates.length, v ∈ updatePopped config pq updates[i] := by
   classical
-  -- The member is a validator at `z`.
-  obtain ⟨atZ, readZ, -⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps pre.chainSteps (.of_pq_le pq)).1 found
-  by_cases unexited : atZ.exitEpoch = FAR_FUTURE_EPOCH
-  · -- With no exit at `z`, it is active at `y`'s epoch there, so held in `y`'s current core.
-    have early := activated_of_heldCore window twoSlots genesis pq shared pre start readZ
-    have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
-    change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch z).toNat at later
-    have boundX := getCurrentEpoch_succ_lt_farFuture twoSlots x
-    have boundZ := getCurrentEpoch_succ_lt_farFuture twoSlots z
-    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-    have activated : atZ.activationEpoch ≤ getCurrentEpoch z + 1 := by
-      rw [UInt64.le_iff_toNat_le] at early ⊢
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at early
-      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
-      omega
-    have before : getCurrentEpoch z + 1 < FAR_FUTURE_EPOCH := by
-      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_one,
-        Nat.mod_eq_of_lt (by omega)]
-      exact boundZ
-    rcases held_current_or_popped window caps genesis pq shared pre rest next start
-        (isActiveAt_of_unexited readZ unexited activated before) with held | popped
+  have later := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+  change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch z).toNat at later
+  have boundX := getCurrentEpoch_succ_lt_farFuture twoSlots x
+  have boundZ := getCurrentEpoch_succ_lt_farFuture twoSlots z
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have nextNat : (getCurrentEpoch z + 1).toNat = (getCurrentEpoch z).toNat + 1 := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+  by_cases active : isActiveAt z (getCurrentEpoch z + 1) v.toNat = true
+  · -- Still active at `y`'s epoch at `z`: held in `y`'s current core, or popped.
+    rcases held_current_or_popped window caps genesis pq shared pre rest next start active with
+      held | popped
     · refine absurd ?_ departed
       unfold recentRefKeys
       exact Finset.mem_filter.mpr
         ⟨Finset.mem_union_left _ (mem_keysAt_of_heldCore pq held read), unslashed⟩
     · exact .inr (.inr popped)
-  · by_cases set : old.exitEpoch = FAR_FUTURE_EPOCH
-    · -- Its exit was set on the way to `z`, so the tail charged its departure.
-      obtain ⟨charge, charged, index, -⟩ :=
-        departure_charge_of_assigned_lowered pre v.toNat old atZ found readZ set unexited
-      refine .inl ⟨charge, ?_, index⟩
-      rw [Run.departureCharges_append]
-      exact List.mem_append_left _ charged
+  · -- Not active then: the run to `y` keeps that, so its exit at `y` lands by `y`'s epoch.
+    have seed := window.seedRoom
+    rw [window.lookahead] at seed
+    have fixed : getCurrentEpoch z + 1 ≤ activityFixedEpoch z := by
+      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, nextNat]
+      have : (1 : UInt64).toNat = 1 := rfl
+      omega
+    have kept := activeKept_of_chainSteps_of_pq rest.chainSteps pq _ fixed v.toNat
+    have inactiveY : isActiveValidator w (getCurrentEpoch z + 1) = false := by
+      cases h : isActiveValidator w (getCurrentEpoch z + 1)
+      · rfl
+      · exact absurd (kept.symm.trans (isActiveAt_eq_true_iff.mpr ⟨w, read, h⟩)) active
+    have early := activated_of_heldCore window twoSlots genesis pq shared (pre.append rest) start
+      read
+    have landed : w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat := by
+      simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at inactiveY
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, UInt64.toNat_one,
+        Nat.mod_eq_of_lt (by omega)] at early
+      rcases inactiveY with notYet | gone
+      · rw [UInt64.le_iff_toNat_le, nextNat] at notYet
+        omega
+      · rw [UInt64.lt_iff_toNat_lt, nextNat] at gone
+        omega
+    have assigned : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
+      rw [far] at landed
+      have := getCurrentEpoch_succ_lt_farFuture twoSlots y
+      omega
+    by_cases set : old.exitEpoch = FAR_FUTURE_EPOCH
+    · obtain ⟨charge, charged, index, -⟩ :=
+        departure_charge_of_assigned_lowered (pre.append rest) v.toNat old w found read set
+          assigned
+      exact .inl ⟨set, assigned, landed, charge, charged, index⟩
     · exact .inr (.inl set)
 
 /-- **Within `x`'s epoch no unslashed reference key leaves the recent cores.**
@@ -879,7 +897,9 @@ theorem refKeys_mem_recent_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
 
 Take a state `y` of a tail from `x`, in a later epoch, where the key is unslashed.
 
-Its member at `x` had its departure charged by the tail, or its exit already set at `x`.
+Its member at `x` had its exit set by the tail, landing by `y`'s epoch and charged.
+
+Or its exit was already set at `x`.
 
 Or an update of the run from `x` to a state of the tail popped it. -/
 theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrder preset)
@@ -892,7 +912,9 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
     (departed : k ∉ recentRefKeys y) (unslashed : ¬ SlashedAt y k) :
     ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old,
       x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
-      ((∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∨
+      ((∃ w, y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          ∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∨
         old.exitEpoch ≠ FAR_FUTURE_EPOCH ∨
         ∃ (z : BeaconState preset fork) (pre : Run config checks ⟨fork, x⟩ ⟨fork, z⟩)
           (rest : Run config checks ⟨fork, z⟩ ⟨fork, y⟩), pre.append rest = tail ∧
@@ -920,8 +942,8 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
     omega
   rcases departed_booked_or_popped window caps twoSlots genesis pq shared pre' rest' nextEpoch
       start found read (sameKey.trans key ▸ departed) (sameKey.trans key ▸ unslashed) with
-    ⟨charge, charged, index⟩ | set | popped
-  · exact .inl ⟨charge, split ▸ charged, index⟩
+    ⟨unset, assigned, landed, charge, charged, index⟩ | set | popped
+  · exact .inl ⟨w, read, unset, assigned, landed, charge, split ▸ charged, index⟩
   · exact .inr (.inl set)
   · exact .inr (.inr ⟨z, pre', rest', split.symm, popped⟩)
 
