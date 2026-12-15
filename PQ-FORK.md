@@ -42,9 +42,16 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 - **`PinJustifiedPq.pinCoreCharge_mainnet_stress` moves deeper.** The charge does not read the sizes: 59,392 / 67,328 / 75,264 / 83,200 / 91,136 / 99,072 ETH at depths 0 to 5.
   The margin of the stress core of `CORE_SIZE` members at 32 ETH, at 80%, does: 78,643.2 ETH at 6,144, 91,750.4 ETH at 7,168.
   Old: below the margin at depth 0 and above it at depth 4 (the core charge alone was below the margin through depth 2 and above it from depth 3). New: below at depth 4 and above at depth 5. Nothing weakens; the theorem bounds the core charge only, not the whole reserve.
-- **Task 414's block budget.** With the orbit cap at 128, a block keeps `1,024 − 128 = 896 = 4 × 224` signatures for the core, so it holds four slots of full core votes in every case.
-  At 7,168 with the former cap of 256 it would hold four, or three when the proposer filled the orbit cap (`768 = 3 × 224 + 96`); at the old sizes `768 = 4 × 192`.
-  `coreFits` reads `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, not the orbit cap, so no Lean statement changes; the [mainnet table](#mainnet-missed-slots-tolerated) is restated.
+- **Task 414's block budget.** 224 (`7,168 / 32`) is the core's average a slot, and attester slashings and orbit signatures share the 1,024-signature budget with the core.
+  A block holds four slots of average core votes when it carries 128 orbit signatures and no attester slashings (`1,024 − 128 = 896 = 4 × 224`), or 128 slashing signatures under core-first selection; with both, `1,024 − 256 = 768`, it holds three.
+  At 7,168 with the former cap of 256 a full orbit cap left `768 = 3 × 224 + 96`, three slots; at the old sizes `768 = 4 × 192`.
+  `coreFits` reads `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`, not the orbit cap, so no Lean statement changes. The [mainnet table](#mainnet-missed-slots-tolerated) rows, old → new:
+
+  | Row | Old (6,144, 192 a slot) | New (7,168, 224 a slot) |
+  |---|---|---|
+  | Core first, full budget 1,024 | `g` = 5 (960 ≤ 1,024) | `g` = 4 (896 ≤ 1,024) |
+  | Core first, reduced budget 896 | `g` = 4 (768 ≤ 896) | `g` = 4 (896 ≤ 896) |
+  | Guide order, reduced budget 896 | `g` = 3 (3 × 256 = 768) | `g` = 3 (unchanged) |
 - **Task 365.** `CollectedGroups.orbitSignatureCount_le` reads the preset, so only its figures move: at most 128 orbit signatures a block on mainnet and 16 on minimal.
 
 **Not changed here.**
@@ -745,8 +752,8 @@ From PQ the liveness premises ask for the honest validators' XMSS keys. Before, 
 
 These figures are conditional on `coreFits`, which tests the actual count of honest voters outside the orbit in the gap. They are not unconditional mainnet tolerances.
 PQ shuffles core and orbit together, so 224 (`CORE_SIZE / SLOTS_PER_EPOCH` = 7,168 / 32, from pq-orbit fb56b74f1) is the core's average a slot, not its maximum. For the whole attesting set of 8,192, 256 members a slot gives conservative gaps of 4 and 3 for budgets of 1,024 and 896.
-The honest block takes the core votes first, so the orbit cap of 128 (pq-orbit eda0e51e7) takes no room from them.
-With a full orbit cap a block keeps 1,024 − 128 = 896 = 4 × 224 signatures for the core, so it holds four slots of full core votes. At 7,168 with the former cap of 256 it would hold four, or three when the proposer filled the orbit cap (768 = 3 × 224 + 96); at the old sizes 768 = 4 × 192.
+The honest block takes the core votes first; a block that also carries the full orbit cap of 128 (pq-orbit eda0e51e7) leaves 896 for the core.
+Orbit signatures and attester slashings share the budget with the core: with 128 orbit signatures and no slashings a block keeps 1,024 − 128 = 896 = 4 × 224 signatures for the core, four slots at the average; with 128 slashing signatures and core-first selection it also keeps four; with both it keeps 768, three. At 7,168 with the former cap of 256 a full orbit cap left 768 = 3 × 224 + 96; at the old sizes 768 = 4 × 192.
 Each of the 31 non-last slots needs a proposal at most `g` slots after it in its epoch, so an epoch needs `⌈31 / g⌉` proposals, slot 31 among them.
 The longest run of misses is `g`, slots 0 to `g - 1` after a proposal at slot 31 of the epoch before; inside an epoch it is `g - 1`.
 
@@ -877,7 +884,7 @@ These are steady rows: the eight-key partial-due trace on the light-orbit seat (
 In `matrix_electra.md` the free seat with the overlay trace confirms in every before/after cell.
 The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were; the steady quiet and both-orbits rows confirm at depth 2 and 90% only, and 512 compounding in no cell (`matrix_electra.md`).
 
-- **The stress core's charge fits the margin at depth 0, not at depth 4.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH.
+- **The stress core's charge fits the margin at depth 0, not at depth 4, at the former size.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH; at 7,168 see [the task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453).
   The core charge is 59,392 ETH at depth 0 and 91,136 ETH at depth 4; at 8,192 ETH it was 237,568 ETH at depth 0.
   The charge alone does not establish confirmation: the call's other reserve terms come on top.
   `pinCoreCharge_mainnet_stress` states both sides.
@@ -9090,7 +9097,7 @@ Cross-family review pending.
   The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
   `leftWeight` has no per-update cap from the exit booking rate, even with no slashing, though it is at most the previous core's stake: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
   A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
-  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
+  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake at the former size (6,144 · 8,192 ETH, 50.3M ETH; 7,168 · 8,192 = 58,720,256 ETH at the current size).
   A slashed member's weight is not bounded by churn either, but that validator is slashable already.
   These figures are arithmetic, not checked bounds.
 - **Candidates repeat no index on the protocol path.** `core_turnover` and `accountable_safety_next` take `candidates.Nodup` for any list.
