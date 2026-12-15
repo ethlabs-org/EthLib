@@ -1206,4 +1206,40 @@ theorem Run.windowKeyExits_le (window : RingWindow preset) (caps : CapOrder pres
   exact ⟨booked, charged, bound, Run.bookedKeys_held_or_popped window caps twoSlots delay genesis
     pq shared tail clear post core keyOf keyed booked charged⟩
 
+/-- A reference key of a state is held there: its current core has it. -/
+theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
+    refKeys s ⊆ heldRefKeys s := by
+  classical
+  intro k member
+  unfold refKeys at member
+  refine recentRefKeys_subset_heldRefKeys s ?_
+  unfold recentRefKeys
+  obtain ⟨inKeys, unslashed⟩ := Finset.mem_filter.mp member
+  exact Finset.mem_filter.mpr ⟨Finset.mem_union_left _ inKeys, unslashed⟩
+
+/-- **The departures from `x`'s current core split at its next core.**
+
+A departed reference key still in `x`'s next core is left to the window's bookings and pops.
+
+One outside it was dropped by the update before `x`, which `openingRotation` prices at `x`.
+
+Its least held price is at most that price, since `x` holds it. -/
+theorem departed_sum_le_next {x y : ForkedBeaconState preset} (tail : Run config checks x y)
+    (departed : Finset BLSPubkey) (sub : departed ⊆ refKeys x.state) :
+    ∑ k ∈ departed, (minWeight tail k).getD 0 ≤
+      ∑ k ∈ departed.filter (· ∈ nextRefKeys x.state), (minWeight tail k).getD 0 +
+        Models.stake (effectiveWeight x.state) (refKeys x.state \ nextRefKeys x.state) := by
+  classical
+  rw [← Finset.sum_filter_add_sum_filter_not departed (· ∈ nextRefKeys x.state)]
+  refine Nat.add_le_add_left ?_ _
+  unfold Models.stake
+  refine (Finset.sum_le_sum fun k member => ?_).trans
+    (Finset.sum_le_sum_of_subset fun k member => ?_)
+  · obtain ⟨w, eq, le⟩ := minWeight_le_start tail
+      (refKeys_subset_heldRefKeys _ (sub (Finset.mem_filter.mp member).1))
+    rw [eq, Option.getD_some]
+    exact le
+  · obtain ⟨inDeparted, outside⟩ := Finset.mem_filter.mp member
+    exact Finset.mem_sdiff.mpr ⟨sub inDeparted, outside⟩
+
 end EthLib.Consensus.DirectSafety
