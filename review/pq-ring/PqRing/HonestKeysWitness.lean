@@ -2,6 +2,7 @@ import PqRing.BoundaryControl
 import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 import EthLib.Consensus.HonestVrf
 import EthLib.Consensus.Proofs.LivenessBlock
+import EthLib.Consensus.Proofs.Transition.Totality.Shape
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -278,5 +279,50 @@ theorem unslashed_after {x : BeaconState Preset.minimal .pq}
   have heze8 : ∀ j < 8, ∀ h : j < heze.validators.data.size,
       (heze.validators.data[j]'h).slashed = false := by decide +kernel
   simpa [upgradePqKeys] using heze8 i hi _
+
+/-! ## The shape of the upgraded state -/
+
+/-- `heze` has one entry for each validator in every list the registry indexes, and its caps. -/
+theorem shaped_heze : Shaped heze := by
+  -- Every list that the shape reads is that of `BoundaryControl.heze`, so the kernel never
+  -- reaches the unevaluated keys of the registrations.
+  have base : Shaped BoundaryControl.heze := by
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · unfold BalancesMatch; decide +kernel
+    · intro _; exact ⟨rfl, rfl⟩
+    · intro _; rfl
+    · unfold EffectiveBalancesCapped; decide +kernel
+    · intro _; unfold BoundaryControl.heze; simp
+  have validators : heze.validators = BoundaryControl.heze.validators := rfl
+  have balances : heze.balances = BoundaryControl.heze.balances := rfl
+  have previous : heze.previousEpochParticipation = BoundaryControl.heze.previousEpochParticipation :=
+    rfl
+  have current : heze.currentEpochParticipation = BoundaryControl.heze.currentEpochParticipation :=
+    rfl
+  have scores : heze.inactivityScores = BoundaryControl.heze.inactivityScores := rfl
+  have consolidations : heze.pendingConsolidations = BoundaryControl.heze.pendingConsolidations :=
+    rfl
+  obtain ⟨b, p, i, c, n⟩ := base
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · unfold BalancesMatch at b ⊢; rw [validators, balances]; exact b
+  · unfold ParticipationMatches at p ⊢; rw [validators, previous, current]; exact p
+  · unfold InactivityScoresMatch at i ⊢; rw [validators, scores]; exact i
+  · unfold EffectiveBalancesCapped at c ⊢; rw [validators]; exact c
+  · unfold ConsolidationsInside at n ⊢; rw [validators, consolidations]; exact n
+
+
+/-- A successful upgrade to PQ is the step `upgradeNext` takes from a Heze state.
+
+It is stated for any state, so the proof never unfolds the witness. -/
+theorem upgradeNext_of_upgradeToPq {config : Config} {pre : BeaconState Preset.minimal .hegota}
+    {x : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok x) :
+    upgradeNext config (checks := .bls) ⟨.hegota, pre⟩ =
+      .ok ⟨⟨.pq, x⟩, (by decide : Fork.hegota < .pq)⟩ := by
+  simp only [upgradeNext, ok, bind, Except.bind, pure, Except.pure]
+
+/-- The upgraded state keeps that shape. -/
+theorem shaped_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : Shaped x :=
+  upgradeNext_shaped ⟨by decide, by decide⟩ (upgradeNext_of_upgradeToPq ok) shaped_heze
 
 end EthLib.Consensus.HonestKeysWitness
