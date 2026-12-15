@@ -51,10 +51,10 @@ abbrev readyStages : List EpochStage := prefixStages ++ middleStages ++ [.partic
   At that state the base reward has room.
   See `supply_le_of_head` and `processRewardsAndPenalties_total`.
   The one scenario assumption inside is `PrevSetStakeWithin`.
-- The core entry budget is at most the largest PQ effective balance, as on a run.
+- The core entry budget is at most three times the largest PQ effective balance, as on a run.
   That bound is `CoreEntryWithin`.
   Before the attesting-set update, these fit 64 bits together:
-  that balance, one consolidation churn and the effective balances.
+  three times that balance and one exit churn ceiling, which counts the effective balances.
 - After that update, the draws of the payload committees of the epoch it writes end. -/
 structure PqEpochInputs (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (pq : .pq ≤ fork) (cap budget scale count bound : Nat) :
@@ -75,12 +75,11 @@ structure PqEpochInputs (config : Config) (checks : SignatureChecks)
   numerator : ∀ scored,
     EpochTrace (action config checks) [.justification, .inactivity] state scored →
       PqFlagNumeratorFits config scored cap
-  coreEntry : (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  coreEntry : (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
   movedRoom : ∀ moved,
     run (action config checks) (readyStages ++ [.syncCommittees, .proposerLookahead]) state =
         .ok moved →
-      preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + consolidationChurnCeiling config moved +
-        effectiveBalanceSum moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + exitChurnCeiling config moved < 2 ^ 64
   ptcEnd : ∀ updated,
     run (action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
@@ -1185,37 +1184,31 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
         omega
       -- No stage before the update writes the core entry budget.
       --
-      -- A run keeps that budget within the largest PQ effective balance.
-      have room : (moved.coreEntryBalance pq).toNat + consolidationChurnCeiling config moved +
-          effectiveBalanceSum moved < 2 ^ 64 := by
+      -- A run keeps that budget below three times the largest PQ effective balance.
+      have bound := inputs.movedRoom moved (run_ok_iff.mpr movedTrace)
+      have room : (moved.coreEntryBalance pq).toNat + exitChurnCeiling config moved < 2 ^ 64 := by
         have kept : CoreKept state moved := coreKept_epochTrace (by decide) movedTrace
-        have bound := inputs.movedRoom moved (run_ok_iff.mpr movedTrace)
         have entry := inputs.coreEntry
         unfold CoreKept at kept
         rw [kept]
         omega
-      obtain ⟨total, totalOk, -, -⟩ := getTotalActiveBalance_exists_ok withinMoved (by omega)
+      obtain ⟨total, totalOk, -, -⟩ := getTotalActiveBalance_exists_ok withinMoved (by
+          unfold exitChurnCeiling at room
+          omega)
         inRangeMoved ringMoved'.held_current
-      have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-      obtain ⟨consolidation, consolidationOk⟩ : ∃ c,
-          getConsolidationChurnLimit config moved = .ok c := by
-        simp [getConsolidationChurnLimit, gloas, totalOk, liftArith, divChecked,
-          configPositive.consolidationChurn, bind, Except.bind, Except.mapError, pure,
-          Except.pure]
-      have churnOk : getCoreEntryChurnLimit config moved = .ok (consolidation / 2) := by
-        simp [getCoreEntryChurnLimit, consolidationOk, bind, Except.bind, pure, Except.pure]
-      have churnLe := getConsolidationChurnLimit_le_ceiling consolidationOk
-      have half : (consolidation / 2).toNat ≤ consolidation.toNat := by
-        rw [UInt64.toNat_div]
-        exact Nat.div_le_self _ _
+      -- The core entry churn is the exit churn.
+      obtain ⟨exit, exitOk⟩ : ∃ e, getExitChurnLimit config moved = .ok e :=
+        ⟨_, getExitChurnLimit_ok_iff.mpr ⟨total, totalOk, configPositive.churnGloas, rfl⟩⟩
+      have churnOk : getCoreEntryChurnLimit config moved = .ok exit := exitOk
+      have churnLe := getExitChurnLimit_le_ceiling exitOk
       obtain ⟨upd, updOk⟩ := processAttestingSetUpdate_exists_ok pq inputs.window ringMoved'
-        inRangeMoved nodupMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
+        inRangeMoved fewMoved (by rw [currentEpochMoved]; exact seedRoom) lookahead
         finalizedMoved inputs.fits (by
           rw [validatorsMovedU]
           intro v member
           apply UInt64.le_iff_toNat_le.mpr
           simpa only [drawCap_eq_capMaxAt, capMaxAt, pq, ↓reduceIte] using capped10 v member)
-        churnOk (by omega)
+        churnOk (by omega) (by omega)
       obtain ⟨validatorsU, -⟩ := processAttestingSetUpdate_spec updOk
       have setOk : action config checks .attestingSetUpdate moved = .ok upd :=
         action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte]; exact updOk)

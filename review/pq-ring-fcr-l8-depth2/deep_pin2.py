@@ -24,7 +24,7 @@ def shared():
 PA = shared()
 GWEI = PA.GWEI
 # The opening bank and the core entry churn per epoch on mainnet, in ETH.
-OPENING, CHURN = 8192, 512
+OPENING, CHURN = PA.OPENING, PA.CORE_CHURN
 # Exit and consolidation churn per epoch at the largest PQ total, and two overshoots, in ETH.
 # From PQ the active set is the attesting set, so no churn reads a larger total.
 ENVELOPE_EPOCH, OVERSHOOTS = 2048 + 1024, 2 * 8192

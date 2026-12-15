@@ -1,7 +1,7 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `pq-xmss-verify`, `pq-withdrawals`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
@@ -58,20 +58,12 @@ Each duty has a case at leaf 32,768 and a case at leaf 33,279, the last leaf of 
 
 The domains of the preferences and of the bid read the fork version of an epoch from the schedule of the tests, which puts every fork at epoch 0.
 
-`minimal/pq/epoch_processing/attesting_set_update/` pins core entry in `compute_core_indices_and_update_churn`, which stores the core in core rank order.
-The entry budget gains the effective balance of the core validators that left.
-The cost of filling a freed core seat comes out of that budget.
-During an inactivity leak it gains at most `MAX_EFFECTIVE_BALANCE_PQ` (56c37e91b).
-Each case holds the PQ `BeaconState` of the minimal preset before and after `process_attesting_set_update`, in plain SSZ, as `pre.ssz` and `post.ssz`.
-Its `config.yaml` lists the configuration values that differ from the minimal configuration: `CORE_SIZE = 48`, `ORBIT_SIZE = 0`, and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT = 2^40`, so the core entry churn is 0.
-
-- `seat_freed_by_exit_refills_with_equal_balance`: a 32 ETH core validator exits, and a 32 ETH candidate fills its seat, funded by what left.
-- `larger_entrant_waits_for_excess_over_freed_seat`: a 32 ETH core validator exits, and the largest candidate holds `MAX_EFFECTIVE_BALANCE_PQ`; it waits, the seat stays empty, and `core_entry_balance` keeps 32 ETH.
-- `seat_freed_during_leak_leak`: during an inactivity leak a core validator exits; no one enters, and `core_entry_balance` becomes its effective balance.
-- `seat_freed_during_leak_after_leak`: the next update, once finality resumes, fills the seat from that budget, and `core_entry_balance` returns to 0.
-- `leak_banks_at_most_max_effective_balance_leak`: during a leak two core validators of `MAX_EFFECTIVE_BALANCE_PQ` exit, and `core_entry_balance` becomes `MAX_EFFECTIVE_BALANCE_PQ`, not twice it.
-- `leak_banks_at_most_max_effective_balance_after_leak`: once finality resumes, that budget fills one of the two seats, and `core_entry_balance` returns to 0.
-- `leak_banks_at_most_max_effective_balance_later`: a later exit of a core validator of `MAX_EFFECTIVE_BALANCE_PQ` funds the other seat.
+`minimal/pq/epoch_processing/attesting_set_update/pyspec_tests/` pins the drift-weighted core churn of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8, under the generation pin below).
+A core validator stays while active, a slashed one until its exit epoch, and a departure adds no entry budget.
+A free seat costs the entrant's effective balance; a displacement adds twice the displaced validator's.
+The budget is the carry plus the exit churn, kept only while an entrant waits, and unchanged during a leak.
+The 14 cases are the spec's own reference tests of `test/pq/epoch_processing/test_process_attesting_set_update.py`, and the family `pq-reftests` runs them; "How the cases were produced" gives the commit and the command.
+The seven EthLib cases that pinned the rule before that commit (a departure funding its seat, and a leak banking up to `MAX_EFFECTIVE_BALANCE_PQ`) are removed, with their family `pq-attesting-set-update`: the new rule gives other bytes for each.
 
 `minimal/pq/operations/withdrawals/` pins `process_withdrawals` for an exited builder whose queue is longer than one payload.
 Each case `builder_withdrawable_with_long_queue_step_<k>` holds the PQ `BeaconState` of the minimal preset before and after the call `k`, in plain SSZ, as `pre.ssz` and `post.ssz`.
@@ -145,20 +137,16 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
   The request leaves the state unchanged when the validator already compounds.
 - `operations`: `proposer_slashing/slash_proposer_outside_attesting_set` and `invalid_proposer_outside_attesting_set_unsigned_header`.
 - `epoch_processing`: `proposer_lookahead/proposers_exclude_slashed`.
-- `epoch_processing`: `attesting_set_update/leak_refills_emptied_core` exercises budgeted entry when a leak leaves the core empty.
+- `epoch_processing`: the 14 `attesting_set_update` cases of pq-orbit `8474b4377e38dbdbff3064bfce86d9ce35723420`, listed above.
 - `epoch_processing`: `justification_and_finalization/orbit_target_votes_do_not_justify` and `core_justifies_without_orbit` distinguish core from full attesting set stake.
 - `fork`: `fork/fork_carries_exit_and_consolidation_queues` and `fork_post_upgrade_consolidation_not_swept_while_queued`, which pin the exit and consolidation queues that the upgrade carries.
 - `operations`: the empty-registry and reused-slot builder deposit cases pin the immediate exit.
 - `operations`: the builder entry cases pin matching and conflicting bindings, name reuse and fresh keys, including the all-zero key.
 - `operations`: the twelve `builder_preregistration_request` cases pin `process_builder_preregistration_request`: a stored binding and its expiry, a full list and its last place, a key already preregistered, the refused keys of a builder, of a builder deposit and of an exiting builder, a returning builder, and three keys that only builders are checked against: a validator's key, a key preregistered for a validator, and a new key while the validator list is full.
-- `epoch_processing`: `attesting_set_update/exiting_candidate_does_not_enter_core` leaves a free seat empty when the candidate exits.
 - `epoch_processing`: `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not` distinguishes the scaled flag deltas from the unscaled inactivity penalty.
 - `epoch_processing`: `orbit_inactivity_penalty_not_scaled_in_leak` checks that an orbit member pays its inactivity penalty without the 8/3 flag penalty multiplier.
 - `fork`: `fork_unregistered_exited_validator_keeps_exit` and `fork_orbits_drawn_per_epoch` pin the preserved exit and separate orbit draws.
 - `epoch_processing`: the pending deposit top-up case pins the balance of an existing validator.
-- `epoch_processing`: `tie_rotates_by_seed_within_budget` and `tie_without_budget_keeps_core` pin entry at equal balance.
-- `epoch_processing`: `attesting_set_update/larger_candidate_replaces_smallest_core_validator` pins the ranked cut: a 40 ETH candidate takes the seat of the last-ranked validator of a full core.
-- `epoch_processing`: `attesting_set_update/no_core_entry_during_inactivity_leak` keeps the previous core, in its order, during a leak.
 - `fork`: `fork_rank_cut_with_ties` pins both upgrade cores to the seed of the upgrade epoch.
 - `fork`: `fork_drops_unfinalized_registrations` keeps a registration written at the finalized slot and drops one written a slot later, whose validator takes its derived key and exits.
 - `fork`: `fork_drops_unfinalized_builder_registrations` does the same for builders: a builder registered at the finalized slot keeps its key, and one registered a slot later takes its derived key and becomes withdrawable at the upgrade epoch.
@@ -184,8 +172,6 @@ The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of
 
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
 Each test also asserts the claim of its cases, so a run that writes them has checked them.
-The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
-The first leak test gives two cases, the update during the leak and the one after it, and the second gives three.
 The withdrawal cases follow `test_builder_withdrawable_with_queue_longer_than_a_payload_is_not_overpaid` in `test/pq/unittests/test_exited_builder_withdrawals.py`, one case per call.
 The block attestation cases are written by `generator/pq_vectors/test_pq_block_attestation_vectors.py`.
 It runs the five unit tests of the specification unchanged and records each call they make to `compute_block_attestations`, so the expected attestations are those that the specification's own tests assert on.
@@ -197,11 +183,9 @@ Every expected result is what the executable specification returned or raised.
 - Generation commit: `4f23e3e64ac8de2f2222257263b59bb4205b8315` by default; a suite that names another pin below uses that pin.
 - leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
 
-Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases, the twelve `builder_preregistration_request` cases and the three Heze `builder_pq_registration_request` cases.
+Every case uses the generation commit, except the cases of `minimal/pq/fork/` and the suites that name another pin: the `attesting_set_update` cases, the slashing-limit block cases, the block attestation cases, the signature list roots, the four `rewards_and_penalties` cases, the twelve `builder_preregistration_request` cases and the three Heze `builder_pq_registration_request` cases.
 This covers every case of `minimal/pq/<runner>/<handler>/pyspec_tests/` and every case that the generator writes.
 At that pin the PQ state holds no registration lists, and the stored core is in core rank order.
-For the seven attesting set cases, `_outside_core` sets the core of every held set to the first `CAP` validators.
-The spec test's `outside_core` does the same at that pin.
 At that pin two reference cases have new names: `fork_carries_exit_and_consolidation_queues` replaces `fork_restarts_exit_queue_carries_consolidation_queue`, and `new_builder_with_all_zero_key` replaces `new_builder_with_all_zero_key_is_registered`.
 For `orbit_flag_deltas_scaled_inactivity_not`, yield `pre` before and `post` after the reward step of the spec test without changing the assertions, then place the case under `rewards_and_penalties`.
 The builder deposit and pending deposit cases are in the Gloas test directory, and run with `--fork=pq`.
@@ -235,7 +219,7 @@ At an earlier commit, where `compute_block_attestations` takes no attester slash
 
 At the generation commit `xmss_verify` accepts any leaf, and the signature checks read the XMSS key from the validator record.
 The test key starts at leaf 32,256, so no case signs below that leaf.
-The generator writes every case of `general/pq/xmss/verify`, `epoch_processing/attesting_set_update`, `operations/withdrawals` byte for byte as committed.
+The generator writes every case of `general/pq/xmss/verify` and `operations/withdrawals` byte for byte as committed.
 
 In a checkout of that commit, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
@@ -276,3 +260,7 @@ Three of the cases advance the state through epochs that apply the weights, so t
 The state before the step of `orbit_flag_deltas_scaled_inactivity_not` is unchanged, byte for byte, and only its `post.ssz_snappy` changes.
 The XMSS signatures come from the specification's own leanXMSS library, with the test key `privkeys[0]`.
 The generator does not import EthLib.
+
+The `attesting_set_update` cases come from pq-orbit `8474b4377e38dbdbff3064bfce86d9ce35723420`, whose core update is that of 5f07d0fe8 unchanged.
+In a checkout of that commit, `make test reftests=true preset=minimal fork=pq k=test_process_attesting_set_update` runs the file's 14 tests; all 14 pass there and write the 14 cases under `reftests/minimal/pq/epoch_processing/attesting_set_update/pyspec_tests/`, which are copied unchanged.
+None of them is a mainnet test.

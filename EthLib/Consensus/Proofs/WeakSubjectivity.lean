@@ -127,51 +127,43 @@ theorem computeWeakSubjectivityPeriodElectra_eq_ok_iff {config : Config}
   simp only [bind_ok_iff, mapError_ok_iff]
   exact ⟨fun ⟨a, ha, b, hb, hc⟩ => ⟨a, b, ha, hb, hc⟩, fun ⟨a, b, ha, hb, hc⟩ => ⟨a, ha, b, hb, hc⟩⟩
 
-/-- From PQ, the core entry churn that the weighted churn adds: half the consolidation churn.
+/-- From PQ, the core entry churn that the weighted churn adds: a third of the exit churn.
 
-That is `get_core_entry_churn_limit` at spec 0ea9ee01d.
+From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn, at weight 1/3.
 
 Before PQ it is 0. -/
-def coreEntryTerm (fork : Base.Fork) (consolidation : Gwei) : Nat :=
-  if .pq ≤ fork then consolidation.toNat / 2 else 0
+def coreEntryTerm (fork : Base.Fork) (exit : Gwei) : Nat :=
+  if .pq ≤ fork then exit.toNat / 3 else 0
 
 /-- The tail of the weighted churn: from PQ it adds the core entry churn, before PQ nothing. -/
 private theorem coreEntryTail_eq_ok_iff {config : Config} {state : BeaconState preset fork}
-    {consolidation sum churn : Gwei}
-    (hco : getConsolidationChurnLimit config state = .ok consolidation) :
+    {exit sum churn : Gwei}
+    (hex : getExitChurnLimit config state = .ok exit) :
     (if .pq ≤ fork then do
         let coreEntry ←
           (getCoreEntryChurnLimit config state).mapError WeakSubjectivityError.accessor
-        (addChecked sum coreEntry).mapError WeakSubjectivityError.arith
+        (addChecked sum (coreEntry / 3)).mapError WeakSubjectivityError.arith
       else (pure sum : Except WeakSubjectivityError Gwei)) = .ok churn ↔
-      sum.toNat + coreEntryTerm fork consolidation < 2 ^ 64 ∧
-        churn.toNat = sum.toNat + coreEntryTerm fork consolidation := by
-  have h2 : (2 : UInt64).toNat = 2 := rfl
+      sum.toNat + coreEntryTerm fork exit < 2 ^ 64 ∧
+        churn.toNat = sum.toNat + coreEntryTerm fork exit := by
+  have h3 : (3 : UInt64).toNat = 3 := rfl
   by_cases pq : Fork.pq ≤ fork
-  · simp only [pq, ↓reduceIte, coreEntryTerm, getCoreEntryChurnLimit, hco, pure, Except.pure,
-      bind, Except.bind]
-    show (addChecked sum (consolidation / 2)).mapError WeakSubjectivityError.arith = .ok churn ↔ _
-    rw [mapError_ok_iff, addChecked_ok_iff, UInt64.toNat_div, h2]
+  · simp only [pq, ↓reduceIte, coreEntryTerm, getCoreEntryChurnLimit, hex,
+      bind, Except.bind, Except.mapError]
+    show (addChecked sum (exit / 3)).mapError WeakSubjectivityError.arith = .ok churn ↔ _
+    rw [mapError_ok_iff, addChecked_ok_iff, UInt64.toNat_div, h3]
   · simp only [pq, ↓reduceIte, coreEntryTerm, Nat.add_zero, pure, Except.pure, Except.ok.injEq]
     exact ⟨fun same => ⟨same ▸ sum.toNat_lt, by rw [same]⟩,
       fun ⟨_, same⟩ => (UInt64.toNat_inj.mp same).symm⟩
-
-/-- The exit churn that the weighted churn counts.
-
-Before PQ it counts two thirds of it, as EIP-8061 says.
-
-From PQ it counts all of it, as `compute_weak_subjectivity_period` at spec 7d9ddc33e says. -/
-def exitTerm (fork : Base.Fork) (exit : Gwei) : Nat :=
-  if .pq ≤ fork then exit.toNat else (2 * exit.toNat) / 3
 
 /-- From Gloas: the weighted churn succeeds when its churns do and nothing overflows.
 
 It equals the sum of these terms:
 
-- the exit term (`exitTerm`): two thirds of the exit churn before PQ, all of it from PQ;
+- two thirds of the exit churn;
 - one third of the activation churn;
 - the consolidation churn;
-- from PQ, the core entry churn, half the consolidation churn (`coreEntryTerm`). -/
+- from PQ, a third of the core entry churn, which is the exit churn (`coreEntryTerm`). -/
 theorem gloasWeightedChurn_eq_ok_iff {config : Config} {state : BeaconState preset fork}
     {churn : Gwei} :
     gloasWeightedChurn config state = .ok churn ↔
@@ -179,68 +171,30 @@ theorem gloasWeightedChurn_eq_ok_iff {config : Config} {state : BeaconState pres
         getExitChurnLimit config state = .ok exit ∧
         getActivationChurnLimit config state = .ok activation ∧
         getConsolidationChurnLimit config state = .ok consolidation ∧
-        (¬ Fork.pq ≤ fork → 2 * exit.toNat < 2 ^ 64) ∧
-        exitTerm fork exit + activation.toNat / 3 + consolidation.toNat < 2 ^ 64 ∧
-        exitTerm fork exit + activation.toNat / 3 + consolidation.toNat +
-          coreEntryTerm fork consolidation < 2 ^ 64 ∧
-        churn.toNat = exitTerm fork exit + activation.toNat / 3 + consolidation.toNat +
-          coreEntryTerm fork consolidation := by
+        2 * exit.toNat < 2 ^ 64 ∧
+        (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat < 2 ^ 64 ∧
+        (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat +
+          coreEntryTerm fork exit < 2 ^ 64 ∧
+        churn.toNat = (2 * exit.toNat) / 3 + activation.toNat / 3 + consolidation.toNat +
+          coreEntryTerm fork exit := by
   unfold gloasWeightedChurn
   have h2 : (2 : UInt64).toNat = 2 := rfl
   have h3 : (3 : UInt64).toNat = 3 := rfl
-  by_cases pq : Fork.pq ≤ fork
-  · -- From PQ the exit churn counts in full, and the tail adds `get_core_entry_churn_limit`.
-    have hcoreOf : ∀ {cons : Gwei}, getConsolidationChurnLimit config state = .ok cons →
-        getCoreEntryChurnLimit config state = .ok (cons / 2) := by
-      intro cons hco
-      simp [getCoreEntryChurnLimit, hco, bind, Except.bind, pure, Except.pure]
-    have hexit : ∀ exit : Gwei, exitTerm fork exit = exit.toNat := by simp [exitTerm, pq]
-    have hcore : ∀ cons : Gwei, coreEntryTerm fork cons = cons.toNat / 2 := by
-      simp [coreEntryTerm, pq]
-    constructor
-    · intro h
-      simp only [pq, ↓reduceIte, bind_ok_iff, mapError_ok_iff, addChecked_ok_iff,
-        UInt64.toNat_div, h3, pure, Except.pure, Except.ok.injEq] at h
-      obtain ⟨exit, hex, act, hac, cons, hco, _, rfl, sum, ⟨-, hs⟩, total, ⟨hfin, htotal⟩, k, hk,
-        hkfin, hch⟩ := h
-      obtain rfl := Except.ok.inj ((hcoreOf hco).symm.trans hk)
-      rw [UInt64.toNat_div, h2] at hkfin hch
-      refine ⟨exit, act, cons, hex, hac, hco, fun notPq => absurd pq notPq, ?_, ?_, ?_⟩ <;>
-        simp only [hexit, hcore] <;> omega
-    · rintro ⟨exit, act, cons, hex, hac, hco, -, hfin, hcoreFin, hch⟩
-      simp only [hexit, hcore] at hfin hcoreFin hch
-      simp only [pq, ↓reduceIte, bind_ok_iff, mapError_ok_iff, addChecked_ok_iff,
-        UInt64.toNat_div, h3, pure, Except.pure, Except.ok.injEq]
-      obtain ⟨sum, hs⟩ := exists_toNat_eq (n := exit.toNat + act.toNat / 3) (by omega)
-      obtain ⟨total, htotal⟩ := exists_toNat_eq hfin
-      refine ⟨exit, hex, act, hac, cons, hco, exit, rfl, sum, ⟨by omega, hs⟩, total,
-        ⟨by omega, by omega⟩, cons / 2, hcoreOf hco, ?_, ?_⟩ <;> rw [UInt64.toNat_div, h2] <;>
-        omega
-  · -- Before PQ the exit churn counts two thirds, and the tail adds nothing.
-    have hexit : ∀ exit : Gwei, exitTerm fork exit = (2 * exit.toNat) / 3 := by
-      simp [exitTerm, pq]
-    have hcore : ∀ cons : Gwei, coreEntryTerm fork cons = 0 := by simp [coreEntryTerm, pq]
-    constructor
-    · intro h
-      simp only [pq, ↓reduceIte, bind_ok_iff, mapError_ok_iff, mulChecked_ok_iff,
-        addChecked_ok_iff, h2, pure, Except.pure, Except.ok.injEq] at h
-      obtain ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, _, rfl, sum, ⟨-, hs⟩, total,
-        ⟨hfin, htotal⟩, rfl⟩ := h
-      simp only [UInt64.toNat_div, hte, h3] at hs
-      refine ⟨exit, act, cons, hex, hac, hco, fun _ => h₂, ?_, ?_, ?_⟩ <;>
-        simp only [hexit, hcore] <;> omega
-    · rintro ⟨exit, act, cons, hex, hac, hco, h₂, hfin, -, hch⟩
-      have h₂ := h₂ pq
-      simp only [hexit, hcore] at hfin hch
-      simp only [pq, ↓reduceIte, bind_ok_iff, mapError_ok_iff, mulChecked_ok_iff,
-        addChecked_ok_iff, h2, pure, Except.pure, Except.ok.injEq]
-      obtain ⟨twoExit, hte⟩ := exists_toNat_eq h₂
-      obtain ⟨sum, hs⟩ := exists_toNat_eq (n := (2 * exit.toNat) / 3 + act.toNat / 3) (by omega)
-      obtain ⟨total, htotal⟩ := exists_toNat_eq hfin
-      refine ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, twoExit / 3, rfl, sum,
-        ⟨?_, ?_⟩, total, ⟨?_, ?_⟩, UInt64.toNat_inj.mp (by omega)⟩
-      all_goals simp only [UInt64.toNat_div, hte, h3, hs, htotal]
-      all_goals omega
+  simp only [bind_ok_iff, mapError_ok_iff, mulChecked_ok_iff, addChecked_ok_iff, h2]
+  constructor
+  · rintro ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, sum, ⟨hsFin, hs⟩, total,
+      ⟨hfin, htotal⟩, tail⟩
+    obtain ⟨hcoreFin, hch⟩ := (coreEntryTail_eq_ok_iff hex).mp tail
+    simp only [UInt64.toNat_div, hte, h3] at hs hsFin
+    refine ⟨exit, act, cons, hex, hac, hco, h₂, ?_, ?_, ?_⟩ <;> omega
+  · rintro ⟨exit, act, cons, hex, hac, hco, h₂, hfin, hcoreFin, hch⟩
+    obtain ⟨twoExit, hte⟩ := exists_toNat_eq h₂
+    obtain ⟨sum, hs⟩ := exists_toNat_eq (n := (2 * exit.toNat) / 3 + act.toNat / 3) (by omega)
+    obtain ⟨total, htotal⟩ := exists_toNat_eq hfin
+    refine ⟨exit, hex, act, hac, cons, hco, twoExit, ⟨h₂, hte⟩, sum, ⟨?_, ?_⟩, total,
+      ⟨?_, ?_⟩, (coreEntryTail_eq_ok_iff hex).mpr ⟨?_, ?_⟩⟩
+    all_goals simp only [UInt64.toNat_div, hte, h3, hs, htotal]
+    all_goals omega
 
 /-- Ring spec `613c2731b`, `compute_weak_subjectivity_period`: PQ uses the core balance.
 Earlier forks use the total active balance. -/
@@ -741,11 +695,8 @@ private theorem gloasWeightedChurn_bounds {config : Config} {state : BeaconState
       (2 * e) / 3 + min config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat e / 3 + c ≤
         churn.toNat := by
   obtain ⟨exit, act, cons, hex, hac, hco, -, -, -, hch⟩ := gloasWeightedChurn_eq_ok_iff.mp hchurn
-  -- From PQ the exit churn counts in full and the core entry churn adds, so both only raise it.
+  -- From PQ the core entry churn adds, so it only raises the churn.
   replace hch : (2 * exit.toNat) / 3 + act.toNat / 3 + cons.toNat ≤ churn.toNat := by
-    have exitLe : (2 * exit.toNat) / 3 ≤ exitTerm fork exit := by
-      unfold exitTerm
-      split <;> omega
     rw [hch]
     omega
   simp only [getActivationChurnLimit, hex, bind, Except.bind, pure, Except.pure,
