@@ -134,6 +134,98 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
+## The attesting candidates fall only as fast as the departure queues and slashings allow (pq-orbit-swarm task 422)
+
+**Status: proved; cross-family review done; premises not yet witnessed (pq-orbit-swarm task 438).**
+Spec: pq-orbit b4a00e5ab; no spec change and no new fixture.
+`Proofs/Transition/CandidateDecay.lean` (new) bounds how fast the attesting candidates of a run from PQ fall.
+From PQ, `get_attesting_candidates` returns the active, unslashed validators, and the proposer draws read them.
+A candidate stops being one only when it reaches its exit epoch or is slashed.
+Its exit epoch comes from the exit queue (voluntary exits, full withdrawal requests, ejection, slashing) or from the consolidation queue.
+
+### The bound
+
+Take a run from a PQ state `x`, whose current epoch is at least `PQ_FORK_EPOCH`, to `y`.
+An open candidate is a candidate with no exit assigned.
+`Run.candidates_decay`: the open candidates of `x` that are not candidates of an epoch `high` at `y` number at most the sum of three terms.
+
+- The candidates of `x` that are slashed at `y` (`slashedCandidates`).
+- The departures of the run by `high` booked at a price below `p` (`cheapDepartures`), where the price is the effective balance before the booking step.
+- The two queue budgets through `high`, divided by `p` (`queueBudget`): each queue's carry at `x`, plus its churn cap for each of the `high - earliest(x)` epochs from its stored epoch `earliest(x)` to `high`.
+
+The churn caps `exitCap` and `cap` are parameters, as in the departure-window theorems before PQ.
+From PQ the total active balance is the attesting set's, at most `(CORE_SIZE + ORBIT_SIZE) * MAX_EFFECTIVE_BALANCE_ELECTRA` (`pinCoreTotal_bounds`).
+So `pinExitChurn` and `pinConsolidationChurn` serve as the caps on a run from genesis: 512 and 256 ETH per epoch on mainnet (`pinExitChurn_mainnet`, `pinConsolidationChurn_mainnet`).
+The proof matches each dropped, unslashed candidate to its departure charge (`departure_charge_of_assigned_lowered`), and the charge to its queue call (`Run.departureCallTraces_seatsLowered`).
+Distinct validators have distinct calls, and the calls of each queue fit its trace (`trace_window_envelope_from`).
+
+### No price floor holds; the cheap bookings are a term
+
+The registry pass ejects a validator only once its effective balance is at most `EJECTION_BALANCE`.
+The effective balance update later in the same epoch can lower it further.
+Before the next pass, a voluntary exit, a full withdrawal request, a consolidation source or the ejection itself books the exit at that lower price, even at 0.
+That one-epoch lag is why no floor near `EJECTION_BALANCE` holds, and a booking at price 0 spends no churn at all.
+The theorem starts at an arbitrary PQ state and assumes no balance history, so a candidate may already hold less than 16 ETH at `x` and book its exit cheaply with no loss in the run.
+`cheap_bookings_spend_no_churn` (below) is a queue witness: bookings at price 0 leave the exit queue unchanged, so no queue budget can price them.
+The theorem therefore takes `p` as a parameter and counts the cheaper bookings; `p = EJECTION_BALANCE` is the natural choice.
+
+### The lookahead
+
+`activeKept_of_chainSteps_of_pq` keeps each open candidate of `x` active through `current(x) + MAX_SEED_LOOKAHEAD`.
+A candidate whose exit is already scheduled at `x` can reach it inside the lookahead, so the statement counts open candidates only.
+`Run.candidates_kept_lookahead`: up to that epoch, only slashed open candidates drop.
+The same law places every exit that a dropped candidate reached after the current epoch of `x`, hence after `PQ_FORK_EPOCH`, so none comes from the upgrade.
+The queue window counts from each queue's stored epoch at `x`, not from `current(x) + MAX_SEED_LOOKAHEAD + 1`.
+The PQ seat traces record each call's first epoch, but the seats theorem gives no lower bound tying it to `x`, so the proof passes the lower bound 0.
+A stored epoch can lie far before the current epoch, and then the budget counts those epochs too: with `current(x) = 100`, a stored epoch of 10 and `high = 105`, it counts 95 caps (`stale_queue_counts_more`).
+`Run.candidates_decay_elapsed` counts from the current epoch instead, under the named premise that both stored epochs of `x` are at least `current(x)` (`queueBudget_le_elapsed`).
+It takes two such premises, one per cap: `current(x) ≤ earliest_exit_epoch(x)` for the exit cap and `current(x) ≤ earliest_consolidation_epoch(x)` for the consolidation cap.
+A sharper bound from the first epoch of each booking would need the seat traces to carry those epochs; it is not proved.
+
+### Slashing stays a term
+
+A block slashes at most `MAX_PROPOSER_SLASHINGS = 16` proposers, plus at most 64 validators through attester slashings.
+Each validator that an attester slashing slashes signs both of its indexed attestations, and `has_valid_signature_counts` allows `MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK = 128` signatures of attester slashings per block.
+So a block slashes at most 80 validators.
+Slashings can still empty the draws at small counts, as the pyspec trace with eight registered validators of the [task 335 entry](#without-blocks-the-floor-follows-up-to-f--4-after-that-and-with-blocks-it-is-a-named-liveness-assumption) shows.
+This theorem bounds how fast, and does not exclude it.
+
+### The draws and core entry
+
+`Run.candidatesFill_of_decay`: if `x` has at least `SLOTS_PER_EPOCH` plus the bound open candidates, then `CandidatesFill y high` holds.
+With `high = current(y) + MIN_SEED_LOOKAHEAD + 1` it is the floor that `CandidatesFillAtEnds` asks at an epoch end `y`.
+Discharging the premises of tasks 413 and 414 from it is a follow-up.
+
+Let `n` bound each `high - earliest(x)`, or, under the premise of `Run.candidates_decay_elapsed`, `high - current(x)`.
+With no slashing, no cheap booking and no carry, at `p = 16 ETH`, the draws fill while `n ≤ (N - SLOTS_PER_EPOCH) * p / (exitCap + consolidation cap)`, for `N` open candidates at `x`:
+
+| Caps per epoch | Validators per epoch | N = 8,192 | N = 100,000 |
+|---|---|---|---|
+| 512 + 256 ETH (this base, Electra's maximum effective balance of 2,048 ETH) | 48 | 170 epochs (about 18 hours) | 2,082 epochs (about 9.3 days) |
+
+These are worst cases, when the attesting set holds its maximum total; each block's slashings remove at most 80 more.
+`candidateHorizon_mainnet` checks the figures from `pinExitChurn` and `pinConsolidationChurn`, so a cap change breaks it.
+
+The core admits only candidates with no exit assigned (`compute_core_indices_and_update_churn`).
+`Run.openCandidates_decay` bounds the open candidates of `x` that close by `y`, slashed or given an exit at any epoch, through the later of the two queue epochs at `y`.
+`Run.coreEntrant_of_decay`: while the open candidates of `x` exceed `CORE_SIZE` plus that bound, any core of at most `CORE_SIZE` misses an open candidate of `y`, so the entry progress of task 411 has an entrant whenever a seat is free.
+
+### Controls
+
+`review/pq-ring/PqRing/CandidateDecayControl.lean` checks both terms in the kernel, on states at the PQ rules, minimal preset.
+Both start from `p0` of `TargetExitControl`, at epoch 10, whose exit churn is 64 ETH and consolidation churn is 0.
+`stale_queue_counts_more` checks by `decide` that `queueBudget_le_elapsed` needs its premise.
+
+- `cheap_bookings_spend_no_churn`: two open candidates with no effective balance book their exits at epoch 20, and the exit queue stays at epoch 20 with nothing left.
+  Both queue budgets through epoch 20 are 0, and neither validator is slashed, so only the cheap term counts the two.
+- `slashing_drops_within_lookahead`: `slash_validator` removes an open candidate from the candidates of epoch 14, which is `10 + MAX_SEED_LOOKAHEAD`, and books its exit at 21.
+  Both queue budgets through epoch 14 are 0, so only the slashing term counts it.
+
+The controls apply the spec functions to one state each, not a run of blocks.
+The task 335 trace shows, in pyspec, that slashings can also empty the draws.
+
+Old → new: no existing statement changes.
+
 ## From PQ an inactivity leak restores two thirds of a frozen core (pq-orbit c9ff9d9a8, pq-orbit-swarm task 430)
 
 **Status: OPEN for review.**
@@ -289,6 +381,46 @@ Each of those deposits is credited to its target validator after that validator 
 Getting the principal back needs control of that validator's payout address, and then its processing and the sweep.
 The 1 ETH minimum is taken from the deposit contract, not from the consensus specification.
 
+## From PQ an honest proposer holds an XMSS key, not a BLS key (pq-orbit-swarm task 434)
+
+From PQ the liveness premises ask for the honest validators' XMSS keys. Before, they asked for BLS keys, which no PQ state of a run holds, so `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` were vacuous on every run from genesis with a non-empty `honest`.
+
+- **The contradiction:** on a run from a genesis state, `Run.validators_keysAt` gives every key field of a PQ state the request form `XMSS_DEPOSIT_PREFIX ++ xmssPubkey`, whose byte 0 is zero. Byte 0 of a compressed BLS key is never zero: the compression flag `0x80` is set, and the point at infinity is `0xc0`. So the old `registered` premise, `validator.pubkey = Signatures.skToPk (key index)` at every fork, has no PQ state of a run with a non-empty `honest`. `PqProposalConditions.propose` puts the proposer in `honest`. The control `PqHonestKeysControl.old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) proves this.
+- **`ProposalConditions.registered`** (`Proofs/LivenessBlock.lean`):
+
+  ```text
+  old: ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+         validator.pubkey = Signatures.skToPk (key index)
+  new: ∀ index ∈ honest, ∃ validator, getValidator state index = .ok validator ∧
+         (fork < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
+         ∀ pq : .pq ≤ fork, ∃ leaves privkey,
+           packBytes (getValidatorXmssPubkey state _ index) =
+             encodePublicKey (publicKey privkey leaves)
+  ```
+
+  Before PQ it means what it meant. From PQ it asks for the form that `xmssSigns` reads.
+- **The helper chain:** from PQ the RANDAO reveal is a VRF reveal, so only the check of a BLS reveal before PQ reads the proposer's BLS key (`randaoRevealValid_honest_bls`). Each premise below keeps the successful lookup and the unslashed status, and asks for the BLS key only before PQ:
+
+  ```text
+  old: owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+         validator.pubkey = Signatures.skToPk key ∧ validator.slashed = false
+  new: owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
+         (fork < .pq → validator.pubkey = Signatures.skToPk key) ∧ validator.slashed = false
+  ```
+
+  - `stateBeforeOperations_honestBlock_deposits`, `stateBeforeOperations_honestBlock` (`HonestBlockInput`) and the private `processBlock_honestBlock_of_attested` (`HonestBlock`) take this form.
+  - `processBlock_honestBlock_collected` (`HonestBlock`) and `processBlock_honestBlock_gathersTimely` (`HonestBlockAttestationOrder`) are stated on a `.pq` state. Their `owned` drops the BLS conjunct: `∃ validator, getValidator state block.proposerIndex = .ok validator ∧ validator.slashed = false`.
+  - The `registered` premises of `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate` (`HonestBlock`), `foldlM_processAttestation_honestAttestation`, `foldlM_processAttestation_honestSlotAggregate` (`HonestAttestationList`), `processAttestation_honestAttestation` (`HonestAttestations`) and `processAttestation_honestSlotAggregate` (`HonestSlotAggregate`) take the guard `fork < .pq →` on the key equality. Both block theorems admit a PQ state, whose honest block carries no attestation, and there their old premise was false on a run. An honest attestation or aggregate exists only before PQ (`lt_pq_of_honestAttestation`, `lt_pq_of_honestSlotAggregate`), so each signature check still reads the BLS key.
+  - The XMSS key of the proposer is not read by these steps. The signature of the block is checked outside them, from `xmssSigns`.
+  - `ProposalConditions.committeeKeys` and `slotKeys`, which ask that the BLS keys of the honest signers of the gap do not cancel, take the guard `fork < .pq →`. From PQ no honest vote is a BLS signature, and their only readers are before PQ.
+- **Unchanged, and why:** the other BLS-key premises over a generic fork already have another premise that holds only before PQ: a `before : fork < .pq` premise (`HonestAggregateSignatures`, `HonestAggregation`, `HonestBuilder`, `applySignedBlock_of_processBlock`, `verifyBlockSignature_of_getBlockSignature`, `processRandao_ne_invalidRandaoReveal`, the proposer preferences and PTC theorems of `HonestValidator`), a fork before Electra (`aggregateAttestation_valid_of_lt_electra`), or a construction that fails from PQ (`aggregateAttestation_valid_of_electra` builds single attestations, and `isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature` signs with BLS). The sync committee theorems of `HonestContributionSignatures` and `HonestValidator` read a sync committee, which PQ does not have. `plausible_liveness_beacon` asks for a state before Gloas.
+- **Consistency of the new premise:** `Run.validators_keysAt` constrains only the key field, which the new premise no longer reads from PQ. The XMSS key field holds the key of the validator's registration or of its PQ deposit, so a validator whose key comes from a seed it holds meets the premise. That a PQ state of a run from a Phase 0 genesis has such a validator, active and proposing, is argued, not proved:
+  - A validator already active at the upgrade stays active only with a registration finalized in Heze that survives the legacy-key filter, since the upgrade exits every other validator (`compute_validators`; `removeUnfinalizedPqRegistrations` and `getValidatorPqRegistrations`, `Transition/UpgradePq.lean`).
+  - A validator that deposits from PQ with a key that is not legacy joins with the keys its deposit names (`applyPendingDeposit`, `Transition/Operations.lean`). It becomes active only through the deposit queue and the activation churn of a live chain, so it does not avoid the need for registered validators at the upgrade.
+  - A run that shows either would finalize a Heze epoch with BLS-signed blocks from genesis, and its VRF root, a tree of 2^32 leaves, is beyond kernel evaluation. That witness is estimated at well over 10,000 lines and is not required.
+  - `Run`'s genesis is built by `initializeBeaconStateFromEth1` and is at Phase 0 (`Genesis.phase0`), so no run starts at a PQ genesis.
+  - A witness on a state upgraded from a constructed Heze state is open as the second part of this task.
+
 ## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
 
 **Premises:** not yet witnessed; vacuous or false on reachable states until pq-orbit-swarm task 434 ([premise witnesses](#premise-witnesses-of-the-pq-headlines)).
@@ -303,7 +435,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
     - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`).
   - The honest core quorum (`quorum`), at the last slots of `e + 1` and `e + 2` only: without the committees of that slot, the honest core members hold two thirds of the core's stake. The proof uses only slot success in `e`; the continuation premise still applies there, but no honest-core quorum is required.
   - A target vote counts when it is included by the last slot of its epoch.
-- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
+- **Added conclusion:** prefixes of the finalizing run reach the last slots of `e + 1` and `e + 2` (pq-orbit-swarm task 434: before, they were the ends of other honest runs from `x`). At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
 - **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content. The exception is a core of no stake, `B = 0`: there the added conclusion reads `0 ≤ 0` and asks for no vote either. The statement keeps no premise on the core's size.
 - **Assembled from:**
   - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
@@ -315,7 +447,7 @@ The 1 ETH minimum is taken from the deposit contract, not from the consensus spe
   - `exists_epochContinuation` takes an implicit set `voters`, apart from `honest`: the honest run is by `honest`, and `GathersVotes`, `VotesGathered` read `voters`. Callers that pass one set unify both.
   - `runKept_of_pq` (`PlausibleLivenessSteps`) and `advanceSlotAcross_justification` (`FfgSlotSteps`) are no longer private.
 - **Next step, out of scope here:** derive the honest core quorum at each epoch end from the state `x`, through the core entry churn bound of `compute_core_indices_and_update_churn`. Until then the quorum is a premise at each checked epoch.
-- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427); that the epoch ends of the added conclusion lie on the finalizing run.
+- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427).
 
 ### Mainnet: missed slots tolerated
 

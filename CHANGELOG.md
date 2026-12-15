@@ -37,6 +37,28 @@ pq-orbit-swarm task 427: from PQ, the head and each fast-confirmation function g
 - New: `Store.computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`, and the frame simp lemmas `getBlockEpoch_withVotes`, `computeCommitteeWeightAndMembers_withVotes`, `getAncestorRoots_withVotes` and `updateFastConfirmationVariables_withVotes`.
 - New control (`review/pq-ring/PqRing/HeadWeakSlashedControl.lean`): `boost_needed`, agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
 
+### From PQ the liveness premises read an honest XMSS key
+
+pq-orbit-swarm task 434. From PQ no state of a run from genesis holds a BLS public key, so premises that asked for one at every fork made the PQ liveness theorems vacuous. PQ-FORK gives the contradiction.
+
+- Changed: `ProposalConditions.registered` asks for the BLS key `Signatures.skToPk (key index)` only before PQ. From PQ it asks for the XMSS key of a seed: `packBytes (getValidatorXmssPubkey state _ index) = encodePublicKey (publicKey privkey leaves)` for some `leaves` and `privkey`. `exists_honestBlock_gathersVotes`, `exists_honestBlock_gathersVotesPq`, `plausible_liveness_beacon` and `plausible_liveness_pq` read it through the structure.
+- Changed: `ProposalConditions.committeeKeys` and `slotKeys` hold only when `fork < .pq`.
+- Changed: the `owned` premise of `stateBeforeOperations_honestBlock_deposits` and `stateBeforeOperations_honestBlock` asks for the proposer's BLS key only when `fork < .pq`. On a `.pq` state, the `owned` premise of `processBlock_honestBlock_collected` and `processBlock_honestBlock_gathersTimely` drops the key and keeps the lookup and the unslashed status.
+- Changed: the `registered` premises of `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate`, `foldlM_processAttestation_honestAttestation`, `foldlM_processAttestation_honestSlotAggregate`, `processAttestation_honestAttestation` and `processAttestation_honestSlotAggregate` ask for the key equality only when `fork < .pq`. A caller passes `fun _ => keyed` where it held `keyed`.
+- Changed: the last conjunct of `plausible_liveness_pq` gives each epoch end `z` as a prefix of the finalizing run: `∃ z (start : Run config .bls ⟨.pq, x⟩ z) (rest : Run config .bls z y), start.append rest = run ∧ …`, where `y` and `run` are the finalizing state and run.
+- New control: `PqHonestKeysControl.compress_head_ne_zero`, `skToPk_ne_requestPubkey` and `old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`).
+
+### From PQ, the attesting candidates fall only as fast as the queues and slashings allow
+
+pq-orbit-swarm task 422 adds `Proofs/Transition/CandidateDecay.lean`.
+
+- New: `Run.candidates_decay`: along a run from a PQ state, the open candidates (no exit assigned) that are no longer candidates number at most the candidates slashed, the departures booked below a price `p`, and the two queue budgets divided by `p`.
+- New: `Run.candidates_kept_lookahead` (within `MAX_SEED_LOOKAHEAD` epochs only slashings remove open candidates), `Run.openCandidates_decay` (the same bound for open candidates that close, through the later queue epoch at the end), `Run.candidatesFill_of_decay` (the draws fill while the open candidates outlast `SLOTS_PER_EPOCH` plus the bound) and `Run.coreEntrant_of_decay` (a core of at most `CORE_SIZE` misses an open candidate while they outlast `CORE_SIZE` plus the bound).
+- New: `Run.candidates_decay_elapsed` and `queueBudget_le_elapsed`: the bound counted from the current epoch, given both stored queue epochs of `x` reach it.
+- New: `exitUnsetAt`, `openCandidates`, `droppedCandidates`, `closedCandidates`, `slashedCandidates`, `queueBudget` and `cheapDepartures`.
+- New control (`review/pq-ring/PqRing/CandidateDecayControl.lean`): `cheap_bookings_spend_no_churn` and `slashing_drops_within_lookahead`, kernel witnesses that neither the cheap term nor the slashing term can be dropped; `stale_queue_counts_more`; and the figure check `candidateHorizon_mainnet`, from the named caps.
+- No existing statement changes.
+
 ### From PQ, an inactivity leak restores two thirds of a frozen core
 
 pq-orbit-swarm task 430, at pq-orbit c9ff9d9a8. No existing statement changes.

@@ -511,7 +511,8 @@ theorem foldlM_processAttestation_honestAttestation {budget scoreBound : Nat}
       if vote.1.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
       else state.previousJustifiedCheckpoint)
     (registered : ∀ index ∈ honest, ∃ validator,
-      getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
+      getValidator state index = .ok validator ∧
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     (sum : ∀ vote ∈ votes, ∀ committee,
       getBeaconCommittee state vote.1.slot vote.2 = .ok committee →
         (((honestSigners honest committee).map key).map (·.val)).sum ≠ 0)
@@ -670,7 +671,8 @@ theorem foldlM_processAttestation_honestSlotAggregate {budget scoreBound : Nat}
       if data.target.epoch = getCurrentEpoch state then state.currentJustifiedCheckpoint
       else state.previousJustifiedCheckpoint)
     (registered : ∀ index ∈ honest, ∃ validator,
-      getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
+      getValidator state index = .ok validator ∧
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     (sum : ∀ data ∈ datas, ∀ committees, (List.range
         (getCommitteeCountPerSlot state data.target.epoch).toNat).mapM
       (fun position => getBeaconCommittee state data.slot position.toUInt64) = .ok committees →
