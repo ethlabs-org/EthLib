@@ -6,6 +6,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.Shape
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
+import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -497,5 +498,62 @@ theorem withinBudget_after {x : BeaconState Preset.minimal .pq}
     refine ⟨?_, ?_⟩
     · rw [deposit, heze_deposit_eq, heze_deposit]; decide
     · rw [exit, heze_exit_eq, heze_exit]; decide
+
+/-! ## The scale fits and the rooms of the upgraded state -/
+
+/-- The scale of the orbits: eight, the size of the registry. -/
+def scale : Nat := 8
+
+/-- Every attesting set of the upgraded state fits the scale at every epoch. -/
+theorem orbitScaleFit_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) (epoch : Epoch) :
+    OrbitScaleFitAt x (by decide) epoch scale := by
+  have size : x.validators.data.size = 8 := by
+    rw [upgradeToPq_validators_size ok]; decide
+  refine (upgradeToPq_sizes ok).orbitScaleFitAt (by decide) epoch (by rw [size]; decide) ?_
+  rw [size]
+  unfold scale BoundaryControl.config
+  decide
+
+/-- The budget leaves room for the shares of a full set of signatures, at that scale. -/
+theorem signerRoom :
+    budget + Preset.minimal.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+      (64 * (Preset.minimal.baseRewardCeiling * max 1 scale)) / 448 +
+        Preset.minimal.MAX_ATTESTATION_SIGNATURES_PER_BLOCK.toNat *
+          (64 * (Preset.minimal.baseRewardCeiling * max 1 scale)) < 2 ^ 64 := by
+  unfold budget cap scale
+  decide +kernel
+
+/-- The registry of eight times the committees of an epoch fits in 64 bits. -/
+theorem committeeRoom_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    x.validators.data.size * (Preset.minimal.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
+      Preset.minimal.SLOTS_PER_EPOCH.toNat < 2 ^ 64 := by
+  rw [upgradeToPq_validators_size ok]
+  decide
+
+/-- The budget leaves room for the rewards of a full block of attestations. -/
+theorem room_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    budget + (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat *
+        (x.validators.data.size * (64 * Preset.minimal.baseRewardCeiling) / 448) +
+      x.validators.data.size * (64 * Preset.minimal.baseRewardCeiling) < 2 ^ 64 := by
+  rw [upgradeToPq_validators_size ok]
+  unfold budget cap
+  decide +kernel
+
+/-- The slot of the upgraded state is in the tree of a VRF seed. -/
+theorem inTree_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    x.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat := by
+  rw [slot_after ok]
+  decide
+
+/-- The slot of the upgraded state plus the buffer of roots fits in 64 bits. -/
+theorem slotRoom_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    x.slot.toNat + Preset.minimal.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64 := by
+  rw [slot_after ok]
+  decide
 
 end EthLib.Consensus.HonestKeysWitness
