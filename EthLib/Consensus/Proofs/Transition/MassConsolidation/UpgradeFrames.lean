@@ -886,4 +886,59 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
   rw [excess, postBal, cap, wThreshold]
   exact excess_le_increment increment fits
 
+/-- **A keyed validator in no applied pair: its excess is at most balance − effective balance.**
+
+Its threshold is raised to at least its effective balance.
+
+It is compounding, so the threshold is its cap.
+
+Its balance is the Heze balance, since no applied pair moves it. -/
+theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
+    {v : Validator} (found : pre.validators.data[i.toNat]? = some v) {t : Gwei}
+    (keyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i.toNat]? = some t)
+    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+      i ≠ e.1 ∧ i ≠ e.2) :
+    ∃ w, post.validators.data[i.toNat]? = some w ∧
+      ((post.balances.data[i.toNat]?).getD 0).toNat = balanceOf pre i ∧
+      excess preset .pq w (balanceOf pre i) ≤ balanceOf pre i - w.effectiveBalance.toNat := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
+  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+    unfold registrationThresholds
+    rw [pass]
+  rw [named] at keyed
+  obtain ⟨u, uFound, -, compounding⟩ := processValidatorPqRegistrations_position pass
+    (i := i.toNat) (v := v) found
+  obtain ⟨isCompounding, base, raised⟩ := compounding t keyed
+  obtain ⟨w, wFound, wCreds, wThreshold⟩ := upgradeToPq_position ok merge uFound
+  rw [named, Std.TreeMap.getD_eq_getD_getElem?, keyed, Option.getD_some, raised] at wThreshold
+  -- The upgrade keeps the merged effective balance.
+  have computed := upgradeToPq_validators ok merge
+  have sizes := (computeValidators_spec computed).1
+  have inMerged : i.toNat < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp uFound).1
+  have effective := (computeValidators_kept computed i.toNat inMerged (sizes ▸ inMerged)).2.1
+  have mergedRead : merged.validators.data[i.toNat] = u := by
+    simpa [Array.getElem?_eq_getElem inMerged] using uFound
+  have postRead : post.validators.data[i.toNat]'(sizes ▸ inMerged) = w := by
+    simpa [Array.getElem?_eq_getElem (sizes ▸ inMerged : i.toNat < post.validators.data.size)]
+      using wFound
+  rw [mergedRead, postRead] at effective
+  refine ⟨w, wFound, upgradeToPq_balance_of_unrelated ok outside, ?_⟩
+  have cap : withdrawalMaxEffectiveBalance preset .pq w = w.sweepThreshold := by
+    unfold withdrawalMaxEffectiveBalance
+    have : hasCompoundingWithdrawalCredential w = true := by
+      simpa [hasCompoundingWithdrawalCredential, wCreds] using isCompounding
+    simp [this]
+  have above : w.effectiveBalance.toNat ≤ w.sweepThreshold.toNat := by
+    rw [wThreshold, effective, ← UInt64.le_iff_toNat_le]
+    simp only [UInt64.max_def]
+    split
+    · exact UInt64.le_refl _
+    · rename_i h
+      rw [UInt64.le_iff_toNat_le] at h ⊢
+      omega
+  rw [excess, cap]
+  omega
+
 end EthLib.Consensus.MassConsolidation.Ranked
