@@ -210,7 +210,8 @@ theorem upgradeToPqRing_cases {config : Config} {rc : RingConfig}
   all_goals (first | (cases ok; done) | skip)
   cases ok
   have passOk := mapError_ok_iff.mp
-    ‹accessor (processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre)) = Except.ok _›
+    ‹accessor (processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre)) =
+      Except.ok _›
   have validatorsOk := ‹Ring.computeValidators config _ _ = Except.ok _›
   have baseOk := ‹transition (upgradeToPqMerged config _ _) = Except.ok _›
   have beacon := upgradeAttestingSets_beacon ‹upgradeAttestingSets rc _ = Except.ok _›

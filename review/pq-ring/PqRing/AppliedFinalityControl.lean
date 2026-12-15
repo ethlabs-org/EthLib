@@ -35,7 +35,8 @@ open ReservedCrossingControl (heze validators balances registrations selves heze
 /-- The pairs that the registration pass applies, with `selves` for the registrations it reads.
 
 It is `appliedConsolidations` with the scans that the kernel evaluates. -/
-def appliedWith (selves : Array ValidatorPQRegistration) (pre : BeaconState Preset.minimal .hegota) :
+def appliedWith (selves : Array ValidatorPQRegistration)
+    (pre : BeaconState Preset.minimal .hegota) :
     List (ValidatorIndex × ValidatorIndex) :=
   match selves.foldlM upgradeCredentialsStep (pre, ∅) with
   | .ok (creds, thresholds) =>
@@ -46,8 +47,9 @@ def appliedWith (selves : Array ValidatorPQRegistration) (pre : BeaconState Pres
     | .error _ => []
   | .error _ => []
 
-/-- When the upgrade reads `selves` and the getter reads every registration, the applied pairs are
-those of `appliedWith`. -/
+/-- The applied pairs are those of `appliedWith`.
+
+That holds when the upgrade reads `selves` and the getter reads every registration. -/
 theorem applied_eq {selves : Array ValidatorPQRegistration}
     {pre : BeaconState Preset.minimal .hegota}
     (kept : upgradeValidatorRegistrations pre = selves)

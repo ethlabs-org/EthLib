@@ -36,7 +36,7 @@ theorem getValidatorPqRegistrations_eq_filter (pre : BeaconState preset .hegota)
           (pqKey r.pqData) := by
   simp [getValidatorPqRegistrations, Std.TreeSet.contains_ofList]
 
-/-- A registration is kept by `get_validator_pq_registrations` exactly when no derived key is its. -/
+/-- `get_validator_pq_registrations` keeps a registration exactly when no derived key is its. -/
 theorem mem_getValidatorPqRegistrations {pre : BeaconState preset .hegota}
     {r : ValidatorPQRegistration} :
     r ∈ getValidatorPqRegistrations pre ↔ r ∈ (pre.validatorPqRegistrations (by decide)).data ∧
@@ -1586,7 +1586,8 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged
-      (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok post.validators.data := by
+      (registrationThresholds (removeUnfinalizedPqRegistrations pre)) =
+        .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   rw [merge] at mok
   cases mok

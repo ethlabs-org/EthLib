@@ -435,8 +435,9 @@ So the proposer and committee draws end whatever the hashes. -/
 theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (epoch : getCurrentEpoch pre = 10)
     (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_PQ)
     (matched : BalancesMatch pre)
-    (registered : ∀ i < 8, ∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations pre),
-      r.validatorIndex.toNat = i)
+    (registered : ∀ i < 8,
+      ∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations pre),
+        r.validatorIndex.toNat = i)
     (inRegistry : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
       r.validatorIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64) (finalized : PqFinalizedNotAhead pre)

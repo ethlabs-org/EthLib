@@ -80,8 +80,9 @@ theorem got_hezeBuilders :
   ReservedCrossingControl.got_of_bytes
     (ReservedCrossingControl.derived_of_keys (by decide +kernel)) (by decide +kernel)
 
-/-- The builders that the upgrade computes from the merged `hezeBuilders`: builder 0 keeps no
-withdrawable epoch, and builder 1 exits at 10.
+/-- The builders that the upgrade computes from the merged `hezeBuilders`.
+
+Builder 0 keeps no withdrawable epoch, and builder 1 exits at 10.
 
 The kernel evaluates the merge through `ReservedCrossingControl.passWith`. -/
 theorem builders_merged :

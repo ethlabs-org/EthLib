@@ -258,7 +258,8 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
         pre.nextWithdrawalValidatorIndex (by decide) ∧
       after.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
       (after.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
-      ∃ merged, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
+      ∃ merged,
+        mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧
         (after.pendingPartialWithdrawals (by decide)).data =
           (merged.pendingPartialWithdrawals (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged computed

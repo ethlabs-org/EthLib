@@ -541,7 +541,8 @@ Its effective balance after the slot is at least its old value less three amount
 
 They are an increment less one Gwei, and the charges of the slot's recorded passes.
 
-The third is how far its effective balance lies above its balance at `z`, if it does. 
+The third is how far its effective balance lies above its balance at `z`, if it does.
+
 Every effective balance at `z` must be within its own cap, and every threshold floored. -/
 theorem boundary_fall {z y : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
