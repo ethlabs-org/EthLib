@@ -274,9 +274,11 @@ They are not in the `PqRing` glob, no default target imports them, and CI does n
 | `LeakWitness` | the witness of `twoThirds_of_coreTarget_leakRun`, from the modules above | 2 s | 2.5 GiB |
 | `QuorumWitnessChecks` | the honest core quorum witness's premises and conclusions on written states, with no transition step (pq-orbit-swarm task 465) | 1 min 25 s | 7.0 GiB in one process |
 
-The figures are from the landing gate's run of `lake build KernelControls` on a server at 47ac871ab, under `/usr/bin/time -v`, with the library already built.
+The crossing-control row is from the landing gate's run of `lake build KernelControls` on a server at 47ac871ab, under `/usr/bin/time -v`, with the library already built.
 An earlier run of the same proof at 2e85072f1 took 1 min 56 s and peaked at 22.9 GiB.
-The leaking-run witness rows are from one server job at ebede29a6, each module built alone in order, after the first row.
+The leaking-run witness rows are from one server job at ebede29a6.
+`LeakWitnessSlots`, `LeakWitnessBlock` and `LeakWitnessBlockHeader` were built together as one measured warm-up.
+Then the two crossings, the reveal and `LeakWitness` were each built and measured alone.
 The balance weights row is from the landing gate's run of `lake build KernelControls.BalanceWeightsWitnessControl` at ef0ebfc86, alone: 2 min 15.53 s wall time and a peak of 27,670,904 kB.
 `SelfBuildBidControl` was measured on a 32 GiB machine at 51ce25928, with `lake env lean` on the file, the library already built.
 The `QuorumWitnessChecks` row is from a worker's run of `lake env lean` on the file at 53443a272, under `/usr/bin/time -v`, with the library already built: a peak of 7,390,180 kB.

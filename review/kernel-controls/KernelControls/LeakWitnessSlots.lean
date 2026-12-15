@@ -3,7 +3,7 @@ import KernelControls.LeakWitnessSteps
 /-!
 # The slots of the leaking-run witness that end no epoch, and the caching of every slot
 
-Each `cachedN` checks `processSlot` at slot `N` in the kernel, at about 7 GiB and 1 min each.
+Each `cachedN` checks `processSlot` at slot `N` in the kernel.
 
 Each `stepN` is then one slot from `N` to `N + 1` that ends no epoch.
 

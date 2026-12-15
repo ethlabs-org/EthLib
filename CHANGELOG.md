@@ -11,8 +11,11 @@ Not yet released.
 
 pq-orbit-swarm task 442, under pq-orbit-swarm task 438, adds the `LeakWitness` modules of `review/kernel-controls/KernelControls`.
 
-- New: `LeakWitness.leakRun_witness` meets every premise of `twoThirds_of_coreTarget_leakRun` on a two-epoch run from a constructed leaking minimal PQ state, checked in the kernel step by step. Consistency only: `missing` is made trivially true.
-- Each step is checked with `stateEq` against a written-out state. The state roots come from task 470's frame lemmas, and the body root of the run's block stays a term, so no check hashes a state or the body.
+- New: `LeakWitness.leakRun_witness` meets every premise of `twoThirds_of_coreTarget_leakRun` on a two-epoch run from a constructed leaking minimal PQ state, checked in the kernel step by step.
+  Consistency only: `missing` is made trivially true.
+- The stage checks use `stateEq`; frame lemmas carry unchanged roots.
+  Each slot's root is the term of its `processSlot`, and full steps are composed from their stages, not compared on their own.
+  The body root of the run's block stays a term, so no check hashes a state or the body.
 - The modules run in `KernelControls`, each alone; [BUILDING.md](BUILDING.md#kernel-controls) lists their cost. CI does not build them.
 - No existing statement changes.
 
