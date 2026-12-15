@@ -845,6 +845,36 @@ theorem departed_booked_or_popped (window : RingWindow preset) (caps : CapOrder 
       exact List.mem_append_left _ charged
     · exact .inr (.inl set)
 
+/-- **Within `x`'s epoch no unslashed reference key leaves the recent cores.**
+
+A run inside one epoch writes no ring slot, so both states read the same current core.
+
+Each of its members keeps its key along the run. -/
+theorem refKeys_mem_recent_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
+    {x y : BeaconState preset fork} (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (same : getCurrentEpoch y = getCurrentEpoch x) {k : BLSPubkey} (member : k ∈ refKeys x)
+    (unslashed : ¬ SlashedAt y k) : k ∈ recentRefKeys y := by
+  classical
+  obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq tail
+  cases eq
+  -- No transition lies between the two states, so the current set is kept.
+  have apart : RingApart x y (getCurrentEpoch y) := fun c low high => by
+    rw [same] at high
+    exact absurd (UInt64.lt_of_le_of_lt low high) (UInt64.lt_irrefl _)
+  have setEq := kept.attesting pq _ apart
+  obtain ⟨v, held, w, found, rfl⟩ :=
+    mem_keysAt_justificationVoters pq (Finset.mem_filter.mp member).1
+  rw [same] at setEq
+  have heldT : v ∈ heldCore pq y (getCurrentEpoch y) := by
+    rw [same, heldCore_congr setEq]
+    exact held
+  obtain ⟨current, read, key⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+  unfold recentRefKeys
+  refine Finset.mem_filter.mpr ⟨Finset.mem_union_left _ ?_, unslashed⟩
+  unfold justificationKeys
+  exact key ▸ mem_keysAt_of_heldCore pq heldT read
+
 /-- **A next key of `x` that leaves a later state's recent cores was booked, queued or popped.**
 
 Take a state `y` of a tail from `x`, in a later epoch, where the key is unslashed.
