@@ -120,16 +120,15 @@ theorem window_fall_charged_of_deficit {g R y : ForkedBeaconState preset}
     (atY : Hysteresis y.state) (within : y.state.RegistryWithinLimit)
     {events : List (BalanceEvent preset)}
     (replayed : seg.balanceEvents (getCurrentEpoch y.state).toNat = .ok events)
-    (inside : i < R.state.validators.data.size) (stays : StakeFall.activeAt y i) :
+    (inside : i < R.state.validators.data.size)
+    -- At `y` it cannot withdraw in full; if it is slashed there, it also exits after the epoch.
+    (unwithdrawn : (∀ w, y.state.validators.data[i]? = some w →
+      getCurrentEpoch y.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch y.state < w.exitEpoch))) :
     effectiveAt R i ≤ effectiveAt y i + StakeFall.penalties i events +
       StakeFall.partials i events + StakeFall.windowTerm preset + d := by
-  have exits : ∀ w, y.state.validators.data[i]? = some w →
-      getCurrentEpoch y.state < w.exitEpoch := fun w read => by
-    simp only [StakeFall.activeAt, read, Option.any_some, isActiveValidator, Bool.and_eq_true,
-      decide_eq_true_eq] at stays
-    exact stays.2
-  have floor := StakeFall.run_floor genesis history seg .nil pq caps within inside exits
-    (Nat.le_refl _) (by omega) replayed
+  have floor := StakeFall.run_floor_of_withdrawable genesis history seg .nil pq caps within inside
+    unwithdrawn (Nat.le_refl _) (by omega) replayed
   rw [StakeFall.charged_eq] at floor
   have matchedY := ((history.append seg).invariant genesis.invariant).balancesMatch
   have capR := StakeFall.effectiveAt_le_capAt genesis history caps i
@@ -153,7 +152,7 @@ The fall is at most the position's penalties and partial withdrawals there.
 
 It also takes the window term and the deficit `d` at `x`.
 
-The position must be in the registry and active at `R`, whose registry is within its limit.
+The position must be in the registry and unable to withdraw at `R`, within the registry limit.
 
 When `m` is in the epoch of `x`, the run is empty: effective balances do not change in an epoch.
 -/
@@ -163,10 +162,12 @@ theorem position_fall {g x m : ForkedBeaconState preset}
     (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand) {i d : Nat}
     (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
     (inside : i < x.state.validators.data.size)
-    -- At the first state of the epoch of `m`, the position is present and active.
+    -- At the first state of the epoch of `m`, the position is present and cannot withdraw.
     (entry : ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
       getCurrentEpoch R.state = getCurrentEpoch m.state →
-      i < R.state.validators.data.size ∧ StakeFall.activeAt R i = true ∧
+      i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
+        getCurrentEpoch R.state < w.withdrawableEpoch ∧
+          (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
         R.state.RegistryWithinLimit) :
     ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R m)
       (events : List (BalanceEvent preset)),
@@ -185,9 +186,9 @@ theorem position_fall {g x m : ForkedBeaconState preset}
       exact ⟨events, replayed⟩
     have pqM : .pq ≤ m'.fork := Nat.le_trans pq (fork_le_of_chainSteps first.chainSteps)
     have atR := StakeFall.hysteresis_of_pq_boundary ok pqM bands entered
-    obtain ⟨insideR, activeR, withinR⟩ := entry (first.snoc (.slot ok)) post epochR
+    obtain ⟨insideR, unwithdrawnR, withinR⟩ := entry (first.snoc (.slot ok)) post epochR
     have fall := window_fall_charged_of_deficit genesis history (first.snoc (.slot ok)) pq caps
-      atX atR withinR replayed inside activeR
+      atX atR withinR replayed inside unwithdrawnR
     have kept := post.effectiveKept_of_same_epoch epochR.symm i insideR
     refine ⟨R, first.snoc (.slot ok), post, events, split, replayed, ?_⟩
     rw [kept]
@@ -210,7 +211,7 @@ The events are those of a prefix of the tail, to the first state `R` of the leas
 
 The fall also takes the window term and the deficit `d` at `x`.
 
-The key must be present, active and within the registry limit at that `R`. -/
+The key must be present and unable to withdraw at that `R`, within the registry limit. -/
 theorem key_fall {g x u : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
@@ -219,11 +220,13 @@ theorem key_fall {g x u : ForkedBeaconState preset}
     (found : x.state.validators.data[i]? = some v) {w d : Nat}
     (least : minWeight tail v.pubkey = some w)
     (atX : effectiveAt x i ≤ actualBalanceAt x i + preset.downwardBand + d)
-    -- At the first state of the epoch of a state that holds the key, the position is active.
+    -- At the first state of the epoch of a state that holds the key, it cannot withdraw.
     (entry : ∀ {R m : ForkedBeaconState preset}, Run config checks x R → Run config checks R m →
       Run config checks m u → getCurrentEpoch R.state = getCurrentEpoch m.state →
       v.pubkey ∈ heldRefKeys m.state →
-      i < R.state.validators.data.size ∧ StakeFall.activeAt R i = true ∧
+      i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
+        getCurrentEpoch R.state < w.withdrawableEpoch ∧
+          (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
         R.state.RegistryWithinLimit) :
     ∃ (R : ForkedBeaconState preset) (seg : Run config checks x R) (post : Run config checks R u)
       (events : List (BalanceEvent preset)),
