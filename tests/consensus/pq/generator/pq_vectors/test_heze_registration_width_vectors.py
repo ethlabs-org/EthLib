@@ -1,10 +1,9 @@
-"""Write Heze registration cases at the boundaries of the 80-byte PQ data.
+"""Write Heze registration cases at the boundaries of the 80-byte PQ data."""
 
-At upstream-ready 3cfe84014 a validator registers 80 bytes: a 40-byte key, then a 40-byte VRF root.
-Self-registrations must differ in the key, and a consolidation must send all 80 bytes zeroed.
-Each case separates that rule from a reading at the earlier widths of 36 and 72 bytes,
-or from one that compares more or fewer bytes than the key.
-"""
+# At upstream-ready 3cfe84014 a validator registers 80 bytes: a 40-byte key and a 40-byte VRF root.
+# Self-registrations must differ in the key, and a consolidation must send all 80 bytes zeroed.
+# Each case separates that rule from a reading at the earlier widths of 36 and 72 bytes.
+# It also separates the rule from a reading that compares more or fewer bytes than the key.
 
 import os
 from pathlib import Path
