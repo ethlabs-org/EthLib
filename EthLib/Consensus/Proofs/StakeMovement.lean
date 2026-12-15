@@ -77,7 +77,7 @@ private theorem found_of_voter {s : ForkedBeaconState preset} {i : ValidatorInde
     split at member
     · rename_i attesters read
       have core : i ∈ attesters.members := by
-        simpa [AttestingSet.members, List.mem_mergeSort] using
+        simpa [AttestingSet.members_eq_mergeSort, List.mem_mergeSort] using
           (Or.inl member : i ∈ attesters.core.data.toList ∨ i ∈ attesters.orbit.data.toList)
       exact ⟨_, Array.getElem?_eq_getElem (inRange pq _ attesters read i core)⟩
     · simp at member

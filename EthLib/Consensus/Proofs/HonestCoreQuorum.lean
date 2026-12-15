@@ -143,32 +143,23 @@ theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fo
     change (admitted.map w).sum + 2 * (displaced.map w).sum + _ ≤ _ at budget
     omega
 
-/-- **The attesting-set update keeps the honest two thirds, given a margin of twice its budget.**
+/-- An attesting-set update is the core update of `E + 2` from the core of `E + 1`.
 
-The update reads the core of `E + 1` and writes that of `E + 2`, for the update input's epoch `E`.
+`E` is the update input's epoch.
 
-Let `honest` be members of the core read, active at `E + 2`.
-
-Let three times their stake reach twice the read core's stake, plus twice the carry and churn.
-
-Then they hold two thirds of the written core's stake, at the input's effective balances.
-
-A slack `S` added to the margin carries over to the result. -/
-theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+It writes the core that `computeCoreIndicesFrom` returns, and reads the previous core. -/
+theorem updateWritten_cases {update after : BeaconState preset fork} {pq : .pq ≤ fork}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
-    (computed : processAttestingSetUpdate config update pq = .ok after)
-    (honest : Finset ValidatorIndex) (members : honest ⊆ Models.Network.updateRead pq update)
-    (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
-      isActiveValidator validator (getCurrentEpoch update + 2) = true)
-    {C : Nat}
-    (churnLe : ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
-    (S : Nat)
-    (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-        2 * ((update.coreEntryBalance pq).toNat + C) + S ≤
-      3 * stake (effectiveBalanceNat update) honest) :
-    2 * stake (effectiveBalanceNat update) (Models.Network.updateWritten config pq update) + S ≤
-      3 * stake (effectiveBalanceNat update)
-        (honest.filter (· ∈ Models.Network.updateWritten config pq update)) := by
+    (computed : processAttestingSetUpdate config update pq = .ok after) :
+    ∃ (candidates core : List ValidatorIndex) (middle : BeaconState preset fork)
+      (previous : AttestingSet preset),
+      computeCoreIndicesFrom config update pq (getCurrentEpoch update + 2) candidates =
+        .ok (middle, core) ∧
+      liftArith (Uint64.subChecked (getCurrentEpoch update + 2) 1) =
+        .ok (getCurrentEpoch update + 1) ∧
+      getAttestingSet update pq (getCurrentEpoch update + 1) = .ok previous ∧
+      Models.Network.updateWritten config pq update = core.toFinset ∧
+      Models.Network.updateRead pq update = previous.core.data.toList.toFinset := by
   classical
   have writtenEq : Models.Network.updateWritten config pq update =
       Models.Network.heldCore pq after (getCurrentEpoch update + 2) := by
@@ -222,6 +213,37 @@ theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq 
     rw [writtenEq, Models.Network.heldCore_of_ok read, coreEq]
   have readSet : Models.Network.updateRead pq update = previous.core.data.toList.toFinset :=
     Models.Network.heldCore_of_ok previousOk
+  exact ⟨candidates, core, _, previous, coreOk, previousEpochOk, previousOk, writtenSet, readSet⟩
+
+/-- **The attesting-set update keeps the honest two thirds, given a margin of twice its budget.**
+
+The update reads the core of `E + 1` and writes that of `E + 2`, for the update input's epoch `E`.
+
+Let `honest` be members of the core read, active at `E + 2`.
+
+Let three times their stake reach twice the read core's stake, plus twice the carry and churn.
+
+Then they hold two thirds of the written core's stake, at the input's effective balances.
+
+A slack `S` added to the margin carries over to the result. -/
+theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (computed : processAttestingSetUpdate config update pq = .ok after)
+    (honest : Finset ValidatorIndex) (members : honest ⊆ Models.Network.updateRead pq update)
+    (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true)
+    {C : Nat}
+    (churnLe : ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
+    (S : Nat)
+    (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
+        2 * ((update.coreEntryBalance pq).toNat + C) + S ≤
+      3 * stake (effectiveBalanceNat update) honest) :
+    2 * stake (effectiveBalanceNat update) (Models.Network.updateWritten config pq update) + S ≤
+      3 * stake (effectiveBalanceNat update)
+        (honest.filter (· ∈ Models.Network.updateWritten config pq update)) := by
+  classical
+  obtain ⟨candidates, core, middle, previous, coreOk, previousEpochOk, previousOk, writtenSet,
+    readSet⟩ := updateWritten_cases lookahead computed
   rw [writtenSet]
   rw [readSet] at members margin
   have filterEq : honest.filter (· ∈ core.toFinset) = honest.filter (· ∈ core) := by
@@ -819,6 +841,39 @@ theorem updateMargin_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)]
     omega
 
+/-- **Activity at `e + 2` at `x` carries to a run's update at `x`'s epoch.**
+
+`e + 2` is within `MAX_SEED_LOOKAHEAD` of `x`, so no step moves it.
+
+The update input has the validators of a later state of the run. -/
+theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.active_of_x
+    {x : BeaconState preset .pq} {last : ForkedBeaconState preset}
+    {run : Run config .bls ⟨.pq, x⟩ last} {mid update : BeaconState preset .pq}
+    (input : Models.Network.Run.UpdateAt run mid update)
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (updateEpoch : getCurrentEpoch update = getCurrentEpoch x) {S : Finset ValidatorIndex}
+    (active : ∀ v ∈ S, isActiveAt x (getCurrentEpoch x + 2) v.toNat = true) :
+    ∀ v ∈ S, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true := by
+  intro v member
+  obtain ⟨after, computed, pre, -, -, same, -, -⟩ := input.heldCore_after (pq := Nat.le_refl _)
+  have toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩ := pre.snoc (Step.slot computed)
+  have fixed : getCurrentEpoch x + 2 ≤ activityFixedEpoch x := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add,
+      show (2 : UInt64).toNat = 2 from rfl]
+    have := Nat.mod_le ((getCurrentEpoch x).toNat + 2) (2 ^ 64)
+    have := Nat.mod_lt ((getCurrentEpoch x).toNat + 2) (show 0 < 2 ^ 64 by decide)
+    omega
+  have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (Nat.le_refl _)
+    (getCurrentEpoch x + 2) fixed v.toNat
+  rw [active v member] at kept
+  obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp kept
+  refine ⟨validator, ?_, ?_⟩
+  · rw [← same]
+    exact found
+  · rw [updateEpoch]
+    exact isActive
+
 /-- **The honest core quorum of `plausible_liveness_pq`, from one margin at `x`.**
 
 This is `quorum_of_margins` with both its margins read at `x`.
@@ -887,27 +942,8 @@ theorem quorum_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (by omega) ?_
   intro t run mid update input updateEpoch readEq
   refine ⟨?_, churns t run mid update input updateEpoch, ?_⟩
-  · -- Activity at `e + 2` is fixed at `x`, and the update input has the validators of a later
-    -- state of the run.
-    rw [readEq]
-    intro v member
-    obtain ⟨after, computed, pre, -, -, same, -, -⟩ := input.heldCore_after (pq := Nat.le_refl _)
-    have toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩ := pre.snoc (Step.slot computed)
-    have fixed : getCurrentEpoch x + 2 ≤ activityFixedEpoch x := by
-      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add,
-        show (2 : UInt64).toNat = 2 from rfl]
-      have := Nat.mod_le ((getCurrentEpoch x).toNat + 2) (2 ^ 64)
-      have := Nat.mod_lt ((getCurrentEpoch x).toNat + 2) (show 0 < 2 ^ 64 by decide)
-      omega
-    have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (Nat.le_refl _)
-      (getCurrentEpoch x + 2) fixed v.toNat
-    rw [active v member] at kept
-    obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp kept
-    refine ⟨validator, ?_, ?_⟩
-    · rw [← same]
-      exact found
-    · rw [updateEpoch]
-      exact isActive
+  · rw [readEq]
+    exact input.active_of_x seedLookahead updateEpoch active
   · have moved := updateMargin_of_x lookahead three input updateEpoch readEq honest
       (S := 2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F + 3 * (N * M)))
       rises falls (by omega)

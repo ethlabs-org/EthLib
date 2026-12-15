@@ -197,8 +197,8 @@ theorem processJustificationAndFinalization_justifies
           (if recent then getCurrentEpoch state else getPreviousEpoch state) with
       | error _ => simp [justificationVoters, pq, read] at eligible
       | ok set =>
-        simp only [getActiveValidatorIndices, pq, ↓reduceDIte, read, AttestingSet.members,
-          List.mem_mergeSort, List.mem_append]
+        simp only [getActiveValidatorIndices, pq, ↓reduceDIte, read,
+          AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append]
         exact .inl (by simpa [justificationVoters, pq, read] using eligible)
     · simpa [justificationVoters, pq] using eligible
   rcases targetIndices_ok rawOk with ⟨altair, read⟩ | ⟨before, _, matching, read⟩

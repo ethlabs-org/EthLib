@@ -790,7 +790,7 @@ theorem active_of_coreSetAt (pq : .pq ≤ fork) {state : BeaconState preset fork
   split at member
   · rename_i set read
     have inMembers : v ∈ set.members :=
-      (List.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ (List.mem_toFinset.mp member))
+      (Base.mergeSort_perm _ _).mem_iff.mpr (List.mem_append_left _ (List.mem_toFinset.mp member))
     have inside := wf.inRange pq _ set read v inMembers
     obtain ⟨w, found⟩ : ∃ w, state.validators.data[v.toNat]? = some w :=
       ⟨_, Array.getElem?_eq_getElem inside⟩

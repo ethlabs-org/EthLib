@@ -97,7 +97,7 @@ theorem active_of_mem_keysAt_voters {fork : Fork} {s : BeaconState preset fork}
     obtain ⟨j, inCore, w, found, key⟩ := member
     have inMembers : j ∈ attesters.members := by
       unfold AttestingSet.members
-      exact (List.mergeSort_perm _ _).symm.subset (List.mem_append_left _ inCore)
+      exact Base.mem_mergeSort.mpr (List.mem_append_left _ inCore)
     have wActive := active pq epoch attesters read j inMembers w found
     -- Distinct keys make the core's record the record `v`.
     have wListed : w ∈ s.validators.data.toList := by

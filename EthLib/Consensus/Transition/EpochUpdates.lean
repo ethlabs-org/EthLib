@@ -76,7 +76,16 @@ def activationQueue (state : BeaconState preset fork) : List ValidatorIndex :=
       some (validator.activationEligibilityEpoch, index.toUInt64)
     else none
   -- Sorted by activation eligibility epoch, then by index.
-  (eligible.mergeSort fun a b => a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)).map (·.2)
+  (Base.mergeSort eligible fun a b => a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)).map (·.2)
+
+/-- The activation queue, by Lean core's sort. -/
+theorem activationQueue_eq (state : BeaconState preset fork) :
+    activationQueue state =
+      ((state.validators.data.toList.zipIdx.filterMap fun (validator, index) =>
+        if isEligibleForActivation state validator then
+          some (validator.activationEligibilityEpoch, index.toUInt64)
+        else none).mergeSort fun a b => a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)).map (·.2) := by
+  rw [activationQueue, Base.mergeSort_eq]
 
 /-- The state with a validator activated, at the first epoch an activation may take. -/
 def activateValidator (state : BeaconState preset fork) (index : ValidatorIndex) :

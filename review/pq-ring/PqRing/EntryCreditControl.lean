@@ -58,7 +58,7 @@ private theorem entrants_ok :
   obtain ⟨h, k, ranked⟩ := listed
   unfold Consensus.getCoreEntrants
   rw [ranked]
-  simp only [bind, Except.bind, pure, Except.pure]
+  simp only [bind, Except.bind, pure, Except.pure, Base.mergeSort_eq]
   rw [List.mergeSort_of_pairwise (by simp [List.pairwise_cons, coreRankBefore])]
   rfl
 
@@ -70,7 +70,7 @@ private theorem spendUpdate_ok : Consensus.updateCore config recovered (by decid
       (do
         let next ← read [4] [2, 3, 4]
         let (core, kept) ← Consensus.admitEntrants config recovered 12 [4] next 2305000000000
-        return ({ recovered with coreEntryBalance := fun _ => kept }, core.mergeSort)) =
+        return ({ recovered with coreEntryBalance := fun _ => kept }, Base.mergeSort core)) =
         .ok ({ recovered with coreEntryBalance := fun _ => 0 }, [2, 3, 4]) := by
     intro read ok
     rw [ok]

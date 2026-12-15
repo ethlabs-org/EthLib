@@ -7,8 +7,7 @@ import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 
 - `weighted`: on every tail, the falls count 2 and each recent voter at the end counts its rise 1.
   A boundary key, a recent voter outside the current core, counts its rise 3.
-- `three_keys`: one key falls, one rises in the core and one rises at the boundary.
-  They enter at exactly 2, 1 and 3.
+- `three_keys`: the identity at singleton opening and current sets and a two-key recent set.
 - `bands_mainnet`: the window terms at 7,168 seats, 21,504 ETH in the budget, 43,008 in the rises.
 -/
 
@@ -44,7 +43,7 @@ theorem weighted {x u : ForkedBeaconState preset} (tail : Run config checks x u)
 
 /-- A tail whose start holds one reference key `a`, and whose end has recent voters `b` and `c`.
 
-`b` is in the end's core and `c` is a boundary key; they enter at exactly 2, 1 and 3. -/
+`b` is in the end's core and `c` is not; their charges enter the identity at 2, 1 and 3. -/
 theorem three_keys {x u : ForkedBeaconState preset} (tail : Run config checks x u) (high : Nat)
     {a b c : BLSPubkey} (distinct : b ≠ c) (start : refKeys x.state = {a})
     (recent : recentRefKeys u.state = {b, c}) (core : refKeys u.state = {b}) :

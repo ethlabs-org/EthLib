@@ -1,7 +1,8 @@
 """Price pq-orbit-swarm task 331's joint allocation on the free seat at depth 4."""
 
 # `python3 joint.py > joint.md` writes the committed output.
-# On the capped ring of pq-orbit c49bb00df: `PIN_CAP=2048 python3 joint.py > joint_electra.md`.
+# On the capped ring of pq-orbit c49bb00df, at the sizes of pq-orbit fb56b74f1:
+# `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024 python3 joint.py > joint_electra.md`.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
 # The rows are stress rows, not reached states.
@@ -59,7 +60,9 @@ def light_slack(depth, share):
     gain, loss = gain_loss(groups, churn, PA.CAP * GWEI)
     pin_gain, pin_loss = gain_loss(groups, churn, PA.CAP * GWEI, pin=True)
     allow = shape_a(pin_gain, pin_loss, depth, 2 * gain + 3 * loss)
-    return (3 * share - 2) * 982_880 * GWEI - allow - (core_charge(depth) + PA.CAP) * GWEI
+    return (
+        (3 * share - 2) * (PA.CORE - 1) * 160 * GWEI - allow - (core_charge(depth) + PA.CAP) * GWEI
+    )
 
 
 def rows():
@@ -69,10 +72,10 @@ def rows():
     _, big_groups, big_churn, big_join, _, _ = big
     out = [("Light orbit (32 ETH)", lambda s: light_slack(4, s), (groups, churn, PA.CAP * GWEI))]
     for label, cap, joining in (
-        ("34.8M ETH active", None, 0),
-        ("34.8M ETH, whistleblower reward 0", 0, 0),
-        ("34.8M ETH, reward 0, 128 ETH/epoch activations", 0, 128 * GWEI),
-        (f"34.8M ETH, reward 0, one {PA.CAP:,} ETH key at E+1", 0, PA.CAP * GWEI),
+        (f"{PA.ACTIVE} ETH active", None, 0),
+        (f"{PA.ACTIVE} ETH, whistleblower reward 0", 0, 0),
+        (f"{PA.ACTIVE} ETH, reward 0, 128 ETH/epoch activations", 0, 128 * GWEI),
+        (f"{PA.ACTIVE} ETH, reward 0, one {PA.CAP:,} ETH key at E+1", 0, PA.CAP * GWEI),
     ):
 
         def slack(share, c=cap, j=joining):
@@ -147,4 +150,5 @@ def main():
 
 
 if __name__ == "__main__":
+    PA.require("joint.py", [{}, PA.CAPPED_ENV], [()])
     main()

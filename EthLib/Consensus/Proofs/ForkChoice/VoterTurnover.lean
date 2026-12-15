@@ -45,7 +45,7 @@ theorem mem_turnover_of_not_core {S T : AttestingSet preset} {v : ValidatorIndex
     (voter : v ∈ S.members ∨ v ∈ T.members) (notCore : v ∉ S.core.data.toList) :
     v ∈ S.orbit.data.toList ∨ v ∈ T.orbit.data.toList ∨
       (v ∈ T.core.data.toList ∧ v ∉ S.core.data.toList) := by
-  simp only [AttestingSet.members, List.mem_mergeSort, List.mem_append] at voter
+  simp only [AttestingSet.members_eq_mergeSort, List.mem_mergeSort, List.mem_append] at voter
   rcases voter with (core | orbit) | (core | orbit)
   · exact absurd core notCore
   · exact .inl orbit

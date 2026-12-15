@@ -75,7 +75,7 @@ theorem AttestingSet.stake_eq_sumMarked (state : BeaconState preset fork)
     set.stake state =
       sumMarked state.validators.data (markIndices state.validators.data.size set.members) := by
   rw [sumMarked_markIndices_eq_sum state distinct inside, AttestingSet.stake]
-  exact ((List.mergeSort_perm _ _).map _).sum_eq.symm
+  exact ((Base.mergeSort_perm _ _).map _).sum_eq.symm
 
 /-- From PQ, under the stake ratio, the balance that set a flag is at most five times the active.
 -/
@@ -100,10 +100,10 @@ theorem sumMarked_participating_le_five (pq : .pq ≤ fork) {state : BeaconState
       have active := (mem_getUnslashedParticipatingIndices computed index
         (List.mem_dedup.mp member)).1
       rw [members previousOk] at active
-      exact (List.mergeSort_perm _ _).subset active
+      exact (Base.mergeSort_perm _ _).subset active
   have insideP : ∀ index ∈ participating.dedup, index.toNat < state.validators.data.size :=
     fun index member => wellFormed.inRange pq _ previous previousOk index
-      ((List.mergeSort_perm _ _).symm.subset (drawn member))
+      ((Base.mergeSort_perm _ _).symm.subset (drawn member))
   rw [markIndices_congr (second := participating.dedup) fun _ => List.mem_dedup.symm,
     sumMarked_markIndices_eq_sum state (List.nodup_dedup _) insideP, members currentOk,
     ← AttestingSet.stake_eq_sumMarked state (wellFormed.nodup pq _ current currentOk)
@@ -230,7 +230,7 @@ theorem AttestingSetsWellFormed.orbit {state : BeaconState preset fork} (pq : .p
     (read : getAttestingSet state pq epoch = .ok set) :
     set.orbit.data.toList.Nodup ∧ ∀ i ∈ set.orbit.data, i.toNat < state.validators.data.size := by
   have members := wellFormed.nodup pq epoch set read
-  have perm := List.mergeSort_perm (set.core.data.toList ++ set.orbit.data.toList)
+  have perm := Base.mergeSort_perm (set.core.data.toList ++ set.orbit.data.toList)
     (fun a b => decide (a ≤ b))
   refine ⟨(List.nodup_append.mp (perm.nodup_iff.mp members)).2.1, fun i member => ?_⟩
   exact wellFormed.inRange pq epoch set read i
