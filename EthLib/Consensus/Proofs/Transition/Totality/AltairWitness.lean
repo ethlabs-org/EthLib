@@ -158,10 +158,24 @@ private theorem witness_quiet : Quiet altairWitnessState := by
 
 The budget of effective balances is `2^57` Gwei. -/
 theorem runHolds_altairWitnessState :
-    RunHolds Config.mainnet (RunStart.mainnet 74240) (2 ^ 57) 74240 altairWitnessState := by
+    RunHolds Config.mainnet (RunStart.mainnet 74240) 0 (2 ^ 57) 74240 altairWitnessState := by
   have altair : Fork.altair < .altair → False := by decide
   have notElectra : ¬ Fork.pectra ≤ .altair := by decide
   have notCapella : ¬ Fork.shapella ≤ .altair := by decide
+  -- No block has been charged, and the supply is within the start.
+  have charged : ∃ whistled raised, ChainCharge Config.mainnet (RunStart.mainnet 74240)
+      (BlockStep.orbitOnly 0) (2 ^ 57) 74240 0 altairWitnessState whistled raised := by
+    refine ⟨0, 0, ChainCharge.zero ?_ ?_ ?_ ?_⟩
+    · rw [witness_epoch, Nat.sub_self, Nat.zero_mul, Nat.add_zero, balanceSum, pendingDepositSum,
+        dite_eq_right_of_eq_false (eq_false notElectra), witness_balances]
+      decide
+    · rw [slashedBalanceSum, witness_slashings]
+      simp
+    · unfold BalancesMatch
+      rw [witness_balances, witness_validators]
+      rfl
+    · rw [effectiveBalanceSum, witness_validators]
+      decide
   refine
     { started := by rw [witness_epoch]
       invariant := ?_
@@ -171,6 +185,7 @@ theorem runHolds_altairWitnessState :
       early := ?_
       voted := fun before => (altair before).elim
       bounded := ?_
+      charged := charged
       quietCurrent := fun _ => ?_
       quiet := fun _ => ?_
       exiting := ?_
@@ -181,7 +196,8 @@ theorem runHolds_altairWitnessState :
       registrations := fun heze => absurd heze (by decide)
       sets := .of_lt (by decide) _
       orbitSizes := fun late => absurd late (by decide)
-      ring := .of_lt (by decide) _ _ }
+      ring := .of_lt (by decide) _ _
+      setsSized := .of_lt (by decide) _ }
   · refine ⟨?_, ?_, ?_, ?_, ?_, fun capella => (notCapella capella).elim,
       fun gloas => absurd gloas (by decide), fun electra => (notElectra electra).elim,
       by unfold BeaconState.RegistryIndexable; rw [witness_validators]; decide⟩
@@ -210,7 +226,7 @@ theorem runHolds_altairWitnessState :
     have := UInt64.le_iff_toNat_le.mp first
     rw [witness_epoch] at this
     exact absurd this (by decide)
-  · rw [witness_epoch, Nat.sub_self]
+  · rw [witness_epoch, Nat.sub_self, BlockStep.orbitOnly_zero, RunStart.afterChain_zero]
     refine ⟨?_, Or.inl ?_, ?_, fun _ score member => ?_, fun validator member => ?_,
       fun electra => (notElectra electra).elim, fun electra => (notElectra electra).elim, ?_,
       fun capella => (notCapella capella).elim,
@@ -275,7 +291,7 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
     (later : 74240 * 32 < slot.toNat) (beforeElectra : slot.toNat / 32 < 364032) :
     ∃ after, processSlotsAcross Config.mainnet checks ⟨.altair, altairWitnessState⟩ slot =
         .ok after ∧
-      RunHolds Config.mainnet (RunStart.mainnet 74240) (2 ^ 57) 74240 after.state := by
+      RunHolds Config.mainnet (RunStart.mainnet 74240) 0 (2 ^ 57) 74240 after.state := by
   have slot0 : altairWitnessState.slot.toNat = 74240 * 32 := by rw [witness_slot]; rfl
   have count : altairWitnessState.slot.toNat + (slot.toNat - 74240 * 32) = slot.toNat := by
     omega
@@ -306,13 +322,11 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
     (by rw [witness_validators]; rfl) ⟨rfl, by decide, UInt64.zero_le, rfl, rfl⟩ rfl scored
     (by rw [count]; exact beforeElectra)
     (by rw [count]; exact witness_funded epochs)
-  obtain ⟨after, computed, holds⟩ := processSlotsAcross_exists_ok_mainnet (checks := checks)
-    (forked := ⟨.altair, altairWitnessState⟩) (slot := slot)
-    (by rw [witness_epoch]; decide) (by rw [witness_epoch]; exact runHolds_altairWitnessState)
-    (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
-    (by rw [witness_epoch]; change slot.toNat / 32 ≤ 74240 + 2250000; omega)
-    signers (draws.drawsEnd fun fork => (drawFits_presets fork).1) sized limit
-    (fun _ _ reached reachedOk _ => Nat.lt_of_not_le fun pq => by
+  -- On mainnet PQ never starts, so a run on the schedule never reaches it.
+  have never : ∀ steps < slot.toNat - 74240 * 32, ∀ reached,
+      advanceSlotsAcross Config.mainnet checks steps ⟨.altair, altairWitnessState⟩ = .ok reached →
+        reached.fork < .pq :=
+    fun _ _ reached reachedOk => Nat.lt_of_not_le fun pq => by
       -- On mainnet PQ never starts, so a run on the schedule never reaches it.
       have on := advanceSlotsAcross_onSchedule (checks := checks)
         Config.forkEpochsOrdered_mainnet (forked := ⟨.altair, altairWitnessState⟩)
@@ -330,7 +344,20 @@ theorem processSlotsAcross_exists_ok_altairWitnessState {checks : SignatureCheck
       have bound := UInt64.toNat_lt reached.state.slot
       simp only [computeEpochAtSlot, UInt64.toNat_div] at far
       change 2 ^ 64 - 1 ≤ reached.state.slot.toNat / 32 at far
-      omega)
+      omega
+  obtain ⟨after, computed, holds⟩ := processSlotsAcross_exists_ok_mainnet (checks := checks)
+    (forked := ⟨.altair, altairWitnessState⟩) (slot := slot) (orbit := 0)
+    (by rw [witness_epoch]; decide) (Nat.zero_le _)
+    (by rw [witness_epoch]; exact runHolds_altairWitnessState)
+    (UInt64.lt_iff_toNat_lt.mpr (by rw [slot0]; exact later))
+    (by rw [witness_epoch]; change slot.toNat / 32 ≤ 74240 + 2250000; omega)
+    signers
+    (DrawsEndOfCandidates.of_drawsEnd (draws.drawsEnd fun fork => (drawFits_presets fork).1))
+    (fun steps below reached reachedOk _ cached _ =>
+      PqDrawsAvailable.of_lt (never steps below reached reachedOk) cached)
+    sized limit
+    (fun steps below reached reachedOk _ _ _ pq =>
+      absurd pq (Nat.not_le_of_lt (never steps below reached reachedOk)))
   rw [witness_epoch] at holds
   exact ⟨after, computed, holds⟩
 

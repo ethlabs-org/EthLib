@@ -572,6 +572,174 @@ theorem EpochDrawsEnd.of_candidates
     exact draws.ptc pq updated updatedOk capped few room seed seedOk slot slotEq members membersOk
       (slotCommitteeMembers_ne_empty pq positive (slotEq ▸ writtenOk) (by omega) membersOk)
 
+/-! ## Availability: the two premises that the draws of a PQ epoch need
+
+Let `w = current + MIN_SEED_LOOKAHEAD + 1`.
+
+From PQ the epoch draws the proposers and the payload timeliness committees of `w`.
+
+A draw from an empty list throws `noCandidates`.
+
+So each draw needs a list with an entry, and no run fact gives one:
+
+- the proposer draw reads the candidates of `w`, after the sync committee stage;
+- each payload draw reads the members of its slot's beacon committees;
+- the attesting-set update cuts those committees from the set of `w`.
+
+`PqDrawsAvailable` names both.
+
+A well-formed set of 31 attesters on mainnet leaves the first slot of its epoch empty.
+
+`slotCommitteeMembers_eq_empty_of_31_mainnet` shows it, and then `compute_ptc` fails.
+-/
+
+/-- From PQ, the draws of the epoch past the seed lookahead have something to draw from.
+
+- `proposers`: after the sync committee stage, the candidates to propose in `w` are not empty.
+- `committees`: after the attesting-set update, each slot of `w` has a committee member.
+
+Here `w = current + MIN_SEED_LOOKAHEAD + 1`. -/
+structure PqDrawsAvailable (config : Config) (checks : SignatureChecks)
+    (state : BeaconState preset fork) : Prop where
+  /-- The proposer draw of `w` has a candidate. -/
+  proposers : .pq ≤ fork → ∀ synced,
+    EpochTrace.run (EpochStage.action config checks) (readyStages ++ [.syncCommittees]) state =
+        .ok synced →
+      ∀ candidates, proposerDrawCandidates synced
+          (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1) = .ok candidates →
+        candidates.size ≠ 0
+  /-- Each slot of `w` has a member in its beacon committees. -/
+  committees : .pq ≤ fork → ∀ updated,
+    EpochTrace.run (EpochStage.action config checks)
+        (readyStages ++ [.syncCommittees, .proposerLookahead, .attestingSetUpdate]) state =
+      .ok updated →
+      ∀ slot, computeEpochAtSlot preset slot =
+          getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1 →
+        ∀ members, slotCommitteeMembers updated slot = .ok members → members.size ≠ 0
+
+/-- Before PQ the epoch draws nothing from an attesting set, so both premises hold. -/
+theorem PqDrawsAvailable.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
+    PqDrawsAvailable config checks state :=
+  ⟨fun pq => absurd pq (Nat.not_le_of_lt before), fun pq => absurd pq (Nat.not_le_of_lt before)⟩
+
+/-- **The draws of an epoch transition end when they end on lists with entries, and have them.**
+
+`EpochDrawsEndOfCandidates` asks each draw to end once its list has an entry.
+
+`PqDrawsAvailable` gives the entries. -/
+theorem EpochDrawsEnd.of_available {state : BeaconState preset fork}
+    (draws : EpochDrawsEndOfCandidates config checks state)
+    (available : PqDrawsAvailable config checks state) :
+    EpochDrawsEnd config checks state := by
+  by_cases pq : .pq ≤ fork
+  swap
+  · exact draws.beforePq (Nat.lt_of_not_le pq)
+  refine ⟨draws.keys, fun during => absurd pq (Nat.not_le_of_lt during.2),
+    fun _ synced syncedOk capped few => ?_, fun during => absurd pq (Nat.not_le_of_lt during.2),
+    fun _ updated updatedOk capped few room => ?_⟩
+  · intro seed seedOk slot slotEq candidates candidatesOk
+    exact draws.proposers pq synced syncedOk capped few seed seedOk slot slotEq candidates
+      candidatesOk (available.proposers pq synced syncedOk candidates candidatesOk)
+  · intro seed seedOk slot slotEq members membersOk
+    exact draws.ptc pq updated updatedOk capped few room seed seedOk slot slotEq members membersOk
+      (available.committees pq updated updatedOk slot slotEq members membersOk)
+
+/-! ### Control: 31 attesters on mainnet leave a slot with no committee -/
+
+/-- On mainnet, 31 active validators make one committee per slot. -/
+theorem committeeCountOf_31_mainnet : committeeCountOf Preset.mainnet 31 = 1 := by
+  decide
+
+/-- On mainnet, 31 validators in one committee per slot leave the epoch's first slot empty.
+
+The epoch has 32 committees, and committee 0 holds `31 * 1 / 32 - 31 * 0 / 32 = 0` members. -/
+theorem slotCommitteeMembersOf_eq_empty_of_31 {slot : Slot} {active : Array ValidatorIndex}
+    {shuffled : Array UInt64} (sized : active.size = 31) (first : slot.toNat % 32 = 0)
+    {members : Array ValidatorIndex}
+    (computed : slotCommitteeMembersOf Preset.mainnet slot (committeeCountOf Preset.mainnet 31)
+      active shuffled = .ok members) :
+    members.size = 0 := by
+  rw [committeeCountOf_31_mainnet] at computed
+  unfold slotCommitteeMembersOf at computed
+  rw [show (1 : UInt64).toNat = 1 from rfl, show List.range 1 = [0] from rfl,
+    List.foldlM_cons] at computed
+  obtain ⟨first', firstOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at computed
+  subst computed
+  obtain ⟨committee, committeeOk, firstOk⟩ := bind_ok_iff.mp firstOk
+  simp only [pure, Except.pure, Except.ok.injEq] at firstOk
+  subst firstOk
+  unfold beaconCommitteeOf at committeeOk
+  obtain ⟨position, positionOk, committeeOk⟩ := bind_ok_iff.mp committeeOk
+  obtain ⟨total, totalOk, committeeOk⟩ := bind_ok_iff.mp committeeOk
+  obtain ⟨-, totalNat⟩ := (mulChecked_ok_iff).mp (mapError_ok_iff.mp totalOk)
+  -- The slot is the first of its epoch, so the committee is committee 0 of 32.
+  have positionNat : position.toNat = 0 := by
+    obtain ⟨product, productOk, sumOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp positionOk)
+    obtain ⟨-, productNat⟩ := mulChecked_ok_iff.mp productOk
+    obtain ⟨-, sumNat⟩ := addChecked_ok_iff.mp sumOk
+    have slotMod : (slot % Preset.mainnet.SLOTS_PER_EPOCH).toNat = 0 := by
+      rw [UInt64.toNat_mod]
+      exact first
+    rw [sumNat, productNat, slotMod]
+    rfl
+  have size := shuffledCommittee_size (mapError_ok_iff.mp committeeOk)
+  rw [positionNat, totalNat, sized] at size
+  simp only [Array.size_append, List.size_toArray, List.length_nil, Nat.zero_add, size]
+  decide
+
+/-- **Control: from PQ on mainnet, an attesting set of 31 members leaves a slot with no committee.**
+
+The set is any set that the state reads at the epoch of the slot, well formed or not.
+
+The slot is the first of its epoch.
+
+So `compute_ptc` has no candidate at that slot and fails.
+
+`computeBalanceWeightedSelection_error_of_empty` gives the failure.
+
+The availability premise `PqDrawsAvailable.committees` excludes this state.
+
+The control does not show that a run reaches such a state. -/
+theorem slotCommitteeMembers_eq_empty_of_31_mainnet {fork : Fork} (pq : .pq ≤ fork)
+    {state : BeaconState Preset.mainnet fork} {slot : Slot} {set : AttestingSet Preset.mainnet}
+    (setOk : getAttestingSet state pq (computeEpochAtSlot Preset.mainnet slot) = .ok set)
+    (thirtyOne : set.members.length = 31) (first : slot.toNat % 32 = 0)
+    {members : Array ValidatorIndex}
+    (computed : slotCommitteeMembers state slot = .ok members) :
+    members.size = 0 := by
+  -- The active indices of the epoch are the members of its attesting set.
+  have activeOk : getActiveValidatorIndicesChecked state (computeEpochAtSlot Preset.mainnet slot) =
+      .ok set.members := by
+    simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, setOk, bind, Except.bind, pure,
+      Except.pure]
+  unfold slotCommitteeMembers at computed
+  obtain ⟨⟨active, shuffled⟩, shuffleOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨count, countOk, computed⟩ := bind_ok_iff.mp computed
+  unfold attesterShuffle at shuffleOk
+  obtain ⟨_, -, shuffleOk⟩ := bind_ok_iff.mp shuffleOk
+  rw [activeOk] at shuffleOk
+  obtain ⟨_, listOk, shuffleOk⟩ := bind_ok_iff.mp shuffleOk
+  cases listOk
+  obtain ⟨_, -, shuffleOk⟩ := bind_ok_iff.mp shuffleOk
+  obtain ⟨_, -, shuffleOk⟩ := bind_ok_iff.mp shuffleOk
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at shuffleOk
+  obtain ⟨rfl, -⟩ := shuffleOk
+  unfold getCommitteeCountPerSlotChecked at countOk
+  rw [activeOk] at countOk
+  obtain ⟨_, listOk, countOk⟩ := bind_ok_iff.mp countOk
+  cases listOk
+  obtain ⟨size, sizeOk, countOk⟩ := bind_ok_iff.mp countOk
+  simp only [pure, Except.pure, Except.ok.injEq] at countOk
+  subst countOk
+  have sized := (ofNatChecked_ok_iff.mp (mapError_ok_iff.mp sizeOk)).2
+  have size31 : size = 31 := by
+    apply UInt64.toNat_inj.mp
+    rw [sized]
+    simpa using thirtyOne
+  subst size31
+  exact slotCommitteeMembersOf_eq_empty_of_31 (by simpa using thirtyOne) first computed
+
 /-- On mainnet the longest seed lookahead, 4, is longer than the shortest, 1. -/
 theorem seedLookaheadLonger_mainnet :
     Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat < Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat := by
@@ -632,5 +800,41 @@ theorem DrawsEnd.of_candidates
   obtain ⟨writes, rfl⟩ := processSlot_ok cachedOk
   exact EpochDrawsEnd.of_candidates lookahead positive orbit
     (fill steps below reached reachedOk boundary) (atEnd boundary _ cachedOk)
+
+/-- At each epoch end of a run of slots, the draws of the epoch have something to draw from. -/
+def DrawsAvailableAtEnds (config : Config) (checks : SignatureChecks)
+    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
+  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
+    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 →
+    ∀ cached, processSlot reached.state = .ok cached → PqDrawsAvailable config checks cached
+
+/-- **The draws of a run of slots end when they end on lists with entries, and have them.** -/
+theorem DrawsEnd.of_available {forked : ForkedBeaconState preset} {count : Nat}
+    (draws : DrawsEndOfCandidates config checks forked count)
+    (available : DrawsAvailableAtEnds config checks forked count) :
+    DrawsEnd config checks forked count := by
+  intro steps below reached reachedOk
+  obtain ⟨atEnd, upgrades⟩ := draws steps below reached reachedOk
+  exact ⟨fun boundary cached cachedOk => EpochDrawsEnd.of_available (atEnd boundary cached cachedOk)
+    (available steps below reached reachedOk boundary cached cachedOk), upgrades⟩
+
+/-- Draws that end on every list end on the lists with entries. -/
+theorem EpochDrawsEndOfCandidates.of_drawsEnd {state : BeaconState preset fork}
+    (draws : EpochDrawsEnd config checks state) : EpochDrawsEndOfCandidates config checks state :=
+  ⟨fun _ => draws, draws.keys,
+    fun pq synced syncedOk capped few seed seedOk slot slotEq candidates candidatesOk _ =>
+      draws.proposers (Nat.le_trans (by decide) pq) synced syncedOk capped few seed seedOk slot
+        slotEq candidates candidatesOk,
+    fun pq updated updatedOk capped few room seed seedOk slot slotEq members membersOk _ =>
+      draws.ptcPq pq updated updatedOk capped few room seed seedOk slot slotEq members membersOk⟩
+
+/-- The draws of a run of slots that end on every list end on the lists with entries. -/
+theorem DrawsEndOfCandidates.of_drawsEnd {forked : ForkedBeaconState preset} {count : Nat}
+    (draws : DrawsEnd config checks forked count) :
+    DrawsEndOfCandidates config checks forked count := by
+  intro steps below reached reachedOk
+  obtain ⟨atEnd, upgrades⟩ := draws steps below reached reachedOk
+  exact ⟨fun boundary cached cachedOk =>
+    EpochDrawsEndOfCandidates.of_drawsEnd (atEnd boundary cached cachedOk), upgrades⟩
 
 end EthLib.Consensus

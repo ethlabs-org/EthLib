@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Pending
 public import EthLib.Consensus.Proofs.Transition.Totality.RunBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.RunHypotheses
 public import EthLib.Consensus.Proofs.Transition.Totality.Shape
+public import EthLib.Consensus.Proofs.Transition.Totality.SeatNumerator
 
 /-!
 # Proofs: each epoch and each upgrade of a bounded run of slots succeeds
@@ -27,6 +28,33 @@ namespace EthLib.Consensus
 open Base
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
+
+/-- The orbit scale of a run: how many candidates there are per orbit seat, at most.
+
+It is `ceil(load / ORBIT_SIZE)`, and at least 1.
+
+A previous set has at most as many candidates as the registry, which the load bounds.
+
+Its orbit draws `min ORBIT_SIZE candidates` (`OrbitSizes`).
+
+So the candidates are at most this scale times the orbit.
+
+On mainnet a load of `2^22` gives 2048. -/
+def RunStart.orbitScale (start : RunStart) (config : Config) : Nat :=
+  max 1 ((start.load + config.ORBIT_SIZE.toNat - 1) / config.ORBIT_SIZE.toNat)
+
+/-- A larger load gives a larger orbit scale. -/
+theorem RunStart.orbitScale_mono {small large : RunStart} (le : small.load ≤ large.load)
+    (config : Config) : small.orbitScale config ≤ large.orbitScale config :=
+  max_le_max le_rfl (Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.add_le_add_right le _) _))
+
+/-- The ceiling after the scaled rewards grows with the scale. -/
+theorem Preset.rewardsCeilingPq_mono_scale (preset : Preset) {budget small large cap : Nat}
+    (le : small ≤ large) :
+    preset.rewardsCeilingPq budget small cap ≤ preset.rewardsCeilingPq budget large cap := by
+  unfold Preset.rewardsCeilingPq
+  exact Nat.add_le_add_left (Nat.div_le_div_right
+    (Nat.mul_le_mul_left _ (max_le_max le_rfl le))) _
 
 /-- The conditions on a run of slots that make each of its epochs and upgrades succeed.
 
@@ -85,16 +113,62 @@ structure RunConditions (preset : Preset) (config : Config) (start : RunStart)
   /-- Before Electra, the cap in increments, times the budget, fits in 64 bits. -/
   product :
     preset.MAX_EFFECTIVE_BALANCE.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat * budget < 2 ^ 64
-  /-- From Altair until PQ, the rewards fit for the budget at the largest cap of the fork.
+  /-- From Altair, the rewards fit for the budget at the largest cap of the fork.
 
   The scores are at most their bound at the start.
 
-  From PQ the run does not cover the rewards; PQ-FORK records the cut. -/
-  fit : ∀ f, f < .pq → RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
-  /-- Before PQ, the run crosses at most as many epochs as the horizon of its scores. -/
-  horizon : ∀ f, f < .pq → epochs ≤ preset.horizon config start.scores (capMaxAt preset f).toNat
-  /-- Before PQ, the ceiling on the balances after the rewards is below `2^63`. -/
-  half : ∀ f, f < .pq → preset.rewardsCeiling budget (capMaxAt preset f).toNat < 2 ^ 63
+  PQ keeps Electra's caps, so the PQ cap is the Electra cap. -/
+  fit : ∀ f, RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
+  /-- The run crosses at most as many epochs as the horizon of its scores. -/
+  horizon : ∀ f, epochs ≤ preset.horizon config start.scores (capMaxAt preset f).toNat
+  /-- The ceiling on the balances after the rewards is below `2^63`. -/
+  half : ∀ f, preset.rewardsCeiling budget (capMaxAt preset f).toNat < 2 ^ 63
+  /-- From PQ, the rewards fit their root form at the Electra cap, with no slack.
+
+  The flag numerators themselves read the seats (`seatNumerator`). -/
+  fitRoot : RewardsFitRoot preset config preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat budget
+    start.scores 0
+  /-- From PQ, the seat bound on each flag's numerator fits in 64 bits.
+
+  On mainnet it is 1,808,063,790,030,258,176 (`seatNumerator_mainnet`). -/
+  seatNumerator : preset.seatNumerator config preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64
+  /-- From PQ, a base reward at the Electra cap times the largest weight, 26, fits the scaling.
+
+  On mainnet it is 107,768,999,936, below `2^38 * 64`. -/
+  pqWeighted :
+    preset.baseRewardCeiling preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * 26 < 2 ^ 38 * 64
+  /-- From PQ, the balances after the scaled rewards fit in 64 bits, at the run's orbit scale.
+
+  On mainnet the scale is at most the budget's increments, 144,115,188.
+
+  So the ceiling is the unscaled one with weight 56, about `2.17 * 10^18`. -/
+  pqCeiling : preset.rewardsCeilingPq budget (start.orbitScale config)
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat < 2 ^ 64
+  /-- The orbit has seats, and the registry load is below `2^26`, the bound of the orbit scaling.
+
+  On mainnet the load is `2^22`. -/
+  orbitLoad : 0 < config.ORBIT_SIZE.toNat ∧ start.load < 2 ^ 26
+  /-- From PQ, the supply at the last epoch plus one more epoch's issuance is below `2^63`.
+
+  A run with no orbit allowance reads it as the room of its supply bound at a PQ epoch.
+
+  On mainnet it is about `9.1 * 10^16`. -/
+  pqSupplyRoom : start.supply + epochs * preset.epochIssuanceBeforeAltair budget +
+    preset.epochIssuanceBeforeAltair budget < 2 ^ 63
+  /-- From PQ, three Electra caps and one exit churn ceiling fit in 64 bits.
+
+  The ceiling counts the effective balances before the attesting-set update.
+
+  The hysteresis keeps those within `Q / (Q - D)` times balances below `2^63`.
+
+  On mainnet that is three caps, the least churn, `4/3 * 2^63` and one increment.
+
+  Together they are about `1.23 * 10^19`. -/
+  movedRoom : 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat +
+      2 ^ 63 * preset.HYSTERESIS_QUOTIENT.toNat /
+        (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) +
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64
   /-- Before Altair, the rewards fit for the budget up to the epoch limit. -/
   fitBefore : RewardsFitBeforeAltair preset budget preset.epochLimitBeforeAltair
   /-- Before Altair, the ceiling on the balances after the rewards is below `2^63`. -/
@@ -187,7 +261,7 @@ theorem RunConditions.supply_le_budget
 private theorem RunConditions.budget_lt
     (conditions : RunConditions preset config start budget epochs lastEpoch) :
     budget < 2 ^ 63 :=
-  Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (conditions.half .phase0 (by decide))
+  Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (conditions.half .phase0)
 
 /-- Up to the last epoch, the balances plus the pending deposits are within the bound at its end. -/
 private theorem RunBounded.supply_le_of_le (holds : RunBounded config start budget elapsed state)
@@ -430,7 +504,7 @@ theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elap
 /-- The epoch transition of a bounded run succeeds at every fork.
 
 The state is within the bounds of its epoch count. From PQ it takes `PqRunInputs`. -/
-theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
+theorem processEpoch_exists_ok_of_runInputs [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat]
     [NeZero preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat]
     {start : RunStart} {budget epochs lastEpoch elapsed : Nat}
     {state : BeaconState preset fork}
@@ -471,7 +545,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
     by_cases pq : .pq ≤ fork
     · exact ⟨(pqRun pq).horizon, (pqRun pq).half⟩
     · have early := Nat.lt_of_not_le pq
-      exact ⟨conditions.horizon fork early, conditions.half fork early⟩
+      exact ⟨conditions.horizon fork, conditions.half fork⟩
   have le := Nat.le_of_lt counted
   have summedLe := holds.effective_le conditions le
   have budgetLt := conditions.budget_lt
@@ -509,8 +583,8 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
   by_cases altair : Fork.altair ≤ fork
   · -- From Altair, the rewards fit at the bound on the scores one epoch on.
     have short := Nat.lt_of_lt_of_le counted fitFork.1
-    have fitted := fun early => RewardsFit.of_lt_horizon (conditions.fit fork early)
-      (conditions.fit fork early).scorePenalty short
+    have fitted := fun (_ : fork < .pq) => RewardsFit.of_lt_horizon (conditions.fit fork)
+      (conditions.fit fork).scorePenalty short
     have scoreRoom := scores_lt_of_lt_horizon short
     by_cases electra : Fork.pectra ≤ fork
     · have capella : Fork.shapella ≤ fork := Nat.le_trans (by decide) electra
@@ -637,7 +711,7 @@ theorem processEpoch_exists_ok_of_run [NeZero preset.EPOCHS_PER_SLASHINGS_VECTOR
       have loadRoom := conditions.loadRoom
       exact processEpoch_total_of_altair_of_lt_electra altair before conditions.positive
         conditions.configPositive conditions.roots conditions.bands (fitted early)
-        (conditions.half fork early) (capMaxAt_ge conditions.caps fork)
+        (conditions.half fork) (capMaxAt_ge conditions.caps fork)
         conditions.lookahead conditions.members last room (by omega)
         within shaped.balancesMatch shaped.participationMatches shaped.inactivityScoresMatch
         drawCapped summedLe tripled funded (holds.scores altair) scoreRoom invariant.ordered
@@ -686,7 +760,7 @@ theorem RunBounded.of_processEpoch_of_run {start : RunStart}
   have exitRoom := conditions.exitRoom
   exact holds.of_processEpoch invariant conditions.aligned
     (holds.size_le.trans conditions.load.1) (increment_pos conditions.positive)
-    (conditions.fit .phase0 (by decide)).perIncrement (by omega)
+    (conditions.fit .phase0).perIncrement (by omega)
     (max_le ((le_max_left _ _).trans conditions.effectiveStart) summedLe)
     shaped.participationMatches resolved signers pqSupply first conditions.minimum
     conditions.maximum (by omega) conditions.churnRoom inRange conditions.caps shaped.capped
@@ -1039,11 +1113,28 @@ theorem runConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40)
       decide
     tripled := by decide
     product := by decide
-    fit := fun _ _ => rewardsFit_mainnet.of_scoreBound
+    fit := fun _ => rewardsFit_mainnet.of_scoreBound
       (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (capMaxAt_le_electra CapOrder.mainnet))
         (by dsimp only [RunStart.mainnet]; decide))
-    horizon := fun _ _ => Preset.horizon_mainnet
-    half := fun _ _ => rewardsCeiling_mainnet
+    horizon := fun _ => Preset.horizon_mainnet
+    half := fun _ => rewardsCeiling_mainnet
+    fitRoot := { rewardsFitRoot_mainnet_electra (slack := 0) (by decide) with
+      scorePenalty := by dsimp only [RunStart.mainnet]; decide }
+    seatNumerator := seatNumerator_mainnet
+    pqWeighted := orbitDeltaFit_mainnet
+    pqCeiling := by
+      have scale : (RunStart.mainnet startEpoch).orbitScale Config.mainnet = 2048 := by
+        dsimp only [RunStart.orbitScale, RunStart.mainnet]; decide
+      have incRoot : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+        (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+      rw [scale, Preset.rewardsCeilingPq_of_le _ (by decide)]
+      simp only [Preset.baseRewardCeiling, incRoot]
+      decide
+    orbitLoad := by dsimp only [RunStart.mainnet]; decide
+    pqSupplyRoom := by
+      simp only [Preset.epochIssuanceBeforeAltair, root, RunStart.mainnet]
+      decide
+    movedRoom := by decide
     fitBefore := ⟨fitBefore.product, fitBefore.rewards,
       Preset.penalties_lt_of_le_epochLimitBeforeAltair le_rfl
         (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) fitBefore.penalties)⟩

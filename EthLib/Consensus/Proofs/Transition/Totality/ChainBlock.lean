@@ -1021,7 +1021,8 @@ theorem ChainHolds.of_stateTransitionAcross {fork : Fork} {engine : ExecutionEng
     advancedHolds.orbitSizes.kept (setsKept_processBlock blockOk)
       (frame_processBlock blockOk).registryGrows,
     RingHolds.window_eq (by rw [epochEq])
-      (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk))⟩
+      (advancedHolds.ring.of_setsKept (setsKept_processBlock blockOk)),
+    advancedHolds.setsSized.of_kept (setsKept_processBlock blockOk)⟩
   rw [epochEq]
   exact afterBounded
 

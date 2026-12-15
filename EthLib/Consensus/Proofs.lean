@@ -459,6 +459,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.PotentialSteps
 public import EthLib.Consensus.Proofs.Transition.Totality.PotentialUpgrades
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositPostconditions
 public import EthLib.Consensus.Proofs.Transition.Totality.PqDepositQueue
+public import EthLib.Consensus.Proofs.Transition.Totality.PqEpochRun
 public import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 public import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 public import EthLib.Consensus.Proofs.Transition.Totality.Quiet
@@ -476,6 +477,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.RunHypotheses
 public import EthLib.Consensus.Proofs.Transition.Totality.RunFromAltair
 public import EthLib.Consensus.Proofs.Transition.Totality.RunStep
 public import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
+public import EthLib.Consensus.Proofs.Transition.Totality.SeatNumerator
 public import EthLib.Consensus.Proofs.Transition.Totality.Shape
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.Signers

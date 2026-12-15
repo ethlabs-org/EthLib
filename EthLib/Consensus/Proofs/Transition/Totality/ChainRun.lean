@@ -413,19 +413,39 @@ def BlockStep.mainnet : BlockStep :=
     allowance := ⟨10 ^ 15, 2 ^ 23⟩,
     reserve := ⟨10 ^ 13, 2 ^ 14⟩ }
 
-/-- A chain with PQ blocks and zero orbit uses one larger cap and one departure allowance. -/
-def BlockStep.mainnetAt (last : Fork) : BlockStep :=
+/-- A chain with PQ blocks uses one larger cap and one departure allowance.
+
+From PQ each epoch may issue the orbit up to `orbit` Gwei beyond the budget's issuance.
+
+With `orbit = 0`, the default, no epoch of the chain pays the orbit. -/
+def BlockStep.mainnetAt (last : Fork) (orbit : Nat := 0) : BlockStep :=
   if .pq ≤ last then
-    { mainnet with rewards := 6074254013, departures := 43530982925533184, cap := 76029 * 10 ^ 9 }
-  else mainnet
+    { mainnet with
+      rewards := 6074254013
+      departures := 43530982925533184
+      cap := 76029 * 10 ^ 9
+      epochOrbit := orbit }
+  else { mainnet with epochOrbit := orbit }
 
 /-- Before PQ, the 6500-epoch conclusion uses the original step. -/
 @[simp] theorem BlockStep.mainnetAt_of_lt_pq {last : Fork} (before : last < .pq) :
-    mainnetAt last = mainnet := ite_eq_right (Nat.not_le_of_lt before)
+    mainnetAt last = mainnet := by
+  unfold mainnetAt
+  split
+  · rename_i late
+    exact absurd late (Nat.not_le_of_lt before)
+  · rfl
+
+/-- The mainnet step allows the orbit it is given in each epoch. -/
+@[simp] theorem BlockStep.mainnetAt_epochOrbit (last : Fork) (orbit : Nat) :
+    (mainnetAt last orbit).epochOrbit = orbit := by
+  unfold mainnetAt
+  split <;> rfl
 
 /-- On mainnet the step covers the limits, at a budget of `2^57` Gwei and over 6500 epochs. -/
-theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : fork ≤ last) :
-    (BlockStep.mainnetAt last).Covers Preset.mainnet BlockLimits.mainnet
+theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : fork ≤ last)
+    (orbit : Nat := 0) (orbitLe : orbit ≤ 10 ^ 12 := by decide) :
+    (BlockStep.mainnetAt last orbit).Covers Preset.mainnet BlockLimits.mainnet
       (RunStart.mainnet startEpoch) (2 ^ 57) 6500 fork := by
   have largest : Preset.mainnet.largestEffectiveBalance = 2048 * 10 ^ 9 := by decide
   have increment : Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat = 10 ^ 9 := by decide
@@ -465,7 +485,8 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
   unfold BlockStep.mainnetAt
   split <;> rename_i late
   all_goals
-    refine ⟨by decide, by decide, fun f => by cases f <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨by dsimp only [BlockStep.mainnet]; decide, by dsimp only [BlockStep.mainnet]; decide,
+      fun f => by cases f <;> decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals simp only [RunStart.potentialTop, BlockLimits.mainnet, BlockStep.mainnet,
       RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
       RunStart.mainnet,
@@ -476,9 +497,10 @@ theorem blockStep_covers_mainnet (startEpoch : Nat) {last fork : Fork} (le : for
 /-- On mainnet the conditions of a chain hold for 6500 epochs, from any epoch up to `2^40`.
 
 They read the mainnet start and step, and a budget of `2^57` Gwei. -/
-theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40) (last : Fork) :
+theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 40) (last : Fork)
+    (orbit : Nat := 0) (orbitLe : orbit ≤ 10 ^ 12 := by decide) :
     ChainConditions Preset.mainnet Config.mainnet (RunStart.mainnet startEpoch)
-      (BlockStep.mainnetAt last) (2 ^ 57) 6500 (startEpoch + 6500) := by
+      (BlockStep.mainnetAt last orbit) (2 ^ 57) 6500 (startEpoch + 6500) := by
   have run := runConditions_mainnet early
   have root : Nat.sqrt (2 ^ 57) = 379625062 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   have seed : Preset.mainnet.MIN_SEED_LOOKAHEAD.toNat = 1 := by decide
@@ -494,11 +516,14 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
   -- It also counts the departure bound, the cap of one block and the whistle bound in the supply.
   --
   -- It counts the slashed bound in the slashed balances.
+  have factor : Preset.mainnet.BASE_REWARD_FACTOR.toNat = 64 := by decide
+  have quotient : Preset.mainnet.HYSTERESIS_QUOTIENT.toNat = 4 := by decide
+  have downward : Preset.mainnet.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat = 1 := by decide
   have top : RunStart.chainTop (RunStart.mainnet startEpoch) Preset.mainnet
-      (BlockStep.mainnetAt last) 6500 =
+      (BlockStep.mainnetAt last orbit) 6500 =
       { RunStart.mainnet startEpoch with
         supply := 36 * 10 ^ 15 + 208032 * 10 ^ 9 + (6500 + 1 + 1) *
-          (if .pq ≤ last then 6074254013 else 6 * 10 ^ 9) +
+          ((if .pq ≤ last then 6074254013 else 6 * 10 ^ 9) + orbit) +
           (if .pq ≤ last then 43530982925533184 else 42 * 10 ^ 15) +
           (if .pq ≤ last then 76029 else 70315) * 10 ^ 9 +
           778 * 10 ^ 12 + (10 ^ 15 + 10 ^ 13)
@@ -511,7 +536,7 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       RunStart.mainnet, BlockStep.mainnetAt, BlockStep.mainnet, ChainSpend.add_deposits,
       ChainSpend.add_load, blocks]
     split <;> rfl
-  refine ⟨?_, ?_, consolidationFits_mainnet startEpoch⟩
+  refine ⟨?_, ?_, consolidationFits_mainnet startEpoch, ?_⟩
   · rw [top]
     clear top
     refine { run with
@@ -519,6 +544,9 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       supplyRatio := ?_
       supplyRoom := ?_
       horizon := ?_
+      pqCeiling := ?_
+      orbitLoad := ?_
+      pqSupplyRoom := ?_
       firstStart := ?_
       exitRoom := ?_
       depositRoom := ?_
@@ -532,14 +560,29 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       headroomRoom := ?_ }
     · simp only [increment]
       decide
-    · simp only [Preset.epochIssuanceBeforeAltair, root]
-      split <;> decide
-    · simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root]
-      split <;> decide
-    · intro f early
-      have horizon := run.horizon f early
+    · simp only [Preset.epochIssuanceBeforeAltair, root, factor, quotient, downward]
+      split <;> omega
+    · simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root, factor]
+      split <;> omega
+    · intro f
+      have horizon := run.horizon f
       simp only [RunStart.mainnet] at horizon ⊢
       omega
+    · -- The load at the top of the chain, 21,004,288, gives the orbit scale 10,256.
+      have scale : ∀ s : RunStart, s.load = 2 ^ 22 + 2 * (2 ^ 23 + 2 ^ 14) →
+          s.orbitScale Config.mainnet = 10256 := by
+        intro s load
+        simp only [RunStart.orbitScale, load]
+        decide
+      have incRoot : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+        (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+      rw [scale _ rfl, Preset.rewardsCeilingPq_of_le _ (by decide)]
+      simp only [Preset.baseRewardCeiling, incRoot]
+      decide
+    · dsimp only
+      decide
+    · simp only [Preset.epochIssuanceBeforeAltair, root, factor]
+      split <;> omega
     · simp only [longest]
       omega
     · simp only [RunStart.ceilingAt, RunStart.exitStep, increment, delay]
@@ -571,6 +614,10 @@ theorem chainConditions_mainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^ 4
       omega
   · simp only [RunStart.mainnet, longest]
     omega
+  · rw [top]
+    simp only [Preset.epochIssuanceBeforeAltair, root, factor, BlockStep.mainnetAt,
+      BlockStep.mainnet]
+    split <;> (dsimp only; omega)
 
 /-- On mainnet, after a chain of blocks within the mainnet limits, the advance succeeds.
 
@@ -578,14 +625,24 @@ The chain starts from a state that keeps the facts of a chain, with the mainnet 
 
 The budget of effective balances is `2^57` Gwei.
 
-It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit. -/
-theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count : Nat}
+From PQ each epoch may issue the orbit up to `orbit` Gwei beyond the budget's issuance.
+
+The allowance is at most 1000 ETH.
+
+It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit.
+
+From PQ it also takes the supply premise at each epoch end, at the orbit scale 10,256.
+
+It also takes the availability of the draws there. -/
+theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count orbit : Nat}
     {spent : ChainSpend}
     {forked reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
     -- The first epoch of the chain is at most `2^40`.
     (early : startEpoch ≤ 2 ^ 40)
+    -- The orbit's allowance in each epoch is at most 1000 ETH.
+    (orbitLe : orbit ≤ 10 ^ 12)
     (holds : ChainHolds Config.mainnet (RunStart.mainnet startEpoch)
-      (BlockStep.mainnetAt reached.fork) (2 ^ 57) startEpoch blocks forked.state)
+      (BlockStep.mainnetAt reached.fork orbit) (2 ^ 57) startEpoch blocks forked.state)
     (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57) 0 0 forked count
       spent reached)
     -- The blocks of the chain spend at most the mainnet allowance.
@@ -594,23 +651,52 @@ theorem processSlotsAcross_exists_ok_of_chain_mainnet {startEpoch blocks count :
     -- The advance ends at most 6500 epochs past the first epoch of the chain.
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 6500)
     (signers : SignersAtEnds Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
-    (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
+    -- The draws end on lists with entries, and from PQ they have entries.
+    (draws : DrawsEndOfCandidates Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
+    (available : DrawsAvailableAtEnds Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    (beforePq : EpochsBeforePq Config.mainnet checks reached
+    -- From PQ, each epoch end meets the supply premise at the chain's orbit scale.
+    (supply : PqEpochsSupply Config.mainnet checks (2 ^ 57) orbit 10256 reached
       (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
       ChainHolds Config.mainnet
         ((RunStart.mainnet startEpoch).spend spent)
-        ((BlockStep.mainnetAt reached.fork).spend spent) (2 ^ 57) startEpoch (blocks + count)
-        after.state :=
-  processSlotsAcross_exists_ok_of_chain (chainConditions_mainnet early reached.fork) (Nat.le_refl _)
-    (fun _ le => blockStep_covers_mainnet startEpoch le) (by decide) (by decide) (by decide)
-    Config.upgradeDelayFits_mainnet holds reaches
-    (by unfold BlockStep.mainnetAt; split <;> exact spentLe) later
-    within signers draws sized limit (PqUpgradesOk.mainnet checks reached _)
-    (fun steps below after afterOk boundary _ _ pq =>
-      absurd pq (Nat.not_le_of_lt (beforePq steps below after afterOk boundary)))
+        ((BlockStep.mainnetAt reached.fork orbit).spend spent) (2 ^ 57) startEpoch (blocks + count)
+        after.state := by
+  have conditions := chainConditions_mainnet early reached.fork orbit orbitLe
+  have spentAt : spent ≤ (BlockStep.mainnetAt reached.fork orbit).allowance := by
+    unfold BlockStep.mainnetAt; split <;> exact spentLe
+  have lt := UInt64.lt_iff_toNat_lt.mp later
+  have reachedWithin :
+      reached.state.slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ startEpoch + 6500 :=
+    (Nat.div_le_div_right lt.le).trans within
+  -- The chain reaches its last state with its facts, from which each epoch end has its inputs.
+  have reachedHolds := ChainHolds.of_chainReaches conditions (Nat.le_refl _)
+    (fun _ le => blockStep_covers_mainnet startEpoch le orbit orbitLe) (by decide) (by decide)
+    (by decide) (fun _ => Config.upgradeDelayFits_mainnet) holds reaches spentAt reachedWithin
+    (Nat.zero_le _) (Nat.zero_le _)
+  -- The top of the chain has the load 21,004,288, so the orbit scale is 10,256.
+  have scale : (((RunStart.mainnet startEpoch).spend spent).chainTop Preset.mainnet
+      ((BlockStep.mainnetAt reached.fork orbit).spend spent) 6500).orbitScale Config.mainnet =
+      10256 := by
+    rw [RunStart.chainTop_spend _ _ _ _ spentAt]
+    simp only [RunStart.orbitScale, RunStart.chainTop, RunStart.spend, RunStart.afterChain,
+      RunStart.afterBlocks, RunStart.mainnet, BlockStep.mainnetAt, BlockStep.mainnet,
+      ChainSpend.add_load]
+    split <;> (dsimp only; decide)
+  exact processSlotsAcross_exists_ok_of_chain conditions (Nat.le_refl _)
+    (fun _ le => blockStep_covers_mainnet startEpoch le orbit orbitLe) (by decide) (by decide)
+    (by decide) Config.upgradeDelayFits_mainnet holds reaches spentAt later
+    within signers (DrawsEnd.of_available draws available) sized limit
+    (PqUpgradesOk.mainnet checks reached _)
+    (PqEpochsOpen.of_run (conditions.spend spentAt) (Nat.le_refl _) Config.upgradeDelayFits_mainnet
+      reachedHolds (by rwa [Nat.add_sub_cancel' lt.le]) signers (by
+        rw [scale, show ((BlockStep.mainnetAt reached.fork orbit).spend spent).epochOrbit = orbit
+          from BlockStep.mainnetAt_epochOrbit _ _]
+        exact supply))
     (Nat.zero_le _) (Nat.zero_le _)
 
 /-! ## Mainnet chains at PQ -/
@@ -751,7 +837,7 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
     have blocks : Preset.mainnet.chainBlocks 1894 = 60640 := by decide
     simp only [RunStart.chainTop, RunStart.spend, RunStart.afterChain, RunStart.afterBlocks,
       RunStart.mainnet, BlockStep.pqMainnet, ChainSpend.add_deposits, ChainSpend.add_load, blocks]
-  refine ⟨?_, ?_, consolidationFits_mainnet startEpoch⟩
+  refine ⟨?_, ?_, consolidationFits_mainnet startEpoch, ?_⟩
   · rw [top]
     clear top
     refine { run with
@@ -759,6 +845,9 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
       supplyRatio := ?_
       supplyRoom := ?_
       horizon := ?_
+      pqCeiling := ?_
+      orbitLoad := ?_
+      pqSupplyRoom := ?_
       firstStart := ?_
       exitRoom := ?_
       depositRoom := ?_
@@ -776,10 +865,25 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
       decide
     · simp only [Preset.epochIssuanceBeforeAltair, Preset.epochIssuance, root]
       decide
-    · intro f early
-      have horizon := run.horizon f early
+    · intro f
+      have horizon := run.horizon f
       simp only [RunStart.mainnet] at horizon ⊢
       omega
+    · -- The load at the top of the chain, 21,004,288, gives the orbit scale 10,256.
+      have scale : ∀ s : RunStart, s.load = 2 ^ 22 + 2 * (2 ^ 23 + 2 ^ 14) →
+          s.orbitScale Config.mainnet = 10256 := by
+        intro s load
+        simp only [RunStart.orbitScale, load]
+        decide
+      have incRoot : (Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat).sqrt = 31622 :=
+        (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+      rw [scale _ rfl, Preset.rewardsCeilingPq_of_le _ (by decide)]
+      simp only [Preset.baseRewardCeiling, incRoot]
+      decide
+    · dsimp only
+      decide
+    · simp only [Preset.epochIssuanceBeforeAltair, root]
+      decide
     · simp only [longest]
       omega
     · simp only [RunStart.ceilingAt, RunStart.exitStep, increment, delay]
@@ -811,6 +915,9 @@ theorem chainConditions_pqMainnet {startEpoch : Nat} (early : startEpoch ≤ 2 ^
       omega
   · simp only [RunStart.mainnet, longest]
     omega
+  · rw [top]
+    simp only [Preset.epochIssuanceBeforeAltair, root, BlockStep.pqMainnet]
+    decide
 
 /-- PQ `get_base_reward_per_increment` reads all active stake, including stake outside the set.
 
@@ -1260,10 +1367,13 @@ theorem processSlotsAcross_exists_ok_of_chain_pqMainnet {startEpoch blocks count
 The effective balances must be within the budget. -/
 theorem RunHolds.toChainHolds_step {start : RunStart} {step : BlockStep} {budget startEpoch : Nat}
     {fork : Fork} {state : BeaconState preset fork}
-    (holds : RunHolds config start budget startEpoch state)
+    (holds : RunHolds config start 0 budget startEpoch state)
     (budgeted : effectiveBalanceSum state ≤ budget) :
     ChainHolds config start step budget startEpoch 0 state := by
-  have chain := holds.toChainHolds budgeted
+  have chain := holds.toChainHolds
+  -- With no orbit allowance, the bounds of the run read its start.
+  have bounded := holds.bounded
+  rw [BlockStep.orbitOnly_zero, RunStart.afterChain_zero] at bounded
   -- With no block, the chain raises the supply by the rewards and three fixed bounds.
   --
   -- They are the departure bound, the cap of one block and the whistle bound.
@@ -1277,11 +1387,10 @@ theorem RunHolds.toChainHolds_step {start : RunStart} {step : BlockStep} {budget
     simp [RunStart.afterChain, RunStart.afterBlocks]
   refine ⟨chain.started, chain.invariant, chain.shaped, chain.wellFormed, chain.resolved,
     chain.early, chain.voted, chain.counted, ?_, ⟨0, 0, ?_⟩, chain.exiting, chain.queued,
-    chain.flagged, chain.registrations, chain.sets, chain.orbitSizes, chain.ring⟩
+    chain.flagged, chain.registrations, chain.sets, chain.orbitSizes, chain.ring, chain.setsSized⟩
   · rw [raised]
-    exact holds.bounded.raise (by omega) (Nat.le_add_right _ _)
-  · exact ChainCharge.zero holds.bounded.supply holds.bounded.slashed
-      holds.invariant.balancesMatch budgeted
+    exact bounded.raise (by omega) (Nat.le_add_right _ _)
+  · exact ChainCharge.zero bounded.supply bounded.slashed holds.invariant.balancesMatch budgeted
 
 /-- After a chain of blocks within the mainnet limits, the advance from the Altair witness succeeds.
 
@@ -1290,26 +1399,31 @@ The blocks of the chain spend at most the mainnet allowance.
 The advance ends at most 6500 epochs past the epoch of the witness.
 
 It takes the hypotheses of the general theorem: signers, draws, sizes and the epoch limit. -/
-theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count : Nat}
+theorem processSlotsAcross_exists_ok_of_chain_altairWitnessState {count orbit : Nat}
     {spent : ChainSpend} {reached : ForkedBeaconState Preset.mainnet} {slot : Slot}
+    (orbitLe : orbit ≤ 10 ^ 12)
     (reaches : ChainReaches Config.mainnet checks BlockLimits.mainnet (2 ^ 57) 0 0
       ⟨.altair, altairWitnessState⟩ count spent reached)
     (spentLe : spent ≤ BlockStep.mainnet.allowance)
     (later : reached.state.slot < slot)
     (within : slot.toNat / Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ 74240 + 6500)
     (signers : SignersAtEnds Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
-    (draws : DrawsEnd Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
+    (draws : DrawsEndOfCandidates Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
+    (available : DrawsAvailableAtEnds Config.mainnet checks reached
+      (slot.toNat - reached.state.slot.toNat))
     (sized : StatesSized Config.mainnet checks reached (slot.toNat - reached.state.slot.toNat))
     (limit : EpochLimitBeforeAltair reached (slot.toNat - reached.state.slot.toNat))
-    (beforePq : EpochsBeforePq Config.mainnet checks reached
+    (supply : PqEpochsSupply Config.mainnet checks (2 ^ 57) orbit 10256 reached
       (slot.toNat - reached.state.slot.toNat)) :
     ∃ after, processSlotsAcross Config.mainnet checks reached slot = .ok after ∧
       ChainHolds Config.mainnet ((RunStart.mainnet 74240).spend spent)
-        ((BlockStep.mainnetAt reached.fork).spend spent) (2 ^ 57) 74240 count after.state := by
-  have result := processSlotsAcross_exists_ok_of_chain_mainnet (by decide)
-    (runHolds_altairWitnessState.toChainHolds_step (step := BlockStep.mainnetAt reached.fork)
-      altairWitness_effective) reaches spentLe
-    later within signers draws sized limit beforePq
+        ((BlockStep.mainnetAt reached.fork orbit).spend spent) (2 ^ 57) 74240 count
+          after.state := by
+  have result := processSlotsAcross_exists_ok_of_chain_mainnet (by decide) orbitLe
+    (runHolds_altairWitnessState.toChainHolds_step
+      (step := BlockStep.mainnetAt reached.fork orbit) altairWitness_effective) reaches spentLe
+    later within signers draws available sized limit supply
   rwa [Nat.zero_add] at result
 
 end EthLib.Consensus

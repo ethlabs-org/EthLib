@@ -8,6 +8,106 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Epoch totality through PQ on runs (pq-orbit-swarm task 413)
+
+**Status: OPEN for review (integrator ruling on the plan of pq-orbit-swarm task 413, D1 to D4).**
+An epoch transition of a run succeeds from PQ, and the runs and the mainnet wrappers no longer stop before PQ.
+It replaces the cut "run totality covers the epoch rewards only before PQ" ([entry](#resolved-run-totality-covers-the-epoch-rewards-from-pq)).
+
+### The premises that remain
+
+`processEpoch_exists_ok_of_run` (`Totality/PqEpochRun.lean`) takes, from PQ, beyond the premises that the arms before PQ take:
+- **supply:** `PqSupplyFits` at the run's orbit scale, `RunStart.orbitScale`, with an allowance `extra`, and its room `start.supply + epochs · I + I + extra < 2^63`, where `I` is the budget's issuance;
+- **horizon:** `RunConditions.horizon`, a condition of the run, now at every fork;
+- **availability A1:** after the sync committee stage, the proposer draw of `w = current + MIN_SEED_LOOKAHEAD + 1` has a candidate (`PqDrawsAvailable.proposers`);
+- **availability A2:** after the attesting-set update, each slot of `w` has a member in its beacon committees (`PqDrawsAvailable.committees`).
+
+Its draw premise is `EpochDrawsEndOfCandidates`: each draw ends once its list has an entry.
+It is weaker than `EpochDrawsEnd` from PQ and the same before PQ; `EpochDrawsEnd.of_available` joins it to A1 and A2.
+The state's sets are well formed and sized, its orbits have the size of their draw, and the ring holds the window: facts that a run keeps.
+
+The proofs do not discharge these premises, and do not promise to.
+Task 422 is meant to discharge A1 and A2; EthLib PR 188, still open, is the intended producer of the candidate count it reads.
+Carrying availability past the upgrade epochs is a separate theorem.
+
+### A1 and A2 are necessary
+
+A correctly tagged, well-formed attesting set of 31 members on mainnet leaves the first slot of its epoch with no committee member.
+With 31 members the epoch has one committee per slot, 32 in all, and committee 0 holds `31 · 1 / 32 - 31 · 0 / 32 = 0` members.
+`compute_ptc` then draws from an empty list and fails.
+Control, kernel-checked on any state whose set at the slot's epoch has 31 members, not on a state reached from genesis: `committeeCountOf_31_mainnet`, `slotCommitteeMembersOf_eq_empty_of_31` and `slotCommitteeMembers_eq_empty_of_31_mainnet` (`Totality/CandidateDraws.lean`), with `computeBalanceWeightedSelection_error_of_empty`.
+
+### What the run proves
+
+- **The seat bound** (`Totality/SeatNumerator.lean`): from PQ a flag of the previous epoch weighs at most `(CORE_SIZE + ORBIT_SIZE) · MAX_EFFECTIVE_BALANCE_ELECTRA` (`sumMarked_participating_le_seats`).
+  The participants are members of the previous set, which has no repeats and at most `CORE_SIZE + ORBIT_SIZE` members by the run's invariant `AttestingSetsSized`, not by the list bound of 16,384.
+  So each flag's numerator fits under `Preset.seatNumerator` (`PqFlagNumeratorFits.of_seats`), with no floor on the curve and no bound on the exiting stake.
+  On mainnet and minimal it is 2,048 × 2,023,907 × 26 × 16,777,216 = 1,808,063,790,030,258,176, below `2^64` (`seatNumerator_mainnet`, `seatNumerator_minimal`).
+- **The head of the epoch** (`pqHead_of_state`): each base reward is at most that of a validator at the Electra cap, the orbit's candidates are the previous set's count, the run's orbit scale covers them, and the active stake has room.
+- **The room before the attesting-set update** (`movedRoom_of_supply`): the supply after the rewards is below `2^63`, no stage up to the effective balances raises it, and the hysteresis keeps the effective balances within `Q / (Q - D)` times it.
+  This is the stage arithmetic the cut named; it reads `effectiveBalanceSum_le_of_stages`.
+- **Ring tags, sizes and disjointness** across the epoch, under the drift-weighted update: the run already kept `AttestingSetsWellFormed`, `OrbitSizes` and `RingHolds` through PQ epochs and the upgrade.
+  `ChainHolds` and `RunHolds` now also carry `setsSized : AttestingSetsSized config state`, kept by the existing step lemmas and by the upgrade (`upgradeToPq_sized`).
+  With them and the run's core entry carry, `processAttestingSetUpdate_exists_ok` (through `computeCoreIndicesFrom_exists_ok`) succeeds on runs.
+
+### What the cut listed, after tasks 392 and 396
+
+- Gone: the bound `exitingStake ≤ 2 · 10^16` Gwei and F2's open law `R`, which fed only the numerator that the seats now bound.
+  `ParticipatingWithin.of_exitingStake` and `flagNumerator_mainnet_pq` stay, with no reader on the run path.
+- Gone: `seatsReady`, which the ring retired with the seats, and with it the widened `RunConditions.tripled`.
+- Kept, now proved: the effective-balance-sum lemma across the stages before the attesting-set update, as `movedRoom_of_supply`.
+
+### Statements, old → new
+
+```text
+RunConditions.fit / horizon / half:
+  old: ∀ f, f < .pq → …
+  new: ∀ f, …
+RunConditions, new decided fields (mainnet value in each docstring):
+  fitRoot, seatNumerator, pqWeighted, pqCeiling, orbitLoad, pqSupplyRoom, movedRoom
+ChainConditions, new decided field: pqRoom (the room of PqEpochOpen.orbitRoom)
+ChainHolds, RunHolds, new field: setsSized : AttestingSetsSized config state
+RunHolds config start budget startEpoch state
+  → RunHolds config start orbit budget startEpoch state
+    bounded at start.afterChain (BlockStep.orbitOnly orbit) 0 elapsed, new field charged
+processEpoch_exists_ok_of_run (RunStep, with pqRun : ∀ pq, PqRunInputs …)
+  → processEpoch_exists_ok_of_runInputs, the same statement
+processEpoch_exists_ok_of_run (PqEpochRun):
+  draws : EpochDrawsEnd, scale count bound, pqRun
+  → draws : EpochDrawsEndOfCandidates, available : PqDrawsAvailable,
+    sets sizes sized ring, extra, supply : ∀ pq, PqSupplyFits …, room
+RunHolds.advanceSlotAcross_exists_ok, RunHolds.of_advanceSlotAcross:
+  conditions : RunConditions …, consolidation, early
+  → conditions : ChainConditions … (BlockStep.orbitOnly orbit) …, supply at the epoch end
+advanceSlotsAcross_exists_ok_of_run, processSlotsAcross_exists_ok_of_run:
+  RunConditions, consolidation, DrawsEnd, EpochsBeforePq
+  → ChainConditions (BlockStep.orbitOnly orbit), DrawsEndOfCandidates, DrawsAvailableAtEnds,
+    PqEpochsSupply at the run's orbit scale
+processSlotsAcross_exists_ok_mainnet:
+  + orbit ≤ 7 · 10^9; DrawsEnd, EpochsBeforePq
+  → DrawsEndOfCandidates, DrawsAvailableAtEnds, PqEpochsSupply … orbit 2048
+processSlotsAcross_exists_ok_of_chain_mainnet, _of_chain_altairWitnessState:
+  + orbit ≤ 10^12, holds at BlockStep.mainnetAt reached.fork orbit; DrawsEnd, EpochsBeforePq
+  → DrawsEndOfCandidates, DrawsAvailableAtEnds, PqEpochsSupply … orbit 10256
+EpochsBeforePq: removed
+```
+
+With `orbit = 0` the run statements are today's: `RunConditions.toChain` gives the conditions of a chain with no block, and a run's bounds read its start (`BlockStep.orbitOnly_zero`, `RunStart.afterChain_zero`).
+`BlockStep.mainnetAt`, `blockStep_covers_mainnet` and `chainConditions_mainnet` take `orbit`, by default 0.
+
+`setsSized` is a new start obligation only for a run that starts at a PQ state.
+Before PQ it holds by `AttestingSetsSized.of_lt`.
+
+### A run with no orbit allowance is close to vacuous from PQ
+
+`PqSupplyFits` asks the slack issuance and the smaller orbit bound to fit the budget's issuance plus the allowance.
+On mainnet the root form of the orbit bound is `scale · 2.13 · 10^10` Gwei (`orbitIssuanceRoot_mainnet`) against a base issuance of `2.43 · 10^10` Gwei at a budget of `2^57`.
+At the run's scale, 2,048 for a load of `2^22`, that is `4.4 · 10^13`.
+So with `orbit = 0` the premise holds only when the count form is small, that is, for tiny registries.
+The allowance is limited by the room of the supply over the run: at most 7 ETH per epoch over the `2.25 · 10^6` epochs of `processSlotsAcross_exists_ok_mainnet`, and at most 1,000 ETH per epoch over the 6,500 epochs of `processSlotsAcross_exists_ok_of_chain_mainnet`.
+So both mainnet wrappers are close to vacuous from PQ at realistic registries.
+`processSlotsAcross_exists_ok_of_chain_pqMainnet`, over 1,894 epochs with an allowance of 10,891,518,894,144 Gwei, is the mainnet route through PQ.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**
@@ -8741,23 +8841,23 @@ The upgrade merge still uses `withdrawalMaxEffectiveBalance_setMax_pq`.
 Its request reader gets the bound from the required `0x01` credentials.
 `switchToCompoundingValidator_lookup` keeps its disjunction for readers and proves its left arm.
 
-## CUT: run totality covers the epoch rewards only before PQ
+## RESOLVED: run totality covers the epoch rewards from PQ
 
-**What is cut.** The run and chain totality theorems no longer show that an epoch transition at PQ succeeds.
-- `processEpoch_exists_ok_of_run` (`Totality/RunStep`) takes `early : fork < .pq`, and its PQ arm is gone.
-- `ChainHolds.advanceSlotAcross_exists_ok` and `RunHolds.advanceSlotAcross_exists_ok` take `early : … → forked.fork < .pq` at an epoch boundary.
-- The theorems of `Totality/Run` and `Totality/ChainRun` take `EpochsBeforePq` (`Totality/ChainHolds`): each epoch the advance ends is before PQ. They no longer take `ReserveFree`, which the ring retired with the reserve.
-- `RunConditions.fit`, `horizon` and `half` hold for each fork `f < .pq`, at `capMaxAt preset f`.
-- So `runConditions_mainnet` closes at the same figures as before the pin (2^57 Gwei, scores up to 2^23, 2.25 · 10^6 epochs), but only for runs whose epochs end before PQ.
-- `processEpoch_total_of_pq` and `processEpoch_total_of_pq_records` (`Totality/EpochElectra`) keep their statements; no run theorem reads them now.
+**Status: resolved by pq-orbit-swarm task 413 ([entry](#epoch-totality-through-pq-on-runs-pq-orbit-swarm-task-413)).**
+The run and chain totality theorems show that an epoch transition at PQ succeeds.
+`EpochsBeforePq` and the premise `early` are gone.
 
-**Why.** From [b002504af](https://github.com/ethlabs-org/consensus-specs/blob/b002504afe945d9cceee463964bd5d3ac4948fdd/specs/_features/pq/beacon-chain.md#modified-get_max_effective_balance) the largest effective balance is 8192 ETH.
-At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 unless the participating stake is near the total.
-- `sumMarked_participating_le` and `participating_le_baseTotal_add_exitingStake` prove participating ≤ total + `exitingStake`, exactly and with no premise.
-- That closes the fit only with `exitingStake ≤ 2 · 10^16` Gwei (about 21M ETH), and no proved law gives it:
-  - by seat count alone, the bound is 2^14 attesters × 8192 ETH, 6.4 times too large;
-  - the model has no floor on the curve total;
-  - the exit queue bounds the effective balance booked per exit epoch, but not the effective balance at the exit.
+The cut was made at an 8,192 ETH cap, where a flag's participating stake had no bound that fit the reward numerator.
+Since task 392 every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the participants of a flag are members of the previous attesting set.
+So the seats bound the numerator, at 1,808,063,790,030,258,176 on mainnet, below `2^64`.
+
+The premises that remain, from PQ:
+- supply: `PqSupplyFits` at the run's orbit scale, with its allowance and its room;
+- horizon: `RunConditions.horizon`;
+- availability A1: the proposer draw of the epoch past the seed lookahead has a candidate;
+- availability A2: each slot of that epoch has a committee member.
+
+The counterexample that made the cut stands, and no longer bears on totality, since the numerator no longer reads the exiting stake:
 - F2's counterexample: a consolidation into a validator that is already exiting raises its effective balance after its exit is booked, from 32 ETH to 2048 ETH.
   A cross-family reviewer confirmed it on mainline, and F2's kernel control checks it on a constructed Heze state, on the standard axioms: `review/pq-unit3-receiver/TargetExitControl.lean` on `work/fradamt/pq-unit3-target-exit-control` at 1bd753116 (retired from pq-ring after `a5d76dc9b`).
   That evidence was kernel-checked at 1bd753116 against an older library; `review/pq-ring/PqRing/TargetExitControl.lean` re-checks it against the current library, which `lake build PqRing` builds (pq-orbit-swarm task 346).
@@ -8778,17 +8878,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
 - The lemma `ParticipatingWithin.of_exitingStake` proves `ParticipatingWithin` from PQ under `exitingStake ≤ slack`, though this theorem no longer reads it there. At the upgrade epoch the merge exits the unregistered validators, so `exitingStake` is large there while the previous attesting set is empty; `ParticipatingWithin` still holds with the slack of the other epochs.
 - `rewardsFitRoot_mainnet` proves the fit at every fork's cap for `slack ≤ 4 · 10^16` Gwei, at a budget of 2^57 Gwei and scores up to 2^21. The largest slack that fits is about 4.278 · 10^16 Gwei.
 - `processRewardsAndPenalties_total` keeps its statement; both are wrappers of one core over `RewardsFitBase`.
-- The slack is still open, for the reason below.
-
-**What closes it.** A proved bound `exitingStake ≤ 2 · 10^16` Gwei at each PQ epoch boundary of a run.
-- `flagNumerator_mainnet_pq` (`Totality/Rewards`) is ready: from that bound it shows the numerator fits at 8192 ETH and 2^57 Gwei.
-- The bound needs F2's open law `R` (the rise of an exiting validator's effective balance after its exit is booked), a floor on the effective balance an exit is booked at, or a floor on the curve total.
-- With it, the fit at PQ becomes a decided preset fact, `RunConditions.fit` covers every fork, and `early` and `EpochsBeforePq` drop.
-- Until then `R` is an open law, not a premise. Ruled (confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367).
-- Restoring the PQ arm also needs RunStep to discharge `seatsReady`, which reads the state after the consolidations, mid-epoch:
-  - (a) a stage lemma: across `stagesBefore .seats`, `effectiveBalanceSum` rises at most by the pending deposits and the balances of the epoch start, since a new validator's effective balance is at most its deposit and the frozen raise at most the moved stake;
-  - (b) `RunConditions.tripled` widened from `3 · (EFFECTIVE_BALANCE_INCREMENT + budget) < 2^64` to `3 · (EFFECTIVE_BALANCE_INCREMENT + 3 · budget) < 2^64`, which `decide` still closes on mainnet.
-  Until then RunStep discharges `seatsReady` by `early`, the premise `fork < .pq`, so no headline gains a premise.
+- The run reads `RewardsFitRoot` at slack 0, from `RunConditions.fitRoot`.
 
 ## The rewards fit reads the largest cap of the step's fork
 
@@ -8805,7 +8895,7 @@ At that cap and a 2^57 Gwei budget, the bound on a flag's numerator passes 2^64 
   That is not yet a run law in the model: a validator that exits at the current epoch is a participant of the previous one and not in the current total.
   The follow-up (A) proves `participating ≤ total + exiting stake` from the exit-queue laws; with it the PQ fit at 2^57 Gwei becomes a decided preset fact, and no headline takes a premise.
   A 2^55 budget, about 36.0M ETH, is near-vacuous next to today's 35.2M ETH staked, so it stays a lemma.
-  (A) does not close without a bound on the exiting stake, so the run cuts PQ: see "CUT: run totality covers the epoch rewards only before PQ".
+  (A) does not close without a bound on the exiting stake; the seat bound of pq-orbit-swarm task 413 replaces it (see "RESOLVED: run totality covers the epoch rewards from PQ").
 - **Spec limit, for the pin report:** at PQ the inactivity penalty multiplies an effective balance of up to 8192 ETH by the score.
   That product passes 2^64 once a score exceeds 2,251,799, which a validator leaking from score 0 reaches after 562,949 epochs, about 6.9 years.
   So `Preset.horizon_mainnet_pq` is the spec's own limit, not a loose bound.

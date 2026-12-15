@@ -7,6 +7,61 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Epoch totality through PQ on runs (pq-orbit-swarm task 413)
+
+From PQ an epoch transition of a run succeeds under four premises: the supply premise with its room, the horizon, and two availability premises.
+The runs of `Totality/Run.lean` and the mainnet chain wrappers no longer stop before PQ; `EpochsBeforePq` is removed.
+PQ-FORK, "Epoch totality through PQ on runs", lists every statement old → new.
+
+- New: `Proofs/Transition/Totality/SeatNumerator.lean`.
+  `sumMarked_participating_le_seats`: from PQ a flag of the previous epoch weighs at most `(CORE_SIZE + ORBIT_SIZE) · cap`.
+  `PqFlagNumeratorFits.of_seats`, with `Preset.seatStake`, `Preset.seatNumerator`, `seatNumerator_mainnet`, `seatNumerator_minimal` and `increment_le_getBaseRewardTotal`.
+- New: `Proofs/Transition/Totality/PqEpochRun.lean`.
+  `processEpoch_exists_ok_of_run` takes, from PQ, `PqSupplyFits` with its room, and `PqDrawsAvailable`; its draw premise is `EpochDrawsEndOfCandidates`.
+  `PqRunInputs.of_run`, `pqHead_of_state`, `movedRoom_of_supply`, `PqEpochOpen.of_run`, `PqEpochOpenAt.of_run`, `PqEpochsSupply`, `PqEpochsOpen.of_run` and `RunStart.le_orbitScale_mul`.
+- New (`CandidateDraws.lean`): `PqDrawsAvailable` (A1 `proposers`, A2 `committees`), `PqDrawsAvailable.of_lt`, `EpochDrawsEnd.of_available`, `DrawsAvailableAtEnds`, `DrawsEnd.of_available`, `EpochDrawsEndOfCandidates.of_drawsEnd` and `DrawsEndOfCandidates.of_drawsEnd`.
+  The control that A2 is necessary: `committeeCountOf_31_mainnet`, `slotCommitteeMembersOf_eq_empty_of_31` and `slotCommitteeMembers_eq_empty_of_31_mainnet`.
+- New: `RunStart.orbitScale`, `RunStart.orbitScale_mono` and `Preset.rewardsCeilingPq_mono_scale` (`RunStep.lean`); `BlockStep.orbitOnly` and `BlockStep.orbitOnly_zero` (`ChainHolds.lean`); `RunStart.chainTop_orbitOnly` and `runChainConditions_mainnet` (`Run.lean`); `BlockStep.mainnetAt_epochOrbit` (`ChainRun.lean`).
+- Renamed: the theorem with `pqRun : ∀ pq, PqRunInputs …` is `processEpoch_exists_ok_of_runInputs`, with the same statement; `processEpoch_exists_ok_of_run` now names the theorem with the premises above.
+- Removed: `EpochsBeforePq`.
+- **Statement change:** `RunConditions.fit`, `horizon` and `half` hold at every fork.
+
+  ```text
+  old: fit : ∀ f, f < .pq → RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
+  new: fit : ∀ f, RewardsFit preset config (capMaxAt preset f).toNat budget start.scores
+  ```
+
+  `horizon` and `half` change the same way.
+- **Statement change:** `RunConditions` gains the decided fields `fitRoot`, `seatNumerator`, `pqWeighted`, `pqCeiling`, `orbitLoad`, `pqSupplyRoom` and `movedRoom`, and `ChainConditions` gains `pqRoom`.
+  `runConditions_mainnet`, `chainConditions_mainnet` and `chainConditions_pqMainnet` prove them and keep their figures.
+- **Statement change:** `ChainHolds` and `RunHolds` gain `setsSized : AttestingSetsSized config state`.
+  It is a new start obligation only for a run that starts at a PQ state; before PQ it holds by `AttestingSetsSized.of_lt`.
+- **Statement change:** a run of slots may issue the orbit up to an allowance `orbit` in each epoch.
+
+  ```text
+  old: RunHolds config start budget startEpoch state
+       bounded : RunBounded config start budget elapsed state
+  new: RunHolds config start orbit budget startEpoch state
+       bounded : RunBounded config (start.afterChain (BlockStep.orbitOnly orbit) 0 elapsed) budget elapsed state
+       charged : ∃ whistled raised, ChainCharge config start (BlockStep.orbitOnly orbit) budget startEpoch 0 state whistled raised
+  ```
+
+  `RunHolds.toChainHolds` drops `budgeted`; `runHolds_emptyGenesisState` takes `orbit`.
+  `RunHolds.advanceSlotAcross_exists_ok`, `RunHolds.of_advanceSlotAcross`, `advanceSlotsAcross_exists_ok_of_run` and `processSlotsAcross_exists_ok_of_run` take `ChainConditions … (BlockStep.orbitOnly orbit) …` in place of `RunConditions` and `consolidation`.
+  With `orbit = 0`, `RunConditions.toChain` gives those conditions, and a run's bounds read its start.
+- **Statement change:** the runs reach PQ.
+
+  ```text
+  old: (draws : DrawsEnd …) (beforePq : EpochsBeforePq …)
+  new: (draws : DrawsEndOfCandidates …) (available : DrawsAvailableAtEnds …)
+       (supply : PqEpochsSupply config checks budget orbit scale …)
+  ```
+
+  It applies to `advanceSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_of_run`, `processSlotsAcross_exists_ok_mainnet` (orbit at most 7 ETH, scale 2,048), `processSlotsAcross_exists_ok_of_chain_mainnet` and `processSlotsAcross_exists_ok_of_chain_altairWitnessState` (orbit at most 1,000 ETH, scale 10,256).
+  `RunHolds.advanceSlotAcross_exists_ok` and `RunHolds.of_advanceSlotAcross` drop `early` and take the supply premise at the epoch end.
+  `BlockStep.mainnetAt`, `blockStep_covers_mainnet` and `chainConditions_mainnet` take `orbit`, by default 0.
+  The mainnet wrappers are close to vacuous from PQ at realistic registries (PQ-FORK gives the figures); `processSlotsAcross_exists_ok_of_chain_pqMainnet` is the mainnet route through PQ.
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.

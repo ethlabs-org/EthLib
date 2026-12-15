@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
 public import EthLib.Consensus.Proofs.Transition.OrbitSizes
+public import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 public import EthLib.Consensus.Proofs.Transition.PqUnqueuedExit
 public import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 public import EthLib.Consensus.Proofs.Transition.RingHolds
@@ -148,6 +149,17 @@ structure BlockStep where
 def BlockStep.zero : BlockStep :=
   { supply := 0, effective := 0, ceiling := 0, rewards := 0, epochOrbit := 0, departures := 0,
     cap := 0, orbit := 0, whistle := 0, slashed := 0, allowance := 0, reserve := 0 }
+
+/-- The step of a run of slots with no block that allows the orbit `orbit` Gwei in each epoch.
+
+From PQ, each epoch may issue the orbit's rewards beyond the issuance of the budget.
+
+A run with no block has no other allowance. With `orbit = 0` it is `BlockStep.zero`. -/
+def BlockStep.orbitOnly (orbit : Nat) : BlockStep :=
+  { BlockStep.zero with epochOrbit := orbit }
+
+/-- With no orbit allowance, the step of a run is the zero step. -/
+@[simp] theorem BlockStep.orbitOnly_zero : BlockStep.orbitOnly 0 = BlockStep.zero := rfl
 
 /-- The block step after some blocks spent part of its allowance. -/
 def BlockStep.spend (step : BlockStep) (spent : ChainSpend) : BlockStep :=
@@ -363,6 +375,18 @@ structure ChainConditions (preset : Preset) (config : Config) (start : RunStart)
 
   It reads the step at the start, the smallest along the chain, since the load only grows. -/
   consolidationFits : epochConsolidationChargeAt preset config budget ≤ start.exitStep preset budget
+  /-- From PQ, the supply at the top of the chain, plus one epoch and its orbit, is below `2^63`.
+
+  The epoch adds the budget's issuance and the epoch orbit term.
+
+  It is the room of the supply bound at a PQ epoch (`PqEpochOpen.orbitRoom`).
+
+  On a mainnet chain at PQ over 1894 epochs it is about `1.08 * 10^17`.
+
+  `orbitRoom_pqChainMainnet` gives it there. -/
+  pqRoom : (start.chainTop preset step epochs).supply +
+    epochs * preset.epochIssuanceBeforeAltair budget + preset.epochIssuanceBeforeAltair budget +
+    step.epochOrbit < 2 ^ 63
 
 /-- The conditions of a chain still hold after its blocks spent part of the allowance. -/
 theorem ChainConditions.spend {start : RunStart} {step : BlockStep}
@@ -375,7 +399,10 @@ theorem ChainConditions.spend {start : RunStart} {step : BlockStep}
     by
       have := conditions.consolidationFits
       simp only [RunStart.exitStep, RunStart.spend] at this ⊢
-      omega⟩
+      omega,
+    by
+      rw [start.chainTop_spend preset step epochs within]
+      exact conditions.pqRoom⟩
 
 /-- The conditions of a chain hold for its start raised by blocks, rewards and some spending.
 
@@ -436,6 +463,11 @@ theorem ChainConditions.atSpend {start : RunStart} {step : BlockStep}
       (Nat.add_le_add (Nat.add_le_add ceiling (Nat.mul_le_mul_left epochs exitStep)) exitStep)
       _) _) headroomRoom
     slashed := fun fork => lt_of_le_of_lt (Nat.mul_le_mul_right _ slashed) (run.slashed fork)
+    pqCeiling := lt_of_le_of_lt (preset.rewardsCeilingPq_mono_scale
+      (RunStart.orbitScale_mono load config)) run.pqCeiling
+    orbitLoad := ⟨run.orbitLoad.1, lt_of_le_of_lt load run.orbitLoad.2⟩
+    pqSupplyRoom := lt_of_le_of_lt (Nat.add_le_add_right (Nat.add_le_add_right supply _) _)
+      run.pqSupplyRoom
     load := ⟨le_trans load run.load.1, le_trans load run.load.2.1, le_trans load run.load.2.2⟩
     loadRoom := ⟨lt_of_le_of_lt (Nat.mul_le_mul_left _ load) loadRoom.1,
       lt_of_le_of_lt (Nat.mul_le_mul_left _ load) loadRoom.2.1,
@@ -485,10 +517,14 @@ theorem RunConditions.toChain {start : RunStart} {budget epochs lastEpoch : Nat}
     (consolidation : epochConsolidationChargeAt preset config budget ≤
       start.exitStep preset budget) :
     ChainConditions preset config start BlockStep.zero budget epochs lastEpoch := by
-  refine ⟨?_, conditions.firstStart, consolidation⟩
   have zero : BlockStep.zero.allowance + BlockStep.zero.reserve = 0 := rfl
-  rw [RunStart.chainTop, zero, RunStart.spend_zero, RunStart.afterChain_zero]
-  exact conditions
+  have top : start.chainTop preset BlockStep.zero epochs = start := by
+    rw [RunStart.chainTop, zero, RunStart.spend_zero, RunStart.afterChain_zero]
+  refine ⟨?_, conditions.firstStart, consolidation, ?_⟩
+  · rw [top]
+    exact conditions
+  · rw [top]
+    exact conditions.pqSupplyRoom
 
 /-- On mainnet at a budget of `2^57`, the consolidation charge of an epoch fits the step.
 
@@ -633,6 +669,10 @@ structure ChainHolds (config : Config) (start : RunStart) (step : BlockStep)
   orbitSizes : OrbitSizes config state
   /-- From PQ the ring holds exactly the sets of the window around the current epoch. -/
   ring : RingHolds state (getCurrentEpoch state).toNat
+  /-- From PQ each set has a core of at most `CORE_SIZE` and an orbit of at most `ORBIT_SIZE`.
+
+  The seat bound on a flag's balance reads it (`sumMarked_participating_le_seats`). -/
+  setsSized : AttestingSetsSized config state
 
 /-- Each stored candidate count fits the registry. -/
 theorem ChainHolds.setsCounted (holds : ChainHolds config start step budget startEpoch blocks state) :
@@ -748,7 +788,8 @@ theorem ChainHolds.of_processSlot {start : RunStart} {step : BlockStep}
     shaped.inactivityScoresMatch, shaped.capped, shaped.inside⟩, holds.wellFormed, resolved,
     early, voted, blocksLe, bounded,
     ⟨whistled, raised, charge.quotient, charge.slashed, charge.supply, charge.potential⟩,
-    holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring⟩
+    holds.exiting, holds.queued, holds.flagged, holds.registrations, sets.1, sets.2, ring,
+    holds.setsSized.of_kept .of_eq⟩
 
 /-- A state of a chain within its epochs counts at most the blocks of those epochs. -/
 theorem ChainHolds.blocks_le {start : RunStart} {step : BlockStep}
@@ -1403,6 +1444,10 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
     by_cases pq : .pq ≤ fork
     · exact RingHolds.of_advanceSlot run.ring.1 run.ring.2 pq computed holds.ring
     · exact .of_lt (Nat.lt_of_not_le pq) _ _
+  have sized : AttestingSetsSized config advanced := by
+    by_cases pq : .pq ≤ fork
+    · exact holds.setsSized.of_advanceSlot pq computed
+    · exact .of_lt (Nat.lt_of_not_le pq) _
   have fixedLe := UInt64.le_iff_toNat_le.mp (getCurrentEpoch_le_activityFixedEpoch state)
   obtain ⟨slotRun, advancedEq⟩ := advanceSlot_steps computed
   have sum := slotRun.next_toNat
@@ -1447,7 +1492,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         budget := max_le ((le_max_left _ _).trans run.effectiveStart) effectiveLe
     have tripled := run.tripled
     have within := (RunBounded.size_le cachedBounded).trans run.load.1
-    have perIncrement := (run.fit .phase0 (by decide)).perIncrement
+    have perIncrement := (run.fit .phase0).perIncrement
     have supplied : balanceSum slotRun.epoched + pendingDepositSum slotRun.epoched ≤
         balanceSum slotRun.cached + pendingDepositSum slotRun.cached +
           preset.epochIssuanceBeforeAltair budget + step.epochOrbit := by
@@ -1530,7 +1575,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         omega
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, fresh.charge⟩, exiting, queued, flagged, registrations, sets,
-      sizes, ring⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
+      sizes, ring, sized⟩, fun _ => ⟨⟨whistled, raised, fresh⟩, effectiveWithin⟩⟩
     rw [elapsed]
     -- The epoch raised the supply of the start by the epoch orbit term, one epoch's share.
     have raisedLe :
@@ -1567,7 +1612,7 @@ private theorem ChainHolds.of_advanceSlot {start : RunStart} {step : BlockStep}
         { writes.apply state with slot := slotRun.next } := ActiveKept.of_validators rfl _
     refine ⟨⟨started, invariant, shaped, wellFormed, resolved, early, voted, counted, ?_,
       ⟨whistled, raised, ?_⟩, exiting, queued, flagged, registrations, sets, sizes,
-      ring⟩,
+      ring, sized⟩,
       fun zero => absurd (by rw [← sum]; exact zero) insideNat⟩
     · rw [elapsed]
       exact cachedBounded.withSlot slotRun.next
@@ -1604,6 +1649,22 @@ private theorem AttestingSetsWellFormed.of_processUpgrades
         exact ⟨upgradeToPq_attestingSetsWellFormed ok, upgradeToPq_sizes ok⟩
       · exact ⟨.of_lt (Nat.lt_of_not_le crossed) _, fun late => (crossed late).elim⟩)
     sets computed
+
+/-- The upgrades due at a slot keep the sets within `CORE_SIZE` and `ORBIT_SIZE`.
+
+Before PQ no set is read, and the upgrade to PQ writes sets within the sizes. -/
+private theorem AttestingSetsSized.of_processUpgrades {forked after : ForkedBeaconState preset}
+    (sized : AttestingSetsSized config forked.state)
+    (computed : processUpgrades config checks forked = .ok after) :
+    AttestingSetsSized config after.state :=
+  processUpgrades_induction (property := fun z => AttestingSetsSized config z.state)
+    (fun {_ post} _ stepOk => by
+      by_cases crossed : Fork.pq ≤ post.val.fork
+      · obtain ⟨_, _, -, reached, ok⟩ := upgradeNext_toPq stepOk crossed
+        rw [reached]
+        exact upgradeToPq_sized ok
+      · exact .of_lt (Nat.lt_of_not_le crossed) _)
+    sized computed
 
 /-- The upgrades due at a slot keep the window of the ring at the current epoch.
 
@@ -1707,7 +1768,8 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
       holds.registrations computed,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).2,
-    RingHolds.of_processUpgrades run.ring.2 holds.ring computed⟩
+    RingHolds.of_processUpgrades run.ring.2 holds.ring computed,
+    holds.setsSized.of_processUpgrades computed⟩
   · rw [epochEq]
     exact holds.started
   · rw [epochEq]
@@ -1991,17 +2053,6 @@ theorem PqRunInputs.of_chain {start : RunStart} {step : BlockStep}
       rewardsFit := opened.rewardsFit
       movedRoom := opened.movedRoom }
 
-/-- Each epoch that a run of slots ends before PQ.
-
-It makes the theorems that take it cover only runs that end before PQ.
-
-From PQ no proved bound keeps the rewards within 64 bits at the budget, so PQ-FORK records the cut.
--/
-def EpochsBeforePq (config : Config) (checks : SignatureChecks)
-    (forked : ForkedBeaconState preset) (count : Nat) : Prop :=
-  ∀ steps < count, ∀ reached, advanceSlotsAcross config checks steps forked = .ok reached →
-    (reached.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat = 0 → reached.fork < .pq
-
 /-- The upgrade to PQ, when due at the slot after a state, succeeds in the context of a run.
 
 This is the success of the upgrade itself, R1's law, read only where a run can reach it:
@@ -2196,7 +2247,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       by_cases pq : .pq ≤ forked.fork
       · -- From PQ the chain proves all inputs of the epoch but the open ones.
         obtain ⟨scale, count, bound, opened⟩ := pqEpoch boundary cached cachedOk pq
-        exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
+        exact processEpoch_exists_ok_of_runInputs run cachedBounded cachedHolds.invariant
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
@@ -2206,7 +2257,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
           (fun _ => by
             rw [← cachedEpoch]
             exact PqRunInputs.of_chain conditions cachedHolds blocksLe (by omega) opened)
-      · exact processEpoch_exists_ok_of_run run cachedBounded cachedHolds.invariant
+      · exact processEpoch_exists_ok_of_runInputs run cachedBounded cachedHolds.invariant
           cachedHolds.shaped cachedHolds.wellFormed cachedHolds.resolved
           (by omega) (by omega) (by rwa [processSlot_slot cachedOk])
           (by rw [cachedEpoch]; exact run.first_le_ceilingAt fits holds.started)
