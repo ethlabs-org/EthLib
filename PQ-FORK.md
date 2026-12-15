@@ -9,6 +9,20 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The epoch transition keeps the state roots (pq-orbit-swarm task 470)
+
+**Status: proved; one statement change.**
+`EpochFrame` (`Proofs/Transition/Invariants.lean`) gains a field:
+
+```text
+old: structure EpochFrame state after extends Frame where blockRoots, latestBlockHeader, latestBlockHash, latestExecutionPayloadBid
+new: structure EpochFrame state after extends Frame where blockRoots, stateRoots, latestBlockHeader, latestBlockHash, latestExecutionPayloadBid
+     stateRoots : after.stateRoots = state.stateRoots
+```
+
+It is a stronger conclusion for every producer and no new premise for any reader. In the consensus code, only `processSlot` writes `stateRoots`; the epoch stages only read it (`process_historical_roots_update` and `process_historical_summaries_update` hash it), and the fork upgrades copy it. So every construction site proves the field by `rfl`: `EpochFrame.of_validators` takes it last with a `by rfl` default, and the four sites that build the frame with `⟨…⟩` (`EpochFrame.refl`, a registry write and two registry appends) add one `rfl`; `EpochFrame.trans` composes the field.
+`processEpoch_stateRoots`, `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` follow. A kernel witness can then write each state's roots as `processSlot`'s term and chain across an epoch boundary without hashing a state (`PqRing.StateRootsCrossingControl`).
+
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
 
 **Status: decided controls; the witness on a two-constant change of minimal is in progress (pq-orbit-swarm task 465).**

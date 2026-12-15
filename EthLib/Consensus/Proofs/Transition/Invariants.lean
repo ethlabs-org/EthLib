@@ -283,24 +283,25 @@ theorem Frame.foldlM {α ε : Type} {step : BeaconState preset fork → α → E
   foldlM_ok_invariant (Frame state) (fun _ _ _ before ok => before.trans (frame _ _ _ ok))
     (Frame.refl state) computed
 
-/-- A frame that also keeps the buffer of block roots and the latest block header.
+/-- A frame that also keeps the buffers of block and state roots and the latest block header.
 
 From Gloas it also keeps the latest block hash and the latest bid.
 
 The steps of an epoch after justification form such a frame. -/
 structure EpochFrame (state after : BeaconState preset fork) : Prop extends Frame state after where
   blockRoots : after.blockRoots = state.blockRoots
+  stateRoots : after.stateRoots = state.stateRoots
   latestBlockHeader : after.latestBlockHeader = state.latestBlockHeader
   latestBlockHash : after.latestBlockHash = state.latestBlockHash
   latestExecutionPayloadBid : after.latestExecutionPayloadBid = state.latestExecutionPayloadBid
 
 theorem EpochFrame.refl (state : BeaconState preset fork) : EpochFrame state state :=
-  ⟨Frame.refl state, rfl, rfl, rfl, rfl⟩
+  ⟨Frame.refl state, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem EpochFrame.trans {first second third : BeaconState preset fork}
     (one : EpochFrame first second) (two : EpochFrame second third) : EpochFrame first third :=
   ⟨one.toFrame.trans two.toFrame, two.blockRoots.trans one.blockRoots,
-    two.latestBlockHeader.trans one.latestBlockHeader,
+    two.stateRoots.trans one.stateRoots, two.latestBlockHeader.trans one.latestBlockHeader,
     two.latestBlockHash.trans one.latestBlockHash,
     two.latestExecutionPayloadBid.trans one.latestExecutionPayloadBid⟩
 
@@ -328,12 +329,13 @@ theorem EpochFrame.of_validators (sizes : SameSizes state after)
     (builderSweepStart : after.nextWithdrawalBuilderIndex = state.nextWithdrawalBuilderIndex :=
       by rfl)
     (partialWithdrawals :
-      after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl) :
+      after.pendingPartialWithdrawals = state.pendingPartialWithdrawals := by rfl)
+    (stateRoots : after.stateRoots = state.stateRoots := by rfl) :
     EpochFrame state after :=
   ⟨Frame.of_validators sizes validators slot finalized previousJustified currentJustified
     justificationBits genesisTime forkVersions genesisValidatorsRoot sweepStart builders
-    builderSweepStart partialWithdrawals, blockRoots, latestBlockHeader, latestBlockHash,
-    latestExecutionPayloadBid⟩
+    builderSweepStart partialWithdrawals, blockRoots, stateRoots, latestBlockHeader,
+    latestBlockHash, latestExecutionPayloadBid⟩
 
 /-- From Altair, each byte of flags after a step is the byte at its position before, or zero.
 
@@ -549,7 +551,7 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, Nat.le_trans (Nat.le_of_eq sizes.1),
     by rw [fields]; exact List.prefix_refl _⟩,
-    rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
+    rfl, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
   -- Only the written position changes, and the new validator there is slashed if the old one was.
   intro i previous next before after marked
   simp only [BeaconState.putValidator, RootedForkList.data_set, Array.getElem?_set] at after
@@ -861,7 +863,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
     -- The new validator gets a zero byte of flags at the registry size, and each other byte stays.
     refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, grows, kept, distinct, slashed, balances,
       exits, aligned, .of_kept grows rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl⟩,
+      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl, rfl⟩,
       fun _ position flags => ⟨fun found => ?_, fun found => ?_⟩⟩
     · rw [setOrAppendList_getElem? previousOk] at found
       split at found
@@ -877,7 +879,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
   · cases computed
     exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, grows, kept, distinct, slashed, balances,
       exits, aligned, .of_kept grows rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
+      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
   · cases computed
 
 /-- The base laws that carry a reflexive, transitive relation through most steps of an epoch.
@@ -3288,6 +3290,43 @@ theorem processJustificationAndFinalization_keeps
   · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
     exact ⟨by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest],
       by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest], by rw [← rest]⟩
+
+/-- Justification and finalization keep the buffer of state roots. -/
+theorem processJustificationAndFinalization_stateRoots
+    (computed : processJustificationAndFinalization state = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain rfl | ⟨_, _, _, weighed⟩ := processJustificationAndFinalization_ok computed
+  · rfl
+  · obtain ⟨_, _, _, rest⟩ := weighJustificationAndFinalization_checkpoints weighed
+    rw [← rest]
+
+/-- The epoch transition keeps the buffer of state roots.
+
+So the roots after it are those that `processSlot` wrote, and no state is hashed again. -/
+theorem processEpoch_stateRoots (computed : processEpoch config checks state = .ok after) :
+    after.stateRoots = state.stateRoots := by
+  obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame computed
+  rw [frame.stateRoots, processJustificationAndFinalization_stateRoots justifiedOk]
+
+/-- One slot step ends with the state roots that its `processSlot` wrote.
+
+The epoch step keeps them, and the move to the next slot writes only the slot. -/
+theorem advanceSlot_stateRoots (computed : advanceSlot config checks state = .ok after) :
+    ∃ cached, processSlot state = .ok cached ∧ after.stateRoots = cached.stateRoots := by
+  obtain ⟨next, cached, epoched, -, cachedOk, epochedOk, rfl⟩ := advanceSlot_ok computed
+  refine ⟨cached, cachedOk, ?_⟩
+  obtain ⟨-, epochOk⟩ | ⟨-, rfl⟩ := epochIfLast_cases epochedOk
+  · exact (processEpoch_stateRoots epochOk :)
+  · rfl
+
+/-- One slot step ends with the state roots of `processSlot`, read as a total term.
+
+This is the form a written state uses for its roots, so a witness reduces only `processSlot`. -/
+theorem advanceSlot_stateRoots_getD (computed : advanceSlot config checks state = .ok after) :
+    after.stateRoots = ((processSlot state).toOption.getD state).stateRoots := by
+  obtain ⟨cached, cachedOk, roots⟩ := advanceSlot_stateRoots computed
+  rw [roots, cachedOk]
+  rfl
 
 /-- The current justified epoch is at most the previous epoch. -/
 def JustifiedSettled (state : BeaconState preset fork) : Prop :=
