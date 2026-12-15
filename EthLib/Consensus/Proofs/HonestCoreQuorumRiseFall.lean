@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
-public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Issuance
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
@@ -861,38 +861,45 @@ def BlockCreditWithin (config : Config) (checks : SignatureChecks) (x : BeaconSt
   ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩),
     (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → blockCredits config tail ≤ B
 
-/-- `PenaltiesWithin` from task 459's run sums, in the shapes of its lemmas.
+/-- **From PQ, `PenaltiesWithin` on a run from genesis, from task 459's `Run.penalties_sum_le`.**
 
-`debits` bounds the penalty and inactivity debits of `K` registry positions.
+The window is at most two epochs, so its penalties are at most two epoch prices read at two.
 
-That is the shape of `Run.penaltyDebits_priced`.
+The scores at `x` are at most `bound`, and the eligible weight of `K` positions is at most `E`.
 
-`unslashedEq` says that an unslashed position's penalties are those debits.
+At each state from `x` the registry is indexable, the base-reward total is at least `T > 0`.
 
-That is `Run.penalties_eq_debits_of_unslashed`. -/
-theorem penaltiesWithin_of_debits {x : BeaconState preset .pq} {K Pen : Nat}
-    (debits : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
-      {high : Nat} {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
-      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
-      ∀ S : Finset Nat, S.card ≤ K → (∀ j ∈ S, j < x.validators.data.size) →
-        ∑ j ∈ S, (events.map (Apriori.Internal.penaltyDebit j)).sum ≤ Pen)
-    (unslashedEq : ∀ {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
-      {high : Nat} {events : List (BalanceEvent preset)}, tail.balanceEvents high = .ok events →
-      ∀ j, slashedFlagAt t j ≠ some true →
-        StakeFall.penalties j events = (events.map (Apriori.Internal.penaltyDebit j)).sum) :
-    PenaltiesWithin config checks x K Pen := by
+There the previous set has at most `U ≥ 1` candidates a seat. -/
+theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {K bound E T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
+    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (indexable : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ S : Finset ValidatorIndex, S.card ≤ K →
+        ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat ≤ E)
+    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ (late : .pq ≤ m.fork) set,
+        getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    PenaltiesWithin config checks x K (2 * epochPenaltyPrice preset config E T U bound 2) := by
   intro t tail high events replayed within S card inside unslashed
-  have image := debits tail replayed within (S.image UInt64.toNat)
-    (Finset.card_image_le.trans card) (fun j member => by
-      obtain ⟨v, inS, rfl⟩ := Finset.mem_image.mp member
-      exact inside v inS)
-  rw [Finset.sum_image (fun a _ b _ same => UInt64.toNat_inj.mp same)] at image
-  refine le_of_eq_of_le (Finset.sum_congr rfl fun v member => ?_) image
-  refine unslashedEq tail replayed v.toNat fun flagged => ?_
-  unfold slashedFlagAt at flagged
-  obtain ⟨w, found, isSlashed⟩ := Option.map_eq_some_iff.mp flagged
-  rw [unslashed v member w found] at isSlashed
-  cases isSlashed
+  have sum := Run.penalties_sum_le genesis history tail (Nat.le_refl _) lookahead replayed S
+    inside (fun v member flagged => by
+      unfold slashedFlagAt at flagged
+      obtain ⟨w, found, isSlashed⟩ := Option.map_eq_some_iff.mp flagged
+      rw [unslashed v member w found] at isSlashed
+      cases isSlashed)
+    scored positive atLeastOne indexable (fun run => weight run S card) floor uplift
+  have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
+      epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
+    simp only [epochAt]
+    omega
+  exact sum.trans (Nat.mul_le_mul epochs (epochPenaltyPrice_monotone E T U bound epochs))
 
 /-- `BlockCreditWithin` from window bounds on the flag credits and on the whistleblower rewards.
 

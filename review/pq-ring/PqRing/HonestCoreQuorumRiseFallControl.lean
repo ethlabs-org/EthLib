@@ -1,5 +1,6 @@
 import PqRing.HonestCoreQuorumLightControl
 import EthLib.Consensus.Proofs.StakeFall.Window
+import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 
 /-!
 # Mainnet figures of the honest core quorum with its rise and fall
@@ -73,5 +74,24 @@ theorem drift_capped_mainnet :
   decide +kernel
 
 #print axioms drift_capped_mainnet
+
+/-- **Task 459's penalty price over the window, `Pen = 2 · epochPenaltyPrice … 2`, in whole ETH.**
+
+The base-reward total is 34 million ETH and the scores start at zero.
+
+The eligible weight `E` is the 32 ETH core's stake or `CORE_SIZE` validators at the cap.
+
+The orbit uplift `U` is 1, or 1,036 for about 1.06 million candidates on 1,024 seats.
+
+At `K · MAX_EFFECTIVE_BALANCE_ELECTRA` and `U = 1,036`, `6 · Pen` is above the 32 ETH slack. -/
+theorem penalty_price_mainnet :
+    let pen (E U : Nat) := 2 * epochPenaltyPrice Preset.mainnet Config.mainnet E
+      (34000000 * 10 ^ 9) U 0 2 / 10 ^ 9
+    let core := Config.mainnet.CORE_SIZE.toNat
+    pen (core * 32 * 10 ^ 9) 1036 = 105 ∧ pen (core * 2048 * 10 ^ 9) 1 = 10 ∧
+      pen (core * 2048 * 10 ^ 9) 1036 = 6766 ∧ 30208 < 6 * 6766 := by
+  decide +kernel
+
+#print axioms penalty_price_mainnet
 
 end EthLib.Consensus.HonestCoreQuorumRiseFallControl

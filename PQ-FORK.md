@@ -107,7 +107,7 @@ Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its st
 
 ## With drift, a 32 ETH core fails the honest core quorum margin at the carry bound (pq-orbit-swarm task 457)
 
-**Status: proved with open premises; the four window sums are premises pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
+**Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le` (`penaltiesWithin_of_genesis`) under its pricing inputs; the other three window sums are premises pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/HonestCoreQuorumRiseFall.lean` (new) discharges the rise premise `subsetRises` and the fall premise `F` of `quorum_of_genesis_top` on runs from genesis, through task 381's window ledger.
 `quorum_of_genesis_sums` is `quorum_of_genesis_top` with `R` and `F` read from the sums below.
@@ -154,6 +154,19 @@ Assumptions:
 - `x` is the first state of an epoch, so the opening terms are 0.
 - Task 459's terms count as 0. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
 
+**The penalty part of `X_F` is now priced** (`penalty_price_mainnet`, at a base-reward total of 34 million ETH and scores starting at zero).
+`F` charges `Pen` six times, so it moves the 32 ETH row only through `E` and `U`:
+
+| `E` (eligible weight of `K` positions) | `U` (orbit uplift) | `Pen` | 32 ETH core at carry 0 | Capped core at carry 0 |
+|---|---|---|---|---|
+| the 32 ETH core's stake, 229,376 ETH | 1,036 | 105 ETH | 95.7% | 70.7% |
+| `CORE_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA` | 1 | 10 ETH | 95.6% | 70.7% |
+| `CORE_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA` | 1,036 | 6,766 ETH | fails at every share (101.5%) | 70.8% |
+
+`U = 1,036` is about 1.06 million candidates on 1,024 orbit seats.
+The price multiplies every position's flag penalties by `U`, though only an orbit member's are scaled, so the last row is the price's own slack, not a penalty a core member pays.
+`E` must bound any `K` positions, so task 459's planned `_card` form, `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA`, lands in that row.
+
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 12.9 million ETH of slack at full honesty.
 The figures are arithmetic witnesses on these constants, not reached states.
@@ -162,7 +175,8 @@ The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it fee
 
 ### Premises
 
-- `PenaltiesWithin`, `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `penaltiesWithin_of_debits` and `blockCreditWithin_of_window` take task 459's lemmas in their stated shapes.
+- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le` at `Pen = 2 · epochPenaltyPrice E T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, and an indexable registry; task 459's `_card` and `AnchorRegistryRoom` corollaries discharge the last two.
+- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes task 459's lemmas in their stated shapes.
 - `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
 
