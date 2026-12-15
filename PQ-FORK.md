@@ -84,7 +84,8 @@ So they show that the premises hold together on some state, not on a reachable o
   - `StakeFall.capAt_mono`, with `pq` and `floored`, and `StakeFall.window_fall_at_cap`, with `pq`.
   - `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot`, with `thresholds : SweepThresholdsBounded`.
   - `upgradeToPqRing_keyOf`: no control shows a successful ring upgrade.
-- The getter lemmas, the membership forms of `getConsolidationTargets` and the `ConsolidationSourcesUnslashed` rename have no premise to witness; `pinEndFall_le_falls` only loses one.
+- The unconditional getter lemmas about `getValidatorPqRegistrations` and the `ConsolidationSourcesUnslashed` rename have no premise to witness; `pinEndFall_le_falls` only loses one.
+  The membership forms of `getConsolidationTargets` take `OwnersDistinct`, accounted for above.
 
 ### Coverage caveat: a BLS key at a PQ proposal
 
