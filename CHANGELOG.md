@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ participation flag weights have names
+
+`pq-orbit` b4a00e5ab names the weights that PQ gives the participation flags; no value or behaviour changes.
+
+- New: `TIMELY_SOURCE_WEIGHT_PQ` (15), `TIMELY_HEAD_WEIGHT_PQ` (15) and `PARTICIPATION_FLAG_WEIGHTS_PQ` (`[15, 26, 15]`) in `Consensus/Constants.lean`, which `participationFlagWeight` reads from PQ in place of the inline list.
+  Altair's `TIMELY_SOURCE_WEIGHT`, `TIMELY_HEAD_WEIGHT` and `PARTICIPATION_FLAG_WEIGHTS` keep 14, 14 and `[14, 26, 14]`.
+
 ### The upgrade to PQ drops unfinalized builder registrations too
 
 `pq-orbit` ab9d310cc makes the first step of `upgrade_to_pq` drop the validator and the builder registrations last written after the finalized slot, and `get_validator_pq_registrations` keeps only its derived-key test (pq-orbit-swarm task 403).
