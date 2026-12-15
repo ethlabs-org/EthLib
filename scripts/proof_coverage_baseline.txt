@@ -14532,7 +14532,6 @@ touched fusaka EthLib.Consensus.setEpochParticipation
 touched glamsterdam EthLib.Consensus.setEpochParticipation
 touched hegota EthLib.Consensus.setEpochParticipation
 touched pq EthLib.Consensus.setEpochParticipation
-touched pq EthLib.Consensus.setMaxEffectiveBalance
 touched phase0 EthLib.Consensus.setOrAppendList
 touched altair EthLib.Consensus.setOrAppendList
 touched bellatrix EthLib.Consensus.setOrAppendList
