@@ -3757,16 +3757,18 @@ theorem le_far (e : Epoch) : e ≤ FAR_FUTURE_EPOCH := by
 
 /-- Let a step keep every validator's key, effective balance, credentials and slashed flag.
 
+It must keep each sweep threshold as well.
+
 Then it keeps each entry of the registry. -/
 private theorem registryKept_of_lookup {fork : Fork} {u v : BeaconState preset fork}
     (lookup : ∀ (i : Nat) (w : Validator), v.validators.data[i]? = some w → ∃ w₀,
       u.validators.data[i]? = some w₀ ∧ ValidatorSame w₀ w ∧ ValidatorLifecycle w₀ w) :
     RegistryEntriesKept u v := by
   intro i w found
-  obtain ⟨w₀, foundU, ⟨key, effective, credentials, slashed⟩, life⟩ := lookup i w found
+  obtain ⟨w₀, foundU, ⟨key, effective, credentials, slashed, threshold⟩, life⟩ := lookup i w found
   refine ⟨w₀, foundU, key, effective, ?_, fun clean => slashed.symm.trans clean, life⟩
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [credentials]
+  rw [credentials, threshold]
 
 /-- A step that keeps the registry, the balances and the current epoch keeps the endpoint cover.
 

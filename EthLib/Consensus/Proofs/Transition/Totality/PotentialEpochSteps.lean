@@ -131,7 +131,7 @@ theorem sharedPotential_processRegistryUpdates {a b : BeaconState preset fork} {
   unfold potentialShareAt
   rw [processRegistryUpdates_balances computed, found, read]
   simp only [Option.map_some, Option.getD_some]
-  refine potentialShare_le_of_kept same.2.2.2 same.2.1 (fun exiting => ?_) _ epoch
+  refine potentialShare_le_of_kept same.2.2.2.1 same.2.1 (fun exiting => ?_) _ epoch
   obtain ⟨w', read', kept⟩ := life.validators j _ found exiting
   rw [read, Option.some.injEq] at read'
   subst read'

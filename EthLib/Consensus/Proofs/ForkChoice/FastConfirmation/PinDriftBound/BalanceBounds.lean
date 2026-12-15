@@ -1057,13 +1057,23 @@ theorem inducedR_le (config : Config) (pulled anc fin : BeaconState preset fork)
       Nat.zero_div] at mono first second three n1 two ⊢) <;>
     omega
 
+/-- From PQ, a run keeps every sweep threshold at least `MIN_ACTIVATION_BALANCE`. -/
+private theorem sweepThresholdsFloored_of_run_pq {p e : ForkedBeaconState preset}
+    (caps : CapOrder preset) (run : Run config checks p e) (pq : .pq ≤ p.fork)
+    (floored : SweepThresholdsFloored p.state) : SweepThresholdsFloored e.state :=
+  (CapStep.run run caps fun _ _ before => absurd pq (Nat.not_le_of_lt before)).1.floored caps
+    floored
+
 /-- One step from PQ lowers no key's own cap.
 
 A slot keeps the fork, since no upgrade is due from PQ, and a block keeps the fork.
 
+A switch to compounding credentials raises a cap to the sweep threshold, which must be floored.
+
 A key absent from the first state has cap zero. -/
 private theorem capAt_le_of_step_pq {m e : ForkedBeaconState preset} (caps : CapOrder preset)
-    (pq : .pq ≤ m.fork) (step : Step config checks m e) (i : ℕ) :
+    (pq : .pq ≤ m.fork) (floored : SweepThresholdsFloored m.state)
+    (step : Step config checks m e) (i : ℕ) :
     PinTerms.capAt m i ≤ PinTerms.capAt e i := by
   -- The own cap does not fall from a state to a state of the same fork.
   have same : ∀ {f : Fork} {s t : BeaconState preset f},
@@ -1086,35 +1096,38 @@ private theorem capAt_le_of_step_pq {m e : ForkedBeaconState preset} (caps : Cap
     -- From PQ no upgrade is due.
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m', state⟩) pq up
     exact same fun j v found =>
-      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_advanceSlot adv j v found
+      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_advanceSlot caps floored adv j v
+        found
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     exact same fun j v found =>
-      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_processBlock caps run.processedOk j
-        v found
+      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_processBlock caps floored
+        run.processedOk j v found
 
-/-- From PQ, a key's own cap does not fall along a run. -/
+/-- From PQ, a key's own cap does not fall along a run that starts with floored thresholds. -/
 private theorem capAt_le_of_run_pq {p e : ForkedBeaconState preset} (caps : CapOrder preset)
-    (run : Run config checks p e) (pq : .pq ≤ p.fork) (i : ℕ) :
-    PinTerms.capAt p i ≤ PinTerms.capAt e i := by
+    (run : Run config checks p e) (pq : .pq ≤ p.fork) (floored : SweepThresholdsFloored p.state)
+    (i : ℕ) : PinTerms.capAt p i ≤ PinTerms.capAt e i := by
   induction run with
   | nil => exact Nat.le_refl _
   | snoc pre step ih =>
     exact Nat.le_trans ih
-      (capAt_le_of_step_pq caps (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) step i)
+      (capAt_le_of_step_pq caps (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
+        (sweepThresholdsFloored_of_run_pq caps pre pq floored) step i)
 
 /-- A key's cap does not fall along a run that does not cross into PQ.
 
-The run ends before PQ, or starts from PQ.
+The run ends before PQ, or starts from PQ with floored sweep thresholds.
 
 Across the upgrade to PQ the bound of the cap changes, so such a run is excluded. -/
 theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState preset}
-    (range : y.fork < .pq ∨ .pq ≤ z.fork) (post : Run config checks z y) (i : ℕ) :
+    (range : y.fork < .pq ∨ .pq ≤ z.fork ∧ SweepThresholdsFloored z.state)
+    (post : Run config checks z y) (i : ℕ) :
     PinTerms.capAt z i ≤ PinTerms.capAt y i := by
-  rcases range with early | pq
+  rcases range with early | ⟨pq, floored⟩
   swap
   · -- From PQ no upgrade is due, so each step keeps the key's own cap.
-    exact capAt_le_of_run_pq caps post pq i
+    exact capAt_le_of_run_pq caps post pq floored i
   unfold PinTerms.capAt
   cases found : z.state.validators.data[i]? with
   | none => simp
@@ -1440,9 +1453,12 @@ The run stays at one fork, by `back`.
 
 Before PQ the bound of the cap is the cap.
 
-From PQ no upgrade is due, so each step keeps the key's own cap. -/
+From PQ no upgrade is due, so each step keeps the key's own cap.
+
+That needs the sweep thresholds at `c` floored. -/
 theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks c e)
-    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (i : ℕ) :
+    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (floored : SweepThresholdsFloored c.state)
+    (i : ℕ) :
     ∀ z ∈ tail.balancePath, PinTerms.capAt z i ≤ PinTerms.capAt e i := by
   intro z member
   obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint tail (Run.nil : Run config checks e e) back
@@ -1450,8 +1466,10 @@ theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks 
   by_cases early : e.fork < .pq
   · exact Internal.cap_le_cap_of_run caps (.inl early) r2 i
   · -- The fork of z is between those of c and e, so it is at least PQ.
-    exact Internal.cap_le_cap_of_run caps (.inr (Nat.le_trans (Nat.le_of_not_lt early)
-      (Nat.le_trans back (fork_le_of_chainSteps r1.chainSteps)))) r2 i
+    have pqC : Fork.pq ≤ c.fork := Nat.le_trans (Nat.le_of_not_lt early) back
+    exact Internal.cap_le_cap_of_run caps
+      (.inr ⟨Nat.le_trans pqC (fork_le_of_chainSteps r1.chainSteps),
+        sweepThresholdsFloored_of_run_pq caps r1 pqC floored⟩) r2 i
 
 /-- The effective balance of a key is at most its cap at each state of a run from a state `c`.
 
@@ -1494,7 +1512,8 @@ theorem key_stay_to (h : Setting config checks g split fin pulled anc counted V)
     inside Bc
     (PinTerms.capAt (⟨fork, e⟩ : ForkedBeaconState preset) i)
     (effective_le_cap_run h toC fromC tailC i)
-    (Internal.capCeil_path (fromC.append tailC) h.caps (Nat.le_refl _) i) balanceC
+    (Internal.capCeil_path (fromC.append tailC) h.caps (Nat.le_refl _)
+      (fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)) i) balanceC
   by_cases flat : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch c).toNat
   · exact .inl ⟨flat, c2 flat⟩
   · exact .inr ⟨by omega, c3 (by omega), c1⟩
@@ -1658,7 +1677,8 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
   have capSC := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) tailC i
   have capSP : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i ≤ capI :=
     hcap0 ▸ Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) toPulled i
-  have capCeil := Internal.capCeil_path tailC h.caps (Nat.le_refl _) i
+  have capCeil := Internal.capCeil_path tailC h.caps (Nat.le_refl _)
+    (fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)) i
   have effS := Internal.effective_le_cap_at (shared.append fromFin) h.genesis h.caps h.beforePq i
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   obtain ⟨kindS, aMin, -⟩ := Internal.capAt_kind h i inside

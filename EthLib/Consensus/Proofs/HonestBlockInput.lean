@@ -552,7 +552,7 @@ private theorem withinBudget_kept {state input : BeaconState preset fork} {budge
   have pending : pendingDepositSum input = pendingDepositSum state := by
     unfold pendingDepositSum
     rw [pendingI]
-  refine ⟨?_, matched, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, matched, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold BeaconState.RegistryWithinLimit
     rw [validators]
     exact holds.within
@@ -569,6 +569,9 @@ private theorem withinBudget_kept {state input : BeaconState preset fork} {budge
     exact holds.scored
   · rw [depositI, exitI]
     exact holds.carried
+  · unfold SweepThresholdsBounded
+    rw [validators]
+    exact holds.bounded
 
 /-- The steps of an honest block before its operations pass, and keep deposit reads.
 

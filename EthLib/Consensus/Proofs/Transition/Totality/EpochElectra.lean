@@ -863,16 +863,16 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
       unfold EffectiveBalancesCapped
       rw [validators6]
       intro validator member
-      obtain ⟨old, oldMember, -, same, credentials, -⟩ :=
+      obtain ⟨old, oldMember, -, same, credentials, -, threshold⟩ :=
         kept4.exists_of_mem (Nat.le_of_eq load4.1) member
       rw [validators3] at oldMember
       have := capped old oldMember
-      -- The registry keeps the credentials, so it keeps the cap law.
+      -- The registry keeps the credentials and thresholds, so it keeps the cap law.
       rw [same, capBoundAt_congr (v := old)
         (by
           unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
             hasCompoundingWithdrawalCredential
-          rw [credentials])
+          rw [credentials, threshold])
         (by unfold hasCompoundingWithdrawalCredential; rw [credentials])]
       exact this)
     (by omega) (by rw [sum6]; exact tripled)
@@ -995,9 +995,9 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   -- The stages up to the payments keep each sweep threshold within the PQ maximum.
   have bounded9 : SweepThresholdsBounded paid :=
     (Internal.CapStep.epochTrace (stages := prefixStages ++ [.payments])
-      (.cons (action_cases.mpr justifiedOk)
+      (.cons (action_cases.mpr (by simp only [Edge]; exact justifiedOk))
         (.cons (action_cases.mpr (by simp only [Edge, altair, ↓reduceDIte]; exact inactiveOk))
-        (.cons (action_cases.mpr rewardedOk)
+        (.cons (action_cases.mpr (by simp only [Edge]; exact rewardedOk))
         (.cons registeredAction (.cons slashedAction
         (.cons resetOk (.cons depositedAction (.cons consolidatedAction
         (.cons paidAction .nil)))))))))).bounded order capped bounded

@@ -2064,7 +2064,7 @@ private theorem key_core_frozen_from (h : Setting config checks g split fin pull
         (fun z member => by
           rcases onSharedOrTail member with inR | later
           · have := Internal.capCeil_path (fromC.append tail) h.caps (Nat.le_refl _)
-              v.toNat
+              (fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)) v.toNat
               z inR
             omega
           · have := bound0 z later

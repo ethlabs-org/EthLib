@@ -2488,7 +2488,8 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
     have := congrArg UInt64.toNat
       (withdrawalMaxEffectiveBalance_aligned (fork := a.fork) h.aligned old)
     simpa [PinTerms.capAt, foundA, UInt64.toNat_mod] using this
-  have capCeil := Internal.capCeil_path tail2 h.caps (Nat.le_trans aFork cFork) i
+  have capCeil := Internal.capCeil_path tail2 h.caps (Nat.le_trans aFork cFork)
+    (fun pq => absurd pq (Nat.not_le_of_lt ccPq)) i
   have aEpoch' : (getCurrentEpoch a.state).toNat ≤ (getCurrentEpoch counted).toNat := aEpoch
   have nearC := h.near
   have near : (getCurrentEpoch a.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1 := by omega
@@ -2555,7 +2556,9 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
       (by omega) preset.MIN_ACTIVATION_BALANCE.toNat minLe alignedMin (by omega)
       (effectiveAt cc i + preset.upwardBand) (by omega)
       (fun z member => Nat.le_trans
-        (Internal.capCeil_path pre1 h.caps (Nat.le_trans sFork cFork) i z member) capS)
+        (Internal.capCeil_path pre1 h.caps (Nat.le_trans sFork cFork)
+          (fun pq => absurd pq (Nat.not_le_of_lt
+            (Nat.lt_of_le_of_lt (fork_le_of_chainSteps pre1.chainSteps) sPq))) i z member) capS)
     -- the run from the switch to the key's state, at its cap
     obtain ⟨-, ceil2⟩ := ceiling_run h (toCC.append (pre1.snoc step1)) post1 aEarly aFork i
       insideS' highC (by omega) near (PinTerms.capAt a i) capEnd alignedCap
@@ -2565,7 +2568,9 @@ theorem earlier_charge (h : Setting config checks g split fin pulled anc counted
         (Internal.cap_le_cap_of_run h.caps (.inl aPq) post1 i))
       (effectiveAt cc i + Internal.stepCredit (fun _ => true) (fun _ => true) i step1) (by omega)
       (Internal.capCeil_path post1 h.caps (Nat.le_trans aFork
-        (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps)) i)
+        (fork_le_of_chainSteps (toCC.append (pre1.snoc step1)).chainSteps))
+        (fun pq => absurd pq (Nat.not_le_of_lt
+          (Nat.lt_of_le_of_lt (fork_le_of_chainSteps post1.chainSteps) aPq))) i)
     -- the credits of the three parts are at most the sources of C's run
     have notSlot := Internal.step_flip_not_slot step1
       (Nat.le_trans (Nat.le_trans h.electra cFork) (fork_le_of_chainSteps pre1.chainSteps))

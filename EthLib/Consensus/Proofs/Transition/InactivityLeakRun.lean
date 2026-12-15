@@ -180,7 +180,7 @@ theorem effectiveBalance_le_of_leakRun (altair : .altair ≤ fork)
     intro t during
     obtain ⟨current, atCurrent, currentKey, -⟩ := present t (by omega)
     obtain ⟨balance', settled, effective, now, atBalance, atSettled, lower, effectiveOk, atNow,
-      nowEffective, nowKey, -, guarded⟩ :=
+      nowEffective, nowKey, -, -, guarded⟩ :=
       leakEpoch_advanceSlot altair (epochSlot t during) (ends t during) (within t during)
         (leak t during) (stalled t during) atCurrent (currentKey ▸ unnamed t during)
         (untargeted t during)
