@@ -318,7 +318,7 @@ theorem order {source target : ValidatorIndex} (apart : source ≠ target)
       simp [step, selfAdmitted, self]
     have matched : admits (store entries self) source target pqData threshold = true := by
       simp only [admits, beq_iff_eq, apart, ↓reduceIte, zeroed, unset, beq_self_eq_true,
-        Bool.not_false, Bool.true_and]
+        Bool.true_and]
       exact Array.any_eq_true'.mpr ⟨self, mem_store_self, by simp [self]⟩
     refine ⟨⟨source, target, pqData, threshold, slot⟩, ?_, rfl⟩
     rw [first]
@@ -330,7 +330,9 @@ theorem order {source target : ValidatorIndex} (apart : source ≠ target)
     · rcases mem_store_of_mem member with rfl | old
       · exact apart owner.symm
       · exact fresh r old owner
-    · exact fresh r member owner
+    · rcases mem_store_of_mem member with rfl | old
+      · exact apart owner.symm
+      · exact fresh r old owner
 
 /-! ## No loop -/
 
@@ -357,7 +359,7 @@ theorem rankedRegistrations_step (held : RankedRegistrations entries)
     · exact absurd (owner.symm.trans aim) apart
     · exact ⟨r, old, owner, aim, apart⟩
   · have found : ∃ r ∈ entries, r.validatorIndex = target ∧ r.targetIndex = target := by
-      simp only [admits, beq_iff_eq, same, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
+      simp only [admits, beq_iff_eq, same, ↓reduceIte, Bool.and_eq_true,
         Array.any_eq_true'] at accepted
       obtain ⟨_, r, member, owner, aim⟩ := accepted
       exact ⟨r, member, by simpa using owner, by simpa using aim⟩

@@ -514,101 +514,7 @@ theorem queueHolds_upgradeToHeze {pre : BeaconState preset .glamsterdam}
   obtain rfl := upgradeToHeze_ok_iff.mp ok
   exact queueHolds_of_empty_registrations rfl exiting
 
-/-! ## The two orders and the switch -/
-
-/-- An EL consolidation `source → target` and a PQ consolidation `target → other`, in both orders.
-
-EL first: the pair joins the queue, and the PQ request of the pending target is refused.
-
-EL last: the PQ entry is stored, and the EL request into its now registered target is refused.
-
-So the two orders end in different states.
-
-Both keep the exclusions only under the premises of the two preservation lemmas.
-
-They are `queueExcluded_enqueue` and `queueExcluded_step`. -/
-theorem enqueue_orders {source target other : ValidatorIndex} (apart : source ≠ target)
-    (away : target ≠ other)
-    (free : entries.any (fun r => r.validatorIndex == target && r.targetIndex != target) = false)
-    (unqueued : pending.any (·.targetIndex == target) = false)
-    {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
-    (matched : admits entries false target other pqData threshold = true) :
-    (step (enqueue entries pending source target).1
-        ((enqueue entries pending source target).2.any (·.targetIndex == target)) target other
-        pqData threshold slot = (enqueue entries pending source target).1 ∧
-      (enqueue entries pending source target).2 = pending.push ⟨source, target⟩) ∧
-    (enqueue (step entries (pending.any (·.targetIndex == target)) target other pqData threshold
-        slot) pending source target =
-      (step entries (pending.any (·.targetIndex == target)) target other pqData threshold slot,
-        pending) ∧
-      ⟨target, other, pqData, threshold, slot⟩ ∈
-        step entries (pending.any (·.targetIndex == target)) target other pqData threshold
-          slot) := by
-  have queued : (enqueue entries pending source target).2 = pending.push ⟨source, target⟩ := by
-    simp [enqueue, apart, free]
-  have stored : step entries (pending.any (·.targetIndex == target)) target other pqData threshold
-      slot = store entries ⟨target, other, pqData, threshold, slot⟩ := by
-    simp [step, unqueued, matched]
-  refine ⟨⟨?_, queued⟩, ?_, by rw [stored]; exact mem_store_self⟩
-  · -- The target is now pending, so its consolidation is refused.
-    have pendingNow : (enqueue entries pending source target).2.any (·.targetIndex == target) =
-        true := by
-      rw [queued]
-      exact Array.any_eq_true'.mpr ⟨_, Array.mem_push_self, by simp⟩
-    simp [step, pendingNow, admits, away]
-  · -- The target now holds a consolidation entry, so the EL request is refused.
-    have registered : (step entries (pending.any (·.targetIndex == target)) target other pqData
-        threshold slot).any (fun r => r.validatorIndex == target && r.targetIndex != target) =
-          true := by
-      rw [stored]
-      exact Array.any_eq_true'.mpr ⟨_, mem_store_self, by simp [Ne.symm away]⟩
-    simp [enqueue, apart, registered]
-
-/-- EL first, on a state: once `source → target` is queued, the target's consolidation is refused.
-
-A checked request of the target that names another validator leaves the state. -/
-theorem registrationRequest_refused_of_queued {electra : .pectra ≤ fork}
-    {request : ConsolidationRequest} {sourceIndex targetIndex : ValidatorIndex}
-    {source target : Validator}
-    (accepted :
-      ConsolidationAccepted config state electra request sourceIndex source targetIndex target)
-    (queued : queueConsolidation config state electra sourceIndex source targetIndex = .ok after)
-    {pqRequest : ValidatorPQRegistrationRequest} {other : ValidatorIndex}
-    (checked : SourceChecked after pqRequest targetIndex other) (away : targetIndex ≠ other) :
-    processValidatorPqRegistrationRequest after heze pqRequest = .ok after := by
-  obtain ⟨_, _, _, pushed⟩ := queued_facts (heze := heze) accepted queued
-  have pendingNow : pendingTarget after heze targetIndex = true := by
-    change (pendingQueue after heze).any (·.targetIndex == targetIndex) = true
-    rw [pushed]
-    exact Array.any_eq_true'.mpr ⟨_, Array.mem_push_self, by simp⟩
-  exact request_rejected checked (by simp [admits, away, pendingNow])
-
-/-- EL last, on a state: once `target → other` is stored, no EL consolidation into `target` passes.
-
-The refusal lasts while that entry stays. -/
-theorem consolidation_refused_of_registered {pqRequest : ValidatorPQRegistrationRequest}
-    {targetIndex other : ValidatorIndex} (away : targetIndex ≠ other)
-    (admitted : admits (state.validatorPqRegistrations heze).data
-      (pendingTarget state heze targetIndex) targetIndex other pqRequest.pqData
-      pqRequest.sweepThreshold = true)
-    {electra : .pectra ≤ fork} {request : ConsolidationRequest} {sourceIndex : ValidatorIndex}
-    {source target : Validator} :
-    ¬ConsolidationAccepted config (Ranked.admitted state heze pqRequest targetIndex other) electra
-      request sourceIndex source targetIndex target := by
-  intro accepted
-  have stored : (⟨targetIndex, other, pqRequest.pqData, pqRequest.sweepThreshold, state.slot⟩ :
-      ValidatorPQRegistration) ∈
-      ((Ranked.admitted state heze pqRequest targetIndex other).validatorPqRegistrations
-        heze).data := by
-    rw [admitted_registrations]
-    simp only [step, admitted, ↓reduceIte]
-    exact mem_store_self
-  have hit : ((Ranked.admitted state heze pqRequest targetIndex other).validatorPqRegistrations
-      heze).data.any (fun r => r.validatorIndex == targetIndex && r.targetIndex != targetIndex) =
-        true :=
-    Array.any_eq_true'.mpr ⟨_, stored, by simp [Ne.symm away]⟩
-  have free := accepted.free
-  simp [registeredConsolidation, heze, hit] at free
+/-! ## The switch -/
 
 /-- The switch exception: a request with one key keeps the entries and the queue.
 
@@ -650,9 +556,8 @@ A self-registration reads no queue, so an admitted one stores an entry of the pe
 theorem registered_of_live_source {request : ValidatorPQRegistrationRequest}
     {p : PendingConsolidation} (queued : p ∈ pendingQueue state heze)
     (checked : SourceChecked state request p.sourceIndex p.sourceIndex)
-    (fresh : admits (state.validatorPqRegistrations heze).data
-      (pendingTarget state heze p.sourceIndex) p.sourceIndex p.sourceIndex request.pqData
-      request.sweepThreshold = true) :
+    (fresh : admits (state.validatorPqRegistrations heze).data p.sourceIndex p.sourceIndex
+      request.pqData request.sweepThreshold = true) :
     ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after ∧
       p ∈ pendingQueue after heze ∧
       ∃ r ∈ (after.validatorPqRegistrations heze).data, r.validatorIndex = p.sourceIndex := by
