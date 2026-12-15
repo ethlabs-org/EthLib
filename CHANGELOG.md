@@ -14,6 +14,12 @@ Not yet released.
 - **Removed:** `pendingTarget`, `registeredConsolidation`, `QueueHolds.target_self`, `registrationRequest_refused_of_queued`, `consolidation_refused_of_registered` and `enqueue_orders`.
 - **New control:** `PqRing.QueueOverlapControl`: a consolidation request of `S` into `T` is stored while `X → S` is pending; the code before 233021b4f leaves the state unchanged.
 - **New control:** `enqueue_step_orders_differ`: the two orders of an EL request and a PQ consolidation that names its source end in different entries.
+- **Fixtures:** the Heze cases `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target` are regenerated, and the fork case `fork_pending_consolidation_into_consolidated_source` is new, each from its test at consensus-specs fe6624861, where it passes.
+- **Behaviour change:** at the upgrade to PQ, the merge loop applies a consolidation only when its source and its target are both active at the upgrade epoch (consensus-specs `work/pq-orbit-upstream-ready` fe6624861); a skipped source is unregistered.
+- **BREAKING CHANGE, statement change:** `cappedSelect` takes a pair predicate `eligible` in place of the target predicate `recorded`; `foldlM_applyCappedConsolidation_eq_cappedSelect` takes the activity of the validators not yet applied as sources; `appliedConsolidations_eq_cappedSelect`, `mem_appliedConsolidations_iff` and `applyCappedConsolidation_ok` gain the activity of both ends. PQ-FORK lists each, old → new.
+- **New:** `activeAt`, `activeAt_upgradeCredentials` (the credential switch keeps every validator's activity).
+- **New control:** `PqRing.ActiveMergeControl`: the pass skips a pending source into an active target, and applies an active one; the code before fe6624861 applies the pending source.
+- **Fixture:** the fork case `fork_consolidation_requires_active_source_and_target`, from its test at fe6624861.
 
 ### Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372, second part)
 

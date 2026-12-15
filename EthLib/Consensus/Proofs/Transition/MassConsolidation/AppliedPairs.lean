@@ -12,6 +12,8 @@ It reads the pairs of `get_consolidation_targets` in registration order.
 
 A pair applies when its target is compounding after the credential switch.
 
+Its source and its target must be active at the upgrade epoch (fe6624861).
+
 The two balances must also be at most `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
 
 `cappedSelect` is that loop on natural balances, with the limit as a parameter.
@@ -338,8 +340,7 @@ Every validator that is no applied source so far is active as `active` says.
 
 Then a successful fold applies the pairs of `cappedSelect`.
 
-They are the pairs whose target recorded a threshold, whose source and target are both active,
-and whose balances fit the limit.
+A pair applies when its target recorded a threshold, both ends are active and it fits.
 
 Its balances are the fold of `move` over those pairs. -/
 theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMap Nat Gwei}
@@ -676,10 +677,11 @@ theorem appliedConsolidations_eq_cappedSelect {pre merged creds : BeaconState pr
 
 /-- **Applied iff, at the upgrade.** It takes distinct owners and a successful pass.
 
-An eligible pair (S, T) applies exactly when two things hold.
+An eligible pair (S, T) applies exactly when three things hold.
 
-T keeps a self-registration and is compounding after the credential switch, and S and T are
-both active at the Heze epoch.
+T keeps a self-registration and is compounding after the credential switch.
+
+S and T are both active at the Heze epoch.
 
 The balances of S, of T and of the sources applied into T before it are at most `mergeLimit`.
 
