@@ -809,11 +809,11 @@ theorem held_current_or_popped (window : RingWindow preset)
     exact Finset.mem_filter.mpr ⟨Finset.mem_sdiff.mpr ⟨inRead, notWritten⟩,
       validator, found, stillActive⟩
 
-/-- **A member of `x`'s next core whose key leaves the recent cores was booked or popped.**
+/-- **A member of `x`'s next core whose key leaves the current core was booked or popped.**
 
 Take a state `y` of a tail from `x`, one epoch after the tail's state `z`.
 
-Let the member's key at `y` be unslashed there and outside `y`'s current and previous cores.
+Let the member's key at `y` be unslashed there and outside `y`'s current core.
 
 Then its exit at `y` was set by the tail, lands by `y`'s epoch and was charged.
 
@@ -830,7 +830,7 @@ theorem departed_booked_or_popped (window : RingWindow preset)
     {v : ValidatorIndex} (start : v ∈ heldCore pq x (getCurrentEpoch x + 1))
     {old : Validator} (found : x.validators.data[v.toNat]? = some old)
     {w : Validator} (read : y.validators.data[v.toNat]? = some w)
-    (departed : w.pubkey ∉ recentRefKeys y) (unslashed : ¬ SlashedAt y w.pubkey) :
+    (departed : w.pubkey ∉ refKeys y) (unslashed : ¬ SlashedAt y w.pubkey) :
     (old.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
         w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
         ∃ charge ∈ (pre.append rest).departureCharges, charge.index = v.toNat) ∨
@@ -849,9 +849,8 @@ theorem departed_booked_or_popped (window : RingWindow preset)
     rcases held_current_or_popped window genesis pq shared ledger rest next start active with
       held | popped
     · refine absurd ?_ departed
-      unfold recentRefKeys
-      exact Finset.mem_filter.mpr
-        ⟨Finset.mem_union_left _ (mem_keysAt_of_heldCore pq held read), unslashed⟩
+      unfold refKeys
+      exact Finset.mem_filter.mpr ⟨mem_keysAt_of_heldCore pq held read, unslashed⟩
     · exact .inr (.inr popped)
   · -- Not active then: the run to `y` keeps that, so its exit at `y` lands by `y`'s epoch.
     have seed := window.seedRoom
@@ -967,7 +966,9 @@ theorem departedKey_booked_or_popped (window : RingWindow preset) (caps : CapOrd
   obtain ⟨updates, ledger, -⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre'
   rcases departed_booked_or_popped window twoSlots genesis pq shared pre' ledger rest'
-      nextEpoch start found read (sameKey.trans key ▸ departed) (sameKey.trans key ▸ unslashed) with
+      nextEpoch start found read
+      (fun inRef => (sameKey.trans key ▸ departed) (refKeys_subset_recentRefKeys y inRef))
+      (sameKey.trans key ▸ unslashed) with
     ⟨unset, assigned, landed, charge, charged, index⟩ | set | popped
   · exact .inl ⟨w, read, unset, assigned, landed, charge, split ▸ charged, index⟩
   · -- From PQ an assigned exit epoch is kept, so `x` stores the same landing.
@@ -1983,7 +1984,9 @@ theorem departedNext_sum_le (window : RingWindow preset) (caps : CapOrder preset
       Run.CoreLedger.mem_of_prefix split' ledger' ledgerTail (List.getElem_mem h),
       v, popped, validator, atU, keyU.trans key⟩
   rcases departed_booked_or_popped window twoSlots genesis pq shared pre ledger rest next start
-      found read (sameKey.trans key ▸ notRecent) (sameKey.trans key ▸ unslashed) with
+      found read
+      (fun inRef => (sameKey.trans key ▸ notRecent) (refKeys_subset_recentRefKeys y inRef))
+      (sameKey.trans key ▸ unslashed) with
     ⟨unset, assigned, landed, charge, charged, index⟩ | ⟨set, landed⟩ | ⟨i, h, popped⟩
   · by_cases always : ∀ (ms : BeaconState preset fork)
         (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
