@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.Proofs.ListEq
 public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.Transition.Operations
 
@@ -78,7 +79,8 @@ theorem getAttestationParticipationFlagIndices_targetRoot {data : AttestationDat
   · simp only [pure, Except.pure, Except.ok.injEq] at final
     subst final
     rw [rootOk]
-    simp [TIMELY_SOURCE_FLAG_INDEX, TIMELY_TARGET_FLAG_INDEX, TIMELY_HEAD_FLAG_INDEX] at target
+    simp [TIMELY_SOURCE_FLAG_INDEX, TIMELY_TARGET_FLAG_INDEX, TIMELY_HEAD_FLAG_INDEX,
+      Base.vectorBEq_eq_beq] at target
     rw [target.1.2]
   · cases final
 

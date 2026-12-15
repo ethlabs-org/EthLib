@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Base.Except
+public import EthLib.Base.Proofs.ListEq
 public import EthLib.Base.Proofs.MapM
 public import EthLib.Base.Proofs.Uint64
 public import EthLib.Consensus.Participation
@@ -21,6 +22,20 @@ namespace EthLib.Consensus
 open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
+
+/-- The source check of `getAttestationParticipationFlagIndices`: `checkpointBEq` is `==`. -/
+@[simp] theorem checkpointBEq_eq_beq (c d : Checkpoint) : checkpointBEq c d = (c == d) := by
+  rw [Bool.eq_iff_iff]
+  cases c
+  cases d
+  simp [checkpointBEq, Base.vectorBEq_eq_beq]
+
+/-- The source branch of `getAttestationParticipationFlagIndices`: `checkpointDecEq` agrees.
+
+It decides as the derived instance does. -/
+@[simp] theorem decide_checkpointDecEq (c d : Checkpoint) :
+    @decide (c = d) (checkpointDecEq c d) = decide (c = d) :=
+  decide_eq_decide.mpr Iff.rfl
 
 /-- A flag that is added is set, at any index. -/
 theorem hasFlag_addFlag (flags : ParticipationFlags) (flagIndex : UInt64) :

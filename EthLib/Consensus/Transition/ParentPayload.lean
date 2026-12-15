@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListEq
 public import EthLib.Consensus.Transition.Operations
 public import EthLib.Consensus.Transition.PqRegistrations
 
@@ -245,11 +246,15 @@ def processParentExecutionPayload (config : Config) (checks : SignatureChecks)
   -- The parent is full when the bid of the block builds on the block hash of the parent bid.
   --
   -- An empty parent leaves the state as it is, and the block carries no request.
+  --
+  -- Hashes and roots are compared through their lists, which the kernel reduces cheaply.
+  have := Base.vectorDecEq bid.parentBlockHash parentBid.blockHash
   if bid.parentBlockHash ≠ parentBid.blockHash then
     ensure (requests.isEmpty gloas) (.parentRequestsNotEmpty (requests.count gloas))
     return state
   -- For a full parent, the root of the requests of the block is the root in the parent bid.
   let root ← parentRequestsRoot config parentBid gloas requests
+  have := Base.vectorDecEq root parentBid.executionRequestsRoot
   ensure (root = parentBid.executionRequestsRoot)
     (.wrongParentRequestsRoot root parentBid.executionRequestsRoot)
   -- The payload of the parent then applies with these requests.
