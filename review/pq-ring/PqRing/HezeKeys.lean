@@ -245,7 +245,7 @@ theorem hezeKeyOf_removeUnfinalized_processParentPqRegistrations
     {state after : BeaconState preset .hegota} {requests : ExecutionRequests preset .hegota}
     {i : ValidatorIndex} (ok : processParentPqRegistrations state requests = .ok after)
     (none : ∀ r ∈ (requests.validatorPqRegistrations (by decide)).data,
-      ¬ NamesValidator state r.validatorPubkey i) :
+      ¬ NamesValidator state r.sourcePubkey i) :
     hezeKeyOf (removeUnfinalizedPqRegistrations after) i =
       hezeKeyOf (removeUnfinalizedPqRegistrations state) i := by
   obtain ⟨validators, regs⟩ := processParentPqRegistrations_regsNaming ok none
