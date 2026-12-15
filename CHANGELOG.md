@@ -616,6 +616,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `effectiveAt_le_at_crossing_of_idle` (same file): with a charge `c` in the epoch, such a key falls at its end by at most `c`, the downward band and one increment.
 - New: `idleDue` and `balanceAt_le_of_not_upcoming` (same file): a key that is upcoming at an end or idle before it, and not upcoming, falls there by at most its `idleDue`, the per-key form of `EndsCovered`'s third conjunct.
 - New: `capped_of_run` and `effectiveAt_le_capAt_of_run` (same file): from genesis, each effective balance is at most its validator's own cap.
+- New: `balanceAt_le_of_not_upcoming_on_branch` (same file): at an end of a branch run, a key that is upcoming or idle, not upcoming, unslashed and exiting after the end's epoch falls by at most an idle due of some recorded events of that epoch.
 - New: `PinDeepKeyPath.follows_placed`, `follows_last`, `credited_once`, `read_last`, `last_cores`, `creditedA_facts`, `deepRiseA_le`, `deepFallA_le`, `deepRiseB_le`, `deepFallB_le`, `deepFallALast_le` and `deepFallBLast_le`: the per-end weights on reached memberships.
 - New: `PinBranchUpdates.coreSetAt_eq_written_of_fresh`, `active_of_read`, `not_read_of_left` and `held_of_read` (`PinJointMembership.lean`); `coreSetAt_eq_written` is now its corollary, with its statement unchanged.
 - Changed: `PinJointRun.not_mem_of_left`, `PinJointRun.weightA_eq` and `PinJointRun.weightB_eq` are public; their statements are unchanged.
