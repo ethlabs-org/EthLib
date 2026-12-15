@@ -9,7 +9,9 @@ Lean core compares arrays and vectors with `Array.isEqv`, which recurses well-fo
 
 The kernel reduces that recursion only by reducing a proof of accessibility for each element.
 
-Comparing 2,264 bytes that way takes over 8 GiB in the kernel, and as lists 0.8 GiB.
+Comparing 2,264 bytes that way took over 8 GiB in the kernel, and as lists 0.8 GiB.
+
+Both figures are the peak of `lake env lean` on a file holding only that comparison.
 
 That made every PQ block costly to check in the kernel (pq-orbit-swarm task 469).
 
