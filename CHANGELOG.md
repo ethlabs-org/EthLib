@@ -96,6 +96,7 @@ Every caller of the last three is before PQ, or has a run from genesis to its st
   The kernel folds `processValidatorPqRegistrations` through `passWith` (`pass_eq`), replacing `mergeWith`.
   `reservedReplay_upgrades_storedCap_fails` is renamed `reservedReplay_upgrades_threshold_fails`: validator 16 now registers a threshold of 8,192 increments, which the upgrade stores in the field.
   `PendingFacts` takes the threshold map; `pending_caps` and `pending_upgraded` state the cap from the field (8,192 ETH, was 2,100 ETH from bytes 1 and 2); `raised`, `storedCapCredentials` and `raisedCapCredentials` are removed.
+- `PqRing.TargetExitControl`: the PQ target and source hold a sweep threshold of 8,192 ETH, which is now their cap; `storedCap` is renamed `compoundingCredentials`. The theorems keep their statements.
 - `tests/kernel/KernelVectors/CapBound.lean`: `capBoundKey` takes the sweep threshold; new `capBound_pq_reads_field` and `capBound_below_electra_pq`; `capBound_eq_cap_pq_cases` ranges over thresholds.
 - **Known answers:** the PQ fixtures whose roots change with the field follow in a later change, each from the pyspec test that generates it at 60f972c2b.
 

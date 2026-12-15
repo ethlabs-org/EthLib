@@ -62,7 +62,7 @@ V's exit was charged 32 ETH, so `rises` holds there only with `R` ≥ 2016 ETH.
 
 From PQ the same consolidation reaches 8192 ETH, on a second constructed state `p0` at the PQ rules.
 
-There V's credentials store a cap of 8192 ETH, and S has 8160 ETH, withdrawable at epoch 9.
+There V's sweep threshold, its cap from PQ, is 8192 ETH, and S has 8160 ETH, withdrawable at epoch 9.
 
 From PQ the exit churn reads the attesting set of the epoch.
 
@@ -72,7 +72,7 @@ With the default tag, epoch 0, the booking fails with `attestingSetNotHeld`.
 
 - `pq_target_books_32`: `initiateValidatorExit` books V's exit at 32 ETH, at epoch 21.
   It leaves 32 ETH of that epoch's 64 ETH churn to consume.
-- `pqTarget_cap_8192`: from PQ the stored credentials give V a cap of 8192 ETH.
+- `pqTarget_cap_8192`: from PQ V's sweep threshold gives it a cap of 8192 ETH.
 - `pq_source_settles_before_exit`: 9 ≤ 11 < 21, as at Heze.
 - `pq_target_active_at_8192`: the consolidation and the update raise V to 8192 ETH.
   V is still active at epoch 11.
@@ -303,25 +303,25 @@ theorem target_in_exit_reserve :
 
 #print axioms target_in_exit_reserve
 
-/-! ## The same consolidation from PQ, into a target with a stored 8192 ETH cap -/
+/-! ## The same consolidation from PQ, into a target with a sweep threshold of 8192 ETH -/
 
-/-- Compounding credentials that store a cap of 8192 increments, 8192 ETH on the minimal preset.
+/-- Compounding credentials: byte 0 is the prefix `0x02`.
 
-Byte 0 is the prefix `0x02`, and bytes 1 and 2 hold the count, little-endian: `0x00`, `0x20`. -/
-def storedCap : Bytes32 :=
+Bytes 1 and 2 hold 8192 increments, little-endian `0x00`, `0x20`, which no cap reads from PQ. -/
+def compoundingCredentials : Bytes32 :=
   Vector.ofFn fun i : Fin 32 => if i.val = 1 then 0 else if i.val = 2 then 32 else 2
 
 /-- The target V from PQ: active, not exiting, with 32 ETH.
 
-Its credentials store the 8192 ETH cap. -/
+Its sweep threshold is 8192 ETH, which is its cap from PQ. -/
 def pqTarget : Validator :=
-  ⟨⟨Vector.replicate 48 1⟩, storedCap, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
-    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 0⟩
+  ⟨⟨Vector.replicate 48 1⟩, compoundingCredentials, 32000000000, false, 0, 0, FAR_FUTURE_EPOCH,
+    FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey, 8192000000000⟩
 
-/-- The source S from PQ: 8160 ETH under the same stored cap, exit epoch 5, withdrawable epoch 9. -/
+/-- The source S from PQ: 8160 ETH under the same cap, exit epoch 5, withdrawable epoch 9. -/
 def pqSource : Validator :=
-  ⟨⟨Vector.replicate 48 2⟩, storedCap, 8160000000000, false, 0, 0, 5, 9,
-    Validator.zeroKey, Validator.zeroKey, 0⟩
+  ⟨⟨Vector.replicate 48 2⟩, compoundingCredentials, 8160000000000, false, 0, 0, 5, 9,
+    Validator.zeroKey, Validator.zeroKey, 8192000000000⟩
 
 /-- A bid with no value, at PQ. -/
 def pqBid : ExecutionPayloadBid Preset.minimal .pq where
@@ -430,7 +430,7 @@ theorem pq_target_books_32 :
 
 #print axioms pq_target_books_32
 
-/-- From PQ, V's stored credentials give it a cap of 8192 ETH. -/
+/-- From PQ, V's sweep threshold gives it a cap of 8192 ETH. -/
 theorem pqTarget_cap_8192 :
     withdrawalMaxEffectiveBalance Preset.minimal .pq pqTarget = 8192000000000 := by
   decide +kernel
@@ -459,7 +459,7 @@ def readTargetPq (state : BeaconState Preset.minimal .pq) :
 
 /-- From PQ the consolidation moves 8160 ETH to V.
 
-The update then raises V to 8192 ETH effective balance, its stored cap.
+The update then raises V to 8192 ETH effective balance, its cap.
 
 V still has exit epoch 21, and it is active at the settling epoch 11. -/
 theorem pq_target_active_at_8192 :
