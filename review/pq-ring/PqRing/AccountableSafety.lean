@@ -701,7 +701,7 @@ theorem accountable_safety {x : BeaconState preset .pq} {s₁ s₂ : RingState p
 
 /-- **A3 from the upgrade**, the form readers take: both branches run from the upgrade output.
 
-The legacy set at `X = r.beacon` is `L₀ = upgradeLegacy (removeUnfinalizedRegistrations pre)`.
+The legacy set at `X = r.beacon` is `L₀ = upgradeLegacy (removeUnfinalizedPqRegistrations pre)`.
 
 It is read on the filtered Heze state, as the upgrade reads it.
 
@@ -713,8 +713,8 @@ theorem accountable_safety_from_upgrade {config : Config} {rc : RingConfig}
     {e₁ e₂ : Epoch} {w : ValidatorIndex → ℕ} {L₁ L₂ : ValidatorIndex → Prop}
     (f₁ : Finalization s₁ e₁ w) (f₂ : Finalization s₂ e₂ w)
     (ok : upgradeToPqRing config rc pre = .ok r)
-    (branch₁ : KChain r.beacon s₁.beacon (upgradeLegacy (removeUnfinalizedRegistrations pre)) L₁)
-    (branch₂ : KChain r.beacon s₂.beacon (upgradeLegacy (removeUnfinalizedRegistrations pre)) L₂)
+    (branch₁ : KChain r.beacon s₁.beacon (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L₁)
+    (branch₂ : KChain r.beacon s₂.beacon (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L₂)
     (late : (getCurrentEpoch pre).toNat ≤ e₁.toNat)
     (inX : ∀ i ∈ f₁.signers ∩ f₂.signers, i.toNat < r.beacon.validators.data.size)
     (conflict : ∀ i ∈ f₁.signers ∩ f₂.signers, SlashablePair (f₁.vote i) (f₂.vote i)) :

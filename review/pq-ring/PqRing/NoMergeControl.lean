@@ -40,7 +40,7 @@ theorem prefix_kept {post : BeaconState Preset.minimal .pq}
   subst merge
   have facts := of_decide_eq_true BoundaryControl.mergedFacts_heze
   obtain ⟨validators, registered, -, -⟩ := facts
-  have found : (removeUnfinalizedRegistrations BoundaryControl.heze).validators.data[1]? =
+  have found : (removeUnfinalizedPqRegistrations BoundaryControl.heze).validators.data[1]? =
       some (BoundaryControl.member 2) := by
     rw [validators]
     rfl

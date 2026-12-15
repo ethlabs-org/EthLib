@@ -5099,7 +5099,7 @@ private def MergeCapAt (Q : Prop) (e : Epoch) (pre b : BeaconState preset .hegot
 
 /-- The filter before the upgrade to PQ keeps `MergeCap` at each position, reflexively. -/
 private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     MergeCapAt Q (getCurrentEpoch pre) pre merged := by
   subst ok
   exact ⟨rfl, fun _ v found => ⟨v, found, rfl, rfl, .inl ⟨rfl, rfl⟩, .inl rfl, .inl rfl⟩⟩
@@ -5215,7 +5215,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := mergeCap_merge (Q := True) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   have live := currentEpoch_ne_far ok
   have sizePre : post.validators.data.size = pre.validators.data.size := size.trans keeps.1
   -- Each validator is the old one through the filter, then `upgradePqValidator`.
@@ -6591,7 +6591,7 @@ private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
-  have mergedEpoch := removeUnfinalizedRegistrations_epoch mergedOk
+  have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   have epochEq : getCurrentEpoch post = getCurrentEpoch pre := by
     rw [getCurrentEpoch, getCurrentEpoch, slot]
   refine ⟨fun i v found => ?_, fun i v w before after exited clean withdrawn => ?_⟩

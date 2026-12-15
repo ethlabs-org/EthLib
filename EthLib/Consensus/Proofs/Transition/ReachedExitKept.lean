@@ -220,14 +220,14 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
   -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
-  obtain ⟨x, xFound, exitEq⟩ := removeUnfinalizedRegistrations_exit merge validator found
+  have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
+  obtain ⟨x, xFound, exitEq⟩ := removeUnfinalizedPqRegistrations_exit merge validator found
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : index < post.validators.data.size := by omega
   refine ⟨post.validators.data[index], Array.getElem?_eq_getElem outside, ?_⟩
   obtain ⟨u, role, keys⟩ := each index inside outside
   rw [keys, upgradePqKeys_exitEpoch]
-  rw [removeUnfinalizedRegistrations_epoch merge] at role
+  rw [removeUnfinalizedPqRegistrations_epoch merge] at role
   -- The upgrade keeps the exit, or lowers it to the current epoch, which it has reached.
   rcases upgradePqValidator_exit role with same | lowered
   · exact same.trans exitEq

@@ -39,7 +39,7 @@ private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
       paymentAt post (by decide) position = .empty := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed mergeOk
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergeOk
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
   unfold computeBuilderPendingPayments at payments
   obtain ⟨mapped, mappedOk, written⟩ := bind_ok_iff.mp payments
   simp only [pure, Except.pure, Except.ok.injEq] at written
