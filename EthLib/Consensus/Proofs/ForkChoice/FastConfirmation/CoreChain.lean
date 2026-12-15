@@ -442,6 +442,8 @@ What it admits, plus the balance it keeps, is at most the carried balance and th
 
 So is what it displaces; the stake that left the candidates no longer funds either.
 
+Jointly, what it admits, twice what it displaces and the balance it keeps fit the same budget.
+
 Each displaced member weighs at most an entrant that the update admits and keeps.
 
 That is `computeCoreIndicesFrom_cut`.
@@ -467,6 +469,11 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
         (after.coreEntryBalance pq).toNat ≤
       (state.coreEntryBalance pq).toNat + churn + stake (effectiveBalanceNat state)
         (previousSet.core.data.toList.toFinset.filter (leftCandidates state epoch · = true)) ∧
+    stake (effectiveBalanceNat state) (core.toFinset \ previousSet.core.data.toList.toFinset) +
+        2 * stake (effectiveBalanceNat state) (previousSet.core.data.toList.toFinset.filter fun v =>
+          v ∉ core.toFinset ∧ leftCandidates state epoch v = false) +
+        (after.coreEntryBalance pq).toNat ≤
+      (state.coreEntryBalance pq).toNat + churn ∧
     ∀ v ∈ previousSet.core.data.toList.toFinset, v ∉ core.toFinset →
       leftCandidates state epoch v = false →
       ∃ e ∈ core.toFinset, e ∉ previousSet.core.data.toList.toFinset ∧
@@ -478,7 +485,7 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
   obtain rfl : previousSet = previousSet' := Except.ok.inj (previousOk.symm.trans previousOk')
   -- The update spends at most the carried balance and the churn.
   have spent : (admitted.map (effectiveBalanceNat state)).sum +
-      (displaced.map (effectiveBalanceNat state)).sum + (after.coreEntryBalance pq).toNat ≤
+      2 * (displaced.map (effectiveBalanceNat state)).sum + (after.coreEntryBalance pq).toNat ≤
       (state.coreEntryBalance pq).toNat + churn := by
     rcases spends with ⟨rfl, rfl, rfl⟩ | ⟨limit, churnOk, spends⟩
     · simp
@@ -502,7 +509,7 @@ theorem computeCoreIndicesFrom_ledger {config : Config} {state after : BeaconSta
       (List.mem_toFinset.mpr inCore)) with popped | inactive
     · exact List.mem_toFinset.mpr popped
     · exact absurd (active_of_left_false stays) inactive
-  refine ⟨by omega, by omega, fun v inPrevious gone stays => ?_⟩
+  refine ⟨by omega, by omega, by omega, fun v inPrevious gone stays => ?_⟩
   obtain ⟨e, inCore, outside, le⟩ := computeCoreIndicesFrom_cut candidatesOk computed
     previousEpochOk previousOk (List.mem_toFinset.mp inPrevious)
     (fun inCore => gone (List.mem_toFinset.mpr inCore)) (active_of_left_false stays)
@@ -517,7 +524,11 @@ What it admits, plus the balance it keeps, is at most a budget.
 
 The budget is the balance it carries, its churn, and the slashed and unslashed core stake that left.
 
-So is what it displaces, and each displaced member weighs at most an entrant that it keeps. -/
+So is what it displaces, and each displaced member weighs at most an entrant that it keeps.
+
+Jointly, what it admits, twice what it displaces and the balance it keeps fit its carry and churn.
+
+That is the spend of pq-orbit 5f07d0fe8, with no departures term. -/
 theorem processAttestingSetUpdate_ledger {config : Config}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {update after : BeaconState preset fork}
     {pq : .pq ≤ fork} (computed : processAttestingSetUpdate config update pq = .ok after)
@@ -532,6 +543,8 @@ theorem processAttestingSetUpdate_ledger {config : Config}
     coreDisplacedAt config pq update + (after.coreEntryBalance pq).toNat ≤
       (update.coreEntryBalance pq).toNat + churn + coreDepartedSlashedAt pq update +
         coreDepartedUnslashedAt pq update ∧
+    coreAdmittedAt config pq update + 2 * coreDisplacedAt config pq update +
+        (after.coreEntryBalance pq).toNat ≤ (update.coreEntryBalance pq).toNat + churn ∧
     ∀ v ∈ updateDisplaced config pq update, ∃ e ∈ updateWritten config pq update \
       updateRead pq update, effectiveBalanceNat update v ≤ effectiveBalanceNat update e := by
   have writtenEq : updateWritten config pq update =
@@ -588,7 +601,7 @@ theorem processAttestingSetUpdate_ledger {config : Config}
     rw [writtenEq, heldCore_of_ok read, coreEq]
   have readSet : updateRead pq update = previous.core.data.toList.toFinset :=
     heldCore_of_ok previousOk
-  obtain ⟨admitted, displaced, cut⟩ := computeCoreIndicesFrom_ledger candidatesOk coreOk
+  obtain ⟨admitted, displaced, joint, cut⟩ := computeCoreIndicesFrom_ledger candidatesOk coreOk
     previousEpochOk previousOk (sized pq _ _ previousOk).1 nodup (churn := churn) churnLe
   -- The stake that left splits into its slashed and unslashed parts.
   have split : stake (effectiveBalanceNat update) (previous.core.data.toList.toFinset.filter
@@ -601,13 +614,16 @@ theorem processAttestingSetUpdate_ledger {config : Config}
     cases h : slashedIn update v
     · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inP, gone, h⟩)
     · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inP, gone, h⟩)
-  refine ⟨fits, writtenEq, ?_, ?_, ?_⟩
+  refine ⟨fits, writtenEq, ?_, ?_, ?_, ?_⟩
   · unfold coreAdmittedAt
     rw [writtenSet, readSet]
     exact admitted.trans (by omega)
   · unfold coreDisplacedAt updateDisplaced
     rw [writtenSet, readSet]
     exact displaced.trans (by omega)
+  · unfold coreAdmittedAt coreDisplacedAt updateDisplaced
+    rw [writtenSet, readSet]
+    exact joint
   · intro v member
     unfold updateDisplaced at member
     rw [writtenSet, readSet] at member ⊢
@@ -784,6 +800,16 @@ structure Run.CoreLedger {config : Config} {checks : SignatureChecks} (pq : .pq 
   displaced_limits : coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
     (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates +
       coreDepartedSlashedSum pq updates + coreDepartedUnslashedSum pq updates
+  /-- The admitted stake, twice the displaced stake and the bank left fit the bank and limits.
+
+  That is the spend of pq-orbit 5f07d0fe8, telescoped over the run. -/
+  spent : coreAdmittedSum config pq updates + 2 * coreDisplacedSum config pq updates +
+      (state.coreEntryBalance pq).toNat ≤
+    (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates
+  /-- The limits read sum to at most `d` times the churn bound.
+
+  Each limit is within it inside the induction; only the sum is kept here. -/
+  limits : coreEntryLimitSum config updates ≤ updates.length * churn
   /-- A member of a core that the state holds was in one the source holds, or an update admitted it.
   -/
   covered : ∀ v ∈ heldCores pq state, v ∈ heldCores pq source ∨
@@ -806,7 +832,7 @@ private theorem Run.CoreLedger.keep {config : Config} {checks : SignatureChecks}
     by rw [epochEq, heldCore_congr (sets _)]; exact ledger.lastNext, ledger.cut,
     by rw [bank]; exact ledger.admitted, by rw [bank]; exact ledger.displaced,
     by rw [bank]; exact ledger.admitted_limits, by rw [bank]; exact ledger.displaced_limits,
-    by rw [cores]; exact ledger.covered⟩
+    by rw [bank]; exact ledger.spent, ledger.limits, by rw [cores]; exact ledger.covered⟩
   obtain ⟨mid, ⟨slotRun, next, computed, contains, rest⟩, epochMid, reach⟩ := ledger.onRun i h
   exact ⟨mid, ⟨slotRun, next, computed, .earlier contains step, rest⟩, epochMid, reach⟩
 
@@ -832,7 +858,8 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         coreDepartedUnslashedSum],
       by simp [coreDisplacedSum, coreEntryLimitSum, coreDepartedSlashedSum,
         coreDepartedUnslashedSum],
-      fun v member => .inl member⟩⟩
+      by simp [coreAdmittedSum, coreDisplacedSum, coreEntryLimitSum],
+      by simp [coreEntryLimitSum], fun v member => .inl member⟩⟩
   | @snoc middle last pre step ih =>
     intro state same
     obtain ⟨f, m⟩ := middle
@@ -877,7 +904,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
         simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
         have input : UpdateInputOn config checks source update :=
           ⟨m, slotRun, next, ⟨pre⟩, epochedOk, head, updated⟩
-        obtain ⟨fits, writtenEq, admitted, displaced, cut⟩ :=
+        obtain ⟨fits, writtenEq, admitted, displaced, joint, cut⟩ :=
           processAttestingSetUpdate_ledger lookahead edge (churn := coreEntryLimitAt config update)
             (fun limit ok => by simp [coreEntryLimitAt, ok])
             (input.sized sized) (input.nodup nodup)
@@ -987,7 +1014,7 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
             exact .inr ⟨rfl, by simp⟩
         have epochs := ledger.length
         rw [← hE] at epochs
-        refine ⟨updates ++ [update], ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+        refine ⟨updates ++ [update], ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
         · rw [length]
           omega
         · intro i h
@@ -1029,6 +1056,12 @@ private theorem Run.coreLedgerAux {config : Config} {checks : SignatureChecks}
           omega
         · rw [sumD, sumS, sumU, sumL, bankNat]
           have := ledger.displaced_limits
+          omega
+        · rw [sumA, sumD, sumL, bankNat]
+          have := ledger.spent
+          omega
+        · rw [sumL, length, mul]
+          have := ledger.limits
           omega
         · intro v member
           unfold heldCores at member
@@ -1125,5 +1158,31 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
   have := ledger.admitted
   have := ledger.displaced
   exact ⟨updates, ledger, by omega, by omega⟩
+
+/-- The admitted stake and the bank left fit the source's bank and the limits read.
+
+No departure funds an admission (pq-orbit 5f07d0fe8). -/
+theorem Run.CoreLedger.admitted_le_spent {config : Config} {checks : SignatureChecks}
+    {pq : .pq ≤ fork} {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) :
+    coreAdmittedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
+      (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates := by
+  have := ledger.spent
+  omega
+
+/-- Twice the displaced stake and the bank left fit the source's bank and the limits read.
+
+No departure funds a displacement (pq-orbit 5f07d0fe8). -/
+theorem Run.CoreLedger.displaced_le_spent {config : Config} {checks : SignatureChecks}
+    {pq : .pq ≤ fork} {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) :
+    2 * coreDisplacedSum config pq updates + (state.coreEntryBalance pq).toNat ≤
+      (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates := by
+  have := ledger.spent
+  omega
 
 end EthLib.Consensus.Models.Network
