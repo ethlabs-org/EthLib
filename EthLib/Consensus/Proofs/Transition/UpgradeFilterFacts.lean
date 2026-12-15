@@ -100,22 +100,22 @@ theorem MergePositions.trans {e : Epoch} {a b c : BeaconState preset .hegota}
   exact ⟨x, xFound, keep.trans keep'⟩
 
 /-- The filter writes only the registrations, so it keeps every position. -/
-theorem removeUnfinalizedRegistrations_positions {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_positions {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     MergePositions (getCurrentEpoch pre) pre merged := by
   subst ok
   exact ⟨rfl, rfl, fun _ v found => ⟨v, found, .refl _ v⟩⟩
 
 /-- The filter keeps the current epoch. -/
-theorem removeUnfinalizedRegistrations_epoch {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_epoch {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     getCurrentEpoch merged = getCurrentEpoch pre := by
   subst ok
   rfl
 
 /-- The filter writes the validator and builder registrations only. -/
-theorem removeUnfinalizedRegistrations_shape {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_shape {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     ∃ vs bs registrations builderRegistrations consolidations withdrawals, merged = { pre with
       validators := vs, balances := bs, validatorPqRegistrations := registrations,
       builderPqRegistrations := builderRegistrations,
@@ -136,12 +136,12 @@ theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset 
       post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   have carried := upgradeToPqMerged_queues upgraded
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
   exact carried
 
 /-- The filter keeps each pending partial withdrawal and pending consolidation. -/
-theorem removeUnfinalizedRegistrations_queues {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_queues {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     (∀ entry ∈ (merged.pendingPartialWithdrawals (by decide)).data,
       entry ∈ (pre.pendingPartialWithdrawals (by decide)).data ∨
         entry.validatorIndex.toNat < pre.validators.data.size) ∧
@@ -157,7 +157,7 @@ theorem upgradeToPq_validators_size {config : Config} {pre : BeaconState preset 
     post.validators.data.size = pre.validators.data.size := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   exact (computeValidators_spec (upgradeToPq_validators ok merge)).1.trans
-    (removeUnfinalizedRegistrations_positions merge).1
+    (removeUnfinalizedPqRegistrations_positions merge).1
 
 /-- The far future is the latest epoch, so the earlier of it and an epoch is that epoch. -/
 private theorem min_far (e : Epoch) : min FAR_FUTURE_EPOCH e = e := by
@@ -200,16 +200,16 @@ theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .heg
   exact exit
 
 /-- Each registration after the filter was a registration before it. -/
-theorem removeUnfinalizedRegistrations_registrations {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_registrations {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     ∀ r ∈ (merged.validatorPqRegistrations (by decide)).data,
       r ∈ (pre.validatorPqRegistrations (by decide)).data := by
   subst ok
   exact fun _ member => (Array.mem_filter.mp member).1
 
 /-- The filter keeps the public key at every position. -/
-theorem removeUnfinalizedRegistrations_pubkeys {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_pubkeys {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     merged.validators.data.toList.map (·.pubkey) = pre.validators.data.toList.map (·.pubkey) := by
   subst ok
   rfl
@@ -220,32 +220,32 @@ def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
     (v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = e ∧ w.withdrawableEpoch = e)
 
 /-- The filter keeps every exit and withdrawable epoch. -/
-theorem removeUnfinalizedRegistrations_exits {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_exits {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
   subst ok
   exact fun _ v found => ⟨v, found, .inl ⟨rfl, rfl⟩⟩
 
 /-- The filter keeps the exit epoch of every validator. -/
-theorem removeUnfinalizedRegistrations_exit {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) {i : Nat} :
+theorem removeUnfinalizedPqRegistrations_exit {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) {i : Nat} :
     ∀ v, pre.validators.data[i]? = some v →
       ∃ w, merged.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch := by
   subst ok
   exact fun v found => ⟨v, found, rfl⟩
 
 /-- The filter keeps every pending consolidation and its target. -/
-theorem removeUnfinalizedRegistrations_consolidations {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_consolidations {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     (merged.pendingConsolidations (by decide)).data =
       (pre.pendingConsolidations (by decide)).data := by
   subst ok
   rfl
 
 /-- The filter moves no pending consolidation: its target map is the identity. -/
-theorem removeUnfinalizedRegistrations_retarget {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) :
+theorem removeUnfinalizedPqRegistrations_retarget {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) :
     ∃ g : ValidatorIndex → ValidatorIndex,
       (merged.pendingConsolidations (by decide)).data =
         (pre.pendingConsolidations (by decide)).data.map
@@ -275,8 +275,8 @@ private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState pres
   subst mergeOk
   have sizes := (computeValidators_spec computed).1
   refine ⟨?_, by simp [balAt, balances]⟩
-  change ebAt post i = ebAt (removeUnfinalizedRegistrations pre) i
-  by_cases inside : i < (removeUnfinalizedRegistrations pre).validators.data.size
+  change ebAt post i = ebAt (removeUnfinalizedPqRegistrations pre) i
+  by_cases inside : i < (removeUnfinalizedPqRegistrations pre).validators.data.size
   · have kept := (computeValidators_kept computed i inside (sizes ▸ inside)).2.1
     simp [ebAt, Array.getElem?_eq_getElem inside,
       Array.getElem?_eq_getElem (sizes ▸ inside : i < post.validators.data.size), kept]
@@ -309,8 +309,8 @@ theorem mergedEffective_toNat (b : Gwei) :
     rw [Nat.min_eq_right (Nat.le_of_lt (rounded ▸ UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)))]
 
 /-- The filter leaves each position as it was. -/
-theorem removeUnfinalizedRegistrations_rounded {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) (i : Nat) :
+theorem removeUnfinalizedPqRegistrations_rounded {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) (i : Nat) :
     (merged.validators.data[i]? = pre.validators.data[i]? ∧
         merged.balances.data[i]? = pre.balances.data[i]?) ∨
       ∃ w b, merged.validators.data[i]? = some w ∧ merged.balances.data[i]? = some b ∧

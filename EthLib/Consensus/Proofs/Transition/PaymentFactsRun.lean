@@ -48,7 +48,7 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     -- The registration filter keeps the builders.
     obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged upgraded
     rw [(upgradeToPq_builderFields upgraded mergeOk).2.2.1]
-    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergeOk
+    obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
     simp [computeBuilders]
   -- PQ has no next fork, so its upgrade fails.
   case pq =>

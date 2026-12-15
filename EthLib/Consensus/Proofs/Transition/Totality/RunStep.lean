@@ -901,7 +901,7 @@ The payload timeliness committees of those epochs are drawable after the propose
 
 The upgrade reads the state without its unfinalized registrations. -/
 def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
-  ∀ m, removeUnfinalizedRegistrations pre = m →
+  ∀ m, removeUnfinalizedPqRegistrations pre = m →
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
