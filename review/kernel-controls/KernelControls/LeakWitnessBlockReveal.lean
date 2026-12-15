@@ -14,9 +14,10 @@ namespace EthLib.Consensus.LeakWitness
 
 open Base Uint64 StatePrinter
 
+set_option maxHeartbeats 0 in
 /-- The VRF reveal of the block of slot 98. -/
 theorem reveal98 : processRandao config .acceptAll x98 block98.body = .ok r98 :=
-  ok_of_stateEq_kept (d := x98) (by decide +kernel) (fun _ => processRandao_stateRoots)
+  ok_of_stateEq_kept (d := x98) (by decide +kernel) (fun _ => randao_keeps)
     (by unfold r98; rfl)
 
 end EthLib.Consensus.LeakWitness

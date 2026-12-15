@@ -15,9 +15,11 @@ namespace EthLib.Consensus.LeakWitness
 
 open Base Uint64 StatePrinter
 
+set_option maxHeartbeats 0 in
 /-- The epoch transition at slot 95. -/
 theorem epoch95 : processEpoch config .acceptAll c95 = .ok e95 :=
-  ok_of_stateEq_kept (d := c95) (by decide +kernel) (fun _ => processEpoch_stateRoots)
+  ok_of_stateEq_kept (d := c95) (by decide +kernel)
+    (fun _ => EthLib.Consensus.processEpoch_stateRoots)
     (by unfold e95; rfl)
 
 /-- One slot from 95, which ends epoch 11. -/

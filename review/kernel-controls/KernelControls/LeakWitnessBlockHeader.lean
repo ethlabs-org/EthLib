@@ -14,9 +14,10 @@ namespace EthLib.Consensus.LeakWitness
 
 open Base Uint64 StatePrinter
 
+set_option maxHeartbeats 0 in
 /-- The header of the block of slot 98. -/
 theorem header98 : processBlockHeader s98 block98 = .ok h98 :=
-  ok_of_stateEq_kept (d := s98) (by decide +kernel) (fun _ => processBlockHeader_stateRoots)
+  ok_of_stateEq_kept (d := s98) (by decide +kernel) (fun _ => blockHeader_keeps)
     (by unfold h98; rfl)
 
 end EthLib.Consensus.LeakWitness
