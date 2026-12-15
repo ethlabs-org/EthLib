@@ -1,7 +1,9 @@
 """Price pq-orbit-swarm task 339's drain horizon from task 322's measured mainnet state."""
 
 # Run `python3 drain.py validators.json.gz fin-pending_consolidations.json > drain.md`.
-# That writes the committed output.
+# That writes the committed output, at the former sizes and cap: 6,144, 2,048 and 8,192 ETH.
+# With the same arguments, `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024` writes `drain_electra.md`.
+# Those set `pinCoreTotal`, and so its churns, at the current sizes and the 2,048 ETH cap.
 # It reads the validator registry at mainnet slot 15,856,211 (epoch 495,506).
 # That registry is the task 322 asset
 # https://github.com/skylenet/EthLib/releases/download/task322-provenance-15856211/validators.json.gz
@@ -16,6 +18,7 @@
 
 import gzip
 import json
+import os
 import re
 import sys
 from collections import Counter
@@ -25,7 +28,11 @@ GWEI = 10**9
 EPOCH = 495_506
 LOOKAHEAD = 4  # MAX_SEED_LOOKAHEAD, mainnet
 INC = GWEI
-PIN_CORE_TOTAL = (6144 + 2048) * 8192 * GWEI  # pinCoreTotal, mainnet config
+# `pinCoreTotal` on mainnet: every seat of the core and the orbit at the cap.
+CORE = int(os.environ.get("PIN_CORE", 6144))
+SEATS = int(os.environ.get("PIN_ORBIT", 2048))
+CAP = int(os.environ.get("PIN_CAP", 8192))
+PIN_CORE_TOTAL = (CORE + SEATS) * CAP * GWEI
 MIN_CHURN = 128 * GWEI  # MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
 Q_EXIT = 2**15  # CHURN_LIMIT_QUOTIENT_GLOAS
 Q_CONS = 2**16  # CONSOLIDATION_CHURN_LIMIT_QUOTIENT
@@ -105,8 +112,11 @@ def main():
     ae, c = electra_churns(total)
     print(f"\nElectra churns at the measured total: activation-exit {eth(ae)} ETH,")
     print(f"  consolidation {eth(c)} ETH")
-    above = (2048 * GWEI + INC) * Q_EXIT
-    print(f"total at which the Gloas exit churn exceeds 2,048 ETH: from {eth(above)} ETH")
+    # The smallest total whose exit churn exceeds that at `pinCoreTotal`.
+    rate = exit_churn(PIN_CORE_TOTAL)
+    above = (rate + INC) * Q_EXIT
+    limit = f"{rate // GWEI:,}"
+    print(f"total at which the Gloas exit churn exceeds {limit} ETH: from {eth(above)} ETH")
 
 
 if __name__ == "__main__":

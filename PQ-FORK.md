@@ -64,10 +64,11 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 **Repriced by pq-orbit-swarm task 456.**
 - The capped review tables (`pin_allowance_electra.md`, `joint_electra.md`, `deep_pin2_electra.md`, `matrix_electra.md`) are rerun at 7,168 / 1,024 with `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`, and [the capped rows](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms) and the deep guard quote them; every Threshold row still confirms, and the deepest confirming Threshold depth is 115.
   Without the variables each script writes its committed output byte for byte.
-- The leak-core top-up table (`topup.md`) is rerun at a 7,168 core; `trajectory.md` reads only shares, so it does not move.
+- The leak-core top-up table is rerun at a 7,168 core as `topup_7168.md` (`PIN_CORE=7168`), beside the historical `topup.md`; `trajectory.md` reads only shares, so it does not move.
 - The 8,192 ETH cap tables (`pin_allowance.md`, `block_bound.md`, `whistleblower_candidates.md`, `joining_reach.md`, `joining_fin.md`, `credit_max.md`, `joint.md`, `deep_pin2.md`, `matrix.md`, `deep_pin.md`, `reach.md`, `bridge_fit.md`) stay at 6,144 / 2,048: they price the former 8,192 ETH cap, which the ring no longer has, so they are historical.
 - `drain.md` (`review/pq-ring-carries-drain`) is historical for the same reason: its `pinCoreTotal` is 8,192 keys at the former 8,192 ETH cap, where the Lean now reads the 2,048 ETH cap.
-  Its key count, `CORE_SIZE + ORBIT_SIZE`, is 8,192 at both sizes, so the resize alone does not move it.
+  `drain.py` takes `PIN_CAP`, `PIN_CORE` and `PIN_ORBIT`, and `drain_electra.md` is its output at 2,048 ETH and 7,168 / 1,024: `pinCoreTotal` 16,777,216 ETH, churns 512 and 256 ETH, which the measured Gloas churns of 1,351 and 675 ETH exceed.
+- `deep_pin.py`, `reach.py`, `bridge_fit.py` and the five `pin_allowance.py` modes stay historical and exit with an error when given non-historical `PIN_CAP`, `PIN_CORE` or `PIN_ORBIT`, so they cannot print a mix of repriced and former constants.
 - CoreSpend's table has a computed 449 ETH column beside the 386 ETH bounds, with no new theorem.
 - The `PqEpochSupplyOpenAt.counterexample_mainnet` text (`Totality/ChainHolds.lean`) notes that a 1,024-seat orbit gives a scale of 20,480, which meets its bound of 10,240; the statement is unchanged.
 - The `epochConsolidationChargeCapped` docstring (`Totality/EpochExits.lean`) gives `(7168 + 16) * 64` = 459,776 epochs, the value of `epochConsolidationChargeCapped_mainnet`, and 463,872 with 32 capped blocks.
@@ -684,7 +685,7 @@ The proved bound is larger because `leakEpochs` charges each epoch only the thre
 
 While finality stalls, `process_pending_deposits` stops at the first deposit not yet finalized, so a deposit requested during the leak is never applied.
 Top-ups of absent members can apply only from a backlog already at the head of the pending deposits, requested before the last finalization.
-`review/pq-ring-leak-core/topup.py` (`topup.md`) prices an idealized scenario: a mainnet core of 7,168 members at 2,048 ETH from score zero, with one half (3,584) or one third rounded down (2,389) online, and 256 ETH an epoch shared continuously over every absent member.
+`review/pq-ring-leak-core/topup.py` (`topup_7168.md`; `topup.md` at the former 6,144) prices an idealized scenario: a mainnet core of 7,168 members at 2,048 ETH from score zero, with one half (3,584) or one third rounded down (2,389) online, and 256 ETH an epoch shared continuously over every absent member.
 
 | Online share | No top-ups | Idealized, refill to the cap | Idealized, no sweep |
 |---|---|---|---|
@@ -696,7 +697,7 @@ The sharing ignores the queue's limit: PQ applies at most 16 deposits an epoch, 
 These figures do not show that a real backlog buys these delays at these costs; a model of the queue's order is not done.
 "Refill to the cap" nets a member only up to its cap, as when the sweep withdraws the excess; "no sweep" credits every deposit, so a balance can exceed the cap.
 No general delay bound follows from theorems that exclude deposits.
-Rated against the accepted baseline: who, a holder of a large backlog queued before finality stalled; cost, most of it leaked; timing, about three and a half days later in the idealized model, with a real queue's delay not computed; scale, bounded by the queue and the churn; reversibility, recovery still happens.
+Rated against the accepted baseline: who, a holder of a large backlog queued before finality stalled; cost, most of it leaked; timing, about three and a half days later in the idealized model, with a real queue's delay not computed; scale, bounded by the queue and the churn; reversibility, both simulated backlogs recover.
 The premise `unnamed`, no pending deposit to an absent member's key, excludes this case; `untargeted` excludes the like case through consolidations.
 
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
@@ -3032,7 +3033,7 @@ From PQ the statement changes in these places, and before PQ each reads as befor
 The mainnet per-validator flag credit per epoch, at 34,000,000 ETH of active stake, is below; the proposer credit and the other transfers of the gain come on top.
 The base reward per increment is then 347 Gwei.
 The orbit factor is a scenario input, not a consequence of the stake: 1,062,500 eligible 32 ETH validators less a full core of 7,168 leave `C = 1,055,332` candidates, and `K = 1,024` gives ⌈C / K⌉ = 1,031.
-At the former sizes, 6,144 / 2,048, the factor was 516 and the orbit column half as large.
+At the former sizes, 6,144 / 2,048, the factor was 516 and the orbit column about half as large (516 / 1,031).
 The orbit column holds for a validator drawn into the orbit, not for a candidate's expected reward.
 
 | Effective balance | Core member (factor 1) | Orbit member (factor 1,031) |
@@ -3479,7 +3480,9 @@ These figures are arithmetic on the table at 7,168 / 1,024, not a rerun of `deep
 - **No constant caps either queue at `p`.** From Gloas the exit churn is `max(MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA, T / CHURN_LIMIT_QUOTIENT_GLOAS)` (`get_exit_churn_limit`, EIP-8061; `getExitChurnLimit`) and the consolidation churn `T / CONSOLIDATION_CHURN_LIMIT_QUOTIENT` (`get_consolidation_churn_limit`; `getConsolidationChurnLimit`), both with no `MAX_PER_EPOCH_*` cap. `MAX_PER_EPOCH_ACTIVATION_EXIT_CHURN_LIMIT` caps only the Electra exit churn, and `MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS` only activations. The Gloas and Heze upgrades carry both queues, so a Heze booking can set `p`'s carry.
   `pinGloasExitChurn_past` and `pinGloasConsolidationChurn_past` (`decide`) restate the two formulas (`Churn.lean`:80–82 and :101–102) and evaluate them on mainnet one increment past the bounds: 2,049 ETH at a total of 67,141,632 ETH and 1,025 ETH at 67,174,400 ETH. So neither queue is discharged at `p`.
 - **Measured on mainnet** (`review/pq-ring-carries-drain/drain.py`, task 322's state at slot 15,856,211, epoch 495,506, state root `0xcf7040b4…f578`; the task322-provenance `validators.json.gz` decompresses to SHA-256 `f969023a…ce4b`). The observed assignment tails are 5,802 epochs (exits) and 1,399 epochs (consolidations) past that epoch. They come from validator exit epochs and a later list of consolidation sources, not from the two queue epoch fields. With `MAX_SEED_LOOKAHEAD = 4`, the strict test `opens > queue epoch` would first hold 5,798 and 1,395 epochs ahead for those tails. They do not show that the queues drained or that the carries fit.
-  At the measured total of 44,293,059 ETH, a booking that opened or moved its queue epoch would leave a carry within the bound: its Gloas churns would be 1,351 ETH and 675 ETH, below 2,048 ETH and 1,024 ETH. The snapshot does not measure either inherited carry. An earlier booking may have set a larger carry, which a later booking that keeps the epoch preserves (`pinDrain_kept_carry`), and since every upgrade copies the fields, that booking can predate Heze. Today's Fulu queues book at Electra churns, 256 ETH and 419 ETH. The Gloas exit churn exceeds 2,048 ETH starting at a total of 67,141,632 ETH. These are measurements of a served state, not a PQ run.
+  At the former 8,192 ETH cap, a booking at the measured total of 44,293,059 ETH that opened or moved its queue epoch would leave a carry within the bound: its Gloas churns, 1,351 ETH and 675 ETH, were below the 2,048 ETH and 1,024 ETH at that cap's `pinCoreTotal` (`drain.md`).
+  On the capped ring at 7,168 / 1,024, `pinCoreTotal` is 16,777,216 ETH and its churns are 512 ETH and 256 ETH (`drain_electra.md`, pq-orbit-swarm task 456). The measured churns exceed both, so they no longer show that such a carry fits: a booking at the measured total can leave a carry above one churn at `pinCoreTotal`.
+  The snapshot does not measure either inherited carry. An earlier booking may have set a larger carry, which a later booking that keeps the epoch preserves (`pinDrain_kept_carry`), and since every upgrade copies the fields, that booking can predate Heze. Today's Fulu queues book at Electra churns, 256 ETH and 419 ETH. The Gloas exit churn exceeds 512 ETH starting at a total of 16,809,984 ETH (`drain_electra.md`), and 2,048 ETH, the former cap's rate, at 67,141,632 ETH. These are measurements of a served state, not a PQ run.
 
 ### The deep pin reaches depth 40 under the queue law
 

@@ -1,14 +1,16 @@
 """Estimate how much top-ups of absent core members delay a PQ leak's two thirds."""
 
 # `python3 topup.py > topup.md` writes the committed output (pq-orbit-swarm task 430).
+# That output is at the former `CORE_SIZE` of 6,144.
+# `PIN_CORE=7168 python3 topup.py > topup_7168.md` writes it at 7,168 (pq-orbit-swarm task 456).
 # The figures are scenario-specific estimates, not proved and not a general delay bound.
 # They are idealized: each epoch the churn is shared continuously over every absent member.
 # The PQ queue applies at most 16 deposits an epoch, each to one key.
 # So a real backlog cannot spread like this.
 # The figures do not say that a backlog buys these delays at these costs.
 # The recovery theorems exclude this case through `unnamed` and `untargeted`.
-# Population: a mainnet core of 7,168 members at the cap of 2,048 ETH, all at score zero.
-# One half (3,584) or one third rounded down (2,389) stays online and keeps its stake.
+# Population: a mainnet core of `CORE` members at the cap of 2,048 ETH, all at score zero.
+# One half or one third, rounded down, stays online and keeps its stake.
 # The rest are absent.
 # Queue: while finality stalls, `process_pending_deposits` stops at the first unfinalized deposit.
 # So the top-ups must already sit at the head of the pending deposits.
@@ -23,10 +25,13 @@
 # It then takes its deposit and updates its effective balance with both bands.
 # Justification reads the effective balances before each epoch's penalties.
 
+import os
+
 GWEI = 10**9
 INCREMENT = GWEI
 CAP = 2048 * GWEI
-CORE = 7168
+# `CORE_SIZE`, 6,144 before pq-orbit fb56b74f1 and 7,168 since.
+CORE = int(os.environ.get("PIN_CORE", 6144))
 CHURN = 256 * GWEI
 EPOCH_MINUTES = 6.4
 

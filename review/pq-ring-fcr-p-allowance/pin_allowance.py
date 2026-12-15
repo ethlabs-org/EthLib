@@ -810,4 +810,9 @@ if __name__ == "__main__":
         "joining-fin": main_joining_fin,
         "credit-max": main_credit_max,
     }
-    modes.get(" ".join(sys.argv[1:]), main)()
+    mode = " ".join(sys.argv[1:])
+    # The modes' outputs are historical, at the 8,192 ETH cap and the sizes 6,144 and 2,048.
+    # Some of their inputs are constants at those values, so other parameters are rejected.
+    if mode in modes and (CAP, CORE, SEATS) != (8192, 6144, 2048):
+        sys.exit(f"{mode} is historical: run it without PIN_CAP, PIN_CORE and PIN_ORBIT")
+    modes.get(mode, main)()

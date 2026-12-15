@@ -15,9 +15,17 @@
 # `python3 bridge_fit.py > bridge_fit.md` writes the committed output.
 # Every amount is an exact integer in Gwei, printed in ETH.
 
+import os
+import sys
 from fractions import Fraction
 
 GWEI = 10**9
+
+# This tool is historical: it prices the former 8,192 ETH cap at sizes 6,144 and 2,048 only.
+# Its own constants are at those values, so it rejects other parameters rather than print a hybrid.
+HISTORICAL = {"PIN_CAP": "8192", "PIN_CORE": "6144", "PIN_ORBIT": "2048"}
+if any(os.environ.get(name, value) != value for name, value in HISTORICAL.items()):
+    sys.exit("bridge_fit.py is historical: run it without PIN_CAP, PIN_CORE and PIN_ORBIT")
 
 # `MAX_EFFECTIVE_BALANCE_PQ` on mainnet, in ETH: the opening bank of each branch.
 CAP_PQ = 8192
