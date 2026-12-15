@@ -62,7 +62,9 @@ Then they hold two thirds of the new core's stake.
 
 Stakes are effective balances at `state`.
 
-During a leak with a nonempty core nothing enters, so the margin is not used. -/
+During a leak with a nonempty core nothing enters, so the margin is not used.
+
+A slack `S` added to the margin carries over to the result. -/
 theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fork}
     {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {candidates core : List ValidatorIndex}
     {previousSet : AttestingSet preset}
@@ -74,10 +76,11 @@ theorem computeCoreIndicesFrom_honestQuorum {state after : BeaconState preset fo
     (active : ∀ v ∈ honest, ∃ validator, state.validators.data[v.toNat]? = some validator ∧
       isActiveValidator validator epoch = true)
     {churn : Gwei} (churnOk : getCoreEntryChurnLimit config state = .ok churn)
+    (S : Nat)
     (margin : 2 * stake (effectiveBalanceNat state) previousSet.core.data.toList.toFinset +
-        2 * ((state.coreEntryBalance pq).toNat + churn.toNat) ≤
+        2 * ((state.coreEntryBalance pq).toNat + churn.toNat) + S ≤
       3 * stake (effectiveBalanceNat state) honest) :
-    2 * stake (effectiveBalanceNat state) core.toFinset ≤
+    2 * stake (effectiveBalanceNat state) core.toFinset + S ≤
       3 * stake (effectiveBalanceNat state) (honest.filter (· ∈ core)) := by
   classical
   set w := effectiveBalanceNat state
@@ -146,7 +149,9 @@ Let `honest` be members of the core read, active at `E + 2`.
 
 Let three times their stake reach twice the read core's stake, plus twice the carry and churn.
 
-Then they hold two thirds of the written core's stake, at the input's effective balances. -/
+Then they hold two thirds of the written core's stake, at the input's effective balances.
+
+A slack `S` added to the margin carries over to the result. -/
 theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq : .pq ≤ fork}
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (computed : processAttestingSetUpdate config update pq = .ok after)
@@ -154,10 +159,11 @@ theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq 
     (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
       isActiveValidator validator (getCurrentEpoch update + 2) = true)
     {churn : Gwei} (churnOk : getCoreEntryChurnLimit config update = .ok churn)
+    (S : Nat)
     (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) ≤
+        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) + S ≤
       3 * stake (effectiveBalanceNat update) honest) :
-    2 * stake (effectiveBalanceNat update) (Models.Network.updateWritten config pq update) ≤
+    2 * stake (effectiveBalanceNat update) (Models.Network.updateWritten config pq update) + S ≤
       3 * stake (effectiveBalanceNat update)
         (honest.filter (· ∈ Models.Network.updateWritten config pq update)) := by
   classical
@@ -220,7 +226,7 @@ theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq 
     simp
   rw [filterEq]
   exact computeCoreIndicesFrom_honestQuorum coreOk previousEpochOk previousOk
-    honest (fun v member => List.mem_toFinset.mp (members member)) active churnOk margin
+    honest (fun v member => List.mem_toFinset.mp (members member)) active churnOk S margin
 
 /-- Two states with the same validators weigh every set alike. -/
 theorem stake_balanceAt_of_validators {fork' : Fork} {state : BeaconState preset fork}
@@ -240,7 +246,9 @@ Under the margin of `updateWritten_honestQuorum`, the honest members hold two th
 
 That is the core the update writes.
 
-The stakes are read at the state after the slot step, which has the update input's validators. -/
+The stakes are read at the state after the slot step, which has the update input's validators.
+
+A slack `S` added to the margin carries over to the result. -/
 theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
     {first last : ForkedBeaconState preset}
     {run : Run config checks first last} {mid update : BeaconState preset fork} {pq : .pq ≤ fork}
@@ -249,15 +257,16 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
     (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
       isActiveValidator validator (getCurrentEpoch update + 2) = true)
     {churn : Gwei} (churnOk : getCoreEntryChurnLimit config update = .ok churn)
+    (S : Nat)
     (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
-        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) ≤
+        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) + S ≤
       3 * stake (effectiveBalanceNat update) honest) :
     ∃ (after : BeaconState preset fork)
       (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩)
       (pre : Run config checks first ⟨fork, mid⟩) (post : Run config checks ⟨fork, after⟩ last),
       run = (pre.snoc (Step.slot computed)).append post ∧
-      2 * stake (fun v => balanceAt after v.toNat) (Models.Network.updateWritten config pq update) ≤
-        3 * stake (fun v => balanceAt after v.toNat)
+      2 * stake (fun v => balanceAt after v.toNat) (Models.Network.updateWritten config pq update) +
+          S ≤ 3 * stake (fun v => balanceAt after v.toNat)
           (honest.filter (· ∈ Models.Network.updateWritten config pq update)) := by
   obtain ⟨after, computed, pre, post, split, same⟩ := input.validators_eq
   obtain ⟨slotRun, next, -, -, -, -, -, updated⟩ := input
@@ -265,7 +274,7 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
     have edge := EpochStage.action_cases.mp updated
     simpa only [EpochStage.Edge, pq, ↓reduceDIte] using edge
   have quorum := updateWritten_honestQuorum lookahead updatedPq honest members active churnOk
-    margin
+    S margin
   refine ⟨after, computed, pre, post, split, ?_⟩
   rw [stake_balanceAt_of_validators (congrArg (·.data) same),
     stake_balanceAt_of_validators (congrArg (·.data) same)]
