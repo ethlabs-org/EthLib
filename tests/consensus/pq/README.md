@@ -161,6 +161,7 @@ The test that writes them also asserts that the bytes are the signatures concate
 They come from `test_pq_signature_list_vectors.py`, with the generator command below run at `f66bfa8c918d4c07161b2ca9a254647a3e400092`, adding `-k signature_list`.
 These three cases keep their bytes: the root of a case is a function of its bytes alone, and none of these types changes at `60f972c2b`.
 The same test passes at `60f972c2b` and writes other bytes, since its attestations name blocks whose state roots hold the new `Validator`.
+Their test passes there, so they meet the fixture rule of pq-orbit-swarm task 395 by the ruling in its issue comment 7722002387, which keeps these bytes.
 
 `minimal/pq/<runner>/<handler>/pyspec_tests/` holds reference tests in `ssz_snappy` encoding.
 The family `pq-reftests` runs them.
