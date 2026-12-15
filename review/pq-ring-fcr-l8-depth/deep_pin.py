@@ -24,8 +24,8 @@ def shared():
 PA = shared()
 # This tool is historical: it prices the former 8,192 ETH cap at sizes 6,144 and 2,048 only.
 # Its own constants are at those values, so it rejects other parameters rather than print a hybrid.
-if (PA.CAP, PA.CORE, PA.SEATS) != (8192, 6144, 2048):
-    sys.exit("deep_pin.py is historical: run it without PIN_CAP, PIN_CORE and PIN_ORBIT")
+if PA.PARAMETERS != PA.HISTORICAL:
+    sys.exit("deep_pin.py is historical: run it with no PIN_ variable set")
 GWEI = PA.GWEI
 # The opening bank and the core entry churn per epoch on mainnet, in ETH.
 OPENING, CHURN = 8192, 512

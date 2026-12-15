@@ -29,9 +29,16 @@ EPOCH = 495_506
 LOOKAHEAD = 4  # MAX_SEED_LOOKAHEAD, mainnet
 INC = GWEI
 # `pinCoreTotal` on mainnet: every seat of the core and the orbit at the cap.
-CORE = int(os.environ.get("PIN_CORE", 6144))
-SEATS = int(os.environ.get("PIN_ORBIT", 2048))
-CAP = int(os.environ.get("PIN_CAP", 8192))
+# It accepts no `PIN_` variable, or exactly the capped set, and refuses everything else.
+PINS = {name: value for name, value in os.environ.items() if name.startswith("PIN_")}
+CAPPED = {"PIN_CAP": "2048", "PIN_CORE": "7168", "PIN_ORBIT": "1024"}
+if PINS not in ({}, CAPPED):
+    sys.exit(
+        "drain.py accepts no PIN_ variable, or exactly PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024"
+    )
+CORE = int(PINS.get("PIN_CORE", 6144))
+SEATS = int(PINS.get("PIN_ORBIT", 2048))
+CAP = int(PINS.get("PIN_CAP", 8192))
 PIN_CORE_TOTAL = (CORE + SEATS) * CAP * GWEI
 MIN_CHURN = 128 * GWEI  # MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
 Q_EXIT = 2**15  # CHURN_LIMIT_QUOTIENT_GLOAS

@@ -19,6 +19,7 @@
 # - inactivity scores 0, nobody slashed, everyone active in E − 1, E and E + 1.
 
 import os
+import sys
 from fractions import Fraction
 from math import isqrt
 
@@ -249,9 +250,18 @@ TERMS_WINDOW = 1
 # The opening bank and the core entry churn per epoch on mainnet, in ETH (pq-orbit 5f07d0fe8).
 # The bank is below three PQ caps, and the churn is the exit churn at the largest PQ total.
 # Before 5f07d0fe8 they were 8,192 and 512 ETH (half the consolidation churn).
-# Set `PIN_OPENING` and `PIN_CORE_CHURN` to reprice, such as 6,144 and 512 under the Electra cap.
+# `PIN_OPENING` and `PIN_CORE_CHURN` may restate them, but only at a published parameter set.
 OPENING = int(os.environ.get("PIN_OPENING", 3 * CAP))
 CORE_CHURN = int(os.environ.get("PIN_CORE_CHURN", EXIT_CHURN))
+
+# The published parameter sets: cap, core, orbit, opening bank and core entry churn, in ETH.
+# The historical one is the default; the capped one is `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`.
+# Every other set is refused, so no script that reads this file prints a hybrid table.
+HISTORICAL = (8192, 6144, 2048, 24576, 2048)
+CAPPED = (2048, 7168, 1024, 6144, 512)
+PARAMETERS = (CAP, CORE, SEATS, OPENING, CORE_CHURN)
+if PARAMETERS not in (HISTORICAL, CAPPED):
+    sys.exit(f"unpublished parameters {PARAMETERS}: use none or {CAPPED} for cap to core churn")
 
 
 def core_charge(depth, opening=None, churn=None):
@@ -801,8 +811,6 @@ def main_credit_max():
 
 
 if __name__ == "__main__":
-    import sys
-
     modes = {
         "block-bound": main_block_bound,
         "candidates": main_candidates,
@@ -812,7 +820,7 @@ if __name__ == "__main__":
     }
     mode = " ".join(sys.argv[1:])
     # The modes' outputs are historical, at the 8,192 ETH cap and the sizes 6,144 and 2,048.
-    # Some of their inputs are constants at those values, so other parameters are rejected.
-    if mode in modes and (CAP, CORE, SEATS) != (8192, 6144, 2048):
-        sys.exit(f"{mode} is historical: run it without PIN_CAP, PIN_CORE and PIN_ORBIT")
+    # Some of their inputs are constants at those values, so the capped set is refused too.
+    if mode in modes and PARAMETERS != HISTORICAL:
+        sys.exit(f"{mode} is historical: run it with no PIN_ variable set")
     modes.get(mode, main)()
