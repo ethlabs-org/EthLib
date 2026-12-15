@@ -12,6 +12,7 @@ Not yet released.
 - **Behaviour change:** from Heze until PQ, `processValidatorPqRegistrationRequest` accepts a consolidation whose source is the target of a pending consolidation, and `processConsolidationRequest` accepts a request into a target that registered a consolidation into another validator (consensus-specs `work/pq-orbit-upstream-ready` 233021b4f).
 - **BREAKING CHANGE, statement change:** `QueueExcluded` and `QueueHolds.excluded` keep only the source half; `admits`, `step` and their readers lose the queue argument; `enqueue` no longer reads the target's registrations; `ConsolidationAccepted` loses `free`. PQ-FORK lists each, old → new.
 - **Removed:** `pendingTarget`, `registeredConsolidation`, `QueueHolds.target_self`, `registrationRequest_refused_of_queued`, `consolidation_refused_of_registered` and `enqueue_orders`.
+- **New control:** `PqRing.QueueOverlapControl`: a consolidation request of `S` into `T` is stored while `X → S` is pending; the code before 233021b4f leaves the state unchanged.
 - **New control:** `enqueue_step_orders_differ`: the two orders of an EL request and a PQ consolidation that names its source end in different entries.
 
 ### Which consolidations the upgrade applies, and in which order (pq-orbit-swarm task 372, second part)
