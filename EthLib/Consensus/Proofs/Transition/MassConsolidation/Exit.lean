@@ -42,12 +42,58 @@ def withdrawableAfter (fork delay withdrawable : Nat) (slashed registered moved 
 def registeredAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
   (pqRegisteredIndices (removeUnfinalizedRegistrations pre)).contains i
 
-/-- Whether index `i` is the source of a pair that the upgrade applies.
+/-- The sources that a fold of transfers drains, in order: those left with no balance.
 
-From ad64fb622 a selected pair above the cap is skipped, and its source is not moved.
--/
+From b2ac52cef only a drained source exits in `apply_upgrade_consolidation`. -/
+def drainedFold : BeaconState preset .hegota → List (ValidatorIndex × ValidatorIndex × Gwei) →
+    List ValidatorIndex
+  | _, [] => []
+  | b, t :: ts =>
+    match applyUpgradeConsolidation b t.1 t.2.1 t.2.2 with
+    | .ok b' =>
+      (if (b'.balances.data[t.1.toNat]?).getD 0 = 0 then [t.1] else []) ++ drainedFold b' ts
+    | .error _ => []
+
+/-- Whether the registration pass on `s` drains index `i`: it is a source left with no balance. -/
+def drainedAt (s : BeaconState preset .hegota) (i : Nat) : Bool :=
+  match upgradeCredentials s with
+  | .ok (creds, _) => (drainedFold creds (appliedTransfers s)).any (·.toNat == i)
+  | .error _ => false
+
+/-- Whether index `i` is a source that the upgrade drains (b2ac52cef).
+
+A source that keeps a remainder is not moved here: `compute_validators` exits it, unregistered.
+
+A skipped pair moves nothing, so its source is not moved either. -/
 def movedAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
-  (appliedConsolidations (removeUnfinalizedRegistrations pre)).any (·.1.toNat == i)
+  drainedAt (removeUnfinalizedRegistrations pre) i
+
+/-- A drained source is the source of an applied transfer. -/
+theorem mem_drainedFold : ∀ {b : BeaconState preset .hegota}
+    {ts : List (ValidatorIndex × ValidatorIndex × Gwei)} {i : ValidatorIndex},
+    i ∈ drainedFold b ts → ∃ t ∈ ts, t.1 = i
+  | _, [], _, member => by simp [drainedFold] at member
+  | b, t :: ts, i, member => by
+    unfold drainedFold at member
+    split at member
+    · rename_i b' _
+      rcases List.mem_append.mp member with here | later
+      · split at here
+        · exact ⟨t, List.mem_cons_self, (List.mem_singleton.mp here).symm⟩
+        · cases here
+      · obtain ⟨u, uIn, named⟩ := mem_drainedFold later
+        exact ⟨u, List.mem_cons_of_mem _ uIn, named⟩
+    · cases member
+
+/-- A moved index is the source of an applied pair. -/
+theorem movedAt_source {pre : BeaconState preset .hegota} {i : Nat} (moved : movedAt pre i = true) :
+    ∃ p ∈ appliedConsolidations (removeUnfinalizedRegistrations pre), p.1.toNat = i := by
+  unfold movedAt drainedAt at moved
+  split at moved
+  · obtain ⟨j, jIn, same⟩ := List.any_eq_true.mp moved
+    obtain ⟨t, tIn, rfl⟩ := mem_drainedFold jIn
+    exact ⟨(t.1, t.2.1), mem_appliedConsolidations_of_transfer tIn, by simpa using same⟩
+  · cases moved
 
 /-! ## One validator through `compute_validators` -/
 
@@ -81,79 +127,122 @@ theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered : Bool} {v w
 
 /-! ## The registration pass -/
 
-/-- A successful transfer rewrites only its source's record, keeping its key and slashed flag.
+/-- The record fields that the threshold pass keeps: the key, both epochs and the slashed flag. -/
+private abbrev kept (v : Validator) : Cryptography.Bls.BLSPubkey × Epoch × Epoch × Bool :=
+  (v.pubkey, v.exitEpoch, v.withdrawableEpoch, v.slashed)
 
-The source's exit and withdrawable epochs become the current epoch. -/
+
+/-- A successful transfer rewrites only its source's record, as `sourceRecord` does.
+
+It keeps the key and the slashed flag. A drained source exits at the current epoch; one with a
+remainder keeps both epochs. -/
 private theorem applyUpgradeConsolidation_validators {b b' : BeaconState preset .hegota}
-    {source target : ValidatorIndex} (ok : applyUpgradeConsolidation b source target = .ok b') :
+    {source target : ValidatorIndex} {amount : Gwei}
+    (ok : applyUpgradeConsolidation b source target amount = .ok b') :
     getCurrentEpoch b' = getCurrentEpoch b ∧
       b'.validatorPqRegistrations = b.validatorPqRegistrations ∧
       b'.validators.data.size = b.validators.data.size ∧
       (∃ v, b.validators.data[source.toNat]? = some v ∧
-        b'.validators.data[source.toNat]? = some { v with
-          effectiveBalance := 0, exitEpoch := getCurrentEpoch b,
-          withdrawableEpoch := getCurrentEpoch b }) ∧
+        b'.validators.data[source.toNat]? = some (sourceRecord preset (getCurrentEpoch b)
+          ((b'.balances.data[source.toNat]?).getD 0) v)) ∧
       ∀ j : Nat, j ≠ source.toNat → b'.validators.data[j]? = b.validators.data[j]? := by
-  obtain ⟨d, b1, b2, sv, -, inc, zero, svOk, set⟩ := applyUpgradeConsolidation_ok ok
+  obtain ⟨b1, b2, sv, bal, inc, dec, svOk, balOk, -, set⟩ := applyUpgradeConsolidation_ok ok
   obtain ⟨_, set1⟩ := increaseBalance_ok inc
   obtain ⟨_, rfl⟩ := setBalance_ok set1
+  unfold decreaseBalance at dec
+  simp only [bind_ok_iff] at dec
+  obtain ⟨_, -, zero⟩ := dec
   obtain ⟨_, rfl⟩ := setBalance_ok zero
+  have balRead := getBalance_eq_ok_iff.mp balOk
   obtain ⟨inside, rfl⟩ := setValidator_ok set
   have read := getValidatorAt_eq_ok_iff.mp ((getValidator_eq_getValidatorAt _ _) ▸ svOk)
-  refine ⟨rfl, rfl,
-    by simp [BeaconState.putValidator, BeaconState.putBalance], ⟨sv, read, ?_⟩, fun j other => ?_⟩
-  · simp [BeaconState.putValidator, BeaconState.putBalance]
+  refine ⟨by simp [getCurrentEpoch, BeaconState.putValidator, BeaconState.putBalance], rfl,
+    by simp [BeaconState.putValidator, BeaconState.putBalance], ⟨sv, ?_, ?_⟩, fun j other => ?_⟩
+  · simpa [BeaconState.putBalance] using read
+  · have balRead' : ((BeaconState.putValidator _ _ inside (sourceRecord preset (getCurrentEpoch b)
+        bal sv)).balances.data[source.toNat]?).getD 0 = bal := by
+      simp only [BeaconState.putValidator] at balRead ⊢
+      rw [balRead]; rfl
+    rw [balRead']
+    simp [BeaconState.putValidator]
   · simp [BeaconState.putValidator, BeaconState.putBalance, Ne.symm other]
 
-/-- A successful fold of transfers exits each of its sources at the epoch `F` it runs at.
+/-- A successful fold of transfers exits each source it drains at the epoch `F` it runs at.
 
-It keeps every other record, the keys, the registrations and the size of the registry. -/
+It keeps the key, both epochs and the slashed flag of every other record, a source that keeps a
+remainder included, and the registrations and the size of the registry. -/
 private theorem foldlM_applyUpgradeConsolidation_validators {F : Epoch} :
-    ∀ {es : List (ValidatorIndex × ValidatorIndex)} {b b' : BeaconState preset .hegota},
+    ∀ {es : List (ValidatorIndex × ValidatorIndex × Gwei)} {b b' : BeaconState preset .hegota},
       getCurrentEpoch b = F →
-      es.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) b = .ok b' →
+      es.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) b = .ok b' →
       b'.validatorPqRegistrations = b.validatorPqRegistrations ∧
         b'.validators.data.size = b.validators.data.size ∧
         (∀ j : Nat, (b'.validators.data[j]?).map Validator.pubkey =
           (b.validators.data[j]?).map Validator.pubkey) ∧
-        (∀ j : Nat, es.any (·.1.toNat == j) = true →
+        (∀ j : Nat, (drainedFold b es).any (·.toNat == j) = true →
           ∃ v, b'.validators.data[j]? = some v ∧ v.exitEpoch = F ∧ v.withdrawableEpoch = F) ∧
-        ∀ j : Nat, es.any (·.1.toNat == j) = false → b'.validators.data[j]? = b.validators.data[j]?
+        ∀ j : Nat, (drainedFold b es).any (·.toNat == j) = false →
+          (b'.validators.data[j]?).map kept = (b.validators.data[j]?).map kept
   | [], b, b', _, ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
     subst ok
-    simp
-  | (s, t) :: es, b, b', epoch, ok => by
+    simp [drainedFold]
+  | t :: es, b, b', epoch, ok => by
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨mid, step, rest⟩ := ok
     obtain ⟨midEpoch, midRegs, midSize, ⟨v, read, written⟩, others⟩ :=
       applyUpgradeConsolidation_validators step
-    obtain ⟨regs, size, keys, moved, kept⟩ :=
+    obtain ⟨regs, size, keys, moved, keptRest⟩ :=
       foldlM_applyUpgradeConsolidation_validators (midEpoch.trans epoch) rest
-    -- The step rewrites only index `s`, and keeps its key.
+    have drained : drainedFold b (t :: es) =
+        (if (mid.balances.data[t.1.toNat]?).getD 0 = 0 then [t.1] else []) ++ drainedFold mid es := by
+      simp [drainedFold, step]
+    rw [drained]
+    -- The step writes only the source, as `sourceRecord`: the key stays, and the epochs stay or
+    -- become `F`.
+    have sourceKey : (sourceRecord preset (getCurrentEpoch b)
+        ((mid.balances.data[t.1.toNat]?).getD 0) v).pubkey = v.pubkey := by
+      unfold sourceRecord; split <;> rfl
     have midKeys : ∀ j : Nat, (mid.validators.data[j]?).map Validator.pubkey =
         (b.validators.data[j]?).map Validator.pubkey := by
       intro j
-      by_cases same : j = s.toNat
-      · subst same
-        rw [read, written]
-        rfl
+      by_cases same : j = t.1.toNat
+      · subst same; rw [read, written]; simp [sourceKey]
       · rw [others j same]
     refine ⟨regs.trans midRegs, size.trans midSize, fun j => (keys j).trans (midKeys j), ?_, ?_⟩
     · intro j named
-      cases later : es.any (·.1.toNat == j)
-      · have same : s.toNat = j := by simpa [later] using named
-        subst same
-        rw [kept _ later, written]
-        exact ⟨_, rfl, epoch, epoch⟩
+      simp only [List.any_append, Bool.or_eq_true] at named
+      cases later : (drainedFold mid es).any (·.toNat == j)
+      · rw [later] at named
+        split at named
+        · rename_i empty
+          have same : t.1.toNat = j := by simpa using named
+          subst same
+          have kept' := keptRest t.1.toNat later
+          rw [written] at kept'
+          cases found : b'.validators.data[t.1.toNat]? with
+          | none => simp [found] at kept'
+          | some w =>
+            simp only [found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at kept'
+            refine ⟨w, rfl, ?_, ?_⟩
+            · rw [kept'.2.1]; unfold sourceRecord; simp [empty, epoch]
+            · rw [kept'.2.2.1]; unfold sourceRecord; simp [empty, epoch]
+        · simp at named
       · exact moved j later
     · intro j unnamed
-      simp only [List.any_cons, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at unnamed
-      rw [kept j unnamed.2, others j (Ne.symm unnamed.1)]
-
-/-- The record fields that the threshold pass keeps: the key, both epochs and the slashed flag. -/
-private abbrev kept (v : Validator) : Cryptography.Bls.BLSPubkey × Epoch × Epoch × Bool :=
-  (v.pubkey, v.exitEpoch, v.withdrawableEpoch, v.slashed)
+      simp only [List.any_append, Bool.or_eq_false_iff] at unnamed
+      rw [keptRest j unnamed.2]
+      by_cases same : j = t.1.toNat
+      · subst same
+        -- The source keeps a remainder here, so the step keeps its epochs.
+        have full : ¬ (mid.balances.data[t.1.toNat]?).getD 0 = 0 := by
+          intro empty
+          have := unnamed.1
+          simp [empty] at this
+        rw [read, written]
+        unfold sourceRecord
+        simp [full]
+      · rw [others j same]
 
 /-- The registrations, the size of the registry and the fields of `kept` are those of `first`. -/
 private def KeptFrom (first b : BeaconState preset .hegota) : Prop :=
@@ -182,21 +271,22 @@ private theorem KeptFrom.write {targets : List ValidatorIndex}
   · rw [← held]
     simp [BeaconState.putValidator, Ne.symm here]
 
-/-- A successful registration pass exits each selected source at the epoch of `pre`.
+/-- A successful registration pass exits each source it drains at the epoch of `pre`.
 
 It keeps the keys, the registrations and the size of the registry.
 
-It keeps the epochs and the slashed flag of every other validator. -/
+It keeps the epochs and the slashed flag of every other validator, a source with a remainder
+included. -/
 private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     merged.validatorPqRegistrations = pre.validatorPqRegistrations ∧
       merged.validators.data.size = pre.validators.data.size ∧
       (∀ j : Nat, (merged.validators.data[j]?).map Validator.pubkey =
         (pre.validators.data[j]?).map Validator.pubkey) ∧
-      (∀ j : Nat, (appliedConsolidations pre).any (·.1.toNat == j) = true →
+      (∀ j : Nat, drainedAt pre j = true →
         ∃ v, merged.validators.data[j]? = some v ∧
           v.exitEpoch = getCurrentEpoch pre ∧ v.withdrawableEpoch = getCurrentEpoch pre) ∧
-      ∀ j : Nat, (appliedConsolidations pre).any (·.1.toNat == j) = false →
+      ∀ j : Nat, drainedAt pre j = false →
         (merged.validators.data[j]?).map kept = (pre.validators.data[j]?).map kept := by
   obtain ⟨creds, thresholds, first, credsOk, -, transfers, steps⟩ :=
     mergeConsolidationRegistrations_ok ok
@@ -208,6 +298,8 @@ private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconS
   obtain ⟨regs1, size1, keys1, moved1, kept1⟩ :=
     foldlM_applyUpgradeConsolidation_validators epoch0 transfers
   obtain ⟨out, steps⟩ := steps
+  have dAt : ∀ j, drainedAt pre j = (drainedFold creds (appliedTransfers pre)).any (·.toNat == j) :=
+    fun j => by simp [drainedAt, credsOk]
   obtain ⟨regs2, size2, kept2⟩ := (raiseThresholds_invariant good (KeptFrom first)
     (fun _ _ _ _ _ _ held read set written => held.write read set written)
     ⟨rfl, rfl, fun _ => rfl⟩ steps).1
@@ -217,7 +309,7 @@ private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconS
     have pubkeys0 := congrArg (Option.map Prod.fst) (kept0 j)
     simp only [Option.map_map] at pubkeys pubkeys0
     exact pubkeys.trans ((keys1 j).trans pubkeys0)
-  · obtain ⟨v, read, exit, withdrawable⟩ := moved1 j named
+  · obtain ⟨v, read, exit, withdrawable⟩ := moved1 j (by rw [← dAt]; exact named)
     have same := kept2 j
     rw [read] at same
     cases found : merged.validators.data[j]? with
@@ -225,7 +317,7 @@ private theorem mergeConsolidationRegistrations_validators {pre merged : BeaconS
     | some w =>
       simp only [found, Option.map_some, Option.some.injEq, Prod.mk.injEq] at same
       exact ⟨w, rfl, same.2.1.trans exit, same.2.2.1.trans withdrawable⟩
-  · rw [kept2 j, kept1 j unnamed, kept0 j]
+  · rw [kept2 j, kept1 j (by rw [← dAt]; exact unnamed), kept0 j]
 
 /-- Two states with the same registrations and keys keep the same self-registrations. -/
 private theorem upgradeValidatorRegistrations_congr {a b : BeaconState preset .hegota}
@@ -302,17 +394,16 @@ theorem upgradeToPq_epochs {config : Config} {pre : BeaconState preset .hegota}
       cases registeredAt pre i <;> cases merged.validators.data[i].slashed <;>
         simp [exitAfter, withdrawableAfter, e, d]
 
-/-- Moved: an applied source leaves the upgrade with both epochs at the upgrade epoch.
+/-- Moved: a drained source leaves the upgrade with both epochs at the upgrade epoch (b2ac52cef).
 
-It needs no premise on owners, activation or slashing, and the source is in the registry. -/
+It needs no premise on owners, activation or slashing, and the source is in the registry.
+
+A source that keeps a remainder is not moved: `upgradeToPq_epochs` gives its epochs. -/
 theorem upgradeToPq_epochs_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    {source : ValidatorIndex} (moved : movedAt pre source.toNat = true) :
     ∃ w, post.validators.data[source.toNat]? = some w ∧
       w.exitEpoch = getCurrentEpoch pre ∧ w.withdrawableEpoch = getCurrentEpoch pre := by
-  have moved : movedAt pre source.toNat = true :=
-    List.any_eq_true.mpr ⟨_, selected, by simp⟩
   -- The transfer read the source's record, so the source is in the registry.
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨-, size, -, written, -⟩ := mergeConsolidationRegistrations_validators merge
@@ -446,8 +537,8 @@ theorem upgradeToPq_epochs_of_stale {config : Config} {pre : BeaconState preset 
     exact absurd self entry
   · cases moved : movedAt pre r.validatorIndex.toNat
     · rfl
-    obtain ⟨p, member, named⟩ := List.any_eq_true.mp moved
-    exact absurd (UInt64.toNat_inj.mp (by simpa using named)) (unselected p member)
+    obtain ⟨p, member, named⟩ := movedAt_source moved
+    exact absurd (UInt64.toNat_inj.mp named) (unselected p member)
 
 /-- Self: with distinct owners, a validator with a surviving self-registration keeps its epochs.
 
@@ -463,12 +554,12 @@ theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState pr
   have unmoved : movedAt pre i = false := by
     cases moved : movedAt pre i
     · rfl
-    obtain ⟨⟨source, target⟩, member, named⟩ := List.any_eq_true.mp moved
+    obtain ⟨⟨source, target⟩, member, named⟩ := movedAt_source moved
     obtain ⟨apart, r, rIn, -, rSource, rTarget, -⟩ :=
       (mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff owners).mp
         ((appliedConsolidations_sublist _).subset member)
     obtain ⟨t, tIn, self, tNamed⟩ := exists_of_registeredAt registered
-    have sourceNamed : source.toNat = i := by simpa using named
+    have sourceNamed : source.toNat = i := named
     have same := eq_of_owner owners rIn tIn (by rw [rSource, tNamed, sourceNamed])
     subst same
     exact absurd (rSource.symm.trans (self.symm.trans rTarget)) apart
