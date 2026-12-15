@@ -48,7 +48,7 @@ def pq_config(name: str) -> dict[str, JsonValue]:
         "PQ_FORK_VERSION": {"mainnet": "0xef000000", "minimal": "0xef000001"}[name],
         "PQ_FORK_EPOCH": "18446744073709551615",
         "UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY": "16384",
-        # From configs/{name}.yaml of pq-orbit at fb56b74f1.
+        # From configs/{name}.yaml of pq-orbit since pq-orbit-swarm task 453; task 452 pins it.
         "CORE_SIZE": "7168",
         "ORBIT_SIZE": "1024",
         # From configs/{name}.yaml of the PQ spec at 2536cc1d6.
@@ -68,7 +68,7 @@ def pq_preset(name: str) -> dict[str, JsonValue]:
         "MAX_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "1024", "minimal": "128"}[name],
         # From presets/{name}/pq.yaml of the PQ spec at 55b1cd6c3.
         "MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "64"}[name],
-        # From presets/{name}/pq.yaml of pq-orbit at eda0e51e7.
+        # From presets/{name}/pq.yaml of pq-orbit since pq-orbit-swarm task 453; task 452 pins it.
         "MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK": {"mainnet": "128", "minimal": "16"}[name],
         "MAX_ATTESTER_SLASHINGS_PQ": {"mainnet": "64", "minimal": "32"}[name],
         "MAX_VOLUNTARY_EXIT_REQUESTS_PER_PAYLOAD": "16",
