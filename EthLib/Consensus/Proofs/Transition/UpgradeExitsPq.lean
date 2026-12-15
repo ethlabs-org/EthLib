@@ -373,6 +373,189 @@ theorem upgradeToPq_topUp_status {pre : BeaconState preset .hegota}
   rw [found]
   simp only [exiting, decide_true]
 
+/-! ## The lead's points on the carried entries -/
+
+/-- **(a) The removing step.**
+
+The queued partial withdrawal of an exiting validator is removed with no withdrawal appended.
+
+The withdrawals so far and the next withdrawal index stay, and the read count rises by one.
+
+So the entry pays nothing, and the balance stays for the sweep: no loss and no second payment. -/
+theorem getPendingPartialWithdrawals_loop_exiting {fork : Fork} {state : BeaconState preset fork}
+    {prior : Array Withdrawal} {epoch : Epoch} {limit : Nat} {pending : PendingPartialWithdrawal}
+    {rest : List PendingPartialWithdrawal} {withdrawals : Array Withdrawal}
+    {withdrawalIndex : WithdrawalIndex} {processed : Nat} {validator : Validator} {balance : Gwei}
+    (ready : pending.withdrawableEpoch ≤ epoch) (room : prior.size + withdrawals.size < limit)
+    (found : getValidator state pending.validatorIndex = .ok validator)
+    (left : getBalanceAfterWithdrawals state pending.validatorIndex (prior ++ withdrawals) =
+      .ok balance)
+    (exiting : validator.exitEpoch < FAR_FUTURE_EPOCH) :
+    getPendingPartialWithdrawals.loop state prior epoch limit (pending :: rest) withdrawals
+        withdrawalIndex processed =
+      getPendingPartialWithdrawals.loop state prior epoch limit rest withdrawals withdrawalIndex
+        (processed + 1) := by
+  have notWaiting :
+      ¬ (epoch < pending.withdrawableEpoch ∨ limit ≤ prior.size + withdrawals.size) := by
+    rintro (waiting | full)
+    · exact absurd waiting (UInt64.not_lt.mpr ready)
+    · omega
+  rw [getPendingPartialWithdrawals.loop]
+  simp only [notWaiting, ↓reduceIte, found, left, liftAccessor, Except.mapError, bind,
+    Except.bind, isEligibleForPartialWithdrawals_of_exiting (preset := preset) (balance := balance)
+      exiting, Bool.false_eq_true]
+
+/-- **(b) A deposit to a validator that exits, at any later state.**
+
+A deposit that reaches an exiting validator has status `(true, W < next)` (`depositTargetStatus`).
+
+It is postponed until `W < next`, that is, until the pending-deposit pass at the end of epoch `W`.
+
+The sweep can pay the validator's balance from epoch `W`, before that pass credits the deposit.
+
+The next sweep pass over the validator then pays the deposit, after the balance: it is not lost.
+-/
+theorem depositTargetStatus_of_exiting {fork : Fork} {state : BeaconState preset fork}
+    {nextEpoch : Epoch} {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    {position : Nat}
+    {validator : Validator}
+    (reaches : depositTargetPosition state pubkey withdrawalCredentials = some position)
+    (fits : position < 2 ^ 64)
+    (found : state.validators.data[position]? = some validator)
+    (exiting : validator.exitEpoch < FAR_FUTURE_EPOCH) :
+    depositTargetStatus state nextEpoch pubkey withdrawalCredentials =
+      .ok (true, decide (validator.withdrawableEpoch < nextEpoch)) := by
+  have read : getValidator state position.toUInt64 = .ok validator := by
+    rw [getValidator_eq_ok_iff, Nat.toUInt64, UInt64.toNat_ofNat_of_lt' fits]
+    exact found
+  simp only [depositTargetStatus, reaches, ofNatChecked_of_lt fits, bind, Except.bind, pure,
+    Except.pure, liftArith, Except.mapError]
+  rw [read]
+  simp only [exiting, decide_true]
+
+/-- **(c) The threshold case of a consolidation source (pq-orbit c9ff9d9a8).**
+
+Take a source that the upgrade exits, unslashed, with booked withdrawable epoch `W > F + D`.
+
+Here `D` is `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY` (16,384 epochs on mainnet).
+
+Take a keyed entry ahead of it, unslashed, with booked withdrawable epoch `W' > F + D + 1`.
+
+After the upgrade the source is withdrawable at `F + D`, and the entry ahead keeps `W'`.
+
+So at epoch `F + D` the pass stops at the entry ahead, while the source is fully withdrawable.
+
+Its consolidation has not run, and the sweep pays its balance to its own address. -/
+theorem upgradeToPq_source_threshold {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i a : Nat}
+    {v w va wa : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) (unkeyed : upgradeKeyed pre i = false)
+    (unslashed : v.slashed = false)
+    (late : getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY <
+      v.withdrawableEpoch)
+    (aheadBefore : pre.validators.data[a]? = some va)
+    (aheadAfter : post.validators.data[a]? = some wa) (keyed : upgradeKeyed pre a = true)
+    (aheadLate : getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1 <
+      va.withdrawableEpoch) :
+    w.withdrawableEpoch =
+        getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY ∧
+      wa.withdrawableEpoch = va.withdrawableEpoch ∧
+      getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY + 1 <
+        wa.withdrawableEpoch := by
+  have withdrawable := upgradeToPq_source_withdrawable ok before after unkeyed unslashed
+  have aheadSame := (upgradeToPq_partition ok aheadBefore).symm.trans aheadAfter
+  cases Option.some.inj aheadSame
+  have kept : (upgradedValidator config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+      (getCurrentEpoch pre) (upgradeKeyed pre a)
+      (upgradePqData (removeUnfinalizedPqRegistrations pre) a) va).withdrawableEpoch =
+        va.withdrawableEpoch := by
+    rw [keyed]
+    rfl
+  refine ⟨?_, kept, kept ▸ aheadLate⟩
+  rw [withdrawable, UInt64.min_def]
+  simp [UInt64.not_le.mpr late]
+
+/-- **(c) Below the threshold the source moves as booked.**
+
+With `W ≤ F + D` the upgrade keeps the source's booked withdrawable epoch.
+
+So its consolidation runs when it would have. -/
+theorem upgradeToPq_source_below_threshold {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (after : post.validators.data[i]? = some w) (unkeyed : upgradeKeyed pre i = false)
+    (unslashed : v.slashed = false)
+    (below : v.withdrawableEpoch ≤
+      getCurrentEpoch pre + config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY) :
+    w.withdrawableEpoch = v.withdrawableEpoch := by
+  rw [upgradeToPq_source_withdrawable ok before after unkeyed unslashed]
+  rw [UInt64.min_def]
+  simp [below]
+
+/-- **(c) After the sweep, the consolidation moves nothing.**
+
+Once the sweep has paid the source's whole balance, the pass moves `min(0, e) = 0` to the target.
+-/
+theorem passPendingConsolidations_moves_zero {fork : Fork} {nextEpoch : Epoch}
+    {state : BeaconState preset fork} {consolidation : PendingConsolidation}
+    {rest : List PendingConsolidation} {source : Validator}
+    (found : getValidator state consolidation.sourceIndex = .ok source)
+    (unslashed : source.slashed = false) (ready : source.withdrawableEpoch ≤ nextEpoch)
+    (paid : getBalance state consolidation.sourceIndex = .ok 0) :
+    passPendingConsolidations nextEpoch state (consolidation :: rest) = (do
+      let state ← liftAccessor (decreaseBalance state consolidation.sourceIndex 0)
+      let state ← liftAccessor (increaseBalance state consolidation.targetIndex 0)
+      let (state, read) ← passPendingConsolidations nextEpoch state rest
+      return (state, read + 1)) := by
+  rw [passPendingConsolidations_moves found unslashed ready]
+  have zero : min (0 : Gwei) source.effectiveBalance = 0 := by
+    rw [UInt64.min_def]
+    split
+    · rfl
+    · rename_i above
+      exact absurd (UInt64.zero_le (a := source.effectiveBalance)) above
+  simp only [paid, liftAccessor, Except.mapError, bind, Except.bind, zero]
+
+/-! ## A kernel control of the threshold case -/
+
+/-- The mainnet delay `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`, 16,384 epochs. -/
+def controlDelay : Epoch := 16384
+
+/-- The upgrade epoch of the control. -/
+def controlEpoch : Epoch := 1000
+
+/-- A validator with execution credentials booked as a consolidation source.
+
+Its exit is at epoch `exit`, and it becomes withdrawable 256 epochs later. -/
+def controlSource (exit : Epoch) : Validator :=
+  ⟨⟨Vector.replicate 48 1⟩, Vector.ofFn fun i => if i.val = 0 then 1 else 0, 32000000000, false,
+    0, 0, exit, exit + 256, Validator.zeroKey, Validator.zeroKey⟩
+
+/-- **Kernel control of the threshold case.**
+
+The entry ahead is keyed, booked to exit at `F + 20,000`.
+
+The source behind it is not keyed, booked to exit at `F + 20,001`.
+
+After the upgrade, at epoch `F + 16,384` the entry ahead is not withdrawable by the next epoch.
+
+So the pass stops there (`passPendingConsolidations_blocked`).
+
+The source is fully withdrawable at that epoch with any positive balance, so the sweep pays it.
+
+Without the upgrade both would wait until `F + 20,256`. -/
+theorem threshold_control :
+    let ahead := upgradedValidator controlDelay controlEpoch true none
+      (controlSource (controlEpoch + 20000))
+    let source := upgradedValidator controlDelay controlEpoch false none
+      (controlSource (controlEpoch + 20001))
+    controlEpoch + controlDelay + 1 < ahead.withdrawableEpoch ∧
+      source.withdrawableEpoch = controlEpoch + controlDelay ∧
+      isFullyWithdrawableValidator .pq source 1 (controlEpoch + controlDelay) = true ∧
+      isFullyWithdrawableValidator .pq (controlSource (controlEpoch + 20001)) 1
+        (controlEpoch + controlDelay) = false := by
+  decide +kernel
+
 /-! ## The summary -/
 
 /-- **What the upgrade to PQ does to the validators, on the base branch.**
