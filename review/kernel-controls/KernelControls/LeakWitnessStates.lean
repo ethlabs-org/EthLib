@@ -12,12 +12,13 @@ A kernel module checks each step between two of them, so no module repeats anoth
 - `cN`: the state at slot `N` after `processSlot`.
 - `e87`, `e95`: after `processEpoch` as well, the two crossings.
 - `sN`: the state at slot `N`, the cached or crossed state with the slot moved on.
-- `h98`, `x98`, `r98`, `sF`: after each stage of the block of slot 98.
-  Its parent payload is empty, so that stage keeps `s98`.
+- `h98`, `x98`, `r98`, `sF`: after each stage of the block of slot 98; its parent payload is empty.
 
 Each state root is left as the term `processSlot` computes, not written out.
 
 No step compares a state root, so the kernel never hashes a whole state.
+
+The other steps keep the state roots, which a frame lemma shows rather than the kernel.
 -/
 
 namespace EthLib.Consensus.LeakWitness
@@ -419,6 +420,9 @@ def c97 : BeaconState Preset.minimal .pq := { s97 with
 
 /-- The state at slot 98. -/
 def s98 : BeaconState Preset.minimal .pq := { c97 with slot := 98 }
+
+/-- The block of slot 98, with the attestations of slots 88, 91, 92 and 93. -/
+def block98 : BeaconBlock Preset.minimal .pq := block s98 [88, 91, 92, 93] (by decide)
 
 /-- The state at slot 98 after the header of its block (`processBlockHeader`). -/
 def h98 : BeaconState Preset.minimal .pq := { s98 with

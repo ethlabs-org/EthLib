@@ -32,6 +32,12 @@ open Base Uint64 StatePrinter
 /-- The configuration of the witness: minimal, with the forks at epochs 1 to 8 and PQ at 10. -/
 abbrev config : Config := ScheduledConfigControl.member
 
+/-- Gloas precedes PQ, as one proof term, so that terms that use it agree syntactically. -/
+theorem gloasPq : Base.Fork.glamsterdam ≤ .pq := by decide
+
+/-- Bellatrix precedes PQ, as one proof term. -/
+theorem bellatrixPq : Base.Fork.bellatrix ≤ .pq := by decide
+
 /-- The set of an epoch, with all eight validators in the core and an empty orbit. -/
 def set (epoch : Epoch) : AttestingSet Preset.minimal :=
   ⟨epoch, ⟨#[0, 1, 2, 3, 4, 5, 6, 7], by decide⟩, ⟨#[], by decide⟩, 0⟩
