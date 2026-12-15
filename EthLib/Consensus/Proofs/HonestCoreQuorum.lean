@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.CoreDisplacement
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.CoreChain
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinKeyPath
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -220,5 +221,54 @@ theorem updateWritten_honestQuorum {update after : BeaconState preset fork} {pq 
   rw [filterEq]
   exact computeCoreIndicesFrom_honestQuorum coreOk previousEpochOk previousOk
     honest (fun v member => List.mem_toFinset.mp (members member)) active churnOk margin
+
+/-- Two states with the same validators weigh every set alike. -/
+theorem stake_balanceAt_of_validators {fork' : Fork} {state : BeaconState preset fork}
+    {other : BeaconState preset fork'} (same : other.validators.data = state.validators.data)
+    (S : Finset ValidatorIndex) :
+    stake (fun v => balanceAt other v.toNat) S = stake (effectiveBalanceNat state) S := by
+  refine stake_congr fun v _ => ?_
+  rw [Models.Network.effectiveBalanceNat_eq_balanceAt]
+  unfold balanceAt
+  rw [same]
+
+/-- **A run's update keeps the honest two thirds at the state after its slot.**
+
+Take an attesting-set update of a run, at its step from `mid`.
+
+Under the margin of `updateWritten_honestQuorum`, the honest members hold two thirds of it.
+
+That is the core the update writes.
+
+The stakes are read at the state after the slot step, which has the update input's validators. -/
+theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
+    {first last : ForkedBeaconState preset}
+    {run : Run config checks first last} {mid update : BeaconState preset fork} {pq : .pq ≤ fork}
+    (input : Models.Network.Run.UpdateAt run mid update) (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (honest : Finset ValidatorIndex) (members : honest ⊆ Models.Network.updateRead pq update)
+    (active : ∀ v ∈ honest, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true)
+    {churn : Gwei} (churnOk : getCoreEntryChurnLimit config update = .ok churn)
+    (margin : 2 * stake (effectiveBalanceNat update) (Models.Network.updateRead pq update) +
+        2 * ((update.coreEntryBalance pq).toNat + churn.toNat) ≤
+      3 * stake (effectiveBalanceNat update) honest) :
+    ∃ (after : BeaconState preset fork)
+      (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩)
+      (pre : Run config checks first ⟨fork, mid⟩) (post : Run config checks ⟨fork, after⟩ last),
+      run = (pre.snoc (Step.slot computed)).append post ∧
+      2 * stake (fun v => balanceAt after v.toNat) (Models.Network.updateWritten config pq update) ≤
+        3 * stake (fun v => balanceAt after v.toNat)
+          (honest.filter (· ∈ Models.Network.updateWritten config pq update)) := by
+  obtain ⟨after, computed, pre, post, split, same⟩ := input.validators_eq
+  obtain ⟨slotRun, next, -, -, -, -, -, updated⟩ := input
+  have updatedPq : processAttestingSetUpdate config update pq = .ok next := by
+    have edge := EpochStage.action_cases.mp updated
+    simpa only [EpochStage.Edge, pq, ↓reduceDIte] using edge
+  have quorum := updateWritten_honestQuorum lookahead updatedPq honest members active churnOk
+    margin
+  refine ⟨after, computed, pre, post, split, ?_⟩
+  rw [stake_balanceAt_of_validators (congrArg (·.data) same),
+    stake_balanceAt_of_validators (congrArg (·.data) same)]
+  exact quorum
 
 end EthLib.Consensus
