@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
+public import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
 
@@ -347,5 +348,58 @@ theorem idleFall_le_idleDue_on_branch {g : ForkedBeaconState preset}
   simp only [idleFall, ↓reduceDIte, cast_eq, out, ↓reduceIte]
   simp only [balanceAt, effectiveAt] at bound ⊢
   omega
+
+/-- **At an end of a branch run, the end's own window bounds the rises and the clean falls.**
+
+The window is the end's fixed epoch, `activityFixedEpoch z`, a function of the end's epoch.
+
+Keys upcoming at `z` for it rise by at most the end's kept rise there.
+
+Those also unslashed after the end fall by at most the end's falls there.
+
+It is `PinBranchDrift.end_bounds` read from the end's own epoch start. -/
+theorem end_bounds_own_window {g : ForkedBeaconState preset}
+    {b split last : BeaconState preset .pq} {windowEnd : Epoch}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
+    (hysteresis : Hysteresis b)
+    (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
+    (fixed : windowEnd ≤ activityFixedEpoch b)
+    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+    {z anc : BeaconState preset .pq} {w : ForkedBeaconState preset}
+    (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (member : full.Contains (Step.slot computed))
+    (cross : getCurrentEpoch z < getCurrentEpoch w.state)
+    (within : z.RegistryWithinLimit) :
+    (∀ V : Finset ValidatorIndex,
+      (∀ v ∈ V, pinUpcomingAt z (activityFixedEpoch z) v.toNat = true) →
+      ∑ v ∈ V, (effectiveAt w v.toNat - balanceAt z v.toNat) ≤
+        (pinEndGainLoss config z anc (activityFixedEpoch z)).keptRise) ∧
+    (∀ C : Finset ValidatorIndex,
+      (∀ v ∈ C, pinUpcomingAt z (activityFixedEpoch z) v.toNat = true) →
+      (∀ v ∈ C, ((w.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false) →
+      ∑ v ∈ C, (balanceAt z v.toNat - effectiveAt w v.toNat) ≤
+        (pinEndGainLoss config z anc (activityFixedEpoch z)).falls) := by
+  obtain ⟨pre, -, -⟩ := Run.contains_split full (Step.slot computed) member
+  obtain ⟨st, ⟨toSt⟩, ⟨fromSt⟩, banded, slotSt, epochM, -⟩ :=
+    PinBranchDrift.epochStart_of_branch genesis bands caps activation toB toSplit hysteresis
+      startSlot splitEpoch fixed pre
+  -- The end's window is the fixed epoch of its own epoch start.
+  have fixedSt : activityFixedEpoch z ≤ activityFixedEpoch st :=
+    UInt64.le_iff_toNat_le.mpr (by
+      rw [activityFixedEpoch_toNat, activityFixedEpoch_toNat, ← epochM])
+  have afterPq : w.fork = .pq :=
+    PinBranchDrift.eq_pq_of_le (fork_le_of_chainSteps (pre.snoc (Step.slot computed)).chainSteps)
+  obtain ⟨wf, ws⟩ := w
+  dsimp only at afterPq
+  subst afterPq
+  exact PinBranchDrift.end_bounds genesis bands withdrawDelay caps activation window delays toSt
+    .nil banded slotSt rfl fixedSt (fromSt.snoc (Step.slot computed)) computed
+    (.last fromSt (Step.slot computed)) cross within
 
 end EthLib.Consensus.Models.Network
