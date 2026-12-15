@@ -83,6 +83,125 @@ theorem capAt_cases {s : ForkedBeaconState preset} (electra : .pectra ≤ s.fork
   · exact .inr rfl
   · exact .inl rfl
 
+/-- From PQ, a slot keeps the cap of each position of its first state's registry.
+
+The epoch keeps every withdrawal credential, and from PQ no upgrade runs. -/
+theorem capAt_of_slot {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork) {i : Nat}
+    (inside : i < m.state.validators.data.size) : StakeFall.capAt n i = StakeFall.capAt m i := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
+  have found : m.state.validators.data[i]? = some m.state.validators.data[i] :=
+    Array.getElem?_eq_getElem inside
+  obtain ⟨w, read, sameW⟩ : ∃ w, advanced.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = m.state.validators.data[i].withdrawalCredentials := by
+    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
+    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
+      rw [cachedEq, processEpoch_of_altair altair] at epochOk
+      exact processEpochAltair_credentials epochOk found
+    · rw [AdvanceSlotRun.result, same, cachedEq]
+      exact ⟨_, found, rfl⟩
+  simp only [StakeFall.capAt, read, found, Option.map_some, Option.getD_some,
+    withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+    isCompoundingWithdrawalCredential, sameW]
+  rfl
+
+/-- A block's credits to one validator beyond sync rewards and deposits, read at its end `y`.
+
+They are its proposer credit and whistleblower rewards (`Run.balanceCorrections_of_same_epoch`). -/
+noncomputable def blockCreditBound (config : Config) (y : ForkedBeaconState preset) : Nat :=
+  let state := y.state
+  let p := parameters preset y.fork
+  let positions := Finset.range state.validators.data.size
+  let validator (i : ℕ) := state.validators.data[i]?
+  let effective (i : ℕ) := balanceAt state i
+  let current (i : ℕ) := isActiveAt state (getCurrentEpoch state) i
+  let before (i : ℕ) := isActiveAt state (getPreviousEpoch state) i
+  let recent (i : ℕ) := before i || current i
+  let slashed (i : ℕ) := ((validator i).map (·.slashed)).getD false
+  let totalGwei := (getBaseRewardTotal config state).toOption.getD 0
+  let base (i : ℕ) := max
+    ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getPreviousEpoch state)).toOption.getD
+      0).toNat
+    ((attesterRewardAt state totalGwei (UInt64.ofNat i) (getCurrentEpoch state)).toOption.getD
+      0).toNat
+  (∑ i ∈ positions with recent i, base i) +
+    (∑ i ∈ positions with slashed i, effective i) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+
+/-- From PQ, a step that changes a cap leaves the balance within the activation balance.
+
+It is above it by at most `blockCreditBound` at the step's end.
+
+The step is a block, since a slot keeps every cap (`capAt_of_slot`).
+
+The block's switch to compounding queues the excess as a deposit (`queueExcessActiveBalance`).
+
+From PQ no block credits a sync reward or a deposit.
+
+So only the proposer and whistleblower credits stay. -/
+theorem actualBalanceAt_le_of_cap_step {g m n : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g m) (step : Step config checks m n) (pq : .pq ≤ m.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} (inside : v.toNat < m.state.validators.data.size)
+    (changed : StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat) :
+    actualBalanceAt n v.toNat ≤
+      preset.MIN_ACTIVATION_BALANCE.toNat + blockCreditBound config n := by
+  have stepLe := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
+  by_cases crossing : getCurrentEpoch m.state < getCurrentEpoch n.state
+  · obtain ⟨ok, -⟩ := step.eq_slot_of_crossing crossing
+    exact absurd (capAt_of_slot ok pq inside) changed
+  have same : getCurrentEpoch n.state = getCurrentEpoch m.state :=
+    UInt64.le_antisymm (UInt64.not_lt.mp crossing) stepLe
+  have invM := Run.invariant genesis.invariant history
+  have wellFormed : AttestingSetsWellFormed m.state :=
+    history.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)
+  have pqN : .pq ≤ n.fork := Nat.le_trans pq (fork_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+  have bc := Run.balanceCorrections_of_same_epoch (Run.nil.snoc step) same invM.balancesMatch
+    invM.exitsOrdered (fun _ => lookahead) wellFormed
+  extract_lets state slots p positions validator effective current before recent slashed totalGwei
+    base seatReward seats sync syncProposer proposerCredit whistleblowerP slashBack blocks debited
+    blockDeposits creditedP at bc
+  obtain ⟨-, creditedKeys, pc, deposit, -, -, -, -, off, noDeposit, pcSum, -, converted, -, -,
+    -, -⟩ := bc
+  obtain ⟨w, foundM⟩ : ∃ w, m.state.validators.data[v.toNat]? = some w :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  have insideN :=
+    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps (Run.nil.snoc step).chainSteps)
+  obtain ⟨w', foundN⟩ : ∃ w', n.state.validators.data[v.toNat]? = some w' :=
+    ⟨_, Array.getElem?_eq_getElem insideN⟩
+  have differ : withdrawalMaxEffectiveBalance preset n.fork w' ≠
+      withdrawalMaxEffectiveBalance preset m.fork w := fun eq => changed (by
+    simp only [StakeFall.capAt, foundM, foundN, Option.map_some, Option.getD_some, eq])
+  have bound := converted v w w' foundM foundN differ
+  -- From PQ no block credits a sync reward or a deposit.
+  have noSeat : seatReward = 0 := by
+    simp only [seatReward]
+    split
+    · rename_i h
+      exact absurd h.2 (Nat.not_lt_of_le pqN)
+    · rfl
+  have noSync : sync v.toNat = 0 := by simp only [sync, noSeat, Nat.mul_zero]
+  have noSyncProposer : syncProposer = 0 := by
+    simp only [syncProposer]
+    split
+    · rename_i h
+      exact absurd h.2 (Nat.not_lt_of_le pqN)
+    · rfl
+  have zeroDeposit := noDeposit (Nat.le_trans (by decide) pqN) v
+  have pcLe : pc v ≤ ∑ k ∈ creditedKeys, pc k := by
+    by_cases member : v ∈ creditedKeys
+    · exact Finset.single_le_sum (fun _ _ => Nat.zero_le _) member
+    · rw [(off v member).1]
+      exact Nat.zero_le _
+  have total : proposerCredit + whistleblowerP = blockCreditBound config n := by
+    simp only [proposerCredit, noSyncProposer, Nat.add_zero]
+    rfl
+  rw [noSync, Nat.mul_zero, zeroDeposit] at bound
+  omega
+
 /-- The largest balance above the activation balance that a step of a run leaves at position `i`.
 
 Only a step that changes the cap of `i` counts. From Electra that is a switch to compounding.
@@ -108,6 +227,33 @@ theorem conversionExcess_append (i : Nat) {x m : ForkedBeaconState preset}
   | _, .snoc pre step => by
     simp only [Run.append, conversionExcess, conversionExcess_append i first pre]
     omega
+
+/-- The largest `blockCreditBound` at a state that a run reaches after its first. -/
+noncomputable def maxBlockCredit (config : Config) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | y, .snoc pre _ => max (maxBlockCredit config pre) (blockCreditBound config y)
+
+/-- From PQ, a position of the first state's registry has its excess within `maxBlockCredit`. -/
+theorem conversionExcess_le_maxBlockCredit {g x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} (inside : v.toNat < x.state.validators.data.size) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      conversionExcess v.toNat tail ≤ maxBlockCredit config tail
+  | _, .nil => by simp [conversionExcess, maxBlockCredit]
+  | _, .snoc (middle := m) pre step => by
+    have earlier := conversionExcess_le_maxBlockCredit genesis history pq lookahead inside pre
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have insideM := Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps pre.chainSteps)
+    simp only [conversionExcess, maxBlockCredit]
+    split
+    · omega
+    · rename_i changed
+      have bound := actualBalanceAt_le_of_cap_step genesis (history.append pre) step pqM
+        lookahead insideM changed
+      omega
 
 /-- From PQ, once the cap of `i` has changed, its balance is within the activation balance.
 
