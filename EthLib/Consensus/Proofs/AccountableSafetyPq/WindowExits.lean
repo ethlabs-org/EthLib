@@ -215,6 +215,68 @@ theorem updateLeaves (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   · obtain rfl : churn = churn' := Except.ok.inj (churnOk.symm.trans churnOk')
     omega
 
+/-- The members an update drops that are still active at the epoch it writes: those it popped. -/
+noncomputable def updatePopped (config : Config) {fork : Fork} (pq : .pq ≤ fork)
+    (update : BeaconState preset fork) : Finset ValidatorIndex := by
+  classical
+  exact (updateRead pq update \ updateWritten config pq update).filter fun v =>
+    ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true
+
+/-- An update's entrants, twice its popped members and the carry it keeps fit its carry and churn.
+-/
+theorem updatePopped_spend (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    {fork : Fork} {update after : BeaconState preset fork} {pq : .pq ≤ fork}
+    (computed : processAttestingSetUpdate config update pq = .ok after) {churn : Gwei}
+    (churnOk : getCoreEntryChurnLimit config update = .ok churn) :
+    Models.stake (effectiveBalanceNat update)
+        (updateWritten config pq update \ updateRead pq update) +
+      2 * Models.stake (effectiveBalanceNat update) (updatePopped config pq update) +
+      (after.coreEntryBalance pq).toNat ≤
+    (update.coreEntryBalance pq).toNat + churn.toNat := by
+  classical
+  obtain ⟨displaced, -, leaves, spend⟩ := updateLeaves lookahead computed
+  -- A popped member is displaced, since it is still active.
+  have popped : Models.stake (effectiveBalanceNat update) (updatePopped config pq update) ≤
+      Models.stake (effectiveBalanceNat update) displaced := by
+    refine Models.stake_mono fun v member => ?_
+    unfold updatePopped at member
+    obtain ⟨dropped, isActive⟩ := Finset.mem_filter.mp member
+    exact (leaves v dropped).resolve_right (not_not.mpr isActive)
+  have := spend churn churnOk
+  omega
+
+/-- An update of a ledger is the input of a successful attesting-set update. -/
+theorem coreLedger_update_ok {fork : Fork} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) {u : BeaconState preset fork}
+    (member : u ∈ updates) : ∃ after, processAttestingSetUpdate config u pq = .ok after := by
+  obtain ⟨i, h, rfl⟩ := List.getElem_of_mem member
+  obtain ⟨_, ⟨_, _, _, _, _, _, _, updated⟩, _, _⟩ := ledger.onRun i h
+  simp only [EpochStage.action, pq, ↓reduceDIte] at updated
+  exact ⟨_, liftAccessor_ok.mp updated⟩
+
+/-- **The join side of a ledger.**
+
+A member of a core the state holds was in one the source holds, or an update admitted it.
+
+That update's input has no exit set for it. -/
+theorem coreLedger_joined (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fork}
+    {pq : .pq ≤ fork} {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) {v : ValidatorIndex}
+    (held : v ∈ heldCores pq state) :
+    v ∈ heldCores pq source ∨ ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u ∧
+      ∃ validator, u.validators.data[v.toNat]? = some validator ∧
+        validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  rcases ledger.covered v held with old | ⟨u, member, admitted⟩
+  · exact .inl old
+  · obtain ⟨after, ok⟩ := coreLedger_update_ok ledger member
+    exact .inr ⟨u, member, admitted, updateEntrant_unexited lookahead ok v admitted⟩
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
