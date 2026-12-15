@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The honest core quorum for light cores
+
+pq-orbit-swarm task 458 adds `Proofs/HonestCoreQuorumLight.lean`.
+
+- New: `quorum_of_genesis_top`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with the last slot's excluded core stake read from the weights at `x` in place of `N · MAX_EFFECTIVE_BALANCE_ELECTRA`; it charges less than `quorum_of_genesis` only when the `N` heaviest members are light. It takes a per-subset rise premise `subsetRises`. `quorum_of_genesis` is unchanged.
+- New: `quorum_next_epoch_top`, `quorum_two_epochs_top`, `quorum_of_margin_excluded`, `stake_read_inter_le`, `updateWritten_admitted_le`, `topStake`, `stake_le_topStake`, `topStake_le_mul`, `rise_of_subsetRise`.
+- New: `updateWritten_cases` and `Run.UpdateAt.active_of_x` (`Proofs/HonestCoreQuorum.lean`), now used by the proofs of `updateWritten_honestQuorum` and `quorum_of_x`, whose statements do not change.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean`): `light_core_mainnet` and `mixed_core_mainnet` at the sizes of `Config.mainnet` (7,168 / 1,024), and `light_core_6144` at the former sizes.
+- No existing statement changes.
+
 ### PQ known answers at 160-bit leanXMSS
 
 pq-orbit-swarm task 452. The spec pin moves to pq-orbit eda0e51e7, which carries e956b70f8, fb56b74f1 and the orbit signature cap.
