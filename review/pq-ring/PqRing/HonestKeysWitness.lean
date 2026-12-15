@@ -7,6 +7,7 @@ import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.Transition.Totality.RunUpgrades
 import EthLib.Consensus.Proofs.Transition.Totality.OrbitScaleRun
+import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -555,5 +556,30 @@ theorem slotRoom_after {x : BeaconState Preset.minimal .pq}
     x.slot.toNat + Preset.minimal.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64 := by
   rw [slot_after ok]
   decide
+
+/-- The stake of the upgraded state is within the budget, so its base reward curve has room. -/
+theorem baseRewardRoom_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : BaseRewardRoom x := by
+  have size : x.validators.data.size = 8 := by
+    rw [upgradeToPq_validators_size ok]; decide
+  have sum : effectiveBalanceSum x ≤ budget := by
+    unfold effectiveBalanceSum budget
+    have bound : ∀ (l : List Validator), (∀ v ∈ l, v.effectiveBalance.toNat = cap) →
+        (l.map (·.effectiveBalance.toNat)).sum = l.length * cap := by
+      intro l each
+      induction l with
+      | nil => simp
+      | cons v l ih =>
+        simp only [List.map_cons, List.sum_cons, List.length_cons]
+        rw [each v (by simp), ih fun w hw => each w (List.mem_cons_of_mem _ hw), Nat.succ_mul]
+        omega
+    rw [bound _ fun v hv => (validator_after_facts ok v (Array.mem_toList_iff.mp hv)).2]
+    simp [size]
+  have stake := stakeEffectiveSum_le (state := x) (getCurrentEpoch x)
+  unfold BaseRewardRoom
+  have : budget < 2 ^ 64 := by unfold budget cap; decide
+  have increment : Preset.minimal.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64 :=
+    UInt64.toNat_lt _
+  omega
 
 end EthLib.Consensus.HonestKeysWitness
