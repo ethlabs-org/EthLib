@@ -54,7 +54,7 @@ The three regenerated slashing-limit block cases run separately, under `pq-slash
 
 ## Registrations and pending consolidations may overlap (pq-orbit-swarm task 401)
 
-**Status: the first commit, which follows `work/pq-orbit-upstream-ready` 233021b4f; the activity skips of fe6624861 follow in the second.**
+**Status: two commits, which follow `work/pq-orbit-upstream-ready` 233021b4f and fe6624861.**
 
 233021b4f removes both cross-queue checks of Heze:
 - `process_validator_pq_registration_request` no longer ignores a consolidation whose source is the target of a pending consolidation;
@@ -81,6 +81,34 @@ No preservation lemma needed the target half: `queueExcluded_enqueue` and `queue
 The Heze cases `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target` pinned the two checks; they are regenerated from their tests at fe6624861, where they pass, and the fork case `fork_pending_consolidation_into_consolidated_source` pins task 399's case at the upgrade.
 
 **Premises:** not yet witnessed. `QueueOverlapControl` runs one request on a constructed Heze state, not a reachable post-upgrade state; the witness of the restated `QueueHolds` belongs to the later groups of pq-orbit-swarm task 438.
+
+### The upgrade merges a consolidation only between active validators (fe6624861)
+
+fe6624861 adds two skips to the merge loop of `process_validator_pq_registrations` (fork.md :187–195), after the threshold check and before the cap check.
+A pair now applies only when its source and its target are both active at the upgrade epoch, as EIP-7251 requires of a consolidation.
+A skipped source is unregistered, as for any consolidation that is not applied.
+
+Before, an active source could merge into a self-registered compounding target that is not yet active, which removed active stake at the upgrade without churn or the withdrawal delay.
+A pending source could also move its stake onto an active target without activation churn.
+Now pending stake cannot reach an active validator at the upgrade without activation churn, and active stake cannot leave the active set through it.
+
+`applyCappedConsolidation` reads `isActiveValidator` of both from the pass's state at `getCurrentEpoch`.
+That read equals the Heze state's: the credential switch writes only credentials and effective balances and keeps the slot (`activeAt_upgradeCredentials`), and a move rewrites only its source (`activeAt_applyUpgradeConsolidation`), which under distinct owners is no later source or target.
+
+| Statement | Old → new | Why |
+| --- | --- | --- |
+| `cappedSelect` | applies a pair when `recorded` holds for its target and the balances fit → when `eligible` holds for the pair and the balances fit | The filter reads both ends |
+| `foldlM_applyCappedConsolidation_eq_cappedSelect` | gives `cappedSelect` with `recorded t := thresholds.contains t` → with `eligible q := thresholds.contains q.2 && active q.1 && active q.2`, given that each validator not yet applied as a source reads as `active` | The two skips |
+| `appliedConsolidations_eq_cappedSelect`, `mem_appliedConsolidations_iff` | the target is recorded and the balances fit → also `activeAt pre source` and `activeAt pre target` | The two skips |
+| `applyCappedConsolidation_ok` | the applied case gives the threshold → also both validators read active | The two skips |
+
+`cappedSelect_eq_append`, `cappedSelect_append`, `cappedSelect_filter`, `cappedSelect_perm_of_filter`, `mem_cappedSelect_iff` and `foldlM_applyCappedConsolidation_interleave` keep their form, with `eligible` in place of `recorded`.
+
+The control is `PqRing.ActiveMergeControl`, on a constructed minimal Heze state at epoch 10.
+`pending_skipped` checks that the pass skips a source whose activation epoch is 20 into an active compounding target, and it fails without the two skips.
+`active_applied` checks that an active source applies.
+
+**Premises:** not yet witnessed. The control runs one pass of the merge loop on a constructed Heze state, not a reachable post-upgrade state; the witness belongs to the later groups of pq-orbit-swarm task 438.
 
 ## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
 

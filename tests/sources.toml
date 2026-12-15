@@ -76,9 +76,10 @@ directories = ["tests/consensus/pq"]
 commit = "60f972c2b8e665803bb1b94b4a350044bfcbf7d2"
 directories = ["tests/consensus/pq"]
 
-# Cases of the consolidation line's upstream-ready branch (pq-orbit-swarm task 401): the fork case
-# of a pending consolidation into a consolidated source and the three Heze cases that 233021b4f
-# changes. Their tests pass here.
+# Cases of the consolidation line's upstream-ready branch (pq-orbit-swarm task 401): two fork
+# cases, a pending consolidation into a consolidated source (233021b4f) and the activity of both
+# ends of an upgrade consolidation (fe6624861), and the three Heze cases that 233021b4f changes.
+# Their tests pass here.
 [repositories."ethlabs-org/consensus-specs (PQ queue overlap and active merges, upstream-ready)"]
 commit = "fe6624861dcf071b2584f144a31e49cdf8e15086"
 directories = ["tests/consensus/pq"]
