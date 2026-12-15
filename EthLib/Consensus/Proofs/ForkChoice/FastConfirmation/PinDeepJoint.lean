@@ -642,4 +642,60 @@ theorem active_or_idle_of_core {x X : ForkedBeaconState preset} (holds : Invaria
   · exact .inl (active_now_of_prev_of_later holds run pq prev
       (PinBranchDrift.active_of_coreSetAt pqX wf member) from_)
 
+/-- An update of a branch admits or displaces a key at or after an epoch `E`.
+
+Then the key is active at the branch's last state in an epoch after `E`.
+
+An admitted key is in the next update's read core, or in the last state's core.
+
+A displaced key is in the update's read core. -/
+theorem active_later_of_follows (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ fork}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split last : BeaconState preset fork} {updates : List (BeaconState preset fork)}
+    (pre : Run config checks g ⟨fork, split⟩)
+    (branch : PinBranchUpdates config checks pq split last updates)
+    (wf : AttestingSetsWellFormed last) {v : ValidatorIndex} {E : ℕ}
+    (moved : follows (fun x => updateWritten config pq x \ updateRead pq x) updates v E = true ∨
+      follows (updateDisplaced config pq) updates v E = true) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt last t v.toNat = true := by
+  have lengthEq := branch.length_eq
+  have lastBound := getCurrentEpoch_succ_lt_farFuture twoSlots last
+  have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  -- The epoch `split + k`, below the last state's, as an epoch.
+  have epochOf : ∀ k, (getCurrentEpoch split).toNat + k ≤ (getCurrentEpoch last).toNat →
+      ∃ t : Epoch, t.toNat = (getCurrentEpoch split).toNat + k := fun k le =>
+    ⟨UInt64.ofNat ((getCurrentEpoch split).toNat + k), by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]⟩
+  have spanOf : ∀ i, i < updates.length →
+      (getCurrentEpoch split).toNat + i + 2 ≤ (getCurrentEpoch last).toNat := fun i h => by
+    rcases max_choice (getCurrentEpoch split).toNat ((getCurrentEpoch last).toNat - 1) with e | e
+    · rw [e] at lengthEq; omega
+    · rw [e] at lengthEq; omega
+  rcases moved with admitted | displaced
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp admitted
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    have epochJ := branch.epoch_eq j h
+    have written := (Finset.mem_sdiff.mp hx.1).1
+    obtain ⟨t, tNat⟩ := epochOf (j + 2) (by have := spanOf j h; omega)
+    refine ⟨t, by omega, ?_⟩
+    by_cases inner : j + 1 < updates.length
+    · -- The next update reads the core that this one writes.
+      rw [← branch.read_succ j inner] at written
+      exact branch.active_of_read window genesis pre (j + 1) inner written t (by omega)
+    · -- The last update writes the last state's current core.
+      rw [← branch.coreSetAt_eq_written_of_fresh window twoSlots pre j h t (by omega)
+        (by rcases max_choice (getCurrentEpoch split).toNat
+              ((getCurrentEpoch last).toNat - 1) with e | e <;>
+            rw [e] at lengthEq <;> omega)] at written
+      exact PinBranchDrift.active_of_coreSetAt pq wf written
+  · obtain ⟨x, member, hx⟩ := List.any_eq_true.mp displaced
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hx
+    obtain ⟨j, h, rfl⟩ := List.mem_iff_getElem.mp member
+    have epochJ := branch.epoch_eq j h
+    have read := (Finset.mem_filter.mp hx.1).1
+    obtain ⟨t, tNat⟩ := epochOf (j + 1) (by have := spanOf j h; omega)
+    exact ⟨t, by omega, branch.active_of_read window genesis pre j h read t (by omega)⟩
+
 end EthLib.Consensus.Models.Network.PinDeepJoint
