@@ -407,7 +407,7 @@ Old → new: no existing statement changes.
 
 ## From PQ an inactivity leak restores two thirds of a frozen core (pq-orbit c9ff9d9a8, pq-orbit-swarm task 430)
 
-**Status: OPEN for review.**
+**Status: proved; cross-family review (GPT-6.3) findings addressed.**
 **Premises:** not yet witnessed; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438.
 From PQ, justification compares the core's target votes with the core's stake, and in a leak the core admits no one.
 `twoThirds_of_coreTarget_leakRun` (`Proofs/Transition/InactivityLeakCore.lean`) is the recovery statement.
