@@ -5428,25 +5428,31 @@ private theorem MergeCapAt.set {Q : Prop} {e : Epoch} {pre b b' : BeaconState pr
 
 /-- One move of the merge: the source exits at `e` with no effective balance. -/
 private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
-    {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    {target source : ValidatorIndex} {d bal : Gwei} {sv : Validator}
     (held : MergeCapAt Q e pre b)
     (far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
       v.exitEpoch = FAR_FUTURE_EPOCH)
-    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (inc : increaseBalance b target d = .ok b1) (dec : decreaseBalance b1 source d = .ok b2)
     (sourceRead : getValidator b2 source = .ok sv)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b3) :
     MergeCapAt Q e pre b3 := by
   obtain ⟨insideT, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  unfold decreaseBalance at dec
+  simp only [bind_ok_iff] at dec
+  obtain ⟨cur, -, zero⟩ := dec
   obtain ⟨insideS, rfl⟩ := setBalance_ok zero
   -- The balance writes keep the registry.
   have mid := held.of_validators
     (b' := (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d)).putBalance
-      source.toNat insideS 0) rfl
+      source.toNat insideS (Uint64.saturatingSub cur d)) rfl
   have read := getValidator_eq_ok_iff.mp sourceRead
   refine mid.set read (fun v found kept => ?_) set
-  obtain ⟨slashed, comp, -, creds⟩ := kept
-  exact ⟨slashed, comp, .inr ⟨fun q => far q v found, rfl, rfl⟩, creds⟩
+  obtain ⟨slashed, comp, exits, creds⟩ := kept
+  -- A drained source exits at `e`; one with a remainder keeps its epochs.
+  unfold sourceRecord
+  split
+  · exact ⟨slashed, comp, .inr ⟨fun q => far q v found, rfl, rfl⟩, creds⟩
+  · exact ⟨slashed, comp, exits, creds⟩
 
 /-- The third loop writes only effective balances: each such write keeps a property it keeps.
 -/
@@ -5523,10 +5529,11 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
   have one : MergeCapAt Q (getCurrentEpoch pre) pre first := by
     refine (applyUpgradeConsolidations_invariant
       (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b) ?_ zero firstFold).1
-    intro b source target d b1 b2 sv b' member _ held _ inc zero sourceRead set
+    intro b source target d b1 b2 sv bal b' member _ held inc dec sourceRead _ _ set
     rw [epoch] at set
     -- The source names itself by a registration, so it has no exit before the merge.
-    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _ (sub.subset member)
+    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _
+      (sub.subset (mem_appliedConsolidations_of_transfer member))
     have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
         v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
       obtain ⟨u, read, exit, -⟩ := registered q r rIn
@@ -5534,7 +5541,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
       rw [named, found] at read
       obtain rfl := Option.some.inj read
       exact exit
-    exact mergeCap_source held far inc zero sourceRead set
+    exact mergeCap_source held far inc dec sourceRead set
   -- The third loop writes only effective balances.
   exact raiseThresholds_effective (MergeCapAt Q (getCurrentEpoch pre) pre)
     (fun b i v e b' held vOk set => held.set (getValidator_eq_ok_iff.mp vOk)
@@ -5652,8 +5659,11 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
         x.withdrawalCredentials = u.withdrawalCredentials ∧
         x.effectiveBalance ≤ u.effectiveBalance) ?_
       (fun j u found => ⟨u, found, rfl, UInt64.le_refl _⟩) firstFold).1
-    intro b source target d b1 b2 sv b' _ _ held _ inc zero svOk set j u found
+    intro b source target d b1 b2 sv bal b' _ _ held inc dec svOk _ _ set j u found
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    unfold decreaseBalance at dec
+    simp only [bind_ok_iff] at dec
+    obtain ⟨_, -, zero⟩ := dec
     obtain ⟨_, rfl⟩ := setBalance_ok zero
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     obtain ⟨x, there, sameCreds, low⟩ := held j u found
@@ -5661,11 +5671,11 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
     by_cases here : source.toNat = j
     · subst here
       have same : sv = x := Option.some.inj (svRead.symm.trans there)
-      refine ⟨{ sv with
-          effectiveBalance := 0, exitEpoch := getCurrentEpoch creds,
-          withdrawableEpoch := getCurrentEpoch creds },
-        by simp [BeaconState.putValidator], by simpa only [same] using sameCreds,
-        UInt64.zero_le⟩
+      -- The source's credentials stay, and its effective balance only falls.
+      refine ⟨sourceRecord preset (getCurrentEpoch creds) bal sv,
+        by simp [BeaconState.putValidator], ?_, ?_⟩
+      · unfold sourceRecord; split <;> simpa only [same] using sameCreds
+      · unfold sourceRecord; split <;> exact UInt64.le_trans Std.min_le_left (same ▸ low)
     · exact ⟨x, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
         here] using there, sameCreds, low⟩
   unfold raiseThresholds at fold

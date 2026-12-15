@@ -95,8 +95,11 @@ private theorem merge_pendingQueues {s merged : BeaconState preset .hegota}
       exact held) ⟨rfl, rfl⟩ credsOk
   -- A transfer writes two balances and one validator.
   have one : Q first := (applyUpgradeConsolidations_invariant Q
-    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ _ set => by
       obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+      unfold decreaseBalance at dec
+      simp only [bind_ok_iff] at dec
+      obtain ⟨_, -, zero⟩ := dec
       obtain ⟨_, rfl⟩ := setBalance_ok zero
       obtain ⟨_, rfl⟩ := setValidator_ok set
       exact held) zero.1 firstFold).1
