@@ -687,7 +687,7 @@ private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
     have old := removeUnfinalizedRegistrations_registrations filtered r member
     rw [empty] at old
     simp at old
-  unfold pqRegisteredIndices upgradeValidatorRegistrations at registered
+  unfold pqRegisteredIndices getValidatorPqRegistrations at registered
   rw [none, Array.filter_empty] at registered
   exact absurd registered (by simp [Std.TreeSet.contains_emptyc])
 
@@ -885,8 +885,7 @@ private theorem crossing_fall {z z' : ForkedBeaconState preset}
       obtain ⟨a, aRead, life⟩ :=
         (registryLifecycle_advanceSlot early advancedOk).validators i old found
       rw [balanceDrift_upgrades_active upgraded i a aRead
-        (by rw [life.activationEpoch (activated early)]; exact activated early)
-        fun _ reach due => absurd (processUpgrades_reach upgraded reach due) crossed]
+        (by rw [life.activationEpoch (activated early)]; exact activated early)]
       exact Nat.le_add_right _ _
     refine Nat.le_trans (Nat.le_of_eq ?_) (Nat.le_add_right _ _)
     · unfold processUpgrades at upgraded
@@ -3015,11 +3014,7 @@ theorem effectiveFall_le_of_scales_risers
       ∀ v : ValidatorIndex, riser v.toNat = true →
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
-        --
-        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
-        --
-        -- That is the upgrade loss, `mergeLoss`, which is 0.
-        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
+        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat +
           -- Take a voter credited more on that branch.
           --
           -- It falls by at most one increment, two downward bands, its sync amount and a term.
@@ -3599,8 +3594,10 @@ theorem effectiveFall_le_of_scales_risers
         fallGap preset.EFFECTIVE_BALANCE_INCREMENT.toNat preset.downwardBand EB
           (actualBalanceAt ⟨z.fork, rewarded⟩ v.toNat) := by
       rw [yEff]; omega
-    have regroup : ∀ a b l c d : ℕ, a - (b + l) ≤ c + d → a - b ≤ c + l + d := by
-      intro a b l c d h; omega
+    -- The upgrade loss is 0 (`Run.mergeLoss_eq_zero_always`).
+    have regroup : ∀ a b c d : ℕ, a - (b + tailS.mergeLoss v.toNat) ≤ c + d → a - b ≤ c + d := by
+      intro a b c d h
+      rwa [tailS.mergeLoss_eq_zero_always, Nat.add_zero] at h
     apply regroup
     clear fallZ
     generalize effectiveAt y v.toNat + tailS.mergeLoss v.toNat = afterY at fallY ⊢
@@ -3893,11 +3890,7 @@ theorem effectiveFall_le_of_scales
       ∀ v : ValidatorIndex, current v.toNat = true →
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
-        --
-        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
-        --
-        -- That is the upgrade loss, `mergeLoss`, which is 0.
-        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
+        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat +
           -- Take a voter credited more on that branch.
           --
           -- It falls by at most one increment, two downward bands, its sync amount and a term.
@@ -4025,11 +4018,7 @@ theorem effectiveFall_le
       ∀ v : ValidatorIndex, current v.toNat = true →
         ((y.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false →
         -- Take a voter whose balance on the branch of `P` rose by at most its sync rewards.
-        --
-        -- That voter falls by at most the computed fall plus its upgrade loss on `y`'s branch.
-        --
-        -- That is the upgrade loss, `mergeLoss`, which is 0.
-        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat +
+        effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat +
           -- Take a voter credited more on that branch.
           --
           -- It falls by at most one increment, two downward bands, its sync amount and a term.

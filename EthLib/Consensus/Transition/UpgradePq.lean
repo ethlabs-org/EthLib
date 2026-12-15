@@ -29,13 +29,15 @@ namespace EthLib.Consensus
 
 open Base Uint64 Cryptography.Bls
 
-/-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
+/-- The first step of PQ `upgrade_to_pq`, at pq-orbit ab9d310cc: only finalized registrations stay.
 
-It removes each validator registration last written after the finalized slot.
+It removes each validator and each builder registration last written after the finalized slot.
 
 The finalized slot is the first slot of the finalized epoch.
 
-Its validator counts as unregistered, even if an earlier version of the registration was finalized.
+Its validator or builder counts as unregistered, even if an earlier version was finalized.
+
+Before ab9d310cc only the validator registrations were filtered (spec cf754297d).
  -/
 abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
     BeaconState preset .hegota :=
@@ -47,7 +49,11 @@ abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
   let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
   let kept := (pre.validatorPqRegistrations (by decide)).data.filter
     (·.slot.toNat ≤ finalizedSlot)
-  { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
+  let builders := (pre.builderPqRegistrations (by decide)).data.filter
+    (·.slot.toNat ≤ finalizedSlot)
+  { pre with
+    validatorPqRegistrations := fun _ => ⟨kept⟩
+    builderPqRegistrations := fun _ => ⟨builders⟩ }
 
 /-- PQ `get_validator_pq_registrations`: the registrations without a validator's derived key.
 
@@ -57,8 +63,8 @@ Anyone can compute such a key, so two validators could otherwise share one XMSS 
 
 The derived keys sit in a search tree, so each registration looks its key up in `O(log V)` steps.
 
-`upgradeValidatorRegistrations_eq_filter` states the scan of the specification. -/
-def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
+`getValidatorPqRegistrations_eq_filter` states the scan of the specification. -/
+def getValidatorPqRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
   let legacy : Std.TreeSet (Vector UInt8 36) :=
     .ofList (pre.validators.data.toList.map fun v => computeLegacyXmssPubkey v.pubkey.bytes)
@@ -74,14 +80,14 @@ def upgradeBuilderRegistrations (pre : BeaconState preset .hegota) :
 
 They are read from the registrations that `get_validator_pq_registrations` keeps. -/
 def pqRegisteredIndices (pre : BeaconState preset .hegota) : Std.TreeSet Nat :=
-  (upgradeValidatorRegistrations pre).foldl
+  (getValidatorPqRegistrations pre).foldl
     (fun (keys : Std.TreeSet Nat) r => keys.insert r.validatorIndex.toNat) {}
 
 /-- The PQ data that `compute_validators` reads for an index, by its dictionary of registrations.
 
 A later registration of the index overwrites an earlier one. -/
 def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vector UInt8 72) :=
-  ((upgradeValidatorRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
+  ((getValidatorPqRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
 
 /-- The dictionary of `compute_validators`: the PQ data of each registered index.
 
@@ -89,7 +95,7 @@ It filters the registrations once, so a caller that reads many indices derives e
 
 It holds `upgradePqData pre index` at each index (`upgradePqDataMap_getElem?`). -/
 def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (Vector UInt8 72) :=
-  (upgradeValidatorRegistrations pre).foldl
+  (getValidatorPqRegistrations pre).foldl
     (fun (data : Std.TreeMap Nat (Vector UInt8 72)) r =>
       data.insert r.validatorIndex.toNat r.pqData)
     {}
@@ -494,7 +500,9 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
 
 /-- Upgrade a Heze state at the PQ boundary.
 
-It first removes the registrations written after the finalized slot (spec cf754297d).
+It first removes the validator and builder registrations written after the finalized slot.
+
+That step is pq-orbit ab9d310cc; before it, spec cf754297d removed only validator registrations.
 
 Then it upgrades the filtered state; from pq-orbit dcf80de99 nothing is merged in between.
 
@@ -509,7 +517,7 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   let _ ← liftAccessor (liftArith do
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
-  -- Only finalized registrations count.
+  -- Only finalized validator and builder registrations count (pq-orbit ab9d310cc).
   upgradeToPqMerged config (removeUnfinalizedRegistrations pre)
 
 end EthLib.Consensus
