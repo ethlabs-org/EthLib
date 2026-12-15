@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.StakeFall.Window
 import EthLib.Consensus.Proofs.Transition.FfgSlackActive
+import EthLib.Consensus.Proofs.Transition.RegistryKept
 import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Ceiling
 
@@ -525,14 +526,6 @@ theorem key_fall_of_run {g x u : ForkedBeaconState preset}
 
 /-! ## The rise of a position from a state to a later one -/
 
-/-- How far the balance at a position below its cap lies above its effective balance and the band.
-
-At its cap the position's rise is bounded by its cap's rise, so it counts zero there. -/
-def openingSurplusAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  if effectiveAt s i < StakeFall.capAt s i then
-    actualBalanceAt s i - (effectiveAt s i + preset.upwardBand)
-  else 0
-
 /-- `StakeFall.window_rise` and `window_rise_at_cap` together, from a start with a surplus `d`.
 
 The start need not be within its bands.
@@ -676,10 +669,6 @@ theorem position_rise {g x m u : ForkedBeaconState preset}
 
 /-! ## The falls of the reference keys -/
 
-/-- The first position of the registry that holds a key. -/
-def keyPosition {fork : Fork} (s : BeaconState preset fork) (k : BLSPubkey) : Nat :=
-  s.validators.data.toList.findIdx (·.pubkey == k)
-
 /-- A key of the registry is held at its first position. -/
 theorem keyPosition_spec {fork : Fork} {s : BeaconState preset fork} {k : BLSPubkey}
     (present : ∃ v ∈ s.validators.data.toList, v.pubkey = k) :
@@ -692,18 +681,6 @@ theorem keyPosition_spec {fork : Fork} {s : BeaconState preset fork} {k : BLSPub
   refine ⟨_, ?_, by simpa using holds⟩
   rw [← Array.getElem?_toList]
   exact read
-
-/-- How far the effective balance at a position lies above its balance and the downward band. -/
-def openingDeficitAt (s : ForkedBeaconState preset) (i : Nat) : Nat :=
-  effectiveAt s i - (actualBalanceAt s i + preset.downwardBand)
-
-/-- The opening deficit of `x`: each reference key's deficit at its first position. -/
-noncomputable def openingDeficit (x : ForkedBeaconState preset) : Nat :=
-  ∑ k ∈ refKeys x.state, openingDeficitAt x (keyPosition x.state k)
-
-/-- The opening surplus of `x`: each held key's surplus at its first position. -/
-noncomputable def openingSurplus (x : ForkedBeaconState preset) : Nat :=
-  ∑ k ∈ heldRefKeys x.state, openingSurplusAt x (keyPosition x.state k)
 
 /-- Within its bands, as at the first state of an epoch, a state has no opening deficit. -/
 theorem openingDeficit_eq_zero_of_epochStart {x : ForkedBeaconState preset}
@@ -881,5 +858,47 @@ theorem heldKeys_rise_le {g x u : ForkedBeaconState preset}
             StakeFall.capAt x (keyPosition u.state k))) :=
   Finset.sum_le_sum fun _ member =>
     key_rise genesis history tail pq caps bands unique (sub member) cover replayed
+
+/-! ## The core balance law -/
+
+/-- **The core balance law, observed form** (pq-orbit-swarm task 381).
+
+On every prefix of a tail from PQ, the balance drift is at most the budget observed at `x`.
+
+It also takes the balance charges the tail observes, at the weights of `coreBalanceDrift`. -/
+theorem coreBalanceLaw :
+    CoreBalanceLaw (preset := preset) (config := config) (checks := checks)
+      coreBalanceBudget := by
+  intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
+    inHorizon keys upgraded within
+  classical
+  have pq : .pq ≤ x.fork := upgraded
+  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
+  have tailEv : tailEvents tail high = events := by
+    simp [tailEvents, replayed, Except.toOption]
+  have inH : getCurrentEpoch u.state ≤ horizon := UInt64.le_iff_toNat_le.mpr (by omega)
+  have falls := refKeys_fall_le genesis shared tail pq caps bands delays withdrawDelay twoSlots
+    ring.seedRoom unique room inH within replayed
+  have recent := heldKeys_rise_le genesis shared tail pq caps bands unique (recentRefKeys u.state)
+    (recentRefKeys_subset_heldRefKeys _) within replayed
+  have boundary := heldKeys_rise_le genesis shared tail pq caps bands unique
+    (recentRefKeys u.state \ refKeys u.state)
+    (Finset.sdiff_subset.trans (recentRefKeys_subset_heldRefKeys _)) within replayed
+  have filtered : ∑ k ∈ (refKeys x.state).filter (¬ SlashedAt u.state ·),
+      (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
+      ∑ k ∈ refKeys x.state, (effectiveWeight x.state k - (minWeight tail k).getD 0) :=
+    Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+  have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
+        StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
+          openingDeficitAt x (keyPosition x.state k)) =
+      fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
+        openingDeficit x := by
+    simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
+      openingDeficit]
+    ring
+  unfold coreBalanceDrift coreBalanceBudget balanceChargesAt riseChargesAt
+  rw [tailEv]
+  omega
 
 end EthLib.Consensus.DirectSafety
