@@ -538,6 +538,15 @@ theorem coreLedger_left_nextKey (window : RingWindow preset) {g : ForkedBeaconSt
   · exact .inl stays
   · exact .inr (Run.CoreLedger.leaves window genesis toSource ledger start stays)
 
+/-- An activated validator with no exit is active at any epoch before `FAR_FUTURE_EPOCH`. -/
+theorem isActiveAt_of_unexited {fork : Fork} {s : BeaconState preset fork} {v : Nat}
+    {w : Validator} {e : Epoch} (read : s.validators.data[v]? = some w)
+    (unexited : w.exitEpoch = FAR_FUTURE_EPOCH) (activated : w.activationEpoch ≤ e)
+    (before : e < FAR_FUTURE_EPOCH) : isActiveAt s e v = true :=
+  isActiveAt_eq_true_iff.mpr ⟨w, read, by
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨activated, unexited ▸ before⟩⟩
+
 /-- **A member still active at a later state is held there, or was popped on the way.**
 
 Take a member of the source's next core that is still active at `m`, one epoch after `m`'s.
