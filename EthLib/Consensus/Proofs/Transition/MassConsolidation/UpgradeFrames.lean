@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Bridge
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Withdrawals
 
 /-!
@@ -560,5 +561,23 @@ theorem upgradeToPq_unkeyed {config : Config} {pre : BeaconState preset .hegota}
   obtain ⟨w, wFound, wCreds, wThreshold⟩ := upgradeToPq_position ok merge uFound
   refine ⟨w, wFound, wCreds.trans (kept unkeyed), ?_⟩
   rw [wThreshold, named, Std.TreeMap.getD_eq_getD_getElem?, unkeyed, Option.getD_none]
+
+/-! ## Balances -/
+
+/-- **The upgrade keeps the balance of a validator in no applied pair.**
+
+The applied pairs are those of the state after the finality filter.
+
+The upgrade carries the merged balances, and only applied pairs move a balance. -/
+theorem upgradeToPq_balance_of_unrelated {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {x : ValidatorIndex}
+    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+      x ≠ e.1 ∧ x ≠ e.2) :
+    ((post.balances.data[x.toNat]?).getD 0).toNat = balanceOf pre x := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  rw [upgradeToPq_balances ok merge]
+  change balanceOf merged x = _
+  rw [balanceOf_mergeConsolidationRegistrations merge, unrelatedBalance outside,
+    balanceOf_removeUnfinalizedRegistrations]
 
 end EthLib.Consensus.MassConsolidation.Ranked
