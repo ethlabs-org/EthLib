@@ -997,7 +997,7 @@ theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .he
     (step : ∀ b source target amount b1 b2 sv bal b', (source, target, amount) ∈ transfers →
       b.slot = pre.slot → P b → increaseBalance b target amount = .ok b1 →
       decreaseBalance b1 source amount = .ok b2 → getValidator b2 source = .ok sv →
-      getBalance b2 source = .ok bal →
+      getBalance b2 source = .ok bal → preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 →
       b2.setValidator source (sourceRecord preset (getCurrentEpoch pre) bal sv) = .ok b' → P b')
     (start : P pre)
     (fold : transfers.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) pre =
@@ -1005,10 +1005,12 @@ theorem applyUpgradeConsolidations_invariant {pre first : BeaconState preset .he
     P first ∧ first.slot = pre.slot := by
   refine foldlM_ok_invariant_of_mem (fun b => P b ∧ b.slot = pre.slot) ?_ ⟨start, rfl⟩ fold
   intro b ⟨source, target, amount⟩ b' member ⟨held, slot⟩ moved
-  obtain ⟨b1, b2, sv, bal, inc, dec, svOk, balOk, -, set⟩ := applyUpgradeConsolidation_ok moved
+  obtain ⟨b1, b2, sv, bal, inc, dec, svOk, balOk, nonzero, set⟩ :=
+    applyUpgradeConsolidation_ok moved
   have epoch : getCurrentEpoch b = getCurrentEpoch pre := by simp only [getCurrentEpoch, slot]
   rw [epoch] at set
-  exact ⟨step b source target amount b1 b2 sv bal b' member slot held inc dec svOk balOk set,
+  exact ⟨step b source target amount b1 b2 sv bal b' member slot held inc dec svOk balOk nonzero
+    set,
     (applyUpgradeConsolidation_slot moved).trans slot⟩
 
 /-- What the second loop of `process_validator_pq_registrations` writes over a validator.
@@ -1481,6 +1483,7 @@ theorem mergeConsolidationRegistrations_invariant {pre merged : BeaconState pres
       (source, target, amount) ∈ appliedTransfers pre → b.slot = pre.slot → P b →
       increaseBalance b target amount = .ok b1 → decreaseBalance b1 source amount = .ok b2 →
       getValidator b2 source = .ok sv → getBalance b2 source = .ok bal →
+      preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 →
       b2.setValidator source (sourceRecord preset (getCurrentEpoch pre) bal sv) = .ok b' → P b')
     (start : P pre) (ok : mergeConsolidationRegistrations pre = .ok merged) :
     P merged ∧ merged.slot = pre.slot := by
@@ -1490,9 +1493,9 @@ theorem mergeConsolidationRegistrations_invariant {pre merged : BeaconState pres
   have epoch : getCurrentEpoch creds = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, credsSlot]
   obtain ⟨held, firstSlot⟩ := applyUpgradeConsolidations_invariant P
-    (fun b source target amount b1 b2 sv bal b' member slot held inc dec svOk balOk set =>
+    (fun b source target amount b1 b2 sv bal b' member slot held inc dec svOk balOk nonzero set =>
       move b source target amount b1 b2 sv bal b' member (slot.trans credsSlot) held inc dec svOk
-        balOk (by rw [← epoch]; exact set)) held firstFold
+        balOk nonzero (by rw [← epoch]; exact set)) held firstFold
   obtain ⟨out, secondFold⟩ := secondFold
   obtain ⟨held, mergedSlot⟩ := raiseThresholds_invariant good P
     (fun b i v w b' slot held vOk set written =>
@@ -1581,7 +1584,7 @@ theorem mergeConsolidationRegistrations_frame {pre merged : BeaconState preset .
   refine (mergeConsolidationRegistrations_invariant (fun b => MergeFrame b pre)
     (fun _ _ _ _ _ _ frame _ set _ => mergeFrame_trans (mergeFrame_setValidator set) frame) ?_
     ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ ok).1
-  intro b _ _ _ _ _ _ _ _ _ _ frame inc dec _ _ set
+  intro b _ _ _ _ _ _ _ _ _ _ frame inc dec _ _ _ set
   exact mergeFrame_trans (mergeFrame_setValidator set)
     (mergeFrame_trans (mergeFrame_decreaseBalance dec)
       (mergeFrame_trans (mergeFrame_increaseBalance inc) frame))

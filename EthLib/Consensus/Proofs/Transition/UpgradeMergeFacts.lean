@@ -231,7 +231,7 @@ theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState pres
     MergePositions (getCurrentEpoch pre) pre merged := by
   exact (mergeConsolidationRegistrations_invariant (MergePositions (getCurrentEpoch pre) pre)
     (fun _ _ _ _ _ _ held vOk set written => held.trans (.write vOk set written))
-    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ set =>
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ _ set =>
       held.trans (.source_step inc dec found set)) (.refl _ pre) ok).1
 
 /-- Two states that differ at most in the validators and the balances. -/
@@ -273,7 +273,7 @@ private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
 private theorem MergeShape.merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeShape pre merged := by
   refine (mergeConsolidationRegistrations_invariant (MergeShape pre) ?_
-    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ set => held.trans (.source_step inc dec set))
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ _ set => held.trans (.source_step inc dec set))
     (.refl pre) ok).1
   intro b i v w b' _ held _ set _
   obtain ⟨_, rfl⟩ := setValidator_ok set
@@ -429,7 +429,7 @@ theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .heg
     upgradeValidatorRegistrations first = upgradeValidatorRegistrations pre := by
   have positions : MergePositions (getCurrentEpoch pre) pre first :=
     (applyUpgradeConsolidations_invariant (MergePositions (getCurrentEpoch pre) pre)
-      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ set =>
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ _ set =>
         held.trans (.source_step inc dec found set)) (.refl _ pre) fold).1
   have pubkeys : first.validators.data.toList.map (·.pubkey) =
       pre.validators.data.toList.map (·.pubkey) := by
@@ -447,7 +447,7 @@ theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .heg
     simpa [List.map_map, Function.comp_def] using same
   obtain ⟨vs, bs, rfl⟩ : MergeShape pre first :=
     (applyUpgradeConsolidations_invariant (MergeShape pre)
-      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ set => held.trans (.source_step inc dec set))
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ _ set => held.trans (.source_step inc dec set))
       (.refl pre) fold).1
   rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
 
@@ -504,7 +504,7 @@ theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .
   · rintro b i v w b' _ held vOk set ⟨⟨wEq, -⟩, -, -⟩
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     exact held.write (getValidator_eq_ok_iff.mp vOk) (by rw [wEq]) (by rw [wEq])
-  · intro b source target amount b1 b2 sv bal b' member _ held inc dec svOk _ set
+  · intro b source target amount b1 b2 sv bal b' member _ held inc dec svOk _ _ set
     -- The source holds a registration, so it had no exit.
     obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _
       ((appliedConsolidations_sublist pre).subset (mem_appliedConsolidations_of_transfer member))
@@ -565,7 +565,7 @@ theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconStat
         exact rel
       · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
           Array.getElem?_set_ne inside same] using yFound, rel⟩
-    · intro b source target amount b1 b2 sv bal b' member _ held inc dec _ _ set
+    · intro b source target amount b1 b2 sv bal b' member _ held inc dec _ _ _ set
       -- The source registered a consolidation, so it is not `i`.
       obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _
         ((appliedConsolidations_sublist pre).subset (mem_appliedConsolidations_of_transfer member))
@@ -676,7 +676,7 @@ private theorem ebAt_mergeConsolidationRegistrations
         exact .inr (.inr (.inl (by simpa [balAt, read] using le)))
     · exact held
   · -- A transfer leaves the source at most its remainder, and only raises the target's balance.
-    intro b source target d b1 b2 sv bal b' _ _ held inc dec _ balOk set
+    intro b source target d b1 b2 sv bal b' _ _ held inc dec _ balOk _ set
     obtain ⟨inside, rfl⟩ := setValidator_ok set
     unfold decreaseBalance at dec
     simp only [bind_ok_iff] at dec

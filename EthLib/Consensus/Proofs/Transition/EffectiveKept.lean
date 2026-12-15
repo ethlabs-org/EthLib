@@ -829,7 +829,7 @@ theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
   have kept : last.state.slot = advanced.slot := processUpgrades_slot upgraded
   exact (Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
-    (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
+    (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first)) bands
     (caps.maxEffective_eq activation) caps.compounding
     (fun v member => capBoundAt_of_lt_pq early v ▸
       advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)

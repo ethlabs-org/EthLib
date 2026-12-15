@@ -82,19 +82,26 @@ private theorem EffectiveWithin.write (caps : CapOrder preset)
     exact ⟨aligned_min (aligned_rounded bal) (mAligned aligned),
       UInt64.le_trans Std.min_le_right (mLe ⟨caps.compounding, caps.pq⟩)⟩
 
-/-- A move of the second loop keeps `EffectiveWithin`: the source's effective balance becomes 0. -/
+/-- A transfer of the second loop keeps `EffectiveWithin`.
+
+The source's effective balance falls to its remainder in whole increments, or stays. -/
 private theorem EffectiveWithin.move {b b1 b2 b' : BeaconState preset .hegota}
-    {source target : ValidatorIndex} {d : Gwei} {sv : Validator} {e : Epoch}
+    {source target : ValidatorIndex} {d bal : Gwei} {sv : Validator} {e : Epoch}
     (held : EffectiveWithin b) (inc : increaseBalance b target d = .ok b1)
-    (zero : b1.setBalance source 0 = .ok b2)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b') :
+    (dec : decreaseBalance b1 source d = .ok b2) (svOk : getValidator b2 source = .ok sv)
+    (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b') :
     EffectiveWithin b' := by
   obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  unfold decreaseBalance at dec
+  simp only [bind_ok_iff] at dec
+  obtain ⟨_, -, zero⟩ := dec
   obtain ⟨_, rfl⟩ := setBalance_ok zero
   obtain ⟨_, rfl⟩ := setValidator_ok set
-  exact EffectiveWithin.put (b := (b.putBalance _ _ _).putBalance _ _ _) held
-    ⟨by simp, UInt64.zero_le⟩
+  obtain ⟨svAligned, svLe⟩ := held sv (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp svOk))
+  refine EffectiveWithin.put (b := (b.putBalance _ _ _).putBalance _ _ _) held ?_
+  unfold sourceRecord
+  split <;> exact ⟨aligned_min svAligned (aligned_rounded bal),
+    UInt64.le_trans Std.min_le_left svLe⟩
 
 /-- **The thresholds that `process_validator_pq_registrations` returns are in range.**
 
@@ -121,7 +128,7 @@ theorem processValidatorPqRegistrations_sweepThresholdsWithin (caps : CapOrder p
     (fun _ _ _ _ _ _ held vOk set written => held.write caps aligned vOk set written)
     within credsOk
   have firstWithin : EffectiveWithin first := (applyUpgradeConsolidations_invariant EffectiveWithin
-    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => held.move inc zero set)
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec svOk _ _ set => held.move inc dec svOk set)
     credsWithin firstFold).1
   -- The first loop records thresholds in range.
   have recorded : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →
@@ -209,12 +216,18 @@ theorem processValidatorPqRegistrations_sweepThresholdsBounded (caps : CapOrder 
     effective credsOk
   have firstBounded : EffectiveBounded first :=
     (applyUpgradeConsolidations_invariant EffectiveBounded
-      (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero _ set => by
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec svOk _ _ set => by
         obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+        unfold decreaseBalance at dec
+        simp only [bind_ok_iff] at dec
+        obtain ⟨_, -, zero⟩ := dec
         obtain ⟨_, rfl⟩ := setBalance_ok zero
         obtain ⟨_, rfl⟩ := setValidator_ok set
-        exact EffectiveBounded.put (b := (_ : BeaconState preset .hegota).putBalance _ _ _) held
-          UInt64.zero_le)
+        -- The source's effective balance only falls.
+        have old := held _ (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp svOk))
+        refine EffectiveBounded.put (b := (_ : BeaconState preset .hegota).putBalance _ _ _) held ?_
+        unfold sourceRecord
+        split <;> exact UInt64.le_trans Std.min_le_left old)
       credsBounded firstFold).1
   -- The first loop records bounded thresholds.
   have recorded : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →

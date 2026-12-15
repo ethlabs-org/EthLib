@@ -487,7 +487,7 @@ theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset
   have one : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ first pre :=
     (applyUpgradeConsolidations_invariant
       (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b pre)
-      (fun _ _ _ _ _ _ sv bal _ _ _ kept inc dec found _ set =>
+      (fun _ _ _ _ _ _ sv bal _ _ _ kept inc dec found _ _ set =>
         -- A source's effective balance only falls.
         mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp found) set
           (.inr (by unfold sourceRecord; split <;> exact Std.min_le_left)))

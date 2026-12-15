@@ -88,7 +88,7 @@ theorem processValidatorPqRegistrations_sweepThresholdsAligned
     effective credsOk
   have firstAligned : EffectiveAligned first :=
     (applyUpgradeConsolidations_invariant EffectiveAligned
-      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec svOk _ set => by
+      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec svOk _ _ set => by
         obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
         unfold decreaseBalance at dec
         simp only [bind_ok_iff] at dec

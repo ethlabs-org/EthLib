@@ -160,12 +160,16 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
       (fun b j x w b' _ held xOk set ⟨⟨_, byte, bytes⟩, _⟩ =>
         held.trans (.write xOk ⟨bytes, byte⟩ set)) ?_
       (fun _ v found => ⟨v, found, .refl v⟩) ok).1
-    intro b source target d b1 b2 sv b' _ _ held _ inc zero svOk set
+    intro b source target d b1 b2 sv bal b' _ _ held inc dec svOk _ _ set
     obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+    unfold decreaseBalance at dec
+    simp only [bind_ok_iff] at dec
+    obtain ⟨_, -, zero⟩ := dec
     obtain ⟨_, rfl⟩ := setBalance_ok zero
     have written : PositionsKept _ b' := PositionsKept.write svOk ?_ set
     · exact held.trans ((PositionsKept.of_validators rfl).trans written)
-    · exact ⟨fun _ _ _ => rfl, .inl rfl⟩
+    · unfold sourceRecord
+      split <;> exact ⟨fun _ _ _ => rfl, .inl rfl⟩
   obtain ⟨w, wFound, keep⟩ := kept i v found
   exact ⟨w, wFound, keep.1, keep.2⟩
 
