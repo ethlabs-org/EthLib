@@ -365,6 +365,41 @@ theorem updatePopped_spend (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   have := spend churn churnOk
   omega
 
+/-- **An update's popped stake fits what it displaces and what left its core slashed.**
+
+A popped member is still active at the epoch the update writes.
+
+Unslashed, it is still a candidate, so the update displaced it; slashed, it left the candidates. -/
+theorem updatePopped_le {fork : Fork} (pq : .pq ≤ fork) (update : BeaconState preset fork) :
+    Models.stake (effectiveBalanceNat update) (updatePopped config pq update) ≤
+      coreDisplacedAt config pq update + coreDepartedSlashedAt pq update := by
+  classical
+  unfold coreDisplacedAt coreDepartedSlashedAt
+  refine (Models.stake_mono fun v member => ?_).trans (Models.stake_union_le _ _)
+  unfold updatePopped at member
+  obtain ⟨dropped, validator, found, active⟩ := Finset.mem_filter.mp member
+  obtain ⟨inRead, notWritten⟩ := Finset.mem_sdiff.mp dropped
+  cases slashed : validator.slashed
+  · -- Still a candidate: active and unslashed.
+    refine Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inRead, notWritten, ?_⟩)
+    simp [leftCandidates, found, active, slashed]
+  · refine Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inRead, ?_, ?_⟩)
+    · simp [leftCandidates, found, slashed]
+    · simp [slashedIn, found, slashed]
+
+/-- **A ledger's popped stake fits its displaced stake and the slashed stake that left its cores.**
+-/
+theorem updatePopped_sum_le {fork : Fork} (pq : .pq ≤ fork)
+    (updates : List (BeaconState preset fork)) :
+    (updates.map fun u => Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum ≤
+      coreDisplacedSum config pq updates + coreDepartedSlashedSum pq updates := by
+  induction updates with
+  | nil => simp
+  | cons u rest ih =>
+    simp only [List.map_cons, List.sum_cons, coreDisplacedSum, coreDepartedSlashedSum] at ih ⊢
+    have := updatePopped_le (config := config) pq u
+    omega
+
 /-- An update of a ledger is the input of a successful attesting-set update. -/
 theorem coreLedger_update_ok {fork : Fork} {pq : .pq ≤ fork}
     {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
