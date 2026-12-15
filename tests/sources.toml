@@ -87,6 +87,11 @@ directories = ["tests/consensus/pq"]
 commit = "621f48f1c7ee707eff97cd5f0300d0cac26a6b57"
 directories = ["tests/consensus/pq"]
 
+# The attesting-set update cases of the drift-weighted core churn (5f07d0fe8), from its own tests.
+[repositories."ethlabs-org/consensus-specs (PQ drift-weighted core churn)"]
+commit = "8474b4377e38dbdbff3064bfce86d9ce35723420"
+directories = ["tests/consensus/pq"]
+
 # The upgrade without the consolidation merge, where the kept fork and Heze cases regenerate as committed.
 # No vector directory comes from this commit: it checks the kept cases that the README names.
 [repositories."ethlabs-org/consensus-specs (PQ upgrade without the merge)"]
