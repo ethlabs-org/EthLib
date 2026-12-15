@@ -400,6 +400,22 @@ theorem updatePopped_sum_le {fork : Fork} (pq : .pq ≤ fork)
     have := updatePopped_le (config := config) pq u
     omega
 
+/-- **Twice a ledger's popped stake fits its opening bank, its limits and its slashed departures.**
+
+It is `Run.CoreLedger.spent` with each popped member priced by `updatePopped_le`. -/
+theorem Run.CoreLedger.popped_le {fork : Fork} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) :
+    2 * (updates.map fun u =>
+        Models.stake (effectiveBalanceNat u) (updatePopped config pq u)).sum ≤
+      (source.coreEntryBalance pq).toNat + coreEntryLimitSum config updates +
+        2 * coreDepartedSlashedSum pq updates := by
+  have popped := updatePopped_sum_le (config := config) pq updates
+  have spent := ledger.spent
+  omega
+
 /-- An update of a ledger is the input of a successful attesting-set update. -/
 theorem coreLedger_update_ok {fork : Fork} {pq : .pq ≤ fork}
     {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
