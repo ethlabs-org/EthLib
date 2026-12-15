@@ -443,6 +443,42 @@ theorem coreLedger_left_nextKey (window : RingWindow preset) {g : ForkedBeaconSt
   · exact .inl stays
   · exact .inr (Run.CoreLedger.leaves window genesis toSource ledger start stays)
 
+/-- **A member still active at a later state is held there, or was popped on the way.**
+
+Take a member of the source's next core that is still active at `m`, one epoch after `m`'s.
+
+It is in `m`'s next core, or an update of the run to `m` dropped it while it was still active. -/
+theorem held_or_popped (window : RingWindow preset) (caps : CapOrder preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {source m : BeaconState preset fork}
+    (toSource : Run config checks g ⟨fork, source⟩)
+    (run : Run config checks ⟨fork, source⟩ ⟨fork, m⟩)
+    {v : ValidatorIndex} (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
+    (room : (getCurrentEpoch m).toNat + 1 < 2 ^ 64)
+    (active : isActiveAt m (getCurrentEpoch m + 1) v.toNat = true) :
+    v ∈ heldCore pq m (getCurrentEpoch m + 1) ∨
+      ∃ updates, Run.CoreLedger pq run m (coreEntryChurnCap config preset) updates ∧
+        ∃ i, ∃ h : i < updates.length,
+          v ∈ updateRead pq updates[i] ∧ v ∉ updateWritten config pq updates[i] ∧
+          ∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
+            isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true := by
+  by_cases stays : v ∈ heldCore pq m (getCurrentEpoch m + 1)
+  · exact .inl stays
+  right
+  obtain ⟨updates, ledger, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis toSource run
+  refine ⟨updates, ledger, ?_⟩
+  obtain ⟨i, h, read, notWritten, split⟩ :=
+    Run.CoreLedger.leaves window genesis toSource ledger start stays
+  refine ⟨i, h, read, notWritten, split.resolve_right fun inactive => ?_⟩
+  -- The update ran before `m`'s epoch, so `m`'s next epoch is past the one it wrote.
+  have length := ledger.length
+  have late : (getCurrentEpoch source).toNat + i + 2 ≤ (getCurrentEpoch m + 1).toNat := by
+    rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt room]
+    omega
+  rw [inactive _ late] at active
+  cases active
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
