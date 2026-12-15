@@ -80,18 +80,21 @@ new: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48) 
 `ValidatorPQRegistration` and `BuilderPQRegistration` hold the same `pq_data`.
 Uniqueness compares the first 40 bytes of the data (`pqKey`), and the upgrade splits it at byte 40 into key and VRF root (`data.extract 40 80`, `compute_validators`).
 Every request that names an XMSS key reads `pubkey[8:]` (`requestXmssPubkey`): deposits, builder deposits and exits, withdrawals, the compounding switch and consolidations, and bid gossip.
-A deposit's VRF root is `signature[:40]`, in `computeDepositVrfRoot` and in the preregistration check of `processDepositRequest`.
+For a key that is not legacy, a deposit's VRF root is `signature[:40]` (`computeDepositVrfRoot`); for a legacy key, `computeDepositVrfRoot` derives the root from the key and ignores the signature (`compute_deposit_vrf_root`).
+The preregistration check of `processDepositRequest` compares the request slice `signature[:40]` (`requestVrfRoot`).
 The `withdrawal_credentials[12:]` address slices are unchanged.
 
-**Restated statements.** Each keeps its text; its types and definitions change width, so its meaning moves to the new layout:
+**Restated statements.** Each keeps its logical shape; its widths change, in its binders (as for `requestPubkey_injective`), its literals (as for `size_encodeSignature`) or the definitions it reads:
 
 | Statement | Old | New |
 |---|---|---|
 | `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` (`ValidatorKeysPq.lean`) | on 36-byte keys; the request form is 12 zero bytes then the key | on 40-byte keys; 8 zero bytes then the key |
 | `isLegacyPubkey_requestPubkey` (`ValidatorKeysPq.lean`) | the first 12 bytes of the request form are the prefix | the first 8 bytes are |
 | `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some` (`ValidatorKeysPq.lean`) | 72-byte data, key `pqKey` = bytes 0 to 35 | 80-byte data, key = bytes 0 to 39 |
-| `requestPubkey_requestXmssPubkey`, `Validator.not_legacy_of_keysAt`, `findValidatorByPubkey_legacy`, `Validator.pubkey_beq_of_keysAt` (`LegacyRequests.lean`), `Run.pubkey_beq_of_keysAt` (`RunKeysAt.lean`) | a key that is not legacy is the request form of `pubkey[12:]`, its last 36 bytes | of `pubkey[8:]`, its last 40 bytes |
-| `Shake256Collision` (`DepositBinding.lean:24–26`), and through it `computeValidatorDepositPubkey_legacy_eq` and `validatorDepositRecordPubkey_legacy_eq` | two inputs whose 36 SHAKE256 output bytes (`shake256Bytes36`) agree | whose 40 output bytes (`shake256Bytes40`) agree |
+| `requestPubkey_requestXmssPubkey`, `Validator.not_legacy_of_keysAt`, `Validator.pubkey_beq_of_keysAt` (`LegacyRequests.lean`), `Run.pubkey_beq_of_keysAt` (`RunKeysAt.lean`) | a key that is not legacy is the request form of `pubkey[12:]`, its last 36 bytes | of `pubkey[8:]`, its last 40 bytes |
+| `findValidatorByPubkey_legacy` (`LegacyRequests.lean:54–57`), `Run.findValidatorByPubkey_legacy` (`RunKeysAt.lean`) | a legacy key names no validator in request form, by the 12-byte prefix test | still `none`, by the 8-byte prefix test |
+| `LegacyKeyCollision`, `NoLegacyKeyCollision` (`ValidatorKeysPq.lean:46–49, 352`) and the run conclusions `Run.pubkeysDistinct_or_legacyKeyCollision` and `Run.pubkeysDistinct_of_noLegacyKeyCollision` (:292, :381) | two distinct listed BLS keys whose derived legacy XMSS keys, 36 SHAKE256 bytes, are equal | whose derived legacy XMSS keys, 40 SHAKE256 bytes, are equal |
+| `Shake256Collision` (`DepositBinding.lean:24–26`), and through it `computeValidatorDepositPubkey_legacy_eq` and `validatorDepositRecordPubkey_legacy_eq` | two distinct inputs whose 36 SHAKE256 output bytes (`shake256Bytes36`) agree | two distinct inputs whose 40 output bytes (`shake256Bytes40`) agree |
 | `requestVrfRoot` (`DepositLedger.lean`) and its readers | the first 36 bytes of the signature | the first 40 |
 | `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` (`PqRegistrations.lean`) | distinct 36-byte keys | distinct 40-byte keys |
 | `skToPk_ne_requestPubkey` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`) | no BLS key equals 12 zero bytes then a 36-byte key | no BLS key equals 8 zero bytes then a 40-byte key |
