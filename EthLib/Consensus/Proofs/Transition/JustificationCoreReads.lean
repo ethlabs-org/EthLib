@@ -36,12 +36,38 @@ def participationAt (state : BeaconState preset fork) (pq : .pq ≤ fork) (epoch
     (state.currentEpochParticipation (Nat.le_trans (by decide) pq)).data
   else (state.previousEpochParticipation (Nat.le_trans (by decide) pq)).data
 
-/-- Two lists of flags have one length, and agree on the timely target flag at each member. -/
-def TargetFlagsAgree (first second : Array ParticipationFlags) (members : List ValidatorIndex) :
-    Prop :=
-  first.size = second.size ∧ ∀ index ∈ members,
-    first[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX) =
-      second[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX)
+/-- Two lists of flags read alike for the members of an attesting set.
+
+Each member, core or orbit, has an entry in both lists or in neither.
+
+They agree on the timely target flag of each core member that is registered and unslashed. -/
+def TargetFlagsAgree (state : BeaconState preset fork) (first second : Array ParticipationFlags)
+    (attestingSet : AttestingSet preset) : Prop :=
+  (∀ index ∈ attestingSet.members, first[index.toNat]?.isSome = second[index.toNat]?.isSome) ∧
+    ∀ index ∈ attestingSet.core.data.toList, ∀ validator,
+      state.validators.data[index.toNat]? = some validator → validator.slashed = false →
+      first[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX) =
+        second[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX)
+
+/-- Lists of one length that agree on the timely target flag of each core member read alike. -/
+theorem TargetFlagsAgree.of_size {state : BeaconState preset fork}
+    {first second : Array ParticipationFlags} {attestingSet : AttestingSet preset}
+    (sizes : first.size = second.size)
+    (agree : ∀ index ∈ attestingSet.core.data.toList,
+      first[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX) =
+        second[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX)) :
+    TargetFlagsAgree state first second attestingSet := by
+  refine ⟨fun index _ => ?_, fun index member _ _ _ => agree index member⟩
+  -- Each list has an entry exactly below its size, and the sizes agree.
+  cases hFirst : first[index.toNat]? <;> cases hSecond : second[index.toNat]?
+  · rfl
+  · rw [Array.getElem?_eq_none_iff] at hFirst
+    obtain ⟨lt, -⟩ := Array.getElem?_eq_some_iff.mp hSecond
+    omega
+  · rw [Array.getElem?_eq_none_iff] at hSecond
+    obtain ⟨lt, -⟩ := Array.getElem?_eq_some_iff.mp hFirst
+    omega
+  · rfl
 
 /-- The unslashed members of an epoch's core whose timely target flag is set, as PQ reads them.
 
@@ -105,7 +131,9 @@ variable (state : BeaconState preset fork) (previous current :
 
 end Frame
 
-/-- One step of the read of the participants: a validator's flag and whether it is unslashed. -/
+/-- One step of the read of the participants: a validator's flag and whether it is unslashed.
+
+It reads the validator whatever the flag, where the spec reads it only for a set flag. -/
 def targetFlagStep (flags : Array ParticipationFlags) (state : BeaconState preset fork)
     (index : ValidatorIndex) : Except AccessorError (ValidatorIndex × Bool) :=
   match flags[index.toNat]? with
@@ -165,48 +193,48 @@ private theorem filter_map_filter_eq (keep : ValidatorIndex → Bool)
     obtain ⟨index, flagged⟩ := entry
     cases flagged <;> cases kept : keep index <;> simp [kept, ih]
 
-/-- A step read through the core filter depends on the flag of a core member only.
+/-- A step read through the core filter depends on the flag of a registered unslashed core member.
 
-Outside the core it depends only on whether the flag exists. -/
+Otherwise it depends only on whether the flag exists. -/
 private theorem targetFlagStep_map_core (state : BeaconState preset fork)
     {first second : Array ParticipationFlags} (keep : ValidatorIndex → Bool)
-    (sizes : first.size = second.size) {index : ValidatorIndex}
-    (agree : keep index = true →
+    {index : ValidatorIndex} (present : first[index.toNat]?.isSome = second[index.toNat]?.isSome)
+    (agree : keep index = true → ∀ validator,
+      state.validators.data[index.toNat]? = some validator → validator.slashed = false →
       first[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX) =
         second[index.toNat]?.map (hasFlag · TIMELY_TARGET_FLAG_INDEX)) :
     (targetFlagStep second state index).map (fun entry => (entry.1, entry.2 && keep entry.1)) =
       (targetFlagStep first state index).map
         (fun entry => (entry.1, entry.2 && keep entry.1)) := by
   unfold targetFlagStep
-  cases kept : keep index
-  · cases hFirst : first[index.toNat]? <;> cases hSecond : second[index.toNat]?
-    · rfl
-    · rw [Array.getElem?_eq_none_iff] at hFirst
-      obtain ⟨lt, -⟩ := Array.getElem?_eq_some_iff.mp hSecond
-      omega
-    · rw [Array.getElem?_eq_none_iff] at hSecond
-      obtain ⟨lt, -⟩ := Array.getElem?_eq_some_iff.mp hFirst
-      omega
-    · cases getValidator state index <;> simp [kept, Except.map, bind, Except.bind, pure,
-        Except.pure]
-  · have same := agree kept
-    cases hFirst : first[index.toNat]? <;> cases hSecond : second[index.toNat]? <;>
-      simp only [hFirst, hSecond, Option.map_none, Option.map_some, reduceCtorEq,
-        Option.some.injEq] at same
-    · rfl
-    · cases getValidator state index <;> simp [kept, same, Except.map, bind, Except.bind, pure,
-        Except.pure]
+  cases hFirst : first[index.toNat]? <;> cases hSecond : second[index.toNat]? <;>
+    simp only [hFirst, hSecond, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
+      Bool.true_eq_false] at present
+  · rfl
+  rename_i found other
+  cases registered : state.validators.data[index.toNat]? with
+  | none => simp [getValidator, registered, Except.map, bind, Except.bind]
+  | some validator =>
+    have validatorOk : getValidator state index = .ok validator := by
+      simp [getValidator, registered]
+    cases kept : keep index
+    · simp [validatorOk, kept, Except.map, bind, Except.bind, pure, Except.pure]
+    cases slashed : validator.slashed
+    · have same := agree kept validator registered slashed
+      simp only [hFirst, hSecond, Option.map_some, Option.some.injEq] at same
+      simp [validatorOk, kept, slashed, same, Except.map, bind, Except.bind, pure, Except.pure]
+    · simp [validatorOk, kept, slashed, Except.map, bind, Except.bind, pure, Except.pure]
 
 /-- The core target participants of an epoch read the timely target flags of its core only.
 
-Flags of the same length that agree on the timely target flag of each core member give them. -/
+Flags that read alike for the epoch's attesting set give them. -/
 theorem coreTargetParticipants_withParticipation (pq : .pq ≤ fork)
     (state : BeaconState preset fork)
     (previous current : Since .altair fork (EpochParticipation preset fork)) (epoch : Epoch)
     (agree : ∀ attestingSet, getAttestingSet state pq epoch = .ok attestingSet →
-      TargetFlagsAgree (participationAt state pq epoch)
+      TargetFlagsAgree state (participationAt state pq epoch)
         (participationAt (state.withParticipation previous current) pq epoch)
-        attestingSet.core.data.toList) :
+        attestingSet) :
     coreTargetParticipants (state.withParticipation previous current) pq epoch =
       coreTargetParticipants state pq epoch := by
   unfold coreTargetParticipants
@@ -220,7 +248,7 @@ theorem coreTargetParticipants_withParticipation (pq : .pq ≤ fork)
     | error e =>
       simp [getActiveValidatorIndicesChecked, pq, held, bind, Except.bind]
     | ok attestingSet =>
-      obtain ⟨sizes, flags⟩ := agree attestingSet held
+      obtain ⟨present, flags⟩ := agree attestingSet held
       simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, held, bind, Except.bind,
         pure, Except.pure]
       -- Read through the core filter, the two maps agree at each member.
@@ -232,7 +260,8 @@ theorem coreTargetParticipants_withParticipation (pq : .pq ≤ fork)
             (List.map fun entry => (entry.1, entry.2 && attestingSet.core.data.contains entry.1))
         from by
           rw [map_mapM, map_mapM]
-          refine mapM_congr fun index _ => targetFlagStep_map_core state _ sizes fun kept => ?_
+          refine mapM_congr fun index member =>
+            targetFlagStep_map_core state _ (present index member) fun kept => ?_
           exact flags index (by simpa using kept))
       cases hSecond : attestingSet.members.mapM (targetFlagStep
           (participationAt (state.withParticipation previous current) pq epoch) state) <;>
@@ -249,9 +278,9 @@ theorem getCoreTargetBalance_withParticipation (pq : .pq ≤ fork)
     (state : BeaconState preset fork)
     (previous current : Since .altair fork (EpochParticipation preset fork)) (epoch : Epoch)
     (agree : ∀ attestingSet, getAttestingSet state pq epoch = .ok attestingSet →
-      TargetFlagsAgree (participationAt state pq epoch)
+      TargetFlagsAgree state (participationAt state pq epoch)
         (participationAt (state.withParticipation previous current) pq epoch)
-        attestingSet.core.data.toList) :
+        attestingSet) :
     getCoreTargetBalance (state.withParticipation previous current) pq epoch =
       getCoreTargetBalance state pq epoch := by
   rw [getCoreTargetBalance_eq, getCoreTargetBalance_eq,
@@ -263,9 +292,9 @@ theorem justificationTargetIndices_withParticipation (pq : .pq ≤ fork)
     (state : BeaconState preset fork)
     (previous current : Since .altair fork (EpochParticipation preset fork)) (epoch : Epoch)
     (agree : ∀ attestingSet, getAttestingSet state pq epoch = .ok attestingSet →
-      TargetFlagsAgree (participationAt state pq epoch)
+      TargetFlagsAgree state (participationAt state pq epoch)
         (participationAt (state.withParticipation previous current) pq epoch)
-        attestingSet.core.data.toList) :
+        attestingSet) :
     justificationTargetIndices (state.withParticipation previous current) epoch =
       justificationTargetIndices state epoch := by
   rw [justificationTargetIndices_eq _ pq, justificationTargetIndices_eq _ pq,
@@ -279,12 +308,12 @@ theorem stepJustifies_withParticipation_iff (pq : .pq ≤ fork)
     (previous current : Since .altair fork (EpochParticipation preset fork)) (recent : Bool)
     (agree : ∀ attestingSet, getAttestingSet state pq
         (if recent then getCurrentEpoch state else getPreviousEpoch state) = .ok attestingSet →
-      TargetFlagsAgree
+      TargetFlagsAgree state
         (participationAt state pq
           (if recent then getCurrentEpoch state else getPreviousEpoch state))
         (participationAt (state.withParticipation previous current) pq
           (if recent then getCurrentEpoch state else getPreviousEpoch state))
-        attestingSet.core.data.toList) :
+        attestingSet) :
     StepJustifies (state.withParticipation previous current) recent ↔
       StepJustifies state recent := by
   unfold StepJustifies
@@ -314,14 +343,14 @@ theorem processJustificationAndFinalization_withParticipation (pq : .pq ≤ fork
     (previous current : Since .altair fork (EpochParticipation preset fork))
     (previousAgree : ∀ attestingSet,
       getAttestingSet state pq (getPreviousEpoch state) = .ok attestingSet →
-      TargetFlagsAgree (participationAt state pq (getPreviousEpoch state))
+      TargetFlagsAgree state (participationAt state pq (getPreviousEpoch state))
         (participationAt (state.withParticipation previous current) pq (getPreviousEpoch state))
-        attestingSet.core.data.toList)
+        attestingSet)
     (currentAgree : ∀ attestingSet,
       getAttestingSet state pq (getCurrentEpoch state) = .ok attestingSet →
-      TargetFlagsAgree (participationAt state pq (getCurrentEpoch state))
+      TargetFlagsAgree state (participationAt state pq (getCurrentEpoch state))
         (participationAt (state.withParticipation previous current) pq (getCurrentEpoch state))
-        attestingSet.core.data.toList) :
+        attestingSet) :
     processJustificationAndFinalization (state.withParticipation previous current) =
       (·.withParticipation previous current) <$> processJustificationAndFinalization state := by
   have altair : .altair ≤ fork := Nat.le_trans (by decide) pq

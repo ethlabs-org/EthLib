@@ -258,9 +258,47 @@ theorem getAttestationScore_withVotes (pq : .pq ≤ fork) (store : Store preset 
     simp only [latestMessages_withVotes, equivocatingIndices_withVotes, isAncestor_withVotes,
       getSupportedNode_withVotes, sameMessage, contains]
 
-/-- From PQ a head's weakness reads the latest messages and equivocations of the justified core.
+/-- A member of a committee of a head's slot, as the state after the head shuffles them. -/
+def InHeadCommittees (store : Store preset fork) (headRoot : Root) (index : ValidatorIndex) :
+    Prop :=
+  ∃ headState headBlock count committeeIndex committee,
+    store.blockState headRoot = .ok headState ∧ store.block headRoot = .ok headBlock ∧
+    getCommitteeCountPerSlotChecked headState (computeEpochAtSlot preset headBlock.slot) =
+      .ok count ∧
+    committeeIndex < count.toNat ∧
+    getBeaconCommittee headState headBlock.slot committeeIndex.toUInt64 = .ok committee ∧
+    index ∈ committee
 
-The head's committees come from the state after the head, which reads no vote. -/
+/-- Two loops over a list that run the same body at each item give the same result. -/
+private theorem forIn_list_congr {m : Type → Type} [Monad m] {α β : Type} {items : List α}
+    {init : β} {f g : α → β → m (ForInStep β)}
+    (agree : ∀ item ∈ items, ∀ acc, f item acc = g item acc) :
+    forIn items init f = forIn items init g := by
+  induction items generalizing init with
+  | nil => rfl
+  | cons item rest ih =>
+    simp only [List.forIn_cons, agree item List.mem_cons_self]
+    congr 1
+    funext step
+    cases step with
+    | done => rfl
+    | yield next => exact ih fun other member => agree other (List.mem_cons_of_mem _ member)
+
+/-- Two loops over an array that run the same body at each item give the same result. -/
+private theorem forIn_array_congr {m : Type → Type} [Monad m] {α β : Type} {items : Array α}
+    {init : β} {f g : α → β → m (ForInStep β)}
+    (agree : ∀ item ∈ items, ∀ acc, f item acc = g item acc) :
+    forIn items init f = forIn items init g := by
+  rw [← Array.forIn_toList, ← Array.forIn_toList]
+  exact forIn_list_congr fun item member => agree item (Array.mem_toList_iff.mp member)
+
+/-- From PQ a head's weakness reads the votes of the justified core.
+
+Its score reads the latest messages and equivocations of the unslashed justified core.
+
+Its extra weight reads the equivocations of the justified core's members in the head's committees.
+
+Those committees come from the state after the head, which reads no vote. -/
 theorem isHeadWeak_withVotes (pq : .pq ≤ fork) (config : Config) (store : Store preset fork)
     (messages : Std.TreeMap ValidatorIndex (LatestMessage fork))
     (equivocators : List ValidatorIndex) (headRoot : Root)
@@ -268,7 +306,8 @@ theorem isHeadWeak_withVotes (pq : .pq ≤ fork) (config : Config) (store : Stor
       store.getCheckpointState config store.justifiedCheckpoint = .ok justified →
       store.VotesAgreeOn messages equivocators
           (fun index => InCurrentCore justified pq index ∧ RegisteredUnslashed justified index) ∧
-        store.EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)) :
+        store.EquivocatorsAgreeOn equivocators
+          (fun index => InCurrentCore justified pq index ∧ store.InHeadCommittees headRoot index)) :
     (store.withVotes messages equivocators).isHeadWeak config headRoot =
       store.isHeadWeak config headRoot := by
   unfold isHeadWeak
@@ -281,24 +320,42 @@ theorem isHeadWeak_withVotes (pq : .pq ≤ fork) (config : Config) (store : Stor
     simp only [bind, Except.bind]
     rw [getAttestationScore_withVotes pq store messages equivocators _ justified votes]
     simp only [pq, ↓reduceDIte]
+    cases thresholdOk : calculateCommitteeFraction justified config.REORG_HEAD_WEIGHT_THRESHOLD with
+    | error e => rfl
+    | ok threshold =>
+    cases stateOk : store.blockState headRoot with
+    | error e => rfl
+    | ok headState =>
+    cases blockOk : store.block headRoot with
+    | error e => rfl
+    | ok headBlock =>
+    cases scoreOk : store.getAttestationScore ⟨headRoot, .pending⟩ justified with
+    | error e => rfl
+    | ok score =>
     cases indicesOk : getForkChoiceIndices justified pq with
     | error e => rfl
     | ok indices =>
-      simp only [pure, Except.pure]
-      -- A counted equivocator is a member of the justified core, where the two agree.
-      have counted : ∀ validator, (equivocators.contains validator &&
-          (some indices).all (·.contains validator)) =
-          (store.equivocatingIndices.contains validator &&
-            (some indices).all (·.contains validator)) := by
-        intro validator
-        by_cases member : validator ∈ indices
-        · have same := equivocations validator ((getForkChoiceIndices_ok indicesOk).mp member)
-          have contains : equivocators.contains validator =
-              store.equivocatingIndices.contains validator :=
-            Bool.eq_iff_iff.mpr (by simpa [List.contains_iff_mem] using same)
-          rw [contains]
-        · simp [member]
-      simp only [equivocatingIndices_withVotes, counted]
+    simp only [pure, Except.pure]
+    cases countOk : getCommitteeCountPerSlotChecked headState
+        (computeEpochAtSlot preset headBlock.slot) with
+    | error e => rfl
+    | ok count =>
+    simp only [Except.mapError, equivocatingIndices_withVotes]
+    congr 1
+    refine forIn_list_congr fun committeeIndex member acc => ?_
+    cases committeeOk : getBeaconCommittee headState headBlock.slot committeeIndex.toUInt64 with
+    | error e => rfl
+    | ok committee =>
+    simp only
+    congr 1
+    refine forIn_array_congr fun validator inCommittee acc' => ?_
+    -- A counted equivocator is a member of the justified core in a head committee.
+    by_cases inCore : validator ∈ indices
+    · have same := equivocations validator ⟨(getForkChoiceIndices_ok indicesOk).mp inCore,
+        headState, headBlock, count, committeeIndex, committee, stateOk, blockOk, countOk,
+        List.mem_range.mp member, committeeOk, inCommittee⟩
+      simp [Option.all, inCore, same]
+    · simp [Option.all, inCore]
 
 /-- At one head the weight of the committees of a range reads no vote. -/
 theorem computeCommitteeWeightBetweenSlots_withVotes (config : Config) (store : Store preset fork)

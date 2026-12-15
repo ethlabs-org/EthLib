@@ -18,6 +18,24 @@ pq-orbit-swarm task 412: from PQ, each justification test and each fork-choice w
 - New (`Proofs/ForkChoice/CoreVoteReads.lean`): `InCurrentCore`, `RegisteredUnslashed`, `Store.withVotes`, `Store.VotesAgreeOn`, `Store.EquivocatorsAgreeOn` and `Store.getAncestor_congr_blocks`, with simp lemmas for the reads that `Store.withVotes` keeps.
 - New: `Store.getAttestationScore_withVotes`, `Store.isHeadWeak_withVotes`, `Store.computeCommitteeWeightBetweenSlots_withVotes`, `Store.getNodeSupportBetweenSlots_withVotes`, `Store.getEquivocationScoreOf_withVotes`, `Store.getEquivocationScore_withVotes` and `Store.getCurrentTargetScore_withVotes`, each at a fixed head where it reads committees.
 - New: `voter_of_mem_unslashedBalancesOf` and `mem_unslashedBalancesOf_core_iff`: with every attesting set in the registry, the unslashed balances of the current core hold exactly its unslashed members.
+- New: `TargetFlagsAgree.of_size` and `Store.InHeadCommittees`.
+- **Statement change (weaker premise, after review):** `TargetFlagsAgree`, read by each `_withParticipation` theorem, now takes the state whose registry it reads and the attesting set.
+
+  ```text
+  old: TargetFlagsAgree first second core :=
+         first.size = second.size ∧ ∀ index ∈ core, target flag of first = of second
+  new: TargetFlagsAgree state first second attestingSet :=
+         (∀ index ∈ attestingSet.members, first[index]?.isSome = second[index]?.isSome) ∧
+         ∀ index ∈ core, registered and unslashed in state → target flag of first = of second
+  ```
+  `TargetFlagsAgree.of_size` gives the new premise from the old one.
+- **Statement change (weaker premise, after review):** the equivocation premise of `Store.isHeadWeak_withVotes`.
+
+  ```text
+  old: store.EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)
+  new: store.EquivocatorsAgreeOn equivocators
+         (fun index => InCurrentCore justified pq index ∧ store.InHeadCommittees headRoot index)
+  ```
 
 ### The upgrade to PQ no longer merges consolidation registrations
 
