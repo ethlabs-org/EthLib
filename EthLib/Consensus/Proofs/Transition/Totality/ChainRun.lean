@@ -1025,7 +1025,7 @@ private theorem movedRoom_of_rewardedSupply {fork : Fork} {state moved : BeaconS
   have same : effectiveBalanceSum moved = effectiveBalanceSum updated := by
     unfold effectiveBalanceSum; rw [kept.1]
   change effectiveBalanceSum updated * 3 ≤ balanceSum updated * 4 at ratio
-  change 3 * 8192000000000 + (128000000000 + effectiveBalanceSum moved + 1000000000) < 2 ^ 64
+  change 3 * 2048000000000 + (128000000000 + effectiveBalanceSum moved + 1000000000) < 2 ^ 64
   omega
 
 /-- Mainnet `process_attesting_set_update` has room for three caps and one exit churn ceiling.

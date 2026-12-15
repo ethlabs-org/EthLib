@@ -1126,7 +1126,8 @@ It is the formula of `coreEntryChurnCap`. -/
 def pinCoreChurn (config : Config) (preset : Preset) : ℕ :=
   max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
     (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
+      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
       config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
 
 /-- What the exit and consolidation queues can land in `epochs` epochs at the largest PQ total.

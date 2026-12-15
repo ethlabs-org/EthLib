@@ -1119,7 +1119,8 @@ theorem Run.coreLedger_of_genesis {config : Config} {checks : SignatureChecks}
   obtain ⟨updates, ledger⟩ :=
     Run.coreLedger lookahead three pq run (pre.attestingSetsSized_of_lt early)
       (pre.attestingSetsNodup_of_lt early) churns
-  have opening : (source.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+  have opening : (source.coreEntryBalance pq).toNat ≤
+    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     (pre.coreEntryWithin caps genesis).le pq
   have := ledger.admitted
   have := ledger.displaced

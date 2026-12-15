@@ -1,6 +1,8 @@
 """Price the PQ pin past depth 5 (pq-orbit-swarm task 338) on the mainnet rows."""
 
 # `python3 deep_pin2.py > deep_pin2.md` writes the committed output.
+# The capped ring of pq-orbit c49bb00df:
+# `PIN_CAP=2048 python3 deep_pin2.py > deep_pin2_electra.md`.
 # It reads the shared split of `../pq-ring-fcr-p-allowance/pin_allowance.py` unchanged.
 # Every amount is an exact integer in Gwei, printed in ETH.
 # The rows are stress rows, not reached states.
@@ -27,7 +29,7 @@ GWEI = PA.GWEI
 OPENING, CHURN = PA.OPENING, PA.CORE_CHURN
 # Exit and consolidation churn per epoch at the largest PQ total, and two overshoots, in ETH.
 # From PQ the active set is the attesting set, so no churn reads a larger total.
-ENVELOPE_EPOCH, OVERSHOOTS = 2048 + 1024, 2 * 8192
+ENVELOPE_EPOCH, OVERSHOOTS = PA.EXIT_CHURN + PA.CONSOLIDATION_CHURN, 2 * PA.CAP
 # MAX_SEED_LOOKAHEAD and MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS on mainnet.
 SEED, DEPOSIT_CHURN = 4, 256
 # MAX_PENDING_DEPOSITS_PER_EPOCH funded keys per end, each rounding up by at most the upward band.
@@ -194,7 +196,7 @@ def main():
             f" {last_depth(interim_allowance, True, row_margin(row), row)} |"
         )
     # A check row with falls: the Threshold row with each key 1 ETH below its effective balance.
-    falling = [PA.group(6144, 2048, 2047 * GWEI, 8192)]
+    falling = [PA.group(6144, 2048, 2047 * GWEI, PA.CAP)]
     parts = {}
     PA.gain_loss(falling, churn, core_joining, pin=True, parts=parts)
     falls = parts["falls"]

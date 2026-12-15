@@ -1,5 +1,8 @@
 """Price task 322's bridge change and report task 324's separate branch weights."""
 
+# `python3 matrix.py > matrix.md` writes the committed output.
+# On the capped ring of pq-orbit c49bb00df: `PIN_CAP=2048 python3 matrix.py > matrix_electra.md`.
+
 import importlib.util
 from itertools import product
 from pathlib import Path
@@ -38,7 +41,7 @@ def gain_loss(model, groups, churn, joining):
     gain = joining + 624 * model.UPWARD_BAND + 576 * credit_max + crossing
     gain += churn + proposer + total // 4096
     loss = falls + 32 * (model.INC + 2 * model.DOWNWARD_BAND)
-    loss += min(proposer, 8 * (8192 - 32) * model.GWEI)
+    loss += min(proposer, 8 * (model.CAP - 32) * model.GWEI)
     assert 2 * gain + 3 * loss == model.quorum_reserve(groups, churn, joining)
     return gain, loss
 
@@ -84,11 +87,13 @@ def main():
         " Projected 80% | Projected 90% |"
     )
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-    for (name, groups, churn, joining, core, turnover), expected in zip(
+    for (name, groups, churn, joining, core, turnover), landed in zip(
         model.ROWS, model.EXPECTED, strict=True
     ):
         gain, loss = gain_loss(model, groups, churn, joining)
-        assert 2 * gain + 3 * loss == expected
+        # The landed totals are at the 8,192 ETH cap; `PIN_CAP` reprices them.
+        expected = model.quorum_reserve(groups, churn, joining)
+        assert model.CAP != 8192 or expected == landed
         for trace in (False, True):
             for depth in (4, 2):
                 before = model.allowance(expected, depth, trace)

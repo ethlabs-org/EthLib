@@ -20,8 +20,9 @@ At `pq-orbit` [c49bb00df](https://github.com/ethlabs-org/consensus-specs/commit/
 - `withdrawalMaxEffectiveBalance` keeps its name and has no PQ branch: from Electra it is `getMaxEffectiveBalance`.
 - `drawAccepts`, which serves the proposer, sync and PTC draws, compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
 - `coreRank` takes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-  The leak lines of `updateCore` and `computeCoreIndicesFrom` are `min kept MAX_EFFECTIVE_BALANCE_ELECTRA`.
-  Task 396 proves its carry bound against a symbolic cap `B`; whichever of 392 and 396 lands second sets `B = 3 · MAX_EFFECTIVE_BALANCE_ELECTRA` and deletes that line.
+  The old rule `updateCore`, which the review model reads, banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
+  `computeCoreIndicesFrom`, task 396's rule, has no leak line: its carry is unchanged during a leak.
+  Task 396's carry bound `CoreEntryWithin` takes `B = MAX_EFFECTIVE_BALANCE_ELECTRA`, so the carry stays below `3 · MAX_EFFECTIVE_BALANCE_ELECTRA`, 6,144 ETH on mainnet.
 
 ### What holds outright, since no cap rises at the PQ upgrade
 
@@ -50,32 +51,60 @@ Each new figure has its own `decide` proof; every one that read the cap is four 
 |---|---:|---:|
 | `coreChurnBudget_mainnet` (accountable core drift) | 106,496 + 16,896·e ETH | 26,624 + 4,224·e ETH |
 | largest PQ total `pinCoreTotal` | 67,108,864 ETH | 16,777,216 ETH |
-| `pinCoreChurn_mainnet` (core entry churn) | 512 ETH | 128 ETH |
+| `pinCoreChurn_mainnet` (core entry churn, the exit churn since 5f07d0fe8) | 2,048 ETH | 512 ETH |
 | `pinExitChurn_mainnet` | 2,048 ETH | 512 ETH |
 | `pinConsolidationChurn_mainnet` | 1,024 ETH | 256 ETH |
 | `pinExitEnvelope_mainnet_four` | 28,672 ETH | 7,168 ETH |
-| `pinCoreCharge_mainnet_four` (empty cohort) | 251,904 ETH | 62,976 ETH |
-| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 710,656 ETH, 14.4% of the margin | 521,728 ETH, 10.6% of the margin |
+| `pinCoreCharge_mainnet_four` (empty cohort) | 364,544 ETH | 91,136 ETH |
+| `pinCoreCharge_mainnet_control` (32 × 2,048 ETH cohort) | 823,296 ETH, 16.7% of the margin | 549,888 ETH, 11.2% of the margin |
 | `exitReserveBoundWithin_mainnet_pq` (3 epochs) | 20,992 ETH | 8,704 ETH |
 | `baseRewardCeiling_mainnet` | 16,579,846,144 Gwei | 4,144,961,536 Gwei |
 | `orbitFloorBound_mainnet` | 1,393,230,062,551,040 Gwei | 348,307,515,637,760 Gwei |
 | `epochOrbitFits_of_floor_pqMainnet` | 10,884,609,863,680 Gwei | 2,721,152,465,920 Gwei |
 | `blockChargeCapped_mainnet` | 512 epochs | 128 epochs |
 | `epochConsolidationChargeCapped_mainnet` | 1,576,960 epochs | 394,240 epochs |
-| leak bank, `core_entry_balance` during a leak | at most 8,192 ETH | at most 2,048 ETH |
+| carry `core_entry_balance` (`CoreEntryWithin`) | below 3 · 8,192 ETH | below 3 · 2,048 ETH |
 
-### Fast confirmation becomes easier at the same stake
+### The pin rows on the capped ring: every Threshold row confirms
 
-Every reserve term that charges the cap shrinks by a factor of 4.
+Task 396 landed first, so this port sets its carry bound at `B = 3 · MAX_EFFECTIVE_BALANCE_ELECTRA` and reprices the pin rows.
+Its leak line is gone with its rule: during a leak with a non-empty core the carry is unchanged.
+On the capped ring the opening bank is `o = 3 · 2,048 = 6,144` ETH, and the core entry churn is `c = 512` ETH, the exit churn of 16,777,216 ETH.
+The rows come from task 396's scripts with the cap as a parameter: `PIN_CAP=2048` sets the cap, the opening bank, the churns, the free seat's key, the heavy orbit members and the joiner.
+The outputs sit next to the 8,192 ETH ones, as `pin_allowance_electra.md`, `matrix_electra.md`, `joint_electra.md` and `deep_pin2_electra.md`.
+Without `PIN_CAP` each script writes its committed 8,192 ETH output byte for byte.
 
-- **The stress core can now confirm.** For 6,144 members at 32 ETH, the margin at 80% is 78,643.2 ETH.
-  The core charge was 155,648 ETH at depth 0, above it; it is now 38,912 ETH at depth 0 and 62,976 ETH at depth 4, both below.
-  `pinCoreCharge_mainnet_stress` is restated with `<`.
-- **The Threshold rows are not repriced here.** At depth 4 the core charge and the cap that each row subtracts fall from 251,904 + 8,192 to 62,976 + 2,048 ETH, 195,072 ETH less.
-  But the rows' states hold keys at 8,192 ETH (the free seat's key, the heavy orbit members, the joiner at E+1), which no PQ state holds now.
-  So the old rows do not carry over with a shifted margin, and this entry claims no row value.
-  The full rows on the capped ring, with the carry below `3 · 2,048` ETH, are recomputed with task 396's scripts by whichever of 392 and 396 lands second, and replace 396's interim rows.
-- `pinDeepGuard` (40) was priced at 8,192 ETH and is unchanged here; the same recomputation reprices it.
+**No Threshold row goes negative.**
+
+| Threshold row, 80% (`pin_allowance.py`, `matrix.py`) | 8,192 ETH cap, from 5f07d0fe8 | 2,048 ETH cap |
+|---|---:|---:|
+| Depth 4 (EthLib PR 69 table) | +4,549,772.853 ETH | **+4,900,043.610 ETH** |
+| Depth 2 (EthLib PR 69 table) | +4,708,339.211 ETH | **+4,949,503.762 ETH** |
+| Depth 4, eight-key trace overlay | +4,396,172.853 ETH | +4,746,443.610 ETH |
+| Smallest of the matrix's 16 Threshold cells (trace, depth 4, 80%, projected weights) | +4,329,549.916 ETH | **+4,702,879.500 ETH** |
+| Deepest confirming depth on the Threshold row (`deep_pin2.py`) | 37 | 108 |
+
+The Threshold row is 6,144 keys at 2,048 ETH, so only its cap and the reserve terms move: the core charge at depth 4 falls from 364,544 to 91,136 ETH.
+
+**The free seat confirms again, on every row priced.**
+
+| Row, depth 4, 80% | 8,192 ETH cap, from 5f07d0fe8 | 2,048 ETH cap |
+|---|---:|---:|
+| Free seat (EthLib PR 69 table) | −73,857.852 ETH | +267,212.138 ETH |
+| Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | −109,133.049 ETH | +250,435.697 ETH |
+| Free seat, 34.8M ETH active, `+ 5·F + 6·R` | −265,824.847 ETH | +93,647.903 ETH |
+| The same, whistleblower reward 0 | −104,424.746 ETH | +255,019.504 ETH |
+| The same, reward 0, a cap-sized key at E+1 | −210,920.746 ETH | +228,395.504 ETH |
+| Free seat, deepest confirming depth (`deep_pin2.py`) | 4 | 13 |
+
+The free seat's key now holds 2,048 ETH, not 8,192, so these rows price a different seat, the one the capped ring allows.
+The eight-key partial-due trace on the light-orbit seat stays negative at depth 4 and 80% (−74,724.303 ETH) and positive at 90% and at depth 2.
+The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were.
+
+- **The stress core confirms at depth 0, not at depth 4.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH.
+  The core charge is 59,392 ETH at depth 0 and 91,136 ETH at depth 4; at 8,192 ETH it was 237,568 ETH at depth 0.
+  `pinCoreCharge_mainnet_stress` states both sides.
+- `pinDeepLimit` stays 40: the charge is sound up to it, and raising it to the Threshold row's 108 is a choice for the owners, not a port.
 
 ### Controls
 
@@ -177,54 +206,9 @@ The charge is sound; a larger charge means fewer calls confirm.
 | `pinCoreCharge` depth 4, 32 × 2,048 ETH cohort | 710,656 ETH | 823,296 ETH |
 | `pinDeepCoreCharge` `6 · b` at depth 40 | 172,032 ETH | 638,976 ETH |
 
-**The rows below are interim, superseded by the Electra-cap rows when task 392 lands.**
-They price the 8,192 ETH cap, which pq-orbit dropped at c49bb00df; the 34.8M ETH rows cannot be reached under the Electra cap.
-`pin_allowance.py`, `joint.py` and `deep_pin2.py` read `OPENING` and `CORE_CHURN` from `pin_allowance.py`; `PIN_OPENING` and `PIN_CORE_CHURN` in the environment reprice them.
-
-**The Threshold rows keep their sign.**
-
-| Threshold row, 80% | Before | From 5f07d0fe8 |
-|---|---:|---:|
-| Depth 4 (EthLib PR 69 table) | +4,662,412.853 ETH | +4,549,772.853 ETH |
-| Depth 2 (EthLib PR 69 table) | +4,805,619.211 ETH | +4,708,339.211 ETH |
-| Smallest threshold margin at 34.8M ETH | +4,449,547 ETH | **+4,336,907 ETH** |
-| The same, less the measured depth-4 state-read terms (21,120 ETH) | +4,428,427 ETH | **+4,315,787 ETH** |
-
-The smallest margin moves by the depth-4 growth of the core charge, 112,640 ETH; the depth-2 growth is 97,280 ETH.
-
-**Four modelled rows change sign, at depth 4 and 80%:**
-
-| Row | Before | From 5f07d0fe8 |
-|---|---:|---:|
-| Free seat (EthLib PR 69 table) | +38,782.148 ETH | −73,857.852 ETH |
-| Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | +3,506.951 ETH | −109,133.049 ETH |
-| 34.8M ETH, whistleblower reward 0, `+ 5·F + 6·R`; assumes the rejected improvement 17 | +8,215.254 ETH | −104,424.746 ETH |
-| 34.8M ETH, reward 0, 128 ETH per epoch of activations, `+ 5·F + 6·R`; assumes the rejected improvement 17 | +6,551.254 ETH | −106,088.746 ETH |
-
-At depth 2, and at 90% participation, these rows keep their sign; the quiet, 512-compounding and both-orbits rows were already negative.
-
-**These sign changes are expected, not a regression.**
-With Electra's whistleblower reward kept, the free seat already failed on pq-orbit before this port: −153,184.847 ETH at 34.8M ETH, depth 4 and 80%, with a crossover near 4.39M ETH of attesting-set stake.
-The two zero-whistleblower rows assume the rejected improvement 17.
-So nothing that confirmed on pq-orbit stops confirming at depth 4.
-
-**The only new cost on this instance is the Threshold row's deep limit.**
-Past depth 4, on the Threshold row at 80%, the last confirming depth goes from 40 to **37**: depth 40 uses 107.41% of the margin, against 98.13% before (`deep_pin2.md`).
-The free seat's deep limit goes from 5 to 4.
-`pinDeepLimit` stays 40, so depths 38 to 40 confirm nothing on the Threshold row today.
-The constant is not lowered: the charge stays sound there, no other modelled row confirms past depth 4, so lowering it would change a stated constant without confirming more, and the Electra-cap rows decide the limit again once task 392 lands.
-
-**The pq-orbit line after task 392, a projection.**
-Under the Electra cap the largest attesting set is 16,777,216 ETH and a full core is 12,582,912 ETH, so `o = 3 · 2,048 = 6,144` ETH and `c = 16,777,216 / 32,768 = 512` ETH.
-
-| Projection, Electra cap 2,048 ETH | Depth 4 core term `5 · (o + 4c)` |
-|---|---:|
-| Before 5f07d0fe8 at that cap (`o = 2,048`, `c = 128`, half the consolidation churn) | 12,800 ETH |
-| From 5f07d0fe8 (`o = 6,144`, `c = 512`) | **40,960 ETH** |
-
-The envelope and cohort terms also change under task 392, so this row is the core term only, not a slack.
-Whichever of tasks 392 and 396 lands second replaces it with the recomputed rows, headlined with a full core.
-If a Threshold row goes negative there, that task stops and reports before landing.
+**The rows on the capped ring replace this section's interim 8,192 ETH rows and its projection.**
+Task 392 landed second and reprices them: see [its entry](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms).
+Every Threshold row stays positive, the Threshold row's deep limit rises to 108, and the free seat confirms again.
 
 **Recovery.** The pin's ledger still charges admissions and displacements separately, each against `b`, five times in all.
 The walk spends `Σ EB(admitted) + 2 · Σ EB(displaced)` jointly against one budget (`walkCoreEntrants_spec`), so charging that joint spend instead recovers most of the growth.

@@ -76,7 +76,7 @@ theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState p
       · exact held
     | block => exact absurd late early
 
-/-- A run from genesis keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, or at 0.
+/-- A run from genesis keeps the core entry budget below three Electra caps, or at 0.
 -/
 theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x) :
@@ -140,7 +140,7 @@ theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
 
 /-! ## The three producers -/
 
-/-- `RunCoreOpeningWithin` at `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, for a source reached from genesis.
+/-- `RunCoreOpeningWithin` at three Electra caps, for a source reached from genesis.
 -/
 theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {source : BeaconState preset fork}
@@ -162,7 +162,8 @@ The total reads the attesting set of the current epoch, and is at least one incr
 abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
   max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
     (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
-      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
+      ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) /
       config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
 
 /-- From PQ, `RunCoreChurnWithin` at `coreEntryChurnCap`, for a source reached from genesis.

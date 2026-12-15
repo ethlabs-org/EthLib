@@ -76,7 +76,8 @@ theorem safetyMargin_of_entryCarry {g : ForkedBeaconState preset}
   rw [rate, Except.ok.injEq] at hk
   subst t k
   have decay := churn_le_of_balanceChurnPeriod_eq_ok hp
-  have opening : (source.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+  have opening : (source.coreEntryBalance pq).toNat ≤
+    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
     (pre.coreEntryWithin caps genesis).le pq
   have pair := replacementCharge_pair_le l r
   have ten : SAFETY_DECAY.toNat = 10 := rfl

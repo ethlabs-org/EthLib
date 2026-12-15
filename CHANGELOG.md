@@ -17,7 +17,8 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
   `bytesToUint16` and `setMaxEffectiveBalance` are removed.
 - **Behaviour change:** `withdrawalMaxEffectiveBalance` has no PQ branch; from Electra it is `getMaxEffectiveBalance` at every fork.
   `drawAccepts` compares against `MAX_EFFECTIVE_BALANCE_ELECTRA` at every fork from Electra.
-  `coreRank` computes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`, and `updateCore` and `computeCoreIndicesFrom` bank at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
+  `coreRank` computes its deficit from `MAX_EFFECTIVE_BALANCE_ELECTRA`, and the old rule `updateCore` banks at most `MAX_EFFECTIVE_BALANCE_ELECTRA` during a leak.
+  `computeCoreIndicesFrom` (pq-orbit-swarm task 396) keeps its carry unchanged during a leak, so it has no leak line.
 - **Removed:** `capRaised`, `HysteresisUnraised` with `Hysteresis.unraised`, `HysteresisUnraised.hysteresis` and `HysteresisUnraised.updateHysteresisAt`, `hysteresisUnraised_of_run_slot`, `drawMax` and `drawMax_of_lt_pq`, `capMaxAt_le_pq`, `withdrawalMaxEffectiveBalance_setMax_pq`, `storedPq_mainnet`, `storedPq_minimal`, `Preset.horizon_mainnet_pq`, `Preset.horizon_minimal_pq`, `rewardsFit_mainnet_pq`, `rewardsFit_minimal_pq` and `rewardsCeiling_mainnet_pq`; `rewardsFitRoot_mainnet_maxPq` is renamed `rewardsFitRoot_mainnet_electra` and reads the 2,048 ETH cap.
   No cap rises at the PQ upgrade, so these separated nothing; the statements below hold outright in their place.
 - **Statement change (stronger):** the bands of hysteresis hold at every position across the PQ upgrade.
@@ -51,12 +52,13 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
 
   ```text
   coreChurnBudget_mainnet                 old: (106496 + 16896 * epochs) ETH   new: (26624 + 4224 * epochs) ETH
-  pinCoreChurn_mainnet                    old: 512 ETH                         new: 128 ETH
+  pinCoreChurn_mainnet                    old: 2048 ETH                        new: 512 ETH
   pinExitChurn_mainnet                    old: 2048 ETH                        new: 512 ETH
   pinConsolidationChurn_mainnet           old: 1024 ETH                        new: 256 ETH
   pinExitEnvelope_mainnet_four            old: 28672 ETH                       new: 7168 ETH
-  pinCoreCharge_mainnet_four              old: 251904 ETH                      new: 62976 ETH
-  pinCoreCharge_mainnet_control           old: 710656 ETH                      new: 521728 ETH
+  pinCoreCharge_mainnet_four              old: 364544 ETH                      new: 91136 ETH
+  pinCoreCharge_mainnet_control           old: 823296 ETH                      new: 549888 ETH
+  CoreEntryWithin (the carry)             old: < 3 * 8192 ETH                  new: < 3 * 2048 ETH
   exitReserveBoundWithin_mainnet_pq       old: 20992 ETH                       new: 8704 ETH
   baseRewardCeiling_mainnet               old: 16579846144 Gwei                new: 4144961536 Gwei
   orbitDeltaFit_mainnet (cap)             old: 2^13 * 10^9                     new: 2^11 * 10^9
@@ -65,12 +67,14 @@ The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA` again
   blockChargeCapped_mainnet               old: 512 epochs                      new: 128 epochs
   epochConsolidationChargeCapped_mainnet  old: 1576960 epochs                  new: 394240 epochs
   ```
-- **Statement change (reversed):** `pinCoreCharge_mainnet_stress` now states that the charge of the 6,144 × 32 ETH stress core is below its margin at depths 0 and 4.
+- **Statement change (reversed at depth 0):** `pinCoreCharge_mainnet_stress` now states that the charge of the 6,144 × 32 ETH stress core is below its margin at depth 0 and above it at depth 4.
 
   ```text
   old: 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 0 0 ∧ 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 4 0
-  new: 5 * pinCoreCharge … 0 0 < 2 * (6144 * 32 * 10^9) ∧ 5 * pinCoreCharge … 4 0 < 2 * (6144 * 32 * 10^9)
+  new: 5 * pinCoreCharge … 0 0 < 2 * (6144 * 32 * 10^9) ∧ 2 * (6144 * 32 * 10^9) < 5 * pinCoreCharge … 4 0
   ```
+- **Carry bound:** task 396's `CoreEntryWithin` and its readers read `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`, the bound `B = MAX_EFFECTIVE_BALANCE_ELECTRA` of `computeCoreIndicesFrom_bounds`.
+- **Pin rows:** the review scripts take the cap as `PIN_CAP`, and the rows on the 2,048 ETH ring are committed next to the 8,192 ETH ones; PQ-FORK gives them. Every Threshold row stays positive.
 - **Known answers:** every kept PQ case is regenerated at pq-orbit 3ae1fd487, and `effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
 
 ### The readers drop the empty merge terms

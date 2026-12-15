@@ -908,7 +908,8 @@ theorem quorum_outside_lt_of_pin (window : RingWindow preset)
     shallow near depB departedB
   set price := pinPrice split pulled fin
   set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + pinDepth pulled fin * pinCoreChurn config preset
+    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      pinDepth pulled fin * pinCoreChurn config preset
   -- No slashed member is removed, since none is slashed.
   have noSlashA : slA = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
     obtain ⟨core, flag⟩ := slashedA v member
@@ -1055,7 +1056,8 @@ theorem quorum_outside_lt_of_deep_pin (window : RingWindow preset)
     omega
   set price := pinPrice split pulled fin
   set budget :=
-    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + pinDepth pulled fin * pinCoreChurn config preset
+    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      pinDepth pulled fin * pinCoreChurn config preset
   -- No slashed member is removed, since none is slashed.
   have noSlashA : slA = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
     obtain ⟨held, flag⟩ := slashedA v member
@@ -1767,10 +1769,11 @@ theorem pinExitEnvelope_eq_exitReserveBoundWithin (pq : .pq ≤ fork) (config : 
       exitReserveBoundWithin config preset fork (pinCoreTotal config preset) epochs := by
   simp only [pinExitEnvelope, exitReserveBoundWithin, capMaxAt_of_pq pq]
 
-/-- On mainnet the core entry churn is 2,048 ETH per epoch.
+/-- On mainnet the core entry churn is 512 ETH per epoch.
 
-It is the exit churn of 67,108,864 ETH, the largest PQ total (pq-orbit 5f07d0fe8). -/
-theorem pinCoreChurn_mainnet : pinCoreChurn Config.mainnet Preset.mainnet = 2048 * 10 ^ 9 := by
+It is the exit churn of 16,777,216 ETH, the largest PQ total (pq-orbit 5f07d0fe8 and c49bb00df).
+-/
+theorem pinCoreChurn_mainnet : pinCoreChurn Config.mainnet Preset.mainnet = 512 * 10 ^ 9 := by
   decide
 
 /-- On mainnet the envelope over four epochs is 7,168 ETH.
@@ -1781,38 +1784,38 @@ theorem pinExitEnvelope_mainnet_four :
     pinExitEnvelope Config.mainnet Preset.mainnet 4 = 7168 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, with an empty cohort, the core charge is 364,544 ETH.
+/-- On mainnet at depth 4, with an empty cohort, the core charge is 91,136 ETH.
 
-That is `5 * (3 * 8,192 + 4 * 2,048) + 7 * 28,672` ETH, before the call's turnover. -/
+That is `5 * (3 * 2,048 + 4 * 512) + 7 * 7,168` ETH, before the call's turnover. -/
 theorem pinCoreCharge_mainnet_four :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 364544 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 0 = 91136 * 10 ^ 9 := by
   decide
 
-/-- On mainnet at depth 4, the control cohort of 32 members at the 2,048 ETH cap costs 823,296 ETH.
+/-- On mainnet at depth 4, the control cohort of 32 members at the 2,048 ETH cap costs 549,888 ETH.
 
 The cohort's caps sum to 65,536 ETH, charged seven times. -/
 theorem pinCoreCharge_mainnet_control :
-    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 823296 * 10 ^ 9 := by
+    pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) = 549888 * 10 ^ 9 := by
   decide
 
 /-- For a 12.3M ETH core at 80% participation, the control charge is below the margin.
 
-The margin is 4,920,000 ETH, and the charge is 16.7% of it. -/
+The margin is 4,920,000 ETH, and the charge is 11.2% of it. -/
 theorem pinCoreCharge_mainnet_control_lt_margin :
     5 * pinCoreCharge Config.mainnet Preset.mainnet 4 (32 * 2048 * 10 ^ 9) <
       2 * (12300000 * 10 ^ 9) := by
   decide
 
-/-- For the stress core of 6,144 members at 32 ETH, the charge is below the margin up to depth 4.
+/-- For the stress core of 6,144 members at 32 ETH, the charge is below the margin at depth 0.
 
-The margin at 80% participation is 78,643.2 ETH; the charge at depth 0 is 237,568 ETH.
+The margin at 80% participation is 78,643.2 ETH.
 
-The charge is 38,912 ETH at depth 0 and 62,976 ETH at depth 4.
+The charge is 59,392 ETH at depth 0, below it, and 91,136 ETH at depth 4, above it.
 
-With the 8,192 ETH cap before spec c49bb00df it was 155,648 ETH at depth 0, above the margin. -/
+With the 8,192 ETH cap it was 237,568 ETH at depth 0, so no depth confirmed there. -/
 theorem pinCoreCharge_mainnet_stress :
     5 * pinCoreCharge Config.mainnet Preset.mainnet 0 0 < 2 * (6144 * 32 * 10 ^ 9) ∧
-      5 * pinCoreCharge Config.mainnet Preset.mainnet 4 0 < 2 * (6144 * 32 * 10 ^ 9) := by
+      2 * (6144 * 32 * 10 ^ 9) < 5 * pinCoreCharge Config.mainnet Preset.mainnet 4 0 := by
   decide
 
 end EthLib.Consensus.Models.Network

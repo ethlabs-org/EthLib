@@ -3,6 +3,8 @@
 # It is computed on the rows of EthLib PR 69's reserve table, against the vote margin.
 #
 # `python3 pin_allowance.py > pin_allowance.md` writes the committed output.
+# The capped ring of pq-orbit c49bb00df:
+# `PIN_CAP=2048 python3 pin_allowance.py > pin_allowance_electra.md`.
 # `python3 pin_allowance.py block-bound > block_bound.md` writes pq-orbit-swarm task 327's pricing.
 # That pricing is of the per-block whistleblower bound.
 # Every amount is an exact integer in Gwei, printed in ETH.
@@ -27,6 +29,11 @@ DOWNWARD_BAND = GWEI // 4
 SLOTS = 32
 # The orbit factor ⌈C / K⌉ of the rows of 1,062,500 validators.
 ORBIT = 516
+# The largest effective balance on mainnet, in ETH: 8,192 before pq-orbit c49bb00df, 2,048 since.
+# Set `PIN_CAP` to 2048 to reprice every row on the capped ring.
+CAP = int(os.environ.get("PIN_CAP", 8192))
+# The exit and consolidation churn per epoch at the largest PQ total, 8,192 seats at the cap.
+EXIT_CHURN, CONSOLIDATION_CHURN = 8192 * CAP // 32768, 8192 * CAP // 65536
 
 
 def per_increment(total):
@@ -61,7 +68,7 @@ def quorum_reserve(groups, churn, core_joining, n_p=SLOTS):
 
 # The PQ slashing caps of pq-orbit-swarm task 327, mainnet.
 WHISTLEBLOWER_REWARD_QUOTIENT = 4096
-MAX_EFFECTIVE_BALANCE_PQ = 8192 * GWEI
+MAX_EFFECTIVE_BALANCE_PQ = CAP * GWEI
 MAX_PROPOSER_SLASHINGS = 16
 MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK = 128
 # An attester slashing slashes only keys in both of its attestations, so each costs two signatures.
@@ -135,7 +142,7 @@ def gain_loss(
         + core_joining
         + ((48 + debited) * UPWARD_BAND + debited * credit_max + crossing + transfers)
     )
-    mask = min(proposer, 8 * (8192 - 32) * GWEI)
+    mask = min(proposer, 8 * (CAP - 32) * GWEI)
     loss = falls + n_p * (INC + 2 * DOWNWARD_BAND) + mask
     if parts is not None:
         parts.update(
@@ -157,7 +164,7 @@ N = 1_062_500
 ROWS = [
     (
         "Threshold",
-        [group(6144, 2048, 2049 * GWEI + GWEI // 4 + 1, 8192)],
+        [group(6144, 2048, 2049 * GWEI + GWEI // 4 + 1, CAP)],
         256 * GWEI,
         0,
         12_582_912,
@@ -187,14 +194,14 @@ ROWS = [
         3 * 512 * 32,
     ),
     (
-        "Both orbits of 8,192 ETH",
-        [group(4096, 8192, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
+        f"Both orbits of {CAP:,} ETH",
+        [group(4096, CAP, attester=ORBIT), group(6144, 32), group(N - 10240, 32)],
         256 * GWEI,
         0,
         196_608,
         0,
     ),
-    ("Free seat", [group(6143, 160), group(1, 8192)], 128 * GWEI, 8192 * GWEI, 982_880, 8192),
+    ("Free seat", [group(6143, 160), group(1, CAP)], 128 * GWEI, CAP * GWEI, 982_880, CAP),
 ]
 EXPECTED = [
     23_769_589_465_088,
@@ -220,8 +227,8 @@ TERMS_WINDOW = 1
 # The bank is below three PQ caps, and the churn is the exit churn at the largest PQ total.
 # Before 5f07d0fe8 they were 8,192 and 512 ETH (half the consolidation churn).
 # Set `PIN_OPENING` and `PIN_CORE_CHURN` to reprice, such as 6,144 and 512 under the Electra cap.
-OPENING = int(os.environ.get("PIN_OPENING", 3 * 8192))
-CORE_CHURN = int(os.environ.get("PIN_CORE_CHURN", 2048))
+OPENING = int(os.environ.get("PIN_OPENING", 3 * CAP))
+CORE_CHURN = int(os.environ.get("PIN_CORE_CHURN", EXIT_CHURN))
 
 
 def core_charge(depth, opening=None, churn=None):
@@ -234,7 +241,7 @@ def core_charge(depth, opening=None, churn=None):
     """
     opening = OPENING if opening is None else opening
     churn = CORE_CHURN if churn is None else churn
-    return 5 * (opening + churn * depth) + 7 * (2 * 8192 + depth * (2048 + 1024))
+    return 5 * (opening + churn * depth) + 7 * exit_envelope(depth)
 
 
 def allowance(reserve, depth, overlay):
@@ -281,12 +288,12 @@ def free_seat_layout(balance, orbits):
     With one orbit those are previous-orbit keys; with two orbits they are other keys.
     `⌈C / K⌉ = 2` in both.
     """
-    groups = [group(6143, 160), group(1, 8192, attester=2)]
+    groups = [group(6143, 160), group(1, CAP, attester=2)]
     if orbits == 1:
         groups.append(group(2048, balance, attester=2, pin=2))
     else:
         groups += [group(2048, balance, attester=2, pin=2), group(2047, balance, attester=2)]
-    attesting = (6143 * 160 + 8192 + 2047 * balance) * GWEI
+    attesting = (6143 * 160 + CAP + 2047 * balance) * GWEI
     return groups, churn_gloas(attesting)
 
 
@@ -305,10 +312,10 @@ def block_bound_rows():
     rows = [(name, *rest) for name, *rest in ROWS]
     # The free seat on a registry of N validators: the others are active 32 ETH keys in no set.
     # They raise the active stake but not the deposit churn.
-    seat = [group(6143, 160), group(1, 8192), group(N - 6144, 32)]
-    rows.append(("Free seat, N validators active", seat, 128 * GWEI, 8192 * GWEI, 982_880, 8192))
+    seat = [group(6143, 160), group(1, CAP), group(N - 6144, 32)]
+    rows.append(("Free seat, N validators active", seat, 128 * GWEI, CAP * GWEI, 982_880, CAP))
     for orbits in (1, 2):
-        for balance in (32, 2048, 8192):
+        for balance in sorted({32, 2048, CAP}):
             groups, churn = free_seat_layout(balance, orbits)
             label = "one orbit" if orbits == 1 else "two orbits"
             rows.append(
@@ -316,9 +323,9 @@ def block_bound_rows():
                     f"Free seat, {label} of {balance:,} ETH",
                     groups,
                     churn,
-                    8192 * GWEI,
+                    CAP * GWEI,
                     982_880,
-                    8192,
+                    CAP,
                 )
             )
     return rows
@@ -383,7 +390,7 @@ def block_bound(slashed=SLASHED_PER_BLOCK):
 
 def main():
     """Print the table."""
-    if (OPENING, CORE_CHURN) == (3 * 8192, 2048):
+    if (CAP, OPENING, CORE_CHURN) == (8192, 3 * 8192, 2048):
         assert core_charge(4) == 364_544 and core_charge(2) == 301_056
     out = [
         "# The restated PQ pin allowance on the mainnet rows of EthLib PR 69",
@@ -406,7 +413,7 @@ def main():
         ROWS, EXPECTED, strict=True
     ):
         reserve = quorum_reserve(groups, churn, joining)
-        assert reserve == expected, name
+        assert CAP != 8192 or reserve == expected, name
         for depth in (4, 2):
             fixed = (core_charge(depth) + turnover) * GWEI
             cells = []
@@ -437,7 +444,7 @@ TASK_324 = {
 
 def main_block_bound():
     """Print the per-block table, after checking the model against task 324's figures."""
-    for (orbits, balance), expected in TASK_324.items():
+    for (orbits, balance), expected in TASK_324.items() if CAP == 8192 else ():
         groups, churn = free_seat_layout(balance, orbits)
         gain, loss = gain_loss(groups, churn, 8192 * GWEI)
         pin_gain, pin_loss = gain_loss(groups, churn, 8192 * GWEI, pin=True)
@@ -485,16 +492,16 @@ def main_candidates():
     ]
     flips = []
     for orbits in (1, 2):
-        for balance in (32, 2048, 8192):
+        for balance in sorted({32, 2048, CAP}):
             groups, churn = free_seat_layout(balance, orbits)
             label = f"{'one orbit' if orbits == 1 else 'two orbits'} of {balance:,} ETH"
             stake = sum(g["n"] * g["eff"] for g in groups)
 
             def slack(depth, share, cap, groups=groups, churn=churn):
-                gain, loss = gain_loss(groups, churn, 8192 * GWEI, cap=cap)
-                pin_gain, pin_loss = gain_loss(groups, churn, 8192 * GWEI, pin=True, cap=cap)
+                gain, loss = gain_loss(groups, churn, CAP * GWEI, cap=cap)
+                pin_gain, pin_loss = gain_loss(groups, churn, CAP * GWEI, pin=True, cap=cap)
                 allow = shape_a(pin_gain, pin_loss, depth, 2 * gain + 3 * loss)
-                fixed = (core_charge(depth) + 8192) * GWEI
+                fixed = (core_charge(depth) + CAP) * GWEI
                 return (3 * share - 2) * 982_880 * GWEI - allow - fixed
 
             for name, cap in CANDIDATES:
@@ -520,7 +527,7 @@ def main_candidates():
 
 def exit_envelope(depth):
     """`pinExitEnvelope config preset depth` on mainnet, in ETH."""
-    return depth * (2048 + 1024) + 2 * 8192
+    return depth * (EXIT_CHURN + CONSOLIDATION_CHURN) + 2 * CAP
 
 
 def admit_bound(depth):
@@ -549,7 +556,11 @@ def reach_joining(joining, depth, in_next_core=0):
 
 
 # The joiners priced: none, a steady queue of 128 ETH of 32 ETH keys, one 8,192 ETH key at E + 1.
-JOINERS = [("no joiner", 0), ("128 ETH/epoch queue", 128 * GWEI), ("8,192 ETH at E+1", 8192 * GWEI)]
+JOINERS = [
+    ("no joiner", 0),
+    ("128 ETH/epoch queue", 128 * GWEI),
+    (f"{CAP:,} ETH at E+1", CAP * GWEI),
+]
 # The combinations: tightened joining, and the whistleblower reward from PQ as a cap per block.
 COMBOS = [
     ("landed", False, None),
@@ -564,10 +575,10 @@ COMBOS = [
 def reach_layouts():
     """Name, groups, churn, `coreJoining`, C0 and turnover of the rows task 329 prices."""
     light, light_churn = free_seat_layout(32, 1)
-    seat = [group(6143, 160), group(1, 8192), group(N - 6144, 32)]
+    seat = [group(6143, 160), group(1, CAP), group(N - 6144, 32)]
     return [
-        ("Free seat, light orbit", light, light_churn, 8192 * GWEI, 982_880, 8192),
-        ("Free seat, 34.8M ETH active", seat, 128 * GWEI, 8192 * GWEI, 982_880, 8192),
+        ("Free seat, light orbit", light, light_churn, CAP * GWEI, 982_880, CAP),
+        ("Free seat, 34.8M ETH active", seat, 128 * GWEI, CAP * GWEI, 982_880, CAP),
         ROWS[0],
     ]
 
@@ -668,7 +679,7 @@ def topup_bound(depth):
 SCHEDULED = [
     ("nothing scheduled", 0, 0),
     ("128 ETH/epoch queue (32 ETH, 0x01)", 128 * GWEI, 0),
-    ("8,192 ETH key at E+1", 8192 * GWEI, 0),
+    (f"{CAP:,} ETH key at E+1", CAP * GWEI, 0),
 ]
 
 
@@ -719,7 +730,7 @@ def main_joining_fin():
 
 
 # The pending risers of each joiner, in Gwei: the queue's 32 ETH keys, or the 8,192 ETH key.
-PENDING = {0: (), 128 * GWEI: (32 * GWEI,), 8192 * GWEI: (8192 * GWEI,)}
+PENDING = {0: (), 128 * GWEI: (32 * GWEI,), CAP * GWEI: (CAP * GWEI,)}
 
 
 def credit_max_slack(layout, depth, share, joining, pending):

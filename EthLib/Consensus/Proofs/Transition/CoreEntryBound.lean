@@ -27,9 +27,9 @@ The bound reads only the largest effective balance, as a symbolic `B`.
 
 That is `computeCoreIndicesFrom_bounds`; here `B` is `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-Since pq-orbit c49bb00df every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+Since pq-orbit c49bb00df every effective balance is at most it.
 
-There the bound is `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`; this library has not ported that commit.
+On mainnet the carry is then below 6,144 ETH.
 -/
 
 @[expose] public section
@@ -44,7 +44,8 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 The 0 case matters only for a preset whose largest effective balance is 0. -/
 def CoreEntryWithin (state : BeaconState preset fork) : Prop :=
-  ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∨
+  ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat <
+    3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat ∨
     (state.coreEntryBalance pq).toNat = 0
 
 /-- The budget is at most three times the largest PQ effective balance. -/

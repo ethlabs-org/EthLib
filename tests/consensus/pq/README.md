@@ -168,10 +168,11 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 
 At `3ae1fd48777b1adaa6f71089de0563cf399a6127` PQ keeps Electra's maximum effective balance, from c49bb00df.
 The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the proposer lookahead and the payload timeliness committees of every PQ state change, and with them nearly every case.
-Every case of `minimal/pq/` comes from that commit, each from a test that passes there.
+Every case of `minimal/pq/` outside `epoch_processing/attesting_set_update` comes from that commit, each from a test that passes there.
 Its specification differs from c49bb00df only in formatting and comments, and from the earlier pins by c49bb00df and the test changes that landed before it.
 
-- 51 of the 52 reference cases: the reference-test command below at that commit, with `-k` naming every case, on `tests/core/pyspec/eth_consensus_specs/test/pq` and the two Gloas test files named below; its 52 tests passed.
+- The reference cases outside `attesting_set_update`: the reference-test command below at that commit, with `-k` naming every kept case, on `tests/core/pyspec/eth_consensus_specs/test/pq` and the two Gloas test files named below; its 52 tests passed.
+  The `attesting_set_update` cases come from `8474b4377e38dbdbff3064bfce86d9ce35723420`, which carries both c49bb00df and the drift-weighted core churn, as their own section says.
 - `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not`: its test is now `test_orbit_flag_deltas_scaled_inactivity_not` in `test/pq/unittests/test_attesting_set.py`. Copy that file to `test/pq/epoch_processing/test_process_rewards_and_penalties_x.py`, yield `pre` and `post` around `process_rewards_and_penalties`, run the same command on it with that `-k`, and move the case from `rewards_and_penalties_x` to `rewards_and_penalties`.
 - The generator's cases: the generator command below at that commit; its 29 tests passed.
 - The three Heze `builder_pq_registration_request` cases and the cases of `general/pq/xmss/` regenerate byte for byte at that commit.
