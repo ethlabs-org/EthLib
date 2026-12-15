@@ -5,14 +5,15 @@ public import EthLib.Consensus.Proofs.CoreDisplacement
 /-!
 # Proofs: the ranked core update, unfolded
 
-`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) returns early during an inactivity leak
-with a non-empty retained core.
+`compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8) returns early in a leak.
 
-Otherwise it ranks: it sorts the retained core and the non-exiting candidates, takes the first
-`CORE_SIZE` as the target, and walks the target's entrants (`walkCoreEntrants`).
+It does so when its retained core is not empty.
 
-`computeCoreIndicesFrom_ranked` names each list of that ranked branch by the computation that
-gives it.
+Otherwise it sorts the retained core and the non-exiting candidates by rank.
+
+Its target is the first `CORE_SIZE` of them, and it walks the target's entrants.
+
+`computeCoreIndicesFrom_ranked` names each list of that ranked branch by its computation.
 -/
 
 @[expose] public section
@@ -75,8 +76,9 @@ theorem computeCoreIndicesFrom_ranked {state after : BeaconState preset fork} {p
           nonExiting.Sublist candidates ∧
           (∀ index ∈ nonExiting, ∃ validator, state.validators.data[index.toNat]? = some validator ∧
             validator.exitEpoch = FAR_FUTURE_EPOCH) ∧
-          (∀ index ∈ candidates, (∃ validator, state.validators.data[index.toNat]? = some validator ∧
-            validator.exitEpoch = FAR_FUTURE_EPOCH) → index ∈ nonExiting) ∧
+          (∀ index ∈ candidates, (∃ validator,
+            state.validators.data[index.toNat]? = some validator ∧
+              validator.exitEpoch = FAR_FUTURE_EPOCH) → index ∈ nonExiting) ∧
           sortByCoreRank state epoch
               (active.eraseDups ++ nonExiting.filter (!active.eraseDups.contains ·)) = .ok sorted ∧
           sortByCoreRank state epoch active.eraseDups = .ok staying ∧
