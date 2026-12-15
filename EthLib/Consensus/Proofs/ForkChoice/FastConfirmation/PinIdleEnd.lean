@@ -427,6 +427,9 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
       BalancesMatch reset ∧ ExitsOrdered reset ∧ reset.slot = z.state.slot ∧
       (∀ epoch ≤ activityFixedEpoch z.state, ∀ i,
         isActiveAt reset epoch i = isActiveAt z.state epoch i) ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
       reset.pendingConsolidations = z.state.pendingConsolidations ∧
       reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
       ∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
@@ -440,9 +443,10 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
   have inv : Invariant z.state := history.invariant genesis.invariant
   obtain ⟨cached, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slotR, -, activeR, keptR, life, wd, -, persist, exitsR, matched,
-    -, queue, carry, -, -, perKey⟩ := rise_edge ok altairZ next
+    -, queue, carry, -, exitAct, perKey⟩ := rise_edge ok altairZ next
   refine ⟨reset, before, pendingOk, life, wd, keptR, persist, matched inv.balancesMatch,
-    exitsR inv.exitsOrdered, slotR, activeR, queue, carry, fun v old found missed => ⟨?_, ?_⟩⟩
+    exitsR inv.exitsOrdered, slotR, activeR, exitAct (Nat.le_trans (by decide) pq), queue, carry,
+    fun v old found missed => ⟨?_, ?_⟩⟩
   rotate_left
   · rcases perKey v.toNat old found with kept | ⟨rises, top, -⟩
     · exact .inl kept
@@ -627,6 +631,9 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
       RegistryLifecycle z.state reset ∧ ExitsOrdered reset ∧
       (∀ epoch ≤ activityFixedEpoch z.state, ∀ i,
         isActiveAt reset epoch i = isActiveAt z.state epoch i) ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
       (∀ U : Finset ℕ, (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
         ∑ i ∈ U, credit i ≤
@@ -641,10 +648,11 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
               else 0).sum := by
   intro electra
   obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
-    queue, carry, perKey⟩ := crossing_reset_le_of_missed genesis history ok pq next lookahead
+    exitAct, queue, carry, perKey⟩ :=
+    crossing_reset_le_of_missed genesis history ok pq next lookahead
   obtain ⟨deposited, credit, depositedOk, split, creditSum⟩ :=
     pendingBalances_split electra pendingOk matched
-  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, creditSum,
+  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
     fun v old found missed => ?_⟩
   obtain ⟨resetLe, rise⟩ := perKey v old found missed
   rcases rise with kept | ⟨-, top⟩
@@ -680,6 +688,23 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
         ⟨w, readZ, exitSet⟩
     · exact Nat.le_refl _
   have one := split v.toNat insideR
+  omega
+
+/-- **Under ordered exits, a validator with no exit is not withdrawn at any epoch.**
+
+Its withdrawable epoch is at least its exit, `FAR_FUTURE_EPOCH`, so it is that too. -/
+theorem not_withdrawn_of_exit_far {f : Fork} {s : BeaconState preset f} (ordered : ExitsOrdered s)
+    {i : ℕ} {v : Validator} (found : s.validators.data[i]? = some v)
+    (far : v.exitEpoch = FAR_FUTURE_EPOCH) (epoch : Epoch) :
+    ¬ v.withdrawableEpoch < epoch := by
+  have le := ordered v (Array.mem_of_getElem? found)
+  rw [far] at le
+  intro early
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  have bounded := epoch.toNat_lt
+  change epoch.toNat < 2 ^ 64 at bounded
+  have := UInt64.le_iff_toNat_le.mp le
+  have := UInt64.lt_iff_toNat_lt.mp early
   omega
 
 /-- **A key scheduled by the fixed epoch, with no exit, stays not withdrawn while activity holds.**
@@ -738,7 +763,7 @@ theorem not_withdrawn_of_activity_kept {f g : Fork} {z : BeaconState preset f}
 
 Each key is missed: slashed, or not active at the previous epoch.
 
-Each has an exit and is not withdrawn at the end's input, or none and activates by its fixed epoch.
+Each has an exit and is not withdrawn at the end's input, or has none.
 
 Their summed rise is at most their balance above the effective balance, summed.
 
@@ -759,7 +784,7 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
       (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) ∧
       ((old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
           ¬ old.withdrawableEpoch < getCurrentEpoch z.state + 1) ∨
-        (old.exitEpoch = FAR_FUTURE_EPOCH ∧ old.activationEpoch ≤ activityFixedEpoch z.state)))
+        old.exitEpoch = FAR_FUTURE_EPOCH))
     (room : (activityFixedEpoch z.state).toNat < 2 ^ 64 - 1) :
     let electra : .pectra ≤ z.fork := Nat.le_trans (by decide) pq
     ∑ v ∈ M, (effectiveAt z' v.toNat - effectiveAt z v.toNat) ≤
@@ -770,7 +795,7 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
             consolidationGain z.state (getCurrentEpoch z.state + 1) c
           else 0).sum := by
   intro electra
-  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, creditSum, perKey⟩ :=
+  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey⟩ :=
     crossing_rise_of_missed genesis history ok pq next lookahead sources
   set inflow := fun v : ValidatorIndex =>
     ((z.state.pendingConsolidations electra).data.toList.map fun c =>
@@ -801,11 +826,16 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
       obtain ⟨later, readR, -⟩ := life.validators _ old found
       refine ⟨later, readR, ?_⟩
       rw [epochR]
-      rcases status with ⟨exitSet, held⟩ | ⟨unset, scheduled⟩
+      rcases status with ⟨exitSet, held⟩ | unset
       · have le := (wd _ old later found readR exitSet).1
         intro early
         exact held (UInt64.lt_of_le_of_lt le early)
-      · exact not_withdrawn_of_activity_kept activeR exitsR found readR unset scheduled room)
+      · -- With no exit at `z`, either none at `reset`, or one that only an activated key gets.
+        by_cases still : later.exitEpoch = FAR_FUTURE_EPOCH
+        · exact not_withdrawn_of_exit_far exitsR readR still _
+        · have activated := exitAct _ old later found readR unset still
+          exact not_withdrawn_of_activity_kept activeR exitsR found readR unset
+            (UInt64.le_trans activated (getCurrentEpoch_le_activityFixedEpoch _)) room)
     rw [carry] at bound
     exact bound
   calc ∑ v ∈ M, (effectiveAt z' v.toNat - effectiveAt z v.toNat)
@@ -815,22 +845,5 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
           ∑ v ∈ M, credit v.toNat + ∑ v ∈ M, inflow v := by
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := by simp only [inflowDef]; omega
-
-/-- **Under ordered exits, a validator with no exit is not withdrawn at any epoch.**
-
-Its withdrawable epoch is at least its exit, `FAR_FUTURE_EPOCH`, so it is that too. -/
-theorem not_withdrawn_of_exit_far {f : Fork} {s : BeaconState preset f} (ordered : ExitsOrdered s)
-    {i : ℕ} {v : Validator} (found : s.validators.data[i]? = some v)
-    (far : v.exitEpoch = FAR_FUTURE_EPOCH) (epoch : Epoch) :
-    ¬ v.withdrawableEpoch < epoch := by
-  have le := ordered v (Array.mem_of_getElem? found)
-  rw [far] at le
-  intro early
-  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-  have bounded := epoch.toNat_lt
-  change epoch.toNat < 2 ^ 64 at bounded
-  have := UInt64.le_iff_toNat_le.mp le
-  have := UInt64.lt_iff_toNat_lt.mp early
-  omega
 
 end EthLib.Consensus.Models.Network
