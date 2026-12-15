@@ -885,4 +885,61 @@ theorem Run.penalties_eq_debits_of_unslashed {checks : SignatureChecks}
     omega
   · simp only [StakeFall.penaltyFall, penaltyDebit, slashing, or_false]
 
+/-- A sum over validator indices is the sum over their positions. -/
+theorem sum_toNat_image (S : Finset ValidatorIndex) (g : Nat → Nat) :
+    ∑ v ∈ S, g v.toNat = ∑ j ∈ S.image UInt64.toNat, g j :=
+  (Finset.sum_image fun _ _ _ _ same => UInt64.toNat_inj.mp same).symm
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **(2), unslashed form: from PQ, the penalties of members of `S` unslashed at the tail's end.**
+
+The tail runs from `x`, on a run from genesis, to `y`, crossing `n = epochAt y − epochAt x` epochs.
+
+Its penalties over `S` are at most `n` epoch prices, each read at `n`.
+
+At `x` the members are in the registry and the scores are at most `bound`.
+
+At each state of the tail the registry is indexable, and the eligible weight of `S` is at most `E`.
+
+There the base-reward total is at least `T`, and the previous set has at most `U` candidates a seat.
+-/
+theorem Run.penalties_sum_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v.toNat < x.state.validators.data.size)
+    (unslashed : ∀ v ∈ S, slashedFlagAt y.state v.toNat ≠ some true)
+    {bound : Nat} (scored : ScoresAtMost bound x)
+    {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (indexable : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+      m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+      ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
+    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks x m → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
+      (epochAt y - epochAt x) *
+        epochPenaltyPrice preset config E T U bound (epochAt y - epochAt x) := by
+  have holds := history.invariant genesis.invariant
+  have wellFormed : AttestingSetsWellFormed x.state :=
+    history.attestingSetsWellFormed lookahead
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+  have each : ∀ v ∈ S, StakeFall.penalties v.toNat events =
+      (events.map (penaltyDebit v.toNat)).sum := fun v member =>
+    tail.penalties_eq_debits_of_unslashed holds pq replayed (unslashed v member)
+  rw [Finset.sum_congr rfl each, sum_toNat_image S (fun j => (events.map (penaltyDebit j)).sum)]
+  refine tail.penaltyDebits_priced pq lookahead replayed (S.image UInt64.toNat) ?_ wellFormed
+    scored positive atLeastOne indexable ?_ floor uplift
+  · intro j member
+    obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
+    exact inside v chosen
+  · intro m toM
+    rw [← sum_toNat_image S (eligibleWeight m.state)]
+    exact weight toM
+
 end EthLib.Consensus
