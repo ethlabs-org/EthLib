@@ -1,4 +1,4 @@
-import PqRing.StoredCapCrossingControl
+import PqRing.BoundaryControl
 
 /-!
 # A builder registration written after the finalized slot leaves its builder unregistered
@@ -71,7 +71,7 @@ theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
 theorem unfinalized_builder_exited_exists :
     ∃ post, upgradeToPq config hezeBuilders = .ok post ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
-  obtain ⟨post, ok⟩ := StoredCapCrossingControl.upgrade_ok (pre := hezeBuilders)
+  obtain ⟨post, ok⟩ := BoundaryControl.upgrade_ok (pre := hezeBuilders)
     (by decide +kernel) (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
     (of_decide_eq_true (by decide +kernel))
   exact ⟨post, ok, (unfinalized_builder_exited ok).2⟩

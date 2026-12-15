@@ -121,6 +121,7 @@ The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as the
 - **Retired:** `StoredCapCrossingControl`, whose state needs a stored cap.
   `reservedReplay_upgrades_storedCap_fails` showed that `reservedReplay_upgrades` needs `within`; with no stored cap that witness is gone, and `within` stays, since the upgrade still exits unregistered validators.
   Its replay half moves to `review/pq-ring/PqRing/CrossingReplayControl.lean`: on BoundaryControl's Heze state the upgrades cross into PQ and their replay lists the crossing, so `upgradeBalanceReplay_electra_nil` still needs `within`.
+  Its `upgrade_ok`, which task 403's `BuilderFinalityControl` reads, becomes `BoundaryControl.upgrade_ok`: the upgrade from any state at epoch 10 whose filtered state has BoundaryControl's `MergedFacts` succeeds, and `upgradeToPq_heze_ok` is its instance at `heze`.
 
 ### Known answers
 
