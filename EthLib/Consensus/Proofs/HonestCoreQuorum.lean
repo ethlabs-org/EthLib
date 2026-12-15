@@ -799,4 +799,71 @@ theorem updateMargin_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)]
     omega
 
+/-- **The honest core quorum of `plausible_liveness_pq`, from one margin at `x`.**
+
+This is `quorum_of_margins` with both its margins read at `x`.
+
+The margin covers twice `x`'s core of `e + 1` and twice the carry and churn bound `C`.
+
+It adds `2R + 3F` to reach the update, and `2R + 3F + 3NM` to reach the last slots.
+
+The honest members counted at a run's update must be active at `e + 2` there. -/
+theorem quorum_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
+    (three : preset.ATTESTING_SET_EPOCHS = 3) {x : BeaconState preset .pq}
+    (sized : AttestingSetsSized config x) (nodup : AttestingSetsNodup x)
+    (honest : Finset ValidatorIndex) {R F M N C : Nat}
+    (rises : ∀ (s t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, t⟩) →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+        stake (fun v => balanceAt t v.toNat) attestingSet.core.data.toList.toFinset ≤
+          stake (fun v => balanceAt s v.toNat) attestingSet.core.data.toList.toFinset + R)
+    (falls : ∀ (s t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, t⟩) →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+        stake (fun v => balanceAt s v.toNat) (honest.filter (· ∈ attestingSet.core.data)) ≤
+          stake (fun v => balanceAt t v.toNat) (honest.filter (· ∈ attestingSet.core.data)) + F)
+    (bounded : ∀ (t : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩) →
+      ∀ v : ValidatorIndex, balanceAt t v.toNat ≤ M)
+    (count : ∀ (t : BeaconState preset .pq) (committees : List (Array ValidatorIndex)),
+      (List.range (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      (committees.flatMap Array.toList).toFinset.card ≤ N)
+    (churns : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
+      ∀ churn, getCoreEntryChurnLimit config update = .ok churn → churn.toNat ≤ C)
+    (active : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
+      getCurrentEpoch update = getCurrentEpoch x →
+      ∀ v ∈ honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)),
+        ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator (getCurrentEpoch update + 2) = true)
+    (margin : 2 * stake (fun v => balanceAt x v.toNat)
+          (Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)) +
+        2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F) +
+        (2 * R + 3 * F + 3 * (N * M)) ≤
+      3 * stake (fun v => balanceAt x v.toNat)
+        (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)))) :
+    ∀ (t : BeaconState preset .pq) (_ : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
+      (getCurrentEpoch x).toNat < (getCurrentEpoch t).toNat →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ (attestingSet : AttestingSet preset),
+        getAttestingSet t (by decide) (getCurrentEpoch t) = .ok attestingSet →
+      ∀ committees : List (Array ValidatorIndex), (List.range
+          (getCommitteeCountPerSlot t (getCurrentEpoch t)).toNat).mapM
+        (fun position => getBeaconCommittee t t.slot position.toUInt64) = .ok committees →
+      2 * stake (fun index => balanceAt t index.toNat) attestingSet.core.data.toList.toFinset ≤
+        3 * stake (fun index => balanceAt t index.toNat)
+          (honest.filter (· ∈ attestingSet.core.data) \
+            (committees.flatMap Array.toList).toFinset) := by
+  refine quorum_of_margins (C := C) lookahead three sized nodup honest rises falls bounded count
+    (by omega) ?_
+  intro t run mid update input updateEpoch readEq
+  refine ⟨?_, churns t run mid update input, ?_⟩
+  · rw [readEq]
+    exact active t run mid update input updateEpoch
+  · have moved := updateMargin_of_x lookahead three input updateEpoch readEq honest
+      (S := 2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F + 3 * (N * M)))
+      rises falls (by omega)
+    omega
+
 end EthLib.Consensus
