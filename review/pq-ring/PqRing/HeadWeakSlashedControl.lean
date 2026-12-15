@@ -2,9 +2,13 @@ import PqRing.DrawSyncControl
 import EthLib.Consensus.Proofs.ForkChoice.HeadVoteReads
 
 /-!
-# The boost reads the equivocation of a slashed member of the justified core
+# `isHeadWeak` reads the equivocation of a slashed member of the justified core
 
-This is the control for `BoostEquivocatorsAgree` of the PQ-FORK section on the head's reads.
+Agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
+
+The store's boost root names no stored block, so `BoostEquivocatorsAgree` holds vacuously here.
+
+This control separates `isHeadWeak` only, for the PQ-FORK section on the head's reads.
 
 It is written for pq-orbit-swarm task 427.
 

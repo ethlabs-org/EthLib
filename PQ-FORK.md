@@ -323,8 +323,9 @@ The theorems above fix the head, and the head itself reads votes.
 `BoostEquivocatorsAgree` asks the equivocations to agree at the justified core's members in the committees of the boosted block's parent, slashed members included.
 `should_apply_proposer_boost` asks `is_head_weak` of that parent (gloas/fork-choice.md:536-566), and `is_head_weak` adds every equivocator of the justified core in the parent's committees with no slashed filter (pq/fork-choice.md:403-412).
 That is not a spec defect: those members are in the justified core, and upstream Gloas `is_head_weak` counts slashed equivocators too.
-The control `HeadWeakSlashedControl.boost_needed` shows the premise cannot be dropped.
+The control `HeadWeakSlashedControl.boost_needed` shows that agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
 Two stores agree on the unslashed justified core, which is empty, and differ only in one slashed core member of the head's committee, and `isHeadWeak` decides differently.
+It separates `isHeadWeak` only: its boost root names no stored block, so on it `BoostEquivocatorsAgree` holds vacuously and `getHead` returns before testing weakness.
 The rest of the walk holds no vote: the viable-leaf filter, the children, the tiebreaker and its payload-committee votes, the boost root and timeliness, and the unrealized justifications are kept by `Store.withVotes`.
 The walk is proved by strong induction on `nodeRank`, through `filterNodeTree_withVotes`, `getWeight_withVotes`, `heaviestChild_withVotes` and `getHeadFrom_withVotes`.
 So the inputs derived from the head are equal too: `getSlotCommittee_ofHead_withVotes`, `getPulledUpHeadState_ofHead_withVotes` and `getCurrentTarget_ofHead_withVotes`.
