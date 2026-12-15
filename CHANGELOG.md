@@ -44,6 +44,7 @@ The specification pin moves to ab9d310cc.
   `upgradeToPq_eq_finalized` is the bridge to task 391: when every builder registration of `pre` is finalized, `upgradeToPq` equals the upgrade of task 391, which filtered the validator registrations only.
 - Ring review: the new control `review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`, shows a builder registered one slot after the finalized slot withdrawable at the upgrade epoch after any successful upgrade, and that such an upgrade exists; the statement is false on the code before this change.
 - Known answers: the new fork case `fork_drops_unfinalized_builder_registrations`; no other case changes.
+
 ### The readers drop the empty merge terms
 
 Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.
@@ -98,6 +99,7 @@ Each change removes a premise, a disjunct or a summand that is always absent or 
   So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
   `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
   `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
+
 ### The core charges entry by quorum drift and keeps members until exit
 
 `pq-orbit` 5f07d0fe8 (head 8474b4377) replaces the core entry rule, and the specification pin moves to it (pq-orbit-swarm task 396).
