@@ -1148,30 +1148,20 @@ private theorem le_foldr_max : ∀ (l : List ℕ) (a : ℕ), a ∈ l → a ≤ l
     · exact le_max_left _ _
     · exact (le_foldr_max rest a inRest).trans (le_max_right _ _)
 
-/-- **The exits and the partial withdrawals booked from `x` share one exit churn in a window.**
+/-- **The exits and the partial withdrawals booked in a window share one exit churn.**
 
-The exit queue books both.
+Each key has a departure charge of the tail after `x`'s epoch plus the seed lookahead, by `u`'s.
 
-So the window's exits from `x` and its partial withdrawals fit one exit churn per epoch.
-
-They also fit one overshoot of the exit queue, at most the cap or the largest partial.
-
-The consolidations from `x` fit their own churn and one overshoot.
-
-Both queues add, once, what they carry at `x` above the PQ churns, `pinCarryExcess`.
-
-It is `Run.windowBookings_le` with the partials joined. -/
-theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
+Nothing is read at `x` for the keys, so a key may be absent from `x`'s registry. -/
+theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
     (post : Finset ValidatorIndex)
-    (fresh : ∀ v ∈ post, ∃ old w, x.validators.data[v.toNat]? = some old ∧
-      old.exitEpoch = FAR_FUTURE_EPOCH ∧ u.validators.data[v.toNat]? = some w ∧
-      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
-      w.exitEpoch.toNat ≤ (getCurrentEpoch u).toNat) :
+    (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+      charge.epoch ≤ (getCurrentEpoch u).toNat) :
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
       ∃ exits : List (IndexedDepartureCall preset config),
         DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
@@ -1189,6 +1179,9 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
             (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
             pinCarryExcess (config := config) x := by
   classical
+  -- The exit queue books the keys' exits and the partials: one exit churn per epoch and one
+  -- overshoot. The consolidations take their own churn and overshoot. Both queues add, once,
+  -- what they carry at `x` above the PQ churns. It is `Run.windowBookings_le` with the partials.
   set c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
   set H := (getCurrentEpoch u).toNat
   set M := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
@@ -1226,19 +1219,14 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
       ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
         charge.amount = y.call.amount.toNat := by
     intro v member
-    obtain ⟨old, w, found, unset, after, finite, landed, due⟩ := fresh v member
-    obtain ⟨charge, charged, index, epoch⟩ :=
-      departure_charge_of_assigned_lowered tail v.toNat old w found after unset finite
-    have epochEq : charge.epoch = w.exitEpoch.toNat := epoch.resolve_right fun ⟨_, atFork⟩ => by
-      rw [atFork] at landed
-      omega
+    obtain ⟨charge, inTail, index, landed, due⟩ := charged v member
     have amount : charge.amount ≤ M := by
       have bound := charge_amount_le genesis caps (shared.append tail) charge
-        (by rw [Run.departureCharges_append]; exact List.mem_append_right _ charged)
+        (by rw [Run.departureCharges_append]; exact List.mem_append_right _ inTail)
       simpa [capMaxAt_of_pq pq] using bound
-    rcases matched charge charged with ⟨y, yIn, yIndex, yEpoch, yAmount⟩ | ⟨-, atFork⟩
+    rcases matched charge inTail with ⟨y, yIn, yIndex, yEpoch, yAmount⟩ | ⟨-, atFork⟩
     · exact ⟨y, yIn, by rw [yIndex, index], by omega, by omega, by omega,
-        charge, charged, index, yAmount.symm⟩
+        charge, inTail, index, yAmount.symm⟩
     · omega
   let partials := exitsBefore.filter fun p =>
     p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
@@ -1396,6 +1384,60 @@ theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
         pinCarryExcess (config := config) x
   rw [Nat.mul_add]
   omega
+
+/-- **The exits and the partial withdrawals booked from `x` share one exit churn in a window.**
+
+The exit queue books both.
+
+So the window's exits from `x` and its partial withdrawals fit one exit churn per epoch.
+
+They also fit one overshoot of the exit queue, at most the cap or the largest partial.
+
+The consolidations from `x` fit their own churn and one overshoot.
+
+Both queues add, once, what they carry at `x` above the PQ churns, `pinCarryExcess`.
+
+It is `Run.windowExitsPartials_le_of_charges`, with each key's charge read from its exit at `u`. -/
+theorem Run.windowExitsPartials_le {g : ForkedBeaconState preset} {fork : Fork}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset)
+    (pq : .pq ≤ fork) {x u : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
+    (post : Finset ValidatorIndex)
+    (fresh : ∀ v ∈ post, ∃ old w, x.validators.data[v.toNat]? = some old ∧
+      old.exitEpoch = FAR_FUTURE_EPOCH ∧ u.validators.data[v.toNat]? = some w ∧
+      w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < w.exitEpoch.toNat ∧
+      w.exitEpoch.toNat ≤ (getCurrentEpoch u).toNat) :
+    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+      ∃ exits : List (IndexedDepartureCall preset config),
+        DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
+          (u.earliestExitEpoch (Nat.le_trans (by decide) pq))
+          (u.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
+        let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+        let H := (getCurrentEpoch u).toNat
+        let partials := exits.filter fun p =>
+          p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
+        let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
+        Models.stake booked post + (partials.map fun p => p.call.amount.toNat).sum ≤
+          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
+            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+            (H - c) * (pinExitChurn config preset + pinConsolidationChurn config preset) +
+            pinCarryExcess (config := config) x :=
+  Run.windowExitsPartials_le_of_charges genesis caps order fits pq shared tail post
+    fun v member => by
+      obtain ⟨old, w, found, unset, after, finite, landed, due⟩ := fresh v member
+      obtain ⟨charge, charged, index, epoch⟩ :=
+        departure_charge_of_assigned_lowered tail v.toNat old w found after unset finite
+      -- A charge at the PQ fork epoch lands no later than `x`, before the window.
+      have pqLe : config.PQ_FORK_EPOCH.toNat ≤ (getCurrentEpoch x).toNat :=
+        UInt64.le_iff_toNat_le.mp (shared.pqForkEpoch_le genesis pq)
+      have epochEq : charge.epoch = w.exitEpoch.toNat :=
+        epoch.resolve_right fun ⟨_, atFork⟩ => by
+          rw [atFork] at landed
+          omega
+      exact ⟨charge, charged, index, by omega, by omega⟩
 
 /-- **The window's exits from `x`'s next core, by key, against the exit and partials churn.**
 
