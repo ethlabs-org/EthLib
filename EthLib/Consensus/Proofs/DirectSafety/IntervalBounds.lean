@@ -3639,6 +3639,28 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_withdrawals_any_fork
   · exact absurd source epoch.1
   · rw [merge.1] at source; cases source
 
+/-- At every fork, a slashing event of a step is a slashing operation or the epoch slashings pass.
+
+Each slashed flag after the event persists to the end of the step. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_slashings_any_fork
+    {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source = .slashings →
+      (∃ (fork : Fork) (s t : BeaconState preset fork), e.before = ⟨fork, s⟩ ∧
+        e.after = ⟨fork, t⟩ ∧ (processSlashings s = .ok t ∨
+          (∃ sl, processProposerSlashing config checks s sl = .ok t) ∨
+          ∃ sl, processAttesterSlashing config checks s sl = .ok t)) ∧
+      SlashedPersistence e.after.state y.state := by
+  intro e member source
+  obtain ⟨_, _, _, _, _, _, _, _, persists, site, _⟩ :=
+    (intervalLoss_step_sites step holds replayed).1 e member
+  refine ⟨?_, persists⟩
+  rcases e with ⟨tag, before, after, credit, debit⟩
+  cases site source with
+  | delayed ok => exact ⟨_, _, _, rfl, rfl, .inl ok⟩
+  | proposer ok _ => exact ⟨_, _, _, rfl, rfl, .inr (.inl ⟨_, ok⟩)⟩
+  | attester ok _ => exact ⟨_, _, _, rfl, rfl, .inr (.inr ⟨_, ok⟩)⟩
+
 /-- The balance events of a step, read per key, before Gloas. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (early : y.fork < .glamsterdam) (holds : Invariant x.state)
