@@ -13,7 +13,7 @@ pq-orbit-swarm task 451 ports the containers and handlers of pq-orbit e956b70f8 
 
 - Breaking, wire format: `ValidatorPQRegistrationRequest` is 148 bytes (`pq_data` 80, was 72 in a 140-byte record), and `BuilderPQRegistrationRequest` is 108 bytes (`pq_data` 40, was 36 in a 104-byte record). `ValidatorPQRegistration` and `BuilderPQRegistration` hold the same widths.
 - Changed: requests read an XMSS key as `pubkey[8:]`, a deposit's VRF root is `signature[:40]`, uniqueness compares 40 bytes, and the upgrade splits registration data at byte 40.
-- Changed, same text, new widths (PQ-FORK has the old → new rows): `requestPubkey_injective`, `isLegacyPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey`, `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some`, `requestPubkey_requestXmssPubkey`, `Validator.pubkey_beq_of_keysAt`, `Run.pubkey_beq_of_keysAt`, `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `requestVrfRoot`, `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` and `skToPk_ne_requestPubkey`.
+- Changed, same text, new widths (PQ-FORK lists each with its old → new row), among them: `requestPubkey_injective`, `isLegacyPubkey_requestPubkey`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey`, `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some`, `requestPubkey_requestXmssPubkey`, `Validator.pubkey_beq_of_keysAt`, `Run.pubkey_beq_of_keysAt`, `Shake256Collision`, `computeValidatorDepositPubkey_legacy_eq`, `requestVrfRoot`, `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` and `skToPk_ne_requestPubkey`.
 - Changed: `lake exe known-answers` reads 40-byte keys and messages in `pq-xmss-verify` and `pq-xmss-sign`. The PQ vectors keep the old widths until pq-orbit-swarm task 452 regenerates them.
 - Python: `consensus.ssz_static` and `consensus.get_execution_requests` take the new record sizes.
 
@@ -1459,7 +1459,7 @@ This ports `ethlabs-org/consensus-specs` 9b46ad6ce (https://github.com/ethlabs-o
 - In Lean, `SingleTree.verify_sign` and `SingleTree.sign_leafIndex` state the correctness of the translated signer for a key over any range; the proofs-side model of the full key (`SingleTree.keyGen`, the model's `SingleTree.sign` and `honestSignerBlockSignature`) is removed.
   `honestXmssBlockSignature_of_honestSigner` becomes `honestXmssBlockSignature_of_getBlockXmssSignature`, and the `xmssSigns` premise of `exists_honestBlock_gathersVotesPq` takes a seed, key leaves and a `UInt64` leaf index of `getBlockXmssSignature`.
 - In Python, `consensus.get_validator_signature` accepts the fork `pq` and two keyword arguments, `leaf_index` and `key_leaves`, both `None` by default.
-  From PQ it returns the 1894-byte leanXMSS signature of `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` by the key of a 32-byte seed; other duties have code 0 there.
+  From PQ it returns the 2,264-byte leanXMSS signature of `block`, `attestation`, `payload_attestation_message` and `proposer_preferences` by the key of a 32-byte seed; other duties have code 0 there.
   Before PQ a call without the new arguments gives the same result, and a leaf index has code 0.
   The native `consensus_get_validator_signature` takes 9 arguments in place of 7.
 
