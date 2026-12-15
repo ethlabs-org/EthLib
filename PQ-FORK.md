@@ -8,6 +8,147 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
+
+**Status: proved; cross-family review done, findings addressed.**
+Spec lines are `pq-orbit` at b4a00e5ab, except the note at `compute_pending_deposits`, cited at 59201b2e6.
+The theorems are in `Proofs/Transition/DepositLedger.lean` and `Proofs/Transition/RefundInactive.lean`.
+
+The list below is exhaustive for validator deposits and deposit requests that a successful step discards.
+On a successful step from PQ a deposit amount is credited to the balance of the first validator that holds its key, or creates a validator whose balance is that amount, or stays in the queue, or is discarded.
+It is discarded in exactly four cases, and a staker loses the amount in each.
+The ledger does not claim that a queued deposit is ever processed, nor that a credited balance is ever paid out.
+
+- **(a) A deposit request names a BLS key.**
+  The request changes nothing (pq/beacon-chain.md:2532 at b4a00e5ab).
+  A BLS key is any key field whose first 12 bytes are not all zero.
+  This includes the requests of the last payload before the upgrade, which the first PQ block applies.
+- **(b) A preregistration of the request's key has other credentials or another VRF root.**
+  The request changes nothing (pq/beacon-chain.md:2539–2544 at b4a00e5ab).
+  Anyone who preregisters the key first, with other credentials or another VRF root, turns a later deposit request for that key into a loss.
+  On a match the preregistration is removed and the deposit joins the queue.
+- **(c) The pass applies a deposit with BLS credentials (prefix 0x00) whose key no validator holds.**
+  `apply_pending_deposit` returns without creating a validator, and the pass drops the deposit (pq/beacon-chain.md:1972–1974 at b4a00e5ab).
+  The key is judged when the pass applies the deposit, not at the start of the pass: a deposit earlier in the same pass may create the holder.
+- **(d) At the upgrade, a pending deposit names an XMSS key that no validator holds as its BLS key.**
+  `compute_pending_deposits` removes it (pq/fork.md:215–218 at b4a00e5ab).
+  Such a deposit was never valid before the upgrade, since its key field is no BLS key.
+
+One more case is credited but never paid: a newly created refund record whose credentials have a prefix from 0x03 to 0xff.
+Such a record gets the deposit's amount as its balance, but the sweep pays only execution credentials, 0x01 and 0x02 (`is_fully_withdrawable_validator`, electra/beacon-chain.md:679–688 at b4a00e5ab, which checks the record's own credentials).
+From PQ nothing can change such credentials: BLS-to-execution changes are removed (pq/beacon-chain.md:594, 2383 at b4a00e5ab), and withdrawal and consolidation requests need execution credentials (pq/beacon-chain.md:2751, 2876).
+Such validators have been locked since Electra.
+This is not every deposit with those credentials: an XMSS-named top-up with 0x03 credentials credits an existing holder, whose own credentials decide its payout (pq/beacon-chain.md:1139–1149, 1993–1996 at b4a00e5ab).
+The spec note at `compute_pending_deposits` agrees: at 59201b2e6 it says the deposit "is refunded if its withdrawal credentials are ones the sweep pays" (pq/fork.md:185–189 at 59201b2e6).
+
+What Lean proves:
+
+1. `processDepositRequest_pq_cases` and `processDepositRequest_pq_unchanged_iff`: from PQ a request either changes nothing, exactly in cases (a) and (b) (`DepositRequestRejected`), or appends exactly its deposit, with its amount, removes the preregistration of its key, and keeps the registry and the balances.
+   A full queue is an error, so it gives no state.
+2. `applyPendingDeposit_pq_outcome` and `processPendingDeposits_pq_ledger`: from PQ each deposit that the pass applies is credited (`PqDepositCredited`: a top-up of the first holder of its key, or a new validator with its amount, credentials and key), or it is in case (c) at the state the pass applies it to (`PqDepositLost`).
+   The sum of the balances plus the pending amounts falls by exactly the amounts of the case (c) deposits (`PqDepositsTrace`).
+   The queue after is the deposits not read, in order, then the postponed ones, in order.
+   The premise is `BalancesMatch`: one balance for each validator.
+   `applyPendingDeposit_lost_judgedWhenApplied` is the control for the timing of (c): two deposits name one XMSS key that no validator holds, the first with 0x01 credentials and the second with 0x00; at the start the second is in case (c), yet the first creates the holder and the second tops it up.
+   The control assumes the two applies succeed; it builds no successful pass that applies both.
+3. `upgradeToPq_depositLedger`: the upgrade keeps the balances, and the pending amounts after it plus those it removes are those before it; it removes exactly case (d) (`keptAtPqUpgrade_eq_false_iff`).
+   `computePendingDepositsWith_kept` (`UpgradePq.lean`) keeps the other deposits in order, with their credentials, amounts, signatures and slots.
+4. `legacyRefund_neverActive`: the validator that a BLS-named pending deposit creates after the upgrade has no activation epoch, exits at the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+   At every state that a run reaches from the end of that slot, it keeps the exit epoch `e`, is active at no epoch and is in no list of attesting candidates, and its withdrawable epoch is still the one written at creation unless it is slashed.
+   `isFullyWithdrawableValidator_of_execution` takes the premise of execution credentials (`hasExecutionWithdrawalCredential`) and makes a positive balance fully withdrawable from the withdrawable epoch on; `isFullyWithdrawableValidator_of_not_execution` is the control for the case credited but never paid.
+   Both give eligibility for a full withdrawal at a fixed record, not an executed sweep.
+   `legacyRefund_followOn`: at a state that a run reaches after the slot, a later deposit that reaches the record is postponed while the current epoch is below `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, and from then on is withdrawn and tops up the record outside the churn.
+   Its premise `notSlashed` is that the record is not slashed at that state; `Run.registryKept_of_sides` carries the withdrawable epoch from the creation to that state.
+   `refund_followOn_status` stays as the pointwise step, with its premise `unmoved` on a fixed record.
+5. The progress of postponed deposits: see the open entry below.
+
+## OPEN: postponed deposits hold the queue (inherited from Electra, pq-orbit-swarm task 420)
+
+**Status: open finding, passed to the spec owners; inherited, not introduced by PQ.**
+`process_pending_deposits` postpones a deposit whose validator has exited and is not yet withdrawable, moves it to the end of the queue, and counts it towards `MAX_PENDING_DEPOSITS_PER_EPOCH` (pq/beacon-chain.md:2017, 2029–2035, 2044–2046 at b4a00e5ab).
+Electra's `process_pending_deposits` already does all three, and a top-up to any existing key is already permissionless, so the same queue calculation applies on mainnet today.
+XMSS-named deposits add no new lever.
+
+What Lean proves, for the Electra pass and every later one (`.pectra ≤ fork`):
+
+- `processPendingDeposits_postponedFront`: if the first `M = MAX_PENDING_DEPOSITS_PER_EPOCH` deposits of the queue are finalized and reach validators that have exited and are not yet withdrawable (`ReachesExitedValidator`), the epoch credits nothing, keeps the registry and the balances, and moves those `M` deposits behind the rest, in order.
+- `processPendingDeposits_postponedDelay`: after `n` successful passes, with `n · M ≤ q`, a deposit behind `q` such deposits is at position `q - n · M`, provided the first `M` deposits stay finalized and postponed at each pass and the queue only grows at its end between passes (`appended`).
+  With `n = ⌊q / M⌋` and `M > 0` it is within the next pass's read limit.
+  That is a position, not processing in a given epoch: if the remaining prefix is still postponed, `passPendingDeposits_skipPostponed` reduces the pass to the target and its tail; processing still depends on the applicable stop checks (finality, bridge, churn).
+  At Electra even a finalized request can wait for the bridge deposits (`depositWaits`).
+  The premise `appended` is supplied for PQ blocks and the PQ epoch stages other than the pass (`DepositsKept`, `BoundKeySteps.lean`), and it is not composed across the slot steps between passes, nor across the upgrade to PQ.
+- `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended`: from PQ the status of a deposit that names an XMSS key does not read its credentials, amount or signature, and a request to a key with no preregistration joins the queue whoever sends it.
+  So a deposit naming any validator that has exited and is not yet withdrawable is postponed, whoever sends it.
+  The premise `unregistered` is that no preregistration has the key.
+
+A conditional queue calculation on mainnet (`M = 16`, `MIN_VALIDATOR_WITHDRAWABILITY_DELAY = 256`): about 4,096 deposits of 1 ETH each to validators that have exited and are not yet withdrawable put every later deposit about 4,096 / 16 = 256 epochs back, 256 × 32 × 12 s = 27 h 18 min, if they stay postponed and no other stop intervenes.
+It is not a guaranteed delay or cost.
+Each of those deposits is credited to its target validator after that validator becomes withdrawable, not necessarily to the depositor.
+Getting the principal back needs control of that validator's payout address, and then its processing and the sweep.
+The 1 ETH minimum is taken from the deposit contract, not from the consensus specification.
+
+## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
+
+- **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.
+- **Statement:** a run from a genesis state reaches a PQ state `x` in an epoch `e` past the first. Then an honest run from `x` reaches a state that finalizes `e + 1`, above the justified epoch at `x`. Its votes are honest, and no honest validator becomes slashable. Or an honest run from `x` reaches a state where the honest vote data of two slots collide under `hash_tree_root`, as in `exists_honestBlock_gathersVotesPq`.
+- **Premises:**
+  - The preset premises of `exists_honestBlock_gathersVotesPq`, and the old-vote premises `safe` and `fresh` of `plausible_liveness_beacon`; the honest validators are unslashed at `x`.
+  - Each slot of `e + 1` and `e + 2` but the last of its epoch has a proposal after it in the same epoch, within the gap (`covered`).
+  - Each PQ state of an honest run from `x` up to `e + 2` meets `ContinuationConditionsPq`:
+    - its slot step succeeds, and its committees fit and have values;
+    - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`).
+  - The honest core quorum (`quorum`), at the last slots of `e + 1` and `e + 2` only: without the committees of that slot, the honest core members hold two thirds of the core's stake. The proof uses only slot success in `e`; the continuation premise still applies there, but no honest-core quorum is required.
+  - A target vote counts when it is included by the last slot of its epoch.
+- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
+- **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content. The exception is a core of no stake, `B = 0`: there the added conclusion reads `0 ≤ 0` and asks for no vote either. The statement keeps no premise on the core's size.
+- **Assembled from:**
+  - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
+  - `exists_epochContinuation`, through the PQ stage `exists_epochStagePq`;
+  - `targetIndices_of_votesGathered` and the core read of justification, through `exists_counted_quorumPq`;
+  - `advanceSlotAcross_finalizesTwoEpochs` and the tail of `plausible_liveness_beacon`.
+- **Statement changes on the way:**
+  - `GathersVotesPq` adds a second conjunct: when the honest voters of the gap outside the orbit fit the signature cap, each of them holds the timely target flag. `exists_honestBlock_gathersVotesPq` proves it from its core-first block, with its statement text unchanged.
+  - `exists_epochContinuation` takes an implicit set `voters`, apart from `honest`: the honest run is by `honest`, and `GathersVotes`, `VotesGathered` read `voters`. Callers that pass one set unify both.
+  - `runKept_of_pq` (`PlausibleLivenessSteps`) and `advanceSlotAcross_justification` (`FfgSlotSteps`) are no longer private.
+- **Next step, out of scope here:** derive the honest core quorum at each epoch end from the state `x`, through the core entry churn bound of `compute_core_indices_and_update_churn`. Until then the quorum is a premise at each checked epoch.
+- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427); that the epoch ends of the added conclusion lie on the finalizing run.
+
+### Mainnet: missed slots tolerated
+
+These figures are conditional on `coreFits`, which tests the actual count of honest voters outside the orbit in the gap. They are not unconditional mainnet tolerances.
+PQ shuffles core and orbit together, so 192 (`CORE_SIZE / SLOTS_PER_EPOCH` = 6,144 / 32) is the core's average a slot, not its maximum. For the whole attesting set of 8,192, 256 members a slot gives conservative gaps of 4 and 3 for budgets of 1,024 and 896.
+The honest block takes the core votes first, so the orbit cap of 256 takes no room from them.
+Each of the 31 non-last slots needs a proposal at most `g` slots after it in its epoch, so an epoch needs `⌈31 / g⌉` proposals, slot 31 among them.
+The longest run of misses is `g`, slots 0 to `g - 1` after a proposal at slot 31 of the epoch before; inside an epoch it is `g - 1`.
+
+| Block | Signature budget `B` | Largest gap `g` | Proposals needed an epoch | Missed slots tolerated an epoch | Longest run of consecutive misses |
+|---|---|---|---|---|---|
+| No attester slashings, 192 core votes a slot | 1,024 | 5 (960 ≤ 1,024) | 7 | 25 | 5 |
+| Reduced budget, for illustration: attester slashings use 128, 192 core votes a slot | 896 | 4 (768 ≤ 896) | 8 | 24 | 4 |
+| Guide order, with orbit votes slot by slot (holds only under the guide's fourth rule, accepted below, with at most 16 waiting slots; or under the current ordering when `(k - 1) * d + 1 ≤ 16` for `k` waiting slots and at most `d` distinct data a slot, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`) | 896 | 3 (3 × 256 = 768) | 11 | 21 | 3 |
+
+### Spec finding, accepted with a fix: the guide's ordering let single attestations crowd out honest core votes
+
+This finding is against validator.md, not a property of `plausible_liveness_pq`, which holds for some honest block whatever order the guide gives.
+The design lead accepted it with the fix proposed here. A text-only draft, consensus-specs `work/fradamt/pq-attestation-slot-order` at e3f1fbb4a, adds a fourth ordering rule to pq/validator.md and lands with the next `pq-orbit` batch.
+
+- **Rule before the fix:** validator.md:453-457 orders single attestations by reward. Rule 2 puts all of the previous slot's data first, and rule 3 orders data by attesters only within one slot. `group_single_attestations` (validator.md:349-383) skips new data once `MAX_ATTESTATIONS_PQ` = 16 groups exist.
+- **Counterexample under that ordering:** slot `s + 1` is missed, and the block is at `s + 2`.
+  - 15 Byzantine members of slot `s + 1`'s committees each sign one single attestation with distinct data, each naming a different known block as head, with a correct source.
+  - Each earns a source flag at delay 1, so rule 1 keeps it, and rule 2 places it before slot `s`.
+  - With slot `s + 1`'s honest data, that fills 16 groups. Slot `s`'s honest data, with 192 core votes, gets none, while 256 + 15 of the 896 signatures are used.
+  - Nothing is slashable.
+- **Bound under that ordering:** with `k` slots of votes waiting and at most `d` distinct data a slot, `(k - 1) * d + 1 ≤ 16`, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`, guarantees every slot's honest data a group in the worst case. It is a group-capacity guarantee, not a condition every input needs. Neither the spec nor gossip bounds `d`.
+- **Rating against the accepted baseline, for the ordering before the fix only:** before PQ, an honest aggregate of an older slot outweighs single-attester data, so stalling justification needs more than a third of the stake.
+  - Here an attacker with stake fraction `p` withholds its proposals and keeps 15 attesters a slot, about 480 validators an epoch.
+  - It strands the honest votes of the slot before each withheld block, so core target participation is about `(1 - p)²`. That falls below 2/3 for `p > 1 - √(2/3) ≈ 18.4%`.
+  - Its cost is forgone rewards. It can start at any epoch, works chain-wide, and stops when the attacker stops. The leak losses it causes for honest validators are not reversed.
+  - Ranked high.
+- **The fix (rule 4, e3f1fbb4a):** each waiting slot's first data, in tier order, comes before any slot's second data.
+  - With at most 16 waiting slots, every waiting slot's largest data gets a group, so the 18.4% threshold no longer applies.
+  - After a long run of missed slots more than 16 slots can wait. The `MAX_ATTESTATIONS_PQ` data limit then bounds the worst case, which the fix does not remove: only 16 slots' data fit in one block.
+- **Not stated here:** a corollary for a proposer that follows the guide, which is a separate task after the draft lands.
+
 ## PQ keeps Electra's maximum effective balance (pq-orbit c49bb00df, pq-orbit-swarm task 392)
 
 **Status: OPEN for review.**
@@ -279,11 +420,88 @@ At ab9d310cc the pyspec tests of the eleven kept fork cases, the three Heze `bui
 The new case comes from its own test at ab9d310cc, which carries Electra's cap and the drift-weighted core churn; the run there also writes the eleven kept fork cases byte for byte as committed (`tests/consensus/pq/README.md`, `tests/sources.toml`).
 `lake exe known-answers` agrees on all 61 reference cases, the new one included.
 
-### The ring model reads the unfiltered state
+### The ring model reads the filtered state (pq-orbit-swarm task 421)
 
-`upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) reads the validator and builder registrations of the Heze state with no finality filter, as it did before this change for validators.
-This port leaves the model as it is; a late write of an otherwise eligible registration can change the specification's output and not the model's.
-pq-orbit-swarm task 421 tracks the gap.
+**Status: OPEN for review.**
+When this port landed, `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) read the Heze state's validator and builder registrations with no finality filter, as it did before for validators.
+A late write of an otherwise eligible registration could change the specification's output and not the model's.
+pq-orbit-swarm task 421 closes that gap.
+
+**What changes in the model.**
+`upgradeToPqRing` now runs the checks of `upgradeToPq`, the epoch and then the finalized slot (`compute_start_slot_at_epoch`, fork.md:353 at ab9d310cc).
+Then it binds `removeUnfinalizedRegistrations pre`, the library's filter, not a copy, and every reader reads that state.
+Those readers are `computeValidators`, `computeBuilders`, the two builder payment functions and the base `upgradeToPqMerged`.
+The ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to the library's through `transition`, which maps the library's errors to the ring's.
+So the two payment functions test `isRegisteredBuilder`, which reads `get_builder_pq_registrations` (fork.md:76–87).
+All three builder readers now delegate to the library; the ring's `computeBuilders` already returned the library's pure `Builders` value.
+The ring's `paymentBuilder` is gone.
+
+**What the review found.**
+- The gap above: the validator, builder and payment readers read the unfiltered state.
+- Found by task 421: the ring's base `upgradeToPqMerged config pre` read the unfiltered state too.
+  So the model's pending deposits, its carried registration lists, the library's attesting sets and the redrawn PTC window came from unfiltered registrations.
+  A deposit for a validator with a late registration took that registration's key in the model and the derived key in the library.
+- Found by task 421: the ring did not compute the finalized slot, so it succeeded where `upgradeToPq` fails on a 64-bit overflow of that slot.
+  That needs a finalized epoch of at least `2^59` on mainnet; `PqFinalizedNotAhead` rules it out on runs.
+- The payment readers tested raw builder registration keys, not `get_builder_pq_registrations`.
+  So a builder whose only registration named its derived key was exited by the model's `computeBuilders` while its payments were kept and never settled.
+
+**Statements that change.**
+Write `F pre` for `removeUnfinalizedRegistrations pre`.
+Each statement keeps its hypotheses, with `pre` replaced by `F pre`; no premise is added.
+The build checks each one.
+
+```text
+upgradeToPqRing (Model.lean), a definition:
+  old: reads pre; fails only where the epoch, the ring steps or upgradeToPqMerged config pre fail
+  new: also fails on a 64-bit overflow of the finalized slot, as upgradeToPq does; then reads F pre everywhere
+computeBuilderPendingPayments, computeBuilderPendingWithdrawals (Model.lean), definitions:
+  old: a builder is registered when any raw builder registration names its key
+  new: transition of the library's functions, so a builder is registered when isRegisteredBuilder holds
+upgradeToPqRing_cases:
+  old: Ring.computeValidators config pre = .ok r.beacon.validators.data ∧ …
+  new: Ring.computeValidators config (F pre) = .ok r.beacon.validators.data ∧ …
+upgradeToPqRing_keyOf (U4.2):
+  old: keyOf r.beacon i = hezeKeyOf pre i
+  new: keyOf r.beacon i = hezeKeyOf (F pre) i
+carried_keys_agree_ring (U4.5):
+  old: … ↔ hezeKeyOf pre₁ i = hezeKeyOf pre₂ i
+  new: … ↔ hezeKeyOf (F pre₁) i = hezeKeyOf (F pre₂) i
+cohortKey_kept (K1):
+  old: keyOf s i = hezeKeyOf pre i
+  new: keyOf s i = hezeKeyOf (F pre) i
+upgradeLegacy_registeredKey:
+  old: (notLegacy : ¬ upgradeLegacy pre i) : ∃ reg ∈ getValidatorPqRegistrations pre, …
+  new: (notLegacy : ¬ upgradeLegacy (F pre) i) : ∃ reg ∈ getValidatorPqRegistrations (F pre), …
+upgradeToPqRing_exited (the base of K0):
+  old: LegacyExited (upgradeLegacy pre) (getCurrentEpoch pre) r.beacon
+  new: LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) r.beacon
+upgrade_legacy_not_active:
+  old: (segment : KChain r.beacon s (upgradeLegacy pre) L)
+  new: (segment : KChain r.beacon s (upgradeLegacy (F pre)) L)
+accountable_safety_from_upgrade (AccountableSafety.lean):
+  old: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy pre) Lᵢ)
+  new: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy (F pre)) Lᵢ)
+```
+
+`upgradeToPqRing_eligibilityOf`, `upgradeToPqRing_finalized`, `upgradeToPqRing_epoch` and `upgrade_depositKey` keep their text; they now take the filtered upgrade's output, and their conclusions read no registration.
+U4.5 still compares the two tips' keys; both upgrades now drop the late writes.
+That tips which agree on finality give each index the same key, or the derived key on one of them, is not claimed here: it is the first step of the `PqInSharedPrefix` follow-up.
+
+**Agreement with `upgradeToPq` on the crossing** (`review/pq-ring/PqRing/Upgrade.lean`).
+- `upgradeToPqRing_agrees (ok : upgradeToPqRing config rc pre = .ok r) : ∃ post lookahead, upgradeToPq config pre = .ok post ∧ r.beacon = { post with proposerLookahead := fun _ => lookahead }`.
+  The ring's beacon state is the library's post-state in every field but the proposer lookahead, which the ring draws itself.
+  It rests on `computeValidators_ring_eq`: the ring's `compute_validators` and the library's give the same validators when both succeed.
+- `upgradeToPq_keyOf (ok : upgradeToPq config pre = .ok post) (i) : keyOf post i = hezeKeyOf (F pre) i`, U4.2 on `upgradeToPq` with no ring premise.
+- `upgradeToPq_exited (ok : upgradeToPq config pre = .ok post) : LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) post`, the base of K0 on `upgradeToPq`.
+- `hezeKeyOf_removeUnfinalized_processParentPqRegistrations` (`HezeKeys.lean`) is the payload step of U4.5 on the filtered states.
+  The old `hezeKeyOf_processParentPqRegistrations` stays, on the unfiltered states.
+
+**Control.** `review/pq-ring/PqRing/RingFinalityControl.lean`, built by `lake build PqRing`: `ring_unfinalized_builder_exited` says that after any successful ring upgrade of BuilderFinalityControl's `hezeBuilders`, builder 0 has no withdrawable epoch and builder 1, registered one slot after the finalized slot, is withdrawable at 10, the upgrade epoch.
+It follows from `upgradeToPqRing_agrees` and `unfinalized_builder_exited`; on the ring model before task 421 builder 1 kept `FAR_FUTURE_EPOCH`, so the statement was false.
+The kernel does not reduce the ring upgrade (`decide +kernel` gets stuck), so the control has no kernel-checked witness that the upgrade succeeds.
+An executable check in the same file stands in: a `#guard_msgs` around a compiled `#eval` fails `lake build PqRing` unless the ring upgrade of `hezeBuilders` succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
+It is a regression test of compiled code, not a kernel witness.
 
 ## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
 
@@ -404,6 +622,7 @@ Heze's `process_validator_pq_registration_request` returns to its upstream form:
   From ab9d310cc the filter also drops unfinalized builder registrations ([entry](#the-upgrade-to-pq-drops-unfinalized-builder-registrations-pq-orbit-ab9d310cc-pq-orbit-swarm-task-403)).
 - `processValidatorPqRegistrationRequest` has no consolidation branch, and `validatorPqKeys` reads the key of every registration.
 - In the ring model, `upgradeToPqRing` and `hezePqData` read the Heze state directly.
+  From pq-orbit-swarm task 421 the ring reads it through `removeUnfinalizedRegistrations` ([entry](#the-ring-model-reads-the-filtered-state-pq-orbit-swarm-task-421)).
 
 ### What holds without the merge
 
@@ -1438,7 +1657,8 @@ The statement that does hold under the filter, that branches agreeing on finalit
 **Correction.** Heze also removes a validator's registration when its exit starts and when it becomes a consolidation source (`remove_validator_pq_registration`).
 On one branch such a removal gives that index the derived key at the upgrade, which no one can sign with, so it gives no second usable key.
 
-**Mirror gap.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merges the unfiltered state; it does not apply the filter.
+**Mirror gap, closed.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merged the unfiltered state; it did not apply the filter.
+pq-orbit-swarm task 421 applies it ([entry](#the-ring-model-reads-the-filtered-state-pq-orbit-swarm-task-421)).
 
 ### Known answers
 
