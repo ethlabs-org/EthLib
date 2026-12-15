@@ -921,8 +921,8 @@ theorem sized_after_block {x : BeaconState Preset.minimal .pq}
   have notFull : (x.latestBlockHash (by decide) ==
       (x.latestExecutionPayloadBid (by decide)).blockHash) = false := by
     simpa only [beq_eq_false_iff_ne] using empty
-  simp only [isParentBlockFull, notFull, Bool.false_eq_true, ↓reduceIte, pure, Except.pure,
-    Except.ok.injEq] at withdrawnOk
+  simp only [isParentBlockFull, Base.vectorBEq_eq_beq, notFull, Bool.false_eq_true, ↓reduceIte,
+    pure, Except.pure, Except.ok.injEq] at withdrawnOk
   subst withdrawnOk
   obtain ⟨payments, rfl⟩ := processExecutionPayloadBid_eq bidOk
   -- RANDAO: only the mixes change.
@@ -986,7 +986,7 @@ theorem withdrawals_pass {x : BeaconState Preset.minimal .pq}
   subst parentSame
   obtain ⟨_, -, rfl⟩ := processBlockHeader_eq headedOk
   refine ⟨_, processWithdrawals_of_parentEmpty _ (by decide) ?_⟩
-  simpa only [isParentBlockFull, beq_eq_false_iff_ne] using empty
+  simpa only [isParentBlockFull, Base.vectorBEq_eq_beq, beq_eq_false_iff_ne] using empty
 
 /-! ## The body of the honest block is sized
 
@@ -1103,7 +1103,7 @@ theorem honestBlock_honest {x : BeaconState Preset.minimal .pq}
     syncSignature := fun during => absurd during.2 (by decide)
     selfBuilt := fun _ => ⟨rfl, rfl, by
       simp only [SignedExecutionPayloadBid.signatureEmpty, honestBlock, honestBody, selfBid,
-        show ¬Fork.pq < Fork.pq by decide, ↓reduceDIte, beq_self_eq_true]⟩
+        show ¬Fork.pq < Fork.pq by decide, ↓reduceDIte, Base.vectorBEq_eq_beq, beq_self_eq_true]⟩
     bidSlot := fun _ => rfl
     bidParentHash := fun _ => .inl rfl
     bidBlockHash := fun _ => ?_
