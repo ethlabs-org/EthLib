@@ -181,7 +181,7 @@ private theorem MergePositions.setValidator {e : Epoch} {s t : BeaconState prese
 /-- A source's effective balance falls to its remainder in whole increments, or stays.
 
 A drained source exits at the epoch; one with a remainder keeps its epochs. -/
-private theorem MergeKeep.source (e : Epoch) (bal : Gwei) (v : Validator) :
+theorem MergeKeep.source (e : Epoch) (bal : Gwei) (v : Validator) :
     MergeKeep (preset := preset) e v (sourceRecord preset e bal v) := by
   have cap : MergeCap preset (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) :=
     fun _ => aligned_rounded bal

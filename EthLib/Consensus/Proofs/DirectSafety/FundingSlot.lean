@@ -216,17 +216,23 @@ private theorem MergeBound.increaseBalance {e : Epoch} {pre b b1 : BeaconState p
   · exact .inl kept
   · exact .inr (by rw [raised i]; omega)
 
-/-- A merge of one source keeps the bound: the source exits with nothing. -/
+/-- A transfer keeps the bound (b2ac52cef).
+
+The target only gains. The source's record is `sourceRecord`.
+
+Its effective balance is at most the remainder in whole increments, so at most its balance. -/
 private theorem MergeBound.source_step {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
-    {target source : ValidatorIndex} {d : Gwei} {sv : Validator} (held : MergeBound e pre b)
-    (inc : Consensus.increaseBalance b target d = .ok b1)
-    (zero : b1.setBalance source 0 = .ok b2) (found : getValidator b2 source = .ok sv)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    {target source : ValidatorIndex} {a bal : Gwei} {sv : Validator} (held : MergeBound e pre b)
+    (inc : Consensus.increaseBalance b target a = .ok b1)
+    (dec : Consensus.decreaseBalance b1 source a = .ok b2) (found : getValidator b2 source = .ok sv)
+    (balOk : getBalance b2 source = .ok bal)
+    (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b3) :
     MergeBound e pre b3 := by
   have one := held.increaseBalance inc
-  obtain ⟨_, rfl⟩ := setBalance_ok zero
-  have read : b1.validators.data[source.toNat]? = some sv := getValidator_eq_ok_iff.mp found
+  obtain ⟨insideS, rfl⟩ := decreaseBalance_eq_ok_iff.mp dec
+  have read : b1.validators.data[source.toNat]? = some sv := by
+    simpa [BeaconState.putBalance] using getValidator_eq_ok_iff.mp found
+  have balRead := getBalance_eq_ok_iff.mp balOk
   obtain ⟨_, rfl⟩ := setValidator_ok set
   refine ⟨by simpa [BeaconState.putValidator, BeaconState.putBalance] using one.1,
     fun i v atPre => ?_⟩
@@ -235,10 +241,25 @@ private theorem MergeBound.source_step {e : Epoch} {pre b b1 b2 b3 : BeaconState
   · subst here
     rw [read, Option.some.injEq] at wFound
     subst wFound
-    refine ⟨{ sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e },
-      by simp [BeaconState.putValidator, BeaconState.putBalance], keep.trans
-      ⟨rfl, rfl, rfl, rfl, .inl rfl, .inr ⟨rfl, rfl⟩,
-        .inr (.inr ⟨0, 0, fun _ => by simp, by rw [UInt64.min_def]; simp⟩)⟩, .inr (by simp)⟩
+    refine ⟨sourceRecord preset e bal sv,
+      by simp [BeaconState.putValidator, BeaconState.putBalance], keep.trans (MergeKeep.source e bal sv), .inr ?_⟩
+    -- The effective balance is at most the rounded remainder, which is at most the balance.
+    have record : (sourceRecord preset e bal sv).effectiveBalance =
+        min sv.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
+      unfold sourceRecord
+      split <;> rfl
+    have balance : actualBalanceAt ⟨.hegota, (b1.putBalance source.toNat insideS
+        (Uint64.saturatingSub b1.balances.data[source.toNat] a)).putValidator source.toNat
+          ‹_› (sourceRecord preset e bal sv)⟩ source.toNat = bal.toNat := by
+      simp [actualBalanceAt, BeaconState.putValidator, balRead]
+    have le : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+      exact Nat.mod_le _ _
+    have sub : (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ bal.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ le]
+      omega
+    rw [balance, record]
+    exact Nat.le_trans (UInt64.le_iff_toNat_le.mp Std.min_le_right) sub
   · refine ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
       here] using wFound, keep, ?_⟩
     rcases eff with kept | le
@@ -302,7 +323,8 @@ private theorem mergeBound_of {pre merged : BeaconState preset .hegota}
     MergeBound (getCurrentEpoch pre) pre merged := by
   exact (mergeConsolidationRegistrations_invariant (MergeBound (getCurrentEpoch pre) pre)
     (fun _ _ _ _ _ _ held vOk set written => held.registration vOk set written)
-    (fun _ _ _ _ _ _ _ _ _ _ held _ inc zero found set => held.source_step inc zero found set)
+    (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found balOk _ set =>
+      held.source_step inc dec found balOk set)
     (.refl _ pre) ok).1
 
 /-- A count at most its old value, or at most its new balance, rises by at most the balance rise.
