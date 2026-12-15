@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointMembership
 
 /-!
 # The exits that land in a window from PQ
@@ -368,6 +369,33 @@ theorem coreLedger_joined_justificationKey (lookahead : preset.MIN_SEED_LOOKAHEA
     exact .inl ⟨v, old, old', found, (sameKey old' found).trans key⟩
   · obtain ⟨u, inUpdates, entered, unexited⟩ := admitted
     exact .inr ⟨u, inUpdates, v, entered, ⟨w, read, key⟩, unexited⟩
+
+/-- **The leave side of a ledger, for a next FFG voter key at the start.**
+
+Take a key of the source's next FFG voters whose position the state's next core lacks.
+
+An update dropped that position while it was active, or it is inactive at the end from then on. -/
+theorem coreLedger_left_nextKey (window : RingWindow preset) {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) {fork : Fork} {pq : .pq ≤ fork}
+    {source state : BeaconState preset fork} (toSource : Run config checks g ⟨fork, source⟩)
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) {k : BLSPubkey}
+    (member : k ∈ keysAt source (justificationVoters source (getCurrentEpoch source + 1))) :
+    ∃ v ∈ heldCore pq source (getCurrentEpoch source + 1),
+      (∃ w, source.validators.data[v.toNat]? = some w ∧ w.pubkey = k) ∧
+      (v ∈ heldCore pq state (getCurrentEpoch state + 1) ∨
+        ∃ i, ∃ h : i < updates.length,
+          v ∈ updateRead pq updates[i] ∧ v ∉ updateWritten config pq updates[i] ∧
+          ((∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
+              isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true) ∨
+            ∀ t : Epoch, (getCurrentEpoch source).toNat + i + 2 ≤ t.toNat →
+              isActiveAt state t v.toNat = false)) := by
+  obtain ⟨v, start, keyed⟩ := mem_keysAt_justificationVoters pq member
+  refine ⟨v, start, keyed, ?_⟩
+  by_cases stays : v ∈ heldCore pq state (getCurrentEpoch state + 1)
+  · exact .inl stays
+  · exact .inr (Run.CoreLedger.leaves window genesis toSource ledger start stays)
 
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
