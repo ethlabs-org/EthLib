@@ -2501,59 +2501,68 @@ private theorem sum_range_point {n k : Nat} (inside : k < n) {f g : Nat → Nat}
     Finset.sum_congr rfl (fun j member => other j (Finset.ne_of_mem_erase member))
   omega
 
-/-- A gain of `d` at one point, then a fall to zero at a point that held `d`, raises no sum. -/
-private theorem merge_sum_step {n target source d : Nat} {before raised lowered : Nat → Nat}
+/-- A gain of `a` at one point, then a fall of `a` where at least `a` was, raises no sum.
+
+The fall stops at zero, but the point holds at least `a`, so it falls by all of `a`. -/
+private theorem merge_sum_step {n target source a : Nat} {before raised lowered : Nat → Nat}
     (targetIn : target < n) (sourceIn : source < n)
-    (gain : ∀ j, raised j = before j + if j = target then d else 0)
-    (fall : ∀ j, lowered j = if j = source then 0 else raised j) (held : before source = d) :
+    (gain : ∀ j, raised j = before j + if j = target then a else 0)
+    (fall : ∀ j, lowered j = if j = source then raised j - a else raised j)
+    (held : a ≤ before source) :
     ∑ j ∈ Finset.range n, lowered j ≤ ∑ j ∈ Finset.range n, before j := by
   have up := sum_range_point targetIn (f := raised) (g := before) fun j other => by
     simp [gain, other]
   have down := sum_range_point sourceIn (f := lowered) (g := raised) fun j other => by
     simp [fall, other]
-  have targetUp : raised target = before target + d := by simpa using gain target
-  have sourceDown : lowered source = 0 := by simpa using fall source
-  have sourceUp : d ≤ raised source := by
+  have targetUp : raised target = before target + a := by simpa using gain target
+  have sourceDown : lowered source = raised source - a := by simpa using fall source
+  have sourceUp : before source ≤ raised source := by
     rw [gain source]
     split <;> omega
   omega
 
-/-- One source merged into its target keeps what the merge keeps.
+/-- One transfer of the merge keeps what the merge keeps (b2ac52cef).
 
-The target gains the balance of the source, which then falls to zero. -/
+The target gains `a`, and the source, which holds at least `a`, then loses it. -/
 private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hegota}
-    {target source : ValidatorIndex} {d : Gwei} {v : Validator}
+    {target source : ValidatorIndex} {a sb : Gwei} {v : Validator}
     (held : MergeDrop pre b) (sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩)
-    (balance : getBalance b source = .ok d)
-    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (balance : getBalance b source = .ok sb) (fits : a ≤ sb)
+    (inc : increaseBalance b target a = .ok b1) (dec : decreaseBalance b1 source a = .ok b2)
     (set : b2.setValidator source v = .ok b3) : MergeDrop pre b3 := by
   have readBalance := getBalance_eq_ok_iff.mp balance
-  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
+  obtain ⟨insideT, sumFits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, rfl⟩ := decreaseBalance_eq_ok_iff.mp dec
   obtain ⟨insideV, rfl⟩ := setValidator_ok set
   obtain ⟨size, fell, total⟩ := held
   -- The balance at each position after the target's gain, and after the source's fall.
   have raised : ∀ j, actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
-      (b.balances.data[target.toNat] + d)⟩ j = actualBalanceAt ⟨.hegota, b⟩ j +
-        if j = target.toNat then d.toNat else 0 := by
+      (b.balances.data[target.toNat] + a)⟩ j = actualBalanceAt ⟨.hegota, b⟩ j +
+        if j = target.toNat then a.toNat else 0 := by
     intro j
     by_cases at_ : j = target.toNat
     · subst j
       simp only [actualBalanceAt, BeaconState.putBalance, Array.getElem?_set_self insideT,
         Array.getElem?_eq_getElem insideT, Option.map_some,
         Option.getD_some, ↓reduceIte]
-      rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt sumFits]
     · simp [actualBalanceAt, BeaconState.putBalance, Ne.symm at_, at_]
   have lowered : ∀ j, actualBalanceAt ⟨.hegota, ((b.putBalance target.toNat insideT
-      (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0).putValidator
-        source.toNat insideV v⟩ j = if j = source.toNat then 0 else
-      actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
-        (b.balances.data[target.toNat] + d)⟩ j := by
+      (b.balances.data[target.toNat] + a)).putBalance source.toNat insideS
+        (Uint64.saturatingSub (b.putBalance target.toNat insideT
+          (b.balances.data[target.toNat] + a)).balances.data[source.toNat] a)).putValidator
+        source.toNat insideV v⟩ j = if j = source.toNat then actualBalanceAt ⟨.hegota,
+          b.putBalance target.toNat insideT (b.balances.data[target.toNat] + a)⟩ j - a.toNat
+        else actualBalanceAt ⟨.hegota, b.putBalance target.toNat insideT
+          (b.balances.data[target.toNat] + a)⟩ j := by
     intro j
     by_cases at_ : j = source.toNat
     · subst j
+      have inside : source.toNat < (b.balances.data.set target.toNat
+          (b.balances.data[target.toNat] + a) insideT).size := by
+        simpa [BeaconState.putBalance] using insideS
       simp [actualBalanceAt, BeaconState.putValidator, BeaconState.putBalance,
-        Array.getElem?_set_self]
+        Array.getElem?_set_self, Uint64.toNat_saturatingSub, Array.getElem?_eq_getElem inside]
     · simp [actualBalanceAt, BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
         Ne.symm at_, at_]
   have targetIn : target.toNat < pre.balances.data.size := size ▸ insideT
@@ -2561,8 +2570,11 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
     have within := insideS
     simp only [BeaconState.putBalance, Array.size_set] at within
     omega
-  have sourceRead : actualBalanceAt ⟨.hegota, b⟩ source.toNat = d.toNat := by
-    simp [actualBalanceAt, readBalance]
+  have sourceRead : a.toNat ≤ actualBalanceAt ⟨.hegota, b⟩ source.toNat := by
+    have : actualBalanceAt ⟨.hegota, b⟩ source.toNat = sb.toNat := by
+      simp [actualBalanceAt, readBalance]
+    rw [this]
+    exact UInt64.le_iff_toNat_le.mp fits
   refine ⟨by simp [BeaconState.putValidator, BeaconState.putBalance, size], fun j below => ?_, ?_⟩
   · rw [lowered, raised] at below
     by_cases at_ : j = source.toNat
@@ -2571,25 +2583,56 @@ private theorem MergeDrop.source_step {pre b b1 b2 b3 : BeaconState preset .hego
       exact fell j (by omega)
   · exact (merge_sum_step targetIn sourceIn raised lowered sourceRead).trans total
 
-/-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises. -/
+/-- The merge at the upgrade to PQ lowers only the balances of sources, and no total rises.
+
+Each transfer moves at most its source's balance at its step (b2ac52cef).
+
+The capped loop reads that balance and moves at most it. -/
 private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeDrop pre merged := by
-  have start : MergeDrop pre pre := ⟨rfl, fun _ less => absurd less (lt_irrefl _), le_rfl⟩
-  refine (mergeConsolidationRegistrations_invariant (MergeDrop pre) ?_ ?_ start ok).1
-  · -- The writes of validators keep every balance.
-    intro b _ _ _ _ _ held _ set _
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    simpa only [MergeDrop, actualBalanceAt, BeaconState.putValidator] using held
-  · intro b source target d b1 b2 sv b' member _ held balance inc zero _ set
+  obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp ok
+  unfold processValidatorPqRegistrations at pass
+  simp only [bind_ok_iff] at pass
+  obtain ⟨⟨creds, thresholds⟩, credsOk, ⟨first, applied⟩, fold, raise⟩ := pass
+  obtain ⟨-, -, targets, -, balances, -⟩ := upgradeCredentials_frame credsOk
+  -- The credential switch keeps every balance.
+  have start : MergeDrop pre creds := by
+    have same : ∀ i, actualBalanceAt ⟨.hegota, creds⟩ i = actualBalanceAt ⟨.hegota, pre⟩ i := by
+      intro i
+      simp [actualBalanceAt, balances]
+    refine ⟨by rw [balances], fun i less => absurd less (by rw [same]; exact lt_irrefl _), ?_⟩
+    simp only [same, le_refl]
+  rw [targets] at fold
+  -- Each pass of the capped loop skips its pair or applies one transfer.
+  have firstDrop : MergeDrop pre first := by
+    refine foldlM_ok_invariant_of_mem
+      (fun st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei) =>
+        MergeDrop pre st.1) ?_ start fold
+    rintro ⟨b, acc⟩ p ⟨b', acc'⟩ member held step
+    rcases applyCappedConsolidation_ok step with
+      ⟨rfl, -⟩ | ⟨-, -, -, tb, sb, -, -, sbOk, moved, -⟩
+    · exact held
+    obtain ⟨b1, b2, sv, bal, inc, dec, -, -, -, set⟩ := applyUpgradeConsolidation_ok moved
     -- The source's consolidation entry names it.
-    obtain ⟨r, rIn, entry, named, -⟩ :=
-      getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
-    have sourced : source.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
+    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl p member
+    have sourced : p.1.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
       rw [mergeSources, dite_eq_left (show Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq from
         ⟨Nat.le_refl _, by decide⟩)]
       simp only [List.mem_toFinset, List.mem_map]
       exact ⟨r, List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr rIn, entry⟩, by rw [named]⟩
-    exact held.source_step sourced balance inc zero set
+    have fits : min sb (preset.MAX_EFFECTIVE_BALANCE_PQ - tb) ≤ sb := by
+      rw [UInt64.min_def]
+      split
+      · exact UInt64.le_refl _
+      · rename_i above
+        exact UInt64.le_of_lt (UInt64.not_le.mp above)
+    exact held.source_step sourced sbOk fits inc dec set
+  -- The third loop writes only validators.
+  exact raiseThresholds_writes (MergeDrop pre)
+    (fun b _ _ _ held set => by
+      obtain ⟨_, rfl⟩ := setValidator_ok set
+      simpa only [MergeDrop, actualBalanceAt, BeaconState.putValidator] using held)
+    firstDrop raise
 
 /-- The filter of the upgrade to PQ keeps a sublist of the registrations, so no new source. -/
 private theorem mergeSources_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
