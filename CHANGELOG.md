@@ -16,7 +16,8 @@ pq-orbit-swarm task 442, under pq-orbit-swarm task 438, adds the `LeakWitness` m
 - The stage checks use `stateEq`; frame lemmas carry unchanged roots.
   Each slot's root is the term of its `processSlot`, and full steps are composed from their stages, not compared on their own.
   The body root of the run's block stays a term, so no check hashes a state or the body.
-- The modules run in `KernelControls`, each alone; [BUILDING.md](BUILDING.md#kernel-controls) lists their cost. CI does not build them.
+- The modules are in `KernelControls`; [BUILDING.md](BUILDING.md#kernel-controls) lists their measured costs.
+  CI does not build them.
 - No existing statement changes.
 
 ### The honest core quorum charges each member's movement once
