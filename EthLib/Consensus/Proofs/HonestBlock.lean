@@ -451,7 +451,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     {block : BeaconBlock preset fork} {engine : ExecutionEngine preset fork}
     (honestBlock : HonestBlock config state proposerKey block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      validator.pubkey = Signatures.skToPk proposerKey ∧ validator.slashed = false)
+      (fork < .pq → validator.pubkey = Signatures.skToPk proposerKey) ∧ validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
     (inTree : .pq ≤ fork → state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
@@ -751,7 +751,8 @@ That needs the state to hold the target root for the first slot of that epoch.
 
 It needs these facts:
 
-- The proposer and each validator of the honest set hold the public keys of their secret keys.
+- The proposer and each validator of the honest set are in the registry.
+  Before PQ they hold the public keys of their secret keys.
 - The proposer must not be slashed, and the state must hold no block at its slot yet.
 - Before Heze the votes on the deposit contract must leave room for one more in the period.
 - The block carries as many deposits as the state expects.
@@ -796,7 +797,8 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
     {engine : ExecutionEngine preset fork}
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (registered : ∀ index ∈ insert block.proposerIndex honest, ∃ validator,
-      getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
+      getValidator state index = .ok validator ∧
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     (unslashed : ∀ validator, getValidator state block.proposerIndex = .ok validator →
       validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
@@ -1054,7 +1056,8 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
     {engine : ExecutionEngine preset fork}
     (honestBlock : HonestBlock config state (key block.proposerIndex) block)
     (registered : ∀ index ∈ insert block.proposerIndex honest, ∃ validator,
-      getValidator state index = .ok validator ∧ validator.pubkey = Signatures.skToPk (key index))
+      getValidator state index = .ok validator ∧
+        (fork < .pq → validator.pubkey = Signatures.skToPk (key index)))
     (unslashed : ∀ validator, getValidator state block.proposerIndex = .ok validator →
       validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
@@ -1322,7 +1325,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
     {block : BeaconBlock preset .pq} {engine : ExecutionEngine preset .pq}
     (honestBlock : HonestBlock config state proposerKey block)
     (owned : ∃ validator, getValidator state block.proposerIndex = .ok validator ∧
-      validator.pubkey = Signatures.skToPk proposerKey ∧ validator.slashed = false)
+      validator.slashed = false)
     (fresh : state.latestBlockHeader.slot < state.slot)
     (inTree : state.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat)
     (periodFits :
@@ -1376,7 +1379,7 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
       ∀ g ∈ groups, getBlockRoot state g.1.target.epoch = .ok g.1.target.root →
         ∀ m ∈ g.2, TargetFlagAt (recentParticipation after (by decide)
           (g.1.target.epoch == getCurrentEpoch state)) m.attesterIndex.toNat := by
-  obtain ⟨proposer, found, pubkey, unslashed⟩ := owned
+  obtain ⟨proposer, found, unslashed⟩ := owned
   have lengths : block.body.attestations.data.toList.length = groups.length :=
     collected.2.2.1.length_eq.symm
   -- The block carries no attester slashing, so it counts only the bits of the groups.
@@ -1393,7 +1396,8 @@ theorem processBlock_honestBlock_collected [LawfulSszType (BeaconBlockBody prese
     rw [honestBlock.attesterSlashings, ← Array.foldl_toList, folded]
     simpa using CollectedGroups.signers_le collected
   obtain ⟨after, attested, marked, processed, carried⟩ := processBlock_honestBlock_of_attested
-    (by decide) apart honestBlock ⟨proposer, found, pubkey, unslashed⟩ fresh (fun _ => inTree)
+    (by decide) apart honestBlock
+    ⟨proposer, found, fun before => absurd before (by decide), unslashed⟩ fresh (fun _ => inTree)
     (fun before => absurd before (by decide)) periodFits
     (fun before => absurd before (by decide)) (fun before => absurd before (by decide))
     (fun _ before => absurd before (by decide)) scores (fun _ => sized)

@@ -31,6 +31,47 @@ pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.
   For it `noCrossing` is false, so the exact endpoint and cutoff fail; the endpoint disjunction of `Run.departureCharge_endpoint` still holds.
   The control checks only the local lowering of one `upgradePqValidator` call, from 10 to 5, not a booking or a crossing run.
 
+### The upgrade's finality filter takes the specification's name
+
+pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
+
+- Renamed: `removeUnfinalizedRegistrations` is `removeUnfinalizedPqRegistrations`, and each lemma named after it, such as `removeUnfinalizedRegistrations_shape`, follows.
+
+### From PQ, a holder gains core stake no faster than the core spend
+
+pq-orbit-swarm task 431 adds `Proofs/ForkChoice/FastConfirmation/CoreSpend.lean`.
+
+- New field: `Run.CoreLedger.spent`, the spend of pq-orbit 5f07d0fe8 telescoped over a run: the admitted stake, twice the displaced stake and the carry left fit the carry at the start and the limits read, with no departures term.
+  New field: `Run.CoreLedger.limits`, the limits read summing to at most `d` times the churn bound; each limit is within it inside the induction, but only the sum is exported.
+  A caller that builds `Run.CoreLedger` with the anonymous constructor passes both.
+- Changed: `computeCoreIndicesFrom_ledger` and `processAttestingSetUpdate_ledger` add the joint spend of one update as a conjunct, before the rank cut.
+- New: `Run.CoreLedger.admitted_le_spent` and `displaced_le_spent`, the separate bounds with no departures term.
+- New: `Run.coreSpend_of_genesis`, `coreAdmittedIn`, `coreAdmittedInSum`, `coreAdmittedInSum_le`, `Run.CoreLedger.gain_le` and `Run.CoreLedger.gain_covered`: a holder's core gain, priced at admission.
+- New: the pricing control `endPriceGain_exceeds`, and the mainnet figures `fullCore_mainnet` and `seatPrice_mainnet`.
+- New: the four displacement counts `displacementThird_386_mainnet`, `displacementThird_512_mainnet`, `displacementTwoThirds_386_mainnet` and `displacementTwoThirds_512_mainnet`, each with its `_tight` lemma, tight for the inequality.
+
+### The head and fast confirmation read the votes of four cores
+
+pq-orbit-swarm task 427: from PQ, the head and each fast-confirmation function give the same result on two stores that differ only in latest messages and equivocator membership outside the cores they read, with payload-committee votes fixed.
+
+- New (`Proofs/ForkChoice/HeadVoteReads.lean`): `Store.JustifiedVotesAgree` and `Store.BoostEquivocatorsAgree`, with `Store.getHead_withVotes`, `Store.getWeight_withVotes`, `Store.weighNode_withVotes`, `Store.heaviestChild_withVotes`, `Store.getHeadFrom_withVotes` and `Store.shouldApplyProposerBoost_withVotes`.
+- New: `Store.getSlotCommittee_ofHead_withVotes`, `Store.getPulledUpHeadState_ofHead_withVotes` and `Store.getCurrentTarget_ofHead_withVotes`: the inputs that follow the head.
+- New: the frame simp lemmas `Store.filterNodeTree_withVotes`, `getFilteredNodeTree_withVotes`, `isViableLeaf_withVotes`, `getNodeChildren_withVotes`, `nodeRank_withVotes`, `tiebreaker_withVotes`, `isPreviousSlotPayloadDecision_withVotes`, `ptcTimely_withVotes`, `getProposerScore_withVotes`, `getCheckpointBlock_withVotes`, `getVotingSource_withVotes`, `unrealizedJustification_withVotes`, `getCurrentSlot_withVotes`, `getCurrentStoreEpoch_withVotes`, `proposerBoostRoot_withVotes`, `blocks_withVotes`, `finalizedCheckpoint_withVotes` and `unrealizedJustifiedCheckpoint_withVotes`.
+- New (`Proofs/ForkChoice/FastConfirmation/VoteReads.lean`): `Store.CoreVotesAgree`, `Store.VotesAgreeOn.mono` and `Store.EquivocatorsAgreeOn.mono`, with `Store.onFastConfirmation_withVotes` over the four cores of the justified state, the two balance sources and the pulled-up head state.
+- New: `Store.computeAdversarialWeight_withVotes`, `getAdversarialWeight_withVotes`, `computeEmptySlotSupportDiscount_withVotes`, `computeSafetyThreshold_withVotes`, `isOneConfirmed_withVotes`, `isConfirmedChainSafe_withVotes`, `computeHonestFfgSupportForCurrentTarget_withVotes`, `willNoConflictingCheckpointBeJustified_withVotes`, `willCurrentTargetBeJustified_withVotes`, `findLatestConfirmedDescendant_withVotes` and `getLatestConfirmed_withVotes`, and the frame simp lemmas `getBlockEpoch_withVotes`, `computeCommitteeWeightAndMembers_withVotes`, `getAncestorRoots_withVotes` and `updateFastConfirmationVariables_withVotes`.
+- New control (`review/pq-ring/PqRing/HeadWeakSlashedControl.lean`): `boost_needed`, agreement on the unslashed justified core alone does not preserve `isHeadWeak`.
+
+### From PQ the liveness premises read an honest XMSS key
+
+pq-orbit-swarm task 434. From PQ no state of a run from genesis holds a BLS public key, so premises that asked for one at every fork made the PQ liveness theorems vacuous. PQ-FORK gives the contradiction.
+
+- Changed: `ProposalConditions.registered` asks for the BLS key `Signatures.skToPk (key index)` only before PQ. From PQ it asks for the XMSS key of a seed: `packBytes (getValidatorXmssPubkey state _ index) = encodePublicKey (publicKey privkey leaves)` for some `leaves` and `privkey`. `exists_honestBlock_gathersVotes`, `exists_honestBlock_gathersVotesPq`, `plausible_liveness_beacon` and `plausible_liveness_pq` read it through the structure.
+- Changed: `ProposalConditions.committeeKeys` and `slotKeys` hold only when `fork < .pq`.
+- Changed: the `owned` premise of `stateBeforeOperations_honestBlock_deposits` and `stateBeforeOperations_honestBlock` asks for the proposer's BLS key only when `fork < .pq`. On a `.pq` state, the `owned` premise of `processBlock_honestBlock_collected` and `processBlock_honestBlock_gathersTimely` drops the key and keeps the lookup and the unslashed status.
+- Changed: the `registered` premises of `processBlock_honestBlock`, `processBlock_honestBlock_honestSlotAggregate`, `foldlM_processAttestation_honestAttestation`, `foldlM_processAttestation_honestSlotAggregate`, `processAttestation_honestAttestation` and `processAttestation_honestSlotAggregate` ask for the key equality only when `fork < .pq`. A caller passes `fun _ => keyed` where it held `keyed`.
+- Changed: the last conjunct of `plausible_liveness_pq` gives each epoch end `z` as a prefix of the finalizing run: `∃ z (start : Run config .bls ⟨.pq, x⟩ z) (rest : Run config .bls z y), start.append rest = run ∧ …`, where `y` and `run` are the finalizing state and run.
+- New control: `PqHonestKeysControl.compress_head_ne_zero`, `skToPk_ne_requestPubkey` and `old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`).
+
 ### A ranked core update is ordered
 
 pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
@@ -40,11 +81,25 @@ pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8
 - New: `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_admitted_facts`, `coreUpdate_core_between`, `coreUpdate_retained_mem_target_of_short`, `coreUpdate_stake_retained_le` and `coreUpdate_core_eq_target` (same file): no target incumbent is displaced, every admitted entrant outranks every displaced member, the new core weighs at least the retained core in the input state, and the fixpoint.
 - New control: `review/pq-ring/PqRing/CoreDisplacementOrderControl.lean`.
 
-### The upgrade's finality filter takes the specification's name
+### Core entry makes aggregate progress while an entrant waits
 
-pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
+New, no breaking change (pq-orbit-swarm task 411): `Proofs/CoreEntryProgress.lean`.
 
-- Renamed: `removeUnfinalizedRegistrations` is `removeUnfinalizedPqRegistrations`, and each lemma named after it, such as `removeUnfinalizedRegistrations_shape`, follows.
+- New: `walkCoreEntrants_stall`, `RankedWithEntrant`, `RankedWithEntrant.of_computed`, `RankedWithEntrant.of_candidate`, `coreRetained_of_computed`, `RankedWithEntrant.stall` and `RankedWithEntrant.admits`: a ranked core update with a waiting entrant that admits nobody writes the carry read plus the churn, below `3 * B`, or below `B` with an empty retained core; once the budget reaches that cost, it admits.
+- New: `UpdateInput`, `UpdateStalls`, `Run.Stalls`, `epochAt`, `churnsRead`, `Run.carry_of_stalls`, `Run.admits_of_stalls`, `Run.admits_mainnet` and `Run.admits_minimal`: from PQ, over a run whose updates stall, the carry is the first carry plus the churns read, and an entrant is admitted once they reach the cost.
+- New: `coreEntry_figures`, `getCoreEntryChurnLimit_ge` and `churnsRead_ge`: the least counts of updates that reach the cost from zero at the preset floors, and the churn floor.
+- New: `rankedEntrants_ne_nil`: the entrant list is non-empty when the retained core is short and a non-exiting candidate lies outside it.
+- New: `CarryIs`, `Run.carry_of_same_epoch`, `advanceSlot_carry_crossing`, `advanceSlotAcross_of_pq`, `coreUpdateEpoch` and `attestingSetUpdate_core`: the carry inside one epoch and across a crossing slot.
+- Changed: `coreEntryBalance_of_tail` (`Proofs/Transition/CoreEntryBound.lean`) is public, with its statement unchanged.
+
+### The PQ known answers take the pq-orbit test batch
+
+pq-orbit-swarm task 406 adds the new cases of consensus-specs PRs 8 and 10 to 29 that a known-answer family reads, from pq-orbit 3ae1fd487, and lists the others in `tests/consensus/pq/README.md` with the reason. No Lean statement changes.
+
+- Known answers: three `operations/attestation` cases and four `fork` cases (`pq-reftests`), two `sanity/blocks` signature-limit cases (`pq-slashing-blocks`), and eight `general/pq/xmss/verify` cases (`pq-xmss-verify`), from 3ae1fd487. From ff59f2288, four `epoch_processing/preregistration_expiry` cases and `sanity/slots/top_up_at_epoch_end_ranks_candidate_into_core` (`pq-reftests`).
+- `pq-reftests` runs the `preregistration_expiry` epoch step through `processPreregistrationExpiry`, which the exports do not dispatch, and the `sanity/slots` cases through `processSlots`.
+- `pq-xmss-verify` reads the expected output as exactly `true` or `false`. A signature that is not 1,894 bytes must fail `decodeSignature` and the case must expect `false`; a 1,894-byte signature still reports the verifier's result. It takes `xmss_verify_invalid_wrong_length`, which the old reader failed.
+- `pq-slashing-blocks` takes an invalid block's signature count from its operations and its limit from the preset, attestations before attester slashings, as the specification checks them. It takes `invalid_attestation_and_slashing_signatures_over_limit` (129 against 128), which the old reader failed against its fixed 65 or 66 against 64.
 
 ### From PQ, over any number of epochs, a fall in effective balance is booked
 
