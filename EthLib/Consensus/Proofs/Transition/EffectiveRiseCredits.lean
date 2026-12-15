@@ -651,7 +651,6 @@ theorem effectiveRise_le_pq_credits
       ∃ later, P.state.validators.data[v.toNat]? = some later ∧
         withdrawalMaxEffectiveBalance preset P.fork later =
           withdrawalMaxEffectiveBalance preset R.fork validator) →
-    -- The upgrade gains on the branch of `y` (always 0) are added on top.
     ∃ processed : ℕ,
       (∀ (electra : .pectra ≤ P.fork) (electraY : .pectra ≤ y.fork),
         processed + (y.state.depositBalanceToConsume electraY).toNat ≤
@@ -659,8 +658,7 @@ theorem effectiveRise_le_pq_credits
       ∑ i ∈ positions with upcoming i ∧ i ∈ keys,
           ((effectiveAt y i - effective i) - landedFrom i) ≤
         min headroom (crossing + (recipients + debited) * preset.upwardBand +
-          debited * creditMax + (processed + proposerCredit + whistleblower) + depositGain) +
-        ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+          debited * creditMax + (processed + proposerCredit + whistleblower) + depositGain)
   := by
   have hPR : P.fork = R.fork := Run.fork_eq_of_same_epoch tailP callEpoch
   obtain ⟨fR, r⟩ := R
@@ -1728,7 +1726,10 @@ theorem effectiveRise_le_pq_credits
   have transferU : ∑ i ∈ U, (pc (UInt64.ofNat i) + pd i) ≤
       ∑ i ∈ positions with upcoming i, (pc (UInt64.ofNat i) + pd i) :=
     Finset.sum_le_sum_of_subset subU
-  refine withGain.trans (Nat.add_le_add_right (le_min ?_ ?_) _)
+  -- The upgrade gains are 0 (`Run.mergeGain_eq_zero_always`).
+  rw [show (∑ i ∈ positions with upcoming i, tailS.mergeGain i) = 0 by
+    simp [tailS.mergeGain_eq_zero_always], Nat.add_zero] at withGain
+  refine withGain.trans (le_min ?_ ?_)
   · refine (Finset.sum_le_sum fun i memberU => (Nat.sub_le _ _).trans
       (each i (Finset.mem_filter.mp memberU).1 (Finset.mem_filter.mp memberU).2.1
         (Finset.mem_filter.mp memberU).2.2).1).trans ?_
