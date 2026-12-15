@@ -937,4 +937,31 @@ theorem sized_after_block {x : BeaconState Preset.minimal .pq}
   subst rest
   exact counted
 
+/-- The withdrawals of the witness's honest block pass: the parent has no payload, so they keep
+the state. -/
+theorem withdrawals_pass {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
+    {attestations : List (Attestation Preset.minimal .pq)}
+    {fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat}
+    {block : BeaconBlock Preset.minimal .pq}
+    (body : block.body = honestBody x seed parentRoot mix attestations fits)
+    (parented headed : BeaconState Preset.minimal .pq)
+    (parentedOk : processParentExecutionPayload BoundaryControl.config .bls x (by decide)
+      block.body = .ok parented)
+    (headedOk : processBlockHeader parented block = .ok headed) :
+    ∃ withdrawn, processWithdrawals headed (by decide)
+      (fun before => absurd before (by decide)) = .ok withdrawn := by
+  have empty := parent_empty ok
+  have parentSame : x = parented := by
+    unfold processParentExecutionPayload at parentedOk
+    rw [body] at parentedOk
+    simp only [honestBody, selfBid, ne_eq, empty, not_false_eq_true, ↓reduceIte, bind_ok_iff,
+      pure, Except.pure, Except.ok.injEq] at parentedOk
+    obtain ⟨_, -, same⟩ := parentedOk
+    exact same
+  subst parentSame
+  obtain ⟨_, -, rfl⟩ := processBlockHeader_eq headedOk
+  refine ⟨_, processWithdrawals_of_parentEmpty _ (by decide) ?_⟩
+  simpa only [isParentBlockFull, beq_eq_false_iff_ne] using empty
+
 end EthLib.Consensus.HonestKeysWitness
