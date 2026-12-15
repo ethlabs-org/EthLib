@@ -33,12 +33,12 @@ The honest set is validators 0 to 6, seven of the eight members of the core.
 
 The values are read from the states: `R = F = 0`, `N = 1`, `C = 1 ETH`, `M = 32 ETH`, carry 0.
 
-- `effective_constant`: every effective balance on the run is 32 ETH, so no subset rises or falls.
+- `effective_constant`: eight validators at 32 ETH at every state, so no subset rises or falls.
 - `sets_at_x`: the sets read at `x` are within the sizes and have no repeats.
 - `active_at_x`: the honest members of the core of `e + 1` are active at `e + 2`.
-- `churn_read`: the churn read on either side of the core update of epoch 10 is 1 ETH.
+- `churn_read`: the churn read at slots 87 and 88, a proxy for the read at the update, is 1 ETH.
 - `committees_read`: the last slots' committees each seat one member.
-- `margins_met`: the top margin, the next-epoch margin and the cap margin hold at `x`.
+- `margins_met`: the top margin, the cap margin, and the next-epoch margin for `t1`, hold at `x`.
 - `conclusions_hold`: the quorum holds at `t1` and `t2`.
 - `control_six`: with six honest members, every margin fails and so does the quorum at both slots.
 
@@ -100,14 +100,19 @@ def quorumAt (honest : Finset ValidatorIndex) (t : BeaconState Preset.minimal .p
         (committees.flatMap Array.toList).toFinset))
   | _, _ => false
 
-/-- Every effective balance on the run is 32 ETH, so `R = F = 0` on its states. -/
+/-- Every state of the run has the same eight validators, each at 32 ETH.
+
+So no subset of the core rises or falls between its states: `R = F = 0` on them. -/
 theorem effective_constant :
-    runStates.all (fun s => s.validators.data.all (·.effectiveBalance == 32000000000)) = true := by
+    runStates.all (fun s => s.validators.data.size == 8 &&
+      s.validators.data.all (·.effectiveBalance == 32000000000)) = true := by
   decide +kernel
 
 /-- The sets read at `x`, for epochs 9 to 11, are within the sizes of `cfg` and have no repeats.
 
-Every other epoch reads as an error. -/
+That every other epoch reads as an error is argued, not checked here.
+
+The ring holds three sets, at `epoch % 3`, and a read needs the stored epoch to match. -/
 theorem sets_at_x : ([9, 10, 11] : List Epoch).all (fun epoch =>
       match getAttestingSet q80 (by decide) epoch with
       | .ok a => decide (a.core.data.size ≤ cfg.CORE_SIZE.toNat ∧
@@ -121,7 +126,13 @@ theorem active_at_x : getCurrentEpoch q80 = 10 ∧ core1.card = 8 ∧
       isActiveAt q80 (getCurrentEpoch q80 + 2) v) = true := by
   decide +kernel
 
-/-- The carry at `x` is 0, and the churn read before and after the update of epoch 10 is 1 ETH. -/
+/-- The carry at `x` is 0, and the churn read at slots 87 and 88 is 1 ETH.
+
+`churns` reads the state inside the step from slot 87, between its epoch stages.
+
+That state is not written out; the reads at `q87` and `q88` bracket it.
+
+That its own read is also 1 ETH is argued from the unchanged total active balance, not checked. -/
 theorem churn_read : (q80.coreEntryBalance (by decide)).toNat = 0 ∧
     getCoreEntryChurnLimit cfg q87 = .ok 1000000000 ∧
     getCoreEntryChurnLimit cfg q88 = .ok 1000000000 := by
