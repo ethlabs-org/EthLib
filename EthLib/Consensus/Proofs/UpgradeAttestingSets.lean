@@ -143,8 +143,8 @@ theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconSt
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   -- The epoch written is the current one plus `MIN_SEED_LOOKAHEAD + 1`.
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
   have sumEq := (addChecked_ok_iff.mp sumOk).2
@@ -451,9 +451,14 @@ theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch :
   obtain ⟨-, coreNodup, -⟩ := computeUpgradeCore_spec coreOk
   have inside : ∀ index ∈ upgradeCore.filter (candidates.contains ·), index ∈ candidates :=
     fun index member => List.contains_iff_mem.mp (List.mem_filter.mp member).2
-  obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed inside
+  obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed
   refine ⟨writtenEpoch, fun index member => ?_, writtenNodup ?_ candidatesNodup⟩
-  · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
+  · -- The upgrade core is filtered by the candidates, so every member is a candidate.
+    have candidate : index ∈ candidates := by
+      rcases writtenInside index member with inCore | inCandidates
+      · exact inside index inCore
+      · exact inCandidates
+    obtain ⟨validator, found, isActive, -⟩ := active index candidate
     exact ⟨validator, found, isActive⟩
   · exact coreNodup.sublist (List.filter_sublist ..)
 

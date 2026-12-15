@@ -1,6 +1,6 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [c49bb00df](https://github.com/ethlabs-org/consensus-specs/tree/c49bb00df4fd744e4bf899c401a77365264d88b2/specs/_features/pq), which keeps Electra's maximum effective balance; its parent `dcf80de99` removes the mass consolidation at the upgrade from `abe21137e`, which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [8474b4377](https://github.com/ethlabs-org/consensus-specs/tree/8474b4377e38dbdbff3064bfce86d9ce35723420/specs/_features/pq), which carries the Electra cap of c49bb00df ([entry](#pq-keeps-electras-maximum-effective-balance-pq-orbit-c49bb00df-pq-orbit-swarm-task-392)) and the drift-weighted core churn of 5f07d0fe8 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)); `dcf80de99` before them removes the mass consolidation at the upgrade from `abe21137e`, which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
@@ -93,6 +93,153 @@ Every reserve term that charges the cap shrinks by a factor of 4.
 The draws change every PQ proposer lookahead and payload timeliness committee, so every kept PQ case is regenerated from pyspec at `3ae1fd48777b1adaa6f71089de0563cf399a6127`, which carries c49bb00df.
 `tests/consensus/pq/README.md` gives the commands and the test IDs, all of which pass there.
 `effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
+## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
+
+**Status: ported; cross-family review pending.**
+At `pq-orbit` 5f07d0fe8 (head 8474b4377) a core member stays while it is active, and a departure no longer funds entry.
+Entry is charged by quorum drift against `get_core_entry_churn_limit`, which is now the exit churn.
+The port is exact, and it costs fast confirmation: the pin's core charge grows, and on the Threshold row the deep pin stops confirming at depth 37, not 40.
+The sections below give the rule, what Lean proves of it, the readers it changes, and the pin rows old → new.
+
+### The rule
+
+`compute_core_indices_and_update_churn` (`computeCoreIndicesFrom`):
+
+- keeps each previous core member that is active at the epoch (`is_active_validator`);
+- during a leak with a non-empty core, admits no one and leaves `core_entry_balance` unchanged;
+- otherwise takes the budget `core_entry_balance + get_core_entry_churn_limit` and walks the target's entrants in rank order (`walkCoreEntrants`);
+- charges a free seat the entrant's effective balance, and a displacement that plus twice the effective balance of the last-ranked staying member, which leaves (`coreEntrantCost`);
+- stops at the first entrant whose cost exceeds the budget left, keeps the leftover only while an entrant waits, and does not cut the core to `CORE_SIZE`.
+
+**Slashed stake can count in the core until it exits.**
+A slashed core member is no longer a candidate (`get_attesting_candidates` drops it), but it stays in the core until its exit epoch, as an active validator stays in Gloas.
+So the core's total stake, the denominator of the FFG test (`get_total_core_balance`), can include slashed stake for up to the exit delay that `slash_validator` books.
+The target votes, the numerator, do not: `get_core_target_balance` (`getCoreTargetBalance`) counts only unslashed participants in the core.
+So until it exits, a slashed member raises the stake a checkpoint needs without being able to supply it.
+An active slashed member can also leave before its exit epoch, when an entrant displaces it at the bottom of the rank, at the usual price.
+The reference case `slashed_core_validator_stays_until_exit_epoch` pins this.
+Before 5f07d0fe8 the slashed member left at the next update, and its balance funded the entry budget.
+
+`get_core_entry_churn_limit` returns `get_exit_churn_limit`.
+The weak subjectivity churn counts exits at 2/3, activations at 1/3, consolidations at 1 and core entry at 1/3 (`gloasWeightedChurn`).
+At 33.7M ETH of active stake the PQ period is 1,291 epochs with an empty orbit and 775 epochs with a full orbit, against 1,150 and 705 before (`EntryCredit.mainnet_period`).
+
+### What Lean proves
+
+- **The walk's spend is exact** (`walkCoreEntrants_spec`): `budget = left + Σ EB(admitted) + 2 · Σ EB(displaced)`, with no more displacements than admissions.
+- **The spend inequality** (`computeCoreIndicesFrom_leaves`), which pq-orbit-swarm tasks 374 and 380 read:
+
+  ```text
+  Σ EB(admitted) + 2 · Σ EB(displaced) + core_entry_balance(after) ≤ core_entry_balance(before) + get_core_entry_churn_limit
+  ```
+  In a leak with a non-empty core, nothing is admitted or displaced and the state is unchanged.
+- **Members leave only at their exit epoch or by a priced displacement** (`computeCoreIndicesFrom_leaves`): a previous member that the new core lacks is no longer active at the epoch, or the walk displaced it.
+  Each displaced member weighs at most an entrant admitted in the same update (`computeCoreIndicesFrom_cut`).
+- **An entrant displaces only while a member stays** (`walkCoreEntrants_ne_emptyCore`): with the entrants within `CORE_SIZE`, the walk never reads the last member of an empty list.
+- **The core stays within its seats** (`computeCoreIndicesFrom_bounds`): `|core| ≤ max CORE_SIZE |previous core|`, so `Run.attestingSetsSized` keeps `|core| ≤ CORE_SIZE` on every run.
+- **The carry stays below three caps** (`computeCoreIndicesFrom_bounds`): if every effective balance that the update reads is at most `B`, then `carry < 3 · B ∨ carry = 0` is kept.
+  Along a run, `CoreEntryWithin` takes `B = MAX_EFFECTIVE_BALANCE_PQ`.
+  Since pq-orbit c49bb00df every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  Whichever of tasks 392 and 396 lands second instantiates `B` there, giving `3 · MAX_EFFECTIVE_BALANCE_ELECTRA`, and deletes the old leak cap.
+  The bound reads `B` only through `effectiveBalanceAt`, so the cap read in `getCoreRank` stays with task 392.
+
+The old entry loop `updateCore` stays as the rule before 5f07d0fe8, since the `review/pq-ring` model reads it; `computeCoreIndicesFrom_eq_updateCore` goes, because the two rules no longer agree.
+The reference cases of 8474b4377 replace EthLib's seven cases of the old rule; each control in CHANGELOG fails on the old rule.
+
+### The readers of "a core member is a candidate"
+
+`computeCoreIndicesFrom_spec` now says a core member is a candidate, or a member of the previous core, read by `getAttestingSet` at the epoch before, that is in the registry and active at the epoch.
+`computeAttestingSet_spec` says that a set member is a core member or a candidate.
+Each reader was checked for a use of "core members are unslashed":
+
+| Reader | Uses | Unslashed used? | Now |
+|---|---|---|---|
+| `processAttestingSetUpdate_spec` (AttestingSetUpdate) | members active and in the registry | no | statement kept; the active-member branch supplies it |
+| `computeUpgradeAttestingSet_spec` (UpgradeAttestingSets) | members are candidates | no | statement kept; the upgrade core is filtered by the candidates |
+| `written_live` (PinBridgeBound, private) | written members active and unslashed | **yes** | restated to written members outside the core read, which are entrants and so candidates; its only reader, `event_mem_envelope`, applies it to admitted keys, so no public statement changes |
+| `PinBridge.native_credits_le_removed` (PinBridgeBound) | a key is credited once per branch, through `written_live` | **yes** | the bound becomes twice the removed stake: a slashed member stays and both updates of a branch can credit it. Example: a member of the split's next core (epoch c + 1), already slashed, with its exit at c + 3 and no displacement; both reads see it slashed, the c + 2 write keeps it, and each update credits its unchanged positive effective balance |
+| AttestingKept (2), RingHolds, CandidateDraws, AttestingSetsSized, AttestingSetsCounted, OrbitSizes, CoreChain, CoreWindow (2), AttestingSetUpdateTotal, UpgradeAttestingSets (`AttestingSetsTagged`) | the state frame and the written epoch only | no | unchanged |
+| Invariants, Frames, ValidatorStep, BalanceNotRaised (2), ActiveKept, RegistryLifecycle (2), SyncCommitteeProvenance, EpochExits | the state frame only | no | unchanged |
+
+### The pin's core charge grows
+
+**This is a real cost to fast confirmation, not to safety.**
+The pin's core term is `b = o + d · c`, with `o` the opening bank and `c` the core entry churn per epoch.
+Both grow under 5f07d0fe8: the bank is below three caps, and the churn is the exit churn.
+The charge is sound; a larger charge means fewer calls confirm.
+
+| Term on mainnet, PQ cap 8,192 ETH | Before 5f07d0fe8 | From 5f07d0fe8 |
+|---|---:|---:|
+| `o`, opening bank | 8,192 ETH | 3 · 8,192 = 24,576 ETH |
+| `c`, `pinCoreChurn_mainnet` | 512 ETH | 2,048 ETH |
+| `pinCoreCharge` depth 4, empty cohort | 251,904 ETH | 364,544 ETH |
+| `pinCoreCharge` depth 2, empty cohort | 203,776 ETH | 301,056 ETH |
+| `pinCoreCharge` depth 4, 32 × 2,048 ETH cohort | 710,656 ETH | 823,296 ETH |
+| `pinDeepCoreCharge` `6 · b` at depth 40 | 172,032 ETH | 638,976 ETH |
+
+**The rows below are interim, superseded by the Electra-cap rows when task 392 lands.**
+They price the 8,192 ETH cap, which pq-orbit dropped at c49bb00df; the 34.8M ETH rows cannot be reached under the Electra cap.
+`pin_allowance.py`, `joint.py` and `deep_pin2.py` read `OPENING` and `CORE_CHURN` from `pin_allowance.py`; `PIN_OPENING` and `PIN_CORE_CHURN` in the environment reprice them.
+
+**The Threshold rows keep their sign.**
+
+| Threshold row, 80% | Before | From 5f07d0fe8 |
+|---|---:|---:|
+| Depth 4 (EthLib PR 69 table) | +4,662,412.853 ETH | +4,549,772.853 ETH |
+| Depth 2 (EthLib PR 69 table) | +4,805,619.211 ETH | +4,708,339.211 ETH |
+| Smallest threshold margin at 34.8M ETH | +4,449,547 ETH | **+4,336,907 ETH** |
+| The same, less the measured depth-4 state-read terms (21,120 ETH) | +4,428,427 ETH | **+4,315,787 ETH** |
+
+The smallest margin moves by the depth-4 growth of the core charge, 112,640 ETH; the depth-2 growth is 97,280 ETH.
+
+**Four modelled rows change sign, at depth 4 and 80%:**
+
+| Row | Before | From 5f07d0fe8 |
+|---|---:|---:|
+| Free seat (EthLib PR 69 table) | +38,782.148 ETH | −73,857.852 ETH |
+| Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | +3,506.951 ETH | −109,133.049 ETH |
+| 34.8M ETH, whistleblower reward 0, `+ 5·F + 6·R`; assumes the rejected improvement 17 | +8,215.254 ETH | −104,424.746 ETH |
+| 34.8M ETH, reward 0, 128 ETH per epoch of activations, `+ 5·F + 6·R`; assumes the rejected improvement 17 | +6,551.254 ETH | −106,088.746 ETH |
+
+At depth 2, and at 90% participation, these rows keep their sign; the quiet, 512-compounding and both-orbits rows were already negative.
+
+**These sign changes are expected, not a regression.**
+With Electra's whistleblower reward kept, the free seat already failed on pq-orbit before this port: −153,184.847 ETH at 34.8M ETH, depth 4 and 80%, with a crossover near 4.39M ETH of attesting-set stake.
+The two zero-whistleblower rows assume the rejected improvement 17.
+So nothing that confirmed on pq-orbit stops confirming at depth 4.
+
+**The only new cost on this instance is the Threshold row's deep limit.**
+Past depth 4, on the Threshold row at 80%, the last confirming depth goes from 40 to **37**: depth 40 uses 107.41% of the margin, against 98.13% before (`deep_pin2.md`).
+The free seat's deep limit goes from 5 to 4.
+`pinDeepLimit` stays 40, so depths 38 to 40 confirm nothing on the Threshold row today.
+The constant is not lowered: the charge stays sound there, no other modelled row confirms past depth 4, so lowering it would change a stated constant without confirming more, and the Electra-cap rows decide the limit again once task 392 lands.
+
+**The pq-orbit line after task 392, a projection.**
+Under the Electra cap the largest attesting set is 16,777,216 ETH and a full core is 12,582,912 ETH, so `o = 3 · 2,048 = 6,144` ETH and `c = 16,777,216 / 32,768 = 512` ETH.
+
+| Projection, Electra cap 2,048 ETH | Depth 4 core term `5 · (o + 4c)` |
+|---|---:|
+| Before 5f07d0fe8 at that cap (`o = 2,048`, `c = 128`, half the consolidation churn) | 12,800 ETH |
+| From 5f07d0fe8 (`o = 6,144`, `c = 512`) | **40,960 ETH** |
+
+The envelope and cohort terms also change under task 392, so this row is the core term only, not a slack.
+Whichever of tasks 392 and 396 lands second replaces it with the recomputed rows, headlined with a full core.
+If a Threshold row goes negative there, that task stops and reports before landing.
+
+**Recovery.** The pin's ledger still charges admissions and displacements separately, each against `b`, five times in all.
+The walk spends `Σ EB(admitted) + 2 · Σ EB(displaced)` jointly against one budget (`walkCoreEntrants_spec`), so charging that joint spend instead recovers most of the growth.
+pq-orbit-swarm task 409, after tasks 374 and 396, owns that tightening.
+
+### What the a priori drift bound's terms become
+
+`AccountableDriftBoundPq` and `CoreMembershipLaw` keep their statements here; pq-orbit-swarm task 374 restates them on the ledger above.
+Their terms over-charge under 5f07d0fe8, so the statements stay true; the reasons each one is no longer needed are:
+
+- `refillsAt` and `derivedRefills`: a slashed member no longer leaves at the next update or funds a refill; it stays until its exit epoch, which `slash_validator` books through the exit churn.
+- `slashedCoreStake`: no seat is refilled by slashed stake, so the slashed core stake at `x` funds nothing.
+- `openingRotation`: the two updates before `x` are priced by the ledger above, two more epochs of churn and the carry, below three caps.
+- `derivedDepartureRise` and `slashedDroppedKeys`: a departure's balance funds no entry, so its rise after booking moves no budget.
+- EthLib PR 160's four bypass routes (exits and consolidation sources funding displacements at weight 5, slashed members refilling their seats, the opening rotation, and late credit on departing or slashed members) all ran through `departed_balance`, which 5f07d0fe8 removes.
 
 ## The upgrade to PQ no longer merges consolidation registrations (pq-orbit dcf80de99, pq-orbit-swarm task 391)
 
@@ -1885,6 +2032,7 @@ At `p = 0.8` and today's 12.3M ETH of credentials it is 4,920,000 ETH.
 | 32 × 8,192 ETH cohort | 2,086,912 ETH | 42.42% | 933,888 ETH | 18.98% |
 
 `pinCoreChurn_mainnet` (512 ETH), `pinExitEnvelope_mainnet_four` (28,672 ETH), `pinCoreCharge_mainnet_four` and `pinCoreCharge_mainnet_control` check the first two rows of this term by `decide`.
+These figures price the core entry rule before pq-orbit 5f07d0fe8; from it the charge is 364,544 and 823,296 ETH, and `pinCoreChurn_mainnet` is 2,048 ETH ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)).
 `pinCoreCharge_mainnet_control_lt_margin` checks that the control row is below the 4.92M ETH margin.
 The cohort rows are illustrations, not maxima: an adversarial cohort can make the charge exceed any margin.
 No live PQ core exists, so no mainnet cohort or turnover was read; today's near-exit validators are few.
@@ -2105,7 +2253,8 @@ old: pinDeepGuard := 5;  pinDeepLimit preset := min pinDeepGuard (MAX_SEED_LOOKA
 new: pinDeepGuard := 40; pinDeepLimit _ := pinDeepGuard
 ```
 
-40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.01% of the margin on [the parts allowance](#the-deep-allowance-reads-the-pins-reserve-parts), and 98.56% on the former interim form; depth 41 uses 100.54% on parts and 100.86% on the former interim form.
+Under the core entry rule before pq-orbit 5f07d0fe8, 40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.01% of the margin on [the parts allowance](#the-deep-allowance-reads-the-pins-reserve-parts), and 98.56% on the former interim form; depth 41 uses 100.54% on parts and 100.86% on the former interim form.
+From 5f07d0fe8 it is 37 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)); `pinDeepLimit` stays 40.
 It is not derived from a uniform bound on the split's deposit carry, which no lemma caps (see the obligations above). Charged once per branch at the rise weights, a carry `C` at the split costs `9 · C` once, not per end:
 
 | Carry `C` at the split | `9 · C` | d40 parts | d40, former interim form |

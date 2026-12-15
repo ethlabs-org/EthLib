@@ -197,7 +197,7 @@ theorem Run.pinBranchLedger_of_genesis (caps : CapOrder preset) (window : RingWi
     (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinBranchLedger config pq split last updates
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * coreEntryChurnCap config preset) := by
+        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
   obtain ⟨updates, ledger, admLe, dispLe⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis pre toMid
@@ -460,7 +460,7 @@ theorem Run.pinRunBranchLedger_of_genesis (caps : CapOrder preset) (window : Rin
     (deep : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch split).toNat + depth) :
     ∃ updates, PinBranchUpdates config checks pq split last updates ∧
       PinRunBranchLedger config checks pq split last updates
-        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * coreEntryChurnCap config preset) := by
+        (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * coreEntryChurnCap config preset) := by
   obtain ⟨mid, toMid, ⟨toLast⟩, midEpoch⟩ := Run.exists_mid pq run
   obtain ⟨updates, ledger, admLe, dispLe⟩ :=
     Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis pre toMid

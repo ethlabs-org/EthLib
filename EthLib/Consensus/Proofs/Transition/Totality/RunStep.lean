@@ -391,8 +391,7 @@ structure PqRunInputs (config : Config) (checks : SignatureChecks) (start : RunS
   movedRoom : ∀ moved,
     EpochTrace.run (EpochStage.action config checks)
         (readyStages ++ [.syncCommittees, .proposerLookahead]) state = .ok moved →
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + consolidationChurnCeiling config moved +
-        effectiveBalanceSum moved < 2 ^ 64
+      3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + exitChurnCeiling config moved < 2 ^ 64
 
 /-- The PQ inputs of the epoch, from:
 
@@ -424,7 +423,7 @@ theorem PqRunInputs.epochInputs {start : RunStart} {budget epochs lastEpoch elap
       rw [processInactivityUpdates_frame inactiveOk, processJustificationAndFinalization_eq justOk]
       exact inputs.numerator
     rewardsFit := inputs.rewardsFit
-    coreEntry := holds.coreEntry pq
+    coreEntry := holds.coreEntry.le pq
     movedRoom := inputs.movedRoom
     ptcEnd := draws.ptcPq pq }
 

@@ -1,7 +1,6 @@
 module
 
-public import EthLib.Consensus.Proofs.AttestingSetUpdate
-public import EthLib.Consensus.Proofs.CoreUpdateEquivalence
+public import EthLib.Consensus.Proofs.CoreRank
 public import EthLib.Consensus.Proofs.Transition.FfgStake
 import EthLib.Base.Proofs.MapM
 import EthLib.Base.Proofs.Uint64
@@ -32,27 +31,6 @@ open Base Uint64 Models
 
 variable {preset : Preset} {fork : Fork} {config : Config}
 variable {epoch : Epoch}
-
-/-- The effective balance at an index as a natural number, 0 where the read fails. -/
-def effectiveBalanceNat (state : BeaconState preset fork) (index : ValidatorIndex) : Nat :=
-  match effectiveBalanceAt state index with
-  | .ok balance => balance.toNat
-  | .error _ => 0
-
-/-- Ring PQ `get_core_rank` at a8b0e5ed6 sorts first by checked balance deficit. -/
-private theorem rank_deficit {state : BeaconState preset fork} {index : ValidatorIndex}
-    {rank : Gwei × Nat × ValidatorIndex} (read : getCoreRank state epoch index = .ok rank) :
-    rank.1.toNat + effectiveBalanceNat state index =
-      preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-  unfold getCoreRank at read
-  obtain ⟨balance, balanceOk, read⟩ := bind_ok_iff.mp read
-  unfold coreRank at read
-  obtain ⟨_, -, read⟩ := bind_ok_iff.mp read
-  obtain ⟨deficit, diff, read⟩ := bind_ok_iff.mp read
-  cases read
-  simp only [liftArith, mapError_ok_iff, subChecked_ok_iff] at diff
-  simp only [effectiveBalanceNat, balanceOk]
-  omega
 
 /-- The seeded tie can replace a validator of equal balance, but never a heavier one. -/
 private theorem lowest_le_of_canEnterCore {state : BeaconState preset fork}
@@ -182,7 +160,7 @@ theorem updateCore_removed {state after : BeaconState preset fork} {pq : .pq ≤
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
-    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimitBeforeDrift config state = .ok limit →
       limit.toNat ≤ churn) :
     stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
       stake (effectiveBalanceNat state) (S.filter (· ∉ candidates)) +
@@ -276,7 +254,7 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
     (S : Finset ValidatorIndex) (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
-    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
+    {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimitBeforeDrift config state = .ok limit →
       limit.toNat ≤ churn) :
     stake (effectiveBalanceNat state) (S.filter (· ∉ core)) + (after.coreEntryBalance pq).toNat ≤
       stake (effectiveBalanceNat state) (S.filter (leftCandidates state epoch · = true)) +
@@ -307,22 +285,323 @@ theorem updateCore_removed_left {state after : BeaconState preset fork} {pq : .p
   have := widen previousSet.core.data.toList.toFinset
   omega
 
-/-- What leaves the core in one `compute_core_indices_and_update_churn` left the candidates.
+/-- The leave law and the spend of one `compute_core_indices_and_update_churn` (5f07d0fe8).
 
-Or its budget pays for it, when the core it reads has at most `CORE_SIZE` members.
+A previous core validator leaves only when it is no longer active at the epoch, or when displaced.
 
-This is `updateCore_removed_left` through `computeCoreIndicesFrom_eq_updateCore`.
+No longer active means it reached its exit epoch, or is outside the registry.
 
-With no seat that core is empty, so nothing leaves it and no budget is kept. -/
-theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+Each validator of the core was in the previous core, or is an admitted entrant, a candidate.
+
+The update spends at most what it reads: the carry and the core entry churn.
+
+```text
+sum EB(admitted) + 2 * sum EB(displaced) + kept ≤ carry + churn
+```
+
+During a leak with a nonempty core nothing enters, and no one is displaced.
+
+The carry is then unchanged. -/
+theorem computeCoreIndicesFrom_leaves {state after : BeaconState preset fork}
+    {pq : .pq ≤ fork} {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ (previousEpoch : Epoch) (previousSet : AttestingSet preset)
+      (displaced admitted : List ValidatorIndex),
+      liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch ∧
+      getAttestingSet state pq previousEpoch = .ok previousSet ∧
+      (∀ v ∈ previousSet.core.data.toList, v ∉ core → v ∈ displaced ∨
+        ¬ ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator epoch = true) ∧
+      (∀ v ∈ displaced, v ∈ previousSet.core.data.toList ∧ v ∉ core) ∧
+      displaced.Nodup ∧
+      (∀ v ∈ admitted, v ∈ candidates) ∧
+      (∀ v ∈ core, v ∈ admitted ∨ v ∈ previousSet.core.data.toList) ∧
+      ((displaced = [] ∧ admitted = [] ∧ after = state) ∨
+        ∃ churn, getCoreEntryChurnLimit config state = .ok churn ∧
+          (admitted.map (effectiveBalanceNat state)).sum +
+              2 * (displaced.map (effectiveBalanceNat state)).sum +
+              (after.coreEntryBalance pq).toNat ≤
+            (state.coreEntryBalance pq).toNat + churn.toNat) := by
+  obtain ⟨previousEpoch, previousSet, active, previousEpochOk, previousOk, activeSub, activeMem,
+    cases⟩ := computeCoreIndicesFrom_cases computed
+  have stayed : ∀ v ∈ previousSet.core.data.toList, (∃ validator,
+      state.validators.data[v.toNat]? = some validator ∧ isActiveValidator validator epoch = true) →
+      v ∈ active.eraseDups := fun v inPrevious isActive =>
+    List.mem_eraseDups.mpr ((activeMem v).mpr ⟨inPrevious, isActive⟩)
+  rcases cases with ⟨-, -, rfl, rfl⟩ |
+    ⟨churn, budget, entrants, staying, staying', displaced, admitted, left, churnOk, budgetNat,
+      entrantsIn, -, -, stayingPerm, -, prefixOk, stayingEq, -, spent, -, rfl, corePerm⟩
+  · -- During a leak only the validators that are no longer active leave.
+    refine ⟨previousEpoch, previousSet, [], [], previousEpochOk, previousOk,
+      fun v inPrevious gone => .inr fun isActive => gone ?_, by simp, List.nodup_nil, by simp,
+      fun v member => .inr (List.mem_filter.mp member).1, .inl ⟨rfl, rfl, rfl⟩⟩
+    exact List.mem_filter.mpr ⟨inPrevious, by simpa using stayed v inPrevious isActive⟩
+  have stayingNodup : staying.Nodup := stayingPerm.nodup_iff.mpr (nodup_eraseDups _)
+  have inStaying : ∀ v ∈ displaced, v ∈ staying := fun v member =>
+    stayingEq ▸ List.mem_append_right _ member
+  have apart : ∀ v ∈ displaced, v ∉ staying' := fun v member inFront =>
+    (List.nodup_append.mp (stayingEq ▸ stayingNodup)).2.2 v inFront v member rfl
+  have fromActive : ∀ v ∈ staying, v ∈ active := fun v member =>
+    List.mem_eraseDups.mp (stayingPerm.mem_iff.mp member)
+  refine ⟨previousEpoch, previousSet, displaced, admitted, previousEpochOk, previousOk,
+    fun v inPrevious gone => ?_, fun v member => ⟨activeSub.subset (fromActive v
+      (inStaying v member)), fun inCore => ?_⟩,
+    (stayingEq ▸ stayingNodup).sublist (List.sublist_append_right _ _),
+    fun v member => (entrantsIn v (prefixOk.subset member)).1, fun v member => ?_,
+    .inr ⟨churn, churnOk, ?_⟩⟩
+  · -- A validator still active is among those staying, so the walk displaced it.
+    by_cases isActive : ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+        isActiveValidator validator epoch = true
+    · have member : v ∈ staying := stayingPerm.mem_iff.mpr (stayed v inPrevious isActive)
+      rw [stayingEq] at member
+      rcases List.mem_append.mp member with front | popped
+      · exact absurd (corePerm.mem_iff.mpr (List.mem_append_left _ front)) gone
+      · exact .inl popped
+    · exact .inr isActive
+  · -- A displaced validator is neither among those staying nor an entrant.
+    rcases List.mem_append.mp (corePerm.mem_iff.mp inCore) with front | entered
+    · exact apart v member front
+    · exact (entrantsIn v (prefixOk.subset entered)).2.1 (fromActive v (inStaying v member))
+  · rcases List.mem_append.mp (corePerm.mem_iff.mp member) with front | entered
+    · exact .inr (activeSub.subset (fromActive v (stayingEq ▸ List.mem_append_left _ front)))
+    · exact .inl entered
+  · dsimp only
+    split
+    · omega
+    · rw [UInt64.toNat_zero]
+      omega
+
+/-- The walk displaces only validators outside a set `T` of at most the free seats.
+
+`T` holds the entrants still to walk.
+
+The staying validators that it holds come first among them.
+
+Let those staying in `T`, the entrants admitted and those still to walk fit `CORE_SIZE`.
+
+Then an entrant displaces only when some staying validator is outside `T`.
+
+So the last staying validator is outside `T`.
+-/
+theorem walkCoreEntrants_displaced_outside {state : BeaconState preset fork}
+    (T : List ValidatorIndex) :
+    ∀ {staying admitted entrants : List ValidatorIndex} {budget : Gwei}
+      {staying' admitted' : List ValidatorIndex} {left : Gwei},
+      walkCoreEntrants config state staying admitted entrants budget =
+        .ok (staying', admitted', left) →
+      staying.Pairwise (fun a b => b ∈ T → a ∈ T) →
+      staying.countP (fun x => decide (x ∈ T)) + admitted.length + entrants.length ≤
+        config.CORE_SIZE.toNat →
+      ∀ d ∈ staying, d ∉ staying' → d ∉ T
+  | staying, admitted, [], budget, staying', admitted', left, computed, _, _ => by
+    simp only [walkCoreEntrants, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨rfl, rfl, rfl⟩ := computed
+    intro d member gone
+    exact absurd member gone
+  | staying, admitted, index :: rest, budget, staying', admitted', left, computed, topFirst,
+      fits => by
+    unfold walkCoreEntrants at computed
+    obtain ⟨balance, -, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨cost, costOk, computed⟩ := bind_ok_iff.mp computed
+    obtain ⟨-, displacing⟩ := coreEntrantCost_ok costOk
+    split at computed
+    · simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+      obtain ⟨rfl, rfl, rfl⟩ := computed
+      intro d member gone
+      exact absurd member gone
+    simp only [List.length_cons] at fits
+    cases displaces : decide (config.CORE_SIZE.toNat ≤ staying.length + admitted.length)
+    · simp only [displaces, Bool.false_eq_true, ↓reduceIte] at computed
+      have fits' : staying.countP (fun x => decide (x ∈ T)) + (admitted ++ [index]).length +
+          rest.length ≤ config.CORE_SIZE.toNat := by
+        simp only [List.length_append, List.length_singleton]
+        omega
+      exact walkCoreEntrants_displaced_outside T computed topFirst fits'
+    · obtain ⟨front, lowest, rfl, -⟩ := displacing displaces
+      simp only [displaces, ↓reduceIte, List.dropLast_concat] at computed
+      have full : config.CORE_SIZE.toNat ≤ (front ++ [lowest]).length + admitted.length := by
+        simpa using displaces
+      -- Some staying validator is outside `T`, so the last one is.
+      have lowestOut : lowest ∉ T := by
+        intro inT
+        have all : ∀ x ∈ front ++ [lowest], decide (x ∈ T) = true := by
+          intro x member
+          rcases List.mem_append.mp member with early | last
+          · exact decide_eq_true ((List.pairwise_append.mp topFirst).2.2 x early lowest
+              List.mem_cons_self inT)
+          · rw [List.mem_singleton.mp last]
+            exact decide_eq_true inT
+        rw [List.countP_eq_length.mpr all] at fits
+        omega
+      have countEq : (front ++ [lowest]).countP (fun x => decide (x ∈ T)) =
+          front.countP (fun x => decide (x ∈ T)) := by
+        simp [List.countP_append, lowestOut]
+      intro d member gone
+      rcases List.mem_append.mp member with early | last
+      · have fits' : front.countP (fun x => decide (x ∈ T)) + (admitted ++ [index]).length +
+            rest.length ≤ config.CORE_SIZE.toNat := by
+          rw [countEq] at fits
+          simp only [List.length_append, List.length_singleton]
+          omega
+        exact walkCoreEntrants_displaced_outside T computed
+          (List.pairwise_append.mp topFirst).1 fits' d early gone
+      · rw [List.mem_singleton.mp last]
+        exact lowestOut
+
+/-- **The rank cut of `compute_core_indices_and_update_churn` (pq-orbit 5f07d0fe8).**
+
+A previous core validator still active at the epoch that leaves the core was displaced.
+
+An entrant admitted in the same update, outside the previous core, weighs at least as much.
+
+The target is the first `CORE_SIZE` of the sorted eligible validators.
+
+The displaced validator is outside it and every entrant is in it, so the entrant ranks before.
+
+The rank compares the balance deficit first. -/
+theorem computeCoreIndicesFrom_cut {state after : BeaconState preset fork} {pq : .pq ≤ fork}
+    {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
     {candidates core : List ValidatorIndex}
     (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
     (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
     (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
     (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
-    (small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
-    (stored : AttestingSetsNodup state) (S : Finset ValidatorIndex)
+    {v : ValidatorIndex} (inPrevious : v ∈ previousSet.core.data.toList) (gone : v ∉ core)
+    (isActive : ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator epoch = true) :
+    ∃ e ∈ core, e ∉ previousSet.core.data.toList ∧
+      effectiveBalanceNat state v ≤ effectiveBalanceNat state e := by
+  obtain ⟨candidatesNodup, candidateFacts⟩ := getAttestingCandidates_spec candidatesOk
+  unfold computeCoreIndicesFrom at computed
+  rw [previousEpochOk, ok_bind, previousOk, ok_bind] at computed
+  obtain ⟨active, activeOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨-, activeMem⟩ := activeKept_spec activeOk
+  have inActive : v ∈ active := (activeMem v).mpr ⟨inPrevious, isActive⟩
+  set kept := active.eraseDups with keptEq
+  have inKept : v ∈ kept := List.mem_eraseDups.mpr inActive
+  obtain ⟨leak, -, computed⟩ := bind_ok_iff.mp computed
+  split at computed
+  · -- During a leak the core keeps every previous member still active.
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+    obtain ⟨-, rfl⟩ := computed
+    exact absurd (List.mem_filter.mpr ⟨inPrevious, by simpa using inKept⟩) gone
+  obtain ⟨churn, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨budget, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨nonExiting, nonExitingOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨sorted, sortedOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨staying, stayingOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨staying', admitted, left⟩, walkOk, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨ranked, rankedOk, computed⟩ := bind_ok_iff.mp computed
+  simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at computed
+  obtain ⟨-, rfl⟩ := computed
+  set eligible := kept ++ nonExiting.filter (!kept.contains ·) with eligibleEq
+  set target := sorted.take config.CORE_SIZE.toNat with targetEq
+  set entrants := target.filter (!kept.contains ·) with entrantsEq
+  have nonExitingSub := nonExiting_sublist nonExitingOk
+  have eligibleNodup : eligible.Nodup := by
+    refine List.nodup_append.mpr ⟨nodup_eraseDups _,
+      (candidatesNodup.sublist nonExitingSub).filter _, ?_⟩
+    intro a inKept' b inRest same
+    subst same
+    have := (List.mem_filter.mp inRest).2
+    simp only [Bool.not_eq_eq_eq_not, Bool.not_true] at this
+    simp [inKept'] at this
+  have sortedPerm := sortByCoreRank_perm sortedOk
+  have sortedNodup : sorted.Nodup := sortedPerm.nodup_iff.mpr eligibleNodup
+  have sortedOrder := sortByCoreRank_pairwise eligibleNodup sortedOk
+  have stayingPerm := sortByCoreRank_perm stayingOk
+  have stayingOrder := sortByCoreRank_pairwise (nodup_eraseDups _) stayingOk
+  have keptInSorted : ∀ x ∈ kept, x ∈ sorted := fun x member =>
+    sortedPerm.mem_iff.mpr (List.mem_append_left _ member)
+  have corePerm := sortByCoreRank_perm rankedOk
+  -- The staying validators in the target come first.
+  have topFirst : staying.Pairwise (fun a b => b ∈ target → a ∈ target) :=
+    stayingOrder.imp_of_mem fun {a b} aMember _ before inTarget =>
+      mem_take_of_rankLt sortedOrder inTarget (keptInSorted a (stayingPerm.mem_iff.mp aMember))
+        before
+  -- Those in the target and the entrants are apart parts of the target.
+  have fits : staying.countP (fun x => decide (x ∈ target)) + ([] : List ValidatorIndex).length +
+      entrants.length ≤ config.CORE_SIZE.toNat := by
+    have stayingNodup : staying.Nodup := stayingPerm.nodup_iff.mpr (nodup_eraseDups _)
+    have targetNodup : target.Nodup := sortedNodup.sublist (List.take_sublist _ _)
+    have inStaying : staying.countP (fun x => decide (x ∈ target)) =
+        (target.filter (kept.contains ·)).length := by
+      rw [List.countP_eq_length_filter, ← List.toFinset_card_of_nodup (stayingNodup.filter _),
+        ← List.toFinset_card_of_nodup (targetNodup.filter _)]
+      congr 1
+      ext x
+      simp only [List.toFinset_filter, Finset.mem_filter, List.mem_toFinset, decide_eq_true_eq,
+        List.contains_iff_mem, stayingPerm.mem_iff]
+      tauto
+    rw [inStaying, List.length_nil, Nat.add_zero, entrantsEq]
+    have split : target.length = (target.filter (kept.contains ·)).length +
+        (target.filter (!kept.contains ·)).length :=
+      List.length_eq_length_filter_add _
+    have short : target.length ≤ config.CORE_SIZE.toNat := List.length_take_le _ _
+    omega
+  have inStaying : v ∈ staying := stayingPerm.mem_iff.mpr inKept
+  have notStaying' : v ∉ staying' := fun member =>
+    gone (corePerm.mem_iff.mpr (List.mem_append_left _ member))
+  have outside := walkCoreEntrants_displaced_outside target walkOk topFirst fits v inStaying
+    notStaying'
+  -- The walk admitted at least one entrant, as it displaced `v`.
+  obtain ⟨entered, displaced, prefixOk, admittedEq, stayingEq, -, -, -, pops⟩ :=
+    walkCoreEntrants_spec walkOk
+  simp only [List.nil_append] at admittedEq
+  have inDisplaced : v ∈ displaced := by
+    rw [stayingEq] at inStaying
+    rcases List.mem_append.mp inStaying with front | popped
+    · exact absurd front notStaying'
+    · exact popped
+  obtain ⟨e, inEntered⟩ : ∃ e, e ∈ entered := by
+    cases entered with
+    | nil =>
+      cases displaced with
+      | nil => exact absurd inDisplaced List.not_mem_nil
+      | cons _ _ => simp at pops
+    | cons e _ => exact ⟨e, List.mem_cons_self⟩
+  have eEntrant := prefixOk.subset inEntered
+  obtain ⟨eTarget, eOutside⟩ := List.mem_filter.mp eEntrant
+  have eNotKept : e ∉ kept := by simpa using eOutside
+  -- An entrant is a candidate, so it is active.
+  --
+  -- Outside the kept core, it was not in the previous core.
+  have eSorted := List.mem_of_mem_take eTarget
+  have eCandidate : e ∈ candidates := by
+    rcases List.mem_append.mp (sortedPerm.mem_iff.mp eSorted) with early | late
+    · exact absurd early eNotKept
+    · exact nonExitingSub.subset (List.mem_filter.mp late).1
+  have eNotPrevious : e ∉ previousSet.core.data.toList := fun inPrevious' => by
+    obtain ⟨validator, found, eActive, -⟩ := candidateFacts e eCandidate
+    exact eNotKept (List.mem_eraseDups.mpr ((activeMem e).mpr ⟨inPrevious', validator, found,
+      eActive⟩))
+  have before := pairwise_of_mem_take sortedOrder eTarget (keptInSorted v inKept) outside
+  refine ⟨e, corePerm.mem_iff.mpr (List.mem_append_right _ (admittedEq ▸ inEntered)),
+    eNotPrevious, ?_⟩
+  exact effectiveBalanceNat_le_of_rankLt (ranks_of_sortByCoreRank sortedOk e
+    (sortedPerm.mem_iff.mp eSorted)) (ranks_of_sortByCoreRank sortedOk v
+    (sortedPerm.mem_iff.mp (keptInSorted v inKept))) before
+
+/-- What leaves the core in one `compute_core_indices_and_update_churn` left the candidates.
+
+Or its budget pays for it: a validator still active leaves only when the walk displaces it.
+
+Each displaced validator is charged twice its effective balance.
+
+From pq-orbit 5f07d0fe8 this holds for a core read of any size.
+
+The departed balance funds nothing, so the last term is no longer spent.
+
+The size and repeat premises are not read. -/
+theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fork}
+    {pq : .pq ≤ fork} {epoch previousEpoch : Epoch} {previousSet : AttestingSet preset}
+    {candidates core : List ValidatorIndex}
+    (_candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (previousEpochOk : liftArith (Uint64.subChecked epoch 1) = .ok previousEpoch)
+    (previousOk : getAttestingSet state pq previousEpoch = .ok previousSet)
+    (_small : previousSet.core.data.size ≤ config.CORE_SIZE.toNat)
+    (_stored : AttestingSetsNodup state) (S : Finset ValidatorIndex)
     (inside : ∀ v ∈ S, v ∈ previousSet.core.data.toList)
     {churn : ℕ} (churnLe : ∀ limit, getCoreEntryChurnLimit config state = .ok limit →
       limit.toNat ≤ churn) :
@@ -332,34 +611,47 @@ theorem computeCoreIndicesFrom_removed_left {state after : BeaconState preset fo
           stake (effectiveBalanceNat state)
             (previousSet.core.data.toList.toFinset.filter
               (leftCandidates state epoch · = true))) := by
-  have within : ∀ previousEpoch' previous, liftArith (Uint64.subChecked epoch 1) =
-      .ok previousEpoch' → getAttestingSet state pq previousEpoch' = .ok previous →
-        previous.core.data.size ≤ config.CORE_SIZE.toNat := fun previousEpoch' previous epochOk
-      setOk => by
-    obtain rfl : previousEpoch' = previousEpoch :=
-      Except.ok.inj (epochOk.symm.trans previousEpochOk)
-    obtain rfl : previous = previousSet := Except.ok.inj (setOk.symm.trans previousOk)
-    exact small
-  by_cases seats : 0 < config.CORE_SIZE.toNat
-  · obtain ⟨loopCore, loopOk, same⟩ := computeCoreIndicesFrom_eq_updateCore
-      (getAttestingCandidates_spec candidatesOk).1 seats within stored computed
-    have bound := updateCore_removed_left candidatesOk loopOk previousEpochOk previousOk S inside
-      churnLe
-    rwa [show S.filter (· ∉ loopCore) = S.filter (· ∉ core) from
-      Finset.filter_congr fun v _ => by rw [same v]] at bound
-  · -- No seat: the core read is empty, so `S` is, and the update keeps no budget.
-    have noSeats : config.CORE_SIZE.toNat = 0 := by omega
-    have kept := computeCoreIndicesFrom_no_seats noSeats within computed
-    have empty : S = ∅ := Finset.eq_empty_of_forall_notMem fun v member => by
-      have := inside v member
-      have size := small
-      rw [noSeats] at size
-      have nil : previousSet.core.data.toList = [] :=
-        List.eq_nil_of_length_eq_zero (by simpa using size)
-      rw [nil] at this
-      exact List.not_mem_nil this
-    subst empty
-    simp [stake, kept]
+  obtain ⟨previousEpoch', previousSet', displaced, admitted, previousEpochOk', previousOk', leaves,
+    -, displacedNodup, -, -, spends⟩ := computeCoreIndicesFrom_leaves computed
+  obtain rfl : previousEpoch' = previousEpoch :=
+    Except.ok.inj (previousEpochOk'.symm.trans previousEpochOk)
+  obtain rfl : previousSet' = previousSet := Except.ok.inj (previousOk'.symm.trans previousOk)
+  -- A validator that is not active at the epoch left the candidates.
+  have inactive : ∀ v, (¬ ∃ validator, state.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator epoch = true) → leftCandidates state epoch v = true := by
+    intro v gone
+    unfold leftCandidates
+    split
+    · rename_i validator read
+      have : isActiveValidator validator epoch = false := by
+        cases active : isActiveValidator validator epoch
+        · rfl
+        · exact absurd ⟨validator, read, active⟩ gone
+      simp [this]
+    · rfl
+  have covered : S.filter (· ∉ core) ⊆
+      S.filter (leftCandidates state epoch · = true) ∪ displaced.toFinset := by
+    intro v member
+    obtain ⟨inS, gone⟩ := Finset.mem_filter.mp member
+    rcases leaves v (inside v inS) gone with popped | isActive
+    · exact Finset.mem_union_right _ (List.mem_toFinset.mpr popped)
+    · exact Finset.mem_union_left _ (Finset.mem_filter.mpr ⟨inS, inactive v isActive⟩)
+  have union := Finset.sum_union_inter (s₁ := S.filter (leftCandidates state epoch · = true))
+    (s₂ := displaced.toFinset) (f := effectiveBalanceNat state)
+  have bound := Finset.sum_le_sum_of_subset (f := effectiveBalanceNat state) covered
+  have popped : stake (effectiveBalanceNat state) displaced.toFinset =
+      (displaced.map (effectiveBalanceNat state)).sum := by
+    unfold stake
+    exact List.sum_toFinset _ displacedNodup
+  -- The churn the update reads is within the bound, when it reads one.
+  have spent : (displaced.map (effectiveBalanceNat state)).sum +
+      (after.coreEntryBalance pq).toNat ≤ (state.coreEntryBalance pq).toNat + churn := by
+    rcases spends with ⟨rfl, -, rfl⟩ | ⟨limit, churnOk, spent⟩
+    · simp
+    · have := churnLe limit churnOk
+      omega
+  unfold stake at popped ⊢
+  omega
 
 /-- A registered validator activated by the epoch that left the candidates was slashed or exited.
 
