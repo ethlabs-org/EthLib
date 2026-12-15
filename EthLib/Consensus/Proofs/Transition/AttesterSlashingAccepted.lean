@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Transition.Block
+import EthLib.Consensus.Proofs.Accessors
 
 /-!
 # Proofs: when a block accepts an attester slashing of one validator
