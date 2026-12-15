@@ -816,7 +816,8 @@ theorem Run.CoreLedger.departed {config : Config} {checks : SignatureChecks} {pq
   have lt : k - 1 < updates.length := by omega
   refine ⟨k - 1, lt, ?_, ?_⟩
   · rw [ledger.readAt (k - 1) lt]; exact before
-  · have written : chainRead config pq source updates k = updateWritten config pq updates[k - 1] := by
+  · have written :
+        chainRead config pq source updates k = updateWritten config pq updates[k - 1] := by
       unfold chainRead
       simp [show k ≠ 0 by omega, List.getElem?_eq_getElem lt]
     rw [← written]; exact kOut
