@@ -10221,6 +10221,7 @@ touched fusaka EthLib.Consensus.computeConsolidationEpochAndUpdateChurn
 touched glamsterdam EthLib.Consensus.computeConsolidationEpochAndUpdateChurn
 touched hegota EthLib.Consensus.computeConsolidationEpochAndUpdateChurn
 touched pq EthLib.Consensus.computeConsolidationEpochAndUpdateChurn
+touched pq EthLib.Consensus.computeCoreIndicesAndUpdateChurn
 touched pq EthLib.Consensus.computeCoreIndicesFrom
 touched phase0 EthLib.Consensus.computeDepositPubkey
 touched altair EthLib.Consensus.computeDepositPubkey

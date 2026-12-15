@@ -1165,6 +1165,53 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     omega
   all_goals simp only [upgradeNext] at computed; cases computed
 
+/-- An upgrade keeps the slashed balances, entry by entry. -/
+theorem upgradeNext_slashings {pre : ForkedBeaconState preset}
+    {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok next) :
+    next.val.state.slashings = pre.state.slashings := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case phase0 =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain ⟨middle, folded, committee, shape⟩ := upgradeToAltair_ok upgraded
+    obtain ⟨participation, rfl, -⟩ := foldlM_translateAttestation folded
+    subst shape
+    rfl
+  case altair | bellatrix | shapella =>
+    simp only [upgradeNext, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    rfl
+  case dencun =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact (upgradeToElectra_bounds upgraded).slashings
+  case pectra =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+    obtain ⟨_, -, rfl⟩ := upgraded
+    rfl
+  case fusaka =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    unfold upgradeToGloas at upgraded
+    obtain ⟨root, -, rest⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨window, -, onboarded⟩ := bind_ok_iff.mp rest
+    obtain ⟨⟨builders, pending, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
+    rfl
+  case glamsterdam =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    rfl
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact (upgradeToPq_carried upgraded).2.2.2.2.2.2.2.2
+  all_goals simp only [upgradeNext] at computed; cases computed
+
 /-- The upgrades due at a slot do not raise the balances plus the pending deposits.
 
 They keep the slashed balances. -/
