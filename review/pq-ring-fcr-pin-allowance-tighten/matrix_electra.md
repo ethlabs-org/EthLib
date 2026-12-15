@@ -13,7 +13,8 @@ Trace rows add eight 1984 ETH partials and zero deficits, not a priced reached s
 Rounding costs 39.999999960 ETH, once per key, on top of the coefficient change.
 Reserve cutoff: E. Bridge and separator cutoff: E+1. Trace entries are due at E.
 The separator is unchanged at 98304 ETH. Neither depth-2 charge is removed here.
-The 512-compounding reserve remains a lower bound; all its margins are negative.
+The 512-compounding reserve remains a lower bound.
+So a positive margin on its rows is not a confirmation.
 
 | Row | Depth | Before 80% | After 80% | Before 90% | After 90% | Projected 80% | Projected 90% |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -43,7 +44,7 @@ In the before/after columns, by row:
 - Threshold + trace: confirms in every cell.
 - Quiet: confirms at d2 / 90%.
 - Quiet + trace: confirms in no cell.
-- 512 compounding: confirms at d2 / 90%.
+- 512 compounding: positive at d2 / 90%; not a confirmation, its reserve is a lower bound.
 - 512 compounding + trace: confirms in no cell.
 - Both orbits of 2,048 ETH: confirms at d2 / 90%.
 - Both orbits of 2,048 ETH + trace: confirms in no cell.

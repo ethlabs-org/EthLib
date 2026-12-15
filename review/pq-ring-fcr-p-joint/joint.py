@@ -72,10 +72,10 @@ def rows():
     _, big_groups, big_churn, big_join, _, _ = big
     out = [("Light orbit (32 ETH)", lambda s: light_slack(4, s), (groups, churn, PA.CAP * GWEI))]
     for label, cap, joining in (
-        ("34.8M ETH active", None, 0),
-        ("34.8M ETH, whistleblower reward 0", 0, 0),
-        ("34.8M ETH, reward 0, 128 ETH/epoch activations", 0, 128 * GWEI),
-        (f"34.8M ETH, reward 0, one {PA.CAP:,} ETH key at E+1", 0, PA.CAP * GWEI),
+        (f"{PA.ACTIVE} ETH active", None, 0),
+        (f"{PA.ACTIVE} ETH, whistleblower reward 0", 0, 0),
+        (f"{PA.ACTIVE} ETH, reward 0, 128 ETH/epoch activations", 0, 128 * GWEI),
+        (f"{PA.ACTIVE} ETH, reward 0, one {PA.CAP:,} ETH key at E+1", 0, PA.CAP * GWEI),
     ):
 
         def slack(share, c=cap, j=joining):

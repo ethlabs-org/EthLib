@@ -60,8 +60,9 @@ No function changes. The ring model's `RingConfig.mainnet` and `RingConfig.minim
 - The capped review tables (`pin_allowance_electra.md`, `joint_electra.md`, `deep_pin2_electra.md`, `matrix_electra.md`) are rerun at 7,168 / 1,024 with `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`, and [the capped rows](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms) and the deep guard quote them; every Threshold row still confirms, and the deepest confirming Threshold depth is 115.
   Without the variables each script writes its committed output byte for byte.
 - The leak-core top-up table (`topup.md`) is rerun at a 7,168 core; `trajectory.md` reads only shares, so it does not move.
-- The 8,192 ETH cap tables (`pin_allowance.md`, `joint.md`, `deep_pin2.md`, `matrix.md`, `deep_pin.md`, `reach.md`, `bridge_fit.md`) stay at 6,144 / 2,048: they price the former 8,192 ETH cap, which the ring no longer has, so they are historical.
-- `drain.md` (`review/pq-ring-carries-drain`) does not move: it reads a measured mainnet state, and the `pinCoreTotal` it prints counts `CORE_SIZE + ORBIT_SIZE` = 8,192 keys at both sizes.
+- The 8,192 ETH cap tables (`pin_allowance.md`, `block_bound.md`, `whistleblower_candidates.md`, `joining_reach.md`, `joining_fin.md`, `credit_max.md`, `joint.md`, `deep_pin2.md`, `matrix.md`, `deep_pin.md`, `reach.md`, `bridge_fit.md`) stay at 6,144 / 2,048: they price the former 8,192 ETH cap, which the ring no longer has, so they are historical.
+- `drain.md` (`review/pq-ring-carries-drain`) is historical for the same reason: its `pinCoreTotal` is 8,192 keys at the former 8,192 ETH cap, where the Lean now reads the 2,048 ETH cap.
+  Its key count, `CORE_SIZE + ORBIT_SIZE`, is 8,192 at both sizes, so the resize alone does not move it.
 - CoreSpend's table has a computed 449 ETH column beside the 386 ETH bounds, with no new theorem.
 - The `PqEpochSupplyOpenAt.counterexample_mainnet` text (`Totality/ChainHolds.lean`) notes that a 1,024-seat orbit gives a scale of 20,480, which meets its bound of 10,240; the statement is unchanged.
 - The `epochConsolidationChargeCapped` docstring (`Totality/EpochExits.lean`) gives `(7168 + 16) * 64` = 459,776 epochs, the value of `epochConsolidationChargeCapped_mainnet`, and 463,872 with 32 capped blocks.
@@ -881,7 +882,7 @@ The Threshold row is `CORE_SIZE` keys at 2,048 ETH, so its cap, its size and the
 |---|---:|---:|
 | Free seat (EthLib PR 69 table) | −73,857.852 ETH | +332,345.681 ETH |
 | Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | −109,133.049 ETH | +315,364.045 ETH |
-| Free seat, 34.8M ETH active, `+ 5·F + 6·R` | −265,824.847 ETH | +158,575.591 ETH |
+| Free seat, full registry (34.8M ETH active; 34.9M at 7,168), `+ 5·F + 6·R` | −265,824.847 ETH | +158,575.591 ETH |
 | The same, whistleblower reward 0 | −104,424.746 ETH | +320,555.193 ETH |
 | The same, reward 0, a cap-sized key at E+1 | −210,920.746 ETH | +293,931.193 ETH |
 | Free seat, deepest confirming depth from 5 (`deep_pin2.py`) | none | 15 |
@@ -889,8 +890,8 @@ The Threshold row is `CORE_SIZE` keys at 2,048 ETH, so its cap, its size and the
 The free seat's key now holds 2,048 ETH, not 8,192, so these rows price a different seat, the one the capped ring allows.
 These are steady rows: the eight-key partial-due trace on the light-orbit seat (`joint.py`) stays negative at depth 4 and 80% (−9,795.955 ETH), and positive at 90% and at depth 2.
 In `matrix_electra.md` the free seat with the overlay trace confirms in every before/after cell.
-The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were; the steady quiet, 512-compounding and both-orbits rows confirm at depth 2 and 90% only (`matrix_electra.md`).
-At 6,144 / 2,048 the steady 512-compounding row confirmed in no cell.
+The quiet, 512-compounding and both-orbits rows stay negative at depth 4, as they were; the steady quiet and both-orbits rows confirm at depth 2 and 90% only (`matrix_electra.md`).
+The steady 512-compounding row is positive at depth 2 and 90%, but its reserve is a lower bound, so that is not a confirmation; at 6,144 / 2,048 all its margins were negative.
 
 - **The stress core's charge fits the margin at depth 0, not at depth 4, at the former size.** For 6,144 members at 32 ETH the margin at 80% is 78,643.2 ETH; at 7,168 see [the task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453).
   The core charge is 59,392 ETH at depth 0 and 91,136 ETH at depth 4; at 8,192 ETH it was 237,568 ETH at depth 0.
@@ -1289,7 +1290,7 @@ The charge is sound; a larger charge means fewer calls confirm.
 
 **The rows on the capped ring replace this section's interim 8,192 ETH rows and its projection.**
 Task 392 landed second and reprices them: see [its entry](#the-pin-rows-on-the-capped-ring-every-threshold-row-confirms).
-Every Threshold row stays positive, the Threshold row's deep limit rises to 108, and the free seat confirms again.
+Every Threshold row stays positive, the Threshold row's deep limit rises to 115 at 7,168 / 1,024 (108 at 6,144 / 2,048), and the free seat confirms again.
 
 **Recovery.** The pin's ledger still charges admissions and displacements separately, each against `b`, five times in all.
 The walk spends `Σ EB(admitted) + 2 · Σ EB(displaced)` jointly against one budget (`walkCoreEntrants_spec`), so charging that joint spend instead recovers most of the growth.
@@ -2883,7 +2884,7 @@ A call reads its store's current target, and the anchor store's target is the an
 So the non-strict premise leaves calls whose target is `PQ_FORK_EPOCH`, whose boundary is the upgrade slot.
 There the upgrade can raise a cap, since from PQ a compounding key's cap is read from its credentials, and the hysteresis band fails.
 Take a mainnet validator at 2,048 ETH effective, with 2,049.25 ETH and one Gwei of balance.
-If its cap rises from 2,048 ETH to 8,192 ETH, its balance is above the upward band.
+If its cap rises from 2,048 ETH to 8,192 ETH, as the former PQ cap allowed, its balance is above the upward band.
 Its effective balance rises by 1 ETH, to 2,049 ETH; at the old cap it stays at 2,048 ETH.
 The control `review/pq-b002-upgrade-band/UpgradeCapBandControl.lean` checks both updates, with the cap passed in by hand, not on a reached upgrade.
 The state-level control `CapCrossingControl.lean` beside it elaborates on this tree after its port in this PR, and `raised_hysteresis_fails` still holds: on a constructed minimal Heze state, not a run from genesis, a cap raised from 2048 to 8192 ETH at the upgrade breaks `Hysteresis`.
@@ -2941,7 +2942,7 @@ The orbit column holds for a validator drawn into the orbit, not for a candidate
 | Effective balance | Core member (factor 1) | Orbit member (factor 1,031) |
 |---|---:|---:|
 | 2,048 ETH | 621,824 Gwei | 641,100,544 Gwei (0.64 ETH) |
-| 8,192 ETH | 2,487,296 Gwei | 2,564,402,176 Gwei (2.56 ETH) |
+| 8,192 ETH (the former PQ cap) | 2,487,296 Gwei | 2,564,402,176 Gwei (2.56 ETH) |
 
 The fall side has its per-validator orbit scale (leaf L11(b)).
 `effectiveFall_le_of_scales` (`Proofs/Transition/EffectiveFall.lean`) takes `scale : ValidatorIndex → ℕ` in place of one factor, and from PQ charges voter `i` the base penalty `base i * max 1 (scale i)`.

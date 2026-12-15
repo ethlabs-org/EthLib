@@ -39,8 +39,11 @@ ORBIT = -(-(N - CORE) // SEATS)
 # The largest effective balance on mainnet, in ETH: 8,192 before pq-orbit c49bb00df, 2,048 since.
 # Set `PIN_CAP` to 2048 to reprice every row on the capped ring.
 CAP = int(os.environ.get("PIN_CAP", 8192))
-# The exit and consolidation churn per epoch at the largest PQ total, 8,192 seats at the cap.
-EXIT_CHURN, CONSOLIDATION_CHURN = 8192 * CAP // 32768, 8192 * CAP // 65536
+# The exit and consolidation churn per epoch at the largest PQ total, every seat at the cap.
+EXIT_CHURN = (CORE + SEATS) * CAP // 32768
+CONSOLIDATION_CHURN = (CORE + SEATS) * CAP // 65536
+# The active stake of the free seat in the full registry, in millions of ETH, for labels.
+ACTIVE = f"{((CORE - 1) * 160 + CAP + (N - CORE) * 32) / 10**6:.1f}M"
 
 
 def per_increment(total):
@@ -294,11 +297,11 @@ def eth(gwei):
 
 def free_seat_layout(balance, orbits):
     """
-    The free seat with a full previous orbit of 2,048 keys at `balance` ETH.
+    The free seat with a full previous orbit of `SEATS` keys at `balance` ETH.
 
     It is as repriced in pq-orbit-swarm task 324.
-    It is the 6,143 × 160 ETH core and its 8,192 ETH entrant.
-    The current orbit holds the entrant and 2,047 keys at `balance`.
+    It is the `CORE - 1` × 160 ETH core and its `CAP` ETH entrant.
+    The current orbit holds the entrant and `SEATS - 1` keys at `balance`.
     With one orbit those are previous-orbit keys; with two orbits they are other keys.
     `⌈C / K⌉ = 2` in both.
     """
@@ -596,7 +599,7 @@ def reach_layouts():
     seat = [group(CORE - 1, 160), group(1, CAP), group(N - CORE, 32)]
     return [
         ("Free seat, light orbit", light, light_churn, CAP * GWEI, (CORE - 1) * 160, CAP),
-        ("Free seat, 34.8M ETH active", seat, 128 * GWEI, CAP * GWEI, (CORE - 1) * 160, CAP),
+        (f"Free seat, {ACTIVE} ETH active", seat, 128 * GWEI, CAP * GWEI, (CORE - 1) * 160, CAP),
         ROWS[0],
     ]
 
@@ -612,7 +615,7 @@ def reach_slack(layout, depth, share, joining, tight, cap):
 
 
 def attribution(depth):
-    """The free seat's terms at 34.8M ETH active on shape (a) with option (i), in Gwei."""
+    """The free seat's terms at the full registry's active stake, shape (a), option (i), in Gwei."""
     _, groups, churn, core_joining, core, turnover = reach_layouts()[1]
     parts = {}
     gain_loss(groups, churn, core_joining, pin=True, parts=parts)
@@ -643,7 +646,7 @@ def main_joining_reach():
         "Output of `pin_allowance.py joining-reach`. ETH, exact to the Gwei, shape (a) with"
         " option (i).",
         "",
-        "## The free seat's allowance at 34.8M ETH active, by term",
+        f"## The free seat's allowance at {ACTIVE} ETH active, by term",
         "",
         "| Term | d4 | d2 |",
         "|---|---:|---:|",
