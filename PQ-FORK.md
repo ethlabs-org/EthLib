@@ -54,7 +54,7 @@ The three regenerated slashing-limit block cases run separately, under `pq-slash
 
 ## The upgrade's credential and threshold frames (pq-orbit-swarm task 386)
 
-**Status: items 2 and 3; the excess bound of item 1 waits for a ruling on task 386.**
+**Status: items 1 to 3; item 1 in the exact form (a) that the design lead ruled on task 386.**
 
 At 60f972c2b the upgrade writes `sweep_threshold` only in `compute_validators` (fork.md :303–305): the map of `process_validator_pq_registrations`, else `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 - `upgradeToPq_unkeyed`: a validator with no returned threshold keeps its credentials whole, so bytes 1 and 2 stay as they were and are read for no cap, and its threshold is the default.
@@ -62,6 +62,35 @@ At 60f972c2b the upgrade writes `sweep_threshold` only in `compute_validators` (
 - `processValidatorPqRegistrations_registered`: with distinct owners, a registered `0x01` validator whose resolved threshold is `MIN_ACTIVATION_BALANCE` keeps `0x01` and gets no threshold. Any other registered validator turns `0x01` into `0x02`, and a compounding one gets its threshold raised to the effective balance the pass leaves.
 - `keepsEth1Credentials_of_outOfRange`: an out-of-range threshold falls back to the Heze maximum read before the switch, so a `0x01` validator falls back to 32 ETH and stays `0x01`.
 - The pass keeps bytes 1 to 31 of every credential; 382b stated bytes 3 to 31.
+
+### The excess at the upgrade, case by case (item 1)
+
+The excess of a validator is its balance minus its cap, in natural subtraction: `excess` in `UpgradeFrames.lean`.
+The cap is `withdrawalMaxEffectiveBalance`: the Heze cap before the upgrade, and the PQ cap after it, which is `sweep_threshold` for a compounding validator.
+
+**The bound in the task text is false.** It claimed `excess(post) ≤ max(INC, excess(pre))` for every validator.
+A counterexample, on mainnet or minimal:
+- a `0x02` validator, with a kept self-registration whose threshold is 32 increments, holds 41.2 ETH with an effective balance of 40 ETH, and is no applied target;
+- this state is reachable: the upward hysteresis band is `floor(INC / HYSTERESIS_QUOTIENT) · HYSTERESIS_UPWARD_MULTIPLIER = 1.25` ETH on both presets, so the effective balance stays at 40 ETH below 41.25 ETH;
+- before the upgrade its cap is 2,048 ETH, so its excess is 0;
+- the third loop raises its threshold to `max(32, 40) = 40` ETH (fork.md :202), its PQ cap, so its excess after is 1.2 ETH, above one increment.
+
+The cause is the raise: 60f972c2b raises a keyed threshold to `max(threshold, effective_balance)`, not to the rounded balance, and only an applied target takes its rounded balance as its effective balance.
+
+The design lead ruled for the exact form (a) on task 386, and accepted the behaviour: the raise can leave up to one upward hysteresis band, 1.25 ETH, sweepable without churn per keyed validator.
+The run corollary (b), which would bound a keyed non-target's excess by `max(excess(pre), 5/4 · INC)` on a reached state, waits until a reader needs it.
+
+The three cases, each for a successful upgrade:
+- `upgradeToPq_excess_unkeyed`: a validator with no returned threshold that is no applied source keeps its excess; it keeps its credentials and gets `MAX_EFFECTIVE_BALANCE_ELECTRA`, so its cap stays, and it is no applied target (`processValidatorPqRegistrations_target`), so its balance stays.
+  An applied source ends with no balance (`upgradeToPq_balance_of_source`, with distinct owners).
+- `upgradeToPq_excess_target`: with distinct owners and a nonzero increment, an applied target ends with excess at most `EFFECTIVE_BALANCE_INCREMENT`.
+  Its balance fits `MAX_EFFECTIVE_BALANCE_PQ + INC` (`cappedSelect_target_le`), and its threshold is at least that balance in whole increments, capped at `MAX_EFFECTIVE_BALANCE_PQ` (`raiseThresholds_target`).
+- `upgradeToPq_excess_keyed`: a keyed validator in no applied pair keeps its balance and its effective balance (`processValidatorPqRegistrations_effectiveBalance`), and ends with excess at most its Heze balance minus its Heze effective balance, so at most `max(excess(pre), balance − effective_balance)`.
+
+None of these claims that the excess can be withdrawn at once: the sweep pays it in its turn.
+`cappedSelect_target_le` reads only the balance check of the merge loop, so it holds for any eligibility predicate.
+
+**Premises:** not yet witnessed. The theorems take a successful upgrade of an arbitrary Heze state, with distinct owners where stated, and no control builds a reachable state that meets them; the reachable Heze pre-states are [pq-orbit-swarm task 440](https://github.com/ethlabs-org/pq-orbit-swarm/issues/440).
 
 ## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
 
