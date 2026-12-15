@@ -8,6 +8,54 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The honest core quorum for light cores reads the excluded stake at the source (pq-orbit-swarm task 458)
+
+**Status: proved with open premises `subsetRises` and `F` (pq-orbit-swarm task 457); premises not yet witnessed; same-family reader and cross-family review pending.**
+Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
+`quorum_of_genesis` (task 429) stays as it is. `Proofs/HonestCoreQuorumLight.lean` (new) adds `quorum_of_genesis_top` beside it.
+
+### The bound
+
+`quorum_of_genesis` bounds the stake of the honest core members in the last slot's committees by `N · M`. `quorum_of_genesis_top` bounds it from the weights at `x`:
+
+- At `e + 1` the core is `x`'s core of `e + 1`, so the excluded members weigh at most `top_x(C(e+1), N) + R` (`quorum_next_epoch_top`). `top_x(C, N)` is `topStake`, the largest stake of `N` members of `C` at `x`.
+- At `e + 2` the core is the one the update at `e` writes. Its excluded members were in `C(e+1)`, weighing at most `top_x + 2R` (`stake_read_inter_le`), or the update admitted them, within the carry and the entry churn by task 396's spend inequality (`updateWritten_admitted_le`). So they weigh at most `L = top_x(C(e+1), N) + 2R + carry_x + C` (`quorum_two_epochs_top`).
+
+The margin is task 429's with `3L` in place of `3NM`:
+
+```text
+3 · stake_x(H) ≥ 2 · stake_x(C(e+1)) + 2(carry_x + C) + (2R + 3F) + (2R + 3F + 3L)
+```
+
+At `R = F = 0` the charge beyond twice the core is `K' = 5a + 5C + 3 · top_x`, against `K_x = 2a + 2C + 3NM` for the cap form.
+
+### `subsetRises`
+
+The net rise `R` of task 429 bounds the whole core. A subset can rise while the rest falls, so the tight form takes `subsetRises`: `stake_u(S) ≤ stake_s(S) + R` for every subset `S` of the core `u` holds, on the same run scope as `rises` (from `x`, by `e + 2`).
+`rise_of_subsetRise` gives the net form from it, so task 457's discharge of `subsetRises` also covers `rises`. `window_rise_sum` already bounds any set, so it fits the discharge.
+
+### Mainnet figures
+
+With no rise and no fall, an honest share `h` meets the margin when `(3h − 2) · B ≥ K'`. `review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean` decides these brackets from `Config.mainnet`; the rows at 7,168 use that size as a literal, since the port of pq-orbit fb56b74f1 has not landed. They are arithmetic witnesses, not reached states.
+
+| Core | Sizes | `B` | Honest share, no carry | At the carry bound `3 · 2,048 ETH` |
+|---|---|---|---|---|
+| All at 32 ETH | `CORE_SIZE = 6,144`, `ORBIT_SIZE = 2,048` (this base) | 196,608 ETH | 71.3% | 76.5% |
+| All at 32 ETH | `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` | 229,376 ETH | 70.7% | 75.1% |
+| 10% of members at the cap, the rest at 32 ETH | 6,144 / 2,048 | 1,434,432 ETH | not covered | not covered |
+| 10% of members at the cap, the rest at 32 ETH | 7,168 / 1,024 | 1,672,832 ETH | 98.1% | 98.7% |
+
+For the all-32 ETH core the last slot's part is `3 · 256 · 32 = 24,576 ETH`, against 1,572,864 ETH in the cap form.
+The mixed core gains nothing: its capped members outnumber a slot's 256 members, so `top_x` is 256 members at the cap, as in the cap form, and its stake `B` is too small for that charge.
+That is not slack in the bound. The shuffle mixes core and orbit, so on some run all 256 seats can be honest members at the cap, and a statement over every run must pay for them. The source weights help only a core whose `N` heaviest members are light.
+
+### Controls
+
+`light_core_mainnet`, `light_core_7168` and `mixed_core_mainnet` decide the table's brackets by `decide`. They check arithmetic only.
+No control witnesses that the premises hold together on a run; the entry is in the task 438 register as not yet witnessed.
+
+Old → new: no existing statement changes. `updateWritten_honestQuorum` and `quorum_of_x` keep their statements; their proofs now use the shared `updateWritten_cases` and `Run.UpdateAt.active_of_x`.
+
 ## The honest core quorum of plausible liveness follows from one margin at `x` (pq-orbit-swarm task 429)
 
 **Status: proved with open premises `F` and `R` (pq-orbit-swarm task 457); heavy cores only (pq-orbit-swarm task 458); premises not yet witnessed; cross-family review done, findings addressed.**
@@ -59,11 +107,10 @@ It was narrowed because that lemma is far larger than this task, for three reaso
 - Honest penalties and partial withdrawals need the honest run itself.
 - The credits and cap rises are their own bounds.
 
-### Light cores are not covered
+### Light cores are covered by `quorum_of_genesis_top` (task 458)
 
-**`quorum_of_genesis` supports heavy cores only.** Even with `R = F = 0` and no carry, a core of `CORE_SIZE` validators at 32 ETH (196,608 ETH at 6,144 members, 229,376 ETH at 7,168) cannot meet the margin, on any run.
-Most of the charge is the last slot's term: each excluded seat is charged at the cap, 2,048 ETH (`T.card · M`), whatever its actual weight.
-pq-orbit-swarm task 458 tightens that excluded-stake bound to the members' source weights. Discharging `R` and `F` alone cannot fix it.
+`quorum_of_genesis` charges each excluded seat at the cap, 2,048 ETH (`T.card · M`), so on its own it supports heavy cores only: a core of 32 ETH validators cannot meet its margin.
+`quorum_of_genesis_top` (task 458, [below](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458)) charges the excluded stake at the source weights instead. A 32 ETH core then needs 71.3% honest stake with no carry and 76.5% at the carry bound (`CORE_SIZE = 6,144`), or 70.7% and 75.1% at 7,168.
 
 ### What the margin asks on mainnet
 
@@ -460,7 +507,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438 |
-| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores cannot meet the margin (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only |
+| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only |
+| [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_7168` and `mixed_core_mainnet` check arithmetic only |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
