@@ -277,6 +277,31 @@ theorem coreLedger_joined (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fo
   · obtain ⟨after, ok⟩ := coreLedger_update_ok ledger member
     exact .inr ⟨u, member, admitted, updateEntrant_unexited lookahead ok v admitted⟩
 
+/-- **The join side of a ledger, by key.**
+
+A position held at the end of a run from PQ was held at the start, under the same key there.
+
+Or an update of the run admitted it, with no exit set at that update's input. -/
+theorem coreLedger_joined_key (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) {fork : Fork}
+    {pq : .pq ≤ fork} {source state : BeaconState preset fork}
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)}
+    (ledger : Run.CoreLedger pq run state churn updates) {v : ValidatorIndex} {w : Validator}
+    (held : v ∈ heldCores pq state) (read : state.validators.data[v.toNat]? = some w) :
+    (v ∈ heldCores pq source ∧ ∀ old, source.validators.data[v.toNat]? = some old →
+        old.pubkey = w.pubkey) ∨
+      ∃ u ∈ updates, v ∈ updateWritten config pq u \ updateRead pq u ∧
+        ∃ validator, u.validators.data[v.toNat]? = some validator ∧
+          validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  rcases coreLedger_joined lookahead ledger held with old | admitted
+  · refine .inl ⟨old, fun old' found => ?_⟩
+    -- The run keeps each position's key, since it stays at PQ.
+    have kept := (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (.inr pq)).1
+    obtain ⟨current, currentRead, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
+    obtain rfl := Option.some.inj (currentRead.symm.trans read)
+    exact key.symm
+  · exact .inr admitted
+
 /-- **The exits booked from a PQ state `x` that land by a tail's end fit the window's churns.**
 
 Take validators with no exit at `x`, each with one at the end `u` of a tail from `x`.
