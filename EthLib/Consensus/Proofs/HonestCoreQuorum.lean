@@ -841,6 +841,39 @@ theorem updateMargin_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
       ← stake_balanceAt_of_validators (other := after) (congrArg (·.data) same)]
     omega
 
+/-- **Activity at `e + 2` at `x` carries to a run's update at `x`'s epoch.**
+
+`e + 2` is within `MAX_SEED_LOOKAHEAD` of `x`, so no step moves it.
+
+The update input has the validators of a later state of the run. -/
+theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.active_of_x
+    {x : BeaconState preset .pq} {last : ForkedBeaconState preset}
+    {run : Run config .bls ⟨.pq, x⟩ last} {mid update : BeaconState preset .pq}
+    (input : Models.Network.Run.UpdateAt run mid update)
+    (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (updateEpoch : getCurrentEpoch update = getCurrentEpoch x) {S : Finset ValidatorIndex}
+    (active : ∀ v ∈ S, isActiveAt x (getCurrentEpoch x + 2) v.toNat = true) :
+    ∀ v ∈ S, ∃ validator, update.validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch update + 2) = true := by
+  intro v member
+  obtain ⟨after, computed, pre, -, -, same, -, -⟩ := input.heldCore_after (pq := Nat.le_refl _)
+  have toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩ := pre.snoc (Step.slot computed)
+  have fixed : getCurrentEpoch x + 2 ≤ activityFixedEpoch x := by
+    rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add,
+      show (2 : UInt64).toNat = 2 from rfl]
+    have := Nat.mod_le ((getCurrentEpoch x).toNat + 2) (2 ^ 64)
+    have := Nat.mod_lt ((getCurrentEpoch x).toNat + 2) (show 0 < 2 ^ 64 by decide)
+    omega
+  have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (Nat.le_refl _)
+    (getCurrentEpoch x + 2) fixed v.toNat
+  rw [active v member] at kept
+  obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp kept
+  refine ⟨validator, ?_, ?_⟩
+  · rw [← same]
+    exact found
+  · rw [updateEpoch]
+    exact isActive
+
 /-- **The honest core quorum of `plausible_liveness_pq`, from one margin at `x`.**
 
 This is `quorum_of_margins` with both its margins read at `x`.
@@ -909,27 +942,8 @@ theorem quorum_of_x (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (by omega) ?_
   intro t run mid update input updateEpoch readEq
   refine ⟨?_, churns t run mid update input updateEpoch, ?_⟩
-  · -- Activity at `e + 2` is fixed at `x`, and the update input has the validators of a later
-    -- state of the run.
-    rw [readEq]
-    intro v member
-    obtain ⟨after, computed, pre, -, -, same, -, -⟩ := input.heldCore_after (pq := Nat.le_refl _)
-    have toAfter : Run config .bls ⟨.pq, x⟩ ⟨.pq, after⟩ := pre.snoc (Step.slot computed)
-    have fixed : getCurrentEpoch x + 2 ≤ activityFixedEpoch x := by
-      rw [UInt64.le_iff_toNat_le, activityFixedEpoch_toNat, UInt64.toNat_add,
-        show (2 : UInt64).toNat = 2 from rfl]
-      have := Nat.mod_le ((getCurrentEpoch x).toNat + 2) (2 ^ 64)
-      have := Nat.mod_lt ((getCurrentEpoch x).toNat + 2) (show 0 < 2 ^ 64 by decide)
-      omega
-    have kept := activeKept_of_chainSteps_of_pq toAfter.chainSteps (Nat.le_refl _)
-      (getCurrentEpoch x + 2) fixed v.toNat
-    rw [active v member] at kept
-    obtain ⟨validator, found, isActive⟩ := isActiveAt_eq_true_iff.mp kept
-    refine ⟨validator, ?_, ?_⟩
-    · rw [← same]
-      exact found
-    · rw [updateEpoch]
-      exact isActive
+  · rw [readEq]
+    exact input.active_of_x seedLookahead updateEpoch active
   · have moved := updateMargin_of_x lookahead three input updateEpoch readEq honest
       (S := 2 * ((x.coreEntryBalance (by decide)).toNat + C) + (2 * R + 3 * F + 3 * (N * M)))
       rises falls (by omega)
