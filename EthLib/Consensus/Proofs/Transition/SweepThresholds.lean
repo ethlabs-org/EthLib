@@ -19,7 +19,7 @@ import EthLib.Consensus.Proofs.Transition.Invariants
 import EthLib.Consensus.Proofs.Transition.ParentPayload
 import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.Withdrawals
-import EthLib.Consensus.Proofs.Transition.UpgradeThresholds
+import EthLib.Consensus.Proofs.Transition.UpgradeThresholdCaps
 import Std.Data.TreeMap.Lemmas
 
 /-!

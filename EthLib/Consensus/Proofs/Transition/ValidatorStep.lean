@@ -27,6 +27,7 @@ import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
 import EthLib.Consensus.Proofs.Transition.MassConsolidation.Caps
 import EthLib.Consensus.Proofs.Transition.UpgradeThresholds
+import EthLib.Consensus.Proofs.Transition.UpgradeThresholdCaps
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Batteries.Data.UInt
 
