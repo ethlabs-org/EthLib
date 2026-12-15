@@ -75,8 +75,8 @@ theorem processAttestingSetUpdate_getAttestingSet_exact {pq : .pq ≤ fork}
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   have epochNat : epoch.toNat =
       (getCurrentEpoch state).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1 := by
     obtain ⟨mid, first, second⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)

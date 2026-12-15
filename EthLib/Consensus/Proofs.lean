@@ -4,8 +4,8 @@ public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
+public import EthLib.Consensus.Proofs.CoreRank
 public import EthLib.Consensus.Proofs.CoreEntryStep
-public import EthLib.Consensus.Proofs.CoreUpdateEquivalence
 public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 public import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 public import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted

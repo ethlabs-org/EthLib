@@ -64,9 +64,9 @@ private theorem OrbitSizes.update {s t : BeaconState preset fork} {pq : .pq ≤ 
   rw [processAttestingSetUpdate_eq] at ok
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
   obtain ⟨e, -, candidates, listed, ⟨mid, core⟩, coreOk, set, drawn, ring, written, rfl⟩ := ok
-  obtain ⟨⟨credit, rfl⟩, -, inside⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨⟨credit, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   exact OrbitSizes.write (s := {s with coreEntryBalance := fun _ => credit}) old written
-    (computeAttestingSet_spec drawn inside).1 (size_of_draw listed drawn)
+    (computeAttestingSet_spec drawn).1 (size_of_draw listed drawn)
 
 private theorem upgrade_sizes {p q : BeaconState preset .pq}
     (ok : upgradeAttestingSets config p = .ok q)
