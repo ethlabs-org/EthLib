@@ -520,9 +520,9 @@ private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
           (c.targetIndex = d.targetIndex ∨ c.targetIndex.toNat < pre.validators.data.size) := by
   have size := upgradeToPq_validators_size computed
   obtain ⟨merged, mid, mergeOk, upgraded, midPost⟩ := upgradeToPq_merged computed
-  obtain ⟨g, retargeted, moved⟩ := removeUnfinalizedRegistrations_retarget mergeOk
+  obtain ⟨g, retargeted, moved⟩ := removeUnfinalizedPqRegistrations_retarget mergeOk
   obtain ⟨vs, bs, registrations, _, consolidations, withdrawals, shape⟩ :=
-    removeUnfinalizedRegistrations_shape mergeOk
+    removeUnfinalizedPqRegistrations_shape mergeOk
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded

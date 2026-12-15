@@ -251,7 +251,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
     (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
-    (merged : ∀ m, removeUnfinalizedRegistrations pre = m →
+    (merged : ∀ m, removeUnfinalizedPqRegistrations pre = m →
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -269,8 +269,8 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post := by
   obtain ⟨named, quorum, drawable, ptcDrawable⟩ := merged _ rfl
-  obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := removeUnfinalizedRegistrations pre)
-    cap delayRoom
+  obtain ⟨mid, upgraded⟩ :=
+    upgradeToPqMerged_exists_ok (pre := removeUnfinalizedPqRegistrations pre) cap delayRoom
     ptc seedRoom lookahead slotRoom named quorum nextRoom fits ring drawable slots ptcDrawable
   refine ⟨mid, ?_⟩
   unfold upgradeToPq
@@ -308,7 +308,7 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
     (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
-    (merged : ∀ m, removeUnfinalizedRegistrations pre = m →
+    (merged : ∀ m, removeUnfinalizedPqRegistrations pre = m →
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -342,7 +342,7 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
   preset.SLOTS_PER_EPOCH ≠ 0 ∧
     (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
     AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS ≠ 0 ∧
-    (∀ m, removeUnfinalizedRegistrations pre = m →
+    (∀ m, removeUnfinalizedPqRegistrations pre = m →
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧

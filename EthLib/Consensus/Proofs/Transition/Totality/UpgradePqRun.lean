@@ -68,7 +68,7 @@ The upgrade draws on the filtered state, so the witnesses are read there.
 
 The upgrade reads the state without its unfinalized registrations. -/
 def PqUpgradeDrawsEnd (config : Config) (pre : BeaconState preset .hegota) : Prop :=
-  ∀ m, removeUnfinalizedRegistrations pre = m →
+  ∀ m, removeUnfinalizedPqRegistrations pre = m →
     PqUpgradeReady m ∧
     (∀ delay out, computeValidators delay m = .ok out →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
@@ -233,7 +233,7 @@ after the registration filter, no registered, unslashed validator is active at t
 The proposer draw of that epoch then has no candidate. -/
 theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
-    (none : ∀ m, removeUnfinalizedRegistrations pre = m →
+    (none : ∀ m, removeUnfinalizedPqRegistrations pre = m →
       ∀ (i : Nat) (v : Validator), m.validators.data[i]? = some v →
         (pqRegisteredIndices m).contains i = true → v.slashed = false →
         isActiveValidator v (getCurrentEpoch m) = false)
@@ -256,11 +256,11 @@ A payment is part of what its builder owes, which the builder's balance covers.
 A builder with a positive balance is in the registry. -/
 theorem mergedPayments_named {pre m : BeaconState preset .hegota}
     (covered : BuilderDebtCovered pre (by decide))
-    (merge : removeUnfinalizedRegistrations pre = m) :
+    (merge : removeUnfinalizedPqRegistrations pre = m) :
     ∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size := by
-  obtain ⟨-, -, builders, payments, -, -⟩ := removeUnfinalizedRegistrations_frame merge
+  obtain ⟨-, -, builders, payments, -, -⟩ := removeUnfinalizedPqRegistrations_frame merge
   intro payment member nonzero
   rw [builders]
   rw [payments] at member
@@ -286,7 +286,7 @@ The filter writes only the registrations. -/
 theorem effectiveBalanceSum_merged_le {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (counted : elapsed ≤ epochs)
-    (merge : removeUnfinalizedRegistrations pre = m) :
+    (merge : removeUnfinalizedPqRegistrations pre = m) :
     effectiveBalanceSum m ≤ budget := by
   subst merge
   exact holds.effective_le conditions counted
@@ -569,17 +569,17 @@ theorem mergedDraws {pre m : BeaconState preset .hegota}
     (conditions : RunConditions preset config start budget epochs lastEpoch)
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
     (draws : PqUpgradeDrawsEnd config pre)
-    (merge : removeUnfinalizedRegistrations pre = m) :
+    (merge : removeUnfinalizedPqRegistrations pre = m) :
     ∀ delay out, computeValidators delay m = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = m.randaoMixes.elements →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
   intro delay out outOk post validators mixes offset within
-  have epoch := removeUnfinalizedRegistrations_epoch merge
+  have epoch := removeUnfinalizedPqRegistrations_epoch merge
   obtain ⟨live, drawn, -⟩ := draws m merge
   have mergedSize : m.validators.data.size = pre.validators.data.size :=
-    (removeUnfinalizedRegistrations_positions merge).1
+    (removeUnfinalizedPqRegistrations_positions merge).1
   have mergedCapped : (∀ v ∈ pre.validators.data,
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) →
       ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
@@ -623,15 +623,15 @@ theorem mergedPtcDrawable {pre m : BeaconState preset .hegota}
     (holds : RunBounded config start budget elapsed pre) (shaped : Shaped pre)
     (draws : PqUpgradeDrawsEnd config pre)
     (orbit : preset.SLOTS_PER_EPOCH.toNat ≤ config.ORBIT_SIZE.toNat)
-    (merge : removeUnfinalizedRegistrations pre = m) :
+    (merge : removeUnfinalizedPqRegistrations pre = m) :
     ∀ post, upgradeToPqMergedLookahead config m = .ok post →
       ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
         PtcDrawable post (getCurrentEpoch pre + offset.toUInt64) := by
   intro post ok offset within
-  have epoch := removeUnfinalizedRegistrations_epoch merge
+  have epoch := removeUnfinalizedPqRegistrations_epoch merge
   obtain ⟨live, -, ends⟩ := draws m merge
   have mergedSize : m.validators.data.size = pre.validators.data.size :=
-    (removeUnfinalizedRegistrations_positions merge).1
+    (removeUnfinalizedPqRegistrations_positions merge).1
   have mergedCapped : (∀ v ∈ pre.validators.data,
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) →
       ∀ v ∈ m.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
@@ -717,7 +717,7 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
   intro m merge
   have summed := effectiveBalanceSum_merged_le conditions holds counted merge
   have sizeLe : m.validators.data.size ≤ start.load :=
-    (removeUnfinalizedRegistrations_positions merge).1 ▸ holds.size_le
+    (removeUnfinalizedPqRegistrations_positions merge).1 ▸ holds.size_le
   exact ⟨mergedPayments_named covered merge, mergedQuorum_exists conditions sizeLe summed,
     mergedDraws conditions holds shaped draws merge,
     mergedPtcDrawable conditions holds shaped draws orbit merge⟩

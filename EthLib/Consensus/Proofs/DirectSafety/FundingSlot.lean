@@ -182,7 +182,7 @@ It only brings exits forward.
 So it does not raise the funded stake. -/
 private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
     {t : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok t)
-    (mergeOk : removeUnfinalizedRegistrations pre = merged)
+    (mergeOk : removeUnfinalizedPqRegistrations pre = merged)
     (slot : t.slot = merged.slot) :
     fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, merged⟩ := by
   rw [← fundingPotential_eq, ← fundingPotential_eq]
@@ -241,7 +241,7 @@ private theorem funding_upgradeToPq {s : BeaconState preset .hegota}
         (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
   have balances := upgradeToPq_balances ok mergeOk
-  have mergedSlot : merged.slot = s.slot := (removeUnfinalizedRegistrations_frame mergeOk).1
+  have mergedSlot : merged.slot = s.slot := (removeUnfinalizedPqRegistrations_frame mergeOk).1
   have upgraded := funding_upgradeMerged ok mergeOk (slot.trans mergedSlot.symm)
   -- The filter of the upgrade keeps the registry, the balances and the queues.
   have merging : fundedStake ⟨.hegota, merged⟩ ≤ fundedStake ⟨.hegota, s⟩ +

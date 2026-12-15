@@ -1284,7 +1284,7 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     intro index validator found set
     -- The filter moves an exit only from the far future, and this one is assigned.
     obtain ⟨mid, midFound, moved⟩ :=
-      removeUnfinalizedRegistrations_exits merge index validator found
+      removeUnfinalizedPqRegistrations_exits merge index validator found
     have same : mid.exitEpoch = validator.exitEpoch := by
       rcases moved with ⟨kept, -⟩ | ⟨far, -⟩
       · exact kept
