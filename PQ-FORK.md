@@ -324,6 +324,48 @@ A switch to compounding credentials raises a cap from `MIN_ACTIVATION_BALANCE` t
 - `capped_upgradeToPq`, `upgradeNext_capped`, `upgradeNext_shaped`, `processUpgrades_shaped` and `stateTransitionAcross_shaped` drop `registered`: the upgrade's cap proof no longer reads the registrations.
 - `PqRing.ReservedCrossingControl` is restated against the field: see [the reserved replay entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing).
 
+## From PQ every effective balance is within its own cap, and no threshold falls (pq-orbit-swarm task 398)
+
+**Status: proved, along a run from genesis, on every preset with `CapOrder`.** It supersedes the liveness filter and the alignment premise of the next section.
+
+At 60f972c2b (spec text of 88a61e5f2) `get_max_effective_balance` returns `sweep_threshold` for compounding credentials (pq/beacon-chain.md:1265–1273), and effective-balance updates clamp to it.
+The upgrade sets each registered threshold to `max(threshold, effective_balance)` after a merge target takes its rounded balance (fork.md :194–203), and every other validator takes the default threshold, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+Nothing after the upgrade writes a threshold.
+
+### What the base already gave
+
+- `SweepThresholdsFloored` and `SweepThresholdsBounded` (pq-orbit-swarm task 395): every threshold lies in `[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]`.
+- `CapStep.capped`: `effective_balance ≤ capBoundAt`, which for a compounding validator from PQ is `max(sweep_threshold, MAX_EFFECTIVE_BALANCE_ELECTRA)`, so not the threshold alone.
+- `CapStep.live`: the own-cap bound for validators that had not exited, on aligned presets. Its upgrade case already covered every validator, and no step case read the alignment premise or used liveness except to pass the premise on.
+
+### What changes
+
+| Statement | Old → new | Why |
+| --- | --- | --- |
+| `LiveCapped` → `OwnCapped` | from PQ, every validator that has not exited is within its own cap → every validator is | At 60f972c2b the upgrade leaves no validator above its cap, exited or not; d6491af02's unregistered `0x02` case (next section) no longer arises |
+| `CapStep.live` → `CapStep.own` | takes `MaxEffectiveBalancesAligned preset` and carries `LiveCapped` → takes no alignment premise and carries `OwnCapped` | No case read alignment; the cap is the stored field, not a decoded count |
+| `effectiveFall_le_of_scales_risers`, `effectiveFall_le_of_scales`, `effectiveFall_le` | the bound adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0` → no such term | `effectiveWithinThreshold` at `R` rules the case out |
+| `quorumDrift_le_quorumReserve_of_pq`, `Execution.quorumDriftWithin_of_pq` | take `capsAligned` → do not | They read it only to discharge that term |
+
+New:
+- `EffectiveWithinThreshold` and `effectiveWithinThreshold`: the own-cap bound above, with only `CapOrder`.
+- `Run.keyFields_prefix_of_pq` (`SweepThresholds.lean`): from a PQ state, a run keeps the registry's key fields as a prefix. They are the BLS key, the XMSS key, the VRF root and the sweep threshold, so a new validator only appends.
+- `Run.sweepThreshold_eq_of_pq`: its corollary at one position, which keeps a validator with the same key fields and so the same threshold.
+- `ThresholdRises` and `thresholdRises`: the inequality "no step lowers a threshold", a corollary of the equality.
+The switch to compounding credentials keeps the bound: the effective balance was at most `MIN_ACTIVATION_BALANCE`, and the threshold is at least that (`floored`).
+
+### Controls
+
+`PqRing.WithinThresholdControl` holds two mechanism controls, by `decide +kernel`. They check the mechanisms the proofs rest on; they are not counterexamples to the old statements, and both also hold on the base.
+- `raise_reaches_effective`: in this fixture, a registered compounding validator with 64 ETH and a recorded threshold of 32 ETH leaves the registration pass with threshold 64 ETH. Without the raise, its threshold here would stay below its 64 ETH.
+- `fall_above_threshold`: the scalar clamp `updatedEffectiveBalance` at threshold 32 ETH takes an effective balance of 2,048 ETH to 32 ETH when the balance is 2,047 ETH, a loss of 2,016 ETH in this input. The run invariant rules out such an input at `R`.
+
+Neither establishes a failure on a run from genesis, or that the removed EffectiveFall term was necessary; they check only the mechanisms in these fixtures.
+
+It also holds a typed example of the strengthened statements. `compounding_within_threshold` reads `effectiveWithinThreshold` for an arbitrary registry member of a PQ state reached from genesis, from `CapOrder` alone. It concludes `effective_balance ≤ sweep_threshold` for a compounding member. It does not compile on the base, where the bound needs `MaxEffectiveBalancesAligned` and a validator that has not exited.
+
+The liveness filter was needed at d6491af02, where an unregistered `0x02` validator kept 2,048 ETH above a stored 100 ETH cap (next section, checked in pyspec there).
+
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
 **Status: proved (pq-orbit-swarm task 370 part 2), on presets whose caps are whole numbers of increments. It was an open premise in the merge of pq-ring, EthLib PR 162.**
@@ -1302,7 +1344,7 @@ An unregistered validator can keep its 2,048 ETH effective balance while its cre
 The bound is 2,048 ETH, and the stale-cap excess is 1,984 ETH.
 The pinned `stored_cap_below_effective_balance` case checks the later update to 64 ETH when hysteresis triggers.
 
-`effectiveFall_le` holds unchanged because it charges the whole effective balance for a PQ voter above its cap at `R`.
+`effectiveFall_le` charged the whole effective balance for a PQ voter above its cap at `R`; since pq-orbit-swarm task 398 no voter is above its cap, and the term is gone.
 The 2,048 ETH charge covers a 1,984 ETH clamp without an own-cap premise.
 The unregistered validator illustrates the cap arithmetic; the fall theorem applies only to active voters.
 This is a proof obligation: neither bound changes a balance, a withdrawal destination or a payout time.
@@ -6791,8 +6833,8 @@ Integrator ruling and cross-family review pending.
 
 - **Declaration:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`).
 - **Orbit scaling:** a new `{scale}` and `orbit : ∀ (pq : .pq ≤ P.fork) set, getAttestingSet P.state pq (getPreviousEpoch P.state) = .ok set → C ≤ max 1 scale * K`. From PQ the base penalty in `penalty` is `base i * max 1 scale`, matching the scaled down bound of EpochReads :463.
-- **Cap:** from PQ the conclusion adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0`, with `capR` the voter's own cap read at `R`, and `maskCap` reads `MAX_EFFECTIVE_BALANCE_PQ`. From PQ an effective balance can exceed the voter's own cap (the run law is `capBoundAt`), and the update then clamps it to that cap. The control is a 0x02 voter with credential bytes `0x40 0x00`, cap 64 ETH, effective balance 2048 ETH: `updatedEffectiveBalance` gives 64 ETH (kernel-checked, arbitrary state).
-- **Loose by design:** a voter above its cap at `R` is charged its whole effective balance rather than `effective − cap`. A 0x01 voter's cap is `MIN_ACTIVATION_BALANCE`, and bytes 1–2 are never read for it. Only 0x02 credentials decode bytes 1–2 as the cap; zero there, or a value out of range, gives the Electra cap. So only nonstandard 0x02 credentials sit above their cap. The tight charge would restate the block floors on `min(effective, cap)`; it is a follow-up if a PQ reader needs it.
+- **Cap (superseded by pq-orbit-swarm task 398, which removes this term):** from PQ the conclusion adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0`, with `capR` the voter's own cap read at `R`, and `maskCap` reads `MAX_EFFECTIVE_BALANCE_PQ`. From PQ an effective balance can exceed the voter's own cap (the run law is `capBoundAt`), and the update then clamps it to that cap. The control is a 0x02 voter with credential bytes `0x40 0x00`, cap 64 ETH, effective balance 2048 ETH: `updatedEffectiveBalance` gives 64 ETH (kernel-checked, arbitrary state).
+- **Loose by design (superseded by pq-orbit-swarm task 398):** a voter above its cap at `R` is charged its whole effective balance rather than `effective − cap`. A 0x01 voter's cap is `MIN_ACTIVATION_BALANCE`, and bytes 1–2 are never read for it. Only 0x02 credentials decode bytes 1–2 as the cap; zero there, or a value out of range, gives the Electra cap. So only nonstandard 0x02 credentials sit above their cap. The tight charge would restate the block floors on `min(effective, cap)`; it is a follow-up if a PQ reader needs it.
 - **Proof:** a voter within its cap at `R` stays within it through the epoch, since no block, slot or parent payload lowers a cap (`Internal.withdrawalMaxEffectiveBalance_processBlock`, `_advanceSlot`, `_processParentExecutionPayload`, through `CapStepR.capRises`).
 - **Before PQ:** the statement is unchanged up to `if False`. The one reader, `QuorumDriftBound`, discharges both vacuously.
 

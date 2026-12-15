@@ -7,6 +7,41 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ every effective balance is within its own cap, and no threshold falls (pq-orbit-swarm task 398)
+
+At consensus-specs 60f972c2b (spec text of 88a61e5f2) the upgrade raises each registered threshold to the effective balance, other validators take the default threshold `MAX_EFFECTIVE_BALANCE_ELECTRA`, and nothing after the upgrade writes a threshold.
+So the own-cap bound of task 370 part 2 holds for every validator, exited or not, and on every preset that orders its caps.
+
+- **New:** `EffectiveWithinThreshold` and `effectiveWithinThreshold` (`Proofs/Transition/ValidatorCaps.lean`): from PQ, along a run from genesis, every validator's effective balance is at most `withdrawalMaxEffectiveBalance`, which is its sweep threshold when it is compounding. It takes only `CapOrder preset`.
+- **New:** `Run.keyFields_prefix_of_pq` (`Proofs/Transition/SweepThresholds.lean`): along a run from a PQ state, the registry's key fields (BLS key, XMSS key, VRF root, sweep threshold) stay a prefix. `Run.sweepThreshold_eq_of_pq`: so each position keeps a validator with the same key fields and the same threshold.
+- **New:** `ThresholdRises` and `thresholdRises`: no step lowers a threshold, as a corollary of `Run.sweepThreshold_eq_of_pq`.
+- **New controls:** `PqRing.WithinThresholdControl`: two mechanism controls, which also hold on the base, and the typed example `compounding_within_threshold` of the strengthened bound. The upgrade raises a recorded threshold of 32 ETH to an effective balance of 64 ETH, and a validator above its threshold falls 2,016 ETH at an epoch end for a balance fall of 1 ETH.
+- **BREAKING CHANGE, statement change:** the run law and its state predicate drop the liveness filter and the alignment premise.
+
+  ```text
+  LiveCapped s → OwnCapped s:
+    old: .pq ≤ fork → ∀ v ∈ s.validators.data,
+           (v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch s < v.exitEpoch) →
+           v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v
+    new: .pq ≤ fork → ∀ v ∈ s.validators.data,
+           v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork v
+  CapStep.live → CapStep.own:
+    old: MaxEffectiveBalancesAligned preset → CapOrder preset → (capped s) →
+           SweepThresholdsFloored s → LiveCapped s → LiveCapped t
+    new: CapOrder preset → (capped s) → SweepThresholdsFloored s → OwnCapped s → OwnCapped t
+  ```
+
+- **BREAKING CHANGE, statement change:** `effectiveFall_le_of_scales_risers`, `effectiveFall_le_of_scales` and `effectiveFall_le` (`Proofs/Transition/EffectiveFall.lean`) drop the allowance for a voter above its cap, and the `let capR` it read.
+
+  ```text
+  old: effective v - effectiveAt y v ≤ fall v + mergeLoss v + (credit term) +
+         (if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0)
+  new: effective v - effectiveAt y v ≤ fall v + mergeLoss v + (credit term)
+  ```
+
+- **BREAKING CHANGE, statement change:** `quorumDrift_le_quorumReserve_of_pq` (`QuorumDriftBound`) and `Execution.quorumDriftWithin_of_pq` (`QuorumDrift`) drop `capsAligned : MaxEffectiveBalancesAligned preset`, which they read only to discharge that allowance.
+- `effectiveWithinOwnCap` keeps its statement and follows from `effectiveWithinThreshold`; its `aligned` premise is now unused.
+
 ### Requests for a moved source of the upgrade change nothing (pq-orbit-swarm task 385, corollary)
 
 No existing statement changes.
