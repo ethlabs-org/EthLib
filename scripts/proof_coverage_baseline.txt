@@ -6074,6 +6074,16 @@ touched fusaka EthLib.Consensus.PAYLOAD_STATUS_VALID
 touched glamsterdam EthLib.Consensus.PAYLOAD_STATUS_VALID
 touched hegota EthLib.Consensus.PAYLOAD_STATUS_VALID
 touched pq EthLib.Consensus.PAYLOAD_STATUS_VALID
+touched phase0 EthLib.Consensus.PQData
+touched altair EthLib.Consensus.PQData
+touched bellatrix EthLib.Consensus.PQData
+touched shapella EthLib.Consensus.PQData
+touched dencun EthLib.Consensus.PQData
+touched pectra EthLib.Consensus.PQData
+touched fusaka EthLib.Consensus.PQData
+touched glamsterdam EthLib.Consensus.PQData
+touched hegota EthLib.Consensus.PQData
+touched pq EthLib.Consensus.PQData
 touched phase0 EthLib.Consensus.PROPOSER_WEIGHT
 touched altair EthLib.Consensus.PROPOSER_WEIGHT
 touched bellatrix EthLib.Consensus.PROPOSER_WEIGHT
