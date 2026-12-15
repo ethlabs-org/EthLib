@@ -119,7 +119,9 @@ Take the core `C` read at `x`, its honest members `H`, and the core `W` read at 
 
 Take the committees `T`, and the weights `wx`, `wa` and `wt` of the two hops.
 
-`2·H − 3·C` is `S(H) − 2·S(C \ H)`, so a member outside `H` costs twice its rise.
+The quorum's slack `3·S(H) − 2·S(C)` is `S(H) − 2·S(C \ H)`.
+
+So a member outside `H` costs twice its rise.
 
 A member of `H` outside `T` costs once its fall, and one in `T` at most three times its movement.
 

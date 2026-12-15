@@ -75,15 +75,16 @@ The genesis margin is:
 
 `coefficients` decides that the coefficients 2 for a non-honest member's rise and 1 for an honest member's fall are needed, on the quorum inequality itself: with an honest member at 3 and another at 1 the slack is 1, a rise of 1 of the other breaks it, and a fall of 2 of the honest member breaks it while a fall of 1 does not.
 `coefficients` is one toy core; the net form makes 2 and 1 exact in general.
-Two parts of the genesis margin are not tight:
-- The coefficient of an honest member in the committees: its rise adds twice its movement to the quorum, and `charge_le` allows three times the first hop's rise, because the first hop reads those members' stake at `x` through `Top`. That costs at most `N · δmax` more, 768 ETH at twice the band.
-- The admitted members: `CORE_SIZE · δmax` counts every seat of `e + 2`, where only the members the update admits need it, and their stake is within `E + cc`. With no floor on a candidate's effective balance in the library, their count is bounded only by `CORE_SIZE`. That is the larger slack, about 21,000 ETH for a 32 ETH core at twice the band; a proved floor would remove most of it. `quorum_two_epochs_band` charges `d((C₁ ∪ W) \ H)` directly and has neither slack.
+Two parts of the margin are not tight:
+- The honest members in the committees. The quorum's net sensitivity to such a member's rise is 2, but `charge_le` charges up to 3 times its movement, and cannot take 2: one honest committee member with weights 1 → 2 → 2 costs 3 at `d = 1`, because the first hop reads its stake at `x` through `Top`. Reaching 2 would need the favorable first-hop movement carried. This holds in `quorum_two_epochs_band` too, which pays `d(H) + 2·top_N(d, H)` and three times the first hop's rise of the honest committee members. At `d = 3 ETH`, coefficient 3 instead of 2 on up to 256 members costs 768 ETH; that is only this coefficient, not all the conservatism of the top-`N` terms.
+- The admitted members, in `quorum_of_genesis_band` only. `CORE_SIZE · δmax` counts every seat of `e + 2`, where only the members the update admits need it, and their stake is within `E + cc`. With no floor on a candidate's effective balance in the library, their count is bounded only by `CORE_SIZE`. The raw allowance is 7,168 × 3 = 21,504 ETH at `δmax = 3 ETH`, which enters the margin with coefficient 2, so 43,008 ETH. A proved floor would remove most of it. `quorum_two_epochs_band` charges `d((C₁ ∪ W) \ H)` directly and has no such term.
 
 ### Mainnet figures
 
 `review/pq-ring/PqRing/HonestCoreQuorumBandControl.lean` decides the smallest honest count of the core from `Config.mainnet`: `CORE_SIZE` 7,168, `N` 256, `cc` 512 ETH, the band `w` 1.5 ETH, every member at the same weight.
 The old margin takes `R = F = CORE_SIZE · w`, task 457's band; the new one takes `d v = δmax = 2w`, the band over two hops.
 Both count the band alone; members' balance changes add to `R`, `F` and `d`.
+`d = 3 ETH` is band-only arithmetic, twice `windowTerm`, not a proved bound over all runs: actual movements, the band conditions at the window's opening, and changes of the cap all enter `d` (`window_rise`, `window_fall` and their premises in `StakeFall/Window.lean`).
 They are arithmetic witnesses, not reached states.
 
 | Core | Carry `E` | Old: `quorum_of_genesis_top` | New: `quorum_of_genesis_band` |
