@@ -58,6 +58,34 @@ theorem minWeight_attained {x : ForkedBeaconState preset} :
       obtain ⟨m, first, rest, split, heldAt, price⟩ := minWeight_attained pre eq
       exact ⟨m, first, rest.snoc step, by rw [← split]; rfl, heldAt, price⟩
 
+/-! ## The first state of the last epoch of a tail -/
+
+/-- A tail that ends in a later epoch than it starts enters that epoch by a slot.
+
+It splits at that slot: a run to the slot's input, the slot, and a run in the last epoch. -/
+theorem Run.lastEpochEntry {x : ForkedBeaconState preset} :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      getCurrentEpoch x.state < getCurrentEpoch y.state →
+      ∃ (m R : ForkedBeaconState preset) (pre : Run config checks x m)
+        (ok : advanceSlotAcross config checks m = .ok R) (post : Run config checks R y),
+        (pre.snoc (.slot ok)).append post = tail ∧
+          getCurrentEpoch m.state < getCurrentEpoch R.state ∧
+          getCurrentEpoch R.state = getCurrentEpoch y.state
+  | _, .nil, later => absurd later (Nat.lt_irrefl _)
+  | y, .snoc (middle := middle) pre step, later => by
+    have stepLe := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
+    by_cases crossing : getCurrentEpoch middle.state < getCurrentEpoch y.state
+    · -- The last step crosses: it is the slot that enters the last epoch.
+      obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing crossing
+      exact ⟨middle, y, pre, ok, .nil, rfl, crossing, rfl⟩
+    · -- The last step stays in the last epoch, which the tail before it already entered.
+      have same : getCurrentEpoch middle.state = getCurrentEpoch y.state :=
+        UInt64.le_antisymm stepLe (UInt64.not_lt.mp crossing)
+      obtain ⟨m, R, first, ok, rest, split, entered, epochR⟩ :=
+        Run.lastEpochEntry pre (same ▸ later)
+      exact ⟨m, R, first, ok, rest.snoc step, by rw [← split]; rfl, entered,
+        epochR.trans same⟩
+
 /-! ## A fall from a state inside an epoch -/
 
 /-- `StakeFall.window_fall_charged` from a start inside an epoch, with its deficit `d`.
