@@ -20,7 +20,11 @@ new: structure EpochFrame state after extends Frame where blockRoots, stateRoots
      stateRoots : after.stateRoots = state.stateRoots
 ```
 
-It is a stronger conclusion for every producer and no new premise for any reader. In the consensus code, only `processSlot` writes `stateRoots`; the epoch stages only read it (`process_historical_roots_update` and `process_historical_summaries_update` hash it), and the fork upgrades copy it. So every construction site proves the field by `rfl`: `EpochFrame.of_validators` takes it last with a `by rfl` default, and the four sites that build the frame with `⟨…⟩` (`EpochFrame.refl`, a registry write and two registry appends) add one `rfl`; `EpochFrame.trans` composes the field.
+It is a stronger conclusion for every producer and no new premise for any reader.
+Among the transition steps, only `processSlot` writes `stateRoots`; genesis sets it to zeros, and the fork upgrades copy it.
+The epoch stages only read it: `process_historical_roots_update` and `process_historical_summaries_update` hash it.
+So every construction site proves the field by `rfl`.
+`EpochFrame.of_validators` takes it last with a `by rfl` default, and the four sites that build the frame with `⟨…⟩` (`EpochFrame.refl`, a registry write and two registry appends) add one `rfl`; `EpochFrame.trans` composes the field.
 `processEpoch_stateRoots`, `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` follow. A kernel witness can then write each state's roots as `processSlot`'s term and chain across an epoch boundary without hashing a state (`PqRing.StateRootsCrossingControl`).
 
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
