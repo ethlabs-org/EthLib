@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The rise and fall premises of the honest core quorum
+
+pq-orbit-swarm task 457.
+
+- New: `quorum_of_genesis_sums` (`Proofs/HonestCoreQuorumRiseFall.lean`): `quorum_of_genesis_top` with `subsetRises` and `F` read from window sums. `subsetRises_of_sums` and `falls_of_sums` give the two premises.
+- New: `processBlock_capChanged_le` (same file): from PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch to compounding, by at most its `flagCredit` and its whistleblower share.
+- New premises (same file): `PenaltiesWithin`, `PartialsWithin`, `CreditsWithin` and `BlockCreditWithin`, pending task 459, and `HonestUnslashed`, the honesty model.
+- New: `penaltiesWithin_of_debits` and `blockCreditWithin_of_window` (same file) take task 459's lemmas in their stated shapes.
+
 ### A witness for the PQ honest-key premise
 
 pq-orbit-swarm task 434, part 2.

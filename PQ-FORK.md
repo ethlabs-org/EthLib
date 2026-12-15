@@ -9,6 +9,67 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## With drift, a 32 ETH core fails the honest core quorum margin at the carry bound (pq-orbit-swarm task 457)
+
+**Status: proved with open premises; the four window sums are premises pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
+Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
+`Proofs/HonestCoreQuorumRiseFall.lean` (new) discharges the rise premise `subsetRises` and the fall premise `F` of `quorum_of_genesis_top` on runs from genesis, through task 381's window ledger.
+`quorum_of_genesis_sums` is `quorum_of_genesis_top` with `R` and `F` read from the sums below.
+
+### The property that breaks
+
+With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F ≤ 3H`.
+A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 30,208 ETH`.
+That needs a 95.6% honest share at carry 0, and it **fails at every honest share at the carry bound of 6,144 ETH**.
+A capped core needs 70.7%.
+
+Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
+`X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
+The margin is task 458's ([entry](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458)) with its `L = Top + 2R + E + cc` expanded.
+
+### The rise and the fall
+
+```text
+R = Cred + CORE_SIZE · windowTerm + B + openingSurplus x     (subsetRises_of_sums)
+F = Pen + Par + CORE_SIZE · windowTerm + positionsDeficit x  (falls_of_sums)
+B = blockFlagCredits + blockWhistleblower                    (blockCredits_eq)
+X_R = Cred + B,  X_F = Pen + Par
+```
+
+- `windowTerm` is the downward band plus the upward band, 1.5 ETH on mainnet. A member's effective balance can move by both bands while its balance does not, so every member of the core is charged it.
+- `Cred`, `Pen` and `Par` are the credits, penalties and partial withdrawals of the core members over the window (task 459's (1), (2) and (3)).
+- `B` charges the switches to compounding. From PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch, by at most its flag credit and the whistleblower share of the validators it slashes (`processBlock_capChanged_le`). So `B` is charged once per block, not once per member.
+- `flagCredit` is the proposer's share of the growth of the recent flags, which task 459's `Run.proposerCredits_le` prices once per window.
+- The opening surplus and deficit are 0 at the first state of an epoch.
+
+### Mainnet figures
+
+The honest share that the margin needs, at `X_R = X_F = 0`:
+
+| Core | `C` | Carry `E = 0` | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) |
+|---|---|---|---|---|
+| 7,168 × 32 ETH | 229,376 ETH | 95.6% | 96.0% | fails at every share (100.07%) |
+| 7,168 × 2,048 ETH | 14,680,064 ETH | 70.6% | 70.6% | 70.7% |
+
+Assumptions:
+- `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024` from `Config.mainnet`. `Top` is 256 stakes, `⌈(7,168 + 1,024) / 32⌉`.
+- `cc = 512 ETH`, from 8,192 × 2,048 ETH / 32,768.
+- `x` is the first state of an epoch, so the opening terms are 0.
+- Task 459's terms count as 0. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
+
+The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
+The capped core keeps about 12.9 million ETH of slack at full honesty.
+The figures are arithmetic on these constants, not reached states.
+Whether `quorum_of_genesis_top` needs the band in both `R` and `F` with these multipliers is a separate question about task 458's statement. This entry leaves that statement unchanged.
+
+### Premises
+
+- `PenaltiesWithin`, `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `penaltiesWithin_of_debits` and `blockCreditWithin_of_window` take task 459's lemmas in their stated shapes.
+- `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
+- `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
+
+Old → new: no existing statement changes.
+
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
 
 **Status: decided controls; consistency witness `QuorumWitnessChecks` on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis. The three headlines stay premises not yet witnessed (pq-orbit-swarm task 465).**
@@ -227,6 +288,8 @@ The net rise `R` of task 429 bounds the whole core. A subset can rise while the 
 `rise_of_subsetRise` gives the net form from it, so task 457's discharge of `subsetRises` also covers `rises`. `window_rise_sum` already bounds any set, so it fits the discharge.
 
 ### Mainnet figures
+
+These figures assume no drift, `R = F = 0`. With the rise and fall of task 457, a 32 ETH core needs 95.6% at no carry and fails at every honest share at the carry bound ([entry](#with-drift-a-32-eth-core-fails-the-honest-core-quorum-margin-at-the-carry-bound-pq-orbit-swarm-task-457)).
 
 With no rise and no fall, an honest share `h` meets the margin when `(3h − 2) · B ≥ K'`. `review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean` decides the rows at `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` from `Config.mainnet` (pq-orbit fb56b74f1). The rows at 6,144 / 2,048, the former sizes, are historical arithmetic on literal sizes. They are arithmetic witnesses, not reached states.
 
