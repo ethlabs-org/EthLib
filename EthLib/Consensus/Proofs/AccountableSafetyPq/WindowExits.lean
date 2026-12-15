@@ -2956,8 +2956,9 @@ def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
 
 /-- **The last update of a ledger reads the end state's current core.**
 
-The run state after that update's slot is in the end state's epoch, and holds the update's read
-core as current; no epoch transition lies between the two. -/
+The run state after that update's slot is in the end state's epoch.
+
+It holds the update's read core as current, and no epoch transition lies between the two. -/
 theorem Run.CoreLedger.lastRead (window : RingWindow preset) {fork : Fork} (pq : .pq ≤ fork)
     {source state : BeaconState preset fork}
     {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
