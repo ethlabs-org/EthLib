@@ -117,18 +117,18 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
 
   They do not aggregate to the point at infinity, so their keys do not sum to zero either.
 
-  This is an assumption. -/
-  committeeKeys : ∀ (slot : Slot) (index : CommitteeIndex) committee,
+  This is an assumption, before PQ only: from PQ no honest vote is a BLS signature. -/
+  committeeKeys : fork < .pq → ∀ (slot : Slot) (index : CommitteeIndex) committee,
     computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
     state.slot.toNat ≤ slot.toNat + gap →
     index < getCommitteeCountPerSlot state (getCurrentEpoch state) →
     getBeaconCommittee state slot index = .ok committee → honestSigners honest committee ≠ [] →
     ∀ root, IsVoteRoot config payloadVote state slot index root →
       Signatures.Apart ((honestSigners honest committee).map key) (packBytes root)
-  /-- From Electra, the honest signatures of the vote of a slot of the gap do not cancel.
+  /-- From Electra to before PQ, the honest signatures of a slot vote of the gap do not cancel.
 
   This is an assumption. -/
-  slotKeys : .pectra ≤ fork → ∀ (slot : Slot) committees,
+  slotKeys : .pectra ≤ fork → fork < .pq → ∀ (slot : Slot) committees,
     computeEpochAtSlot preset slot = getCurrentEpoch state → slot < state.slot →
     state.slot.toNat ≤ slot.toNat + gap →
     (List.range (getCommitteeCountPerSlot state (getCurrentEpoch state)).toNat).mapM
@@ -586,12 +586,12 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
           committeeOk, List.ne_nil_of_mem (mem_honestSigners.mpr ⟨seated, honestIndex⟩)⟩
         (fun committee committeeListed signer domain root domained rooted => ?_)
         (fun domain root domained rooted =>
-          conditions.slotKeys electra slot committees sameEpoch before within listedOk
+          conditions.slotKeys electra beforePq slot committees sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted))
       swap
       · -- Each committee of the slot is read at a position below the count.
         obtain ⟨position, positionListed, read⟩ := mapM_ok_mem listedOk committee committeeListed
-        exact conditions.committeeKeys slot position.toUInt64 committee sameEpoch before within
+        exact conditions.committeeKeys beforePq slot position.toUInt64 committee sameEpoch before within
           (Uint64.toUInt64_lt_of_lt (List.mem_range.mp positionListed)) read signer root
           (voteRoot slot member 0 _ domain root (fun later => absurd electra later) domained
             rooted)
@@ -677,7 +677,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         -- Signatures that do not cancel come from keys that do not sum to zero.
         obtain ⟨domain, root, domained, rooted⟩ := rootOfVote slot 0
         exact Signatures.sum_ne_zero_of_apart (by simpa using someSigner)
-          (conditions.slotKeys electra slot committees sameEpoch before within listedOk
+          (conditions.slotKeys electra beforePq slot committees sameEpoch before within listedOk
             someSigner root (voteRoot slot member 0 0 domain root (fun _ => rfl) domained rooted)))
       (by rw [carried]; exact made)
     refine exists_signed_of_processBlock (by rw [proposerIs]; exact honestProposer)
@@ -766,7 +766,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         (fun _ => by rw [voteDataEq]; simp [electra]) (by rw [voteDataEq]; exact committeeOk)
         ?_ (fun electra' => absurd electra' electra) someSigner
         (fun domain root domained rooted =>
-          conditions.committeeKeys slot committeeIndex members sameEpoch before within below
+          conditions.committeeKeys beforePq slot committeeIndex members sameEpoch before within below
             committeeOk someSigner root
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted))
@@ -845,7 +845,7 @@ theorem exists_honestBlock_gathersVotes [LawfulSszType (BeaconBlockBody preset f
         -- Signatures that do not cancel come from keys that do not sum to zero.
         obtain ⟨domain, root, domained, rooted⟩ := rootOfVote slot committeeIndex
         exact Signatures.sum_ne_zero_of_apart (by simpa using someSigner)
-          (conditions.committeeKeys slot committeeIndex _ sameEpoch before within below membersOk
+          (conditions.committeeKeys beforePq slot committeeIndex _ sameEpoch before within below membersOk
             someSigner root
             (voteRoot slot member committeeIndex committeeIndex domain root (fun _ => rfl)
               domained rooted)))
