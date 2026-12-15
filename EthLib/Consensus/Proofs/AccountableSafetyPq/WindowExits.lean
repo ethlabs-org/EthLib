@@ -364,6 +364,32 @@ theorem mem_keysAt_justificationVoters {fork : Fork} (pq : .pq ≤ fork)
     exact ⟨v, List.mem_toFinset.mpr inVoters, w, read, rfl⟩
   · simp at inVoters
 
+/-- From PQ, the key of a member of a core the state holds is a key of that epoch's FFG voters. -/
+theorem mem_keysAt_of_heldCore {fork : Fork} (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {e : Epoch} {v : ValidatorIndex} {w : Validator}
+    (held : v ∈ heldCore pq state e) (read : state.validators.data[v.toNat]? = some w) :
+    w.pubkey ∈ keysAt state (justificationVoters state e) := by
+  classical
+  unfold heldCore at held
+  unfold keysAt justificationVoters
+  simp only [pq, ↓reduceDIte]
+  split at held
+  · rename_i attestingSet readOk
+    rw [readOk]
+    exact List.mem_toFinset.mpr (List.mem_filterMap.mpr
+      ⟨v, List.mem_toFinset.mp held, by simp [read]⟩)
+  · simp at held
+
+/-- From PQ, an unslashed member of a state's next core has its key in `nextRefKeys`. -/
+theorem mem_nextRefKeys_of_held {fork : Fork} (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {v : ValidatorIndex} {w : Validator}
+    (held : v ∈ heldCore pq state (getCurrentEpoch state + 1))
+    (read : state.validators.data[v.toNat]? = some w) (unslashed : ¬ SlashedAt state w.pubkey) :
+    w.pubkey ∈ nextRefKeys state := by
+  classical
+  unfold nextRefKeys
+  exact Finset.mem_filter.mpr ⟨mem_keysAt_of_heldCore pq held read, unslashed⟩
+
 /-- **The join side of a ledger, by key.**
 
 A position held at the end of a run from PQ was held at the start, under the same key there.
