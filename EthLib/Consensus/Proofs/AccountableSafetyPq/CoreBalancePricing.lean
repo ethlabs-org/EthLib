@@ -260,4 +260,62 @@ theorem slot_events_pq {checks : SignatureChecks} {z y : ForkedBeaconState prese
         pure, Except.pure, bind, Except.bind]
     exact Except.ok.inj (replayed.symm.trans stepEvents)
 
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, the penalty debits of a run over any positions `S` are at most `B` per epoch crossed.**
+
+`B` bounds the penalty debits over `S` of each epoch replay at a slot of the run.
+
+Blocks record no penalty or inactivity event, and a slot records at most one epoch replay. -/
+theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    (S : Finset Nat) {B : Nat}
+    (pass : ∀ {m : ForkedBeaconState preset}, Run config checks x m →
+      ∀ {cached : BeaconState preset m.fork} {post : BalanceReplay preset m.fork},
+        processSlot m.state = .ok cached →
+        epochBalanceReplay (config := config) (checks := checks) cached = .ok post →
+        ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum ≤ B) :
+    ∑ j ∈ S, (events.map (penaltyDebit j)).sum ≤ (epochAt y - epochAt x) * B := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    have prior := ih earlierOk
+    have grow : (epochAt m - epochAt x) * B ≤ (epochAt z - epochAt x) * B :=
+      Nat.mul_le_mul_right _ (by simp only [epochAt]; omega)
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      simp only [List.map_append, List.sum_append, Finset.sum_add_distrib]
+      cases step with
+      | block engine signed due ok =>
+        have free := Step.block_balanceEvents_no_penalties addedOk
+        have zero : ∀ j, (added.map (penaltyDebit j)).sum = 0 := fun j =>
+          List.sum_eq_zero fun _ member => by
+            obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+            simp [penaltyDebit, (free e inside).1, (free e inside).2]
+        simp only [zero, Finset.sum_const_zero, Nat.add_zero]
+        omega
+      | slot ok =>
+        rcases slot_events_pq ok forkM addedOk with rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+        · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
+          omega
+        · have one := pass pre cachedOk replayOk
+          have more : (epochAt m - epochAt x) * B + B = (epochAt z - epochAt x) * B := by
+            rw [← next, ← Nat.succ_mul]
+            congr 1
+            simp only [epochAt] at xm ⊢
+            omega
+          omega
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      omega
+
 end EthLib.Consensus
