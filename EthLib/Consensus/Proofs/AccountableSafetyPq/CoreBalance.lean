@@ -58,6 +58,22 @@ theorem minWeight_attained {x : ForkedBeaconState preset} :
       obtain ⟨m, first, rest, split, heldAt, price⟩ := minWeight_attained pre eq
       exact ⟨m, first, rest.snoc step, by rw [← split]; rfl, heldAt, price⟩
 
+/-! ## A key's price is its position's -/
+
+/-- From PQ, with distinct keys at `x`, a key of `x` is priced at its position at each later state.
+
+The registry keeps each position's key, and its keys stay distinct, along a run from PQ. -/
+theorem effectiveWeight_eq_effectiveAt_of_run {x s : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork) (run : Run config checks x s) (unique : PubkeysDistinct x.state)
+    {i : Nat} {v : Validator} (found : x.state.validators.data[i]? = some v) :
+    effectiveWeight s.state v.pubkey = effectiveAt s i := by
+  obtain ⟨kept, distinct⟩ :=
+    validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (.of_pq_le pq)
+  obtain ⟨w, located, key⟩ := validators_getElem?_of_validatorKeys_prefix kept found
+  rw [← key, effectiveWeight_of_member (distinct unique)
+    (by simpa using Array.mem_of_getElem? located)]
+  simp [effectiveAt, located]
+
 /-! ## The first state of the last epoch of a tail -/
 
 /-- A tail that ends in a later epoch than it starts enters that epoch by a slot.
