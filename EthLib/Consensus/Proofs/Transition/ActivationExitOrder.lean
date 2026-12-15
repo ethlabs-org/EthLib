@@ -2101,15 +2101,50 @@ theorem Run.eligibility_le_finalized {first last : ForkedBeaconState preset}
   intro i v found
   exact (run.activationExitDelay genesis).2.2.2.1 v (Array.mem_of_getElem? found)
 
-/-- **From genesis, a validator active at an epoch withdraws more than the delay after it.**
+/-- **From genesis, a validator that exits after an epoch withdraws more than the delay after it.**
 
 The epoch is at or after the PQ fork epoch once the state is at PQ.
 
-Then the validator's exit is after the epoch, and its withdrawable epoch waits the delay after that.
+Then the validator's withdrawable epoch waits the delay after its exit, so after the epoch.
 
-A PQ exit outside the queue is no exception: such a validator is not active at the epoch.
+Of the PQ exits outside the queue, one at the fork epoch is not after the epoch.
+
+One before entry still waits the delay (`ExitBeforeEntry`).
+
+What remains is a validator with no activation, such as the refund record of a legacy deposit.
 
 Without an assigned exit the withdrawable epoch is `FAR_FUTURE_EPOCH`. -/
+theorem Run.withdrawable_gt_of_exit_after {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first)
+    (fits : config.UpgradeDelayFits) {epoch : Epoch}
+    (late : .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ epoch)
+    (i : Nat) (v : Validator) (found : last.state.validators.data[i]? = some v)
+    (before : epoch < v.exitEpoch) :
+    epoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < v.withdrawableEpoch.toNat ∨
+      v.withdrawableEpoch = FAR_FUTURE_EPOCH ∨ v.activationEpoch = FAR_FUTURE_EPOCH := by
+  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
+  · exact .inr (.inl (run.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) far))
+  have exitAfter := UInt64.lt_iff_toNat_lt.mp before
+  rcases run.exit_withdrawable_delay genesis fits i v found far with delayed | ⟨pq, unq⟩
+  · exact .inl (by omega)
+  · rcases unq with unset | atFork | entry
+    · exact .inr (.inr unset)
+    · -- Its exit is the fork epoch, at or before the epoch.
+      rw [atFork] at before
+      exact absurd (UInt64.lt_of_lt_of_le before (late pq)) (UInt64.lt_irrefl _)
+    · -- It exits before it enters, and still waits the delay.
+      obtain ⟨-, -, unslashedEq, slashedLe⟩ := entry
+      cases slashed : v.slashed
+      · have := unslashedEq slashed
+        exact .inl (by omega)
+      · have := slashedLe slashed
+        exact .inl (by omega)
+
+/-- **From genesis, a validator active at an epoch withdraws more than the delay after it.**
+
+It is `Run.withdrawable_gt_of_exit_after`: an active validator has an activation and exits later.
+-/
 theorem Run.withdrawable_gt_of_active {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first)
@@ -2121,27 +2156,19 @@ theorem Run.withdrawable_gt_of_active {first last : ForkedBeaconState preset}
       v.withdrawableEpoch = FAR_FUTURE_EPOCH := by
   simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
   obtain ⟨entered, before⟩ := active
-  by_cases far : v.exitEpoch = FAR_FUTURE_EPOCH
-  · exact .inr (run.withdrawable_far_of_exit_far genesis v (Array.mem_of_getElem? found) far)
-  refine .inl ?_
-  have exitAfter := UInt64.lt_iff_toNat_lt.mp before
-  rcases run.exit_withdrawable_delay genesis fits i v found far with delayed | ⟨pq, unq⟩
-  · omega
-  · exfalso
-    rcases unq with unset | atFork | entry
-    · -- No activation: it is not active at any epoch.
-      rw [unset] at entered
-      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      have bounded := v.exitEpoch.toNat_lt
-      have enteredNat := UInt64.le_iff_toNat_le.mp entered
-      change v.exitEpoch.toNat < 2 ^ 64 at bounded
-      omega
-    · -- Its exit is the fork epoch, at or before the epoch.
-      rw [atFork] at before
-      exact absurd (UInt64.lt_of_lt_of_le before (late pq)) (UInt64.lt_irrefl _)
-    · -- It exits before it enters.
-      exact absurd (UInt64.lt_of_lt_of_le entry.1 (UInt64.le_trans entered
-        (UInt64.le_of_lt before))) (UInt64.lt_irrefl _)
+  rcases run.withdrawable_gt_of_exit_after genesis fits late i v found before with
+    gt | far | unset
+  · exact .inl gt
+  · exact .inr far
+  · -- No activation: it is not active at any epoch.
+    exfalso
+    rw [unset] at entered
+    have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    have bounded := v.exitEpoch.toNat_lt
+    have enteredNat := UInt64.le_iff_toNat_le.mp entered
+    have beforeNat := UInt64.lt_iff_toNat_lt.mp before
+    change v.exitEpoch.toNat < 2 ^ 64 at bounded
+    omega
 
 /-- Before PQ, each assigned exit reached from genesis waits the withdrawal delay.
 
