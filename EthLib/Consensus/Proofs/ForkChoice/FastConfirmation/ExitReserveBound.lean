@@ -1754,7 +1754,9 @@ theorem Run.upgradeCarries_le {g x p : ForkedBeaconState preset}
 
 `ForkEpochsSeparated` and two slots an epoch put a reached Electra before PQ.
 
-Then the step that reaches PQ does not reach Electra (`crossing_before_pq`), so `x` is from Electra. -/
+Then the step that reaches PQ does not reach Electra (`crossing_before_pq`).
+
+So `x` is from Electra. -/
 theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (order : ExitChurnOrder config)
     (separated : config.ForkEpochsSeparated) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -1767,6 +1769,7 @@ theorem Run.upgradeCarries_le_of_separated {g x p : ForkedBeaconState preset}
     (p.state.exitBalanceToConsume ep).toNat ≤ exitCapAt config preset T ∧
       (p.state.consolidationBalanceToConsume ep).toNat ≤ consolidationCapAt config preset T := by
   -- `p` is from Electra, and with two slots an epoch no slot is at the far future epoch.
+  --
   -- So Electra's epoch is below the far future, and `ForkEpochsSeparated` puts it before PQ.
   have separate : config.ELECTRA_FORK_EPOCH < config.PQ_FORK_EPOCH := by
     rcases separated.2.1 with lt | far

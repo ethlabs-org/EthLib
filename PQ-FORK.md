@@ -3222,6 +3222,7 @@ That bound is not justified by ordinary churn: the queue arithmetic below separa
   `Run.upgradeCarries_le_of_separated` and `Run.upgradeCarryExcess_le_of_separated` (pq-orbit-swarm task 449) drop it for `ForkEpochsSeparated` and two slots an epoch (`twoSlots_mainnet`, `twoSlots_minimal`): there the step that reaches PQ cannot also reach Electra (`crossing_before_pq`).
   What remains is a run that starts before Electra on a configuration with ELECTRA_FORK_EPOCH = PQ_FORK_EPOCH, which `ScheduledFrom` allows.
   A preset with one slot an epoch also leaves the case where both forks are at the far future epoch.
+  Outside `ForkEpochsSeparated` (for example Altair at genesis) or two slots an epoch, the bound also holds when Electra starts before PQ, but no theorem states it.
   There one slot runs both upgrades, and the Electra upgrade writes the churn fields at a state inside that slot that is not on the run.
   So `T` on the run's totals bounds nothing there.
   The bound is then false as stated: at `T` = 0 the exit cap is the 128 ETH floor.
