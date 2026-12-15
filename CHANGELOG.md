@@ -9,19 +9,33 @@ Not yet released.
 
 ### The ledger of a deposit from PQ
 
-New, no breaking change (pq-orbit-swarm task 420): from PQ a deposit amount is credited, or lost in exactly one of four cases.
+New, no breaking change (pq-orbit-swarm task 420): from PQ a validator deposit or deposit request that a successful step discards falls in exactly one of four cases.
 
 - New: `Proofs/Transition/DepositLedger.lean`.
   `processDepositRequest_pq_cases` and `processDepositRequest_pq_unchanged_iff` give the requests that change nothing (`DepositRequestRejected`).
   `applyPendingDeposit_pq_outcome`, `foldlM_applyPendingDeposit_pqTrace` and `processPendingDeposits_pq_ledger` give the pass: each applied deposit is credited (`PqDepositCredited`) or lost (`PqDepositLost`), and the balances plus the queue fall by exactly the lost amounts (`PqDepositsTrace`).
   `applyPendingDeposit_lost_judgedWhenApplied` shows that a lost deposit is judged where the pass applies it.
   `upgradeToPq_depositLedger` gives the upgrade.
-  `processPendingDeposits_postponedFront`, `processPendingDeposits_postponedDelay`, `passPendingDeposits_skipPostponed`, `passPendingDeposits_of_full`, `ReachesExitedValidator`, `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended` give the delay behind postponed deposits, from Electra on.
+  `processPendingDeposits_postponedFront`, `processPendingDeposits_postponedDelay`, `passPendingDeposits_skipPostponed`, `passPendingDeposits_of_full`, `ReachesExitedValidator`, `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended` give the position of a deposit behind postponed ones, from Electra on.
 - New: `Proofs/Transition/RefundInactive.lean`.
-  `legacyRefund_neverActive`: the refund record of a legacy deposit is never active and never an attesting candidate.
-  `isFullyWithdrawableValidator_of_execution` and `isFullyWithdrawableValidator_of_not_execution`: it pays out only to execution credentials.
-  `refund_followOn_status`: a later deposit to it waits until it is withdrawable, then tops it up.
-  `isActiveAt_eq_false_of_lateExit` and `not_mem_getAttestingCandidates` are the general steps.
+  `legacyRefund_neverActive`: the refund record of a legacy deposit is never active and never an attesting candidate, and keeps its withdrawable epoch unless it is slashed.
+  `isFullyWithdrawableValidator_of_execution` and `isFullyWithdrawableValidator_of_not_execution`: eligibility for a full withdrawal needs execution credentials.
+  `legacyRefund_followOn`: a later deposit to the record waits until it is withdrawable, then tops it up, given that the record is not slashed.
+  `refund_followOn_status` is its pointwise step, and `isActiveAt_eq_false_of_lateExit` and `not_mem_getAttestingCandidates` are the general steps.
+- New: `applyPendingDeposit_getElem?` (`EpochPending.lean`), the per-deposit step of `processPendingDeposits_getElem?`, which keeps its statement.
+- New: `Run.registryKept_of_sides` (`RegistryKept.lean`), `Run.registryKept` with no premise on the first state; `Run.registryKept` keeps its statement and delegates to it.
+- **Statement change** after the cross-family review of EthLib PR 190: the follow-on timing of the refund record is proved, not assumed.
+
+  ```text
+  old: refund_followOn_status (unmoved : holder.withdrawableEpoch.toNat =
+         holder.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) ...
+  new: legacyRefund_followOn (... the slot, pass and run of legacyRefund_neverActive ...)
+         (notSlashed : ∀ record, y.state.validators.data[u.validators.data.size]? = some record →
+           record.slashed = false) ...
+  ```
+
+  `refund_followOn_status` stays, with `unmoved`, as the pointwise step on a fixed record.
+  `legacyRefund_neverActive` gains the conjunct `later.slashed = true ∨ later.withdrawableEpoch = refund.withdrawableEpoch`.
 
 ### The PQ participation flag weights have names
 

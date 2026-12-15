@@ -313,7 +313,9 @@ At the start the second is in case (c).
 
 The first creates the validator of the key, and the second then tops it up.
 
-So a pass that applies both credits the second, although it was in case (c) at the start. -/
+So applying both in turn credits the second, although it was in case (c) at the start.
+
+The control assumes the two applies succeed; it builds no successful pass that applies both. -/
 theorem applyPendingDeposit_lost_judgedWhenApplied (pq : .pq ≤ fork)
     {state middle after : BeaconState preset fork} {first second : PendingDeposit}
     (matched : BalancesMatch state)
@@ -538,11 +540,15 @@ theorem processPendingDeposits_postponedFront {electra : .pectra ≤ fork}
   rw [pending]
   simp
 
-/-- **The exact delay of a deposit behind postponed ones.**
+/-- **The position of a deposit behind postponed ones.**
 
 Take a deposit at position `q` of the queue, and `M = MAX_PENDING_DEPOSITS_PER_EPOCH`.
 
-Run `n` epochs, with `n * M ≤ q`; between two passes the queue only grows at its end.
+Run `n` successful passes, with `n * M ≤ q`.
+
+The premise `appended` is that between two passes the queue only grows at its end.
+
+For PQ blocks and the PQ epoch stages other than the pass, `DepositsKept` gives that.
 
 Suppose that at each pass the first `M` deposits are finalized and postponed.
 
@@ -552,11 +558,15 @@ Then each pass moves the deposit `M` places closer to the front, and no closer.
 
 After `n` passes it is at position `q - n * M`.
 
-With `n = q / M` it is at position `q % M`, within the reads of the next pass.
+With `n = q / M` and `M > 0`, it is at position `q % M`, within the next pass's read limit.
 
-That pass reads it after the postponed ones ahead of it (`passPendingDeposits_skipPostponed`).
+This is a position, not processing in a given epoch.
 
-So a deposit behind `q` postponed deposits waits `q / M` more epochs than at the front. -/
+The next pass reads it only if the deposits ahead stay postponed.
+
+That pass then reads them, then it (`passPendingDeposits_skipPostponed`).
+
+It also needs no stop for finality, for the bridge deposits before Fulu, or for the churn. -/
 theorem processPendingDeposits_postponedDelay {electra : .pectra ≤ fork}
     (states mids : Nat → BeaconState preset fork) (passes : Nat)
     (computed : ∀ j < passes,

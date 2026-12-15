@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.DepositLedger
 public import EthLib.Consensus.Proofs.Transition.ActiveKept
 public import EthLib.Consensus.Proofs.Transition.PendingDepositActivity
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
+public import EthLib.Consensus.Proofs.Transition.RegistryKept
 
 /-!
 # Proofs: the refund record of a legacy deposit is never active, and pays out only to execution
@@ -111,6 +112,35 @@ private theorem slotLifecycle_epochTrace {fork : Base.Fork} {stages : List Epoch
     (fun _ _ _ _ ok => ⟨(EpochStage.action_cases.mp ok).registryLifecycle_atFork,
       (EpochStage.action_cases.mp ok).slot_eq⟩)
 
+/-- A step that keeps every existing validator at its index keeps the registry facts. -/
+private theorem RegistryKept.of_getElem? {fork post : Base.Fork} {s : BeaconState preset fork}
+    {t : BeaconState preset post}
+    (kept : ∀ (i : Nat) (v : Validator), s.validators.data[i]? = some v →
+      t.validators.data[i]? = some v) :
+    RegistryKept s t where
+  life := by
+    refine ⟨?_, fun i v found => ⟨v, kept i v found, .refl v⟩⟩
+    rcases Nat.eq_zero_or_pos s.validators.data.size with empty | nonempty
+    · omega
+    have last := kept _ _ (Array.getElem?_eq_getElem (Nat.sub_lt nonempty Nat.one_pos))
+    have := (Array.getElem?_eq_some_iff.mp last).1
+    omega
+  slashed i v found flag := ⟨v, kept i v found, flag⟩
+  withdrawable i v w found read _ := by
+    rw [kept i v found, Option.some.injEq] at read
+    subst read
+    exact ⟨UInt64.le_refl _, .inr rfl⟩
+
+/-- Pending deposits applied in turn keep the registry facts. -/
+private theorem registryKept_applyPendingDeposits {fork : Base.Fork}
+    {deposits : List PendingDeposit} {a b : BeaconState preset fork}
+    (computed : deposits.foldlM (applyPendingDeposit config checks) a = .ok b) :
+    RegistryKept a b :=
+  foldlM_ok_invariant (RegistryKept a)
+    (fun _ _ _ before ok => before.trans
+      (RegistryKept.of_getElem? fun _ _ found => applyPendingDeposit_getElem? ok found))
+    (RegistryKept.of_data rfl) computed
+
 /-! ## The refund record -/
 
 /-- **The refund record of a legacy deposit is never active, and never an attesting candidate.**
@@ -128,6 +158,8 @@ The record holds the bound key and the credentials of `d`, and has no activation
 It exits at the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
 At every state that a run reaches from the end of the slot, it keeps the exit epoch `e`.
+
+There its withdrawable epoch is still the one written at creation, unless it is slashed.
 
 There it is active at no epoch, and it is in no list of attesting candidates.
 
@@ -156,7 +188,8 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
       refund.withdrawableEpoch.toNat =
         (getCurrentEpoch s).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
       (∃ later, y.state.validators.data[u.validators.data.size]? = some later ∧
-        later.exitEpoch = refund.exitEpoch) ∧
+        later.exitEpoch = refund.exitEpoch ∧
+        (later.slashed = true ∨ later.withdrawableEpoch = refund.withdrawableEpoch)) ∧
       ∀ epoch, isActiveAt y.state epoch u.validators.data.size = false ∧
         ∀ candidates, getAttestingCandidates y.state epoch = .ok candidates →
           ∀ index ∈ candidates, index.toNat ≠ u.validators.data.size := by
@@ -186,20 +219,24 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
     rw [pushed, Array.getElem?_push_size]
   have exitEq : refund.exitEpoch = getCurrentEpoch s := epochAdded.trans epochU
   have set : refund.exitEpoch ≠ FAR_FUTURE_EPOCH := exitEq ▸ slotRun.epoch_ne_far
-  -- From `u'` to the end of the run, the record keeps its exit epoch.
+  -- From `u'` to the end of the run, the record keeps its exit epoch and its withdrawable epoch.
   have rest : (d :: later).foldlM (applyPendingDeposit config checks) u = .ok run.next := by
     have applies := run.applies
     rw [split, List.foldlM_append, reached] at applies
     exact applies
   rw [List.foldlM_cons, created] at rest
-  have toNext := (slotLifecycle_applyPendingDeposits rest).1
-  have toEpoched := (slotLifecycle_epochTrace tail).1
-  have toEnd : RegistryLifecycle u' y.state :=
-    toNext.trans ((RegistryLifecycle.of_data (state := run.next) (after := run.result) rfl).trans
-      (toEpoched.trans ((RegistryLifecycle.of_data (state := slotRun.epoched)
-        (after := slotRun.result) rfl).trans (afterwards.registryLifecycle_of_pq (Nat.le_refl _)))))
-  obtain ⟨final, foundY, life⟩ := toEnd.validators _ _ foundU'
+  have toEpoched : RegistryKept run.result slotRun.epoched :=
+    tail.transport (fun a b => RegistryKept a b) (fun _ => RegistryKept.of_data rfl)
+      (fun one two => one.trans two)
+      (fun _ _ _ _ computed => (EpochStage.action_cases.mp computed).registryKept)
+  have toEnd : RegistryKept u' y.state :=
+    (registryKept_applyPendingDeposits rest).trans
+      ((RegistryKept.of_data (s := run.next) (t := run.result) rfl).trans
+      (toEpoched.trans ((RegistryKept.of_data (s := slotRun.epoched) (t := slotRun.result)
+        rfl).trans (afterwards.registryKept_of_sides (.inr (Nat.le_refl _))))))
+  obtain ⟨final, foundY, life⟩ := toEnd.life.validators _ _ foundU'
   have finalExit : final.exitEpoch = refund.exitEpoch := life.exitEpoch set
+  have finalWithdrawable := (toEnd.withdrawable _ _ _ foundU' foundY set).2
   -- Activity up to the current epoch of `s` is kept, where the position held no validator.
   have keptSlot : ActiveKept (getCurrentEpoch s) s slotRun.result :=
     (activeKept_advanceSlot (advanceSlot_eq_result slotRun)).mono
@@ -211,7 +248,8 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
   have inactive : ∀ epoch, isActiveAt y.state epoch u.validators.data.size = false :=
     isActiveAt_eq_false_of_lateExit kept toU.1.size_le foundY
       (by rw [finalExit, exitEq]; exact UInt64.le_refl _)
-  refine ⟨refund, foundU', rfl, rfl, rfl, exitEq, ?_, ⟨final, foundY, finalExit⟩,
+  refine ⟨refund, foundU', rfl, rfl, rfl, exitEq, ?_, ⟨final, foundY, finalExit,
+    finalWithdrawable⟩,
     fun epoch => ⟨inactive epoch, fun _ computed =>
       not_mem_getAttestingCandidates (inactive epoch) computed⟩⟩
   show withdrawable.toNat = _
@@ -223,7 +261,9 @@ theorem legacyRefund_neverActive {s : BeaconState preset .pq}
 
 The sweep pays a whole balance only to a validator with execution credentials, 0x01 or 0x02.
 
-So a refund record with credentials 0x03 to 0xff is never fully withdrawable, at any epoch. -/
+So a refund record with credentials 0x03 to 0xff is never fully withdrawable, at any epoch.
+
+This is eligibility for a full withdrawal at a fixed record, not an executed sweep. -/
 theorem isFullyWithdrawableValidator_of_not_execution {validator : Validator} {balance : Gwei}
     (notExecution : hasExecutionWithdrawalCredential validator = false) (epoch : Epoch) :
     isFullyWithdrawableValidator .pq validator balance epoch = false := by
@@ -234,7 +274,9 @@ theorem isFullyWithdrawableValidator_of_not_execution {validator : Validator} {b
 
 The premise `execution` is that its credentials are execution ones, 0x01 or 0x02.
 
-From its withdrawable epoch on, a positive balance is fully withdrawable. -/
+From its withdrawable epoch on, a positive balance is fully withdrawable.
+
+This is eligibility for a full withdrawal at a fixed record, not an executed sweep. -/
 theorem isFullyWithdrawableValidator_of_execution {validator : Validator} {balance : Gwei}
     {epoch : Epoch} (execution : hasExecutionWithdrawalCredential validator = true)
     (due : validator.withdrawableEpoch ≤ epoch) (positive : 0 < balance) :
@@ -250,7 +292,7 @@ Let `w = e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
 The premise `unmoved` is that the withdrawable epoch of that validator is still `w`.
 
-Only a slashing moves it (`slash_validator`), so it holds while the record is not slashed.
+For the refund record on a run, `legacyRefund_followOn` proves it from the record not being slashed.
 
 At a pass whose current epoch is below `w` the deposit has the status of a postponed one.
 
@@ -289,5 +331,62 @@ theorem refund_followOn_status {fork : Base.Fork} {t : BeaconState preset fork}
     set (UInt64.toNat_inj.mp (same.trans rfl))
   simp only [Prod.mk.injEq, decide_eq_true_eq, decide_eq_decide, unmoved, next]
   omega
+
+/-- **A later deposit to the refund record waits until it is withdrawable, then tops it up.**
+
+Take the refund record of `legacyRefund_neverActive`, at a state that a run reaches after its slot.
+
+Let `e` be the current epoch of `s`, at which the record exits.
+
+The premise `notSlashed` is that the record is not slashed at that state.
+
+Let `w = e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+
+There a deposit that reaches the record is postponed while the current epoch is below `w`.
+
+From epoch `w` on it is withdrawn: the pass applies it outside the churn, and it tops up the record.
+-/
+theorem legacyRefund_followOn {s : BeaconState preset .pq}
+    (slotRun : AdvanceSlotRun config checks s) {input : BeaconState preset .pq}
+    (head : EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesBefore .pendingDeposits) slotRun.cached input)
+    (run : PendingDepositsRun config checks input (by decide))
+    (tail : EpochTrace (EpochStage.action config checks)
+      (EpochStage.stagesAfter .pendingDeposits) run.result slotRun.epoched)
+    {before later : List PendingDeposit} {d : PendingDeposit}
+    (split : run.applied = before ++ d :: later) {u u' : BeaconState preset .pq}
+    (reached : before.foldlM (applyPendingDeposit config checks) input = .ok u)
+    (created : applyPendingDeposit config checks u d = .ok u')
+    (legacy : isLegacyPubkey d.pubkey.bytes = true)
+    (credentials : d.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
+    (new : depositTargetPosition u d.pubkey d.withdrawalCredentials = none)
+    {y : ForkedBeaconState preset} (afterwards : Run config checks ⟨.pq, slotRun.result⟩ y)
+    {follow : PendingDeposit}
+    (reaches : depositTargetPosition y.state follow.pubkey follow.withdrawalCredentials =
+      some u.validators.data.size)
+    (notSlashed : ∀ record, y.state.validators.data[u.validators.data.size]? = some record →
+      record.slashed = false)
+    {nextEpoch : Epoch} (next : nextEpoch.toNat = (getCurrentEpoch y.state).toNat + 1)
+    {status : Bool × Bool}
+    (read : depositTargetStatus y.state nextEpoch follow.pubkey follow.withdrawalCredentials =
+      .ok status) :
+    status = (true, decide ((getCurrentEpoch s).toNat +
+        config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤ (getCurrentEpoch y.state).toNat)) ∧
+      ∀ after, applyPendingDeposit config checks y.state follow = .ok after →
+        PqDepositCredited y.state follow after := by
+  obtain ⟨refund, -, -, -, -, exitEq, withdrawableEq, ⟨final, foundY, finalExit, moved⟩, -⟩ :=
+    legacyRefund_neverActive slotRun head run tail split reached created legacy credentials new
+      afterwards
+  have same : final.withdrawableEpoch = refund.withdrawableEpoch := by
+    rcases moved with flag | same
+    · rw [notSlashed final foundY] at flag
+      cases flag
+    · exact same
+  have exitS : final.exitEpoch = getCurrentEpoch s := finalExit.trans exitEq
+  have result := refund_followOn_status (checks := checks) reaches foundY
+    (exitS ▸ slotRun.epoch_ne_far)
+    (by rw [same, withdrawableEq, exitS]) next read
+  rw [exitS] at result
+  exact result
 
 end EthLib.Consensus
