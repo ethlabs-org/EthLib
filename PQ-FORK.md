@@ -19,6 +19,8 @@ On the base branch the upgrade merges nothing (`compute_validators`, fork.md:126
 - **Conservation** (`upgradeToPq_conserved`, `upgradedValidator_kept`): balances, effective balances, slashed flags, credentials and activation epochs stay. The pending-deposit total falls only by task 420's case (d) (`upgradeToPq_depositLedger`). The exit and consolidation churn are carried (`upgradeToPq_departureQueues`).
 - **What leaves** (`upgradeToPq_exited_unregistered`, `upgradeToPq_activeStake`): a validator active before the upgrade and not after has no registration that the upgrade reads. From the upgrade epoch on, the active stake is that of the keyed validators. pq-orbit-swarm task 433 treats the validators that stay active.
 
+- **Premises not yet witnessed (pq-orbit-swarm task 438).** No kernel-checked state yet shows these premises holding together at one post-upgrade state. That applies to the summary `upgradeToPq_exits` and to the item-4 theorems: `getPendingPartialWithdrawals_loop_exiting`, `upgradeToPq_topUp_status`, `depositTargetStatus_of_exiting`, `upgradeToPq_source_threshold`, `upgradeToPq_source_below_threshold`, `passPendingConsolidations_moves`, `passPendingConsolidations_blocked` and `passPendingConsolidations_moves_zero`. `threshold_control` checks concrete validator records and the sweep test, not a full PQ state. A state-level witness is the follow-up under task 438.
+
 ### What happens to the queue entries of a validator that the upgrade exits
 
 Each of these entries is a staker's balance. In plain words:
