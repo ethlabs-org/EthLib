@@ -292,4 +292,60 @@ theorem balanceAt_le_of_not_upcoming_on_branch {g : ForkedBeaconState preset}
     (capped_of_run genesis history caps found) upOrIdle out
     (effectiveAt_le_capAt_of_run genesis toSt caps _) replayed
 
+/-- The due that the deep end bounds charge a key at an end: its fall there if `up` misses it.
+
+It is the key's own fall, so `EndsCovered`'s third conjunct holds for it at once.
+
+Its price reads `balanceAt_le_of_not_upcoming_on_branch`: the fall is at most an idle due. -/
+def idleFall (up : ForkedBeaconState preset → ValidatorIndex → Bool) (v : ValidatorIndex)
+    (z w : ForkedBeaconState preset) : ℕ :=
+  if up z v = false then effectiveAt z v.toNat - effectiveAt w v.toNat else 0
+
+/-- A key that `up` misses falls by at most its `idleFall`, at every end. -/
+theorem balanceAt_le_idleFall (up : ForkedBeaconState preset → ValidatorIndex → Bool)
+    {z : BeaconState preset .pq} {w : ForkedBeaconState preset} {v : ValidatorIndex}
+    (out : up ⟨.pq, z⟩ v = false) :
+    balanceAt z v.toNat ≤ effectiveAt w v.toNat + idleFall up v ⟨.pq, z⟩ w := by
+  simp only [idleFall, out, ↓reduceIte, balanceAt, effectiveAt]
+  omega
+
+/-- **At an end of a branch run, a missed key's `idleFall` is at most an idle due.**
+
+It is `balanceAt_le_of_not_upcoming_on_branch`, read as a bound on the due. -/
+theorem idleFall_le_idleDue_on_branch {g : ForkedBeaconState preset}
+    {b split last : BeaconState preset .pq} {windowEnd W : Epoch}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
+    (hysteresis : Hysteresis b)
+    (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
+    (fixed : windowEnd ≤ activityFixedEpoch b)
+    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+    {z : BeaconState preset .pq} {w : ForkedBeaconState preset}
+    (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (member : full.Contains (Step.slot computed))
+    (cross : getCurrentEpoch z < getCurrentEpoch w.state)
+    (within : z.RegistryWithinLimit)
+    {v : ValidatorIndex} {old : Validator} (found : z.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z < old.exitEpoch) (unslashed : old.slashed = false)
+    (upOrIdle : pinUpcomingAt z W v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (out : pinUpcomingAt z W v.toNat = false) :
+    ∃ events : List (BalanceEvent preset),
+      idleFall (fun x i => if pq : x.fork = .pq then
+          pinUpcomingAt (cast (congrArg (BeaconState preset) pq) x.state) W i.toNat else true)
+        v ⟨.pq, z⟩ w ≤ idleDue events v.toNat := by
+  obtain ⟨events, bound⟩ := balanceAt_le_of_not_upcoming_on_branch genesis bands caps activation
+    withdrawDelay delays lookahead toB toSplit hysteresis startSlot splitEpoch fixed full computed
+    member cross within found exits unslashed upOrIdle out
+  refine ⟨events, ?_⟩
+  simp only [idleFall, ↓reduceDIte, cast_eq, out, ↓reduceIte]
+  simp only [balanceAt, effectiveAt] at bound ⊢
+  omega
+
 end EthLib.Consensus.Models.Network
