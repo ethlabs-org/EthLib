@@ -353,6 +353,87 @@ theorem coreUpdate_stake_retained_le
   rw [eta]
   omega
 
+/-- **Fixpoint.** When every entrant is admitted, the new core is the target, as a set.
+
+It reads that the retained core has at most `CORE_SIZE` members.
+
+On a run from before PQ, `Run.attestingSetsSized_of_lt` gives that bound for the previous core,
+and the retained core is a part of it. -/
+theorem coreUpdate_core_eq_target
+    (candidatesOk : getAttestingCandidates state epoch = .ok candidates)
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core))
+    (retainedOk : coreRetained state pq epoch = .ok retained)
+    (targetOk : coreTarget config state pq epoch candidates = .ok target)
+    (ranked : inInactivityLeak state = .ok false ∨ retained = [])
+    (sized : retained.length ≤ config.CORE_SIZE.toNat)
+    (all : ∀ v ∈ target, v ∉ retained → v ∈ core) : ∀ v, v ∈ core ↔ v ∈ target := by
+  classical
+  obtain ⟨between, within⟩ :=
+    coreUpdate_core_between candidatesOk computed retainedOk targetOk ranked
+  obtain ⟨sorted, staying, staying', displaced, admitted, retainedNodup, sortedNodup, -, -,
+    inSorted, -, targetEq, stayingPerm, -, stayingEq, prefixOk, -, seats, -, corePerm⟩ :=
+    ranked_view candidatesOk computed retainedOk targetOk ranked
+  intro v
+  refine ⟨fun inCore => ?_, fun inTarget => ?_⟩
+  swap
+  · by_cases kept : v ∈ retained
+    · exact between v inTarget kept
+    · exact all v inTarget kept
+  rcases within v inCore with kept | inTarget
+  swap
+  · exact inTarget
+  by_contra vOut
+  have stayingLength : staying.length = retained.length := stayingPerm.length_eq
+  have stayingNodup : (staying' ++ displaced).Nodup :=
+    stayingEq ▸ stayingPerm.nodup_iff.mpr retainedNodup
+  have staying'Nodup : staying'.Nodup := (List.nodup_append.mp stayingNodup).1
+  have targetNodup : target.Nodup := targetEq ▸ sortedNodup.sublist (List.take_sublist _ _)
+  have admittedNew : ∀ a ∈ admitted, a ∉ retained := fun a member inRetained => by
+    have := (List.mem_filter.mp (prefixOk.subset member)).2
+    simp [inRetained] at this
+  have staying'Retained : ∀ x ∈ staying', x ∈ retained := fun x member =>
+    stayingPerm.mem_iff.mp (stayingEq ▸ List.mem_append_left _ member)
+  -- A target that is short holds every retained member.
+  by_cases short : sorted.length ≤ config.CORE_SIZE.toNat
+  · rw [targetEq, List.take_of_length_le short] at vOut
+    exact vOut (inSorted v kept)
+  have full : target.length = config.CORE_SIZE.toNat := by
+    rw [targetEq, List.length_take]; omega
+  -- The target's retained members and `v` stay, and every entrant is admitted.
+  set I := target.filter (retained.contains ·)
+  set E := target.filter (!retained.contains ·)
+  have splitT : target.length = I.length + E.length := List.length_eq_length_filter_add _
+  have inStaying' : ∀ x ∈ core, x ∈ retained → x ∈ staying' := fun x inCore' inRetained => by
+    rcases List.mem_append.mp (corePerm.mem_iff.mp inCore') with early | late
+    · exact early
+    · exact absurd inRetained (admittedNew x late)
+  have IStay : insert v I.toFinset ⊆ staying'.toFinset := by
+    intro x member
+    rcases Finset.mem_insert.mp member with rfl | inI
+    · exact List.mem_toFinset.mpr (inStaying' x inCore kept)
+    · obtain ⟨xTarget, xRetained⟩ := List.mem_filter.mp (List.mem_toFinset.mp inI)
+      have xRetained' : x ∈ retained := by simpa using xRetained
+      exact List.mem_toFinset.mpr (inStaying' x (between x xTarget xRetained') xRetained')
+  have EAdmit : E.toFinset ⊆ admitted.toFinset := by
+    intro x member
+    obtain ⟨xTarget, xNew⟩ := List.mem_filter.mp (List.mem_toFinset.mp member)
+    have xNew' : x ∉ retained := by simpa using xNew
+    rcases List.mem_append.mp (corePerm.mem_iff.mp (all x xTarget xNew')) with early | late
+    · exact absurd (staying'Retained x early) xNew'
+    · exact List.mem_toFinset.mpr late
+  have vNotI : v ∉ I.toFinset := fun member =>
+    vOut (List.mem_filter.mp (List.mem_toFinset.mp member)).1
+  have cardI := Finset.card_le_card IStay
+  have cardE := Finset.card_le_card EAdmit
+  rw [Finset.card_insert_of_notMem vNotI, List.toFinset_card_of_nodup (targetNodup.filter _),
+    List.toFinset_card_of_nodup staying'Nodup] at cardI
+  rw [List.toFinset_card_of_nodup (targetNodup.filter _)] at cardE
+  have admittedCard := List.toFinset_card_le admitted
+  rw [Nat.max_eq_left (by omega)] at seats
+  have sameI : (target.filter (retained.contains ·)).length = I.length := rfl
+  have sameE : (target.filter (!retained.contains ·)).length = E.length := rfl
+  omega
+
 end Ranked
 
 end EthLib.Consensus
