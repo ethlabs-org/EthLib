@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The honest core quorum for light cores reads the excluded stake at the source (pq-orbit-swarm task 458)
 
-**Status: proved with open premises `subsetRises` and `F` (pq-orbit-swarm task 457); premises not yet witnessed; same-family reader and cross-family review pending.**
+**Status: proved with open premises `subsetRises` and `F` (pq-orbit-swarm task 457); premises not yet witnessed; same-family reader done; cross-family review clean at a5bf9b5cb.**
 Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 `quorum_of_genesis` (task 429) stays as it is. `Proofs/HonestCoreQuorumLight.lean` (new) adds `quorum_of_genesis_top` beside it.
 
@@ -61,7 +61,7 @@ Old → new: no existing statement changes. `updateWritten_honestQuorum` and `qu
 
 ## CORE_SIZE 7,168 and ORBIT_SIZE 1,024 (pq-orbit fb56b74f1 and eda0e51e7, pq-orbit-swarm task 453)
 
-**Status: ported; cross-family review pending.**
+**Status: ported; cross-family review clean at a530ff164.**
 `Config.mainnet` sets `CORE_SIZE := 7168` and `ORBIT_SIZE := 2 ^ 10`, from 6,144 and 2,048 (pq-orbit fb56b74f1); `Config.minimal` inherits both, as configs/minimal.yaml does.
 `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` is 128 on mainnet and 16 on minimal, from 256 and 32 (pq-orbit eda0e51e7).
 The attesting set stays at 8,192, so every figure that reads only `CORE_SIZE + ORBIT_SIZE` is unchanged.
