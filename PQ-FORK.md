@@ -590,6 +590,24 @@ At 33.7M ETH of active stake the PQ period is 1,291 epochs with an empty orbit a
 The old entry loop `updateCore` stays as the rule before 5f07d0fe8, since the `review/pq-ring` model reads it; `computeCoreIndicesFrom_eq_updateCore` goes, because the two rules no longer agree.
 The reference cases of 8474b4377 replace EthLib's seven cases of the old rule; each control in CHANGELOG fails on the old rule.
 
+### A ranked core update is ordered (pq-orbit-swarm task 410)
+
+**Status: new lemmas, no statement change; cross-family review pending.**
+A *ranked* update passes the early return of an inactivity leak with a non-empty retained core.
+For one successful ranked update (`CoreDisplacementOrder.lean`, on `computeCoreIndicesFrom_ranked`, shared with task 411):
+
+- **No target incumbent is displaced** (`coreUpdate_displaced_not_mem_target`): a retained member that leaves the core is outside the target, `coreTarget`.
+- **Rank order** (`coreUpdate_admitted_rankLt`): each admitted entrant ranks before each displaced member at the epoch, so it weighs at least as much in the update's input state.
+- **Stake in the selection state** (`coreUpdate_stake_retained_le`): the new core's effective-balance stake is at least the retained core's, both read in the update's input state.
+  **This is not a bound across epochs.** Exits and balance changes can still lower core stake from one epoch to the next.
+- **Between and fixpoint** (`coreUpdate_core_between`, `coreUpdate_retained_mem_target_of_short`, `coreUpdate_core_eq_target`): the new core holds the target's retained members and lies in the retained core and the target.
+  A target shorter than `CORE_SIZE` holds every retained member.
+  When every entrant is admitted, the new core is the target as a set. That equality reads `|retained| ≤ CORE_SIZE`, which `Run.attestingSetsSized_of_lt` gives on a run from before PQ.
+- **Entrants** (`coreUpdate_admitted_facts`): each admitted entrant is active at the epoch, not slashed and not exiting in the input state.
+
+The leak's early return keeps the previous order without ranking or admitting, and is excluded. The upgrade's copy of one core into two epochs is a separate algorithm.
+Controls (`review/pq-ring/PqRing/CoreDisplacementOrderControl.lean`): an executable check of the real update on a constructed state, which displaces exactly its last-ranked member for an entrant that outranks it. A list model of the walk where popping the best-ranked member breaks the first three properties, never displacing breaks the fixpoint, and admitting exiting candidates breaks the last.
+
 ### The readers of "a core member is a candidate"
 
 `computeCoreIndicesFrom_spec` now says a core member is a candidate, or a member of the previous core, read by `getAttestingSet` at the epoch before, that is in the registry and active at the epoch.

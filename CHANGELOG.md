@@ -17,6 +17,15 @@ pq-orbit-swarm task 434. From PQ no state of a run from genesis holds a BLS publ
 - Changed: the last conjunct of `plausible_liveness_pq` gives each epoch end `z` as a prefix of the finalizing run: `∃ z (start : Run config .bls ⟨.pq, x⟩ z) (rest : Run config .bls z y), start.append rest = run ∧ …`, where `y` and `run` are the finalizing state and run.
 - New control: `PqHonestKeysControl.compress_head_ne_zero`, `skToPk_ne_requestPubkey` and `old_registered_false` (`review/pq-ring/PqRing/PqHonestKeysControl.lean`).
 
+### A ranked core update is ordered
+
+pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
+
+- New: `computeCoreIndicesFrom_ranked` and `mem_nonExiting_of_far` (`Proofs/CoreRankedUpdate.lean`): the ranked branch of `computeCoreIndicesFrom`, each list pinned to its computation (read by pq-orbit-swarm task 411).
+- New: `coreRetained` and `coreTarget` (`Proofs/CoreDisplacementOrder.lean`): the spec's retained core and target.
+- New: `coreUpdate_displaced_not_mem_target`, `coreUpdate_admitted_rankLt`, `coreUpdate_admitted_facts`, `coreUpdate_core_between`, `coreUpdate_retained_mem_target_of_short`, `coreUpdate_stake_retained_le` and `coreUpdate_core_eq_target` (same file): no target incumbent is displaced, every admitted entrant outranks every displaced member, the new core weighs at least the retained core in the input state, and the fixpoint.
+- New control: `review/pq-ring/PqRing/CoreDisplacementOrderControl.lean`.
+
 ### The upgrade's finality filter takes the specification's name
 
 pq-orbit c9ff9d9a8 names the first step of `upgrade_to_pq` `remove_unfinalized_pq_registrations`, with no change in behaviour.
