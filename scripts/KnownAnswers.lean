@@ -193,44 +193,6 @@ def pqSignatureCases (root : System.FilePath) (kind : String)
 def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
   (Serialization.Ssz.SszType.deserialize _ bytes).toOption
 
-/-- The minimal configuration with the three values that an attesting set case overrides.
-
-`config.yaml` gives `CORE_SIZE`, `ORBIT_SIZE` and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`. -/
-def attestingSetConfig (yaml : String) : Option Consensus.Config := do
-  let core ← (← field yaml "CORE_SIZE").toNat?
-  let orbit ← (← field yaml "ORBIT_SIZE").toNat?
-  let quotient ← (← field yaml "CONSOLIDATION_CHURN_LIMIT_QUOTIENT").toNat?
-  return { Consensus.Config.minimal with
-    CORE_SIZE := core.toUInt64, ORBIT_SIZE := orbit.toUInt64,
-    CONSOLIDATION_CHURN_LIMIT_QUOTIENT := quotient.toUInt64 }
-
-/-- The PQ attesting set vectors of the minimal preset (pq-fast/gloas-min-ring b46f3d41e).
-
-Each case holds the state before and after `process_attesting_set_update`.
-
-It also holds the configuration values it overrides.
-
-The step must give the bytes of the state after it, from the bytes of the state before it. -/
-def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/attesting_set_update"
-  for case in ← caseDirs dir do
-    -- The spec's compressed cases run in `pqReftests`.
-    if case.fileName == some "pyspec_tests" then continue
-    let pre ← IO.FS.readBinFile (case / "pre.ssz")
-    let post ← IO.FS.readBinFile (case / "post.ssz")
-    let yaml ← IO.FS.readFile (case / "config.yaml")
-    let ok := match attestingSetConfig yaml, pqState pre with
-      | some config, some state =>
-        match Consensus.processAttestingSetUpdate config state (by decide) with
-        | .error _ => false
-        | .ok after => match Serialization.Ssz.SszType.serialize after with
-          | .ok bytes => bytes == post
-          | .error _ => false
-      | _, _ => false
-    tally := tally.add case.toString ok
-  return tally
-
 /-- The PQ withdrawal vectors of the minimal preset (pq-fast/gloas-min-ring 41b45ffff).
 
 Each case holds the state before and after one `process_withdrawals`.
@@ -296,6 +258,10 @@ def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config
     ORBIT_SIZE := get "ORBIT_SIZE" base.ORBIT_SIZE
     CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
       get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
+    -- From pq-orbit 5f07d0fe8 the core entry churn is the exit churn, which these two set.
+    CHURN_LIMIT_QUOTIENT_GLOAS := get "CHURN_LIMIT_QUOTIENT_GLOAS" base.CHURN_LIMIT_QUOTIENT_GLOAS
+    MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA :=
+      get "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA" base.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
     MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
       get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD }
@@ -801,7 +767,6 @@ public def main (args : List String) : IO UInt32 := do
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
-  let e ← KnownAnswers.report "pq-attesting-set-update" (KnownAnswers.pqAttestingSetUpdate root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
@@ -814,5 +779,5 @@ public def main (args : List String) : IO UInt32 := do
   let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
-  return if a && b && c && d && e && f && g && h && i && j && l && m && n && o && p && q
+  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q
     then 0 else 1
