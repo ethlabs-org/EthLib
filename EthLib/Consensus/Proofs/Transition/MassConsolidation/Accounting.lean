@@ -250,7 +250,8 @@ theorem foldl_transfer_apply (b : ι → Nat) :
       exact (List.nodup_append.mp sources).1
     have fresh : e.1 ∉ es.map Prod.fst := by
       simp only [List.map_append, List.map_cons, List.map_nil] at sources
-      exact fun named => (List.nodup_append.mp sources).2.2 _ named _ (List.mem_singleton_self _) rfl
+      exact fun named =>
+        (List.nodup_append.mp sources).2.2 _ named _ (List.mem_singleton_self _) rfl
     have terminal' : ∀ f ∈ es, f.2.1 ∉ es.map Prod.fst := fun f member named =>
       terminal f (List.mem_append_left _ member)
         (by simp only [List.map_append]; exact List.mem_append_left _ named)
@@ -262,7 +263,8 @@ theorem foldl_transfer_apply (b : ι → Nat) :
       rw [List.filter_eq_nil_iff.mpr fun f member => by
         simp only [decide_eq_true_eq]
         intro same
-        exact terminal f (List.mem_append_left _ member) (by rw [same]; exact List.mem_map_of_mem eIn)]
+        exact terminal f (List.mem_append_left _ member)
+          (by rw [same]; exact List.mem_map_of_mem eIn)]
       rfl
     have targetNoOutflow : ∀ y, y ∉ es.map Prod.fst → outflowOf es y = 0 := by
       intro y absent
@@ -313,7 +315,8 @@ theorem transfer_conserved (xs : List ι) (unique : xs.Nodup) (b : ι → Nat)
       exact (List.nodup_append.mp sources).1
     have fresh : e.1 ∉ es.map Prod.fst := by
       simp only [List.map_append, List.map_cons, List.map_nil] at sources
-      exact fun named => (List.nodup_append.mp sources).2.2 _ named _ (List.mem_singleton_self _) rfl
+      exact fun named =>
+        (List.nodup_append.mp sources).2.2 _ named _ (List.mem_singleton_self _) rfl
     have terminal' : ∀ f ∈ es, f.2.1 ∉ es.map Prod.fst := fun f member named =>
       terminal f (List.mem_append_left _ member)
         (by simp only [List.map_append]; exact List.mem_append_left _ named)
@@ -343,6 +346,17 @@ theorem transfer_conserved (xs : List ι) (unique : xs.Nodup) (b : ι → Nat)
       (by rw [before]; exact fits e eIn)]
     exact ih sources' terminal' (fun f member => inside f (List.mem_append_left _ member))
       (fun f member => fits f (List.mem_append_left _ member))
+
+/-- A fold of transfers keeps the balance of an index that is no event's source or target. -/
+theorem foldl_transfer_unrelated {i : ι} :
+    ∀ {es : List (ι × ι × Nat)}, (∀ e ∈ es, i ≠ e.1 ∧ i ≠ e.2.1) →
+      ∀ b : ι → Nat, es.foldl transfer b i = b i
+  | [], _, _ => rfl
+  | e :: es, outside, b => by
+    obtain ⟨s, t⟩ := outside e List.mem_cons_self
+    rw [List.foldl_cons,
+      foldl_transfer_unrelated (fun f member => outside f (List.mem_cons_of_mem _ member))]
+    simp [transfer, s, t]
 
 /-- **Reordering transfers keeps every balance**, with distinct sources and no target a source.
 

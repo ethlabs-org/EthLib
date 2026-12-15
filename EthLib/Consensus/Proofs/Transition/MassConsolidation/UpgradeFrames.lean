@@ -237,20 +237,28 @@ theorem upgradeCredentials_registered {pre creds : BeaconState preset .hegota}
 
 /-! ## The second and third loops -/
 
-/-- The second loop keeps the credentials at every position. -/
+/-- The second loop keeps the credentials at every position.
+
+A transfer writes only the source's record, and `sourceRecord` keeps its credentials. -/
 private theorem applyUpgradeConsolidations_credentials {creds first : BeaconState preset .hegota}
-    {pairs : List (ValidatorIndex × ValidatorIndex)}
-    (fold : pairs.foldlM (fun b p => applyUpgradeConsolidation b p.1 p.2) creds = .ok first)
+    {transfers : List (ValidatorIndex × ValidatorIndex × Gwei)}
+    (fold : transfers.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) creds =
+      .ok first)
     {i : Nat} {w : Validator} (found : creds.validators.data[i]? = some w) :
     ∃ w', first.validators.data[i]? = some w' ∧
       w'.withdrawalCredentials = w.withdrawalCredentials := by
   refine (applyUpgradeConsolidations_invariant (pre := creds)
     (fun b => ∃ w', b.validators.data[i]? = some w' ∧
       w'.withdrawalCredentials = w.withdrawalCredentials)
-    (fun b source target d b1 b2 sv b' _ _ held _ inc zero svOk set => ?_) ⟨w, found, rfl⟩
-    fold).1
-  obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨_, rfl⟩ := setBalance_ok zero
+    (fun b source target amount b1 b2 sv bal b' _ _ held inc dec svOk _ _ set => ?_)
+    ⟨w, found, rfl⟩ fold).1
+  -- The two balance writes keep the registry.
+  obtain ⟨_, set1⟩ := increaseBalance_ok inc
+  obtain ⟨_, rfl⟩ := setBalance_ok set1
+  unfold decreaseBalance at dec
+  simp only [bind_ok_iff] at dec
+  obtain ⟨_, -, set2⟩ := dec
+  obtain ⟨_, rfl⟩ := setBalance_ok set2
   obtain ⟨u, uFound, uCreds⟩ := held
   by_cases same : source.toNat = i
   · subst same
@@ -259,7 +267,8 @@ private theorem applyUpgradeConsolidations_credentials {creds first : BeaconStat
     simp only [BeaconState.putBalance] at read
     rw [uFound, Option.some.injEq] at read
     subst read
-    exact uCreds
+    unfold sourceRecord
+    split <;> exact uCreds
   · refine ⟨u, ?_, uCreds⟩
     rw [setValidator_getElem?_ne set same]
     simpa [BeaconState.putBalance] using uFound
@@ -558,13 +567,14 @@ theorem processValidatorPqRegistrations_target {pre merged : BeaconState preset 
     processValidatorPqRegistrations_ok ok
   -- The applied target holds a threshold of the first loop.
   have contains : thresholds.contains e.2.toNat = true := by
-    unfold appliedConsolidations at applied
+    unfold appliedConsolidations appliedTransfers at applied
     rw [credsOk] at applied
     dsimp only at applied
     split at applied
     · rename_i st fold'
       obtain ⟨list, -, rfl, recorded, -⟩ := foldlM_applyCappedConsolidation_ok fold'
-      exact recorded e (by simpa using applied)
+      obtain ⟨t, member, rfl⟩ := List.mem_map.mp applied
+      exact recorded t member
     · cases applied
   obtain ⟨u, uFound, -, -⟩ := upgradeCredentials_positions credsOk found
   obtain ⟨x, xFound, -⟩ := applyUpgradeConsolidations_credentials firstFold uFound
@@ -655,7 +665,7 @@ theorem upgradeToPq_unkeyed {config : Config} {pre : BeaconState preset .hegota}
 
 The applied pairs are those of the state after the finality filter.
 
-The upgrade carries the merged balances, and only applied pairs move a balance. -/
+The upgrade carries the merged balances, and only applied transfers move a balance. -/
 theorem upgradeToPq_balance_of_unrelated {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {x : ValidatorIndex}
     (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
@@ -664,63 +674,87 @@ theorem upgradeToPq_balance_of_unrelated {config : Config} {pre : BeaconState pr
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   rw [upgradeToPq_balances ok merge]
   change balanceOf merged x = _
-  rw [balanceOf_mergeConsolidationRegistrations merge, unrelatedBalance outside,
+  rw [balanceOf_mergeConsolidationRegistrations merge, foldl_transfer_unrelated (fun e member =>
+      outside (e.1, e.2.1) (by
+        rw [← map_fst_transferEvents]; exact List.mem_map_of_mem member)),
     balanceOf_removeUnfinalizedRegistrations]
 
-/-- **An applied source ends the upgrade with no balance.**
+/-- **An applied source ends the upgrade with its balance less its amount** (b2ac52cef).
 
-The owners of the registrations are distinct, so no applied target is an applied source. -/
+The owners of the registrations are distinct, so no applied target is an applied source.
+
+A drained source ends with nothing; a partial one keeps the remainder. -/
 theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (owners : OwnersDistinct pre (by decide)) {e : ValidatorIndex × ValidatorIndex}
-    (applied : e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
-    ((post.balances.data[e.1.toNat]?).getD 0).toNat = 0 := by
+    (owners : OwnersDistinct pre (by decide)) {e : ValidatorIndex × ValidatorIndex × Nat}
+    (applied : e ∈ (appliedTransfers (removeUnfinalizedRegistrations pre)).map transferEvent) :
+    ((post.balances.data[e.1.toNat]?).getD 0).toNat = balanceOf pre e.1 - e.2.2 := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   rw [upgradeToPq_balances ok merge]
-  change balanceOf merged e.1 = 0
-  have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
-  have terminal := getConsolidationTargets_target_not_mem_sources
-    (ownersDistinct_removeUnfinalizedRegistrations owners)
-  rw [balanceOf_mergeConsolidationRegistrations merge,
-    foldl_move_apply ((sub.map _).nodup (getConsolidationTargets_sources_nodup _))
-      (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named))]
-  simp [List.mem_map_of_mem applied]
+  change balanceOf merged e.1 = _
+  obtain ⟨sources, terminal⟩ :=
+    appliedTransfers_sources_terminal (ownersDistinct_removeUnfinalizedRegistrations owners)
+  rw [balanceOf_mergeConsolidationRegistrations merge, foldl_transfer_apply _ sources terminal,
+    balanceOf_removeUnfinalizedRegistrations]
+  generalize (appliedTransfers (removeUnfinalizedRegistrations pre)).map transferEvent = events
+    at applied sources terminal ⊢
+  -- The source receives nothing, and sends only its own transfer.
+  have noIn : inflowOf events e.1 = 0 := by
+    unfold inflowOf
+    rw [List.filter_eq_nil_iff.mpr fun f member same =>
+      terminal f member (by rw [of_decide_eq_true same]; exact List.mem_map_of_mem applied)]
+    rfl
+  have out : outflowOf events e.1 = e.2.2 := by
+    have perm := List.perm_cons_erase applied
+    have nd := (perm.map Prod.fst).nodup_iff.mp sources
+    simp only [List.map_cons] at nd
+    have fresh : e.1 ∉ (events.erase e).map Prod.fst := (List.nodup_cons.mp nd).1
+    unfold outflowOf
+    rw [((perm.filter _).map _).sum_nat, List.filter_cons_of_pos (by simp),
+      List.filter_eq_nil_iff.mpr fun f member same =>
+        fresh (by rw [← of_decide_eq_true same]; exact List.mem_map_of_mem member)]
+    simp
+  rw [noIn, out, Nat.add_zero]
 
-/-- **Each applied target of the merge loop ends within the limit.**
+/-- **Each applied target of the merge loop ends at most at the cap.**
 
-A pair applies only when its target's balance, with its own source and earlier inflows, fits.
+A pair applies only when its target is below the cap, counting what it has received.
 
-A later pair into the same target applies only under the same check.
+Its amount is at most the room left below the cap.
 
-The proof reads only the balance check, so it holds for any eligibility predicate. -/
+The proof reads only the cap check, so it holds for any eligibility predicate. -/
 theorem cappedSelect_target_le (b : ValidatorIndex → Nat)
-    (eligible : ValidatorIndex × ValidatorIndex → Bool)
-    (limit : Nat) :
-    ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
-      (∀ q ∈ acc, b q.2 + inflow b acc q.2 ≤ limit) →
-      ∀ q ∈ cappedSelect b eligible limit acc l,
-        b q.2 + inflow b (cappedSelect b eligible limit acc l) q.2 ≤ limit
+    (eligible : ValidatorIndex × ValidatorIndex → Bool) (cap : Nat) :
+    ∀ (acc : List Transfer) (l : List (ValidatorIndex × ValidatorIndex)),
+      (∀ q ∈ acc, b q.2.1 + inflowOf acc q.2.1 ≤ cap) →
+      ∀ q ∈ cappedSelect b eligible cap acc l,
+        b q.2.1 + inflowOf (cappedSelect b eligible cap acc l) q.2.1 ≤ cap
   | acc, [], within => by simpa [cappedSelect] using within
   | acc, p :: l, within => by
     unfold cappedSelect
     split
     · rename_i holds
-      refine cappedSelect_target_le b eligible limit (acc ++ [p]) l fun q member => ?_
-      have flow : ∀ x, inflow b (acc ++ [p]) x =
-          inflow b acc x + if p.2 = x then b p.1 else 0 := by
+      have lt := holds.2
+      refine cappedSelect_target_le b eligible cap _ l fun q member => ?_
+      have flow : ∀ x, inflowOf (acc ++
+          [(p.1, p.2, min (b p.1) (cap - (b p.2 + inflowOf acc p.2)))]) x =
+          inflowOf acc x +
+            if p.2 = x then min (b p.1) (cap - (b p.2 + inflowOf acc p.2)) else 0 := by
         intro x
-        unfold inflow
+        unfold inflowOf
         by_cases same : p.2 = x <;> simp [List.filter_append, same]
       rw [flow]
+      have fill := Nat.min_le_right (b p.1) (cap - (b p.2 + inflowOf acc p.2))
       rcases List.mem_append.mp member with old | new
-      · by_cases same : p.2 = q.2
+      · by_cases same : p.2 = q.2.1
         · rw [ite_eq_left_of_eq_true _ _ (eq_true same), ← same]
           omega
         · rw [ite_eq_right_of_eq_false _ _ (eq_false same)]
           simpa using within q old
       · rw [List.mem_singleton.mp new, ite_eq_left_of_eq_true _ _ (eq_true rfl)]
+        dsimp only
         omega
-    · exact cappedSelect_target_le b eligible limit acc l within
+    · exact cappedSelect_target_le b eligible cap acc l within
 
 /-- **A validator in no applied pair keeps its effective balance through the pass.**
 
@@ -766,12 +800,16 @@ theorem processValidatorPqRegistrations_effectiveBalance {pre merged : BeaconSta
       (fun b : BeaconState preset .hegota =>
         b.validators.data[i.toNat]? = creds.validators.data[i.toNat]?)
       (fun b e b' member held step => ?_) rfl firstFold
-    obtain ⟨_, _, _, _, -, inc, zero, -, set⟩ := applyUpgradeConsolidation_ok step
+    obtain ⟨_, _, _, _, inc, dec, -, -, -, set⟩ := applyUpgradeConsolidation_ok step
     obtain ⟨_, set'⟩ := increaseBalance_ok inc
     obtain ⟨_, rfl⟩ := setBalance_ok set'
-    obtain ⟨_, rfl⟩ := setBalance_ok zero
+    unfold decreaseBalance at dec
+    simp only [bind_ok_iff] at dec
+    obtain ⟨_, -, set2⟩ := dec
+    obtain ⟨_, rfl⟩ := setBalance_ok set2
     have apart : e.1.toNat ≠ i.toNat := fun same =>
-      (outside e member).1 (UInt64.toNat_inj.mp same).symm
+      (outside (e.1, e.2.1) (mem_appliedConsolidations_of_transfer member)).1
+        (UInt64.toNat_inj.mp same).symm
     rw [setValidator_getElem?_ne set apart]
     simpa [BeaconState.putBalance] using held
   -- The third loop writes only applied targets.
@@ -812,13 +850,80 @@ theorem withdrawalMaxEffectiveBalance_pq_default {v w : Validator}
   rw [credentials, threshold]
   cases isCompoundingWithdrawalCredential v.withdrawalCredentials <;> simp +decide
 
+/-- **A transfer's source record keeps its effective balance or rounds the remainder down.**
+
+`sourceRecord` takes the smaller of the old effective balance and the rounded remainder.
+
+The rounded remainder is the remainder in whole increments.
+
+On the old-balance arm the old effective balance is at most that rounded remainder.
+
+That arm gives no bound on the remainder above the effective balance.
+
+Only the rounded arm gives the strict bound: the remainder exceeds it by less than one increment.
+
+The increment is positive, as `applyUpgradeConsolidation_ok` gives. -/
+theorem sourceRecord_effectiveBalance (epoch : Epoch) (bal : Gwei) (v : Validator)
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0) :
+    ((sourceRecord preset epoch bal v).effectiveBalance = v.effectiveBalance ∧
+        v.effectiveBalance.toNat ≤
+          bal.toNat - bal.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat) ∨
+      ((sourceRecord preset epoch bal v).effectiveBalance.toNat =
+          bal.toNat - bal.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat ∧
+        bal.toNat - (sourceRecord preset epoch bal v).effectiveBalance.toNat <
+          preset.EFFECTIVE_BALANCE_INCREMENT.toNat) := by
+  have positive : 0 < preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    have : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≠ 0 := fun zero =>
+      increment (UInt64.toNat_inj.mp (by simpa using zero))
+    omega
+  have rem : (bal % preset.EFFECTIVE_BALANCE_INCREMENT).toNat =
+      bal.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := UInt64.toNat_mod _ _
+  have rounded : (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT).toNat =
+      bal.toNat - bal.toNat % preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    rw [UInt64.toNat_sub_of_le _ _ (by
+      rw [UInt64.le_iff_toNat_le, rem]; exact Nat.mod_le _ _), rem]
+  have small := Nat.mod_lt bal.toNat positive
+  have record : (sourceRecord preset epoch bal v).effectiveBalance =
+      min v.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
+    unfold sourceRecord
+    split <;> rfl
+  rw [record, UInt64.min_def]
+  split
+  · rename_i le
+    rw [UInt64.le_iff_toNat_le, rounded] at le
+    exact .inl ⟨rfl, le⟩
+  · rename_i gt
+    refine .inr ⟨rounded, ?_⟩
+    rw [rounded]
+    have := Nat.mod_le bal.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+    omega
+
+/-- **The old-balance arm can leave a remainder an increment or more above the effective balance.**
+
+On mainnet the increment is 1 ETH.
+
+A source at effective balance 32 ETH and balance 35 ETH that moves 1 ETH keeps 34 ETH.
+
+Its record keeps the effective balance 32 ETH, so the remainder exceeds it by 2 ETH. -/
+theorem sourceRecord_kept_witness (epoch : Epoch) (v : Validator)
+    (eb : v.effectiveBalance = 32 * 10 ^ 9) :
+    (sourceRecord Preset.mainnet epoch (34 * 10 ^ 9) v).effectiveBalance = 32 * 10 ^ 9 ∧
+      Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ 34 * 10 ^ 9 - 32 * 10 ^ 9 := by
+  have record : (sourceRecord Preset.mainnet epoch (34 * 10 ^ 9) v).effectiveBalance =
+      min v.effectiveBalance
+        (34 * 10 ^ 9 - 34 * 10 ^ 9 % Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT) := by
+    unfold sourceRecord
+    split <;> rfl
+  rw [record, eb]
+  decide
+
 /-- **An unkeyed validator keeps its excess, unless it is an applied source** (option (a)).
 
 The pass returns no threshold for it, so it keeps its credentials and gets the Electra maximum.
 
 So its cap stays; it is no applied target, so its balance stays as well.
 
-An applied source ends with no balance (`upgradeToPq_balance_of_source`). -/
+An applied source ends with its balance less its amount (`upgradeToPq_balance_of_source`). -/
 theorem upgradeToPq_excess_unkeyed {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
     {v : Validator} (found : pre.validators.data[i.toNat]? = some v)
@@ -901,13 +1006,14 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
   -- The applied target recorded a threshold in the first loop.
   have contains : thresholds.contains e.2.toNat = true := by
     have applied' := applied
-    unfold appliedConsolidations at applied'
+    unfold appliedConsolidations appliedTransfers at applied'
     rw [credsOk] at applied'
     dsimp only at applied'
     split at applied'
     · rename_i st fold'
       obtain ⟨list, -, rfl, recorded, -⟩ := foldlM_applyCappedConsolidation_ok fold'
-      exact recorded e (by simpa using applied')
+      obtain ⟨t, member, rfl⟩ := List.mem_map.mp applied'
+      exact recorded t member
     · cases applied'
   rw [Std.TreeMap.contains_eq_isSome_getElem?] at contains
   obtain ⟨t0, recorded⟩ := Option.isSome_iff_exists.mp contains
@@ -923,29 +1029,36 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
   have postBal : ((post.balances.data[e.2.toNat]?).getD 0).toNat = bal.toNat := by
     rw [upgradeToPq_balances ok merge, kept, firstBal]
     rfl
-  -- That balance fits the merge limit.
+  -- That balance is at most the cap of the merge loop (b2ac52cef).
   have fits : bal.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
     have owners' := ownersDistinct_removeUnfinalizedRegistrations owners
-    have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
-    have terminal := getConsolidationTargets_target_not_mem_sources owners'
-    have sources := (sub.map Prod.fst).nodup (getConsolidationTargets_sources_nodup _)
-    have terminal' : ∀ q ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
-        q.2 ∉ (appliedConsolidations (removeUnfinalizedRegistrations pre)).map Prod.fst :=
-      fun q member named => terminal q (sub.subset member) ((sub.map _).subset named)
+    obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal owners'
     have read : balanceOf merged e.2 = bal.toNat := by
       simp [balanceOf, kept, firstBal]
+    -- The applied pair is the pair of one applied transfer.
+    have applied' := applied
+    rw [← map_fst_transferEvents] at applied'
+    obtain ⟨t, tMem, tPair⟩ := List.mem_map.mp applied'
+    have into : t.2.1 = e.2 := by rw [← tPair]
+    -- The target sends nothing.
+    have noOut : outflowOf ((appliedTransfers (removeUnfinalizedRegistrations pre)).map
+        transferEvent) e.2 = 0 := by
+      unfold outflowOf
+      rw [List.filter_eq_nil_iff.mpr fun f member same => terminal t tMem (by
+        rw [into, ← of_decide_eq_true same]; exact List.mem_map_of_mem member)]
+      rfl
     rw [← read, balanceOf_mergeConsolidationRegistrations merge,
-      foldl_move_apply sources terminal',
-      ite_eq_right_of_eq_false _ _ (eq_false (terminal' e applied))]
-    have eq := appliedConsolidations_eq_cappedSelect owners' credsOk merge
+      foldl_transfer_apply _ sources terminal, noOut, Nat.sub_zero]
+    have eq := appliedTransfers_eq_cappedSelect owners' credsOk merge
     have bound := cappedSelect_target_le (balanceOf (removeUnfinalizedRegistrations pre))
       (fun q => thresholds.contains q.2.toNat &&
         activeAt (removeUnfinalizedRegistrations pre) q.1 &&
-        activeAt (removeUnfinalizedRegistrations pre) q.2) (mergeLimit preset) []
-      (getConsolidationTargets (removeUnfinalizedRegistrations pre)) (by simp) e (eq ▸ applied)
-    rw [← eq] at bound
-    simpa [mergeLimit] using bound
+        activeAt (removeUnfinalizedRegistrations pre) q.2) (mergeCap preset) []
+      (getConsolidationTargets (removeUnfinalizedRegistrations pre)) (by simp) t (eq ▸ tMem)
+    rw [← eq, into] at bound
+    unfold mergeCap at bound
+    omega
   -- The validator after the upgrade: compounding, with the recorded threshold.
   obtain ⟨u, uFound, -, compounding⟩ := processValidatorPqRegistrations_position pass
     (i := e.2.toNat) (v := v) found

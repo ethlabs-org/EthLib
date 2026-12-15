@@ -48,20 +48,21 @@ theorem getPendingPartialWithdrawals_ne_of_exiting {state : BeaconState preset f
   rw [isEligibleForPartialWithdrawals_eq_false_of_exiting exiting] at eligible
   cases eligible
 
-/-- A successful upgrade exits a moved source at the upgrade epoch, below `FAR_FUTURE_EPOCH`.
+/-- A successful upgrade exits a drained source at the upgrade epoch, below `FAR_FUTURE_EPOCH`.
 
 So no balance makes it eligible for a queued partial withdrawal.
+
+A source that keeps a remainder is not covered here (b2ac52cef).
 
 `ok` gives the bound: the upgrade reads the epoch after it. -/
 theorem upgradeToPq_exiting_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    {source : ValidatorIndex} (moved : movedAt pre source.toNat = true) :
     ∃ w, post.validators.data[source.toNat]? = some w ∧
       w.exitEpoch = getCurrentEpoch pre ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.withdrawableEpoch = getCurrentEpoch pre ∧
       ∀ balance, isEligibleForPartialWithdrawals preset w balance = false := by
-  obtain ⟨w, found, exit, withdrawable⟩ := upgradeToPq_epochs_of_moved ok selected
+  obtain ⟨w, found, exit, withdrawable⟩ := upgradeToPq_epochs_of_moved ok moved
   have below := upgradeToPq_epoch_lt ok
   have exiting : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rw [exit]
