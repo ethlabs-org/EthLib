@@ -251,4 +251,32 @@ theorem registered_after {x : BeaconState Preset.minimal .pq}
   simp only [getValidatorXmssPubkey, found, xmss]
   exact packBytes_xmssKey _
 
+/-! ## The premises that read the gap or an earlier fork -/
+
+/-- With a gap of 0, no slot is in the gap: it would be before the state's slot and not before. -/
+theorem not_in_gap {state : BeaconState Preset.minimal .pq} {slot : Slot}
+    (before : slot < state.slot) (within : state.slot.toNat ≤ slot.toNat + 0) : False := by
+  have := UInt64.lt_iff_toNat_lt.mp before
+  omega
+
+/-- After the upgrade, the slot is that of `heze`, 80. -/
+theorem slot_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : x.slot = 80 := by
+  unfold upgradeToPq at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨-, -, upgraded⟩ := ok
+  obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
+  obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
+  exact slot
+
+/-- After the upgrade, no validator of the eight is slashed. -/
+theorem unslashed_after {x : BeaconState Preset.minimal .pq}
+    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8)
+    {v : Validator} (found : x.validators.data[i]? = some v) : v.slashed = false := by
+  rw [validator_after ok hi, Option.some.injEq] at found
+  subst found
+  have heze8 : ∀ j < 8, ∀ h : j < heze.validators.data.size,
+      (heze.validators.data[j]'h).slashed = false := by decide +kernel
+  simpa [upgradePqKeys] using heze8 i hi _
+
 end EthLib.Consensus.HonestKeysWitness
