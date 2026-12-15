@@ -182,12 +182,6 @@ def AttestingSet.members {preset : Preset} (attestingSet : AttestingSet preset) 
     List ValidatorIndex :=
   Base.mergeSort (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList)
 
-/-- The members of an attesting set, by Lean core's sort. -/
-theorem AttestingSet.members_eq_mergeSort {preset : Preset} (attestingSet : AttestingSet preset) :
-    attestingSet.members =
-      (attestingSet.core.data.toList ++ attestingSet.orbit.data.toList).mergeSort := by
-  rw [AttestingSet.members, Base.mergeSort_eq]
-
 /-- The indices of the validators active in an epoch, in increasing order:
 
 a total reader that proofs state their properties with.
@@ -349,11 +343,6 @@ def keepNew (kept : List ValidatorIndex) (index : ValidatorIndex) : List Validat
 def sortedSet (indices : List ValidatorIndex) : List ValidatorIndex :=
   -- After the sort, equal indices are adjacent, so one pass drops the repeats.
   ((Base.mergeSort indices (· ≤ ·)).foldl keepNew []).reverse
-
-/-- The set of a list, by Lean core's sort. -/
-theorem sortedSet_eq (indices : List ValidatorIndex) :
-    sortedSet indices = ((indices.mergeSort (· ≤ ·)).foldl keepNew []).reverse := by
-  rw [sortedSet, Base.mergeSort_eq]
 
 /-- Whether a validator may join the activation queue.
 
