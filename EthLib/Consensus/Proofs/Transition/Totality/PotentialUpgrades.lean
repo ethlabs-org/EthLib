@@ -577,26 +577,40 @@ private def MergeShares (pre state : BeaconState preset .hegota) (epoch : Nat) :
   (∀ j : Nat, (state.validators.data[j]?).map Validator.slashed =
     (pre.validators.data[j]?).map Validator.slashed) ∧ shares state epoch ≤ shares pre epoch
 
-/-- A merge of one unslashed source keeps the flags and does not raise the shares.
+/-- A share is at most the balance when the effective balance is. -/
+private theorem potentialShare_le_balance {w : Validator} {x : Nat}
+    (le : w.effectiveBalance.toNat ≤ x) (epoch : Nat) : potentialShare w x epoch ≤ x := by
+  unfold potentialShare
+  split
+  · omega
+  · split
+    · exact Nat.le_refl _
+    · exact Nat.max_le.mpr ⟨Nat.le_refl _, le⟩
 
-The target gains at most the balance of the source in its share.
+/-- A transfer from an unslashed source keeps the flags and does not raise the shares (b2ac52cef).
 
-The source loses at least that balance from its share, since it is unslashed. -/
+The target gains at most the amount in its share.
+
+The source held at least the amount, and its share was at least its balance.
+
+Afterwards its effective balance is at most its remainder, so its share is at most that remainder.
+-/
 private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .hegota}
-    {epoch : Nat} {e : Epoch} {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    {epoch : Nat} {e : Epoch} {target source : ValidatorIndex} {a sb bal : Gwei} {sv : Validator}
     (held : MergeShares pre b epoch)
     (unslashed : ∀ v, pre.validators.data[source.toNat]? = some v → v.slashed = false)
-    (balance : getBalance b source = .ok d)
-    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
-    (found : getValidator b2 source = .ok sv)
-    (set : b2.setValidator source
-      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3) :
+    (balance : getBalance b source = .ok sb) (fits : a ≤ sb)
+    (inc : increaseBalance b target a = .ok b1) (dec : decreaseBalance b1 source a = .ok b2)
+    (found : getValidator b2 source = .ok sv) (balOk : getBalance b2 source = .ok bal)
+    (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b3) :
     MergeShares pre b3 epoch := by
-  obtain ⟨insideT, fits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-  obtain ⟨insideS, rfl⟩ := setBalance_ok zero
+  obtain ⟨insideT, sumFits, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, rfl⟩ := decreaseBalance_eq_ok_iff.mp dec
   -- The balance writes keep the registry.
-  have read : b.validators.data[source.toNat]? = some sv := getValidator_eq_ok_iff.mp found
+  have read : b.validators.data[source.toNat]? = some sv := by
+    simpa [BeaconState.putBalance] using getValidator_eq_ok_iff.mp found
   have readBalance := getBalance_eq_ok_iff.mp balance
+  have balRead := getBalance_eq_ok_iff.mp balOk
   -- The merge keeps the flags of the Heze state, so the source is unslashed.
   have flag : sv.slashed = false := by
     have same := held.1 source.toNat
@@ -613,9 +627,9 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
   obtain ⟨insideV, rfl⟩ := setValidator_ok set
   have insideSource : source.toNat < b.validators.data.size :=
     (Array.getElem?_eq_some_iff.mp read).1
-  -- The target gains the balance of the source.
-  have gained : shares (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d))
-      epoch ≤ shares b epoch + d.toNat := by
+  -- The target gains the amount.
+  have gained : shares (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + a))
+      epoch ≤ shares b epoch + a.toNat := by
     unfold shares
     refine sum_range_le_add (index := target.toNat) (fun j other => ?_) ?_ _
     · unfold shareAt
@@ -627,44 +641,100 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
       | none => exact Nat.zero_le _
       | some validator =>
         simp only [Option.map_some, Option.getD_some]
-        rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt sumFits]
         exact potentialShare_add_le validator _ _ epoch
-  -- The source then loses its whole share, which is at least that balance.
-  have size : (((b.putBalance target.toNat insideT
-      (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0).putValidator
-        source.toNat insideV
-        { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e }).validators.data.size =
-      b.validators.data.size := by
-    simp [BeaconState.putValidator, BeaconState.putBalance]
+  -- The source's balance after the gain, at least `sb`, so at least the amount.
+  have insideS' : source.toNat < b.balances.data.size := by
+    simpa [BeaconState.putBalance] using insideS
+  have raisedS : ((b.balances.data.set target.toNat (b.balances.data[target.toNat] + a)
+      insideT)[source.toNat]'(by simpa using insideS')).toNat =
+        sb.toNat + if target.toNat = source.toNat then a.toNat else 0 := by
+    have sbRead : b.balances.data[source.toNat] = sb := by
+      simpa [Array.getElem?_eq_getElem insideS'] using readBalance
+    by_cases same : target.toNat = source.toNat
+    · have eqv : target = source := UInt64.toNat_inj.mp same
+      subst eqv
+      simp only [ite_true, Array.getElem_set_self]
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt sumFits]
+      exact congrArg (· + a.toNat) (congrArg UInt64.toNat sbRead)
+    · simp only [same, ite_false, Array.getElem_set_ne insideT (by simpa using insideS') same,
+        sbRead, Nat.add_zero]
+  have fitsNat : a.toNat ≤ sb.toNat := UInt64.le_iff_toNat_le.mp fits
+  -- What the source holds after its transfer.
+  have balNat : bal.toNat = sb.toNat + (if target.toNat = source.toNat then a.toNat else 0) -
+      a.toNat := by
+    have := balRead
+    simp only [BeaconState.putBalance, Array.getElem?_set_self, Option.some.injEq] at this
+    rw [← this, Uint64.toNat_saturatingSub, raisedS]
+  have record : (sourceRecord preset e bal sv).effectiveBalance.toNat ≤ bal.toNat := by
+    have eq : (sourceRecord preset e bal sv).effectiveBalance =
+        min sv.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
+      unfold sourceRecord
+      split <;> rfl
+    have le : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+      exact Nat.mod_le _ _
+    have sub : (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ bal.toNat := by
+      rw [UInt64.toNat_sub_of_le _ _ le]
+      omega
+    rw [eq]
+    exact Nat.le_trans (UInt64.le_iff_toNat_le.mp Std.min_le_right) sub
+  have slashedKept : (sourceRecord preset e bal sv).slashed = sv.slashed := by
+    unfold sourceRecord
+    split <;> rfl
+  -- The source then loses at least the amount from its share.
   have lost : shares (((b.putBalance target.toNat insideT
-      (b.balances.data[target.toNat] + d)).putBalance source.toNat insideS 0).putValidator
-        source.toNat insideV
-        { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e }) epoch +
-        d.toNat ≤
-      shares (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + d)) epoch := by
+      (b.balances.data[target.toNat] + a)).putBalance source.toNat insideS
+        (Uint64.saturatingSub (b.putBalance target.toNat insideT
+          (b.balances.data[target.toNat] + a)).balances.data[source.toNat] a)).putValidator
+        source.toNat insideV (sourceRecord preset e bal sv)) epoch + a.toNat ≤
+      shares (b.putBalance target.toNat insideT (b.balances.data[target.toNat] + a)) epoch := by
     unfold shares
+    have size : (((b.putBalance target.toNat insideT
+        (b.balances.data[target.toNat] + a)).putBalance source.toNat insideS
+          (Uint64.saturatingSub (b.putBalance target.toNat insideT
+            (b.balances.data[target.toNat] + a)).balances.data[source.toNat] a)).putValidator
+          source.toNat insideV (sourceRecord preset e bal sv)).validators.data.size =
+        (b.putBalance target.toNat insideT
+          (b.balances.data[target.toNat] + a)).validators.data.size := by
+      simp [BeaconState.putValidator, BeaconState.putBalance]
     rw [size]
-    refine sum_range_add_le (index := source.toNat) insideSource (fun j other => ?_) ?_
+    refine sum_range_add_le (index := source.toNat) (by simpa [BeaconState.putBalance] using
+      insideSource) (fun j other => ?_) ?_
     · unfold shareAt
       simp [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, Ne.symm other]
-    · unfold shareAt
-      simp only [BeaconState.putValidator, BeaconState.putBalance]
-      simp [Array.getElem?_set, read, potentialShare_empty]
-      refine Nat.le_trans ?_ (le_potentialShare flag _ epoch)
-      by_cases same : target.toNat = source.toNat
-      · simp only [same, ite_true, Option.map_some, Option.getD_some] at fits ⊢
-        rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
-        omega
-      · simp only [same, ite_false]
-        rw [readBalance]
-        exact Nat.le_refl _
+    · have after : shareAt (((b.putBalance target.toNat insideT
+          (b.balances.data[target.toNat] + a)).putBalance source.toNat insideS
+            (Uint64.saturatingSub (b.putBalance target.toNat insideT
+              (b.balances.data[target.toNat] + a)).balances.data[source.toNat] a)).putValidator
+            source.toNat insideV (sourceRecord preset e bal sv)) epoch source.toNat =
+          potentialShare (sourceRecord preset e bal sv) bal.toNat epoch := by
+        have := balRead
+        simp only [BeaconState.putBalance] at this
+        unfold shareAt
+        simp [BeaconState.putValidator, BeaconState.putBalance, this]
+      have before : shareAt (b.putBalance target.toNat insideT
+          (b.balances.data[target.toNat] + a)) epoch source.toNat =
+          potentialShare sv (sb.toNat + if target.toNat = source.toNat then a.toNat else 0)
+            epoch := by
+        unfold shareAt
+        rw [← raisedS]
+        simp only [BeaconState.putBalance]
+        simp [read]
+        rw [Array.getElem?_eq_getElem (by simpa using insideS')]
+        rfl
+      rw [after, before]
+      have low := potentialShare_le_balance record epoch
+      have high := le_potentialShare flag
+        (sb.toNat + if target.toNat = source.toNat then a.toNat else 0) epoch
+      omega
   have bound := held.2
   refine ⟨fun j => ?_, by omega⟩
   rw [← held.1 j]
   simp only [BeaconState.putValidator, BeaconState.putBalance]
   by_cases same : source.toNat = j
   · subst same
-    simp [read]
+    simp [read, slashedKept]
   · simp [same]
 
 /-- Writing a validator keeps what the merge keeps, with its effective balance bounded.
@@ -751,17 +821,16 @@ private theorem mergeConsolidationRegistrations_shares_le {pre merged : BeaconSt
         ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false)
     (epoch : Nat) : shares merged epoch ≤ shares pre epoch := by
   have start : MergeShares pre pre epoch := ⟨fun _ => rfl, Nat.le_refl _⟩
-  refine (mergeConsolidationRegistrations_invariant (fun b => MergeShares pre b epoch)
+  refine (mergeConsolidationRegistrations_invariant_fits (fun b => MergeShares pre b epoch)
     (fun _ _ _ _ _ _ held read set written => held.registration_step read set written) ?_ start
     ok).1.2
-  intro b source target d b1 b2 sv b' member _ held balance inc zero found set
+  intro b source target a sb b1 b2 sv bal b' member _ held balance fits inc dec found balOk _ set
   -- The source's consolidation entry names it, so it is unslashed.
-  obtain ⟨r, rIn, entry, named, -⟩ :=
-    getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist pre).subset member)
+  obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _ member
   have source := unslashed r rIn entry
   dsimp only at named
   rw [named] at source
-  exact held.source_step source balance inc zero found set
+  exact held.source_step source balance fits inc dec found balOk set
 
 /-- The upgrade to PQ does not raise the supply potential at any epoch.
 

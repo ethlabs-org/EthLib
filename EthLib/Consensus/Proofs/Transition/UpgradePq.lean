@@ -788,8 +788,9 @@ private theorem mergeFrame_decreaseBalance {s t : BeaconState preset .hegota} {i
 
 Each is a source, its target and the amount moved (b2ac52cef, fork.md :182–193).
 
-They are the pairs of `getConsolidationTargets` whose target holds a threshold, whose source and
-target are active, and whose target is below `MAX_EFFECTIVE_BALANCE_PQ` when its turn comes.
+They are the pairs of `getConsolidationTargets` whose target holds a threshold.
+
+Their source and target are active, and their target is below `MAX_EFFECTIVE_BALANCE_PQ` in turn.
 
 An applied transfer may move nothing, when the source has no balance; a skipped pair is absent.
 
@@ -846,8 +847,9 @@ def sourceRecord (preset : Preset) (epoch : Epoch) (balance : Gwei) (v : Validat
 
 /-- One pass of the second loop skips its pair, or applies it and appends its transfer.
 
-It applies the pair only when its target recorded a threshold, both are active (fe6624861), and the
-target is below `MAX_EFFECTIVE_BALANCE_PQ` (b2ac52cef).
+It applies the pair only when its target recorded a threshold and both are active (fe6624861).
+
+The target must also be below `MAX_EFFECTIVE_BALANCE_PQ` (b2ac52cef).
 
 The amount is the source's balance, or the target's room below that cap if smaller. -/
 theorem applyCappedConsolidation_ok {thresholds : Std.TreeMap Nat Gwei}
@@ -1502,6 +1504,69 @@ theorem mergeConsolidationRegistrations_invariant {pre merged : BeaconState pres
       write b i v w b' (slot.trans (firstSlot.trans credsSlot)) held vOk set written) held
     secondFold
   exact ⟨held, mergedSlot.trans (firstSlot.trans credsSlot)⟩
+
+/-- The invariant of the three loops, read over the capped loop (b2ac52cef).
+
+Each transfer also reads its source's balance `sb` in the state it starts from.
+
+The amount is at most `sb`, since the loop moves `min(sb, room)`.
+
+A pair that applies is a pair of `getConsolidationTargets`. -/
+theorem mergeConsolidationRegistrations_invariant_fits {pre merged : BeaconState preset .hegota}
+    (P : BeaconState preset .hegota → Prop)
+    (write : ∀ b i v w b', b.slot = pre.slot → P b →
+      getValidator b i = .ok v → b.setValidator i w = .ok b' →
+      ThresholdWrite ((appliedConsolidations pre).map (·.2)) (upgradeValidatorRegistrations pre)
+        b i v w → P b')
+    (move : ∀ b source target amount sb b1 b2 sv bal b',
+      (source, target) ∈ getConsolidationTargets pre → b.slot = pre.slot → P b →
+      getBalance b source = .ok sb → amount ≤ sb →
+      increaseBalance b target amount = .ok b1 → decreaseBalance b1 source amount = .ok b2 →
+      getValidator b2 source = .ok sv → getBalance b2 source = .ok bal →
+      preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0 →
+      b2.setValidator source (sourceRecord preset (getCurrentEpoch pre) bal sv) = .ok b' → P b')
+    (start : P pre) (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    P merged ∧ merged.slot = pre.slot := by
+  obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp ok
+  unfold processValidatorPqRegistrations at pass
+  simp only [bind_ok_iff] at pass
+  obtain ⟨⟨creds, thresholds⟩, credsOk, ⟨first, applied⟩, fold, raise⟩ := pass
+  have named : appliedTransfers pre = applied := by
+    simp only [appliedTransfers, credsOk, fold]
+  obtain ⟨held, credsSlot, good⟩ := upgradeCredentials_invariant P write start credsOk
+  obtain ⟨-, -, targets, -, -, -⟩ := upgradeCredentials_frame credsOk
+  rw [targets] at fold
+  -- Each pass of the capped loop skips its pair, or applies one transfer of at most `sb`.
+  obtain ⟨held, firstSlot⟩ := foldlM_ok_invariant_of_mem
+    (fun st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei) =>
+      P st.1 ∧ st.1.slot = pre.slot)
+    (fun st p st' member ⟨held, slot⟩ step => by
+      obtain ⟨b, acc⟩ := st
+      obtain ⟨b', acc'⟩ := st'
+      dsimp only at held slot ⊢
+      rcases applyCappedConsolidation_ok step with
+        ⟨rfl, -⟩ | ⟨-, -, -, tb, sb, -, -, sbOk, moved, -⟩
+      · exact ⟨held, slot⟩
+      obtain ⟨b1, b2, sv, bal, inc, dec, svOk, balOk, nonzero, set⟩ :=
+        applyUpgradeConsolidation_ok moved
+      have epoch : getCurrentEpoch b = getCurrentEpoch pre := by
+        simp only [getCurrentEpoch, slot]
+      have fits : min sb (preset.MAX_EFFECTIVE_BALANCE_PQ - tb) ≤ sb := by
+        rw [UInt64.min_def]
+        split
+        · exact UInt64.le_refl _
+        · rename_i above
+          exact UInt64.le_of_lt (UInt64.not_le.mp above)
+      exact ⟨move b p.1 p.2 _ sb b1 b2 sv bal b' member slot held sbOk fits inc dec svOk balOk
+        nonzero (by rw [← epoch]; exact set), (applyUpgradeConsolidation_slot moved).trans slot⟩)
+    ⟨held, credsSlot⟩ fold
+  have applyTargets : applied.map (·.2.1) = (appliedConsolidations pre).map (·.2) := by
+    simp [appliedConsolidations, named, List.map_map, Function.comp_def]
+  rw [applyTargets] at raise
+  obtain ⟨held, mergedSlot⟩ := raiseThresholds_invariant good P
+    (fun b i v w b' slot held vOk set written =>
+      write b i v w b' (slot.trans firstSlot) held vOk set written) held raise
+  exact ⟨held, mergedSlot.trans firstSlot⟩
 
 /-- Each applied target recorded a threshold in the first loop. -/
 theorem appliedConsolidations_recorded {pre creds : BeaconState preset .hegota}
