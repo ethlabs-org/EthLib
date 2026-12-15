@@ -15,6 +15,13 @@ from pathlib import Path
 from eth_consensus_specs.test.context import spec_test, with_phases, with_state
 from eth_consensus_specs.test.helpers.constants import HEZE, PQ
 from eth_consensus_specs.test.helpers.pq.fork import register_xmss_pubkeys
+from eth_consensus_specs.test.pq.fork.test_pq_fork_consolidation_registrations import (
+    prepare,
+    register,
+    set_balance,
+)
+
+import snappy
 
 OUT = Path(os.environ["PQ_VECTORS_OUT"])
 ADDRESS = b"\x22" * 20
@@ -203,3 +210,93 @@ def test_consolidations_into_one_target_depend_on_order(spec, phases, state):
     assert (first.balances[2], first.balances[3]) == (1 * GWEI, 1 * GWEI)
     # 3 moves its 1 ETH and exits; 2 is skipped and keeps its 2 ETH.
     assert (second.balances[2], second.balances[3]) == (2 * GWEI, 0)
+
+
+def _write_reftest(runner, handler, name, pre, post):
+    """Write a case in the layout of the spec's reference tests, which `known-answers` reads."""
+    case = OUT / "minimal/pq" / runner / handler / "pyspec_tests" / name
+    _write(case, "pre.ssz_snappy", snappy.compress(pre.encode_bytes()))
+    _write(case, "post.ssz_snappy", snappy.compress(post.encode_bytes()))
+    manifest = (
+        f"preset: minimal\nfork: pq\nrunner: {runner}\nhandler: {handler}\n"
+        f"suite: pyspec_tests\ncase: {name}\n"
+    )
+    _write(case, "manifest.yaml", manifest.encode())
+    if runner == "fork":
+        _write(case, "meta.yaml", b"{fork: pq}\n")
+
+
+@with_phases(phases=[HEZE], other_phases=[PQ])
+@spec_test
+@with_state
+def test_partial_source_keeps_residual_apart_from_pending_credit(spec, phases, state):
+    """A constructed direct-queue case, not a claim of reachability or of the later FIFO rule.
+
+    S (1) consolidates into T (0), and X (2) has a pending consolidation into S, queued directly.
+    T is at 8,161 ETH, so S moves 31 ETH and keeps a residual of 1.5 ETH (b2ac52cef).
+    At the upgrade S keeps that residual, at effective balance 1 ETH, and exits as unregistered.
+    The pending pair stays queued.
+    When it is processed, X's effective balance, 7 ETH, moves from X to S.
+    X keeps the 0.25 ETH above it, so the credit and the debit are both visible.
+    No pending deposit names S or X.
+    """
+    post_spec = phases[PQ]
+    target, source, other = 0, 1, 2
+    prepare(spec, state, skip=(source, other))
+    set_balance(state, target, 8161 * GWEI, 2048 * GWEI)
+    set_balance(state, source, 32 * GWEI + GWEI // 2, 32 * GWEI)
+    set_balance(state, other, 7 * GWEI + GWEI // 4, 7 * GWEI)
+    register(spec, state, source, target=target)
+    epoch = spec.get_current_epoch(state)
+    state.pending_consolidations.append(
+        spec.PendingConsolidation(source_index=other, target_index=source)
+    )
+    # X can complete one epoch later, as a queued consolidation would.
+    state.validators[other].exit_epoch = epoch
+    state.validators[other].withdrawable_epoch = epoch + 1
+    assert len(state.pending_deposits) == 0
+    total = sum(state.balances)
+    pre = state.copy()
+
+    post = post_spec.upgrade_to_pq(state.copy())
+
+    # At the fork: T fills to the cap, and S keeps its residual with a rounded effective balance.
+    fork_epoch = post.fork.epoch
+    residual = 32 * GWEI + GWEI // 2 - 31 * GWEI
+    assert sum(post.balances) == total
+    assert post.balances[target] == post_spec.MAX_EFFECTIVE_BALANCE_PQ
+    assert post.balances[source] == residual
+    assert post.validators[source].effective_balance == residual - residual % GWEI == 1 * GWEI
+    # S has no self-registration, so it exits at the upgrade as unregistered.
+    assert post.validators[source].exit_epoch == fork_epoch
+    assert post.validators[source].withdrawable_epoch == fork_epoch + (
+        post_spec.config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
+    )
+    # X is untouched by the merge, and the pending pair is still queued.
+    assert post.balances[other] == pre.balances[other]
+    assert [(p.source_index, p.target_index) for p in post.pending_consolidations] == [
+        (other, source)
+    ]
+    assert len(post.pending_deposits) == 0
+    _write_reftest(
+        "fork", "fork", "fork_partial_source_keeps_residual_apart_from_pending_credit", pre, post
+    )
+
+    after = post.copy()
+    post_spec.process_pending_consolidations(after)
+
+    # When processed: S gains X's effective balance, and X loses exactly that.
+    credit = min(post.balances[other], post.validators[other].effective_balance)
+    assert credit == 7 * GWEI
+    assert after.balances[source] == residual + credit
+    assert after.balances[other] == post.balances[other] - credit == GWEI // 4
+    assert after.balances[target] == post.balances[target]
+    assert sum(after.balances) == total
+    assert len(after.pending_consolidations) == 0
+    _write_reftest(
+        "epoch_processing",
+        "pending_consolidations",
+        "partial_source_receives_pending_credit_after_upgrade",
+        post,
+        after,
+    )
