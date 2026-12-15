@@ -31,11 +31,13 @@ The hops run from `x` to a state `s`, then from `s` to a later state `u`.
 
 `d v` covers every cause of movement: the hysteresis band and the member's own balance changes.
 
-Those include penalties, slashing and partial withdrawals.
+Those include rewards, deposits and consolidations, penalties, slashing and partial withdrawals.
+
+The band is `StakeFall.windowTerm` per hop, so up to twice it over the two hops.
 
 - `charge_le`: the six charges of the `e + 2` margin, in the movement `d`.
 - `quorum_next_epoch_band`: the `e + 1` case.
-- `quorum_two_epochs_band`: the `e + 2` case, with the movement observed on the run to `t`.
+- `quorum_two_epochs_band`: the `e + 2` case, with the movement over states between `x` and `t`.
 - `quorum_of_genesis_band`: both, from a run from genesis, with one margin at `x`.
 
 `quorum_of_genesis_top` stays as it is.
@@ -358,10 +360,20 @@ theorem quorum_two_epochs_band (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   exact goal.trans (Nat.mul_le_mul_left 3 (stake_mono more))
 
 /-- A set of members, each weighing at most `δ`, weighs at most its size times `δ`. -/
-theorem stake_le_card_mul {d : ValidatorIndex → Nat} {δ : Nat} (bounded : ∀ v, d v ≤ δ)
-    (S : Finset ValidatorIndex) : stake d S ≤ S.card * δ := by
-  calc stake d S ≤ ∑ _v ∈ S, δ := Finset.sum_le_sum fun v _ => bounded v
+theorem stake_le_card_mul {d : ValidatorIndex → Nat} {δ : Nat} {S : Finset ValidatorIndex}
+    (bounded : ∀ v ∈ S, d v ≤ δ) : stake d S ≤ S.card * δ := by
+  calc stake d S ≤ ∑ _v ∈ S, δ := Finset.sum_le_sum fun v member => bounded v member
     _ = S.card * δ := Finset.sum_const_nat fun _ _ => rfl
+
+/-- `topStake` over `C` is at most `n` times a bound on the weights of `C`'s members. -/
+theorem topStake_le_mul_of {w : ValidatorIndex → Nat} {M : Nat} {C : Finset ValidatorIndex}
+    (bounded : ∀ v ∈ C, w v ≤ M) (n : Nat) : topStake w C n ≤ n * M := by
+  unfold topStake
+  refine Finset.sup_le fun S member => ?_
+  obtain ⟨sub, small⟩ := Finset.mem_filter.mp member
+  have sub := Finset.mem_powerset.mp sub
+  calc stake w S ≤ S.card * M := stake_le_card_mul fun v inS => bounded v (sub inS)
+    _ ≤ n * M := Nat.mul_le_mul_right M small
 
 /-- **The honest core quorum of `plausible_liveness_pq`, each member's movement charged once.**
 
@@ -373,13 +385,15 @@ It holds for every run that ends by `e + 2`.
 
 `d v` covers every cause of movement: the hysteresis band and the member's own balance changes.
 
-`δmax` bounds `d` on every validator, for the members that the update at `e` admits.
+`δmax` bounds `d` on the members of `x`'s core of `e + 1` and of the cores read by `e + 2`.
+
+It charges the members that the update at `e` admits, which `x` cannot name.
 
 The margin is twice the core, the carry and the churn, plus three times the top stake.
 
 The update's admitted members are charged once, inside twice the carry and the churn.
 
-The movement adds twice `d` over the core's other members and `CORE_SIZE · δmax` for `e + 2`.
+The movement adds twice `d` over the core's other members and `CORE_SIZE · δmax` for the admitted.
 
 It adds once `d` over the honest members, and twice `N · δmax` for those in the committees.
 
@@ -389,7 +403,12 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
     {g : ForkedBeaconState preset} (genesis : Genesis config .bls g)
     {x : BeaconState preset .pq} (shared : Run config .bls g ⟨.pq, x⟩)
     (honest : Finset ValidatorIndex) (d : ValidatorIndex → Nat) {δmax : Nat}
-    (dLe : ∀ v, d v ≤ δmax)
+    (dCore : ∀ v ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1), d v ≤ δmax)
+    (dLater : ∀ u : BeaconState preset .pq, Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, u⟩) →
+      (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ attestingSet : AttestingSet preset,
+        getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
+      ∀ v ∈ attestingSet.core.data.toList.toFinset, d v ≤ δmax)
     (moves : ∀ (s u : BeaconState preset .pq), Nonempty (Run config .bls ⟨.pq, x⟩ ⟨.pq, s⟩) →
       Nonempty (Run config .bls ⟨.pq, s⟩ ⟨.pq, u⟩) →
       (getCurrentEpoch u).toNat ≤ (getCurrentEpoch x).toNat + 2 →
@@ -440,9 +459,10 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
       have := moves t t ⟨run⟩ ⟨.nil⟩ within v
       unfold natDist at this ⊢
       omega
-    rw [epochT] at margin
-    have topH := topStake_le_mul dLe
-      (honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch t)))
+    rw [epochT] at margin dCore
+    have topH := topStake_le_mul_of
+      (C := honest.filter (· ∈ Models.Network.heldCore (by decide) x (getCurrentEpoch t)))
+      (fun v member => dCore v (Finset.mem_filter.mp member).2)
       ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat + (preset.SLOTS_PER_EPOCH.toNat - 1)) /
         preset.SLOTS_PER_EPOCH.toNat)
     exact quorum_next_epoch_band lookahead three run next read honest d moved count (by omega)
@@ -452,15 +472,21 @@ theorem quorum_of_genesis_band (caps : CapOrder preset) (lookahead : preset.MIN_
     set C₁ := Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1)
     set W := attestingSet.core.data.toList.toFinset
     set H := honest.filter (· ∈ C₁)
-    have topH := topStake_le_mul dLe H N
+    have topH := topStake_le_mul_of (C := H) (fun v member => dCore v (Finset.mem_filter.mp member).2)
+      N
     -- The core `t` reads has at most `CORE_SIZE` members.
     have sizedT :=
       run.attestingSetsSized sized (Nat.le_refl _) (getCurrentEpoch t) attestingSet read
     have cardW : W.card ≤ config.CORE_SIZE.toNat :=
       (List.toFinset_card_le _).trans (by simpa using sizedT.1)
-    have stakeW := stake_le_card_mul dLe W
-    have bound : W.card * δmax ≤ config.CORE_SIZE.toNat * δmax := Nat.mul_le_mul_right _ cardW
-    have cover : (C₁ ∪ W) \ H ⊆ (C₁ \ H) ∪ W := by
+    -- Only the members the update admits need `δmax`.
+    have stakeW := stake_le_card_mul (S := W \ C₁) (d := d) (δ := δmax)
+      (fun v member => dLater t ⟨run⟩ within attestingSet read v (Finset.mem_sdiff.mp member).1)
+    have cardAdmitted : (W \ C₁).card ≤ config.CORE_SIZE.toNat :=
+      (Finset.card_le_card Finset.sdiff_subset).trans cardW
+    have bound : (W \ C₁).card * δmax ≤ config.CORE_SIZE.toNat * δmax :=
+      Nat.mul_le_mul_right _ cardAdmitted
+    have cover : (C₁ ∪ W) \ H ⊆ (C₁ \ H) ∪ (W \ C₁) := by
       intro v member
       simp only [Finset.mem_sdiff, Finset.mem_union] at member ⊢
       tauto

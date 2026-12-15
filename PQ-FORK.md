@@ -58,9 +58,9 @@ So `10R = 2R + 2R + 3·2R` and `6F = 3F + 3F`.
 ### The sibling bounds each member's movement
 
 `moves` bounds, for each member `v`, the total movement of its effective balance over two hops of any run from `x` that ends by `e + 2`: `natDist(eb_x, eb_s) + natDist(eb_s, eb_u) ≤ d v`.
-`d v` covers every cause of movement: the hysteresis band (`StakeFall.windowTerm`, 1.5 ETH on mainnet) and the member's own balance changes, such as penalties, slashing and partial withdrawals. So `d v` is the band plus that member's priced balance change, task 459's per-member terms when they land.
-It binds the members of `x`'s core of `e + 1` and, through `δmax ≥ d`, the members the update at `e` admits, whose identity `x` cannot know.
-`quorum_two_epochs_band` takes the movement observed on the run to `t` instead: its premise reads only states between `x` and `t`, as task 381 reads its window terms.
+`d v` covers every cause of movement: the hysteresis band and the member's own balance changes, such as rewards, deposits and consolidations, penalties, slashing and partial withdrawals. The band is `StakeFall.windowTerm` per hop (1.5 ETH on mainnet), so up to twice it over the two hops. So `d v` is twice the band plus that member's priced balance change, task 459's per-member terms when they land.
+`moves` quantifies over every validator, but `d` is free outside the cores, which the margin alone reads. `δmax` bounds `d` only on members of `x`'s core of `e + 1` (`dCore`) and of the cores read by `e + 2` (`dLater`), for the members the update at `e` admits, whose identity `x` cannot know.
+`quorum_two_epochs_band` takes the movement over the states between `x` and `t` instead, as task 381 reads its window terms.
 
 The margin is written in the net form of the quorum: `2·S(C) ≤ 3·S(H)` is `2·S(C \ H) ≤ S(H)` for the honest members `H` of the core `C`.
 So a member outside `H` costs twice its rise, a member of `H` once its fall, and an honest member of the last slot's committees at most three times its movement (`charge_le`).
@@ -74,25 +74,28 @@ The genesis margin is:
 ### Coefficients
 
 `coefficients` decides that the coefficients 2 for a non-honest member's rise and 1 for an honest member's fall are needed, on the quorum inequality itself: with an honest member at 3 and another at 1 the slack is 1, a rise of 1 of the other breaks it, and a fall of 2 of the honest member breaks it while a fall of 1 does not.
-The coefficient of an honest member in the committees is not tight: its rise adds twice its movement to the quorum, and `charge_le` allows three times the first hop's rise, because the first hop reads those members' stake at `x` through `Top`. That costs at most `N · δmax` more, 384 ETH at the band.
+`coefficients` is one toy core; the net form makes 2 and 1 exact in general.
+Two parts of the genesis margin are not tight:
+- The coefficient of an honest member in the committees: its rise adds twice its movement to the quorum, and `charge_le` allows three times the first hop's rise, because the first hop reads those members' stake at `x` through `Top`. That costs at most `N · δmax` more, 768 ETH at twice the band.
+- The admitted members: `CORE_SIZE · δmax` counts every seat of `e + 2`, where only the members the update admits need it, and their stake is within `E + cc`. With no floor on a candidate's effective balance in the library, their count is bounded only by `CORE_SIZE`. That is the larger slack, about 21,000 ETH for a 32 ETH core at twice the band; a proved floor would remove most of it. `quorum_two_epochs_band` charges `d((C₁ ∪ W) \ H)` directly and has neither slack.
 
 ### Mainnet figures
 
 `review/pq-ring/PqRing/HonestCoreQuorumBandControl.lean` decides the smallest honest count of the core from `Config.mainnet`: `CORE_SIZE` 7,168, `N` 256, `cc` 512 ETH, the band `w` 1.5 ETH, every member at the same weight.
-The old margin takes `R = F = CORE_SIZE · w`, task 457's band; the new one takes `d v = δmax = w`.
+The old margin takes `R = F = CORE_SIZE · w`, task 457's band; the new one takes `d v = δmax = 2w`, the band over two hops.
 Both count the band alone; members' balance changes add to `R`, `F` and `d`.
 They are arithmetic witnesses, not reached states.
 
 | Core | Carry `E` | Old: `quorum_of_genesis_top` | New: `quorum_of_genesis_band` |
 |---|---|---|---|
-| 7,168 × 32 ETH | 0 | 6,854 members, 95.62% | 5,417 members, 75.57% |
-| 7,168 × 32 ETH | 512 ETH | 6,880, 95.98% | 5,428, 75.73% |
-| 7,168 × 32 ETH | 6,144 ETH (bound) | not met at any share | 5,543, 77.33% |
-| 7,168 × 2,048 ETH | 0 | 5,064, 70.65% | 5,041, 70.33% |
-| 7,168 × 2,048 ETH | 512 ETH | 5,064, 70.65% | 5,041, 70.33% |
-| 7,168 × 2,048 ETH | 6,144 ETH (bound) | 5,069, 70.72% | 5,043, 70.35% |
+| 7,168 × 32 ETH | 0 | 6,854 members, 95.62% | 5,777 members, 80.59% |
+| 7,168 × 32 ETH | 512 ETH | 6,880, 95.98% | 5,788, 80.75% |
+| 7,168 × 32 ETH | 6,144 ETH (bound) | not met at any share | 5,901, 82.32% |
+| 7,168 × 2,048 ETH | 0 | 5,064, 70.65% | 5,047, 70.41% |
+| 7,168 × 2,048 ETH | 512 ETH | 5,064, 70.65% | 5,047, 70.41% |
+| 7,168 × 2,048 ETH | 6,144 ETH (bound) | 5,069, 70.72% | 5,049, 70.44% |
 
-So a 32 ETH core recovers under the sibling: about 76% to 77% at the band, where the old margin needs 95.6% and fails at the carry bound.
+So a 32 ETH core recovers under the sibling: about 81% to 82% at the band, where the old margin needs 95.6% and fails at the carry bound.
 
 ### Controls
 
@@ -320,7 +323,7 @@ The net rise `R` of task 429 bounds the whole core. A subset can rise while the 
 
 ### Mainnet figures
 
-These figures assume no drift (`R = F = 0`). With task 457's band in `R` and `F`, a 32 ETH core needs 95.6% at carry 0 and fails at the carry bound; under the sibling `quorum_of_genesis_band` it needs about 76% to 77% ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)).
+These figures assume no drift (`R = F = 0`). With task 457's band in `R` and `F`, a 32 ETH core needs 95.6% at carry 0 and fails at the carry bound; under the sibling `quorum_of_genesis_band` it needs about 81% to 82% ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)).
 
 With no rise and no fall, an honest share `h` meets the margin when `(3h − 2) · B ≥ K'`. `review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean` decides the rows at `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` from `Config.mainnet` (pq-orbit fb56b74f1). The rows at 6,144 / 2,048, the former sizes, are historical arithmetic on literal sizes. They are arithmetic witnesses, not reached states.
 
