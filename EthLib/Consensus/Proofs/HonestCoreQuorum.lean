@@ -520,6 +520,8 @@ The core that `t` reads is the one the run's update at `e` writes (`Run.core_two
 
 `atUpdate` asks the update's margin, with slack `2R + 3F + 3NM`, at that update's input.
 
+It may assume that the update reads `x`'s core of `e + 1`.
+
 The honest members it counts are in the core read, and active at `e + 2`.
 
 `rises` and `falls` bound the core's rise and the honest fall from each state of the run to `t`.
@@ -535,6 +537,7 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
     {committees : List (Array ValidatorIndex)} (honest : Finset ValidatorIndex) {R F M N : Nat}
     (atUpdate : ∀ mid update, Models.Network.Run.UpdateAt run mid update →
       getCurrentEpoch update = getCurrentEpoch x →
+      Models.Network.updateRead pq update = Models.Network.heldCore pq x (getCurrentEpoch x + 1) →
       (∀ v ∈ honest.filter (· ∈ Models.Network.updateRead pq update), ∃ validator,
         update.validators.data[v.toNat]? = some validator ∧
           isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
@@ -557,9 +560,9 @@ theorem quorum_two_epochs {checks : SignatureChecks} (lookahead : preset.MIN_SEE
         (honest.filter (· ∈ attestingSet.core.data) \ (committees.flatMap Array.toList).toFinset)
     := by
   classical
-  obtain ⟨mid, update, after, input, updateEpoch, -, coreEq, same, -, ⟨post⟩⟩ :=
+  obtain ⟨mid, update, after, input, updateEpoch, readEq, coreEq, same, -, ⟨post⟩⟩ :=
     Run.core_two_epochs lookahead three pq run sized nodup two
-  obtain ⟨active, churn, churnOk, margin⟩ := atUpdate mid update input updateEpoch
+  obtain ⟨active, churn, churnOk, margin⟩ := atUpdate mid update input updateEpoch readEq
   obtain ⟨-, next, -, -, -, -, -, updated⟩ := input
   have edge : processAttestingSetUpdate config update pq = .ok next := by
     have := EpochStage.action_cases.mp updated
@@ -630,6 +633,8 @@ theorem quorum_of_margins (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (atUpdate : ∀ (t : BeaconState preset .pq) (run : Run config .bls ⟨.pq, x⟩ ⟨.pq, t⟩),
       ∀ mid update : BeaconState preset .pq, Models.Network.Run.UpdateAt run mid update →
       getCurrentEpoch update = getCurrentEpoch x →
+      Models.Network.updateRead (by decide) update =
+        Models.Network.heldCore (by decide) x (getCurrentEpoch x + 1) →
       (∀ v ∈ honest.filter (· ∈ Models.Network.updateRead (by decide) update), ∃ validator,
         update.validators.data[v.toNat]? = some validator ∧
           isActiveValidator validator (getCurrentEpoch update + 2) = true) ∧
