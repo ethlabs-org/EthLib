@@ -1641,7 +1641,7 @@ theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
     ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
-      removeUnfinalizedRegistrations state = merged ∧
+      removeUnfinalizedPqRegistrations state = merged ∧
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
         .ok post.val.state.validators.data := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq

@@ -29,7 +29,11 @@ namespace EthLib.Consensus
 
 open Base Uint64 Cryptography.Bls
 
-/-- The first step of PQ `upgrade_to_pq`, at pq-orbit ab9d310cc: only finalized registrations stay.
+/-- Only finalized registrations stay.
+
+This is `remove_unfinalized_pq_registrations` in the PQ fork document at pq-orbit c9ff9d9a8.
+
+`upgrade_to_pq` calls it first.
 
 It removes each validator and each builder registration last written after the finalized slot.
 
@@ -39,7 +43,7 @@ Its validator or builder counts as unregistered, even if an earlier version was 
 
 Before ab9d310cc only the validator registrations were filtered (spec cf754297d).
  -/
-abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
+abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
     BeaconState preset .hegota :=
   -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.
   --
@@ -518,6 +522,6 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
   -- Only finalized validator and builder registrations count (pq-orbit ab9d310cc).
-  upgradeToPqMerged config (removeUnfinalizedRegistrations pre)
+  upgradeToPqMerged config (removeUnfinalizedPqRegistrations pre)
 
 end EthLib.Consensus

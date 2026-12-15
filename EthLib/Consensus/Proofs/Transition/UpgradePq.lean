@@ -606,7 +606,7 @@ From spec 1747ff569 nothing restarts the departure queues, so that upgrade is th
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged mid,
-      removeUnfinalizedRegistrations pre = merged ∧
+      removeUnfinalizedPqRegistrations pre = merged ∧
       upgradeToPqMerged config merged = .ok mid ∧ mid = post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
@@ -643,8 +643,8 @@ theorem upgradeToPq_eq_finalized (config : Config) {pre : BeaconState preset .he
         let _ ← Uint64.divChecked pre.slot preset.SLOTS_PER_EPOCH
         computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
       upgradeToPqMerged config (withFinalizedValidatorRegistrations pre)) := by
-  have same : removeUnfinalizedRegistrations pre = withFinalizedValidatorRegistrations pre := by
-    unfold removeUnfinalizedRegistrations withFinalizedValidatorRegistrations
+  have same : removeUnfinalizedPqRegistrations pre = withFinalizedValidatorRegistrations pre := by
+    unfold removeUnfinalizedPqRegistrations withFinalizedValidatorRegistrations
     have kept : (pre.builderPqRegistrations (by decide)).data.filter
         (fun r => decide (r.slot.toNat ≤
           pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat)) =
@@ -675,8 +675,8 @@ def MergeFrame (a b : BeaconState preset .hegota) : Prop :=
 /-- The registration filter keeps the slot, the block header and the latest bid.
 
 It also keeps the builders and their payments and withdrawals. -/
-theorem removeUnfinalizedRegistrations_frame {pre merged : BeaconState preset .hegota}
-    (ok : removeUnfinalizedRegistrations pre = merged) : MergeFrame merged pre := by
+theorem removeUnfinalizedPqRegistrations_frame {pre merged : BeaconState preset .hegota}
+    (ok : removeUnfinalizedPqRegistrations pre = merged) : MergeFrame merged pre := by
   subst ok
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -685,7 +685,7 @@ theorem removeUnfinalizedRegistrations_frame {pre merged : BeaconState preset .h
 It assigns the validators that `computeValidators` gives on the filtered state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : removeUnfinalizedRegistrations pre = merged) :
+    (merge : removeUnfinalizedPqRegistrations pre = merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
@@ -695,7 +695,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
 /-- A successful upgrade to PQ carries the balances of the filtered state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : removeUnfinalizedRegistrations pre = merged) :
+    (merge : removeUnfinalizedPqRegistrations pre = merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst mok merge midPost
@@ -712,7 +712,7 @@ Their pending payments and withdrawals are those of spec ff6b25d3e.
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : removeUnfinalizedRegistrations pre = merged) :
+    (merge : removeUnfinalizedPqRegistrations pre = merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
       computeBuilderPendingPayments merged = .ok (post.builderPendingPayments (by decide)) ∧
@@ -724,7 +724,7 @@ theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState pr
             (pre.latestExecutionPayloadBid (by decide)).blobKzgCommitments.cast .pq } := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst mok merge midPost
-  obtain ⟨slot, header, -, -, -, bid⟩ := removeUnfinalizedRegistrations_frame (pre := pre) rfl
+  obtain ⟨slot, header, -, -, -, bid⟩ := removeUnfinalizedPqRegistrations_frame (pre := pre) rfl
   rw [← slot, ← header, ← bid]
   exact upgradeToPqMerged_builderFields (post := mid) upgraded
 
@@ -744,7 +744,7 @@ It comes from the one at its index in the filtered state.
 `upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : removeUnfinalizedRegistrations pre = merged)
+    (merge : removeUnfinalizedPqRegistrations pre = merged)
     {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
     ∃ v, merged.validators.data[i]? = some v ∧ w.slashed = v.slashed ∧
@@ -773,7 +773,7 @@ theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
   obtain ⟨merged, mid, merge, upgraded, -⟩ := upgradeToPq_merged ok
-  have slot := (removeUnfinalizedRegistrations_frame merge).1
+  have slot := (removeUnfinalizedPqRegistrations_frame merge).1
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
   unfold upgradeToPqMergedLookahead at upgraded

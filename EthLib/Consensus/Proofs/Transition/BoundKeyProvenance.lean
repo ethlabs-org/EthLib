@@ -558,7 +558,7 @@ theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconSta
 
 /-- No registration of a PQ key that the upgrade reads registers the key bound by `d`.
 
-They are those of `pre` written by the finalized slot (`removeUnfinalizedRegistrations`).
+They are those of `pre` written by the finalized slot (`removeUnfinalizedPqRegistrations`).
 
 A registration's key is chosen by its registrant, while the bound key is SHAKE256 of public inputs.
 
@@ -570,7 +570,7 @@ This premise remains an explicit assumption, not a consequence proved from that 
 
 The Lean does not model the check. -/
 def RegisteredKeysSeparated (pre : BeaconState preset .hegota) (d : PendingDeposit) : Prop :=
-  ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data,
+  ∀ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations (by decide)).data,
     pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
 
 /-- A state on which a slot applies its pending deposits.

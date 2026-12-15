@@ -201,7 +201,7 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
   -- The filter does not write the flags.
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
   subst midPost
-  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergedOk
+  obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergedOk
   replace midOk := upgradeToPqMerged_redraw midOk
   obtain ⟨_, _, midOk, -, rfl⟩ := midOk
   unfold upgradeToPqMergedLookahead at midOk

@@ -785,7 +785,7 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   -- The filter keeps each activation and eligibility epoch.
   intro i v read held
-  obtain ⟨x, found, keep⟩ := (removeUnfinalizedRegistrations_positions merge).2.2 i v read
+  obtain ⟨x, found, keep⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v read
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have held := assignedEligible_of_marks keep.2.2.1 keep.2.2.2.1 held
   have outside : i < post.validators.data.size := size ▸ inside
