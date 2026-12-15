@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.CoreEntryProgress
+public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Branch
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
@@ -174,5 +175,49 @@ theorem Run.unwithdrawn_of_active_end {checks : SignatureChecks} {s y : ForkedBe
     omega
   rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt small] at le
   omega
+
+open DirectSafety in
+/-- From PQ, an epoch replay's penalties are those of its rewards pass plus its slashing events.
+
+Its rewards pass records rewards, penalty and inactivity events, whose penalties are its debits.
+
+Its later events are slashing, deposit, consolidation and reserve events.
+
+Of those only the slashing events count as penalties. -/
+theorem epochReplay_penalties {f : Fork} (altair : .altair ≤ f)
+    {cached : BeaconState preset f} {post : BalanceReplay preset f}
+    (trace : EpochTrace (epochReplayAction (config := config) (checks := checks))
+      EpochStage.prefixStages (cached, []) post) :
+    ∃ just pass rewarded later, EpochStage.Edge config checks .justification cached just ∧
+      EpochStage.Edge config checks .inactivity just pass ∧
+      replayRewards (config := config) (pass, []) = .ok rewarded ∧
+      post.2 = rewarded.2 ++ later ∧
+      ∀ j, StakeFall.penalties j post.2 =
+        (rewarded.2.map (DirectSafety.Apriori.Internal.penaltyDebit j)).sum +
+          ((later.filter fun e => e.source = .slashings).map (StakeFall.penaltyFall j)).sum := by
+  obtain ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, laterSources,
+    rewardSources⟩ := DirectSafety.Apriori.Internal.epochReplay_events altair trace
+  refine ⟨just, pass, rewarded, later, justOk, passOk, replayed, split, fun j => ?_⟩
+  have first : (rewarded.2.map (StakeFall.penaltyFall j)).sum =
+      (rewarded.2.map (DirectSafety.Apriori.Internal.penaltyDebit j)).sum := by
+    congr 1
+    refine List.map_congr_left fun e member => ?_
+    simp only [StakeFall.penaltyFall, DirectSafety.Apriori.Internal.penaltyDebit]
+    rcases rewardSources e member with s | s | s <;> simp [s]
+  have second : (later.map (StakeFall.penaltyFall j)).sum =
+      ((later.filter fun e => e.source = .slashings).map (StakeFall.penaltyFall j)).sum := by
+    clear split
+    induction later with
+    | nil => rfl
+    | cons e rest ih =>
+      have restSources : ∀ e ∈ rest, _ := fun e member => laterSources e (.tail _ member)
+      rw [List.map_cons, List.sum_cons, ih restSources, List.filter_cons]
+      by_cases slashing : e.source = .slashings
+      · simp [slashing]
+      · have zero : StakeFall.penaltyFall j e = 0 := by
+          simp only [StakeFall.penaltyFall]
+          rcases laterSources e (.head _) with s | s | s | ⟨_, s⟩ <;> simp_all
+        simp [slashing, zero]
+  simp only [StakeFall.penalties, split, List.map_append, List.sum_append, first, second]
 
 end EthLib.Consensus
