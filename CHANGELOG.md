@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ, the attesting candidates fall only as fast as the queues and slashings allow
+
+pq-orbit-swarm task 422 adds `Proofs/Transition/CandidateDecay.lean`.
+
+- New: `Run.candidates_decay`: along a run from a PQ state, the open candidates (no exit assigned) that are no longer candidates number at most the candidates slashed, the departures booked below a price `p`, and the two queue budgets divided by `p`.
+- New: `Run.candidates_kept_lookahead` (within `MAX_SEED_LOOKAHEAD` epochs only slashings remove open candidates), `Run.openCandidates_decay` (the same bound for open candidates that close, through the later queue epoch at the end), `Run.candidatesFill_of_decay` (the draws fill while the open candidates outlast `SLOTS_PER_EPOCH` plus the bound) and `Run.coreEntrant_of_decay` (a core of at most `CORE_SIZE` misses an open candidate while they outlast `CORE_SIZE` plus the bound).
+- New: `exitUnsetAt`, `openCandidates`, `droppedCandidates`, `closedCandidates`, `slashedCandidates`, `queueBudget`, `cheapDepartures` and the figure check `candidateHorizon_mainnet`.
+- No existing statement changes.
+
 ### From PQ, falls in active stake are attributed per epoch
 
 pq-orbit-swarm task 419 adds `Proofs/StakeFall/Floor.lean` and `Proofs/StakeFall/Attribution.lean`.
