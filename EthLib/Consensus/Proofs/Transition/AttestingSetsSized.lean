@@ -197,8 +197,8 @@ theorem AttestingSetsSized.of_processAttestingSetUpdate {state after : BeaconSta
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨writtenCore, writtenOrbit⟩ := computeAttestingSet_sizes writtenOk
   -- The core that is written is bounded by the set before it, which the state bounds.
   obtain ⟨previousEpoch, previousSet, -, previousOk, coreLength, -⟩ :=
@@ -298,7 +298,7 @@ theorem upgradeAttestingSets_sized {p q : BeaconState preset .pq}
   obtain ⟨core, orbit⟩ := computeUpgradeAttestingSet_sizes setOk
   exact sized.of_writeCircular ringOk setEpoch core orbit
 
-/-- The upgrade of a merged Heze state gives sets within the sizes. -/
+/-- The upgrade of a filtered Heze state gives sets within the sizes. -/
 theorem upgradeToPqMerged_sized {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     AttestingSetsSized config post := by
@@ -329,7 +329,7 @@ theorem upgradeToPq_sized {pre : BeaconState preset .hegota}
     AttestingSetsSized config post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_sized upgraded
   exact held
 

@@ -149,8 +149,8 @@ theorem RingHolds.of_processAttestingSetUpdate
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   -- The epoch written is the current one plus two.
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
   have sumEq := (addChecked_ok_iff.mp sumOk).2
@@ -269,7 +269,7 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
     RingHolds post (getCurrentEpoch post).toNat := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
   unfold upgradeToPqMergedLookahead at upgraded

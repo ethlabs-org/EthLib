@@ -12,7 +12,7 @@ import EthLib.Consensus.Proofs.Transition.Requests
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Transition.SyncCommitteeProvenance
 public import EthLib.Consensus.Proofs.Transition.PendingConsolidations
-public import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+public import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.BalanceNotRaised
 import EthLib.Consensus.Proofs.Transition.EpochPending
 import EthLib.Consensus.Proofs.Transition.ActiveTotal
@@ -1408,17 +1408,21 @@ inductive UpgradesReach (config : Config) (checks : SignatureChecks) :
       (rest : UpgradesReach config checks next.val reached) :
       UpgradesReach config checks forked reached
 
-/-- The merge at a Heze state that the upgrades reach, with PQ due, changes `i`'s effective balance.
+/-- The filter at a Heze state that the upgrades reach, with PQ due, moves `i`'s effective balance.
 
-The state is the one the upgrades actually pass through, from the slot's own output. -/
+The state is the one the upgrades actually pass through, from the slot's own output.
+
+No state satisfies it (`mergeKeepsAt_always`): the upgrade to PQ does not merge. -/
 def UpgradesMerge (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset)
     (i : Nat) : Prop :=
   ∃ heze : BeaconState preset .hegota, UpgradesReach config checks forked ⟨.hegota, heze⟩ ∧
     upgradeDue config ⟨.hegota, heze⟩ = true ∧ ¬ MergeKeepsAt heze i
 
-/-- A slot step of the run upgrades to PQ through a merge that changes `i`'s effective balance.
+/-- A slot step of the run upgrades to PQ and its filter changes `i`'s effective balance.
 
-The ring has no reserve; this is the exception it leaves for readers of a lower bound.
+The ring has no reserve; this was the exception it left for readers of a lower bound.
+
+No run satisfies it (`Run.not_reserveOn`), since the upgrade to PQ keeps every effective balance.
 -/
 def _root_.EthLib.Consensus.Run.ReserveOn {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (i : Nat) : Prop :=
@@ -1508,7 +1512,7 @@ private theorem processUpgrades_reach_upgradeToPq {forked after : ForkedBeaconSt
     cases nextOk
     exact ih rest target
 
-/-- A run that ends before PQ merges no validator. -/
+/-- A run that ends before PQ meets no `ReserveOn` case. -/
 theorem _root_.EthLib.Consensus.Run.not_reserveOn_of_lt {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (early : y.fork < .pq) (i : Nat) : ¬ tail.ReserveOn i := by
   rintro ⟨m, n, -, ok, rest, -, advanced, advancedOk, heze, reach, due, -⟩
@@ -1520,20 +1524,29 @@ theorem _root_.EthLib.Consensus.Run.not_reserveOn_of_lt {x y : ForkedBeaconState
   exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt (Nat.le_trans pqDue
     (fork_le_of_chainSteps rest.chainSteps)) early)
 
-/-- A run that merges validator `i` still does after one more step. -/
+/-- No run merges a validator: the upgrade to PQ keeps every effective balance.
+
+The exception `ReserveOn` that a lower bound leaves is empty since the upgrade removed the merge.
+-/
+theorem _root_.EthLib.Consensus.Run.not_reserveOn {x y : ForkedBeaconState preset}
+    (tail : Run config checks x y) (i : Nat) : ¬ tail.ReserveOn i := by
+  rintro ⟨-, -, -, -, -, -, -, -, heze, -, -, merged⟩
+  exact merged (mergeKeepsAt_always heze i)
+
+/-- A run in the `ReserveOn` case for `i` stays in it after one more step. -/
 private theorem _root_.EthLib.Consensus.Run.ReserveOn.snoc {x m n : ForkedBeaconState preset}
     {pre : Run config checks x m} {i : Nat} (reserve : pre.ReserveOn i)
     (step : Step config checks m n) : (pre.snoc step).ReserveOn i := by
   obtain ⟨a, b, head, ok, rest, split, merged⟩ := reserve
   exact ⟨a, b, head, ok, rest.snoc step, by rw [← split]; rfl, merged⟩
 
-/-- A run that does not merge validator `i` has a prefix that does not either. -/
+/-- A run outside the `ReserveOn` case for `i` has a prefix outside it too. -/
 private theorem _root_.EthLib.Consensus.Run.not_reserveOn_pre {x m n : ForkedBeaconState preset}
     {pre : Run config checks x m} {step : Step config checks m n} {i : Nat}
     (none : ¬ (pre.snoc step).ReserveOn i) : ¬ pre.ReserveOn i :=
   fun reserve => none (reserve.snoc step)
 
-/-- A run that does not merge validator `i` keeps its effective balance at its last slot's merge. -/
+/-- A run outside the `ReserveOn` case for `i` keeps its effective balance at its last upgrade. -/
 private theorem _root_.EthLib.Consensus.Run.not_reserveOn_last {x m n : ForkedBeaconState preset}
     {pre : Run config checks x m} {ok : advanceSlotAcross config checks m = .ok n} {i : Nat}
     (none : ¬ (pre.snoc (.slot ok)).ReserveOn i) {advanced : BeaconState preset m.fork}
@@ -1634,7 +1647,7 @@ theorem balanceDrift_upgrades_upper_of_lt_pq {s t : ForkedBeaconState preset}
 
 /-- The upgrades of a slot leave an effective balance at most its old value or its new balance.
 
-At the upgrade to PQ the merge can raise a target's effective balance to its merged balance.
+`processUpgrades_effectiveAt_le` drops the second term, since no upgrade raises one.
 -/
 theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (i : Nat) :
@@ -1653,6 +1666,26 @@ theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
       rw [reached]
       rcases effectiveAt_upgradeToPq_cases upgradedOk i with kept | cleared | bounded <;> omega
   | case2 s notDue => cases ok; exact Nat.le_max_left _ _
+
+/-- The upgrades of a slot never raise an effective balance.
+
+The upgrade to PQ keeps every effective balance (`upgradeToPq_effectiveBalance`).
+-/
+theorem processUpgrades_effectiveAt_le {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (i : Nat) :
+    effectiveAt t i ≤ effectiveAt s i := by
+  fun_induction processUpgrades config checks s generalizing t with
+  | case1 s due ih =>
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    by_cases early : next.val.fork < .pq
+    · exact (ih next rest).trans (balanceDrift_upgrade_upper nextOk early i)
+    · -- The upgrade to PQ is the last one.
+      rw [processUpgrades_eq_of_pq (Nat.le_of_not_lt early) rest]
+      obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
+        upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
+      rw [reached]
+      exact (upgradeToPq_effectiveBalance upgradedOk i).le
+  | case2 s notDue => cases ok; exact Nat.le_refl _
 
 /-- A slot inside one epoch only caches the slot.
 
@@ -2204,16 +2237,16 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     exact absurd early (Nat.lt_irrefl _)
 
-/-- The upgrades of a slot keep an activated validator's effective balance unless merged.
+/-- The upgrades of a slot keep an activated validator's effective balance.
 
-The merge at the upgrade to PQ clears an activated source's effective balance.
+The premise `unmerged` always holds (`mergeKeepsAt_always`); it stays so callers change nothing.
 
 The premise reads only the Heze state that the upgrades from `s` actually reach. -/
 theorem balanceDrift_upgrades_active {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t)
     (i : Nat) (v : Validator) (found : s.state.validators.data[i]? = some v)
     (activated : v.activationEpoch ≠ FAR_FUTURE_EPOCH)
-    -- At a Heze state that the upgrades reach with PQ due, the merge keeps the effective balance.
+    -- At a Heze state that the upgrades reach with PQ due, the filter keeps the effective balance.
     (unmerged : ∀ heze : BeaconState preset .hegota,
       UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true →
         MergeKeepsAt heze i) :
@@ -2264,7 +2297,7 @@ It stays at or above a reference while the balance does, or at or above a cap on
 
 So it stays at least the smaller of the reference and the smallest cap on the balance path.
 
-Both hold unless the run merges it and its final effective balance is at least the PQ cap.
+Both hold unless the run is in the `ReserveOn` case, which no run is (`Run.not_reserveOn`).
 
 That cap is `MAX_EFFECTIVE_BALANCE_PQ`, and that is the third case.
 
@@ -2278,21 +2311,13 @@ Whether a reachable run does is open.
 
 The balance path holds every state where an update of the effective balances reads the balance.
 
-It also holds the state after the upgrades of each slot, so the state after the merge at PQ.
+It also holds the state after the upgrades of each slot, so the state after the upgrade to PQ.
 
-A run that crosses into PQ meets the merge in one of three ways (r829).
+That upgrade keeps the effective balance, and the two bounds above carry on.
 
-The merge keeps the effective balance, and the two bounds above carry on.
+The third case reports the cap with `Run.ReserveOn`, which no run meets (`Run.not_reserveOn`).
 
-It clears a source with zero balance, which the floor allows only for a reference of 0.
-
-It rounds a target's balance down to whole increments, up to `MAX_EFFECTIVE_BALANCE_PQ`.
-
-From that the effective balance stays at least the reference, or at least that cap.
-
-The third case reports the cap, with the merge (`Run.ReserveOn`).
-
-No premise on the merge or on the registration owners is needed. -/
+No premise on the upgrade or on the registration owners is needed. -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
@@ -2351,7 +2376,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
         by_cases keeps : ∀ heze : BeaconState preset .hegota,
             UpgradesReach config checks ⟨middle.fork, next⟩ ⟨.hegota, heze⟩ →
               upgradeDue config ⟨.hegota, heze⟩ = true → MergeKeepsAt heze i
-        · -- The merge keeps the effective balance, and from PQ no upgrade follows the slot.
+        · -- The filter keeps the effective balance, and from PQ no upgrade follows the slot.
           have kept : effectiveAt last i = effectiveAt ⟨middle.fork, next⟩ i := by
             by_cases early : middle.fork < .pq
             · obtain ⟨a, read, life⟩ :=
@@ -2366,7 +2391,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
           · exact .inr (.inl ⟨_, List.mem_append_right _ inPath, by omega⟩)
           · rw [Nat.min_eq_left (Nat.le_of_lt (Nat.lt_of_not_le low))]
             exact earlier origin
-        · -- The merge changes the effective balance at the Heze state the slot reaches.
+        · -- The filter changes the effective balance at the Heze state the slot reaches.
           obtain ⟨heze, reach, due, changed⟩ : ∃ heze : BeaconState preset .hegota,
               UpgradesReach config checks ⟨middle.fork, next⟩ ⟨.hegota, heze⟩ ∧
                 upgradeDue config ⟨.hegota, heze⟩ = true ∧ ¬ MergeKeepsAt heze i :=
@@ -2408,7 +2433,7 @@ theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_of_balanceFloor
 
 An effective balance stays at least the smaller of a reference and every cap on the balance path.
 
-Or the run merges the validator at PQ, and it stays at least `MAX_EFFECTIVE_BALANCE_PQ`. -/
+Or the run is in the `ReserveOn` case, which no run is (`Run.not_reserveOn`). -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_ge_min_capAt
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
@@ -2467,7 +2492,7 @@ It is at most the sum of a drop less the initial headroom and one increment less
 
 Or the effective balance ends at least a cap on the way.
 
-Or the run merges the validator at PQ, and it ends at least `MAX_EFFECTIVE_BALANCE_PQ`.
+Or the run is in the `ReserveOn` case, which no run is (`Run.not_reserveOn`).
 
 The drop bounds how far the balance falls below its value at `x`, at every state of the path.
 
@@ -2659,9 +2684,7 @@ The bands reach the downward threshold below that value and the upward threshold
 
 The balance path holds every state where an update of the effective balances reads the balance.
 
-The other case is a run that crosses into PQ through a merge that changes it (`Run.ReserveOn`).
-
-The merge of consolidation registrations at the PQ upgrade can raise a target or lower a source. -/
+The other case is `Run.ReserveOn`, which no run meets (`Run.not_reserveOn`). -/
 theorem _root_.EthLib.Consensus.Run.effectiveAt_eq_of_balanceBand
     {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (holds : Invariant x.state)
@@ -2883,9 +2906,7 @@ It falls only past the downward threshold, or after a rise above the upward thre
 
 The balance path holds every state where an update of the effective balances reads the balance.
 
-Another case is a run that crosses into PQ through a merge that changes it (`Run.ReserveOn`).
-
-The merge at the PQ upgrade can raise or lower it, so the floor need not hold after it.
+Another case is `Run.ReserveOn`, which no run meets (`Run.not_reserveOn`).
 
 From PQ a cap on the path may also be below its value.
 
@@ -2953,7 +2974,7 @@ private theorem effective_gain_outside {x y : ForkedBeaconState preset}
 
 /-- An effective-balance gain is at most the initial excess balance and the credits.
 
-From PQ the state must satisfy the invariant; the PQ merge raises a target at most to its balance.
+From PQ the state must satisfy the invariant; the upgrade to PQ keeps every effective balance.
 -/
 theorem effective_gain_from_balance {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (holds : Invariant x.state)

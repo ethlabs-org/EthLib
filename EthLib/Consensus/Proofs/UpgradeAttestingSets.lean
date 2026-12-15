@@ -143,8 +143,8 @@ theorem AttestingSetsTagged.of_processAttestingSetUpdate {state after : BeaconSt
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   -- The epoch written is the current one plus `MIN_SEED_LOOKAHEAD + 1`.
   obtain ⟨sum, sumOk, oneOk⟩ := bind_ok_iff.mp (mapError_ok_iff.mp epochOk)
   have sumEq := (addChecked_ok_iff.mp sumOk).2
@@ -451,9 +451,14 @@ theorem computeUpgradeAttestingSet_spec {post : BeaconState preset .pq} {epoch :
   obtain ⟨-, coreNodup, -⟩ := computeUpgradeCore_spec coreOk
   have inside : ∀ index ∈ upgradeCore.filter (candidates.contains ·), index ∈ candidates :=
     fun index member => List.contains_iff_mem.mp (List.mem_filter.mp member).2
-  obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed inside
+  obtain ⟨writtenEpoch, writtenInside, writtenNodup⟩ := computeAttestingSet_spec computed
   refine ⟨writtenEpoch, fun index member => ?_, writtenNodup ?_ candidatesNodup⟩
-  · obtain ⟨validator, found, isActive, -⟩ := active index (writtenInside index member)
+  · -- The upgrade core is filtered by the candidates, so every member is a candidate.
+    have candidate : index ∈ candidates := by
+      rcases writtenInside index member with inCore | inCandidates
+      · exact inside index inCore
+      · exact inCandidates
+    obtain ⟨validator, found, isActive, -⟩ := active index candidate
     exact ⟨validator, found, isActive⟩
   · exact coreNodup.sublist (List.filter_sublist ..)
 
@@ -509,7 +514,7 @@ theorem upgradeAttestingSets_attestingSetsWellFormed {p q : BeaconState preset .
       (current ▸ inside nextEpoch member), current⟩
   exact held.1
 
-/-- A successful upgrade of a merged Heze state splits into its two steps.
+/-- A successful upgrade of a filtered Heze state splits into its two steps.
 
 The first is the upgrade up to the proposer lookahead.
 
@@ -525,7 +530,7 @@ theorem upgradeToPqMerged_redraw {pre : BeaconState preset .hegota}
   simp only [pure, Except.pure, Except.ok.injEq] at ok
   exact ⟨mid, window, midOk, mapError_ok_iff.mp windowOk, ok.symm⟩
 
-/-- The merged upgrade up to the proposer lookahead gives well formed attesting sets. -/
+/-- The upgrade up to the proposer lookahead gives well formed attesting sets. -/
 theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMergedLookahead config pre = .ok post) :
     AttestingSetsWellFormed post := by
@@ -549,7 +554,7 @@ theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {pre : BeaconState pr
   have held := upgradeAttestingSets_attestingSetsWellFormed setsOk (fun _ => rfl)
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
-/-- The upgrade of a merged Heze state gives well formed attesting sets. -/
+/-- The upgrade of a filtered Heze state gives well formed attesting sets. -/
 theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
     AttestingSetsWellFormed post := by
@@ -567,7 +572,7 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
     AttestingSetsWellFormed post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
@@ -724,7 +729,7 @@ theorem upgradeToPq_previousSet {pre : BeaconState preset .hegota}
     attestingSet = .empty (getCurrentEpoch post - 1) := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   rw [SetsKept.getAttestingSet_eq (SetsKept.of_eq (state := mid)
     (after := { mid with ptcWindow := fun _ => window }))] at read

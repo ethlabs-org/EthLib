@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.BuilderDebtBlock
 public import EthLib.Consensus.Proofs.Transition.PaymentRelease
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: the facts on the payments that a chain keeps
@@ -29,7 +29,7 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-- The upgrade to PQ keeps each pending payment, or clears it.
 
-The merge of consolidation entries keeps the payments.
+The registration filter keeps the payments.
 
 `computeBuilderPendingPayments` clears only a nonzero payment of an unregistered builder. -/
 private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
@@ -39,7 +39,7 @@ private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
       paymentAt post (by decide) position = .empty := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨-, -, -, payments, -, -⟩ := upgradeToPq_builderFields computed mergeOk
-  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergeOk
+  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergeOk
   unfold computeBuilderPendingPayments at payments
   obtain ⟨mapped, mappedOk, written⟩ := bind_ok_iff.mp payments
   simp only [pure, Except.pure, Except.ok.injEq] at written

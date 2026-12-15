@@ -84,6 +84,14 @@ def member (key : UInt8) : Validator :=
 def registration (i : Nat) : ValidatorPQRegistration :=
   ⟨i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0⟩
 
+/-- Validator 1's registration: 24 zero bytes, then the BLS key of validator 0.
+
+Before pq-orbit dcf80de99 this was a consolidation entry into validator 0, which the upgrade merged.
+
+From that commit it is a registration whose key is these bytes. `NoMergeControl` reads it. -/
+def prefixRegistration : ValidatorPQRegistration :=
+  ⟨1, Vector.ofFn fun i : Fin 72 => if i.val < 24 then 0 else 1, 0⟩
+
 /-- A bid with no value, to fill the bid field of the state. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where
   parentBlockHash := Vector.replicate 32 9
@@ -156,7 +164,7 @@ def heze : BeaconState Preset.minimal .hegota where
   latestExecutionPayloadBid := fun _ => hezeBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[registration 0, registration 1, registration 2,
+  validatorPqRegistrations := fun _ => ⟨#[registration 0, prefixRegistration, registration 2,
     registration 3, registration 4, registration 5, registration 6, registration 7]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
@@ -174,7 +182,7 @@ theorem upgradeDue_heze : upgradeDue config ⟨.hegota, heze⟩ = true := by dec
 
 /-! ## The upgrade from `heze` succeeds -/
 
-/-- What the upgrade reads of the state after the merge of consolidation entries.
+/-- What the upgrade reads of the state after the registration filter.
 
 It keeps the validators, registers all eight, has no payment to settle, and computes its quorum. -/
 def MergedFacts (m : BeaconState Preset.minimal .hegota) : Prop :=
@@ -188,10 +196,8 @@ instance (m : BeaconState Preset.minimal .hegota) : Decidable (MergedFacts m) :=
   unfold MergedFacts
   infer_instance
 
-/-- The merge succeeds on `heze` and gives a state with `MergedFacts`. -/
-theorem mergedFacts_heze :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
-      | .ok m => decide (MergedFacts m) | .error _ => false) = true := by
+/-- The state after the registration filter of `heze` has `MergedFacts`. -/
+theorem mergedFacts_heze : decide (MergedFacts (removeUnfinalizedRegistrations heze)) = true := by
   decide +kernel
 
 /-- Each validator of `heze` is unslashed and at the cap of the PQ draws.
@@ -228,16 +234,13 @@ All eight validators are registered and at the cap of the draws, so the proposer
 Every slot of epochs 10 and 11 has a committee member at the cap, so the committee draws end. -/
 theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
   refine upgradeToPq_exists_ok_of_lookahead (by decide +kernel) minSeedLookahead_pos_minimal
-    (by decide) (by decide) (by decide) (by unfold BalancesMatch; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide)
-    (by decide +kernel) (by decide) (by decide +kernel) (by decide) (by decide) ?_
-    (by unfold PqFinalizedNotAhead; decide +kernel)
+    (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide) (by decide +kernel)
+    (by decide) (by decide) ?_ (by unfold PqFinalizedNotAhead; decide +kernel)
   intro m mergeOk
-  have facts := mergedFacts_heze
-  rw [mergeOk] at facts
-  obtain ⟨validators, registered, zero, quorum⟩ := of_decide_eq_true facts
   have epoch : getCurrentEpoch m = getCurrentEpoch heze :=
-    mergeConsolidationRegistrations_epoch mergeOk
+    removeUnfinalizedRegistrations_epoch mergeOk
+  have facts : MergedFacts m := mergeOk ▸ of_decide_eq_true mergedFacts_heze
+  obtain ⟨validators, registered, zero, quorum⟩ := facts
   refine ⟨fun payment member nonzero => absurd (zero payment member) nonzero, ?_, ?_, ?_⟩
   · -- The quorum reads the total active balance, which the kernel computes.
     revert quorum
@@ -337,13 +340,12 @@ theorem epoch_post {post : BeaconState Preset.minimal .pq}
     (ok : upgradeToPq config heze = .ok post) : getCurrentEpoch post = 10 := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, mergedOk, upgraded⟩ := ok
-  rw [liftAccessor, mapError_ok_iff] at mergedOk
-  have epoch := mergeConsolidationRegistrations_epoch mergedOk
+  obtain ⟨-, -, upgraded⟩ := ok
+  have epoch := removeUnfinalizedRegistrations_epoch (pre := heze) rfl
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
   obtain ⟨-, -, -, -, -, -, slot, -⟩ := upgradeToPqMergedLookahead_steps midOk
   have same : getCurrentEpoch { mid with ptcWindow := fun _ => window } =
-      getCurrentEpoch merged := by
+      getCurrentEpoch (removeUnfinalizedRegistrations heze) := by
     simp only [getCurrentEpoch, slot]
   rw [same, epoch]
   exact epoch_heze

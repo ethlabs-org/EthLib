@@ -7,6 +7,249 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The upgrade to PQ no longer merges consolidation registrations
+
+`pq-orbit` dcf80de99 removes the mass consolidation at the upgrade, and the specification pin moves to it (pq-orbit-swarm task 391).
+The statement changes fall into three groups, and each line below names its group.
+
+- (a) Fewer assumptions: the direct totality and lifecycle theorems drop premises, and callers supply fewer assumptions under the new semantics.
+- (b) Changed meaning: statements about the intermediate state, predicates and callback contexts now describe the filtered state, not the merged one.
+  An equality naming that state is a different hypothesis, not a weaker one: in `NoMergeControl` the old merge zeroes validator 1, which the filter keeps.
+  Removing a conjunct from a context weakens that context, which strengthens what a provider of a callback must show.
+- (c) Merge-only inputs: the six old totality inputs, and the supply and lifecycle uses of registration, existed only for the merge.
+
+- Removed from the specification: `PQ_CONSOLIDATION_PREFIX`, `isPqConsolidation`, `pqConsolidationTarget`, and `Transition/UpgradeMerge.lean` with `mergeConsolidationRegistrations`, `mergeConsolidationEntries`, `mergeKeyHolders`, `getConsolidationTargets`, `lookupConsolidationTarget`, `consolidationTargetStep`, `setConsolidationTarget`, `settleConsolidationTarget`, `findLastValidatorByPubkey`, `applyUpgradeConsolidation` and `retargetPendingOperations`.
+  `removeUnfinalizedRegistrations` moves to `Transition/UpgradePq.lean` unchanged.
+- **Behaviour change:** `upgradeToPq` upgrades `removeUnfinalizedRegistrations pre` with no merge.
+  `processValidatorPqRegistrationRequest` has no consolidation branch: every PQ data is a key, refused when another validator registered the same key.
+- **Statement change (b):** `upgradeToPq_merged`.
+
+  ```text
+  old: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧ upgradeToPqMerged config merged = .ok mid ∧ mid = post
+  new: ∃ merged mid, removeUnfinalizedRegistrations pre = merged ∧ upgradeToPqMerged config merged = .ok mid ∧ mid = post
+  ```
+- **Statement change (b):** the merge hypothesis of `upgradeToPq_balances`, `upgradeToPq_builderFields`, `upgradeToPq_validator_bounds`, `upgradeToPq_validators`, `mergedDraws`, `mergedPtcDrawable` and `effectiveBalanceSum_merged_le`, and the bound state of `upgradeNext_validators_of_pq`, `PqUpgradeObligations`, `PqUpgradeDrawsEnd`, the `merged` field of `PqUpgradeTotal` and the `merged` and `none` premises of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead` and `upgradeToPq_ne_ok_of_no_candidate`.
+
+  ```text
+  old: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+  new: (merge : removeUnfinalizedRegistrations pre = merged)
+  ```
+  `mergedPayments_named` read the merge of `pre` itself; it now reads `removeUnfinalizedRegistrations pre = m`.
+- **Statement change (a), and (b) for `PqUpgradeContext`:** `MergeRatio` and `upgradeNext_mergeRatio` are removed, and with them `ratio`; `slots` goes too where only the merge read it.
+
+  ```text
+  old: RunBounded.of_upgradeNext … (slots : preset.SLOTS_PER_EPOCH ≠ 0) (ratio : MergeRatio pre) …
+  new: RunBounded.of_upgradeNext … (no slots, no ratio)
+  old: RunBounded.of_processUpgrades … (slots : preset.SLOTS_PER_EPOCH ≠ 0) (ratio : MergeRatio forked) …
+  new: RunBounded.of_processUpgrades … (no slots, no ratio)
+  old: PqUpgradeObligations.of_run … (ratio : MergeRatio ⟨.hegota, pre⟩) …
+  new: PqUpgradeObligations.of_run … (no ratio)
+  old: effectiveBalanceSum_merged_le … (ratio : MergeRatio ⟨.hegota, pre⟩) (merge : …) …
+  new: effectiveBalanceSum_merged_le … (merge : removeUnfinalizedRegistrations pre = m) …
+  old: PqUpgradeContext pre := ∃ start budget epochs lastEpoch elapsed, … ∧ Shaped pre ∧ RegisteredValidatorsEligible pre _ ∧ MergeRatio ⟨.hegota, pre⟩ ∧ PqFinalizedNotAhead pre
+  new: PqUpgradeContext pre := ∃ start budget epochs lastEpoch elapsed, … ∧ Shaped pre ∧ PqFinalizedNotAhead pre
+  ```
+- **Statement change (a) and (c):** `upgradeToPq_exists_ok` and `upgradeToPq_exists_ok_of_lookahead` drop six premises, and `PqUpgradeTotal` the five of them it held (all but `inRegistry`).
+
+  ```text
+  old: upgradeToPq_exists_ok … (increment : EFFECTIVE_BALANCE_INCREMENT ≠ 0) (stored : MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16) (matched : BalancesMatch pre) (room : pre.validators.data.size ≤ 2 ^ 64) (inRegistry : ∀ r ∈ registrations, r.validatorIndex.toNat < size) (supply : 2 * balanceSum pre < 2 ^ 64) …
+  new: upgradeToPq_exists_ok … (none of the six)
+  old: PqUpgradeTotal config pre := capped ∧ slots ≠ 0 ∧ increment ≠ 0 ∧ stored ∧ BalancesMatch pre ∧ room ∧ supply ∧ epochFits ∧ …
+  new: PqUpgradeTotal config pre := capped ∧ slots ≠ 0 ∧ epochFits ∧ …
+  ```
+  `upgradeToPq_exists_ok_of_lookahead` drops the same six.
+- **Statement change (a):** `registered` and `stored` leave the run forms.
+
+  ```text
+  old: upgradeToPq_exists_ok_of_run … (registered : RegisteredValidatorsEligible pre _) (stored : MAX_EFFECTIVE_BALANCE_PQ / EFFECTIVE_BALANCE_INCREMENT < 2 ^ 16) …
+  new: upgradeToPq_exists_ok_of_run … (neither)
+  old: upgradeToPq_exists_ok_of_run_draws … (registered : RegisteredValidatorsEligible pre _) (stored : …) (ratio : MergeRatio ⟨.hegota, pre⟩) …
+  new: upgradeToPq_exists_ok_of_run_draws … (none of the three)
+  ```
+- **Statement change (a) and (c):** `RegisteredUnslashed`, `RegisteredUnslashed.of_eligible`, `RegisteredUnslashed.of_run` and `upgradeNext_registeredUnslashed` are removed.
+
+  ```text
+  old: upgradeNext_supplyPotential_le … (registered : RegisteredUnslashed pre) …
+  new: upgradeNext_supplyPotential_le … (no registered)
+  old: processUpgrades_supplyPotential_le … (registered : RegisteredUnslashed forked) …
+  new: processUpgrades_supplyPotential_le … (no registered)
+  ```
+- **Statement change (a) and (c):** the Heze-window `registered` premise leaves the registry-lifecycle, reached-exit and active-kept families and their readers.
+  On the upgrade itself it was `(registered : RegisteredValidatorsEligible.Eligible pre _)`; on a step or run from `x`, `(registered : ∀ heze before, RegisteredValidatorsEligible x.state ⟨heze, before⟩)`, guarded by `.pq ≤ y.fork →` in the last two.
+
+  ```text
+  old: registryLifecycleTo_upgradeToPq … registered …   new: registryLifecycleTo_upgradeToPq … (no registered)
+  old: RegistryLifecycleTo.chainStep … registered …      new: RegistryLifecycleTo.chainStep … (no registered)
+  old: Run.registryLifecycleTo … registered …            new: Run.registryLifecycleTo … (no registered)
+  old: upgradeToPq_reachedExitsKept … registered …       new: upgradeToPq_reachedExitsKept … (no registered)
+  old: upgradeNext_reachedExitsKept … registered …       new: upgradeNext_reachedExitsKept … (no registered)
+  old: ChainStep.reachedExitsKept … registered …         new: ChainStep.reachedExitsKept … (no registered)
+  old: Run.reachedExitsKept … registered …               new: Run.reachedExitsKept … (no registered)
+  old: upgradeToPq_epochs … registered …                 new: upgradeToPq_epochs … (no registered)
+  old: activeKeptTo_upgradeToPq … registered …           new: activeKeptTo_upgradeToPq … (no registered)
+  old: ChainStep.activeKeptTo … registered …             new: ChainStep.activeKeptTo … (no registered)
+  old: activeKept_of_chainSteps … registered …           new: activeKept_of_chainSteps … (no registered)
+  old: initial_active_exit_cutoff … registered …         new: initial_active_exit_cutoff … (no registered)
+  old: Stop.inactive_charge_cutoff … registered …        new: Stop.inactive_charge_cutoff … (no registered)
+  old: NewCohortCuts.exists … registered …               new: NewCohortCuts.exists … (no registered)
+  old: inactive_from_exit … registered …                 new: inactive_from_exit … (no registered)
+  old: inactive_of_exited … registered …                 new: inactive_of_exited … (no registered)
+  ```
+- **Removed:** `Run.registryLifecycleTo_of_genesis`, `Run.reachedExitsKept_of_genesis`, `Run.activeKeptTo_of_genesis` and `Run.registryLifecycle_of_genesis`, which only derived `registered` on a run from genesis.
+  Use `Run.registryLifecycleTo`, `Run.reachedExitsKept`, the new `Run.activeKeptTo` (the run form, with no genesis premise) and the new `Run.registryLifecycle_cases`.
+- **Statement change (b):** `PqUpgradeReady.of_keyOnly` becomes `PqUpgradeReady.of_registered`, with no merge hypothesis and no key-only premise.
+- **Statement change (b):** `validatorPqKeys` reads the key of every registration, and `RegisteredKeysSeparated` loses its guard.
+  Both are definitions; a reader sees more keys, not fewer.
+
+  ```text
+  old: validatorPqKeys state heze = ((registrations).filter fun r => !isPqConsolidation r.pqData).map (pqKey ·.pqData)
+  new: validatorPqKeys state heze = (registrations).map (pqKey ·.pqData)
+  old: RegisteredKeysSeparated … := ∀ r ∈ …, isPqConsolidation r.pqData = false → pqKey r.pqData ≠ computeValidatorDepositPubkey …
+  new: RegisteredKeysSeparated … := ∀ r ∈ …, pqKey r.pqData ≠ computeValidatorDepositPubkey …
+  ```
+- **Statement change (b):** `upgradeBalanceReplay` lists the Heze-to-PQ crossing with limits 0 and 0, and `mergeLimit` and `mergeSources` are removed; `upgradeBalanceReplay_electra_crossing` states the crossing with limit 0 in place of `mergeLimit`.
+- **Statement change (a) and (c):** `UpgradeReady` at Heze no longer requires every registration index to be in the registry, so `UpgradeReady.of_run` drops `registered`.
+
+  ```text
+  old: UpgradeReady ⟨.hegota, pre⟩ := (∀ r ∈ registrations, r.validatorIndex.toNat < pre.validators.data.size) ∧ ptc ∧ seedRoom ∧ look ∧ slotRoom ∧ proposers
+  new: UpgradeReady ⟨.hegota, pre⟩ := ptc ∧ seedRoom ∧ look ∧ slotRoom ∧ proposers
+  old: UpgradeReady.of_run conditions holds shaped resolved counted ended draws due voted started (registered : ∀ heze before, RegisteredValidatorsEligible …)
+  new: UpgradeReady.of_run conditions holds shaped resolved counted ended draws due voted started
+  ```
+- **Statement change (a), and (b) for the context:** `PqUpgradePreset` drops `stored`, which only the merge read, and `PqUpgradeContext` drops `RegisteredValidatorsEligible` (shown above).
+  No `PqUpgradeOkAt` callback read that conjunct: `PqUpgradesOk.of_draws`, `PqUpgradesTotal.toOk`, `PqUpgradesOk.mainnet` and the held-head advance ignore it.
+
+  ```text
+  old: structure PqUpgradePreset where quorum stored fits orbit
+  new: structure PqUpgradePreset where quorum fits orbit
+  ```
+  `PqUpgradePreset.mainnet` and `.minimal` build the new structure; `storedPq_mainnet` and `storedPq_minimal` stay as facts.
+- Moved: `Proofs/Transition/UpgradeMergeFacts.lean` is `Proofs/Transition/UpgradeFilterFacts.lean`, and its `mergeConsolidationRegistrations_*` facts are `removeUnfinalizedRegistrations_*` facts about the filter (`positions`, `epoch`, `shape`, `queues`, `registrations`, `pubkeys`, `exits`, `exit`, `consolidations`, `retarget`, `rounded`); `removeUnfinalizedRegistrations_frame` is in `Proofs/Transition/UpgradePq.lean`.
+  `MergeKeepsAt pre i` compares the reads across the filter.
+  Removed with the merge: `UpgradeMergeTotal` (`MergeKeeps`, `MergeKept`, `mergeConsolidationRegistrations_exists_ok`, `mergeConsolidationRegistrations_keeps`), `mergeConsolidationRegistrations_within`, `mergeConsolidationRegistrations_exit_of_keyOnly`, `mergeConsolidationRegistrations_registrations_eq`, `upgradeValidatorRegistrations_merge`, and in `Proofs/Transition/UpgradePq.lean` the merge facts `applyUpgradeConsolidation_ok`, `applyUpgradeConsolidation_slot`, `applyUpgradeConsolidations_invariant`, `getConsolidationTargets_compounding`, `getConsolidationTargets_mem`, `mem_setConsolidationTarget`, `mergeConsolidationRegistrations_epoch`, `_eq_self`, `_frame` and `_ok`.
+- New: `mergeKeepsAt_always` and `upgradeToPq_effectiveBalance` (`UpgradeFilterFacts.lean`): the upgrade keeps every effective balance.
+- New: `Run.not_reserveOn` and `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`): no run is in `Run.ReserveOn`, and no upgrade raises an effective balance.
+- New: `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`): the rise estimate's merge term is always 0.
+- New: `Step.mergeLoss_eq_zero` and `Run.mergeLoss_eq_zero_always` (`EffectiveFall.lean`): the fall estimate's merge term is always 0 too.
+  pq-orbit-swarm task 393 removes both terms.
+- **No statement change:** `upgradeToPq_effectiveBalance_of_mergeKeepsAt` and `upgradeToPq_effectiveBalance_rounded` keep their premises, now unused and named `_keeps` and `_ok`.
+  `UpgradesReach` and `UpgradesMerge` change their documentation only.
+- Ring review: `upgradeToPqRing`, `hezePqData`, `upgradeLegacy`, `upgradeToPqRing_cases`, `upgradeLegacy_registeredKey`, `upgradeToPqRing_exited`, `upgrade_legacy_not_active` and `accountable_safety_from_upgrade` read the Heze state with no merge premise; `upgradePqData_eq_hezePqData` replaces `upgradePqData_merge`.
+  `MergeSelfControl`, `RegistrationKeysControl` and `ReservedCrossingControl` are retired; `NoMergeControl` is new, and `StoredCapCrossingControl` restates the stored-cap half of `ReservedCrossingControl` without the merge.
+- Known answers: the family `pq-merge` and the merge cases are removed; `tests/consensus/pq/README.md` lists them.
+
+### The PQ pin's drift and ledger bridge, jointly at the branches' ends
+
+pq-orbit-swarm task 390, stage 2: within depth 4, the bridge part of the `BridgeFits` producer of pq-orbit-swarm task 349 (`Proofs/ForkChoice/FastConfirmation/PinJoint{Keys,Ends,Membership,Run,Within}.lean`).
+
+- New: `PinJointRun.jointDrift_le_ends` bounds one call's drift plus `pinLedgerBridge` by the call's turnover, the two branches' rises and falls at the joint weights per end, `pinCohortCoeff d · pinUplift`, and `6 ·` each key's larger inflow amount over the two branches.
+  A part `restPart` of each end's reserve and an inflow `a` before the call's epoch are parameters; `PinJointRun.jointDrift_le_keptEnds` is the form with no inflow, and `PinJointRun.jointKeys` is the set of keys weighed.
+  Its rise hypotheses `riseA` and `riseB` must hold at every epoch end of every branch run from the split, not only at the witnesses, because the conclusion's runs are existential.
+- New: `PinJointWithin` and `pinJointWithin_of_run` (`PinJointWithin.lean`): from PQ, the no-inflow form for every honest call that `BridgeFits` takes, with the voters of `PinBranchDriftWithin`.
+- New: `PinJointRun.jointRiseA`, `jointFallA`, `jointRiseB` and `jointFallB`, the joint weights by an end's offset from the split; `branchCoef`, `evA`, `evB`, `wA`, `wB`, `eventA` and `eventB`, one key's weight at an end; `branch_witness` and `branchKey_eq`, one key's drift and events as its weighted moves at a run's ends; `branchEnds_le`, `branchA_ends` and `branchB_ends`, those moves at most the ends' weighted residual rises and falls plus each key's weighted inflow, which is the weighted ends alone with no inflow.
+- New: `PinJointRun.shapeA` and `shapeB`, the branches' core updates within depth 4, with what each reads, writes and credits; `coefA_update`, `coefA_last`, `coefB_last`, `coefB_one`, `coefB_first`, `coefB_second`, `uplift_depth4`, `uplift_depth4_same`, `uplift_depth3`, `uplift_no_update`, `inflow_depth4`, `inflow_depth4_same`, `inflow_depth3`, `inflow_no_update` and `inflowWeights_le`, the coefficient bounds on reached memberships.
+- New: `PinJointRun.events_eq`, `riser_of_core`, `clean_before`, `endAmount_congr_of_ge`, `endAmount_mul_le` and `endAmount_nonneg`.
+- New: `Run.UpdateAt.after_epoch` (`PinJointRun.lean`, in the `Network` namespace): an update's slot step lands in the epoch after the update's.
+- New: `PinBranchDrift.stepEndPartWeightedAt` and `runEndPartWeightedAt`, the weighted end parts of a part that reads the end's state, with `runEndPartWeightedAt_const`, `_eq_endAmount` and `_le_sum_mul` (`PinJointRun.lean`).
+- New: `PinBranchDrift.epochStart_of_branch` and `PinBranchDrift.end_bounds` (`PinJointEnds.lean`): from PQ, the rise and fall bounds at any epoch end of a branch run from the split.
+- New: `PinBranchUpdates.read_zero`, `read_succ`, `length_eq`, `epoch_eq`, `update_facts`, `coreSetAt_eq_written` and `inactive_of_left` (`PinJointMembership.lean`): which cores a branch's updates read and write, and that a member of the read core that leaves the candidates and is unslashed at the branch end is inactive from the update's target epoch onward.
+- New: `PinJointKeys.creditedAt`, `unionOf`, `eventSum`, `readingCoeff`, `departedAt_eq`, `coreDepartedSum_eq`, `coreAdmittedSet_eq_unionOf`, `coreDisplacedSet_eq_unionOf`, `spend_le`, `credits_le`, `readings_eq`, `branch_eq` and `pinLedgerBridge_le` (`PinJointKeys.lean`): an upper bound on `pinLedgerBridge` by a sum of per-key events; the union prices a repeated admission once, while the event sum counts it twice.
+- Changed: `leftCandidates_cases`, `Run.UpdateAt.facts`, `eq_epoch_succ` and `coreSetAt_eq_heldCore` (`PinCoreLedger.lean`) are public; their statements are unchanged.
+
+### Five effective-rise helpers are public
+
+- **No statement change:** `consolidationGain`, `passConsolidations_gain`, `rise_pendingDeposits`, `rise_epoch` and `rise_edge` (`Consensus/Proofs/Transition/EffectiveRise.lean`) are no longer `private`, so the pin's consolidation inflow (pq-orbit-swarm task 349) and the deep pin (pq-orbit-swarm task 350) can read the per-epoch balance credits.
+
+### The pin's consolidation inflow into a key fits that key's share
+
+- New: `Step.pinInflow` and `Run.pinInflow` (`Proofs/ForkChoice/FastConfirmation/PinInflowRun.lean`) read, at each slot step that ends a PQ epoch, what the pending consolidations can move into a key, at `consolidationGain` (pq-orbit-swarm task 349).
+- New: `Run.pinInflow_le_share` (same file): on a run from the finalized state, from PQ, that ends by the call's epoch, the read into a key outside the charged sources is at most that key's `pinInflowShare`.
+  It takes `pinDepth - 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, as the integrator ruled on task 349.
+  **Statement change** within this unreleased section: it no longer takes `delay : 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, which the depth condition, `within` and the run from `fin` already give.
+
+  ```text
+  old: Run.pinInflow_le_share genesis history run pq call (delay : 1 ≤ delay) delays caps apart lookahead depth within outside
+  new: Run.pinInflow_le_share genesis history run pq call delays caps apart lookahead depth within outside
+  ```
+- New: `inflowPotentialAt` (same file), a state's inflow potential, and `inflowPotential`, `passPendingConsolidations_potential`, `processEpoch_inflowPotential` and `processBlock_inflowPotential` (`PinInflowForest.lean`), its steps.
+- New: `pinInflowTerminal`, `pinInflowShare`, `pinInflowShare_sum_le` and `pinInflowCounted_of_entry` (`PinInflowForest.lean`): the shares of distinct keys sum to at most the charge.
+- New: `exitedCapKept_processBlock` (`PinInflowCaps.lean`): through a block, a validator with an exit keeps its exit epoch, effective balance and own cap, and a slashed validator stays slashed.
+- New: `sum_map_le_of_nodup_subset` (`PinInflowForest.lean`), the former private `sum_le_of_subset`, now public under this name: a list without repeats inside another sums to at most it.
+- New, supporting (`PinConsolidationInflow.lean`): `pinInflowCutoff`, `pinInflowDue`, `pinInflowMass`, `pinInflowRead`, `pinInflowEntries`, `pinConsolidationInflow`, `pinConsolidationInflow_zero` and `pinConsolidationInflow_mono`, the charge and its reads.
+- New, supporting (`PinInflowCredits.lean`): `processEpoch_exitedBalance_le` bounds the net balance rise, at an epoch end, of a key that has exited, is not yet withdrawable and is ineligible, by the consolidations into it; `processBlock_inactive_balance` says a block gives no net rise to a key inactive in its epoch.
+- New, supporting (`PinInflowForest.lean`): `PinInflowChain.hop` and `PinInflowChain.terminal`, `pinInflowQueue`, `pinInflowCharged`, `pinInflowNext`, `pinInflowCounted`, `unslashedAt`, `inflowPotential_nil`, `inflowPotential_cons`, `inflowPotential_le_of_le`, and `ExitedKept` with `ExitedKept.of_validators` and `ExitedKept.trans`.
+- New, supporting (`PinInflowCaps.lean`): `ExitedCapSame` with `ExitedCapSame.refl`, `.trans`, `.of_far` and `.of_fields`, `ExitedCapKept`, `exitedCapSame_executionCredentials` and `exitedCapKeptBlockLaws`.
+- New, supporting (`Proofs/Transition/IneligibleRewardsPq.lean`): `scaleOrbitDeltas_getD_zero` and `processRewardsAndPenalties_balance_of_ineligible_pq` (from PQ the rewards leave an ineligible balance alone).
+
+### The pin producer's end bookkeeping (pq-orbit-swarm task 349, part a)
+
+- New: `pinUplift_le_pinCohort` (`Proofs/ForkChoice/FastConfirmation/PinEndTransport.lean`): the cohort's uplift is at most its caps, when the registry fits 64-bit indices.
+- New: `runEndPart_le_mul` and `runEndParts_le_call` (same file): a run's sum of one end part, or of its kept rises and falls, is at most the run's count of epochs times a bound on each end, such as the call's parts under `PinEndsTransport`.
+- New: `Run.pinInflow_append` (same file): a run's inflow reads add over its two parts, so a branch run's reads join those from `fin` to the split.
+- New: `pinInflowReadAt`, `Step.pinInflowBefore`, `Run.pinInflowBefore`, `Step.pinInflow_slot`, `Run.pinInflowBefore_append` and `Run.pinInflowBefore_le` (same file): a step's inflow read as a function of its input state, and a run's reads at steps whose input's epoch is before a given epoch.
+- New: `Run.pinInflowBefore_le_share` and `Run.pinInflowBefore_le_share_of_split` (same file): on any run from `fin`, or from the split after a run from `fin`, the reads before the call's epoch into a key outside the charged sources are at most that key's `pinInflowShare`. Unlike `Run.pinInflow_le_share`, the run may end after the call's epoch.
+- New: `pinDepositCredit`, `pinDueStake` and `dueFreeRise` (same file): an end's kept rise with the due stake taken out of its transfers, keeping the due sources among the band recipients.
+- New: `dueFreeRise_le_keptRise`, `dueFreeRise_le_of_keptRise_le` and `dueFreeRise_bounds` (same file): `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`.
+- New: `effectiveRise_le_pq_risers_split` (`Proofs/Transition/EffectiveRise.lean`): `effectiveRise_le_pq_risers_inside` with the slot that ends the epoch given, and a second bound: less what that slot's input reads from the consolidations into each key, the rises fit without the due stake. `effectiveRise_le_pq_risers_inside` keeps its statement and now finds that slot and reads the first bound.
+- New: `PinBranchDrift.pinEndRise_sub_inflow_le` (`Proofs/ForkChoice/FastConfirmation/PinBranchDrift.lean`): from PQ, at an epoch end, the pin's risers' rises less their consolidation reads at the end's input are at most the end's reward rise plus its deposit credit.
+- New: `slot_last_of_crossing` and `pinEndRise_sub_inflow_le_dueFreeRise` (`PinEndTransport.lean`): a slot step that crosses an epoch starts at its last slot, so `pinInflowReadAt` reads the pass there, and the risers' rises less those reads are at most `dueFreeRise`.
+- New: `PinJointRun.pinInflowRead` and `PinJointRun.pinRestRise` (`PinJointInflow.lean`): an end's inflow read, `pinInflowReadAt` before the call's epoch for a key outside the charged sources and `0` otherwise, and the rest of its rise, `dueFreeRise` before the call's epoch and the kept rise after it.
+- New: `PinJointRun.jointDrift_le_inflowEnds` (same file): `PinJointRun.jointDrift_le_ends` at that read and rest, with the inflow term at most the allowance's inflow charge. It reads `inflow_rise` at each end and `inflowTerm_le` for the term.
+- New, supporting (same file): `pinInflowRead_guard`, `endAmount_pinInflowRead_le`, `endAmount_pinInflowRead_charged`, `endAmount_pinInflowRead_le_share`, `pinConsolidationInflow_six`, `pinInflowCharged_exited` (a charged source has exited before `fin`'s epoch along a run from `fin`) and `pinUpcomingAt_of_charged` (so it is no riser there).
+
+### The PQ headlines take the transport in place of `BridgeFits`, and the allowance charges the inflow
+
+- **Statement change:** `pinCallAllowance` (`Proofs/ForkChoice/FastConfirmation/QuorumReserve.lean`) adds `pinConsolidationInflow (pinInflowCoeff d) state finalizedState`, with the new `pinInflowCoeff d`, `6` at depths 3 and 4 and `0` at depth 2 (pq-orbit-swarm task 349). Confirmation needs that much more reserve: at most 15,382 ETH in the measured windows at mainnet slot 15,862,059. Safety is unaffected; fewer states confirm.
+  The threshold rows' smallest margin goes from +4.45M ETH to at least +4,434,618 ETH, so none changes sign. The free seat at depth 4 and 80% already did not confirm at mainnet scale before the charge (−153,185 ETH at 34.8M ETH with Electra's whistleblower reward). The illustrative zero-whistleblower row at 34.8M ETH goes from +8,215 to +3,222 ETH in the median window and to −7,167 ETH in the lumpiest.
+
+  ```text
+  old: max (quorumReserve …) (pinWeightedEnds …) + pinBridgeBound + pinCohortCoeff d · pinCohort + pinSeparatorTerm
+  new: the same + pinConsolidationInflow (pinInflowCoeff d) state finalizedState
+  ```
+- **Statement change:** `PinEndsTransport` (`PinEndTransport.lean`) reads `dueFreeRise` in place of the kept rise at the ends before the call's epoch; the old form implies the new one (`dueFreeRise_le_of_keptRise_le`).
+- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `_pq_of_windowsRead`, and their `_mainnet` and `_minimal` forms, take `transport : PinEndsTransport` in place of `bridge : BridgeFits`.
+- New: `PinJointRun.pinBalanceDriftWithin_of_transport` (`PinJointInflow.lean`): from PQ within depth 4, the transport and headline premises give `PinBalanceDriftWithin`.
+- New: `PinJointRun.jointEnds_le_weightedEnds` and `PinJointRun.jointWeights_le` (same file): the joint weighted ends fit `pinWeightedEnds` of the call's parts.
+- `PinJointRun.inflowTerm_le` and `PinJointRun.jointDrift_le_inflowEnds` bound the inflow term by `pinConsolidationInflow (pinInflowCoeff d)`, `0` at depth 2.
+
+### The generic PQ headlines take a withdrawal delay of at least 3
+
+- **Statement change:** `Execution.confirmedWalk_end_on_honest_heads_pq` and `Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead` (`Proofs/ForkChoice/FastConfirmationSafety.lean`) take `3 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY` in place of `1 ≤`, the depth condition `pinDepth − 1 ≤ delay` at depth 4 that the consolidation inflow's charge reads (pq-orbit-swarm task 349, integrator's ruling). With a delay of 1 or 2, a charged source can still earn at `fin`'s epoch. Mainnet and minimal set it to 2^8.
+
+  ```text
+  old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+  new: (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+  ```
+- **Statement change:** the `_pq_mainnet` and `_pq_minimal` headlines and their `_of_windowsRead` forms no longer take `withdrawDelay`; `decide` discharges it.
+
+### Two pin queue facts are public
+
+- **No statement change:** `PinConsolidationQueue.Inherited` (`Proofs/ForkChoice/FastConfirmation/PinConsolidationQueue.lean`) is no longer `private`, so the consolidation inflow's run bound (pq-orbit-swarm task 349) can read which entries a step queued.
+- **No statement change:** `Run.consolidationsInherited_of_pq` (same file) is no longer `private`: each entry queued at a run's end was queued at its start, or its source exits after the start's epoch.
+
+### The PQ pin's keys at its epoch ends, one end and then a whole run
+
+pq-orbit-swarm task 390, stage 1: the per-key price path, for use by the depth ≤ 4 bridge and the deep pin (`Proofs/ForkChoice/FastConfirmation/PinKeyEnds.lean`).
+
+- New: `PinKeyEnds.oneEnd_le` bounds one epoch end.
+  Each key's rise enters as `a + b`, and only `b` is summed against the end's rise bound.
+  The keys' weighted rises and falls at that end are at most `αR · R + αF · F + Σ_k max(ρ k, 0) · a k`.
+  `R` and `F` are the end's own bounds, which the caller supplies, and `ρ k` is key `k`'s rise coefficient.
+- New: `Step.endAmount` and `Run.endAmount` read an amount at each slot step that ends an epoch, with `Run.endAmount_append`, `_add`, `_neg`, `_const_mul`, `_sum`, `_mono_of_le`, `_prefix`, `_ite_lt_of_le` and `_ite_lt_of_ge`.
+- New: `Run.endAmount_keys_le` repeats `oneEnd_le` at every end of a run.
+- New: `keyEndMove`, a key's rise less its fall at one end, and `Run.keyEndRise_eq_endAmount`, `Run.keyEndFall_eq_endAmount` and `Run.effectiveAt_sub_eq_endAmount`: from PQ, a key's net move along a run is the sum of its moves at the run's ends.
+- New: `Run.UpdateAt.balanceAt_sub_eq_endAmount`, `Run.UpdateAt.balanceAt_le_add_falls` and `Run.UpdateAt.balanceAt_le_add_rises`: from PQ, a core update's price of a key is the split's, moved by the key's ends up to and including the update's own end, the slot step from `mid` to `after`, which the conclusions name.
+- New: `PinBranchDrift.stepEndPartWeighted` and `PinBranchDrift.runEndPartWeighted` weigh one end part by the end's offset from the run's first epoch.
+  `runEndPartWeighted_one` equates the weight `1` with `runEndPart`, `runEndPartWeighted_eq_endAmount` reads it as end amounts, and `runEndPartWeighted_le_sum_mul` bounds it by the weights over the run's offsets times a bound on each end.
+
+### One key's path along a run from PQ
+
+- New: `Step.keyEndRise`, `Step.keyEndFall`, `Run.keyEndRise` and `Run.keyEndFall` (`Proofs/ForkChoice/FastConfirmation/PinKeyPath.lean`): a key's rises and falls at the epoch ends that a step or a run crosses (pq-orbit-swarm task 349, read by pq-orbit-swarm task 390).
+- New: `Run.effectiveAt_sub_eq_keyEnd` (same file): from PQ, a key's net move along a run is its end rises less its end falls; `Run.effectiveAt_sub_le_keyEndRise` and `Run.effectiveAt_sub_le_keyEndFall` bound its rise and its fall.
+- New: `Run.keyEndRise_append` and `Run.keyEndFall_append` (same file): the sums split at a run's middle state.
+- New: `Run.keyEndRise_le_append` and `Run.keyEndFall_le_append` (same file): a run's end rises and falls are at least those of its first part.
+- New: `Run.UpdateAt.validators_eq` and `Run.UpdateAt.balanceAt_sub_eq` (same file): a core update reads the validators of the state after its slot step, so its price of a key is the split balance plus the end rises less the end falls up to that step. That part of the run is a run to `mid` followed by the update's slot step from `mid` to `after`, which the statement names.
+
 ### Direct accountable safety at PQ with an a priori core drift, from two open laws
 
 - New: `AccountableDriftBoundPq` and `accountableDriftBoundPq_of_laws` (`Proofs/AccountableSafetyPq/DriftBoundPq.lean`, pq-orbit-swarm task 374).

@@ -13,7 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Genesis
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 import EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 -- The epoch proof reads `eligibleKept_stage` and `EligibleKept.push`, private theorems there.
 import all EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 import Batteries.Data.UInt

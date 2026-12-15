@@ -178,7 +178,8 @@ def computeWeakSubjectivityPeriodElectra (config : Config) (state : BeaconState 
 
 [EIP-8061] gives the weights.
 
-From PQ the exit churn weighs 1, and the core entry churn adds a fourth term, at weight 1.
+From PQ the core entry churn adds a fourth term, at weight 1/3 (pq-orbit 5f07d0fe8).
+It already counts a displaced validator's balance twice, and a departure funds no entry.
 
 [EIP-8061]: https://eips.ethereum.org/EIPS/eip-8061#churn-computations
 -/
@@ -189,21 +190,13 @@ def gloasWeightedChurn (config : Config) (state : BeaconState preset fork) :
   let activation ← (getActivationChurnLimit config state).mapError .accessor
   let consolidation ← (getConsolidationChurnLimit config state).mapError .accessor
   -- The churn is `floor(2 * E / 3) + floor(A / 3) + C`, as EIP-8061 specifies.
-  --
-  -- From PQ the exit churn weighs 1, as the PQ weak subjectivity period at b46f3d41e says.
-  --
-  -- An exit also frees a core seat, which its effective balance refills.
-  let exitPart ← if .pq ≤ fork then pure exit else do
-    let twoExit ← (mulChecked 2 exit).mapError .arith
-    pure (twoExit / 3)
-  let sum ← (addChecked exitPart (activation / 3)).mapError .arith
+  let twoExit ← (mulChecked 2 exit).mapError .arith
+  let sum ← (addChecked (twoExit / 3) (activation / 3)).mapError .arith
   let sum ← (addChecked sum consolidation).mapError .arith
-  -- From PQ the core entry churn adds at weight 1, as the PQ period at spec 0272625d3 says.
-  --
-  -- That spec is a WIP mirror of pq-fast/gloas-min-ring 0272625d3.
+  -- From PQ the core entry churn adds `floor(K / 3)`, as the PQ period at pq-orbit 5f07d0fe8 says.
   if .pq ≤ fork then
     let coreEntry ← (getCoreEntryChurnLimit config state).mapError .accessor
-    (addChecked sum coreEntry).mapError .arith
+    (addChecked sum (coreEntry / 3)).mapError .arith
   else return sum
 
 /-- From Gloas: the weak subjectivity period of a state, with the weighted churn. -/

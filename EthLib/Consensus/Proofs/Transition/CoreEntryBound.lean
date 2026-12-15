@@ -9,11 +9,20 @@ public import EthLib.Consensus.Proofs.Transition.SetsKeptEpoch
 import EthLib.Consensus.Proofs.Transition.AttestingSetsCounted
 
 /-!
-# Proofs: the core entry budget stays within the largest PQ effective balance
+# Proofs: the core entry budget stays below three times the largest PQ effective balance
 
-From PQ the attesting-set update writes `core_entry_balance` (`update_core`, spec 56c37e91b).
+From PQ the attesting-set update writes `core_entry_balance` (`compute_core_indices_and_update_churn`,
+pq-orbit 5f07d0fe8).
+It keeps the budget left only while an entrant waits, and that entrant's cost exceeds it.
+A cost is an effective balance, plus twice another for a displacement.
+During a leak with a nonempty core the budget is unchanged.
 
-This module proves that every step keeps it at most `MAX_EFFECTIVE_BALANCE_PQ`.
+This module proves that every step keeps it below `3 * MAX_EFFECTIVE_BALANCE_PQ`, or at 0.
+
+The bound reads only the largest effective balance, as a symbolic `B`
+(`computeCoreIndicesFrom_bounds`); here `B` is `MAX_EFFECTIVE_BALANCE_PQ`.
+Since pq-orbit c49bb00df every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`, so
+there the bound is `3 * MAX_EFFECTIVE_BALANCE_ELECTRA`; this library has not ported that commit.
 -/
 
 @[expose] public section
@@ -24,9 +33,24 @@ open Base Internal
 
 variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : SignatureChecks}
 
-/-- From PQ, the core entry budget is at most the largest PQ effective balance. -/
+/-- From PQ, the core entry budget is below three times the largest PQ effective balance, or 0.
+
+The 0 case matters only for a preset whose largest effective balance is 0. -/
 def CoreEntryWithin (state : BeaconState preset fork) : Prop :=
-  ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
+  ∀ pq : .pq ≤ fork, (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ∨
+    (state.coreEntryBalance pq).toNat = 0
+
+/-- The budget is at most three times the largest PQ effective balance. -/
+theorem CoreEntryWithin.le {state : BeaconState preset fork} (within : CoreEntryWithin state)
+    (pq : .pq ≤ fork) :
+    (state.coreEntryBalance pq).toNat ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+  rcases within pq with below | zero <;> omega
+
+/-- The budget is below three times the largest PQ effective balance, when that is positive. -/
+theorem CoreEntryWithin.lt {state : BeaconState preset fork} (within : CoreEntryWithin state)
+    (pq : .pq ≤ fork) (positive : 0 < preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) :
+    (state.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+  rcases within pq with below | zero <;> omega
 
 /-- Before PQ no budget is read. -/
 theorem CoreEntryWithin.of_lt (before : fork < .pq) (state : BeaconState preset fork) :
@@ -78,14 +102,16 @@ theorem updateCore_coreEntry_le {state after : BeaconState preset fork} {pq : .p
     · rw [kept]
       exact Nat.le_of_lt (Nat.lt_of_lt_of_le below (bounded head balance read))
 
-/-- The attesting-set update keeps the budget within the largest PQ effective balance.
+/-- The attesting-set update keeps the budget below three times the largest PQ effective balance,
+or at 0.
 
 That holds when each effective balance of the state is within its cap. -/
-theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
+theorem processAttestingSetUpdate_coreEntry_lt (caps : CapOrder preset)
     {state after : BeaconState preset fork} {pq : .pq ≤ fork}
     (computed : processAttestingSetUpdate config state pq = .ok after)
-    (capped : EffectiveBalancesCapped state) :
-    (after.coreEntryBalance pq).toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
+    (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
+    (after.coreEntryBalance pq).toNat < 3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat ∨
+      (after.coreEntryBalance pq).toNat = 0 := by
   rw [processAttestingSetUpdate_eq] at computed
   obtain ⟨epoch, -, computed⟩ := bind_ok_iff.mp computed
   obtain ⟨candidates, -, computed⟩ := bind_ok_iff.mp computed
@@ -95,137 +121,7 @@ theorem processAttestingSetUpdate_coreEntry_le (caps : CapOrder preset)
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
   obtain ⟨-, -, -, -, -, bound⟩ := computeCoreIndicesFrom_bounds coreOk
-  exact bound fun _ _ read => effectiveBalanceAt_le_pq caps pq capped read
-
-/-- The two stages after the update keep the budget.
-
-They are the PTC window and the expiry of preregistrations. -/
-private theorem coreEntryBalance_of_tail {stage : EpochStage}
-    (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate) {state after : BeaconState preset fork}
-    (computed : EpochStage.action config checks stage state = .ok after) :
-    after.coreEntryBalance = state.coreEntryBalance := by
-  have edge := EpochStage.action_cases.mp computed
-  cases stage <;> first
-    | exact absurd member (by decide)
-    | simp only [EpochStage.Edge] at edge
-  · split at edge
-    · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
-      obtain ⟨_, _, _, _, rfl⟩ := edge
-      rfl
-    · rw [edge]
-  · split at edge
-    · rw [← edge]
-      rfl
-    · rw [edge]
-
-/-- An epoch keeps the budget within the largest PQ effective balance.
-
-That holds when each effective balance is within its cap.
-
-From PQ the update writes it from the effective balances alone, and the stages after it keep it. -/
-theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
-    {state after : BeaconState preset fork}
-    (computed : processEpoch config checks state = .ok after)
-    (capped : EffectiveBalancesCapped state) : CoreEntryWithin after := by
-  intro pq
-  obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
-  have cappedBefore : EffectiveBalancesCapped before := (CapStep.epochTrace head).capped capped
-  have edge := EpochStage.action_cases.mp updated
-  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
-  have written := processAttestingSetUpdate_coreEntry_le caps edge cappedBefore
-  have same : after.coreEntryBalance = next.coreEntryBalance :=
-    tail.transport (fun a b => b.coreEntryBalance = a.coreEntryBalance) (fun _ => rfl)
-      (fun {a b c : BeaconState preset fork} (one : b.coreEntryBalance = a.coreEntryBalance)
-        (two : c.coreEntryBalance = b.coreEntryBalance) => two.trans one)
-      (fun _ member _ _ ok => coreEntryBalance_of_tail member ok)
-  rw [same]
-  exact written
-
-/-- A block keeps the budget. -/
-theorem CoreEntryWithin.of_processBlock {engine : ExecutionEngine preset fork}
-    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
-    (computed : processBlock config checks engine state block = .ok after)
-    (within : CoreEntryWithin state) : CoreEntryWithin after := by
-  intro pq
-  rw [processBlock_coreEntryBalance computed]
-  exact within pq
-
-/-- A slot keeps the budget within the largest PQ effective balance.
-
-That holds when each effective balance is within its cap. -/
-theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
-    {state after : BeaconState preset fork}
-    (computed : advanceSlot config checks state = .ok after)
-    (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
-    CoreEntryWithin after := by
-  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
-  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  -- Caching the slot writes roots, the header and the availability bits.
-  have cached : CoreEntryWithin run.cached := by
-    rw [cachedEq]
-    exact within
-  have cappedCached : EffectiveBalancesCapped run.cached := by
-    rw [cachedEq]
-    exact capped
-  have epoched : CoreEntryWithin run.epoched := by
-    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
-    · exact CoreEntryWithin.of_processEpoch caps epochedOk cappedCached
-    · exact same ▸ cached
-  exact epoched
-
-/-- The upgrade to PQ writes a zero budget, and its writes of the attesting sets keep it. -/
-theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    CoreEntryWithin post := by
-  unfold upgradeToPq at ok
-  simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
-  have held : CoreEntryWithin post := by
-    replace upgraded := upgradeToPqMerged_redraw upgraded
-    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToPqMergedLookahead at upgraded
-    obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
-    split at upgraded
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    -- The writes of the sets keep the budget that the upgrade set to zero.
-    rw [upgradeAttestingSets_eq (upgradeAttestingSets_next setsOk)] at setsOk
-    obtain ⟨middle, middleOk, setsOk⟩ := bind_ok_iff.mp setsOk
-    obtain ⟨next, -, folded⟩ := bind_ok_iff.mp setsOk
-    have start : middle.coreEntryBalance = fun _ => 0 := by
-      unfold writeUpgradePreviousSet at middleOk
-      dsimp only at middleOk
-      split at middleOk
-      · obtain ⟨ring, -, middleOk⟩ := bind_ok_iff.mp middleOk
-        simp only [pure, Except.pure, Except.ok.injEq] at middleOk
-        rw [← middleOk]
-      · cases middleOk
-        rfl
-    have kept := foldlM_ok_invariant
-      (fun s : BeaconState preset .pq => s.coreEntryBalance = fun _ => 0)
-      (fun s epoch t zero step => by
-        obtain ⟨attestingSet, -, step⟩ := bind_ok_iff.mp step
-        obtain ⟨ring, -, step⟩ := bind_ok_iff.mp step
-        simp only [pure, Except.pure, Except.ok.injEq] at step
-        rw [← step]
-        exact zero) start folded
-    intro pq
-    show (sets.coreEntryBalance pq).toNat ≤ _
-    rw [kept]
-    exact Nat.zero_le _
-  exact held
-
+  exact bound _ (fun _ _ read => effectiveBalanceAt_le_pq caps pq capped read) (within pq)
 
 /-! ## The stages before the update keep the budget -/
 
@@ -338,5 +234,139 @@ theorem coreKept_epochTrace {stages : List EpochStage}
     CoreKept state after :=
   trace.transport CoreKept (fun _ => rfl) (fun one two => coreKeptFrameCoreLaws.trans one two)
     fun _ member _ _ ok => coreKept_epochStage (fun same => without (same ▸ member)) ok
+
+/-- The two stages after the update keep the budget.
+
+They are the PTC window and the expiry of preregistrations. -/
+private theorem coreEntryBalance_of_tail {stage : EpochStage}
+    (member : stage ∈ EpochStage.stagesAfter .attestingSetUpdate) {state after : BeaconState preset fork}
+    (computed : EpochStage.action config checks stage state = .ok after) :
+    after.coreEntryBalance = state.coreEntryBalance := by
+  have edge := EpochStage.action_cases.mp computed
+  cases stage <;> first
+    | exact absurd member (by decide)
+    | simp only [EpochStage.Edge] at edge
+  · split at edge
+    · simp only [processPtcWindow, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at edge
+      obtain ⟨_, _, _, _, rfl⟩ := edge
+      rfl
+    · rw [edge]
+  · split at edge
+    · rw [← edge]
+      rfl
+    · rw [edge]
+
+/-- An epoch keeps the budget within the largest PQ effective balance.
+
+That holds when each effective balance is within its cap.
+
+From PQ the update writes it from the effective balances alone, and the stages after it keep it. -/
+theorem CoreEntryWithin.of_processEpoch (caps : CapOrder preset)
+    {state after : BeaconState preset fork}
+    (computed : processEpoch config checks state = .ok after)
+    (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
+    CoreEntryWithin after := by
+  intro pq
+  obtain ⟨before, next, head, updated, tail⟩ := processEpoch_cut .attestingSetUpdate computed
+  have cappedBefore : EffectiveBalancesCapped before := (CapStep.epochTrace head).capped capped
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have withinBefore : CoreEntryWithin before := fun pq' => by
+    rw [coreKept_epochTrace (by decide) head]
+    exact within pq'
+  have written := processAttestingSetUpdate_coreEntry_lt caps edge cappedBefore withinBefore
+  have same : after.coreEntryBalance = next.coreEntryBalance :=
+    tail.transport (fun a b => b.coreEntryBalance = a.coreEntryBalance) (fun _ => rfl)
+      (fun {a b c : BeaconState preset fork} (one : b.coreEntryBalance = a.coreEntryBalance)
+        (two : c.coreEntryBalance = b.coreEntryBalance) => two.trans one)
+      (fun _ member _ _ ok => coreEntryBalance_of_tail member ok)
+  rw [same]
+  exact written
+
+/-- A block keeps the budget. -/
+theorem CoreEntryWithin.of_processBlock {engine : ExecutionEngine preset fork}
+    {state after : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (computed : processBlock config checks engine state block = .ok after)
+    (within : CoreEntryWithin state) : CoreEntryWithin after := by
+  intro pq
+  rw [processBlock_coreEntryBalance computed]
+  exact within pq
+
+/-- A slot keeps the budget within the largest PQ effective balance.
+
+That holds when each effective balance is within its cap. -/
+theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
+    {state after : BeaconState preset fork}
+    (computed : advanceSlot config checks state = .ok after)
+    (capped : EffectiveBalancesCapped state) (within : CoreEntryWithin state) :
+    CoreEntryWithin after := by
+  obtain ⟨run, rfl⟩ := advanceSlot_steps computed
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  -- Caching the slot writes roots, the header and the availability bits.
+  have cached : CoreEntryWithin run.cached := by
+    rw [cachedEq]
+    exact within
+  have cappedCached : EffectiveBalancesCapped run.cached := by
+    rw [cachedEq]
+    exact capped
+  have epoched : CoreEntryWithin run.epoched := by
+    obtain ⟨_, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+    · exact CoreEntryWithin.of_processEpoch caps epochedOk cappedCached cached
+    · exact same ▸ cached
+  exact epoched
+
+/-- The upgrade to PQ writes a zero budget, and its writes of the attesting sets keep it. -/
+theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    CoreEntryWithin post := by
+  unfold upgradeToPq at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨-, -, upgraded⟩ := ok
+  have held : CoreEntryWithin post := by
+    replace upgraded := upgradeToPqMerged_redraw upgraded
+    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
+    unfold upgradeToPqMergedLookahead at upgraded
+    obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
+    dsimp only at upgraded
+    split at upgraded
+    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+    simp only [pure, Except.pure, bind, Except.bind] at upgraded
+    split at upgraded
+    · cases upgraded
+    rename_i sets setsOk
+    split at upgraded
+    · cases upgraded
+    simp only [Except.ok.injEq] at upgraded
+    subst upgraded
+    rw [liftAccessor, mapError_ok_iff] at setsOk
+    -- The writes of the sets keep the budget that the upgrade set to zero.
+    rw [upgradeAttestingSets_eq (upgradeAttestingSets_next setsOk)] at setsOk
+    obtain ⟨middle, middleOk, setsOk⟩ := bind_ok_iff.mp setsOk
+    obtain ⟨next, -, folded⟩ := bind_ok_iff.mp setsOk
+    have start : middle.coreEntryBalance = fun _ => 0 := by
+      unfold writeUpgradePreviousSet at middleOk
+      dsimp only at middleOk
+      split at middleOk
+      · obtain ⟨ring, -, middleOk⟩ := bind_ok_iff.mp middleOk
+        simp only [pure, Except.pure, Except.ok.injEq] at middleOk
+        rw [← middleOk]
+      · cases middleOk
+        rfl
+    have kept := foldlM_ok_invariant
+      (fun s : BeaconState preset .pq => s.coreEntryBalance = fun _ => 0)
+      (fun s epoch t zero step => by
+        obtain ⟨attestingSet, -, step⟩ := bind_ok_iff.mp step
+        obtain ⟨ring, -, step⟩ := bind_ok_iff.mp step
+        simp only [pure, Except.pure, Except.ok.injEq] at step
+        rw [← step]
+        exact zero) start folded
+    intro pq
+    show (sets.coreEntryBalance pq).toNat < _ ∨ (sets.coreEntryBalance pq).toNat = 0
+    rw [kept]
+    exact .inr rfl
+  exact held
+
 
 end EthLib.Consensus

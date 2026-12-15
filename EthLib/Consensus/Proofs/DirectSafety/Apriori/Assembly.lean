@@ -240,8 +240,7 @@ private theorem NewCohortCuts.loss_boundary_pre {g x y : ForkedBeaconState prese
       obtain ⟨c, chosen, amount⟩ := cohort.actualCharge i member
       obtain ⟨_, v, w, initial, final, active, _, _, inactive⟩ :=
         cohort.charged_cohort unique early member
-      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff
-        (shared.registeredEligible supported.1) chosen ⟨v, initial, active⟩
+      exact ⟨c, chosen, amount, ((ledger.stops i).inactive_charge_cutoff chosen ⟨v, initial, active⟩
           (by simpa only [final, Option.any_some] using inactive)
           (.inl (Nat.lt_trans early (by decide)))).trans endpoint⟩) _ partials
   have debits := cohort.debit_budget_of_penaltyProducer (penaltyProducer_pre before) shared tail
@@ -450,8 +449,8 @@ theorem newCohortAllocation_electra {g x y : ForkedBeaconState preset}
   have support := supported
   obtain ⟨genesis, parameters, caps, aligned, early, endpoint, guard⟩ := supported
   have uniqueY := (shared.append tail).pubkeysDistinct genesis (Nat.lt_trans early (by decide))
-  obtain ⟨cohort⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
-    ledger.toLedgerCuts high uniqueY early twoSlots endpoint
+  obtain ⟨cohort⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
+    endpoint
   have unit := ceiling_unit_of_guard shared genesis aligned electra
     (Nat.lt_trans (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
       (by decide)) guard
@@ -1169,8 +1168,8 @@ private theorem commonLedger_pre {g x y : ForkedBeaconState preset}
     (Nat.not_le_of_gt before)
   obtain ⟨ledger, -⟩ := (LedgerCuts.ofStops tail fun i => Classical.choice
     (Stop.exists tail i)).roundLedger_pre shared supported before twoSlots
-  obtain ⟨cuts⟩ := NewCohortCuts.exists tail (shared.registeredEligible genesis)
-    ledger.toLedgerCuts high uniqueY early twoSlots endEpoch
+  obtain ⟨cuts⟩ := NewCohortCuts.exists tail ledger.toLedgerCuts high uniqueY early twoSlots
+    endEpoch
   obtain ⟨events, replayed⟩ := tail.balanceEvents_ok early high
   have funded : gainWithoutPreviousOnly x y ≤ gainBudget (config := config) x high := by
     obtain ⟨genesis, _, caps, aligned, _, within, guard⟩ := id supported
@@ -1260,7 +1259,7 @@ open Cryptography.Bls
 
 /-- From Electra the upgrades of a slot record no crossing unless they cross into PQ.
 
-The Hegota upgrade into PQ records the merge crossing.
+The Hegota upgrade into PQ records the crossing, with limits 0.
 
 From PQ no upgrade is due. -/
 theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
@@ -1299,13 +1298,13 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
     cases replayed
     rfl
 
-/-- From Electra, upgrades that cross into PQ record exactly the merge crossing.
+/-- From Electra, upgrades that cross into PQ record exactly the PQ crossing.
 
 The upgrades reach a Heze state by silent frame steps, and its upgrade to PQ ends them.
 
-The replay lists one crossing, from that Heze state to the PQ state, with limit `mergeLimit`.
+The replay lists one crossing, from that Heze state to the PQ state, with limit 0.
 
-It is listed even when the merge moves nothing. -/
+From pq-orbit dcf80de99 the upgrade to PQ moves no balance. -/
 theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
     (ok : processUpgrades config checks u = .ok v) (crosses : ¬ PqUncrossed u.fork v.fork)
@@ -1313,8 +1312,7 @@ theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
     ∃ (heze : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
       FramePath config checks u ⟨.hegota, heze⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
         v = ⟨.pq, upgraded⟩ ∧
-        crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, mergeLimit ⟨.hegota, heze⟩,
-          mergeLimit ⟨.hegota, heze⟩⟩] := by
+        crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, 0, 0⟩] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
     generalizing crossings with
   | case1 s due ih =>

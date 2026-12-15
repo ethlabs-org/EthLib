@@ -2,7 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.PaymentReleaseRun
 public import EthLib.Consensus.Proofs.Transition.Trace
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Proofs: along a run from genesis, each queued builder withdrawal names a builder
@@ -45,10 +45,10 @@ private theorem upgradeNext_builders_size {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only
-    -- The merge of consolidation entries keeps the builders.
+    -- The registration filter keeps the builders.
     obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged upgraded
     rw [(upgradeToPq_builderFields upgraded mergeOk).2.2.1]
-    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape mergeOk
+    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape mergeOk
     simp [computeBuilders]
   -- PQ has no next fork, so its upgrade fails.
   case pq =>

@@ -4,7 +4,7 @@ public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.Upgrade
 public import EthLib.Consensus.Proofs.Transition.ForkBoundary
 import EthLib.Consensus.Proofs.Transition.RegistryLifecycle
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 
 /-!
 # Preservation of the deposit carry
@@ -171,12 +171,12 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     rfl
   -- PQ copies the carry of the Heze state into its first state.
   --
-  -- The merge and the attesting sets leave it alone.
+  -- The filter and the attesting sets leave it alone.
   · obtain ⟨_, upgraded, rfl⟩ := ok
     replace upgraded := upgradeToPq_merged upgraded
     obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgraded
     subst midPost
-    obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+    obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
     replace upgraded := upgradeToPqMerged_redraw upgraded
     obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
     unfold upgradeToPqMergedLookahead at upgraded

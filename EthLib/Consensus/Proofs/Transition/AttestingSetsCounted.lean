@@ -118,8 +118,8 @@ theorem AttestingSetsCounted.of_processAttestingSetUpdate {state after : BeaconS
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   have count := Nat.le_trans (computeAttestingSet_count_le writtenOk)
     (getAttestingCandidates_length_le candidatesOk)
   exact AttestingSetsCounted.of_writeCircular (state := { state with coreEntryBalance :=
@@ -205,7 +205,7 @@ theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .hegota}
     AttestingSetsCounted post := by
   unfold upgradeToPq at ok
   simp only [bind_ok_iff] at ok
-  obtain ⟨-, -, merged, -, upgraded⟩ := ok
+  obtain ⟨-, -, upgraded⟩ := ok
   have held : AttestingSetsCounted post := by
     replace upgraded := upgradeToPqMerged_redraw upgraded
     obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded

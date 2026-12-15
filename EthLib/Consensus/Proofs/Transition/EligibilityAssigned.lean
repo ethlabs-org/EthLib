@@ -13,7 +13,7 @@ import EthLib.Consensus.Proofs.Transition.Operations
 -- The block proof reads `marksKept_processBlock`, a private theorem of this module.
 import all EthLib.Consensus.Proofs.Transition.ActiveKept
 import EthLib.Consensus.Proofs.Transition.Invariants
-import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import Batteries.Data.UInt
 
 /-!
@@ -769,7 +769,7 @@ theorem eligibleKept_processBlock {engine : ExecutionEngine preset fork}
 set_option linter.unusedVariables false in
 /-- The upgrade to PQ keeps Q at every index, with no premise on either fork epoch.
 
-The merge keeps both epochs at every index.
+The registration filter keeps both epochs at every index.
 
 A registered validator keeps its epochs.
 
@@ -783,9 +783,9 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
     (ok : upgradeToPq config pre = .ok post) : EligibleKept pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
-  -- The merge keeps each activation and eligibility epoch.
+  -- The filter keeps each activation and eligibility epoch.
   intro i v read held
-  obtain ⟨x, found, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v read
+  obtain ⟨x, found, keep⟩ := (removeUnfinalizedRegistrations_positions merge).2.2 i v read
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp found
   have held := assignedEligible_of_marks keep.2.2.1 keep.2.2.2.1 held
   have outside : i < post.validators.data.size := size ▸ inside

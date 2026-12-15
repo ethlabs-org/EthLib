@@ -47,10 +47,6 @@ directories = [
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = ["tests/consensus/pq"]
 
-[repositories."ethlabs-org/consensus-specs (PQ consolidation merge test)"]
-commit = "3d396fa7aa211340a13948141768e13859c0d17e"
-directories = ["tests/consensus/pq"]
-
 [repositories."ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers)"]
 commit = "0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3"
 directories = ["tests/consensus/pq"]
@@ -70,11 +66,6 @@ directories = ["tests/consensus/pq"]
 [repositories."ethlabs-org/consensus-specs (PQ signature byte list)"]
 commit = "585ec6e07896fe0b1b9401cf8679db860221685a"
 directories = []
-
-# The consolidation merge case, regenerated when Heze registrations record a slot.
-[repositories."ethlabs-org/consensus-specs (PQ finalized registrations)"]
-commit = "895561cf369882efc5597d4683b96e71878a2b69"
-directories = ["tests/consensus/pq"]
 
 # The signatures of `xmss_sign` and of each PQ duty that calls it.
 [repositories."ethlabs-org/consensus-specs (PQ signing)"]
@@ -100,6 +91,12 @@ directories = ["tests/consensus/pq"]
 [repositories."ethlabs-org/consensus-specs (PQ slashed core credit)"]
 commit = "abe21137e300f38074265edb84af44565c0785f8"
 directories = ["tests/consensus/pq"]
+
+# The upgrade without the consolidation merge, where the kept fork and Heze cases regenerate as committed.
+# No vector directory comes from this commit: it checks the kept cases that the README names.
+[repositories."ethlabs-org/consensus-specs (PQ upgrade without the merge)"]
+commit = "dcf80de991b39b547e913441b86db00fafdf687a"
+directories = []
 
 # The PQ presets that a Python test reads as values.
 # No vector directory comes from these commits.

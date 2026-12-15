@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HistoricalStatements
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinConsolidationInflow
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Bound
 public import EthLib.Consensus.Churn
 public import EthLib.Consensus.Participation
@@ -1117,13 +1118,14 @@ def pinCoreTotal (config : Config) (preset : Preset) : Gwei :=
 
 /-- The largest core entry churn of one PQ epoch, at the largest PQ total.
 
-PQ `get_core_entry_churn_limit` is half the consolidation churn of the total.
+From pq-orbit 5f07d0fe8 PQ `get_core_entry_churn_limit` is the exit churn of the total.
 
 It is the formula of `coreEntryChurnCap`. -/
 def pinCoreChurn (config : Config) (preset : Preset) : ℕ :=
-  max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+    (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) /
-    config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat / 2
+      config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
 
 /-- What the exit and consolidation queues can land in `epochs` epochs at the largest PQ total.
 
@@ -1594,7 +1596,7 @@ That is at most `5 * b + 2 * U_call + 5 * U_counted`, below `5 * b + 7 * (envelo
 
 It is a bound, not a claim that the coefficients are the least possible. -/
 def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  5 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
+  5 * (3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
 /-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 338).
@@ -1639,7 +1641,8 @@ The others are the counted branch's bookings after the split, `pinPostEnvelope`.
 
 That is `6 * b + 4 * U_call + 5 * U_counted`, at most `6 * b + 9 * cohort + 5 * post`. -/
 def pinDeepCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ :=
-  6 * (preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) + 9 * cohort +
+  6 * (3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat + depth * pinCoreChurn config preset) +
+    9 * cohort +
     5 * pinPostEnvelope config preset depth
 
 /-- The core term of the pin reserve: `0` before PQ.
@@ -1894,6 +1897,14 @@ The branches need not land the same entries, since one branch can slash a source
 theorem pinDueReachOf_landed_once :
     pinDueReachOf 0 0 0 0 (2048 * 10 ^ 9) = 2048 * 10 ^ 9 := by decide
 
+/-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
+
+The integrator ruled these values on pq-orbit-swarm task 349.
+
+At depth 2 no end of a branch is before the call's epoch, so nothing is charged. -/
+def pinInflowCoeff (depth : ℕ) : ℕ :=
+  if depth ≤ 2 then 0 else 6
+
 /-- From PQ within depth 4, the call's allowance for its balance drift since the split.
 
 Its branch part weighs each epoch end that the branches cross, `pinWeightedEnds`.
@@ -1903,6 +1914,8 @@ Each end is read at a full epoch, with the partials of the finalized state, as t
 It adds the bridge's exposure and its validators' falls, read at the finalized state.
 
 It adds the cohort's caps at its joint coefficient.
+
+It adds the consolidations that the finalized state's queue can move into a key by the call.
 
 The partial-due keys add nothing: the bridge charges them at most their falls (`PinDueBridge.lean`).
 
@@ -1914,7 +1927,8 @@ def pinCallAllowance (config : Config) (state ancestor finalizedState : BeaconSt
         (pinDepth state finalizedState)) +
     pinBridgeBound state finalizedState +
     pinCohortCoeff (pinDepth state finalizedState) * pinCohort state finalizedState +
-    pinSeparatorTerm state finalizedState
+    pinSeparatorTerm state finalizedState +
+    pinConsolidationInflow (pinInflowCoeff (pinDepth state finalizedState)) state finalizedState
 
 /-- The extra weight on the falls at an epoch end that the deep ledger's bridge needs at depth `d`.
 

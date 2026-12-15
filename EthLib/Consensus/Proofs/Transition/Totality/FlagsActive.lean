@@ -795,8 +795,8 @@ private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
       (post.currentEpochParticipation (by decide)).data =
         (pre.currentEpochParticipation (by decide)).data := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  -- The merge writes neither list, nor do the upgrade's set writes.
-  obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
+  -- The filter writes neither list, nor do the upgrade's set writes.
+  obtain ⟨_, _, _, _, _, rfl⟩ := removeUnfinalizedRegistrations_shape merge
   subst midPost
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
@@ -852,7 +852,7 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     isActiveValidator validator (getPreviousEpoch post) = true := by
   have lists := upgradeToPq_participation computed
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
-  obtain ⟨-, -, keeps⟩ := mergeConsolidationRegistrations_positions merge
+  obtain ⟨-, -, keeps⟩ := removeUnfinalizedRegistrations_positions merge
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
   have slot := (upgradeToPq_builderFields computed merge).1
   have previousEq : getPreviousEpoch post = getPreviousEpoch pre := by
@@ -860,7 +860,7 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
   have insideNew := (Array.getElem?_eq_some_iff.mp present).1
   have insideMerged : j < merged.validators.data.size := by rw [← size]; exact insideNew
   have inside : j < pre.validators.data.size := by
-    rw [← (mergeConsolidationRegistrations_positions merge).1]; exact insideMerged
+    rw [← (removeUnfinalizedRegistrations_positions merge).1]; exact insideMerged
   have old := Array.getElem?_eq_getElem inside
   rw [show (post.previousEpochParticipation (by decide)).data = _ from lists.1] at found
   have active := (holds (by decide) j flags _ old nonzero).1 found
@@ -869,7 +869,7 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     apply UInt64.lt_iff_toNat_lt.mpr
     rw [getPreviousEpoch_toNat]
     omega
-  -- The merge keeps the activation, and an exit it writes is the upgrade epoch.
+  -- The filter keeps the activation and the exit.
   obtain ⟨m, mRead, keep⟩ := keeps j _ old
   have mActive : isActiveValidator m (getPreviousEpoch pre) = true := by
     obtain ⟨-, -, activation, -, -, exits, -⟩ := keep
@@ -881,7 +881,7 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨u, stepped, keys⟩ := spec j insideMerged insideNew
   rw [show merged.validators.data[j] = m from
     Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mRead),
-    mergeConsolidationRegistrations_epoch merge] at stepped
+    removeUnfinalizedRegistrations_epoch merge] at stepped
   obtain ⟨_, rfl⟩ := Array.getElem?_eq_some_iff.mp present
   rw [previousEq, keys]
   -- The keys are fields that activity does not read.

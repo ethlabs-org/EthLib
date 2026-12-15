@@ -1,11 +1,91 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [dcf80de99](https://github.com/ethlabs-org/consensus-specs/tree/dcf80de991b39b547e913441b86db00fafdf687a/specs/_features/pq), which removes the mass consolidation at the upgrade from `abe21137e`; that commit merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
+
+## The upgrade to PQ no longer merges consolidation registrations (pq-orbit dcf80de99, pq-orbit-swarm task 391)
+
+**Status: OPEN for review.**
+At `pq-orbit` [dcf80de99](https://github.com/ethlabs-org/consensus-specs/commit/dcf80de991b39b547e913441b86db00fafdf687a) the upgrade drops `merge_consolidation_registrations` and its helpers, and `PQ_CONSOLIDATION_PREFIX` goes.
+`upgrade_to_pq` now filters the unfinalized registrations and upgrades the filtered state; no balance moves, no validator exits for a consolidation entry, and no pending operation is retargeted.
+Heze's `process_validator_pq_registration_request` returns to its upstream form: every PQ data is a key, checked against the keys that other validators registered, and no data names a target.
+
+### What the library mirrors
+
+- `PQ_CONSOLIDATION_PREFIX`, `isPqConsolidation`, `pqConsolidationTarget` and `Transition/UpgradeMerge.lean` are removed.
+  `removeUnfinalizedRegistrations` moves to `Transition/UpgradePq.lean`.
+- `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedRegistrations pre)`.
+  The names `upgradeToPqMerged` and `upgradeToPqMergedLookahead` stay.
+- `processValidatorPqRegistrationRequest` has no consolidation branch, and `validatorPqKeys` reads the key of every registration.
+- In the ring model, `upgradeToPqRing` and `hezePqData` read the Heze state directly.
+
+### What now holds outright
+
+- **The upgrade keeps every effective balance** (`upgradeToPq_effectiveBalance`, `Proofs/Transition/UpgradeFilterFacts.lean`).
+  `MergeKeepsAt pre i` now compares the reads across the filter, and `mergeKeepsAt_always` proves it for every state and position.
+  The statements that took it as a premise keep it, so their callers change nothing.
+- **No run is in the merge exception:** `Run.not_reserveOn` (`EffectiveKept.lean`) refutes `Run.ReserveOn` on every run.
+  The two lower-side run results and the floor family keep their `∨ tail.ReserveOn i` disjunct; with `Run.not_reserveOn` it is always false.
+- **No upgrade raises an effective balance:** `processUpgrades_effectiveAt_le` (`EffectiveKept.lean`).
+  So `Step.mergeGain_eq_zero` and `Run.mergeGain_eq_zero_always` (`EffectiveRise.lean`) prove the rise estimate's merge term zero.
+  Removing the term from `effectiveRise_le` is pq-orbit-swarm task 393.
+- **No step loses effective balance at its upgrades:** `Step.mergeLoss_eq_zero` and `Run.mergeLoss_eq_zero_always` (`EffectiveFall.lean`) prove the fall estimate's merge term zero.
+  A slot whose upgrades reach PQ either starts at Heze, and then runs only the upgrade to PQ, which keeps every effective balance.
+  Or it starts earlier and runs the upgrade to Heze first, which leaves no validator registration.
+  The upgrade to PQ then has no registered candidate to draw and fails (`upgradeToPq_ne_ok_of_no_candidate`), so no such step exists.
+  Removing both merge terms from `effectiveFall_le` and `effectiveRise_le` is pq-orbit-swarm task 393.
+- **Exceptions to keys and owners:** `RegisteredKeysSeparated` loses its consolidation guard, and the registration keys are distinct over every registration.
+
+### Statements that change
+
+The CHANGELOG entry of this port lists each change old → new, in three groups.
+(a) The direct totality and lifecycle theorems need fewer assumptions.
+(b) Statements about the intermediate state, predicates and callback contexts change meaning, each old → new: an equality naming the filtered state is a different hypothesis from one naming the merged state, and a context with fewer conjuncts gives a callback less.
+(c) The six old totality inputs, and the supply and lifecycle uses of registration, existed only for the merge.
+The dropped premises and changed definitions:
+
+- `MergeRatio` and its `ratio` premise, and the `slots` premise of `RunBounded.of_upgradeNext` and `of_processUpgrades`.
+- In `upgradeToPq_exists_ok` and `_of_lookahead`: `increment`, `stored`, `matched`, `room`, `inRegistry` and `supply`, with the matching fields of `PqUpgradeTotal`.
+- `registered` and `stored` in `upgradeToPq_exists_ok_of_run` and `_of_run_draws`.
+- `RegisteredUnslashed` and its lemmas, and the `registered` premise of `upgradeNext_supplyPotential_le` and `processUpgrades_supplyPotential_le`.
+- The Heze-window `registered` premise of the registry-lifecycle, reached-exit and active-kept families, and of the readers that forwarded it.
+  The `_of_genesis` forms, which existed only to derive it, are removed: `Run.activeKeptTo` replaces `Run.activeKeptTo_of_genesis`, and `Run.registryLifecycle_cases` replaces `Run.registryLifecycle_of_genesis`.
+- `PqUpgradeReady.of_keyOnly` becomes `PqUpgradeReady.of_registered`, with no merge and no key-only premise.
+- `UpgradeReady` at Heze drops the in-range registration conjunct, and `UpgradeReady.of_run` its `registered` premise.
+- `PqUpgradePreset` drops `stored`, and `PqUpgradeContext` drops `RegisteredValidatorsEligible`, which no callback read.
+- The merge-hypothesis lemmas take `merge : removeUnfinalizedRegistrations pre = merged`.
+- `upgradeBalanceReplay` lists the Heze-to-PQ crossing with limits 0 and 0, and `upgradeBalanceReplay_electra_crossing` states it so.
+
+### Controls
+
+- **New:** `review/pq-ring/PqRing/NoMergeControl.lean`, built by `lake build PqRing`.
+  `prefix_kept`: on BoundaryControl's Heze state, validator 1 registers 24 zero bytes then the key of validator 0, a registered compounding validator with the same address, which the old merge took as a target.
+  After any successful upgrade validator 1 keeps its 8,192 ETH balance and has no exit, and `prefix_kept_exists` shows such an upgrade.
+  `prefix_request_accepted`: Heze appends a registration whose data is 24 zero bytes then a key that no validator holds, which the old handler refused.
+- **Changed:** in `BoundaryControl`, validator 1's registration is that prefix data, and `mergedFacts_heze` decides the facts on the filtered state.
+- **Retired:** `MergeSelfControl` and `RegistrationKeysControl` checked the merge and the consolidation guard on keys, which no longer exist.
+- **Restated:** the stored-cap half of `ReservedCrossingControl` is `review/pq-ring/PqRing/StoredCapCrossingControl.lean`, built by `lake build PqRing`.
+  `reservedReplay_upgrades_storedCap_fails` still shows that `reservedReplay_upgrades` needs `within : PqUncrossed u.fork v.fork`: on that state every other premise holds and the conclusion fails.
+  The old state reached the PQ draw cap only through the merge; without it the upgrade's draws would read hashes that the kernel cannot evaluate.
+  The new state, `hezeStored`, is BoundaryControl's Heze state, whose eight registered validators are already at 8,192 ETH, plus validator 8.
+  Validator 8 is registered, still to activate, stores a cap of 8,192 ETH, and has a balance of 2,100 ETH; across the upgrade its capped balance goes from 2,048 to 2,100 ETH with no token.
+  Each key owns its potential, so validators 0 to 7 hold 8,192 ETH of units and validator 8 holds 2,048 ETH.
+  The control holds on a constructed state that no Heze run reaches: it shows that `within` is needed, not that a run breaks.
+  Only the eight draw-cap validators are out of reach, since their effective balances of 8,192 ETH are above the Heze cap; validator 8's own record is one Heze allows.
+  The old state carried no run premise either.
+  A reachable variant needs the upgrade's draws to read hashes, which waits for pq-orbit-swarm task 392 or later.
+  pq-orbit-swarm task 392 changes the cap that the upgrade writes, and this control should be rechecked there.
+  `upgradeBalanceReplay_crossing_nonempty` moves there too: the replay of the crossing still lists one event, with limit 0, so `upgradeBalanceReplay_electra_nil` still needs `within`.
+- **Retired:** `reservedReplay_upgrades_merge_fails`, the merge-target half of `ReservedCrossingControl`: its state has no merge to fail on.
+
+### Known answers
+
+At dcf80de99 the generator commands of `tests/consensus/pq/README.md` pass and write every kept case of `minimal/pq/fork/fork/` and `minimal/heze/` byte for byte.
+The cases that pinned the merge are removed: `merge_consolidation_registrations/merge_retargets_pending_operations` (the family `pq-merge` goes), six fork cases and `withdrawals/merged_target_swept_to_stored_cap`.
 
 ## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
 
@@ -1305,10 +1385,12 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`drift : QuorumDriftWithin (e := e) horizon limit`~~ | the stake of each call's voters drifts by at most the call's reserve | no longer a premise: [proved](#quorumdriftwithin-has-a-producer-from-pq) by `Execution.quorumDriftWithin_of_pq` | L11 |
 | `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` | the anchor's epoch is after the PQ fork epoch | new, [why strict](#quorumdriftwithin-has-a-producer-from-pq) | L11 |
 | `delays : config.UpgradeDelayFits` | the withdrawability delays fit the upgrade to PQ | new; `Config.upgradeDelayFits_mainnet` and `…_minimal` discharge it | L11 |
+| `withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat` | a charged consolidation source is inactive through the window at depth 4 | generic headlines only, [strengthened from `1 ≤`](#from-pq-within-depth-4-the-generic-headlines-take-a-withdrawal-delay-of-at-least-3); `decide` discharges it on mainnet and minimal | P-balance 4a (task 349) |
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
-| `bridge : BridgeFits (e := e) g limit` | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | open; [new](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4a (tasks 319, 322) |
+| ~~`bridge : BridgeFits (e := e) g limit`~~ | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | no longer a premise: [replaced by the transport](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow), with `PinJointRun.pinBalanceDriftWithin_of_transport` | P-balance 4a (tasks 319, 322) |
+| `transport : PinEndsTransport (e := e) g limit` | each branch end's kept rise, without the due stake before the call's epoch, and its falls are at most the call's | open; [new](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow) | P-balance 4a (task 349) |
 | `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (40), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge`, the deep allowance `pinDeepAllowance` and five times the repricing of the counted branch's bookings after the split | open; owned by the task 324 family, which must also cover the repricing term ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise), [repricing](#the-deep-pin-reaches-depth-40-under-the-queue-law)) | L8(v) (tasks 198, 338) |
 | `order : ExitChurnOrder config` | the churn quotients and floors are ordered as the exit reserve bound reads them | generic headlines only; `ExitChurnOrder.mainnet` and `.minimal` discharge it | L8(v) (task 338) |
 | `carries : PinUpgradeCarries config .bls g` | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | open; narrowed from `PinInheritedCarries` at every split, which the queues' drain law derives from it ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)) | L8(v) (tasks 338, 339) |
@@ -1465,7 +1547,7 @@ In the next epoch it reads these pieces:
 - the core-entry step, `Run.coreTotal_le_coreJoining_add_rises` (leaf L11(d)), for the rise of the total to the next core;
 - `effectiveRise_le_pq` with `keys` the next core and the reserve's own factors `orbitScaleAt` and `attesterScaleAt`, whose crossings, credits and transfers are then the reserve's terms;
 - `effectiveFall_le_of_scales` with the factor `⌈C / K⌉` for the previous orbit's members and `0` for every other validator, which for a voter of the current core is at most `orbitScaleAt`;
-- the facts of a run from PQ: no merge gain or loss, every effective balance within its own cap, and the ledger's attester rewards within `base i * attesterScaleAt state i`.
+- the facts of a run from PQ: no merge gain or loss (no merge gain on any run since the merge went), every effective balance within its own cap, and the ledger's attester rewards within `base i * attesterScaleAt state i`.
 
 **The anchor premise is strict, where the ruled default was non-strict.**
 
@@ -1476,7 +1558,7 @@ new:                 (upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorSt
 
 A call reads its store's current target, and the anchor store's target is the anchor's own epoch, so targets reach the anchor's epoch.
 So the non-strict premise leaves calls whose target is `PQ_FORK_EPOCH`, whose boundary is the upgrade slot.
-There the upgrade's merge can raise a stored cap, and the hysteresis band fails.
+There the upgrade can raise a cap, since from PQ a compounding key's cap is read from its credentials, and the hysteresis band fails.
 Take a mainnet validator at 2,048 ETH effective, with 2,049.25 ETH and one Gwei of balance.
 If its cap rises from 2,048 ETH to 8,192 ETH, its balance is above the upward band.
 Its effective balance rises by 1 ETH, to 2,049 ETH; at the old cap it stays at 2,048 ETH.
@@ -1566,7 +1648,7 @@ An upgrade is due only at the epoch of the next fork, so a slot step into PQ end
 Past that epoch no boundary step crosses into PQ, and `hysteresis_of_run_slot` needs no unraised caps.
 **The builders' guard is per target: `config.PQ_FORK_EPOCH < target.epoch`, strict.**
 At target epoch `PQ_FORK_EPOCH` the boundary is the upgrade slot.
-The upgrade's merge can raise a stored cap above `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capRaised`).
+The upgrade can raise a cap stored in the credentials above `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capRaised`).
 So `hysteresis_of_run_slot` needs unraised caps there, and the bands that the drift bound reads can fail.
 The assembly discharges the per-target guard with the strict premise below, since targets reach the anchor's epoch.
 The two proposals were:
@@ -1576,7 +1658,7 @@ The two proposals were:
 - `config.PQ_FORK_EPOCH < getCurrentEpoch anchorState`, strict, only if the targets can reach back to the anchor's own epoch.
   That is a coverage restriction of one epoch of anchors, those in `PQ_FORK_EPOCH` itself (ruled acceptable).
 
-What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the merge rule (`mergeConsolidationRegistrations`), or a proof that a raised cap never matters to the quorum's drift.
+What would lift either premise: an unraised-cap fact for the upgrade slot, derived from the cap the upgrade writes (pq-orbit-swarm task 392 changes it), or a proof that a raised cap never matters to the quorum's drift.
 
 The law keeps its two-branch shape: the call's state and the counting state follow one state at the start of the target's epoch, by different slot and block paths.
 Branches that part earlier are outside `quorumReserve`; `pinReserve` charges them from Electra to before Gloas, and from PQ within depth 4 under [named premises](#the-pq-pin-has-a-core-term-and-an-assembly-from-three-named-premises).
@@ -3203,6 +3285,165 @@ pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
 - **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.
   The bridge's own coefficients exceed the extras at some ends (`7·F + 8·R` against `5·F + 6·R` at d4, `2·F + 3·R` against `F + 3·R` at d3). That is a formal gap in the end weights, not a checked lower bound on `pinCallAllowance`.
   A separated certificate, if it were ever used, would add `2·F + 2·R` at d4 and `F` at d3: 2,352.621708344 ETH on the light-orbit free seat at d4 (R = 1,176.310854172 ETH, F = 0). That is the cost of that certificate, not a necessary price.
+
+### From PQ within depth 4 the generic headlines take a withdrawal delay of at least 3
+
+**Status: pq-orbit-swarm task 349, part d, option (a) of the integrator's ruling on task 349.
+`PinJointRun.pinBalanceDriftWithin_of_transport` reads the condition ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).**
+
+**The inflow bound needs a charged source to be inactive through the window.**
+`Run.pinInflow_le_share` charges each source that `pinConsolidationInflow` counts at its measure read at `fin`, plus what other charged sources move into it.
+A charged source is unslashed and withdrawable by the call's epoch, `epoch(fin) + d − 2` at depth `d`, and an unslashed queued source has withdrawable = exit + delay (`Run.withdrawable_eq_exit_delay`).
+So it exits by `epoch(fin) + d − 2 − delay`.
+**`d − 1 ≤ delay` is sufficient for every charged source:** then it exits by `epoch(fin) − 1`, so it is active in no epoch from `epoch(fin) − 1` on.
+It earns no flag reward at any epoch step of the window, since each step from `fin` rewards an epoch from `epoch(fin) − 1` on, and it proposes no block there (`pinInflowCharged_exited` proves the exit bound).
+The producer takes that condition inline, as `pinDepth − 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`; it does not reuse `Setting.shallow` (`pinDepth ≤ delay`), which is one stronger.
+
+**With delay 1 or 2 at depth 4, a charged source can earn in the window.**
+With delay 2 a source can exit at `epoch(fin)`: it is no longer active there, but it was active in `epoch(fin) − 1`, so the step that ends `fin`'s epoch can reward it.
+With delay 1 it can still be active in `fin`'s epoch, earn and propose.
+Either way its effective balance can rise by an increment of its own past its measure at `fin`, and it moves more than its measure plus its inflow.
+This was traced by hand through the definitions, not checked as a kernel control.
+No shipped preset is affected: mainnet and minimal set the delay to 2^8.
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq and _pq_of_windowsRead
+old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+new: (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+     -- the depth condition at depth 4; the readers that take 1 ≤ delay get it by omega
+
+Execution.confirmedWalk_end_on_honest_heads_pq_mainnet and _minimal, and their _of_windowsRead forms
+old: (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)   -- or .minimal
+new: no such premise; decide discharges 3 ≤ 2^8
+```
+
+- **The generic headlines get weaker; the preset headlines get stronger.** The generic forms ask more of the configuration; the mainnet and minimal forms drop a premise that `decide` proves.
+- **The pre-PQ headline is unchanged.** `Execution.confirmedWalk_end_on_honest_heads` keeps `1 ≤ delay`, and the PQ headlines pass it `1 ≤ delay` from their `3 ≤ delay`.
+- **The ordering facts need no new premise.** `Run.pendingConsolidationsOrdered` reads `0 < delay` and `UpgradeDelayFits`, and an entry queued after `fin` is never due in the window, by `exitWindow`.
+- **The deep pin needs the same condition at its depth.** pq-orbit-swarm task 350 shares the inflow term, so at `pinDeepLimit` 40 it needs `39 ≤ delay`, which holds on mainnet and minimal.
+
+**Measured inflow term, conditional on the producer's lemmas.**
+The spec design lead measured the depth 4 term from the mainnet beacon state at slot 15,862,059 (epoch 495,689), reading balances and the pending-consolidation queue directly (integrator's comment on task 349).
+The queue held 23,957 unslashed sources with 803,146 ETH of effective balance, withdrawable at epochs 495,690 to 497,602; none sat at a cap.
+The term, 6 times two epochs of the due measure, is 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest.
+The threshold rows keep margins of millions of ETH after the charge, and the free seat at depth 4 and 80% already did not confirm at mainnet scale before it ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).
+The illustrative 34.8M ETH row at zero whistleblower reward, which assumes the rejected improvement 17, keeps +3,222 and +3,030 ETH in the median and 90th-percentile windows and goes to −7,167 ETH in the lumpiest.
+The accepted measure, `min(max(effective, balance), cap)` at `fin`, bounds the excess above a cap from PQ on; it equals the uncapped one below the cap, so the figures stand.
+
+**Still open.**
+- **`PinEndsTransport` is assumed, not proved.** The headlines take it in place of `BridgeFits` ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).
+- **Port follow-ups to pq-ring-consolidations.** There, a queued exited source needs effective balance at most its own cap: `EffectiveWithinOwnCap` covers only validators that have not exited, and `capBoundAt` equals the cap only on pq-ring.
+
+### From PQ within depth 4 the headlines take the transport in place of `BridgeFits`, and the allowance charges the consolidation inflow
+
+**Status: pq-orbit-swarm task 349, part d, cleared by the lead on task 349; cross-family review pending.
+Confirmation needs more reserve: the call's allowance gains the inflow charge `pinConsolidationInflow (pinInflowCoeff d)`.**
+
+**The headlines no longer take `BridgeFits`.**
+`PinJointRun.pinBalanceDriftWithin_of_transport` (`PinJointInflow.lean`) proves `PinBalanceDriftWithin` from `PinEndsTransport` and headline premises.
+It composes the joint bound of pq-orbit-swarm task 390 (`PinJointRun.jointDrift_le_ends`) with the inflow split of task 349 (`PinJointRun.jointDrift_le_inflowEnds`).
+So the whole `bridge : BridgeFits` premise leaves the PQ headlines and their mainnet and minimal forms; `BridgeFits` stays a definition, an alternative certificate.
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq (and _of_windowsRead, _mainnet, _minimal and their
+  _of_windowsRead forms)
+old: (bridge : BridgeFits (e := e) g limit)
+new: (transport : PinEndsTransport (e := e) g limit)
+
+PinEndsTransport, at each epoch end z of either branch run
+old: keptRise(z) ≤ keptRise(call) ∧ falls(z) ≤ falls(call)
+new: (epoch z < epoch pulled → dueFreeRise(z) ≤ keptRise(call)) ∧
+     (epoch pulled ≤ epoch z → keptRise(z) ≤ keptRise(call)) ∧ falls(z) ≤ falls(call)
+
+pinCallAllowance config state ancestor fin
+old: max (quorumReserve …) (pinWeightedEnds (pinCallParts …) d) + pinBridgeBound + pinCohortCoeff d · pinCohort
+       + pinSeparatorTerm
+new: the same + pinConsolidationInflow (pinInflowCoeff d) state fin,
+     pinInflowCoeff d = if d ≤ 2 then 0 else 6
+```
+
+- **The inflow pays exactly for the due stake that the exact transport could not carry.** An end's kept rise pays the due stake of the consolidation sources it processes, while the call's parts count only the sources still queued at the call (the integrator's ruling on `pinConsolidationInflow`).
+  At each end before the call's epoch, the transport now reads `dueFreeRise`, the kept rise with `dueStake` taken out of its transfers; the due sources stay among the band recipients.
+  `dueFreeRise_bounds` proves `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`, so the new transport is implied by the old one (`dueFreeRise_le_of_keptRise_le`) and drops nothing else.
+- **What replaces the due stake.** At those ends each riser's rise less its consolidation read at the end's input fits `dueFreeRise` (`pinEndRise_sub_inflow_le_dueFreeRise`, through `effectiveRise_le_pq_risers_split`).
+  The reads go to the allowance's inflow charge.
+- **Each key's reads on both branches are bounded by the same terminal share.** `PinJointRun.endAmount_pinInflowRead_le_share` bounds each branch run's reads for a key `v` by `pinInflowShare pulled fin v`, the same share for both branches, on any run from the split.
+  `PinJointRun.inflowTerm_le` takes the larger of the two branches' reads, bounds it by that share, and only then sums the shares with `pinInflowShare_sum_le`.
+  So the same positive amount cannot be charged on two keys: the stage 2 parameter `a` carries no source, and this per-terminal bound is what ties it to the queue.
+- **The weighted ends fit `pinWeightedEnds`.** `PinJointRun.jointEnds_le_weightedEnds` bounds each end's rest and falls by the call's parts under the transport, and `PinJointRun.jointWeights_le` checks the joint weights against the allowance's per-depth weights for every count of ends.
+- **The cohort's uplift fits its caps**, `pinUplift_le_pinCohort`.
+
+**The coefficients count the ends that can read a due source.**
+At depth `d` the call is in epoch `epoch(fin) + d − 2`, and the split is at or after `fin`.
+The inflow read is split off only at ends whose input epoch is before the call's, so each branch has at most `d − 2` such ends: 2 at depth 4, 1 at depth 3 and none at depth 2.
+A due source's stake moves once, into the terminal key of its chain, and that key's reads on one branch are at most its share whatever end reads them.
+So each key carries at most its largest joint weight on A's ends before the call's epoch plus its largest on B's.
+- **c(4) = 6.** On the two ends before the call's epoch, A's largest plus B's largest is at most 6 over every admissible core membership: `inflow_depth4` (counted after the call) and `inflow_depth4_same` (counted in the call's epoch), decided by enumeration.
+- **c(3) = 6.** On the one end before the call's epoch, the same sum is at most 6: `inflow_depth3`.
+- **c(2) = 0.** No end of a run from the split is before the call's epoch, since `epoch(pulled) = epoch(fin) ≤ epoch(split)`, so every read is 0 (the first case of `PinJointRun.inflowTerm_le`).
+
+**Confirmation needs more reserve, by the inflow charge.**
+The charge is 6 times the measure of the consolidation sources in `fin`'s queue that are due by the call, at depths 3 and 4.
+At mainnet slot 15,862,059 (epoch 495,689) the design lead measured it at 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest (integrator's comment on task 349); no source sat at a cap.
+The charge flips no modelled row (the design lead's ruling on task 349).
+The threshold rows' smallest margin, at 34.8M ETH, is +4,449,547 ETH before the charge (per the design lead on task 349) and at least 4,449,547 − 15,382 = +4,434,165 ETH after it; no row changes sign.
+**The free seat does not confirm**, which was already true on pq-orbit before this charge.
+With Electra's whistleblower reward it is at −153,185 ETH at 34.8M ETH before any inflow charge, with a crossover near 4.39M ETH of attesting-set stake, and the same holds on the 2,048 ETH capped ring.
+In the lumpiest window at slot 15,862,059 the charge (15,382 ETH) takes the modelled margin to −7,167 ETH, which is the same "does not confirm"; that row, at zero whistleblower reward, assumed the rejected improvement 17.
+The charges carry over unchanged to the 2,048 ETH basis, since mainnet's queue already runs under Electra's cap.
+The safety theorem is unaffected: a larger allowance only means that fewer states confirm.
+**The state-read terms at slot 15,862,059, measured.**
+The slot state, root `0x0da88899de1bf1a4618c3ead1fe451dd10c2550b47596e8bdf1f5b14b1a942f8`, was checked against its hash_tree_root under the Fulu mainnet pyspec (consensus-specs `603d04afa`).
+With it as `fin` (epoch 495,689), the terms of `pinCallAllowance` that read the state are:
+
+| Row | Call epoch | Inflow sources | `pinConsolidationInflow (c d)` | `pinCohortCoeff d · pinCohort` | `pinBridgeBound` | `pinSeparatorTerm` | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| measured, slot 15,862,059, depth 2 | 495,689 | 0 | 0 (c = 0) | 5 · 672 = 3,360 ETH | 0 | 0 | 3,360 ETH |
+| measured, slot 15,862,059, depth 3 | 495,690 | 13 | 6 · 416 = 2,496 ETH | 6 · 1,344 = 8,064 ETH | 0 | 0 | 10,560 ETH |
+| measured, slot 15,862,059, depth 4 | 495,691 | 26 | 6 · 832 = 4,992 ETH | 8 · 2,016 = 16,128 ETH | 0 | 0 | 21,120 ETH |
+
+- The depth-4 inflow charge, 4,992 ETH, independently matches the design lead's 4,993 ETH in the median window.
+- No partial withdrawal is due in the window, so the bridge bound and the separator are 0, as at task 322's slot.
+- **The measured rows charge the cohort; the steady rows do not.** A steady row has no queued exits, so its cohort term is 0 by construction, and the steady rows above stay as they are. The real state has an exit queue, so a measured row charges it. This is the first measured cohort term; it was already in the allowance, and this task's charge is the inflow term.
+- **The rest of the allowance and the vote margin are not in the state.** A Fulu state has no PQ core, orbit or attesting set, so `quorumReserve`, `pinWeightedEnds (pinCallParts …)` and the margin stay modelled, as in task 322.
+- **The threshold rows keep their sign.** The smallest recorded threshold margin at 34.8M ETH is +4,449,547 ETH (two full 32 ETH orbits, across all 16 cells), per the design lead on task 349. Less the depth-4 total it is 4,449,547 − 21,120 = +4,428,427 ETH, and the depth-3 (10,560 ETH) and depth-2 (3,360 ETH) totals leave more.
+  This is arithmetic on the recorded margin, assuming the measured terms add one for one to the allowance, as they do in `pinCallAllowance`. It is conservative: it charges the depth-4 total against the smallest cell whatever that cell's depth.
+- **The free seat does not confirm, as already ruled; the measured terms widen that failure.** Task 322's method charges the depth-4 total against the free seat at depth 4 and 80% on the 34.8M ETH row at zero whistleblower reward, which assumes the rejected improvement 17: +13,743.358 ETH, and +8,215.254 ETH after the joint extras `5·F + 6·R` (the steady row table above).
+  That gives 13,743.358 − 21,120 = −7,376.642 ETH, and 8,215.254 − 21,120 = −12,904.746 ETH after the extras. The 16,128 ETH cohort term widens a failure that was already there; it is not a new finding.
+- Task 396 does not change these terms.
+- These figures price the current core churn rule.
+
+**Still open.** `PinEndsTransport` is assumed, not proved.
+
+### From PQ within depth 4, the drift and the ledger bridge are bounded jointly at the branches' ends
+
+**Status: pq-orbit-swarm task 390, stage 2, part (b) of the route of task 349; cross-family review pending.
+No headline premise changes: `BridgeFits` stays the headline's premise until task 349's transport lands.**
+
+**Each key's drift and bridge events are its moves at the two branches' epoch ends.**
+`PinJointRun.jointDrift_le_ends` (`FastConfirmation/PinJointRun.lean`) weighs every key of the call by the `PinJoint` coefficients, per branch and per end.
+A key's weight at an end is its drift weight before the branch's last epoch, plus the event weight of each core update up to that update's own end (`branchCoef`).
+`Run.UpdateAt.balanceAt_sub_eq_endAmount` (stage 1) reads each event's price as the split's balance moved by the key's ends, so the bridge's events and the drift are the weighted moves less `(w + Σ ev) · u`, the key's drift and event weights times its uplift (`branch_witness`, `branchKey_eq`).
+The bridge is at most the sum of these per-key events (`pinLedgerBridge_le`).
+The rises and falls at each end are then summed into that end's kept rise and falls (`PinBranchDrift.end_bounds`).
+
+```text
+jointDrift_le_keptEnds (PQ, depth ≤ 4, clean cores, the branches' core updates and credit classes) ⊢
+  ∃ runA runB,
+    drift side + pinLedgerBridge ≤ turnover side
+      + Σ_ends jointRiseA · keptRise + jointFallA · falls      (branch A)
+      + Σ_ends jointRiseB · keptRise + jointFallB · falls      (branch B)
+      + pinCohortCoeff d · pinUplift
+pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from the headline's inputs
+```
+
+- **Three of the four membership facts are proved for reached runs.** Task 331's coefficients assumed all four; now a counted quorum voter outside the voters is in B's counted current or previous core (`quorumVoters_subset_pq`), a key credited at an update is in its read core and in no later written core (`shapeA`, `shapeB`), and a key with an uplift exits before A's next core.
+  That a voter is in the call's current core comes from the call's voters, as in `PinBranchDriftWithin`.
+- **The weights depend on the end's offset from the split.** With one update on A and up to two on B, `branchCoef` takes the coefficient tables of `PinJoint` at each end; `uplift_depth4`, `uplift_depth3` and `uplift_no_update` bound the cohort at `pinCohortCoeff d`.
+- **An inflow can be split off the rise.** The general form takes a part `restPart` of each end's reserve and an inflow `a` into each key before the call's epoch; each key's two branches charge the inflow at most `6 · max` of its two runs' amounts (`inflowWeights_le`, per key at most `6` over the two branches' first two ends).
+  `jointDrift_le_keptEnds` is the form with no inflow; task 349 supplies the inflow and must supply the per-terminal share bound that pays `6 · max`.
+- **Still open.** Moving the branches' weighted ends to the call's parts in `pinCallAllowance` is task 349's transport, and the deep form for task 350 is stage 3 of task 390.
+  The joint weights at some ends exceed the extras that `pinCallAllowance` charges ([the task 349 entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only)); this entry proves the left side, not that it fits.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -5707,6 +5948,8 @@ In it the exit comes before the activation and the eligibility, and the withdraw
 
 ## The per-validator fall and rise estimates break at the crossing for a merged validator
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade no longer merges; `Run.mergeGain_eq_zero_always` and `Run.mergeLoss_eq_zero_always` prove both terms zero, and pq-orbit-swarm task 393 removes them.
+
 - **Declarations:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`) and `effectiveRise_le` (`Proofs/Transition/EffectiveRise`); new `Step.mergeLoss`, `Run.mergeLoss` (EffectiveFall), `Step.mergeGain`, `Run.mergeGain` (EffectiveRise), with `_append` and `_eq_zero` lemmas.
 - **Before:** each validator falls by at most its computed fall, and the upcoming validators rise by at most the sum of crossings, bands and transfers.
 - **After:** the per-voter fall adds `tailS.mergeLoss v`, and the summed rise adds `∑ tailS.mergeGain i`. Each term sums, over the slot steps of the branch whose upgrades cross into PQ, what the upgrades remove or add at that position, read from the step's actual `advanceSlot` output. It is 0 on a branch that ends before PQ (`_eq_zero`), so the one reader, `QuorumDriftBound`, keeps its statement.
@@ -5724,6 +5967,8 @@ Integrator ruling and cross-family review pending.
 - **Before PQ:** the statement is unchanged up to `if False`. The one reader, `QuorumDriftBound`, discharges both vacuously.
 
 ## The consolidation merge can move an effective balance at the PQ upgrade
+
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the upgrade keeps every effective balance; `mergeKeepsAt_always` and `Run.not_reserveOn` prove the exceptions below empty.
 
 - **Declarations:** in `Proofs/Transition/EffectiveKept`: `balanceDrift_upgrades_upper`, `balanceDrift_upgrades_active`, `UpgradesReach`, `UpgradesMerge`, `Run.ReserveOn`, `Run.not_reserveOn_of_lt`, `Run.outsideAll_of_invariant`, the floor family (`Run.effectiveAt_ge_of_balanceFloor`, `Run.effectiveAt_ge_min_capAt`, `effective_loss_from_floor`), and the gain and admission results (`effective_gain_from_balance`, `joining_growth_from_admission`, `Run.effective_origin`). In `Proofs/Transition/UpgradeMergeFacts`: `MergeKeepsAt`, `upgradeToPq_effectiveBalance_cases`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `mergedEffective_toNat`, `mergeConsolidationRegistrations_rounded` and `upgradeToPq_effectiveBalance_rounded`.
 - **Why:** the merge sets an activated source's effective balance to 0 and recounts a target's from its merged balance. A source and a compounding target, each with 32 ETH of balance and effective balance, end at 0 and 64 (UpgradeMerge:42–51, 59–70). Heze registration checks an unexited validator and its credentials, not inactivity, so activation does not prevent it. Amendment 2 was ruled and then refined (confirmed by the integrator's batch 1 ruling on pq-orbit-swarm task 367).
@@ -5789,6 +6034,8 @@ This summary repeats, in short, what the entries below record; each item links t
 
 ### The upgrade to PQ needs a registered validator: a named premise
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): `PqUpgradeReady.of_keyOnly` is `PqUpgradeReady.of_registered`, with no merge and no key-only premise.
+
 **The upgrade to PQ fails when, after the merge, no registered, unslashed validator is active at the upgrade epoch.** So the run theorems take `PqUpgradeDrawsEnd` as a named premise. It is not a run invariant: registration is voluntary, so no run fact gives a registered validator.
 
 - **Why it fails.** The upgrade draws the proposers of its epoch on the upgraded registry (`initializeProposerLookahead`). `computeValidators` exits every validator that is not registered on the merged state at the upgrade epoch. The merge exits each consolidation source and drops every consolidation entry. PQ proposer candidates are the active, unslashed validators (`pqProposerCandidates`). With none, `computeBalanceWeightedSelection` throws `noCandidates`. The spec says the same: "The upgrade needs at least one registered validator, as every later epoch does" (fork.md at 488ade24c). Superseded at pq-orbit `196f71028`: the upgrade now needs `SLOTS_PER_EPOCH` registered, unslashed, active validators in each of `F` and `F + 1` (`PqUpgradeLiveAt`, [above](#) in this file's 196f71028 entry).
@@ -5836,7 +6083,7 @@ At the audit head, the [forced rows](#forced-rows-the-evidence-for-each) listed 
 - Breaks at the crossing, behaviour intended, no loss: `reservedReplay_upgrades` on upgrades that cross into PQ (pq-orbit-swarm task 376).
   From PQ a cap can rise above the effective balance with no tokens minted, so `ReserveCut` clause 8 fails across the upgrade, and so does its potential bound for a merge target.
   The rise is the validator's own balance, which Heze would otherwise have swept; the reserve cut's ledger does not account for it.
-  `ReservedCrossingControl` checks both failures in the kernel ([entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing)).
+  `StoredCapCrossingControl` checks the stored-cap failure in the kernel, on a constructed state that no Heze run reaches: it shows that `within` is needed, not that a run breaks; the merge-target failure is gone with the merge ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)).
 - `exists_honestBlock_gathersVotes` keeps `beforePq`: a PQ block cannot gather every vote of a long gap ([entry](#an-honest-pq-block-cannot-gather-every-vote-of-a-long-gap)); the BLS signer cut is [here](#the-signed-honest-block-holds-before-pq-a-temporary-cut).
 
 ### Mainnet figures
@@ -6012,6 +6259,8 @@ These revisions are not a single passing build.
 
 ### The upgrade merges consolidation entries first and restarts the departure queues (restart superseded at 1747ff569)
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the merge is removed, and with it `RegisteredUnslashed`, `mergeConsolidationRegistrations_exists_ok` and the merge known answer.
+
 `upgradeToPq` is now `mergeConsolidationRegistrations`, then `upgradeToPqMerged` (the former body), then `restartDepartureQueues` (superseded at 1747ff569).
 The item **The restart** below says what changed, and the [key-model entry](#the-upgrade-carries-the-departure-queues-and-rewrites-the-keys-of-pending-deposits) describes the upgrade since then.
 - **The merge** (`Transition/UpgradeMerge.lean`, consensus-specs 3d396fa7a fork.md:79–212; [ported from fa80959a1](#the-consolidation-merge-finds-its-targets-before-any-move)): each validator whose registration is a consolidation entry is consolidated into its target, with no churn, if the target holds a key registration, has compounding credentials and the same withdrawal address.
@@ -6043,6 +6292,8 @@ The item **The restart** below says what changed, and the [key-model entry](#the
   - The departure queues across the upgrade are read by ConsolidationMono `upgradeToPq_earliestConsolidationEpoch` (and its reader ConsolidationSplit:136), PendingConsolidations' private `upgradeToPq_copied` (:2466) and `upgradeToPq_pendingConsolidations` (:1955, :3475; the merge also moves pending consolidation targets), and DepartureQueue/Seats' private `upgradeToPq_queues`.
 
 ### The consolidation merge finds its targets before any move
+
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the merge is removed.
 
 **Status: cross-family (GPT) review pending.** This entry cannot land until that review is clean.
 
@@ -7806,6 +8057,8 @@ The narrowing of the sync committee readers to `fork < .pq` is accepted, because
 
 ## In Heze, registration keys are distinct only over entries that hold a key
 
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): no data is a consolidation entry, so `validatorPqKeys` reads every registration and the keys are distinct over all of them; `RegistrationKeysControl` is retired.
+
 - **Declarations:** in `Proofs/Transition/PqRegistrations`, new `validatorPqKeys`, the keys of the validator registrations that are not consolidation entries; `PqRegistrationsDistinct` and `processValidatorPqRegistrationRequest_keys_nodup` read it.
 - **Before:** the first 32 bytes of every validator registration were distinct.
 - **After:** they are distinct over the entries whose data does not open with `PQ_CONSOLIDATION_PREFIX`; the owners stay distinct over every entry.
@@ -8320,6 +8573,8 @@ This section records the earlier seat-based frozen cap and its controls, not the
 - **Callers:** applied in this row: `SlotReplay` passes the cuts before Glamsterdam and `start` from the run; `Baseline:159` takes `startBeforePq` and `Baseline:247` forwards both cuts.
 
 ## The reserved replay of a slot's upgrades stops at the PQ crossing
+
+**Superseded at dcf80de99** ([entry](#the-upgrade-to-pq-no-longer-merges-consolidation-registrations-pq-orbit-dcf80de99-pq-orbit-swarm-task-391)): the crossing's replay has limits 0 and 0, and the merge-target counterexample has no merge to fail on; `StoredCapCrossingControl` restates the stored-cap counterexample without the merge.
 
 - **Declarations:** in `Proofs/DirectSafety/Apriori/Assembly`: `reservedReplay_upgrades`, `ReservedReplay.fresh_not_initial` and `ProposerSlashingReplay`.
 - **Before:** `reservedReplay_upgrades` held for any upgrades from Electra; `fresh_not_initial` read the pending-consolidation invariant with no delay premise; `ProposerSlashingReplay` took a `ProposerSlashing`.

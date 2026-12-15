@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.CoreEntryBound
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 import EthLib.Consensus.Proofs.Churn
 import EthLib.Consensus.Proofs.Transition.ActiveKept
+import Batteries.Data.UInt
 
 /-!
 # Proofs: the core run reserves of the near window, from a run from genesis
@@ -14,11 +15,12 @@ From PQ the near window charges three reserves at each update input (`UpdateInpu
 They are the opening `core_entry_balance`, the core entry churn and the departed core stake.
 
 A source that a run from genesis reaches meets each of them at a fixed bound:
-- the opening balance is at most `MAX_EFFECTIVE_BALANCE_PQ`;
+- the opening balance is at most `3 * MAX_EFFECTIVE_BALANCE_PQ`;
 - the churn is at most `coreEntryChurnCap`, read at a set of `CORE_SIZE + ORBIT_SIZE` at the cap;
 - the departed stake is at most a full core, `CORE_SIZE` times `MAX_EFFECTIVE_BALANCE_PQ`.
 
-The update keeps less than a waiting entrant's effective balance, or at most the cap in a leak.
+From pq-orbit 5f07d0fe8 the update keeps less than a waiting entrant's cost, an effective balance
+plus twice another, and in a leak it keeps the budget unchanged.
 
 The departed bound is the whole core, since one block can slash many core validators.
 -/
@@ -33,7 +35,7 @@ variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureCh
 
 /-! ## The core entry budget along a run -/
 
-/-- One step keeps the core entry budget within `MAX_EFFECTIVE_BALANCE_PQ`.
+/-- One step keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_PQ`, or at 0.
 
 The effective balances of the state before the step must be within their caps.
 
@@ -71,7 +73,8 @@ theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState p
       · exact held
     | block => exact absurd late early
 
-/-- A run from genesis keeps the core entry budget within `MAX_EFFECTIVE_BALANCE_PQ`. -/
+/-- A run from genesis keeps the core entry budget below `3 * MAX_EFFECTIVE_BALANCE_PQ`, or at 0.
+-/
 theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (run : Run config checks g x) :
     CoreEntryWithin x.state := by
@@ -105,7 +108,7 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
     exact capped
   exact (CapStep.epochTrace head).capped cappedCached
 
-/-- An update input of a source reached from genesis opens with a budget within the PQ cap.
+/-- An update input of a source reached from genesis opens with a budget below three PQ caps, or 0.
 
 The stages before the update keep the budget that the slot started with. -/
 theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset) {g : ForkedBeaconState preset}
@@ -134,24 +137,26 @@ theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
 
 /-! ## The three producers -/
 
-/-- `RunCoreOpeningWithin` at `MAX_EFFECTIVE_BALANCE_PQ`, for a source reached from genesis. -/
+/-- `RunCoreOpeningWithin` at `3 * MAX_EFFECTIVE_BALANCE_PQ`, for a source reached from genesis.
+-/
 theorem runCoreOpeningWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconState preset}
     (genesis : Genesis config checks g) {source : BeaconState preset fork}
     (pre : Run config checks g ⟨fork, source⟩) :
-    RunCoreOpeningWithin config checks source preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
-  fun _ input pq => input.coreEntryWithin caps genesis pre pq
+    RunCoreOpeningWithin config checks source (3 * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) :=
+  fun _ input pq => (input.coreEntryWithin caps genesis pre).le pq
 
 /-- The core entry churn of a set of `CORE_SIZE + ORBIT_SIZE` members at the PQ cap.
 
-From PQ `get_core_entry_churn_limit` is half the consolidation churn.
-
-That churn is the total active balance over `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`, rounded down.
+From pq-orbit 5f07d0fe8 `get_core_entry_churn_limit` is the exit churn: the larger of
+`MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` and the total active balance over
+`CHURN_LIMIT_QUOTIENT_GLOAS`, rounded down to an increment.
 
 The total reads the attesting set of the current epoch, and is at least one increment. -/
 abbrev coreEntryChurnCap (config : Config) (preset : Preset) : ℕ :=
-  max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
+    (max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) /
-    config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat / 2
+      config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat)
 
 /-- From PQ, `RunCoreChurnWithin` at `coreEntryChurnCap`, for a source reached from genesis.
 
@@ -163,15 +168,8 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
   intro update input limit computed
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis pre
-  have glamsterdam : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
-  -- The churn is half the consolidation churn.
-  simp only [getCoreEntryChurnLimit, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-  obtain ⟨consolidation, consolidationOk, rfl⟩ := computed
-  -- From Gloas the consolidation churn is the total active balance over the quotient, rounded.
-  simp only [getConsolidationChurnLimit, glamsterdam, ↓reduceIte, bind_ok_iff, pure, Except.pure,
-    Except.ok.injEq] at consolidationOk
-  obtain ⟨total, totalOk, share, shareOk, rfl⟩ := consolidationOk
-  have shareEq := (divChecked_ok_iff.mp (mapError_ok_iff.mp shareOk)).2
+  -- The churn is the exit churn: the total active balance over the quotient, rounded.
+  obtain ⟨total, totalOk, -, rfl⟩ := getExitChurnLimit_ok_iff.mp computed
   -- From PQ the total active balance reads the attesting set of the current epoch.
   obtain ⟨indices, checked, totalOk⟩ := bind_ok_iff.mp totalOk
   simp only [getActiveValidatorIndicesChecked, pq, ↓reduceDIte, bind_ok_iff, pure, Except.pure,
@@ -196,15 +194,9 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
         preset.MAX_EFFECTIVE_BALANCE_PQ.toNat) := by
     rw [totalEq]
     exact max_le_max (Nat.le_refl _) weight
-  -- Rounding down to an increment and halving keep the order.
-  have rounded := toNat_roundToIncrement preset share
-  rw [UInt64.toNat_div, coreEntryChurnCap]
-  have halfTwo : (2 : UInt64).toNat = 2 := rfl
-  rw [halfTwo]
-  refine Nat.div_le_div_right ?_
-  rw [rounded]
-  refine (Nat.sub_le _ _).trans ?_
-  rw [shareEq]
+  -- Rounding down to an increment keeps the order.
+  rw [toNat_roundToIncrement, coreEntryChurnCap, UInt64.toNat_max, UInt64.toNat_div]
+  refine (Nat.sub_le _ _).trans (max_le_max (Nat.le_refl _) ?_)
   exact Nat.div_le_div_right totalLe
 
 /-- `RunCoreDepartedWithin` at a full core's stake, for a source reached from genesis.
