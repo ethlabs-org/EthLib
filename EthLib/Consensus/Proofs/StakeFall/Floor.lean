@@ -375,7 +375,7 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
     (stays : ∀ w, y.state.validators.data[i]? = some w → getCurrentEpoch y.state < w.exitEpoch) :
     actualBalanceAt z i ≤ actualBalanceAt y i + charged i events ∧
       (preset.IncrementWithinUpwardBand → CapOrder preset → SweepThresholdsFloored z.state →
-        OwnCapped z.state →
+        Internal.OwnCapped z.state →
         old.effectiveBalance.toNat ≤ effectiveAt y i + (old.effectiveBalance.toNat +
           (preset.EFFECTIVE_BALANCE_INCREMENT.toNat - 1) + charged i events -
             min (actualBalanceAt z i) old.effectiveBalance.toNat)) := by
@@ -518,10 +518,10 @@ private theorem boundary_step {z y : ForkedBeaconState preset}
       rw [cachedEq]; exact capped
     have cachedFloored : SweepThresholdsFloored run.cached := by
       rw [cachedEq]; exact floored
-    have cachedOwn : OwnCapped run.cached := by
+    have cachedOwn : Internal.OwnCapped run.cached := by
       rw [cachedEq]; exact own
     rw [epochBeforePayments_eq_run] at beforeOk
-    exact (CapStep.epochTrace (EpochTrace.run_ok_iff.mp beforeOk)).own caps cachedCapped
+    exact (Internal.CapStep.epochTrace (EpochTrace.run_ok_iff.mp beforeOk)).own caps cachedCapped
       cachedFloored cachedOwn pq vm (Array.mem_of_getElem? foundMid)
   have capLe : vm.effectiveBalance ≤ cap := by
     rcases capCases with rfl | rfl
@@ -549,7 +549,7 @@ theorem boundary_fall {z y : ForkedBeaconState preset}
     (next : (getCurrentEpoch y.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
     (capped : EffectiveBalancesCapped z.state) (caps : CapOrder preset)
-    (floored : SweepThresholdsFloored z.state) (own : OwnCapped z.state)
+    (floored : SweepThresholdsFloored z.state) (own : Internal.OwnCapped z.state)
     (ordered : ExitsOrdered y.state)
     (matched : BalancesMatch y.state)
     {i : Nat} {old : Validator} (found : z.state.validators.data[i]? = some old)

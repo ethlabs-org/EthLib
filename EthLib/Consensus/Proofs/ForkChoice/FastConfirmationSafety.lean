@@ -408,7 +408,7 @@ theorem Execution.confirmedWalk_end_on_honest_heads_pq_of_windowsRead [Decidable
       (pinExitEnvelopeLaw_of_run genesis caps maxAligned ringWindow.seedRoom exitWindow
         (by exact UInt64.lt_iff_toNat_lt.mp long))
       (PinJointRun.pinBalanceDriftWithin_of_transport pq genesis anchored initial upgraded
-        room bounded long exitWindow ring band withdrawDelay caps activation maxAligned ringWindow
+        room bounded long exitWindow ring band withdrawDelay caps activation ringWindow
         delays transport)
       (pinRunLedgerLaw_of_genesis caps ringWindow (by
         have := UInt64.lt_iff_toNat_lt.mp long
