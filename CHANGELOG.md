@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The window floor holds for a validator that cannot withdraw yet
+
+pq-orbit-swarm task 381. A key's least held price can fall in its exit epoch, where it is no longer active, so the floor lemmas now need only that it cannot withdraw in full.
+
+- New: `run_floor_of_withdrawable` and `unwithdrawn_after` (`StakeFall/Attribution.lean`), `block_floor_of_withdrawable` and `boundary_floor_of_withdrawable` (`StakeFall/Floor.lean`), `processParentExecutionPayload_floor_of_later` (`Transition/EffectiveFall.lean`), and `livesStep_processOperations` (`Transition/BranchLedger.lean`).
+  Old hypothesis at the window's end: the validator exits after the epoch. New: it cannot withdraw in full in the epoch, and if it is slashed there it also exits after the epoch.
+- Unchanged statements: `run_floor`, `block_floor`, `boundary_floor`, `boundary_fall` and `processParentExecutionPayload_floor` keep their statements, now as corollaries.
+
 ### A departure charge is exact across the upgrade for a validator active after it
 
 pq-orbit-swarm task 433 adds `Proofs/Transition/UpgradeActiveExit.lean`.

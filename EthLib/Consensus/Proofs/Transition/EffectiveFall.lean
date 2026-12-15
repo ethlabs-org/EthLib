@@ -1318,19 +1318,16 @@ private theorem min_le_withdrawalMax_of_compounding {f : Fork} (caps : CapOrder 
   simp only [compounding, electra, ↓reduceIte]
   exact caps.compounding
 
-/-- From Gloas, take a validator within its largest effective balance that cannot withdraw in full.
+/-- `processParentExecutionPayload_floor`, given that the record after the payload cannot withdraw.
 
-The payload of the parent leaves it at least the smaller of its balance and its effective balance.
--/
-theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconState preset f}
+That is, it cannot withdraw in full in the epoch. -/
+theorem processParentExecutionPayload_floor_of_later {f : Fork} {s parented : BeaconState preset f}
     {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f} (caps : CapOrder preset)
-    (ordered : ExitsOrdered s)
     (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
-    (life : RegistryLifecycle parented t)
     {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
-    (later : getCurrentEpoch s < val.withdrawableEpoch)
     (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f val)
-    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    (laterAt : ∀ wp, parented.validators.data[v.toNat]? = some wp →
+      getCurrentEpoch s < wp.withdrawableEpoch) :
     ∃ wp, parented.validators.data[v.toNat]? = some wp ∧
       -- Its record keeps its effective balance.
       wp.effectiveBalance = val.effectiveBalance ∧
@@ -1350,17 +1347,7 @@ theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconSta
     have same := kept v.toNat inside
     simp only [effectiveAt, foundP, found, Option.map_some, Option.getD_some] at same
     exact UInt64.toNat_inj.mp same
-  -- The record exits after the epoch, and withdraws no earlier than it exits.
-  have exitP : getCurrentEpoch s < wp.exitEpoch := by
-    by_cases far : wp.exitEpoch = FAR_FUTURE_EPOCH
-    · rw [far]
-      exact UInt64.lt_of_lt_of_le later (le_farFuture _)
-    · obtain ⟨wt, foundT, lifeT⟩ := life.validators v.toNat wp foundP
-      rw [← lifeT.exitEpoch far]
-      exact exiting wt foundT
-  have laterP := UInt64.lt_of_lt_of_le exitP
-    ((frame_processParentExecutionPayload computed).exitsOrdered ordered wp
-      (Array.mem_of_getElem? foundP))
+  have laterP := laterAt wp foundP
   by_cases converted : v ∈ conv
   · -- A converted validator did not compound, so its cap was the activation balance.
     --
@@ -1393,6 +1380,43 @@ theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconSta
       exact UInt64.le_trans capped raised
     · simp only [Pi.zero_apply, Nat.add_zero] at down
       omega
+
+/-- From Gloas, take a validator within its largest effective balance that cannot withdraw in full.
+
+The payload of the parent leaves it at least the smaller of its balance and its effective balance.
+-/
+theorem processParentExecutionPayload_floor {f : Fork} {s parented t : BeaconState preset f}
+    {gloas : .glamsterdam ≤ f} {body : BeaconBlockBody preset f} (caps : CapOrder preset)
+    (ordered : ExitsOrdered s)
+    (computed : processParentExecutionPayload config checks s gloas body = .ok parented)
+    (life : RegistryLifecycle parented t)
+    {v : ValidatorIndex} {val : Validator} (found : s.validators.data[v.toNat]? = some val)
+    (later : getCurrentEpoch s < val.withdrawableEpoch)
+    (capped : val.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f val)
+    (exiting : ∀ w, t.validators.data[v.toNat]? = some w → getCurrentEpoch s < w.exitEpoch) :
+    ∃ wp, parented.validators.data[v.toNat]? = some wp ∧
+      -- Its record keeps its effective balance.
+      wp.effectiveBalance = val.effectiveBalance ∧
+      -- It still cannot withdraw in full when a later state of the epoch has it exiting later.
+      getCurrentEpoch s < wp.withdrawableEpoch ∧
+      -- Its record stays within its own largest effective balance.
+      wp.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset f wp ∧
+      min (actualBalanceAt ⟨f, s⟩ v.toNat) val.effectiveBalance.toNat ≤
+        actualBalanceAt ⟨f, parented⟩ v.toNat := by
+  refine processParentExecutionPayload_floor_of_later caps computed found capped
+    fun wp foundP => ?_
+  -- The record exits after the epoch, and withdraws no earlier than it exits.
+  have exitP : getCurrentEpoch s < wp.exitEpoch := by
+    by_cases far : wp.exitEpoch = FAR_FUTURE_EPOCH
+    · rw [far]
+      exact UInt64.lt_of_lt_of_le later (le_farFuture _)
+    · obtain ⟨wt, foundT, lifeT⟩ := life.validators v.toNat wp foundP
+      rw [← lifeT.exitEpoch far]
+      exact exiting wt foundT
+  have laterP := UInt64.lt_of_lt_of_le exitP
+    ((frame_processParentExecutionPayload computed).exitsOrdered ordered wp
+      (Array.mem_of_getElem? foundP))
+  exact laterP
 
 /-- From Gloas, the payload of the parent leaves a validator at least the smaller of two amounts.
 

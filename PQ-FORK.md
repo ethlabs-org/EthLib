@@ -8,6 +8,19 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The window floor needs only that a validator cannot withdraw yet (pq-orbit-swarm task 381)
+
+Task 425's floor lemmas required the validator to exit after the window's last epoch. For pq-orbit-swarm task 381 they now require only that it cannot withdraw in full there.
+
+| Hypothesis at the window's end | Old | New |
+|---|---|---|
+| Unslashed validator | `epoch < exitEpoch` | `epoch < withdrawableEpoch` |
+| Slashed validator | `epoch < exitEpoch` | `epoch < withdrawableEpoch` and `epoch < exitEpoch` |
+
+Every step reads only the withdrawable epoch, except one. In the block, the sweep of an exited validator that is not yet withdrawable pays only its balance above its largest effective balance (`processBlockExecution_floor`, which reads only `epoch < withdrawableEpoch`). So the floor `min(balance, L)` holds. At the epoch's end the update reads only the withdrawable epoch too, and the penalties of the exit epoch stay charged as before.
+
+The exception is the payload of the parent. It can assign an exit, and a slashing later in the same block can then raise the withdrawable epoch. The withdrawable epoch at the block's end then says nothing about the record after the payload. So a slashed validator keeps the exit hypothesis. An unslashed one needs only its withdrawable epoch, which only a slashing raises (`WithdrawableKept`). The old forms remain as corollaries with their statements unchanged.
+
 ## Mainnet and minimal PQ theorems take a configuration with a finite schedule (pq-orbit-swarm task 436)
 
 `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), and so do the forks from Gloas on.
