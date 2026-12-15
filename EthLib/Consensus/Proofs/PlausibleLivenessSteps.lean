@@ -169,7 +169,7 @@ theorem Run.mem_votes_of_append {first middle last : ForkedBeaconState preset}
 /-- From PQ, a run stays on its fork and keeps what `RunKept` keeps.
 
 No upgrade is due from PQ, so each slot is a slot of the fork and each block a block of it. -/
-private theorem runKept_of_pq {fork : Base.Fork} {s : BeaconState preset fork}
+theorem runKept_of_pq {fork : Base.Fork} {s : BeaconState preset fork}
     (pq : .pq ≤ fork) :
     ∀ {y : ForkedBeaconState preset}, Run config checks ⟨fork, s⟩ y →
       ∃ t : BeaconState preset fork, y = ⟨fork, t⟩ ∧ RunKept s t
