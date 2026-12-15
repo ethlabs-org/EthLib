@@ -17,7 +17,7 @@ Lean core's `List.merge` recurses well-foundedly, so `decide +kernel` got stuck 
   A proof that unfolded one of them reaches Lean core's sort through `AttestingSet.members_eq_mergeSort`, `sortedSet_eq`, `activationQueue_eq` or `Base.mergeSort_eq`.
 - Changed: the proofs of `AttesterActivityControl` and `EntryCreditControl` read the sort through `AttestingSet.members_eq_mergeSort` and `Base.mergeSort_eq`.
 - New control (`review/kernel-controls/KernelControls/EpochCrossingControl.lean`, target `KernelControls`): `crosses`, one slot across an epoch boundary of an eight-validator minimal PQ state, by `decide +kernel`.
-  It took 1 min 56 s and peaked at 22.9 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
+  It took 2 min 33 s and peaked at 22.8 GiB in one process, so it is not in the `PqRing` glob and CI does not build it; [BUILDING.md](BUILDING.md#kernel-controls) says how to run it.
 - No existing statement changes.
 
 ### The honest core quorum for light cores

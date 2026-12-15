@@ -10,11 +10,17 @@ Lean core's `List.merge` recurses well-foundedly, so its `Acc.rec` never reduces
 
 The transition sorted through `List.mergeSort`, so no epoch boundary of a PQ state reduced.
 
-It now sorts through `Base.mergeSort`, which recurses structurally.
+It now sorts through `Base.mergeSort`, which recurses on decreasing list length.
+
+Its merge, `Base.merge`, recurses structurally on a fuel.
 
 `state` is a constructed PQ state on the minimal preset, at slot 87, the last slot of epoch 10.
 
-It is not a run from genesis.
+It is not a run from genesis, and not a reachable PQ snapshot: it is only consistent in shape.
+
+Its justified epoch is 0 while its finalized epoch is 8, and its XMSS keys and VRF roots are zero.
+
+`crosses` proves only that one step with `.acceptAll` from slot 87 succeeds through `processEpoch`.
 
 It has eight validators, all active from epoch 0, not exiting, at 2048 ETH each.
 
@@ -37,7 +43,9 @@ With eight validators every slot has a committee of one.
 
 `crosses` is the costly part.
 
-Measured at 2e85072f1, this change on pq-ring 9adabedaa: 1 min 56 s, peak 22.9 GiB in one process.
+In the landing gate, on this change merged into pq-ring (47ac871ab), it took 2 min 33 s.
+
+Its peak there was 22.8 GiB in one process.
 
 So it sits in `KernelControls`, outside the `PqRing` glob; `lake build KernelControls` builds it.
 -/
