@@ -1540,4 +1540,48 @@ theorem Run.UpdateAt.post (window : RingWindow preset) {fork : Fork} (pq : .pq �
   · obtain ⟨pre, post, split⟩ := Run.contains_split run (Step.slot computed) contains
     exact ⟨pre.snoc (Step.slot computed), post, split.symm⟩
 
+/-- **A member that an update reads costs at least its least held price, by its key.**
+
+Take an update of a tail from `x`, and a member of the core it reads.
+
+Let the member's key be unslashed at the tail's end.
+
+The run state after the update's slot holds that core as current, with the update's registry.
+
+There the key is held, keys are distinct, and its price is the stake the update read. -/
+theorem minWeight_le_updateRead (window : RingWindow preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail))
+    {mid upd : BeaconState preset fork} (input : Run.UpdateAt tail mid upd)
+    {v : ValidatorIndex} (inRead : v ∈ updateRead pq upd) {w : Validator}
+    (found : upd.validators.data[v.toNat]? = some w) (unslashed : ¬ SlashedAt y w.pubkey) :
+    (minWeight tail w.pubkey).getD 0 ≤ effectiveBalanceNat upd v := by
+  classical
+  obtain ⟨n, validatorsEq, coreEq, pre, post, split⟩ := Run.UpdateAt.post window pq input
+  have foundN : n.validators.data[v.toNat]? = some w := by rw [validatorsEq]; exact found
+  have held : v ∈ heldCore pq n (getCurrentEpoch n) := coreEq ▸ inRead
+  -- Slashing persists, so the key is unslashed at `n` too.
+  have unslashedN : ¬ SlashedAt n w.pubkey := fun slashed =>
+    unslashed (slashedAt_forward post (.of_pq_le pq) slashed)
+  have recent : w.pubkey ∈ recentRefKeys n := by
+    unfold recentRefKeys
+    exact Finset.mem_filter.mpr
+      ⟨Finset.mem_union_left _ (mem_keysAt_of_heldCore pq held foundN), unslashedN⟩
+  have priced := minWeight_le_of_held pre post (recentRefKeys_subset_heldRefKeys n recent)
+  rw [split] at priced
+  -- Distinct keys at `n`: the run to `n` derives a part of the legacy keys.
+  have unique : PubkeysDistinct n := by
+    refine Run.pubkeysDistinct_of_noLegacyKeyCollision (shared.append pre) genesis fun bad => ?_
+    refine clear (LegacyKeyCollision.mono ?_ bad)
+    rw [← split, Run.append_assoc, Run.legacyKeys_append _ post]
+    exact List.subset_append_left _ _
+  rw [effectiveWeight_of_member unique (Array.mem_toList_iff.mpr (Array.mem_of_getElem? foundN))]
+    at priced
+  have balance : effectiveBalanceNat upd v = w.effectiveBalance.toNat := by
+    simp [effectiveBalanceNat, effectiveBalanceAt, getValidator, found]
+  rw [balance]
+  exact priced
+
 end EthLib.Consensus.DirectSafety
