@@ -611,7 +611,8 @@ def excess (preset : Preset) (fork : Base.Fork) (v : Validator) (balance : Nat) 
 theorem withdrawalMaxEffectiveBalance_pq_default {v w : Validator}
     (credentials : w.withdrawalCredentials = v.withdrawalCredentials)
     (threshold : w.sweepThreshold = preset.MAX_EFFECTIVE_BALANCE_ELECTRA) :
-    withdrawalMaxEffectiveBalance preset .pq w = withdrawalMaxEffectiveBalance preset .hegota v := by
+    withdrawalMaxEffectiveBalance preset .pq w =
+      withdrawalMaxEffectiveBalance preset .hegota v := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
   rw [credentials, threshold]
   cases isCompoundingWithdrawalCredential v.withdrawalCredentials <;> simp +decide
