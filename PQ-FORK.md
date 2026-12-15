@@ -10,7 +10,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The honest core quorum of plausible liveness follows from one margin at `x` (pq-orbit-swarm task 429)
 
-**Status: proved with open premises `F` and `R`; premises not yet witnessed; same-family reader and cross-family review pending.**
+**Status: proved with open premises `F` and `R` (pq-orbit-swarm task 457); heavy cores only (pq-orbit-swarm task 458); premises not yet witnessed; cross-family review done, findings addressed.**
 Spec: pq-orbit c9ff9d9a8; no spec change and no new fixture.
 `plausible_liveness_pq` (task 414) takes the honest core quorum as its premise `quorum`, at the last slots of `e + 1` and `e + 2`.
 `Proofs/HonestCoreQuorum.lean` (new) derives that premise from one margin at the PQ state `x` in epoch `e`.
@@ -50,33 +50,48 @@ An earlier form quantified over all pairs of PQ states joined by a run. It would
 - `F` bounds the fall of `stake(honest ∩ attestingSet.core)` from `s` to `t`.
 
 The proof uses them from `x` to the state after the update slot, and from there, or from `x`, to the last slot.
-The follow-up may also need them restricted to honest runs, since an honest member's balance can fall on a run that does not include its attestations; that would weaken the premise further, so it is not a breaking change for callers.
+Restricting them to honest runs would weaken the premise further, so it is not a breaking change for callers.
 
-Their discharge is a follow-up pq-orbit-swarm task, filed after task 381 lands so that it can reuse that task's epoch-boundary routing (`Run.effectiveKept_of_same_epoch`), `refKeys_fall_le` and its rise half.
+Their discharge is pq-orbit-swarm task 457, which follows task 381 so that it can reuse that task's epoch-boundary routing (`Run.effectiveKept_of_same_epoch`), `refKeys_fall_le` and its rise half. Task 457 must also handle runs that are not honest, or supply an honest-run specialization.
 The ruling on this task first asked for both: the premises, and a lemma that discharges them from `window_fall_charged_sum`, `window_rise_sum` and the churns.
 It was narrowed because that lemma is far larger than this task, for three reasons:
 - Those ledgers need hysteresis at both ends, which holds only at the first state of an epoch, so the discharge must route through epoch boundaries.
 - Honest penalties and partial withdrawals need the honest run itself.
 - The credits and cap rises are their own bounds.
 
-### Mainnet figures
+### Light cores are not covered
 
-At `CORE_SIZE = 6,144` / `ORBIT_SIZE = 2,048` (this base's `Config.mainnet`), with no rise and no fall (`R = F = 0`), the margin beyond twice the core is `K = 2(3w + coreEntryChurnCap) + 3Nw = 1,586,176 ETH` for `w = 2,048 ETH`. The carry is bounded below `3w` (task 396), so this is a sufficient margin, not an exact one.
-The honest share it asks of the core's stake `B` is `2/3 + K/(3B)`. It grows as `B` falls, and the margin cannot hold once `B < K`: for a core of `CORE_SIZE` members, an average effective balance below about 258 ETH at `CORE_SIZE = 6,144` / `ORBIT_SIZE = 2,048`. At `CORE_SIZE = 7,168` / `ORBIT_SIZE = 1,024` it would be about 221 ETH, if `N`, the cap and `coreEntryChurnCap` stay as they are; that is not yet decided in Lean. `M` is fixed at the cap, not at the actual balances.
-Of that, 1,572,864 ETH is the last slot's term: `N = 256` members at 2,048 ETH, at `CORE_SIZE = 6,144` / `ORBIT_SIZE = 2,048`. `honestCoreMargin_mainnet` checks these figures from `Config.mainnet`. Its statement also pins the two sizes, so it stops deciding when the sizes change, and its figures must then be updated.
+**`quorum_of_genesis` supports heavy cores only.** Even with `R = F = 0` and no carry, a core of `CORE_SIZE` validators at 32 ETH (196,608 ETH at 6,144 members, 229,376 ETH at 7,168) cannot meet the margin, on any run.
+Most of the charge is the last slot's term: each excluded seat is charged at the cap, 2,048 ETH (`T.card · M`), whatever its actual weight.
+pq-orbit-swarm task 458 tightens that excluded-stake bound to the members' source weights. Discharging `R` and `F` alone cannot fix it.
 
-| Sizes | `N` | Full core at the cap, the most favourable core | With a typical slot (`CORE_SIZE / 32` core members, two thirds honest) |
-|---|---|---|---|
-| `CORE_SIZE = 6,144`, `ORBIT_SIZE = 2,048` (this base) | 256 | 70.9% of the core's stake | 68.8% |
-| `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` (pq-orbit fb56b74f1, not yet ported) | 256 | 70.3% | 68.8% |
+### What the margin asks on mainnet
 
-The bare two thirds is 66.7%. The typical column is an illustration, not a Lean statement.
+The theorem reads the actual carry `a` at `x`. With `C = coreEntryChurnCap ≤ 512 ETH` and the last slot's charge `3 · 256 · 2,048 = 1,572,864 ETH`, the charge beyond twice the core is
+
+```text
+K_x = 1,573,888 + 2a + 4R + 6F  ETH,  with 0 ≤ a < 6,144 ETH (task 396's carry bound)
+```
+
+An honest share `h` of the core's stake `B` meets it when `(3h − 2) · B ≥ K_x`.
+The conservative figures below take `R = F = 0` and the worst carry. They are arithmetic witnesses only, not reached states.
+
+| Honest share `h` | Core stake `B` needed |
+|---|---|
+| 100% | at least 1,586,176 ETH |
+| 80% | at least 3,965,440 ETH |
+| 75% | at least 6,344,704 ETH |
+
+A full core at the cap needs `h ≥ 70.869%` at 12,582,912 ETH (`CORE_SIZE = 6,144`, this base) and `h ≥ 70.268%` at 14,680,064 ETH (`CORE_SIZE = 7,168`, pq-orbit fb56b74f1, not yet ported). `N = 256` at both sizes. The bare two thirds is 66.7%.
+`honestCoreMargin_mainnet` checks the constants these figures use (`N`, the cap, `coreEntryChurnCap` and the 1,586,176 ETH worst-carry sum) from `Config.mainnet`. Its statement pins `CORE_SIZE = 6,144` and `ORBIT_SIZE = 2,048`, so it must be updated when those sizes change.
 
 ### Controls
 
-`review/pq-ring/PqRing/HonestCoreQuorumControl.lean`: `last_slot_term_needed` is an arithmetic witness, by `decide`, on the sizes read from `Config.mainnet`.
-A full core with `⌊2c/3⌋ + 3` honest members meets the margin without the last slot's term. Four of them in the slot's committees leave less than two thirds.
-It is a witness on numbers, not a reached state. No control witnesses that the premises hold together on a run; that is task 438's form.
+`review/pq-ring/PqRing/HonestCoreQuorumControl.lean` has two controls, both by `decide` on `Config.mainnet`:
+- `last_slot_term_needed` is an arithmetic separator. With `h = ⌊2c/3⌋ + 3` honest members of a full core (4,099 at `c = 6,144`), `h` meets the margin without the last slot's term, and `h − 4 = 4,095 < 4,096` falls below two thirds. It shows that some last-slot charge is needed. It does not show that the whole `3NM` term is needed.
+- `honestCoreMargin_mainnet` checks constants only.
+
+Neither is a reached state, and no control witnesses that the premises hold together on a run; the entry is in the task 438 register as not yet witnessed.
 
 Old → new: no existing statement changes.
 
@@ -445,6 +460,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
 | [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438 |
+| [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores cannot meet the margin (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 

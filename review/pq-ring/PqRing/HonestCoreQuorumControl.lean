@@ -1,7 +1,7 @@
 import EthLib.Consensus.Proofs.HonestCoreQuorum
 
 /-!
-# The last slot's committee term of the honest core quorum cannot be dropped
+# Some last-slot charge of the honest core quorum cannot be dropped
 
 This is the control of pq-orbit-swarm task 429.
 
@@ -9,7 +9,7 @@ This is the control of pq-orbit-swarm task 429.
 
 It also counts three times the stake of the last slot's committee members, `3NM`.
 
-`last_slot_term_needed` is an arithmetic witness on mainnet sizes, read from `Config.mainnet`.
+`last_slot_term_needed` is an arithmetic separator on mainnet sizes, read from `Config.mainnet`.
 
 Take a full core of `CORE_SIZE` members at `MAX_EFFECTIVE_BALANCE_ELECTRA`, and `h` honest members.
 
@@ -17,11 +17,13 @@ Then `3h` meets the sketch's margin, twice the core plus twice the carry bound a
 
 Yet removing four honest members, as the committees of one slot can, leaves less than two thirds.
 
-So a margin without the `3NM` term does not give the premise of `plausible_liveness_pq`.
+So a margin with no last-slot charge does not give the premise of `plausible_liveness_pq`.
+
+It does not show that the whole `3NM` term is needed.
 
 It is a witness on numbers, not a reached state.
 
-`honestCoreMargin_mainnet` checks the mainnet figures of PQ-FORK from the named constants.
+`honestCoreMargin_mainnet` checks only the constants that the PQ-FORK figures use.
 -/
 
 namespace EthLib.Consensus.HonestCoreQuorumControl
