@@ -156,8 +156,10 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some pubkey := (field yaml "pubkey").bind hexBytes | return false
       let some message := (field yaml "message").bind hexBytes | return false
       let some signature := (field yaml "signature").bind hexBytes | return false
-      -- The expected result is exactly `true` or `false`.
-      let some expected := (match field yaml "output" with
+      -- The expected result is exactly `true` or `false`, read as the raw scalar of its line.
+      let scalar := (yaml.splitOn "\n").findSome? fun line =>
+        (line.trimAscii.toString.dropPrefix? "output:").map (·.toString.trimAscii.toString)
+      let some expected := (match scalar with
         | some "true" => some true
         | some "false" => some false
         | _ => none) | return false
@@ -307,7 +309,8 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     -- The file holds the count on its first line, then the end-of-document marker.
     let text ← IO.FS.readFile (case / "slots.yaml")
     let some slots := ((text.splitOn "\n").headD "").trimAscii.toString.toNat? | return none
-    let some target := (Base.Uint64.addChecked state.slot slots.toUInt64).toOption | return none
+    let some count := (Base.Uint64.ofNatChecked slots).toOption | return none
+    let some target := (Base.Uint64.addChecked state.slot count).toOption | return none
     return (Consensus.processSlots config .bls state target).toOption.bind encode
   | _ => return none
 
