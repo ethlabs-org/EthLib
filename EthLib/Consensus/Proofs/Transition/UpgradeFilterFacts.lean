@@ -10,11 +10,11 @@ From pq-orbit dcf80de99 the upgrade to PQ removes the unfinalized registrations 
 
 There is no consolidation merge: the filter keeps the validators, the balances and every queue.
 
-The relations `MergeKeep`, `MergePositions` and `ExitsFromFar` and the read `MergeKeepsAt` stay.
+The relations `MergeKeep`, `MergePositions` and `ExitsFromFar` stay.
 
 They described the merge that pq-orbit dcf80de99 removes, and the filter meets them reflexively.
 
-Their readers keep their statements; pq-orbit-swarm task 393 strips them.
+pq-orbit-swarm task 403 removes them with the filtered intermediate state.
 -/
 
 @[expose] public section
@@ -283,44 +283,6 @@ private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState pres
   · have outside : post.validators.data.size ≤ i := by omega
     simp [ebAt, Array.getElem?_eq_none outside, Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
 
-/-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance.
-
-From pq-orbit dcf80de99 it keeps every effective balance, so the first case always holds. -/
-theorem upgradeToPq_effectiveBalance_cases {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
-    ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
-        ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 ∨
-      ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 = 0 ∨
-      ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 ≤
-        ((post.balances.data[i]?).map (·.toNat)).getD 0 :=
-  .inl (ebAt_balAt_upgradeToPq ok i).1
-
-/-- The registration filter of `pre` keeps the effective balance read at position `i`.
-
-It compares only the two effective-balance reads.
-
-It read the consolidation merge, which pq-orbit dcf80de99 removes.
-
-It now always holds (`mergeKeepsAt_always`).
--/
-def MergeKeepsAt (pre : BeaconState preset .hegota) (i : Nat) : Prop :=
-  ∀ merged, removeUnfinalizedRegistrations pre = merged →
-    ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
-      ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0
-
-/-- Every position keeps its effective balance at the upgrade: no merge exception remains. -/
-theorem mergeKeepsAt_always (pre : BeaconState preset .hegota) (i : Nat) : MergeKeepsAt pre i := by
-  rintro _ rfl
-  rfl
-
-/-- The upgrade to PQ keeps the effective balance at a position whose filter keeps it. -/
-theorem upgradeToPq_effectiveBalance_of_mergeKeepsAt {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) {i : Nat} (_keeps : MergeKeepsAt pre i) :
-    ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
-      ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 :=
-  (ebAt_balAt_upgradeToPq ok i).1
-
 /-- The upgrade to PQ keeps every effective balance. -/
 theorem upgradeToPq_effectiveBalance {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
@@ -355,15 +317,5 @@ theorem removeUnfinalizedRegistrations_rounded {pre merged : BeaconState preset 
         w.effectiveBalance = mergedEffective preset b := by
   subst ok
   exact .inl ⟨rfl, rfl⟩
-
-/-- Where the filter changes an effective balance, the upgrade to PQ rounds the balance to it.
-
-The filter changes none (`mergeKeepsAt_always`), so this holds vacuously. -/
-theorem upgradeToPq_effectiveBalance_rounded {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (_ok : upgradeToPq config pre = .ok post) {i : Nat} (changed : ¬ MergeKeepsAt pre i) :
-    ∃ w b, post.validators.data[i]? = some w ∧ post.balances.data[i]? = some b ∧
-      w.effectiveBalance = mergedEffective preset b :=
-  absurd (mergeKeepsAt_always pre i) changed
 
 end EthLib.Consensus

@@ -7,6 +7,61 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The readers drop the empty merge terms
+
+Task 391 proved each merge exception empty; pq-orbit-swarm task 393 removes the terms from the statements that read them.
+Each change removes a premise, a disjunct or a summand that is always absent or 0, so callers supply fewer assumptions or read a shorter conclusion.
+
+- **Statement change:** the upgrade term leaves the fall and rise estimates.
+
+  ```text
+  old: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + tailS.mergeLoss v.toNat + …
+  new: effectiveFall_le … : … effective v.toNat - effectiveAt y v.toNat ≤ fall v.toNat + …
+  old: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…) + ∑ i ∈ positions with upcoming i, tailS.mergeGain i
+  new: effectiveRise_le … : ∑ i ∈ positions with upcoming i, (effectiveAt y i - effective i) ≤ min headroom (…)
+  old: rise_edge … : … effectiveAt z' i - (Step.slot ok).mergeGain i ≤ …
+  new: rise_edge … : … effectiveAt z' i ≤ …
+  ```
+  The same holds for `effectiveFall_le_of_scales`, `effectiveFall_le_of_scales_risers`, `effectiveRise_le_pq`, `effectiveRise_le_pq_risers`, `effectiveRise_le_pq_risers_inside`, `effectiveRise_le_pq_risers_split` (both conjuncts) and `effectiveRise_le_pq_credits`.
+  `Step`/`Run.mergeLoss` and `Step`/`Run.mergeGain` stay, as the accounting inside the proofs, with their lemmas.
+- **Removed:** `PinUpgradeWindow.mergeGain_eq_zero_of_window`, which only dropped the term for the pin.
+- **Statement change:** the `ReserveOn` case leaves the lower-side run results.
+
+  ```text
+  old: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i ∨ tail.ReserveOn i
+  new: Run.effectiveAt_eq_of_balanceBand … : effectiveAt y i = effectiveAt x i
+  old: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ tail.ReserveOn i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
+  new: Run.effectiveAt_ge_of_noEscape … : effectiveAt x i ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i < effectiveAt x i
+  old: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ MAX_EFFECTIVE_BALANCE_PQ.toNat ≤ effectiveAt y i
+  new: Run.effectiveAt_ge_of_balanceFloor … : reference.toNat ≤ effectiveAt y i ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  old: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i ∨ tail.ReserveOn i ∧ …
+  new: Run.effectiveAt_ge_min_capAt … : (tail.balancePath.map (capAt · i)).foldr min reference.toNat ≤ effectiveAt y i
+  old: effective_loss_from_floor … : … ∨ (∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i) ∨ tail.ReserveOn i ∧ …
+  new: effective_loss_from_floor … : … ∨ ∃ p ∈ tail.balancePath, capAt p i ≤ effectiveAt y i
+  ```
+- **Removed:** `Run.ReserveOn`, `UpgradesMerge`, `UpgradesReach`, `processUpgrades_reach`, `Run.not_reserveOn`, `Run.not_reserveOn_of_lt` and `Run.outsideAll_of_not`.
+- **Statement change:** `PinBridgePrice.effective_loss_le_of_payment_floor` and `effective_kept_of_constant_balance` drop `pq : .pq ≤ fork`, which only refuted `ReserveOn`.
+- **Statement change:** `balanceDrift_upgrades_active` drops `unmerged`.
+
+  ```text
+  old: balanceDrift_upgrades_active ok i v found activated (unmerged : ∀ heze, UpgradesReach config checks s ⟨.hegota, heze⟩ → upgradeDue config ⟨.hegota, heze⟩ = true → MergeKeepsAt heze i)
+  new: balanceDrift_upgrades_active ok i v found activated
+  ```
+- **Removed:** `MergeKeepsAt`, `mergeKeepsAt_always`, `upgradeToPq_effectiveBalance_of_mergeKeepsAt`, `upgradeToPq_effectiveBalance_rounded` and `upgradeToPq_effectiveBalance_cases`; `upgradeToPq_effectiveBalance` states the kept effective balance.
+- **Statement change:** the cap-step lemmas drop the registration premise, which no branch read since task 391.
+
+  ```text
+  old: CapStep.run run caps (registered : .pq ≤ t.fork → ∀ heze before, RegisteredValidatorsEligible s.state ⟨heze, before⟩)
+  new: CapStep.run run caps
+  old: CapStep.upgrade caps (registered : t.val.fork = .pq → ∀ heze before, RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩) ok due
+  new: CapStep.upgrade caps ok due
+  old: CapStep.processUpgrades caps (registered : .pq ≤ t.fork → ∀ heze before, …) ok
+  new: CapStep.processUpgrades caps ok
+  ```
+  So do the readers that only forwarded it: `Run.retired_validator`, `Run.newly_slashed_withdrawableEpoch_of_caps`, `Run.slashed_withdrawableEpoch_mono_epoch_of_assigned` and `Run.slashed_withdrawable_eq_of_assigned`.
+  `CapStep.run_of_genesis` and `CapStep.run_of_lt_pq` are removed: `CapStep.run` now takes neither a genesis nor a fork premise.
+  `Run.newly_slashed_withdrawableEpoch` keeps its statement, including the name of its `start` premise, which it no longer reads.
+
 ### The upgrade to PQ no longer merges consolidation registrations
 
 `pq-orbit` dcf80de99 removes the mass consolidation at the upgrade, and the specification pin moves to it (pq-orbit-swarm task 391).
