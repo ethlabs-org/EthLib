@@ -620,8 +620,9 @@ def test_consolidation_request_needs_zero_threshold(threshold, kept):
     )
     pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
     sent = snappy.decompress((case / "validator_pq_registration_request.ssz_snappy").read_bytes())
-    # The last two bytes of the 190-byte request are its sweep threshold, little-endian.
-    request = sent[:188] + threshold.to_bytes(2, "little")
+    # The last two bytes of the 198-byte request are its sweep threshold, little-endian.
+    assert len(sent) == 198
+    request = sent[:196] + threshold.to_bytes(2, "little")
     config = replacements(YAML(typ="safe").load((case / "config.yaml").read_text()), "minimal")
     after = consensus.process_operation(
         "minimal", "hegota", "validator_pq_registration_request", pre, request, True, config
