@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.CoreEntryProgress
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
+public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 
 /-!
 # Proofs: the a priori price of the core balance charges from PQ
@@ -116,5 +117,27 @@ theorem Run.scoresAtMost {checks : SignatureChecks} {x y : ForkedBeaconState pre
             config.INACTIVITY_SCORE_BIAS.toNat * (epochAt ⟨middle.fork, run.result⟩ - epochAt x) :=
           Nat.mul_le_mul_left _ (by omega)
         omega
+
+/-! ## Deposits: the churn telescopes -/
+
+/-- **The deposits an epoch credits in the churn, plus the churn it carries, are at most the churn
+it was carried plus its churn.** -/
+theorem processPendingDeposits_processed_add_carry_le {fork : Fork} {checks : SignatureChecks}
+    {state after : BeaconState preset fork} {electra : .pectra ≤ fork}
+    {applyOne : BeaconState preset fork → PendingDeposit →
+      Except TransitionError (BeaconState preset fork)}
+    (computed : processPendingDeposits config checks state electra applyOne = .ok after) :
+    ∃ (churn processed : Gwei), depositChurnLimit config state = .ok churn ∧
+      processed.toNat + (after.depositBalanceToConsume electra).toNat ≤
+        (state.depositBalanceToConsume electra).toNat + churn.toNat := by
+  obtain ⟨_, churn, available, _, pass, _, carried, _, churnOk, availableOk, _, passOk, rfl, _,
+    carriedEq⟩ := processPendingDeposits_pass_writes computed
+  have value := (Uint64.addChecked_ok_iff.mp (mapError_ok_iff.mp availableOk)).2
+  have within := UInt64.le_iff_toNat_le.mp
+    (passPendingDeposits_processed_le passOk UInt64.zero_le)
+  refine ⟨churn, pass.1.processed, churnOk, ?_⟩
+  show pass.1.processed.toNat + carried.toNat ≤ _
+  rw [carriedEq]
+  split <;> omega
 
 end EthLib.Consensus
