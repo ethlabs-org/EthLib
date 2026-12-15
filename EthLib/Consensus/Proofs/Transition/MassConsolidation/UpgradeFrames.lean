@@ -773,4 +773,117 @@ theorem upgradeToPq_excess_unkeyed {config : Config} {pre : BeaconState preset .
   rw [excess, excess, upgradeToPq_balance_of_unrelated ok outside,
     withdrawalMaxEffectiveBalance_pq_default credentials threshold]
 
+/-- The arithmetic of the target bound.
+
+A balance of at most `M + I` exceeds its raised threshold by at most `I`. -/
+private theorem excess_le_increment {bal t M I : UInt64} (hI : I ≠ 0)
+    (fits : bal.toNat ≤ M.toNat + I.toNat) :
+    bal.toNat - (max t (min (bal - bal % I) M)).toNat ≤ I.toNat := by
+  have pos : 0 < I.toNat := by
+    rcases Nat.eq_zero_or_pos I.toNat with h | h
+    · exact absurd (UInt64.toNat_inj.mp (by simpa using h)) hI
+    · exact h
+  have modN : (bal % I).toNat = bal.toNat % I.toNat := UInt64.toNat_mod bal I
+  have modLe : bal % I ≤ bal := by
+    rw [UInt64.le_iff_toNat_le, modN]; exact Nat.mod_le _ _
+  have subN : (bal - bal % I).toNat = bal.toNat - bal.toNat % I.toNat := by
+    rw [UInt64.toNat_sub_of_le _ _ modLe, modN]
+  have lt := Nat.mod_lt bal.toNat pos
+  have minLe : min (bal - bal % I) M ≤ max t (min (bal - bal % I) M) := by
+    rw [UInt64.le_iff_toNat_le]
+    simp only [UInt64.max_def]
+    split
+    · exact Nat.le_refl _
+    · rename_i h; rw [UInt64.le_iff_toNat_le] at h; omega
+  rw [UInt64.le_iff_toNat_le] at minLe
+  have minN : (min (bal - bal % I) M).toNat = min (bal.toNat - bal.toNat % I.toNat) M.toNat := by
+    simp only [UInt64.min_def, UInt64.le_iff_toNat_le, subN]
+    split <;> omega
+  omega
+
+/-- **An applied target ends within one increment of its cap** (option (a) of item 1).
+
+Its balance fits the merge limit, `MAX_EFFECTIVE_BALANCE_PQ + EFFECTIVE_BALANCE_INCREMENT`.
+
+Its threshold is at least that balance in whole increments, capped at `MAX_EFFECTIVE_BALANCE_PQ`.
+
+It is compounding, so the threshold is its cap. -/
+theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (owners : OwnersDistinct pre (by decide))
+    (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
+    {e : ValidatorIndex × ValidatorIndex}
+    (applied : e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    {v : Validator} (found : pre.validators.data[e.2.toNat]? = some v) :
+    ∃ w, post.validators.data[e.2.toNat]? = some w ∧
+      excess preset .pq w ((post.balances.data[e.2.toNat]?).getD 0).toNat ≤
+        preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
+  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+    unfold registrationThresholds
+    rw [pass]
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, fold⟩ :=
+    processValidatorPqRegistrations_ok pass
+  -- The applied target recorded a threshold in the first loop.
+  have contains : thresholds.contains e.2.toNat = true := by
+    have applied' := applied
+    unfold appliedConsolidations at applied'
+    rw [credsOk] at applied'
+    dsimp only at applied'
+    split at applied'
+    · rename_i st fold'
+      obtain ⟨list, -, rfl, recorded, -⟩ := foldlM_applyCappedConsolidation_ok fold'
+      exact recorded e (by simpa using applied')
+    · cases applied'
+  rw [Std.TreeMap.contains_eq_isSome_getElem?] at contains
+  obtain ⟨t0, recorded⟩ := Option.isSome_iff_exists.mp contains
+  have target : e.2.toNat.toUInt64 ∈
+      (appliedConsolidations (removeUnfinalizedRegistrations pre)).map (·.2) := by
+    simpa using List.mem_map_of_mem (f := Prod.snd) applied
+  obtain ⟨bal, firstBal, outRec⟩ :=
+    raiseThresholds_target fold (recorded_small credsOk) recorded target
+  -- The third loop writes no balance, and the upgrade carries the merged balances.
+  have kept : merged.balances = first.balances := raiseThresholds_writes
+    (fun b => b.balances = first.balances)
+    (fun b i w b' held set => by obtain ⟨_, rfl⟩ := setValidator_ok set; exact held) rfl fold
+  have postBal : ((post.balances.data[e.2.toNat]?).getD 0).toNat = bal.toNat := by
+    rw [upgradeToPq_balances ok merge, kept, firstBal]
+    rfl
+  -- That balance fits the merge limit.
+  have fits : bal.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+    have owners' := ownersDistinct_removeUnfinalizedRegistrations owners
+    have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
+    have terminal := getConsolidationTargets_target_not_mem_sources owners'
+    have sources := (sub.map Prod.fst).nodup (getConsolidationTargets_sources_nodup _)
+    have terminal' : ∀ q ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+        q.2 ∉ (appliedConsolidations (removeUnfinalizedRegistrations pre)).map Prod.fst :=
+      fun q member named => terminal q (sub.subset member) ((sub.map _).subset named)
+    have read : balanceOf merged e.2 = bal.toNat := by
+      simp [balanceOf, kept, firstBal]
+    rw [← read, balanceOf_mergeConsolidationRegistrations merge,
+      foldl_move_apply sources terminal',
+      ite_eq_right_of_eq_false _ _ (eq_false (terminal' e applied))]
+    have eq := appliedConsolidations_eq_cappedSelect owners' credsOk merge
+    have bound := cappedSelect_target_le (balanceOf (removeUnfinalizedRegistrations pre))
+      (fun t => thresholds.contains t.toNat) (mergeLimit preset) []
+      (getConsolidationTargets (removeUnfinalizedRegistrations pre)) (by simp) e (eq ▸ applied)
+    rw [← eq] at bound
+    simpa [mergeLimit] using bound
+  -- The validator after the upgrade: compounding, with the recorded threshold.
+  obtain ⟨u, uFound, -, compounding⟩ := processValidatorPqRegistrations_position pass
+    (i := e.2.toNat) (v := v) found
+  obtain ⟨w, wFound, wCreds, wThreshold⟩ := upgradeToPq_position ok merge uFound
+  rw [named, Std.TreeMap.getD_eq_getD_getElem?, outRec, Option.getD_some] at wThreshold
+  have isCompounding := (compounding _ outRec).1
+  refine ⟨w, wFound, ?_⟩
+  have cap : withdrawalMaxEffectiveBalance preset .pq w = w.sweepThreshold := by
+    unfold withdrawalMaxEffectiveBalance
+    have : hasCompoundingWithdrawalCredential w = true := by
+      simpa [hasCompoundingWithdrawalCredential, wCreds] using isCompounding
+    simp [this]
+  rw [excess, postBal, cap, wThreshold]
+  exact excess_le_increment increment fits
+
 end EthLib.Consensus.MassConsolidation.Ranked
