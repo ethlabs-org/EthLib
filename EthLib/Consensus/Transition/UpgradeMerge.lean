@@ -222,15 +222,18 @@ def raiseThresholds (targets : List ValidatorIndex) (thresholds : Std.TreeMap Na
     Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) :=
   thresholds.toList.foldlM (raiseThresholdStep targets) (pre, thresholds)
 
-/-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
+/-- The first step of PQ `upgrade_to_pq`, at pq-orbit ab9d310cc: only finalized registrations stay.
 
-It removes each validator registration last written after the finalized slot.
+It removes each validator and each builder registration last written after the finalized slot.
 
 The finalized slot is the first slot of the finalized epoch.
 
-Its validator counts as unregistered, even if an earlier version of the registration was finalized.
+Its validator or builder counts as unregistered, even if an earlier version was finalized.
 
-Registrations into another validator are removed by the same rule. -/
+Registrations into another validator are removed by the same rule.
+
+Before ab9d310cc only the validator registrations were filtered (spec cf754297d).
+ -/
 abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
     BeaconState preset .hegota :=
   -- A registration stays when its slot `s` has `s <= e * SLOTS_PER_EPOCH`, for finalized epoch `e`.
@@ -241,7 +244,11 @@ abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
   let finalizedSlot := pre.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat
   let kept := (pre.validatorPqRegistrations (by decide)).data.filter
     (·.slot.toNat ≤ finalizedSlot)
-  { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
+  let builders := (pre.builderPqRegistrations (by decide)).data.filter
+    (·.slot.toNat ≤ finalizedSlot)
+  { pre with
+    validatorPqRegistrations := fun _ => ⟨kept⟩
+    builderPqRegistrations := fun _ => ⟨builders⟩ }
 
 /-- PQ `process_validator_pq_registrations`, at spec 60f972c2b (fork.md :162–203).
 
