@@ -83,7 +83,7 @@ theorem epochStart_of_branch {g : ForkedBeaconState preset} {b split : BeaconSta
     have first : as.slot % preset.SLOTS_PER_EPOCH = 0 :=
       UInt64.toNat_inj.mp (by rw [UInt64.toNat_mod, Nat.mod_eq_zero_of_dvd divides]; rfl)
     have bandedAs := hysteresis_of_run_slot genesis bands caps activation (toSt.append fromSt) ok
-      first fun early => (Nat.lt_irrefl _ early).elim
+      first
     refine ⟨as, ⟨(toSt.append fromSt).snoc (.slot ok)⟩, ⟨.nil⟩, bandedAs, ?_, rfl,
       UInt64.le_trans fixedSt (activityFixedEpoch_mono (UInt64.le_iff_toNat_le.mpr (by
         have := congrArg UInt64.toNat epochM; dsimp only at this crossNat ⊢; omega)))⟩

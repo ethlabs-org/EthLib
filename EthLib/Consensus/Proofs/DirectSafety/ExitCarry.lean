@@ -175,7 +175,7 @@ private theorem charge_amount_le {g w x : ForkedBeaconState preset}
           -- The charge is an effective balance of a state reached from genesis.
           have capped := UInt64.le_iff_toNat_le.mp ((shared.append pre).effectiveBalance_capped
             genesis caps old (Array.mem_of_getElem? found))
-          exact capped.trans (capMaxAt_le_electra caps before)
+          exact capped.trans (capMaxAt_le_electra caps)
         · cases added
 
 /-- An exit after the epoch of `x` that is scheduled at `x` has a charge in the run from `w`.

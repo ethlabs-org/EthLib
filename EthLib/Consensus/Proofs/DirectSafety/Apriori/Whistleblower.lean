@@ -322,9 +322,9 @@ private theorem slashing_credits_le_newly_slashed {config : Config} {checks : Si
         have notPq : ¬ Fork.pq ≤ a.fork := Nat.not_le_of_lt (Nat.lt_trans aEarly (by decide))
         unfold capMaxAt
         by_cases electra : .pectra ≤ x.fork
-        · simp only [notPq, sameRegime.mpr electra, electra, ↓reduceIte]
+        · simp only [sameRegime.mpr electra, electra, ↓reduceIte]
           exact UInt64.le_refl _
-        · simp [notPq, electra, mt sameRegime.mp electra]
+        · simp [electra, mt sameRegime.mp electra]
       simpa [effectiveAt, found, apply_ite UInt64.toNat] using UInt64.le_iff_toNat_le.mp
         (UInt64.le_trans bounded largest)
   simpa [EthLib.Consensus.parameters, sameRegime, apply_ite UInt64.toNat] using Nat.div_le_div_right

@@ -220,23 +220,6 @@ theorem isActiveAt_eq_true_iff {state : BeaconState preset fork} {epoch : Epoch}
         isActiveValidator validator epoch = true := by
   cases found : state.validators.data[position]? <;> simp [isActiveAt, found]
 
-/-- From PQ, a validator's cap is above the cap it has before PQ.
-
-Before PQ a compounding validator has the cap `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-From PQ bytes 1 and 2 of its credentials store a cap of up to `MAX_EFFECTIVE_BALANCE_PQ`.
-
-A validator without compounding credentials has `MIN_ACTIVATION_BALANCE` at both forks.
-
-So the cap rises at the upgrade exactly for the validators where this holds. -/
-def capRaised (preset : Preset) (validator : Validator) : Prop :=
-  hasCompoundingWithdrawalCredential validator = true ∧
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA < withdrawalMaxEffectiveBalance preset .pq validator
-
-instance (preset : Preset) (validator : Validator) : Decidable (capRaised preset validator) := by
-  unfold capRaised
-  infer_instance
-
 /-- Every effective balance of the registry is a whole number of increments. -/
 def EffectiveBalancesAligned (state : BeaconState preset fork) : Prop :=
   ∀ validator ∈ state.validators.data,
@@ -246,12 +229,11 @@ def EffectiveBalancesAligned (state : BeaconState preset fork) : Prop :=
 
 These are the largest before Electra, the activation balance and the largest from Electra.
 
-From PQ the largest stored cap is one too, since a stored cap can reach it. -/
+PQ keeps Electra's caps, so it adds none. -/
 def MaxEffectiveBalancesAligned (preset : Preset) : Prop :=
   preset.MAX_EFFECTIVE_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
     preset.MIN_ACTIVATION_BALANCE % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-    preset.MAX_EFFECTIVE_BALANCE_PQ % preset.EFFECTIVE_BALANCE_INCREMENT = 0
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA % preset.EFFECTIVE_BALANCE_INCREMENT = 0
 
 /-- The mainnet preset has aligned largest values. -/
 theorem maxEffectiveBalancesAligned_mainnet : MaxEffectiveBalancesAligned Preset.mainnet := by
@@ -270,21 +252,10 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
       0 := by
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   split
-  · dsimp only
-    split
-    · -- A stored cap is a whole number of increments, and it fits 64 bits.
-      rename_i within
-      have fits := Nat.lt_of_le_of_lt within.2 (UInt64.toNat_lt _)
-      apply UInt64.toNat_inj.mp
-      simp only [UInt64.toNat_mod, UInt64.toNat_ofNat', Nat.toUInt64_eq, UInt64.toNat_zero]
-      rw [Nat.mod_eq_of_lt fits]
-      exact Nat.mul_mod_left _ _
-    · exact maxAligned.2.2.1
   · split
-    · split
-      · exact maxAligned.2.2.1
-      · exact maxAligned.2.1
-    · exact maxAligned.1
+    · exact maxAligned.2.2
+    · exact maxAligned.2.1
+  · exact maxAligned.1
 
 /-- A registry within the limit of the preset fits 64-bit validator indices. -/
 theorem BeaconState.RegistryWithinLimit.indexable {state : BeaconState preset fork}

@@ -46,13 +46,11 @@ Epoch 9 is `PQ_FORK_EPOCH - 1`.
 
 It has eight validators, all registered, active from epoch 0 and not exiting.
 
-Each has an effective balance of 8192 ETH, the cap of the PQ draws.
+Each has an effective balance of 2048 ETH, the cap of the PQ draws since spec c49bb00df.
 
 At the cap every draw accepts the candidate it reads.
 
 So the draws of the upgrade end whatever the hashes, and the proof evaluates no hash.
-
-That balance is above the Heze cap of 2048 ETH, so a Heze run does not reach this state.
 
 The empty set at the epoch before does not depend on the balances.
 
@@ -75,9 +73,9 @@ open Base Uint64 Serialization.Ssz
 
 /-! ## The constructed state -/
 
-/-- A validator at the cap of the PQ draws, 8192 ETH, active from epoch 0 and not exiting. -/
+/-- A validator at the cap of the PQ draws, 2048 ETH, active from epoch 0 and not exiting. -/
 def member (key : UInt8) : Validator :=
-  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 8192000000000, false, 0, 0,
+  ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 2048000000000, false, 0, 0,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
 /-- The registration of validator `i`, written at slot 0, so finalized. -/
@@ -127,7 +125,7 @@ def heze : BeaconState Preset.minimal .hegota where
   eth1DepositIndex := fun h => absurd h (by decide)
   validators := .ofData #[member 1, member 2, member 3, member 4, member 5, member 6, member 7,
     member 8] (fun h => absurd h (by decide))
-  balances := ⟨Array.replicate 8 8192000000000, fun h => absurd h (by decide)⟩
+  balances := ⟨Array.replicate 8 2048000000000, fun h => absurd h (by decide)⟩
   randaoMixes := .ofVector (Vector.replicate _ (Vector.replicate 32 5))
   slashings := .ofVector (Vector.replicate _ 0)
   previousEpochAttestations := fun h => absurd h (by decide)
@@ -227,19 +225,27 @@ theorem active_offset {v : Validator} (member : v ∈ heze.validators.data) {off
   obtain ⟨-, -, ten, eleven⟩ := heze_validators v member
   rcases epoch_offset within with same | same <;> rw [same] <;> assumption
 
-/-- The upgrade from `heze` succeeds.
+/-- The upgrade from a state at epoch 10 whose filtered state has `MergedFacts` succeeds.
 
-All eight validators are registered and at the cap of the draws, so the proposer draws end.
+After the filter the state keeps the validators of `heze`, and all eight are registered.
+
+They are at the cap of the draws, so the proposer draws end.
 
 Every slot of epochs 10 and 11 has a committee member at the cap, so the committee draws end. -/
-theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
-  refine upgradeToPq_exists_ok_of_lookahead (by decide +kernel) minSeedLookahead_pos_minimal
-    (by decide) (by decide +kernel) (by decide) (by decide +kernel) (by decide) (by decide +kernel)
-    (by decide) (by decide) ?_ (by unfold PqFinalizedNotAhead; decide +kernel)
+theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (atTen : getCurrentEpoch pre = 10)
+    (cap : ∀ v ∈ pre.validators.data,
+      v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA)
+    (finalized : PqFinalizedNotAhead pre)
+    (filtered : MergedFacts (removeUnfinalizedRegistrations pre)) :
+    ∃ post, upgradeToPq config pre = .ok post := by
+  refine upgradeToPq_exists_ok_of_lookahead cap minSeedLookahead_pos_minimal
+    (by decide) (by rw [atTen]; decide) (by decide) (by rw [atTen]; decide) (by decide)
+    (by rw [atTen]; decide) (by decide) (by decide) ?_ finalized
   intro m mergeOk
-  have epoch : getCurrentEpoch m = getCurrentEpoch heze :=
-    removeUnfinalizedRegistrations_epoch mergeOk
-  have facts : MergedFacts m := mergeOk ▸ of_decide_eq_true mergedFacts_heze
+  have preHeze : getCurrentEpoch pre = getCurrentEpoch heze := by rw [atTen, epoch_heze]
+  have epoch : getCurrentEpoch m = getCurrentEpoch heze := by
+    rw [removeUnfinalizedRegistrations_epoch mergeOk, preHeze]
+  have facts : MergedFacts m := mergeOk ▸ filtered
   obtain ⟨validators, registered, zero, quorum⟩ := facts
   refine ⟨fun payment member nonzero => absurd (zero payment member) nonzero, ?_, ?_, ?_⟩
   · -- The quorum reads the total active balance, which the kernel computes.
@@ -273,6 +279,7 @@ theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
     refine ⟨few, ProposersDrawEnd.of_atCap (drawFits_presets .pq).2 capped
       ⟨upgradePqKeys (upgradePqData m 0) (computeRegisteredValidator m (member 1)),
         Array.mem_of_getElem? (postValidators ▸ upgraded), ?_, fun _ => rfl, atCap⟩ few⟩
+    rw [preHeze]
     exact active_offset inHeze within
   · -- The committees: every slot of the epoch has members, all at the cap.
     intro post ok offset within
@@ -312,7 +319,7 @@ theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
       exact active_offset inHeze offsetLe
     have enough := slots_le_active_of_upgradeToPqMergedLookahead (by decide) (by decide) ok
       offsetLe live
-    rw [epoch] at enough
+    rw [epoch, ← preHeze] at enough
     refine ⟨PtcDrawsEnd.of_atCap (drawFits_presets .pq).2 (fun v member => (atCap v member).le)
       (PtcDrawable.full_of_active_atCap wellFormed.inRange wellFormed.active (by decide) enough
         fun v member _ => atCap v member) few ?_ wellFormed.nodup wellFormed.inRange,
@@ -320,10 +327,17 @@ theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
     · rw [size, validators]
       decide
     · unfold inWindow
-      rw [epochPost]
+      rw [epochPost, preHeze]
       rcases epoch_offset offsetLe with same | same <;> rw [same, epoch_heze] <;> decide
     · rw [size, validators]
       decide
+
+#print axioms upgrade_ok
+
+/-- The upgrade from `heze` succeeds. -/
+theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post :=
+  upgrade_ok epoch_heze (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
+    (of_decide_eq_true mergedFacts_heze)
 
 #print axioms upgradeToPq_heze_ok
 

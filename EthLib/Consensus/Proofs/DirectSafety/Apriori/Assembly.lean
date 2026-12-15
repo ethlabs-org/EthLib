@@ -1418,7 +1418,7 @@ private theorem upgrades_reserved_facts {x u v : ForkedBeaconState preset} {high
     have fNotPq : ¬ Fork.pq ≤ f := Nat.not_le_of_lt (Nat.lt_of_le_of_lt
       (processUpgrades_fork_le ok) beforePq)
     have gNotPq : ¬ Fork.pq ≤ g := Nat.not_le_of_lt beforePq
-    simp only [withdrawalMaxEffectiveBalance, electra, target, fNotPq, gNotPq, ↓reduceIte]
+    simp only [withdrawalMaxEffectiveBalance, electra, target, ↓reduceIte]
   have queueSame : pendingQueue (⟨g, t⟩ : ForkedBeaconState preset) = pendingQueue ⟨f, s⟩ := by
     simp only [pendingQueue, electra, target, ↓reduceDIte, pending]
   refine ⟨epoch, ?_, queueSame ▸ erasure, ?_, ?_, ?_⟩

@@ -158,13 +158,80 @@ Each case holds `pre.ssz_snappy`, its input and, when the step succeeds, `post.s
 - `operations`: `attestation/proposer_reward_is_eighth_of_attesters_base_reward` pins the proposer share for all three flags.
 - `epoch_processing`: `rewards_and_penalties/full_participation_pays_flag_share_of_base_reward` pins the new flag weights.
 - `epoch_processing`: `rewards_and_penalties/flag_rewards_weigh_previous_attesting_set` replaces a heavy orbit member with a light one and checks the previous-epoch denominator.
-- `epoch_processing`: `effective_balance_updates/stored_cap_below_effective_balance` keeps an effective balance of 2,048 ETH when the credentials store 64 ETH.
 
 `minimal/heze/<runner>/<handler>/pyspec_tests/` holds Heze reference tests in the same format, which the family `pq-reftests` also runs on a Heze state.
 
 - `operations`: three `builder_pq_registration_request` cases of `test/heze/block_processing/test_process_builder_pq_registration_request.py` at `621f48f1c7ee707eff97cd5f0300d0cac26a6b57`, where `BuilderPQRegistration` gains `slot` and each write records `state.slot` (upstream consensus-specs PR 5990).
   `process_builder_pq_registration_request__records_slot` moves the state three slots on and appends a registration; `__overwrite_updates_slot` overwrites one, writing the new data and slot; and `__resubmission_keeps_slot` resubmits the registered data, which is refused, so the slot of the first write stays.
   Without the field all three cases disagree, since two start from a state that holds a registration; with the field but a write of slot 0, the first two disagree.
+
+## Regenerated when PQ keeps Electra's cap
+
+At `3ae1fd48777b1adaa6f71089de0563cf399a6127` PQ keeps Electra's maximum effective balance, from c49bb00df.
+The balance-weighted draws compare against `MAX_EFFECTIVE_BALANCE_ELECTRA`, so the proposer lookahead and the payload timeliness committees of a PQ state can change, and with them its cases; nearly every case changed.
+Every case of `minimal/pq/` outside `epoch_processing/attesting_set_update` comes from that commit, each from a test that passes there.
+Its specification differs from c49bb00df only in formatting and comments, and from the earlier pins by c49bb00df and the test changes that landed before it.
+
+- The reference cases outside `attesting_set_update`: the command below at that commit, after `make build`, runs the 45 tests that write them; all 45 pass there.
+  Copy `$REF/minimal/pq/{operations,epoch_processing,fork,sanity}` under `minimal/pq/`.
+
+  ```bash
+  cd tests/core/pyspec/eth_consensus_specs/test
+  PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
+    --reftests --reftests-output="$REF" \
+    'pq/block_processing/test_process_attestation.py::test_proposer_reward_is_eighth_of_attesters_base_reward[minimal]' \
+    'pq/block_processing/test_process_builder_deposit_request.py::test_new_builder_gets_the_key_its_deposit_names[minimal]' \
+    'pq/block_processing/test_process_builder_deposit_request.py::test_returning_builder_keeps_its_key_after_index_reuse[minimal]' \
+    'pq/block_processing/test_process_builder_deposit_request.py::test_new_builder_with_all_zero_key[minimal]' \
+    'pq/block_processing/test_process_builder_deposit_request.py::test_builder_deposit_matching_preregistration_consumes_it[minimal]' \
+    'pq/block_processing/test_process_builder_deposit_request.py::test_builder_deposit_mismatching_preregistration_discarded[minimal]' \
+    'pq/block_processing/test_process_builder_deposit_request.py::test_returning_builder_preregisters_against_front_run[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_stored[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_refuses_builder_key[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_refuses_deposited_key[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_refuses_exited_builder_key[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_expires[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_full[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_takes_last_place[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_validator_preregistrations_full[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_already_preregistered[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_returning_builder[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_validator_key[minimal]' \
+    'pq/block_processing/test_process_builder_preregistration_request.py::test_builder_preregistration_validator_preregistered_key[minimal]' \
+    'pq/block_processing/test_process_consolidation_request.py::test_switch_from_compounding_is_ignored[minimal]' \
+    'pq/block_processing/test_process_proposer_slashing.py::test_slash_proposer_outside_attesting_set[minimal]' \
+    'pq/block_processing/test_process_proposer_slashing.py::test_invalid_proposer_outside_attesting_set_unsigned_header[minimal]' \
+    'pq/epoch_processing/test_process_justification_and_finalization.py::test_orbit_target_votes_do_not_justify[minimal]' \
+    'pq/epoch_processing/test_process_justification_and_finalization.py::test_core_justifies_without_orbit[minimal]' \
+    'pq/epoch_processing/test_process_proposer_lookahead.py::test_proposers_exclude_slashed[minimal]' \
+    'pq/epoch_processing/test_process_rewards_and_penalties.py::test_full_participation_pays_flag_share_of_base_reward[minimal]' \
+    'pq/epoch_processing/test_process_rewards_and_penalties.py::test_flag_rewards_weigh_previous_attesting_set[minimal]' \
+    'pq/epoch_processing/test_process_rewards_and_penalties.py::test_orbit_inactivity_penalty_not_scaled_in_leak[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_rank_cut_with_ties[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_carries_exit_and_consolidation_queues[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_post_upgrade_consolidation_not_swept_while_queued[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_next_epoch_keeps_core_against_tied_activation[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_next_epoch_keeps_core_against_larger_activation[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_unregistered_exited_validator_keeps_exit[minimal]' \
+    'pq/fork/test_pq_fork_attesting_set.py::test_fork_orbits_drawn_per_epoch[minimal]' \
+    'pq/fork/test_pq_fork_basic.py::test_fork_no_registrations[minimal]' \
+    'pq/fork/test_pq_fork_basic.py::test_fork_ptc_window_matches_smaller_selection[minimal]' \
+    'pq/fork/test_pq_fork_finalized_registrations.py::test_fork_drops_unfinalized_registrations[minimal]' \
+    'pq/fork/test_pq_fork_finalized_registrations.py::test_fork_branches_agreeing_on_finality_share_keys[minimal]' \
+    'pq/sanity/test_blocks.py::test_attester_slashings_of_one_validator_at_count_limit[minimal]' \
+    'pq/sanity/test_blocks.py::test_invalid_attester_slashing_signatures_over_limit[minimal]' \
+    'pq/sanity/test_blocks.py::test_invalid_attester_slashing_signatures_one_over_limit[minimal]' \
+    'gloas/epoch_processing/test_process_pending_deposits.py::test_process_pending_deposits__existing_validator_valid_non_builder_topup[minimal]' \
+    'gloas/block_processing/test_process_builder_deposit_request.py::test_process_builder_deposit_request__new_builder_empty_registry[minimal]' \
+    'gloas/block_processing/test_process_builder_deposit_request.py::test_process_builder_deposit_request__reuses_exited_builder_slot[minimal]'
+  ```
+
+  The `attesting_set_update` cases come from `8474b4377e38dbdbff3064bfce86d9ce35723420`, which carries both c49bb00df and the drift-weighted core churn, as their own section says.
+- `rewards_and_penalties/orbit_flag_deltas_scaled_inactivity_not`, the one instrumented case, is not among the 45: its test is now `test_orbit_flag_deltas_scaled_inactivity_not` in `test/pq/unittests/test_attesting_set.py`. Copy that file to `test/pq/epoch_processing/test_process_rewards_and_penalties_x.py`, yield `pre` and `post` around `process_rewards_and_penalties`, run the same pytest options on that file with `-k test_orbit_flag_deltas_scaled_inactivity_not` in place of the node IDs, and move the case from `rewards_and_penalties_x` to `rewards_and_penalties`.
+- The generator's cases: the generator command below at that commit; its 29 tests passed.
+- The three Heze `builder_pq_registration_request` cases and the cases of `general/pq/xmss/` regenerate byte for byte at that commit.
+
+`effective_balance_updates/stored_cap_below_effective_balance` is removed with its test.
 
 The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of `unittests/test_fork_choice_upgrade.py` cross the upgrade or are unit tests, so they are not kept here.
 
@@ -201,15 +268,13 @@ Their `post.ssz_snappy` differs only in `ptc_window`, at the positions of the up
 Two cases named above with the window were new there: `fork_ptc_window_matches_smaller_selection` and `fork_no_registrations`, which `196f71028` changes.
 
 From `dcf80de991b39b547e913441b86db00fafdf687a` the upgrade no longer merges consolidation registrations, so the cases that pinned the merge are removed: the Heze known answer `merge_consolidation_registrations/merge_retargets_pending_operations`, the six fork cases `fork_merge_above_cap`, `fork_merges_validators_sharing_a_key`, `fork_deposit_to_merged_validator`, `fork_invalid_consolidation_entries_dropped`, `fork_unfinalized_consolidation_not_merged` and `fork_ptc_redrawn_without_merged_sources`, and `operations/withdrawals/merged_target_swept_to_stored_cap`.
-At that commit the same commands pass and write every kept case of `minimal/pq/fork/fork/` and `minimal/heze/` byte for byte as committed.
+At that commit the same commands pass and write the cases of `minimal/heze/` byte for byte as committed; the kept fork cases come from `3ae1fd487` and `ab9d310cc` since PQ keeps Electra's cap.
 They are `make test reftests=true preset=minimal debug=true`, with `fork=pq` and the eleven kept fork tests as `k`, then with `fork=heze` and the three `builder_pq_registration_request` tests.
 
-`fork_drops_unfinalized_builder_registrations` takes its test and its patch from `ab9d310cc46eaeaf88d643bf84853e96185a856a`, where the upgrade drops unfinalized builder registrations too, and its bytes from the generation base `dcf80de991b39b547e913441b86db00fafdf687a`.
-At `ab9d310cc` its pyspec test passes, and so do the eleven kept fork tests and the three Heze tests.
-The fork cases there also carry later rules that EthLib does not mirror yet, so the bytes come from `dcf80de991b39b547e913441b86db00fafdf687a` with the change of `ab9d310cc` applied.
-In a checkout of `dcf80de99`, add the builder filter of `ab9d310cc` to `remove_unfinalized_registrations` in `fork.md`, apply the diff of `ab9d310cc` to `tests/core/pyspec/eth_consensus_specs/test/helpers/pq/fork.py` and `test/pq/fork/test_pq_fork_finalized_registrations.py`, with `register_xmss_pubkeys` imported from `helpers/pq/fork.py`, and run `make build`.
-Then run the reference-test command above with the test path `tests/core/pyspec/eth_consensus_specs/test/pq/fork`.
-It passes 33 tests, writes this case, and writes the eleven kept fork cases byte for byte as committed.
+`fork_drops_unfinalized_builder_registrations` comes from `ab9d310cc46eaeaf88d643bf84853e96185a856a`, where the upgrade drops unfinalized builder registrations too.
+That commit carries c49bb00df and 5f07d0fe8, so its upgrade reads Electra's cap and the drift-weighted core churn, as EthLib does.
+In a checkout of it, after `make build`, run the reference-test command above with the test path `tests/core/pyspec/eth_consensus_specs/test/pq/fork`.
+Its 37 tests pass; the run writes this case and writes the eleven kept fork cases byte for byte as committed.
 
 The block attestation cases use `f48ccf95a960324edc3b5986b9bd690e4cebeca0`, the pin of the orbit signature cap: run the same command in a checkout of that commit, with `test_pq_block_attestation_vectors.py` as the test path.
 The eleven earlier cases were generated at `55b1cd6c34f451bc3dd67c121ceb1e6bb2e34495`, and the run at `f48ccf95a` writes the same bytes; their `data.yaml` gains the orbit limit.
@@ -236,11 +301,11 @@ Then copy the `general` and `minimal` directories of `$OUT` here; two runs give 
 At the generation commit, add `-k 'not signature_list'`: `test_pq_signature_list_vectors.py` needs the list type of `f66bfa8c9`.
 
 The reference tests use the command below, with `make build` done at their recorded commit.
-The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run, with `-k` naming every case and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.
+The reference cases at `4f23e3e64ac8de2f2222257263b59bb4205b8315` came from one run of it, with `$CASES` the `or` of every kept case's test name, and the test paths `test/pq`, `test/gloas/epoch_processing/test_process_pending_deposits.py` and `test/gloas/block_processing/test_process_builder_deposit_request.py`.
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=pq \
-  --reftests --reftests-output="$REF" -k "<the case names>" \
+  --reftests --reftests-output="$REF" -k "$CASES" \
   tests/core/pyspec/eth_consensus_specs/test/pq
 ```
 

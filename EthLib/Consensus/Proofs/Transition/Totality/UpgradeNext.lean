@@ -115,7 +115,7 @@ The payload timeliness committees of those epochs are drawable on the state afte
 
 The upgrade draws them from that state (spec 196f71028). -/
 theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
-    (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (delayRoom : (getCurrentEpoch pre).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     (ptc : preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat)
@@ -238,7 +238,7 @@ PQ-FORK records it under this heading:
 
 "The upgrade carries the departure queues and rewrites the keys of pending deposits". -/
 theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
-    (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (delayRoom : (getCurrentEpoch pre).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
@@ -296,7 +296,7 @@ theorem minSeedLookahead_pos_minimal : 1 ≤ Preset.minimal.MIN_SEED_LOOKAHEAD.t
 
 It holds for a seed lookahead of one epoch or more, as on mainnet and minimal. -/
 theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
-    (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (oneAhead : 1 ≤ preset.MIN_SEED_LOOKAHEAD.toNat)
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
     (delayRoom : (getCurrentEpoch pre).toNat +
@@ -338,7 +338,7 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
 
 `upgradeNext_exists_ok` takes the room for the unregistered delay on its own. -/
 def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :=
-  (∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) ∧
+  (∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA) ∧
   preset.SLOTS_PER_EPOCH ≠ 0 ∧
     (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
     AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS ≠ 0 ∧

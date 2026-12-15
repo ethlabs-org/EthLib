@@ -105,6 +105,7 @@ public import EthLib.Consensus.Proofs.Mutators
 public import EthLib.Consensus.Proofs.Participation
 public import EthLib.Consensus.Proofs.PayloadTimeliness
 public import EthLib.Consensus.Proofs.PlausibleLiveness
+public import EthLib.Consensus.Proofs.PlausibleLivenessPq
 public import EthLib.Consensus.Proofs.PlausibleLivenessSteps
 public import EthLib.Consensus.Proofs.PqGroupCount
 public import EthLib.Consensus.Proofs.Preset
@@ -266,6 +267,8 @@ public import EthLib.Consensus.Proofs.SignatureChecks
 public import EthLib.Consensus.Proofs.Signing
 public import EthLib.Consensus.Proofs.SigningRandomOracle
 public import EthLib.Consensus.Proofs.SlotCommitteeStake
+public import EthLib.Consensus.Proofs.StakeFall.Attribution
+public import EthLib.Consensus.Proofs.StakeFall.Floor
 public import EthLib.Consensus.Proofs.StakeMovement
 public import EthLib.Consensus.Proofs.Time
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
@@ -306,6 +309,8 @@ public import EthLib.Consensus.Proofs.Transition.BoundKeyProvenance
 public import EthLib.Consensus.Proofs.Transition.BoundKeySteps
 public import EthLib.Consensus.Proofs.Transition.DepositBinding
 public import EthLib.Consensus.Proofs.Transition.DepositCarry
+public import EthLib.Consensus.Proofs.Transition.DepositLedger
+public import EthLib.Consensus.Proofs.Transition.RefundInactive
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits

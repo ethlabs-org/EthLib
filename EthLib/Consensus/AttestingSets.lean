@@ -86,11 +86,13 @@ def effectiveBalanceAt (state : BeaconState preset fork) (index : ValidatorIndex
     Except AccessorError Gwei := do
   return (← getValidator state index).effectiveBalance
 
-/-- Compute the PQ core rank when the validator's effective balance is already known. -/
+/-- Compute the PQ core rank when the validator's effective balance is already known.
+
+The deficit is below `MAX_EFFECTIVE_BALANCE_ELECTRA`, which PQ keeps since spec c49bb00df. -/
 def coreRank (state : BeaconState preset fork) (epoch : Epoch) (index : ValidatorIndex)
     (balance : Gwei) : Except AccessorError (Gwei × Nat × ValidatorIndex) := do
   let seed ← getSeed state epoch DOMAIN_ORBIT
-  let deficit ← liftArith (subChecked preset.MAX_EFFECTIVE_BALANCE_PQ balance)
+  let deficit ← liftArith (subChecked preset.MAX_EFFECTIVE_BALANCE_ELECTRA balance)
   -- The tie uses the first eight hash bytes as a little-endian integer.
   let hash := Cryptography.Hash.Sha256.hash32
     ⟨seed.toArray ++ (ByteOrder.toLE 8 index.toNat).toArray⟩
@@ -205,7 +207,7 @@ The half is `getCoreEntryChurnLimitBeforeDrift`.
 
 During an inactivity leak no validator enters.
 
-Then `core_entry_balance` gains the departed balance, up to `MAX_EFFECTIVE_BALANCE_PQ`.
+Then `core_entry_balance` gains the departed balance, up to `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
 A sum past `2^64` is an overflow, where the spec's `Gwei` raises. -/
 def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤ fork)
@@ -221,8 +223,8 @@ def updateCore (config : Config) (state : BeaconState preset fork) (pq : .pq ≤
   -- The ring's core update at `bc90a2e25` lets entrants refill an empty core during a leak.
   if (← inInactivityLeak state) && !core.isEmpty then
     let kept ← liftArith (addChecked (state.coreEntryBalance pq) departed)
-    -- Since spec 56c37e91b the leak banks at most one seat's worth.
-    let kept := min kept preset.MAX_EFFECTIVE_BALANCE_PQ
+    -- Since spec 56c37e91b the leak banks at most one seat's worth, Electra's cap since c49bb00df.
+    let kept := min kept preset.MAX_EFFECTIVE_BALANCE_ELECTRA
     return ({ state with coreEntryBalance := fun _ => kept }, core.mergeSort)
   let budget ← liftArith (addChecked (← liftArith (addChecked (state.coreEntryBalance pq)
     (← getCoreEntryChurnLimitBeforeDrift config state))) departed)

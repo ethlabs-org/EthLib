@@ -118,8 +118,8 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     rcases regime with electra | before
     · have later : Fork.pectra ≤ w.fork :=
         Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)
-      simp only [withdrawalMaxEffectiveBalance, wNotPq, xNotPq, decide_false, Bool.false_and,
-        Bool.false_eq_true, later, electra, ↓reduceIte, getMaxEffectiveBalance]
+      simp only [withdrawalMaxEffectiveBalance,
+        later, electra, ↓reduceIte, getMaxEffectiveBalance]
       by_cases compound : hasCompoundingWithdrawalCredential vw = true
       · simp only [compound, credentials compound, ↓reduceIte]
         exact UInt64.le_refl _
@@ -130,8 +130,8 @@ private theorem slashed_effective_le_cap {g x w : ForkedBeaconState preset}
     · have xBefore := Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) before
       have wNot : ¬ Fork.pectra ≤ w.fork := Nat.not_le_of_gt before
       have xNot : ¬ Fork.pectra ≤ x.fork := Nat.not_le_of_gt xBefore
-      simp only [withdrawalMaxEffectiveBalance, wNotPq, xNotPq, decide_false, Bool.false_and,
-        Bool.false_eq_true, wNot, xNot, ↓reduceIte]
+      simp only [withdrawalMaxEffectiveBalance,
+        wNot, xNot, ↓reduceIte]
       exact UInt64.le_refl _
   exact (UInt64.le_iff_toNat_le.mp cap).trans (UInt64.le_iff_toNat_le.mp kept)
 

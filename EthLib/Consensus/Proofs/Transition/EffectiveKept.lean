@@ -804,43 +804,25 @@ theorem hysteresis_of_advanceSlot (bands : preset.IncrementWithinUpwardBand)
 
 The epoch transition of the step sets the bands.
 
-The upgrades of the slot keep them.
+The upgrades of the slot keep them: PQ keeps Electra's caps, so no cap rises at the PQ upgrade.
 
-Every effective balance is at most its cap before the upgrades.
-
-From PQ the upward band skips a validator whose cap has risen (`HysteresisUnraised`). -/
-theorem hysteresisUnraised_of_run_slot {g middle last : ForkedBeaconState preset}
-    (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
-    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
-    (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
-    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (early : middle.fork < .pq) :
-    HysteresisUnraised last.state := by
-  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  have kept : last.state.slot = advanced.slot := processUpgrades_slot upgraded
-  exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
-    (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
-    (caps.maxEffective_eq activation)
-    caps.compounding caps.pq bands
-    (fun v member => capBoundAt_of_lt_pq early v ▸
-      advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
-    upgraded
-
-/-- A slot step of a run from genesis to an epoch's first slot ends within the hysteresis bands.
-
-Only a crossing into PQ needs that no validator's cap rises at the upgrade. -/
+Every effective balance is at most its cap before the upgrades. -/
 theorem hysteresis_of_run_slot {g middle last : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
-    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0)
-    (unraised : middle.fork < .pq → .pq ≤ last.fork →
-      ∀ validator ∈ last.state.validators.data, ¬ capRaised preset validator) :
+    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) :
     Hysteresis last.state := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  have kept : last.state.slot = advanced.slot := processUpgrades_slot upgraded
   by_cases early : middle.fork < .pq
-  · have held := hysteresisUnraised_of_run_slot genesis bands caps activation run ok first early
-    exact held.hysteresis (unraised early)
-  · obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-    -- No upgrade follows a PQ start, so the slot's own update establishes the full bands.
+  · exact Hysteresis.upgrade (forked := ⟨middle.fork, advanced⟩)
+      (hysteresis_of_advanceSlot bands advancedOk (kept ▸ first))
+      (caps.maxEffective_eq activation) caps.compounding
+      (fun v member => capBoundAt_of_lt_pq early v ▸
+        advanceSlot_capped advancedOk (run.effectiveBalance_le_capBoundAt genesis caps) v member)
+      upgraded
+  · -- No upgrade follows a PQ start, so the slot's own update establishes the full bands.
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨middle.fork, advanced⟩)
       (Nat.le_of_not_gt early) upgraded
     exact hysteresis_of_advanceSlot bands advancedOk first
@@ -3665,9 +3647,9 @@ theorem Run.effective_origin_of_lt {x y : ForkedBeaconState preset}
           effectiveAt m i ≤ actualBalanceAt m i :=
   tail.effective_origin_outside stable i inside (tail.outsideAll_of_lt early i)
 
-/-- A slot step of a run from genesis, from before PQ to an epoch's first slot, keeps two bands.
+/-- A slot step of a run from genesis to an epoch's first slot keeps two bands.
 
-At each position whose validator has not had its cap raised at PQ, the band at the update cap holds.
+At each position the band at the update cap holds.
 
 Every effective balance is within the downward band.
 
@@ -3675,19 +3657,18 @@ This covers the slot that crosses into PQ.
 
 There `upgradeToPq` keeps the effective balances, the balances and the credentials.
 
-A cap that rises there can leave the balance above the upward band. -/
+PQ keeps Electra's caps, so no cap rises there. -/
 theorem updateHysteresisAt_of_run_slot {g middle last : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (bands : preset.IncrementWithinUpwardBand)
     (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
     (run : Run config checks g middle) (ok : advanceSlotAcross config checks middle = .ok last)
-    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) (early : middle.fork < .pq) :
-    (∀ i, (.pq ≤ last.fork → ∀ validator, last.state.validators.data[i]? = some validator →
-        ¬ capRaised preset validator) → UpdateHysteresisAt last.state i) ∧
+    (first : last.state.slot % preset.SLOTS_PER_EPOCH = 0) :
+    (∀ i, UpdateHysteresisAt last.state i) ∧
       ∀ (i : Nat) (validator : Validator) (balance : Gwei),
         last.state.validators.data[i]? = some validator →
         last.state.balances.data[i]? = some balance →
         validator.effectiveBalance.toNat ≤ balance.toNat + preset.downwardBand :=
-  have holds := hysteresisUnraised_of_run_slot genesis bands caps activation run ok first early
-  ⟨holds.updateHysteresisAt, holds.down⟩
+  have holds := hysteresis_of_run_slot genesis bands caps activation run ok first
+  ⟨holds.updateHysteresisAt_any, holds.down⟩
 
 end EthLib.Consensus
