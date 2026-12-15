@@ -23,6 +23,103 @@ The last section states the padding and the words of a block on bit strings, as 
 
 namespace EthLib.Cryptography.Hash.Sha256
 
+/-! ## The byte-array form
+
+The library hashes over lists (`hash`). The proofs relate it to this form, which reads the padded
+message as a byte array, block by block at offsets, and then to the model.
+-/
+
+/--
+The padded message, FIPS 180-4 §5.1.1.
+
+It has four parts, in order:
+
+- The message itself, of `l` bits.
+- The byte `0b10000000`: the bit 1, then seven zero bits, since `l` is a multiple of 8.
+- The fewest zero bits that bring the size to 448 modulo 512.
+- The 64-bit block that holds `l`, big-endian, which completes the last 512-bit block.
+-/
+def pad (message : ByteArray) : ByteArray :=
+  Padding.pad BLOCK_SIZE_BYTES 8 lengthBytes message
+
+/--
+The first sixteen words of the schedule are those of the block, FIPS 180-4 §6.2.2, step 1.
+
+The block is the `m / 8` bytes of `bytes` from `start`.
+
+Word `j` of the block is its four bytes from `4j` on, read big-endian.
+-/
+def Window.ofBlock (bytes : ByteArray) (start : Nat)
+    (whole : start + BLOCK_SIZE_BYTES ≤ bytes.size) :
+    Window :=
+  -- Word `j` is the bytes at `4j` to `4j + 3` of the block, the first one most significant.
+  let word (j : Fin 16) : UInt32 :=
+    -- Since `j` is at most 15, every index is below `start + 64`, so inside the array.
+    big32 (bytes[start + 4 * j]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
+      (bytes[start + 4 * j + 1]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
+      (bytes[start + 4 * j + 2]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
+      (bytes[start + 4 * j + 3]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
+  -- The words `W_0` to `W_15`, in order.
+  ⟨word 0, word 1, word 2, word 3, word 4, word 5, word 6, word 7,
+    word 8, word 9, word 10, word 11, word 12, word 13, word 14, word 15⟩
+
+/--
+The hash value `H^(i)` after the block `M^(i)`, FIPS 180-4 §6.2.2, steps 1 to 4.
+
+The block is the `m / 8` bytes of `bytes` from `start`, and `H` is `H^(i-1)`.
+-/
+def compress (H : State) (bytes : ByteArray) (start : Nat)
+    (whole : start + BLOCK_SIZE_BYTES ≤ bytes.size) :
+    State :=
+  compressWindow H (Window.ofBlock bytes start whole)
+
+/--
+The loop over the blocks of FIPS 180-4 §6.2.2: for `i` from 1 to `N`, `H^(i)` from `H^(i-1)`.
+
+The blocks are the `count` blocks of `m / 8` bytes of `bytes` from `start`.
+
+The step is the compression, which computes `H^(i)` from `H^(i-1)` and the block `M^(i)`.
+
+It is an argument because, with the compression inside, the kernel overflows on the equations.
+-/
+def chain
+    (step : State → (bytes : ByteArray) → (start : Nat) →
+      start + BLOCK_SIZE_BYTES ≤ bytes.size → State)
+    (bytes : ByteArray) :
+    (count start : Nat) → start + BLOCK_SIZE_BYTES * count ≤ bytes.size → State → State
+  -- No block is left, so the hash value is the last one computed.
+  | 0, _, _, H => H
+  | count + 1, start, whole, H =>
+    -- The rest of the blocks start one block later, from `H^(i)`.
+    chain step bytes count (start + BLOCK_SIZE_BYTES) (by rw [Nat.mul_succ] at whole; omega)
+      -- The block `M^(i)` starts at `start`, and the compression gives `H^(i)` from `H^(i-1)`.
+      (step H bytes start (by rw [Nat.mul_succ] at whole; omega))
+
+/--
+SHA-256 of a message, FIPS 180-4 §6.2, over the padded message as a byte array.
+
+The library computes `hash` over lists; `hash_eq_hashBlocks` shows the two agree.
+
+Only the proofs read this form, which reads the padded message by offset.
+-/
+def hashBlocks (message : ByteArray) : ByteArray :=
+  -- §6.2.1: the message is padded (§5.1.1) and parsed into `N` blocks of `m / 8` bytes (§5.2.1).
+  --
+  -- The padded message is whole blocks.
+  --
+  -- It is a byte array, and each block is read at its offset, with no copy.
+  let padded := pad message
+  -- §6.2.1: the hash value starts as `H^(0)` (§5.3.3).
+  --
+  -- §6.2.2: for `i` from 1 to `N`, the compression of the block `M^(i)` gives `H^(i)`.
+  --
+  -- §6.2.2: the message digest is `H^(N)`, as bytes.
+  --
+  -- All `N` blocks from `H^(0)`, then the digest of `H^(N)`.
+  digest (chain compress padded (padded.size / BLOCK_SIZE_BYTES) 0
+    (by have := Nat.mul_div_le padded.size BLOCK_SIZE_BYTES; omega) initial)
+
+
 /-! ## The model -/
 
 namespace Spec
@@ -451,6 +548,114 @@ theorem digest_eq_spec (s : State) : digest s = Spec.digest (interpret s) := by
   repeat' constructor
   all_goals (apply UInt8.toNat_inj.mp; simp [Nat.shiftRight_eq_div_pow])
 
+/-! ## The list form
+
+`hash` reads the padded message as a list, block by block from its head.
+
+The theorems below show it is the byte-array form, which the model then reads.
+-/
+
+/-- The words of a block read from an array of its bytes, a byte past the end reading as zero.
+
+It links `Window.ofBlock`, which reads by index, to `Window.ofList`, which matches the head. -/
+private def Window.ofChunk (chunk : Array UInt8) : Window :=
+  -- Byte `i` of the block.
+  let b (i : Nat) : UInt8 := chunk.getD i 0
+  -- The words `W_0` to `W_15`, in order.
+  ⟨big32 (b 0) (b 1) (b 2) (b 3), big32 (b 4) (b 5) (b 6) (b 7),
+    big32 (b 8) (b 9) (b 10) (b 11), big32 (b 12) (b 13) (b 14) (b 15),
+    big32 (b 16) (b 17) (b 18) (b 19), big32 (b 20) (b 21) (b 22) (b 23),
+    big32 (b 24) (b 25) (b 26) (b 27), big32 (b 28) (b 29) (b 30) (b 31),
+    big32 (b 32) (b 33) (b 34) (b 35), big32 (b 36) (b 37) (b 38) (b 39),
+    big32 (b 40) (b 41) (b 42) (b 43), big32 (b 44) (b 45) (b 46) (b 47),
+    big32 (b 48) (b 49) (b 50) (b 51), big32 (b 52) (b 53) (b 54) (b 55),
+    big32 (b 56) (b 57) (b 58) (b 59), big32 (b 60) (b 61) (b 62) (b 63)⟩
+
+/-- Byte `i` of a block's 64 bytes, taken from a list, is byte `start + i` of the array. -/
+private theorem chunk_getD (bytes : ByteArray) (start : Nat) (i : Nat) (inside : start + i < bytes.size)
+    (small : i < BLOCK_SIZE_BYTES) :
+    ((bytes.data.toList.drop start).take BLOCK_SIZE_BYTES).toArray.getD i 0 = bytes[start + i] := by
+  unfold BLOCK_SIZE_BYTES at small ⊢
+  have sizeData : bytes.data.size = bytes.size := rfl
+  have h1 : i < ((bytes.data.toList.drop start).take 64).length := by
+    simp only [List.length_take, List.length_drop, Array.length_toList]
+    omega
+  rw [Array.getD_eq_getD_getElem?, List.getElem?_toArray, List.getElem?_eq_getElem h1]
+  simp [List.getElem_take, List.getElem_drop, ByteArray.getElem_eq_getElem_data]
+
+/-- A whole block read at `start` is the block read from its 64 bytes, taken from a list. -/
+private theorem ofBlock_eq_ofChunk (bytes : ByteArray) (start : Nat)
+    (whole : start + BLOCK_SIZE_BYTES ≤ bytes.size) :
+    Window.ofBlock bytes start whole =
+      Window.ofChunk ((bytes.data.toList.drop start).take BLOCK_SIZE_BYTES).toArray := by
+  unfold BLOCK_SIZE_BYTES at whole
+  have g (i : Nat) (h : i < 64) :=
+    chunk_getD bytes start i (by omega) (by unfold BLOCK_SIZE_BYTES; exact h)
+  simp only [Window.ofBlock, Window.ofChunk]
+  rw [g 0 (by decide), g 1 (by decide), g 2 (by decide), g 3 (by decide), g 4 (by decide), g 5 (by decide),
+    g 6 (by decide), g 7 (by decide), g 8 (by decide), g 9 (by decide), g 10 (by decide), g 11 (by decide),
+    g 12 (by decide), g 13 (by decide), g 14 (by decide), g 15 (by decide), g 16 (by decide), g 17 (by decide),
+    g 18 (by decide), g 19 (by decide), g 20 (by decide), g 21 (by decide), g 22 (by decide), g 23 (by decide),
+    g 24 (by decide), g 25 (by decide), g 26 (by decide), g 27 (by decide), g 28 (by decide), g 29 (by decide),
+    g 30 (by decide), g 31 (by decide), g 32 (by decide), g 33 (by decide), g 34 (by decide), g 35 (by decide),
+    g 36 (by decide), g 37 (by decide), g 38 (by decide), g 39 (by decide), g 40 (by decide), g 41 (by decide),
+    g 42 (by decide), g 43 (by decide), g 44 (by decide), g 45 (by decide), g 46 (by decide), g 47 (by decide),
+    g 48 (by decide), g 49 (by decide), g 50 (by decide), g 51 (by decide), g 52 (by decide), g 53 (by decide),
+    g 54 (by decide), g 55 (by decide), g 56 (by decide), g 57 (by decide), g 58 (by decide), g 59 (by decide),
+    g 60 (by decide), g 61 (by decide), g 62 (by decide), g 63 (by decide)]
+  -- Each byte of a word is the same byte, at an index written two ways.
+  rfl
+
+/-- A list of at least 64 bytes gives the words of its first 64, read from an array of them. -/
+private theorem ofList_eq_ofChunk (l : List UInt8) (long : BLOCK_SIZE_BYTES ≤ l.length) :
+    Window.ofList l = Window.ofChunk (l.take BLOCK_SIZE_BYTES).toArray := by
+  unfold BLOCK_SIZE_BYTES at long ⊢
+  -- The list starts with 64 bytes.
+  iterate 64
+    rcases l with _ | ⟨_, l⟩
+    · simp at long
+    simp only [List.length_cons] at long
+  rfl
+
+/-- A whole block read at `start` is the block at the head of the list of the bytes from `start`. -/
+theorem ofBlock_eq_ofList (bytes : ByteArray) (start : Nat)
+    (whole : start + BLOCK_SIZE_BYTES ≤ bytes.size) :
+    Window.ofBlock bytes start whole = Window.ofList (bytes.data.toList.drop start) := by
+  have long : BLOCK_SIZE_BYTES ≤ (bytes.data.toList.drop start).length := by
+    have sizeData : bytes.data.size = bytes.size := rfl
+    simp only [List.length_drop, Array.length_toList]
+    omega
+  rw [ofBlock_eq_ofChunk, ofList_eq_ofChunk _ long]
+
+/-- The loop over a byte array from `start` is the loop over the list of its bytes from `start`. -/
+theorem chain_eq_chainList (bytes : ByteArray) :
+    ∀ count start (whole : start + BLOCK_SIZE_BYTES * count ≤ bytes.size) (H : State),
+      chain compress bytes count start whole H =
+        chainList compressWindow count (bytes.data.toList.drop start) H := by
+  intro count
+  induction count with
+  | zero => intro start whole H; rfl
+  | succ count ih =>
+    intro start whole H
+    -- The compression of the block at `start` reads the block from its 64 bytes.
+    have block : ∀ inside, compress H bytes start inside = compressWindow H
+        (Window.ofList (bytes.data.toList.drop start)) :=
+      fun inside => congrArg (compressWindow H) (ofBlock_eq_ofList bytes start inside)
+    rw [chain, chainList, ih, block, List.drop_drop]
+
+/-- The padding of the list of a message is the list of its padding. -/
+theorem padList_eq (message : ByteArray) :
+    padList message.data.toList = (pad message).data.toList := by
+  simp [padList, pad, Padding.pad, ByteArray.data_append, ByteArray.data_push, -pad.eq_1]
+
+/-- The hash over lists is the hash over the byte array of the padded message. -/
+theorem hash_eq_hashBlocks (message : ByteArray) : hash message = hashBlocks message := by
+  have len : (padList message.data.toList).length = (pad message).size := by
+    rw [padList_eq, Array.length_toList]
+    rfl
+  simp only [hash, hashBlocks]
+  rw [chain_eq_chainList, List.drop_zero, ← padList_eq, len]
+
 /--
 SHA-256 is the hash of FIPS 180-4 §6.2, on every message shorter than 2^61 bytes.
 
@@ -458,6 +663,7 @@ FIPS 180-4 §5.1.1 bounds a message at 2^64 bits, which is 2^61 bytes.
 -/
 theorem hash_eq_spec (message : ByteArray) (admitted : message.size < 2 ^ 61) :
     hash message = Spec.hash message := by
+  rw [hash_eq_hashBlocks]
   have start : interpret initial = Spec.initial := by decide
   -- The padded bytes are the model's, and the chain then runs over them.
   have padded : ∀ bytes, bytes = Spec.padded message → ∀ whole,

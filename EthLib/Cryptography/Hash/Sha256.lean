@@ -95,19 +95,6 @@ It is irreducible, so proofs rewrite it with the lemma that states it as an arra
     |>.push (bits >>> 40).toUInt8 |>.push (bits >>> 32).toUInt8 |>.push (bits >>> 24).toUInt8
     |>.push (bits >>> 16).toUInt8 |>.push (bits >>> 8).toUInt8 |>.push bits.toUInt8
 
-/--
-The padded message, FIPS 180-4 §5.1.1.
-
-It has four parts, in order:
-
-- The message itself, of `l` bits.
-- The byte `0b10000000`: the bit 1, then seven zero bits, since `l` is a multiple of 8.
-- The fewest zero bits that bring the size to 448 modulo 512.
-- The 64-bit block that holds `l`, big-endian, which completes the last 512-bit block.
--/
-def pad (message : ByteArray) : ByteArray :=
-  Padding.pad BLOCK_SIZE_BYTES 8 lengthBytes message
-
 /-! ## Words of four bytes -/
 
 /--
@@ -141,25 +128,26 @@ structure Window where
   (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 : UInt32)
 
 /--
-The first sixteen words of the schedule are those of the block, FIPS 180-4 §6.2.2, step 1.
+The first sixteen words of the schedule, from the bytes of the block at the head of a list,
+FIPS 180-4 §6.2.2, step 1.
 
-The block is the `m / 8` bytes of `bytes` from `start`.
+Word `j` is the bytes `4j` to `4j + 3` of the list, read big-endian.
 
-Word `j` of the block is its four bytes from `4j` on, read big-endian.
+A list shorter than a block gives zero words; the loop over the blocks never passes one.
+
+The kernel reads the block by matching the head of the list, not by indexing the message.
 -/
-def Window.ofBlock (bytes : ByteArray) (start : Nat)
-    (whole : start + BLOCK_SIZE_BYTES ≤ bytes.size) :
-    Window :=
-  -- Word `j` is the bytes at `4j` to `4j + 3` of the block, the first one most significant.
-  let word (j : Fin 16) : UInt32 :=
-    -- Since `j` is at most 15, every index is below `start + 64`, so inside the array.
-    big32 (bytes[start + 4 * j]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
-      (bytes[start + 4 * j + 1]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
-      (bytes[start + 4 * j + 2]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
-      (bytes[start + 4 * j + 3]'(by unfold BLOCK_SIZE_BYTES at whole; omega))
-  -- The words `W_0` to `W_15`, in order.
-  ⟨word 0, word 1, word 2, word 3, word 4, word 5, word 6, word 7,
-    word 8, word 9, word 10, word 11, word 12, word 13, word 14, word 15⟩
+def Window.ofList : List UInt8 → Window
+  | b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 ::
+    b15 :: b16 :: b17 :: b18 :: b19 :: b20 :: b21 :: b22 :: b23 :: b24 :: b25 :: b26 :: b27 ::
+    b28 :: b29 :: b30 :: b31 :: b32 :: b33 :: b34 :: b35 :: b36 :: b37 :: b38 :: b39 :: b40 ::
+    b41 :: b42 :: b43 :: b44 :: b45 :: b46 :: b47 :: b48 :: b49 :: b50 :: b51 :: b52 :: b53 ::
+    b54 :: b55 :: b56 :: b57 :: b58 :: b59 :: b60 :: b61 :: b62 :: b63 :: _ =>
+    ⟨big32 b0 b1 b2 b3, big32 b4 b5 b6 b7, big32 b8 b9 b10 b11, big32 b12 b13 b14 b15,
+      big32 b16 b17 b18 b19, big32 b20 b21 b22 b23, big32 b24 b25 b26 b27, big32 b28 b29 b30 b31,
+      big32 b32 b33 b34 b35, big32 b36 b37 b38 b39, big32 b40 b41 b42 b43, big32 b44 b45 b46 b47,
+      big32 b48 b49 b50 b51, big32 b52 b53 b54 b55, big32 b56 b57 b58 b59, big32 b60 b61 b62 b63⟩
+  | _ => ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0⟩
 
 /--
 The schedule sixteen words later, FIPS 180-4 §6.2.2, step 1.
@@ -230,17 +218,14 @@ The window holds `W_t` to `W_(t+15)`, and round `t + j` takes `K_(t+j)^{256}` an
   s
 
 /--
-The hash value `H^(i)` after the block `M^(i)`, FIPS 180-4 §6.2.2, steps 1 to 4.
+The hash value `H^(i)` after a block, FIPS 180-4 §6.2.2, steps 1 to 4, from its first window.
 
-The block is the `m / 8` bytes of `bytes` from `start`, and `H` is `H^(i-1)`.
+`w0` holds the sixteen words of the block, and `H` is `H^(i-1)`.
 -/
-def compress (H : State) (bytes : ByteArray) (start : Nat)
-    (whole : start + BLOCK_SIZE_BYTES ≤ bytes.size) :
-    State :=
+def compressWindow (H : State) (w0 : Window) : State :=
   -- Step 1: the schedule starts with the sixteen words of the block.
   --
   -- It is computed sixteen words at a time.
-  let w0 := Window.ofBlock bytes start whole
   let w1 := w0.next
   let w2 := w1.next
   let w3 := w2.next
@@ -256,26 +241,39 @@ def compress (H : State) (bytes : ByteArray) (start : Nat)
     e := r.e + H.e, f := r.f + H.f, g := r.g + H.g, h := r.h + H.h }
 
 /--
-The loop over the blocks of FIPS 180-4 §6.2.2: for `i` from 1 to `N`, `H^(i)` from `H^(i-1)`.
+The loop over the blocks of FIPS 180-4 §6.2.2, over the bytes of the message as a list.
 
-The blocks are the `count` blocks of `m / 8` bytes of `bytes` from `start`.
+It takes the `count` blocks of `m / 8` bytes at the head of `bytes`, one after another.
 
-The step is the compression, which computes `H^(i)` from `H^(i-1)` and the block `M^(i)`.
+Each block is the head of the list that is left, so no step reads past it.
 
-It is an argument because, with the compression inside, the kernel overflows on the equations.
+The step is the compression of a first window, `compressWindow`.
+
+It is an argument because, with the compression inside, the equations overflow the kernel.
+
+The proofs show it is the loop over a byte array, block by block, on the same bytes.
 -/
-def chain
-    (step : State → (bytes : ByteArray) → (start : Nat) →
-      start + BLOCK_SIZE_BYTES ≤ bytes.size → State)
-    (bytes : ByteArray) :
-    (count start : Nat) → start + BLOCK_SIZE_BYTES * count ≤ bytes.size → State → State
+def chainList (step : State → Window → State) : (count : Nat) → (bytes : List UInt8) → State → State
   -- No block is left, so the hash value is the last one computed.
-  | 0, _, _, H => H
-  | count + 1, start, whole, H =>
-    -- The rest of the blocks start one block later, from `H^(i)`.
-    chain step bytes count (start + BLOCK_SIZE_BYTES) (by rw [Nat.mul_succ] at whole; omega)
-      -- The block `M^(i)` starts at `start`, and the compression gives `H^(i)` from `H^(i-1)`.
-      (step H bytes start (by rw [Nat.mul_succ] at whole; omega))
+  | 0, _, H => H
+  | count + 1, bytes, H =>
+    -- The block `M^(i)` is the first `m / 8` bytes, and the rest start after it.
+    chainList step count (bytes.drop BLOCK_SIZE_BYTES)
+      (step H (Window.ofList bytes))
+
+/--
+The padded message as a list of bytes, FIPS 180-4 §5.1.1.
+
+It has four parts, in order:
+
+- The message itself, of `l` bits.
+- The byte `0b10000000`: the bit 1, then seven zero bits, since `l` is a multiple of 8.
+- The fewest zero bits that bring the size to 448 modulo 512.
+- The 64-bit block that holds `l`, big-endian, which completes the last 512-bit block.
+-/
+def padList (message : List UInt8) : List UInt8 :=
+  message ++ 0x80 :: (List.replicate (Padding.paddingZeros BLOCK_SIZE_BYTES 8 message.length) 0 ++
+    (lengthBytes message.length).data.toList)
 
 /-! ## The hash -/
 
@@ -314,23 +312,19 @@ It is irreducible, so proofs rewrite it with the lemma that states it as an arra
 
 /--
 SHA-256 of a message, FIPS 180-4 §6.2.
+
+§6.2.1: the message is padded (§5.1.1) and parsed into `N` blocks of `m / 8` bytes (§5.2.1).
+
+The padded message is a list, and each block is taken from its head, so no read walks the message.
+
+§6.2.2: for `i` from 1 to `N`, the compression of the block `M^(i)` gives `H^(i)`.
+
+§6.2.2: the message digest is `H^(N)`, as bytes.
 -/
 def hash (message : ByteArray) : ByteArray :=
-  -- §6.2.1: the message is padded (§5.1.1) and parsed into `N` blocks of `m / 8` bytes (§5.2.1).
-  --
-  -- The padded message is whole blocks.
-  --
-  -- It is a byte array, and each block is read at its offset, with no copy.
-  let padded := pad message
-  -- §6.2.1: the hash value starts as `H^(0)` (§5.3.3).
-  --
-  -- §6.2.2: for `i` from 1 to `N`, the compression of the block `M^(i)` gives `H^(i)`.
-  --
-  -- §6.2.2: the message digest is `H^(N)`, as bytes.
-  --
+  let padded := padList message.data.toList
   -- All `N` blocks from `H^(0)`, then the digest of `H^(N)`.
-  digest (chain compress padded (padded.size / BLOCK_SIZE_BYTES) 0
-    (by have := Nat.mul_div_le padded.size BLOCK_SIZE_BYTES; omega) initial)
+  digest (chainList compressWindow (padded.length / BLOCK_SIZE_BYTES) padded initial)
 
 /-- SHA-256 of a message, as its 32 bytes. -/
 def hash32 (message : ByteArray) : Vector UInt8 32 :=
