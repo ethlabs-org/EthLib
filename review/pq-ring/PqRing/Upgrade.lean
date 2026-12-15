@@ -525,8 +525,8 @@ theorem computeValidators_ring_eq {config : Config} {pre : BeaconState preset .h
     simp only [off, Bool.false_eq_true, ↓reduceIte] at step ⊢
     cases slashed : pre.validators.data[j].slashed
     · -- The ring's checked sum is EthLib's sum, since the ring's succeeds.
-      cases sum : addChecked (getCurrentEpoch pre) config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
-        with
+      cases sum :
+          addChecked (getCurrentEpoch pre) config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY with
       | error e => simp [slashed, arith, Except.mapError, sum] at step
       | ok late =>
         have lateEq : late =

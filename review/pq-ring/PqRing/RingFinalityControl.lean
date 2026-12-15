@@ -34,7 +34,7 @@ open Base Uint64 EthLib.Consensus.Ring
 open BoundaryControl (config)
 open BuilderFinalityControl (hezeBuilders)
 
-/-- After a successful ring upgrade, builder 0 keeps no withdrawable epoch, and builder 1 exits at 10.
+/-- After a successful ring upgrade, builder 0 has no withdrawable epoch, and builder 1 exits at 10.
 -/
 theorem ring_unfinalized_builder_exited {r : RingState Preset.minimal}
     (ok : upgradeToPqRing config RingConfig.minimal hezeBuilders = .ok r) :
