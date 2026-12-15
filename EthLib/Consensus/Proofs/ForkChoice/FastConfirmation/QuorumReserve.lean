@@ -1601,11 +1601,13 @@ def pinCoreCharge (config : Config) (preset : Preset) (depth cohort : ℕ) : ℕ
   5 * (3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat + depth * pinCoreChurn config preset) +
     7 * (pinExitEnvelope config preset depth + cohort)
 
-/-- The deepest pin that the PQ pin reserve charges past depth 4 (pq-orbit-swarm task 338).
+/-- The conservative guard on the depth that the PQ pin reserve charges past depth 4.
 
-On mainnet it is the last depth whose Threshold row confirms at 80% with the proved charge.
+It was set by pq-orbit-swarm task 338.
 
-`review/pq-ring-fcr-l8-depth2/deep_pin2.md` prices it. -/
+On mainnet's capped Threshold row the priced cutoff at 80% is depth 108, and the guard stays at 40.
+
+`review/pq-ring-fcr-l8-depth2/deep_pin2_electra.md`, the 2,048 ETH cap table, prices it. -/
 def pinDeepGuard : ℕ := 40
 
 /-- The deepest pin that the deep charge covers on a preset: `pinDeepGuard`.

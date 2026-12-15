@@ -21,7 +21,7 @@ pq-orbit-swarm task 437: `PinUpgradeCarries` is false at ordinary churn, so it i
 - Changed: the six `Execution.confirmedWalk_end_on_honest_heads_pq*` theorems drop `carries`.
 - Changed: `CoreMembershipLaw` drops `PinUpgradeCarries` and adds `5 * pinCarryExcess x.state` to the budget; `AccountableDriftBoundPq` drops it and adds `10 * pinCarryExcess x.state`; `derivedDrift_le_coreDrift` drops `carries` and adds `5 * pinCarryExcess x.state`.
   Task 374's restated budget moves the weight 5 to 2.
-- On mainnet the term is at most 825 ETH at 34.8M ETH active, 524 ETH at the counterexample, and 0 once the queues moved under PQ.
+- On mainnet the term is at most 825 ETH when every covered pre-PQ total is at most 34.8M ETH, 524 ETH at the counterexample (its exit part; the consolidation part is zero there), and 0 once the queues moved under PQ.
 
 ### The upgrade's finality filter takes the specification's name
 
