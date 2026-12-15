@@ -271,4 +271,48 @@ theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.honestQuorum
     stake_balanceAt_of_validators (congrArg (·.data) same)]
   exact quorum
 
+/-- The state after a run's update slot holds the written core as its core of `E + 2`.
+
+Here `E` is the update input's epoch.
+
+The stages after the update keep every set. -/
+theorem _root_.EthLib.Consensus.Models.Network.Run.UpdateAt.heldCore_after
+    {first last : ForkedBeaconState preset}
+    {run : Run config checks first last} {mid update : BeaconState preset fork} {pq : .pq ≤ fork}
+    (input : Models.Network.Run.UpdateAt run mid update) :
+    ∃ (after : BeaconState preset fork)
+      (computed : advanceSlotAcross config checks ⟨fork, mid⟩ = .ok ⟨fork, after⟩)
+      (pre : Run config checks first ⟨fork, mid⟩) (post : Run config checks ⟨fork, after⟩ last),
+      run = (pre.snoc (Step.slot computed)).append post ∧
+      after.validators = update.validators ∧
+      Models.Network.heldCore pq after (getCurrentEpoch update + 2) =
+        Models.Network.updateWritten config pq update := by
+  obtain ⟨after, computed, pre, post, split, same⟩ := input.validators_eq
+  obtain ⟨slotRun, next, computed', -, -, epochOk, head, updated⟩ := input
+  -- The slot step is a function, so both splits end at the same state.
+  have result : after = slotRun.result := by
+    have := Except.ok.inj (computed.symm.trans computed')
+    cases this
+    rfl
+  subst result
+  refine ⟨_, computed, pre, post, split, same, ?_⟩
+  obtain ⟨before, next', head', updated', tail⟩ := processEpoch_cut .attestingSetUpdate epochOk
+  have sameInput : update = before := by
+    have := (EpochTrace.run_ok_iff.mpr head).symm.trans (EpochTrace.run_ok_iff.mpr head')
+    exact Except.ok.inj this
+  subst sameInput
+  have sameNext : next = next' := Except.ok.inj (updated.symm.trans updated')
+  subst sameNext
+  have edge := EpochStage.action_cases.mp updated
+  simp only [EpochStage.Edge, pq, ↓reduceDIte] at edge
+  have tailSets : SetsKept next slotRun.epoched :=
+    tail.transport SetsKept SetsKept.refl (fun one two => one.trans two)
+      fun k member _ _ ok => setsKept_epochStage (fun same => by
+        subst same; exact absurd member (by decide)) ok
+  unfold Models.Network.updateWritten
+  rw [edge]
+  apply Models.Network.heldCore_congr
+  rw [(SetsKept.of_eq (state := slotRun.epoched) (after := slotRun.result)).getAttestingSet_eq,
+    tailSets.getAttestingSet_eq]
+
 end EthLib.Consensus
