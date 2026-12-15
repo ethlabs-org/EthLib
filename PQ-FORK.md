@@ -11,14 +11,19 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 ## Mainnet and minimal PQ theorems take a configuration with a finite schedule (pq-orbit-swarm task 436)
 
 `Config.mainnet` and `Config.minimal` set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH` (`Config.lean`), and so do the forks from Gloas on.
-No state's epoch is past it, and no run from genesis reaches PQ under them (`ScheduledConfigControl.mainnet_never_upgraded`, `minimal_never_upgraded`).
+No run from genesis reaches PQ under them: `upgradeDue` (`Transition/ForkBoundary.lean`) fires only at a slot whose epoch equals the fork epoch, and a slot's epoch is at most (2^64 − 1) / `SLOTS_PER_EPOCH`, below the sentinel.
+`ScheduledConfigControl.mainnet_never_upgraded` and `minimal_never_upgraded` show the weaker fact that no epoch is strictly past the disabled default.
 A theorem stated for them with a PQ state reached from genesis, or with `PQ_FORK_EPOCH < getCurrentEpoch state`, had premises nothing satisfies.
+
+Status: the four fast-confirmation forms still take `PinUpgradeCarries` (pq-orbit-swarm task 437), so they are not usable at ordinary churn until task 437 lands; `voterLossIn_le_capacity_mainnet` does not take it.
 
 ### The family
 
 `Config.withForkEpochs base altair … pq` is `base` with the first epochs of its nine consensus forks replaced, and nothing else.
-`config.ScheduledFrom base` asks that `config` be such a variant, that its forks start in order (`ForkEpochsOrdered`), and that PQ start (`PQ_FORK_EPOCH < FAR_FUTURE_EPOCH`).
-Every fork then starts (`ScheduledFrom.altair_lt`).
+`config.ScheduledFrom base` asks that `config` be such a variant, that its fork epochs be ordered (`ForkEpochsOrdered`), and that PQ's be below the sentinel (`PQ_FORK_EPOCH < FAR_FUTURE_EPOCH`).
+Every fork then has an epoch below the sentinel (`ScheduledFrom.altair_lt`).
+That does not make PQ reachable: with minimal's 8 slots per epoch the last reachable epoch is 2^61 − 1, so fork epochs 1, …, 8 and 2^63 make a member whose PQ never starts.
+The family stays broad; a restated theorem that needs a PQ state takes it as a premise, as `upgraded` does.
 Overriding `PQ_FORK_EPOCH` alone is not a member: with Gloas and Heze at `FAR_FUTURE_EPOCH` the forks are out of order.
 A fact about `base` that reads no fork epoch holds for every member, by unfolding (`ScheduledFrom.eq`).
 The members do not need `ForkEpochsSeparated`: no restated theorem reads it.
@@ -39,19 +44,25 @@ They are not on this branch's base yet (EthLib PR 199); they take the family onc
 
 ### Declarations that are unaffected
 
-A scan of every declaration whose statement names `Config.mainnet` or `Config.minimal` together with PQ, a run or `PQ_FORK_EPOCH` gives 19 in the library and 6 in the review controls.
-The 14 library declarations not restated above, and the 6 controls, are unaffected for one of these reasons:
+The scan behind this list takes each declaration whose statement, before `:=`, names `Config.mainnet` or `Config.minimal` (directly, in `Run`, `ChainRun` or `Genesis`, or in `mainnet.PQ_FORK_EPOCH`).
+It keeps those that also mention `.pq`, `PQ_FORK_EPOCH`, `Run`, `ChainRun`, `Reaches`, `Genesis`, or a name ending in `Pq` or `_pq`.
+It finds the five restated above, 14 more in the library and 6 in the review controls.
+It misses named PQ predicates, scenario chains and controls typed at PQ, so the list is not exhaustive; each category below names what it covers, with the examples the scan missed.
+A declaration in these categories reads no run from genesis under the fixed configuration, so it is unaffected:
 
-- A decided figure about constants, with no state: `exitReserveBoundWithin_mainnet_pq`, `attestationBudget_floor_mainnet` (its configuration is a variable; mainnet enters only in the figure), and in the controls `mainnet_core_headroom`.
-- A statement about one PQ state, or about runs from an arbitrary start, with no run from genesis: `size_slotCommitteeMembers_le_of_sized`, `size_slotCommitteeMembers_le_mainnet`, `epochOrbitFits_of_floor_pqMainnet`, `ChainHolds.movedRoom_pqMainnet`, `ChainHolds.scoredHead_pqMainnet` (`ChainHolds` is a predicate on one state), `ScenarioEnds.flagNumerator` (runs from any start `f`), `Store.Reachable.chainHolds_of_blockState_pqMainnet` (a store reached from any anchor), and in the controls `mainnet_period_eq`, `mainnet_period` and `mainnet_period_full_orbit`.
+- A decided figure about constants, with no state: `exitReserveBoundWithin_mainnet_pq`, `BlockStep.orbit_pqMainnet`, and in the controls `mainnet_core_headroom`.
+- A successful step on any state, with a variable configuration: `attestationBudget_floor_mainnet` takes a successful PQ block, and mainnet enters only in the figure.
+- A statement about one PQ state, or a predicate on one state: `size_slotCommitteeMembers_le_of_sized`, `size_slotCommitteeMembers_le_mainnet`, `epochOrbitFits_of_floor_pqMainnet`, `ChainHolds.movedRoom_pqMainnet` and `ChainHolds.scoredHead_pqMainnet` (`ChainHolds` is a predicate on one state), `RunBounded.flagNumerator_mainnet` (`RunBounded` likewise), and in the controls `mainnet_period_eq`, `mainnet_period` and `mainnet_period_full_orbit`.
   A constructed PQ state meets such premises.
+- Runs and scenario chains from an arbitrary start: `ScenarioEnds.flagNumerator` (any start `f`), `processSlotsAcross_exists_ok_of_chain_pqMainnet` (a `ScenarioChain` from any `forked`), and `Store.Reachable.chainHolds_of_blockState_pqMainnet` (a store reached from any anchor).
 - A run before PQ: `processSlotsAcross_exists_ok_of_chain_mainnet`, `processSlotsAcross_exists_ok_of_chain_altairWitnessState` and `processSlotsAcross_exists_ok_mainnet` (each takes `EpochsBeforePq`), and `processSlotsAcross_exists_ok_emptyGenesisState` (Phase 0 genesis).
+- A control on a constructed PQ state: `TargetExitControl.pqBooked_ok` and `pq_target_books_32`, at `BeaconState Preset.minimal .pq`.
 - An explicit override: `computeSubscribedSubnets_mainnet_pq` reads `{ Config.mainnet with PQ_FORK_EPOCH := 0 }` on one epoch, and the controls `BoundaryControl.config` (`PQ_FORK_EPOCH := 10`, a constructed Heze state) and `RegistryElectraPqControl.old_statement_false` (a refutation) need no run.
 
 ### Control
 
 `review/pq-ring/PqRing/ScheduledConfigControl.lean` checks in the kernel:
-- that no state is past the PQ fork epoch of mainnet or minimal;
+- that no epoch is strictly past the PQ fork epoch of mainnet or minimal, the disabled default;
 - that `member`, minimal with the forks at epochs 1 to 8 and PQ at epoch 10, is in the minimal family and keeps minimal's core, orbit, churn floor and slot duration;
 - that the constructed PQ state `OrbitRedrawControl.source`, at epoch 11, meets `upgraded` under it.
 That state is not a run from genesis: a genesis run under `member` passes through each fork's upgrade, which this control does not build.

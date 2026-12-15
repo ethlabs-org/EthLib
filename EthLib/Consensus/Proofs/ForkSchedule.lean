@@ -218,11 +218,13 @@ abbrev withForkEpochs (base : Config)
     FULU_FORK_EPOCH := fulu, GLOAS_FORK_EPOCH := gloas, HEZE_FORK_EPOCH := heze,
     PQ_FORK_EPOCH := pq }
 
-/-- `config` is `base` with a finite schedule: only the fork epochs differ.
+/-- `config` is `base` with a schedule below the sentinel: only the fork epochs differ.
 
-The forks start in order, and PQ starts, so every fork starts.
+The fork epochs are ordered and PQ's is below `FAR_FUTURE_EPOCH`, so every fork epoch is below it.
 
-`Config.mainnet` and `Config.minimal` never start PQ; their members do. -/
+A member may still schedule PQ past the last epoch a slot reaches, so PQ need not start.
+
+`Config.mainnet` and `Config.minimal` set PQ at the sentinel. -/
 def ScheduledFrom (config base : Config) : Prop :=
   config.ForkEpochsOrdered ∧ config.PQ_FORK_EPOCH < FAR_FUTURE_EPOCH ∧
     ∃ altair bellatrix capella deneb electra fulu gloas heze pq,
@@ -236,7 +238,7 @@ theorem ScheduledFrom.eq (scheduled : config.ScheduledFrom base) :
       config = base.withForkEpochs altair bellatrix capella deneb electra fulu gloas heze pq :=
   scheduled.2.2
 
-/-- In the family every fork starts: each fork epoch is below `FAR_FUTURE_EPOCH`. -/
+/-- In the family every fork epoch, Altair's first, is below the sentinel `FAR_FUTURE_EPOCH`. -/
 theorem ScheduledFrom.altair_lt (scheduled : config.ScheduledFrom base) :
     config.ALTAIR_FORK_EPOCH < FAR_FUTURE_EPOCH := by
   obtain ⟨⟨ab, bc, cd, de, ef, fg, gh, hi⟩, finite, -⟩ := scheduled
