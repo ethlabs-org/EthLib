@@ -3831,6 +3831,15 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
       + 7 · (A's due) + 5 · (B's due)
 ```
 
+- **Statement change (weaker premise, pq-orbit-swarm task 350): `deepEnds_le` reads only the keys with a positive weight.** It selects them with `Run.endAmount_keys_le`'s risers and fallers, as `PinJointRun.branchEnds_le` does within depth 4. A key with a weight of `0` or below adds nothing to the left side, so it needs no end bound. A selected faller outside `up` may fall by its already-priced `due`.
+
+  ```text
+  deepEnds_le, per key of U at each end z → w
+  old: up z v = false → balanceAt z v ≤ effectiveAt w v
+  new: 0 < φ v (epoch z) → up z v = false → balanceAt z v ≤ effectiveAt w v + due v z w
+  ```
+
+  The case behind it: a key that exits at epoch e is not upcoming at the end of e, yet it was active at e − 1. So it can still pay a penalty there and cross the downward band. The old premise forbade that fall for every key of `U`, whatever its weight. `jointDrift_le_ends` keeps its statement for now: `EndsCovered` still gives the old, stronger premise. Task 350 next threads the selector through `EndsCovered`, and then proves that a key with a positive weight is upcoming at that end or still pending.
 - **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
   A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
   The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.

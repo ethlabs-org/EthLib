@@ -302,14 +302,16 @@ theorem jointDrift_le_ends {g : ForkedBeaconState preset}
       obtain ⟨riseH, fallH, noFall⟩ := endsA runA z w computed member crossing
       have low := lowOf runA member
       exact ⟨riseH, fallH, fun v inside =>
-        ⟨noFall v inside, riseA v _ low, fallA v _ low⟩⟩
+        ⟨fun _ out => (noFall v inside out).trans (Nat.le_add_right _ _), riseA v _ low,
+          fallA v _ low⟩⟩
   have endsB' := deepEnds_le runB U ρB φB (fun e => 3 + PinDeepGeneric.riseExtraB d e)
     (fun e => 2 + fallLastB d e) up restPart fallPart inflow due
     fun z w computed member crossing => by
       obtain ⟨riseH, fallH, noFall⟩ := endsB runB z w computed member crossing
       have low := lowOf runB member
       exact ⟨riseH, fallH, fun v inside =>
-        ⟨noFall v inside, riseB v _ low, fallB v _ low⟩⟩
+        ⟨fun _ out => (noFall v inside out).trans (Nat.le_add_right _ _), riseB v _ low,
+          fallB v _ low⟩⟩
   -- The inflow and uncovered rises at most `3` and `6` per key, the due at most `7` and `5`.
   have conv : ∀ {last : BeaconState preset .pq} (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
       (ρ : ValidatorIndex → ℕ → ℤ) (M : ℕ)
