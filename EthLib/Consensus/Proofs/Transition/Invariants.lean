@@ -161,8 +161,10 @@ structure Frame (state after : BeaconState preset fork) : Prop where
   -- Let the largest effective balances of the preset be whole numbers of increments.
   --
   -- When each effective balance is a whole number of increments before it, the same holds after it.
+  --
+  -- From PQ the sweep thresholds before it, the caps of compounding validators, must be aligned.
   aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-    EffectiveBalancesAligned after
+    SweepThresholdsAligned state → EffectiveBalancesAligned after
   -- When the next sweep of withdrawals starts inside the registry before it, it does after it.
   sweepStartInside : SweepStartInside state → SweepStartInside after
   -- So does the next sweep of builders, inside the registry of builders.
@@ -175,11 +177,14 @@ structure Frame (state after : BeaconState preset fork) : Prop where
   --
   -- From PQ these are the XMSS key and VRF root as well as the 48-byte key.
   keyFieldsPrefix : validatorKeyFields state <+: validatorKeyFields after
+  -- When the sweep thresholds are whole numbers of increments before it, they are after it.
+  thresholdsAligned : MaxEffectiveBalancesAligned preset → SweepThresholdsAligned state →
+    SweepThresholdsAligned after
 
 theorem Frame.refl (state : BeaconState preset fork) : Frame state state :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, List.prefix_refl _, id,
     fun _ _ _ old found => by cases old.symm.trans found; exact id, id, id,
-    fun _ => id, id, id, id, id, List.prefix_refl _⟩
+    fun _ holds _ => holds, id, id, id, id, List.prefix_refl _, fun _ => id⟩
 
 theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame first second)
     (two : Frame second third) : Frame first third := by
@@ -192,12 +197,15 @@ theorem Frame.trans {first second third : BeaconState preset fork} (one : Frame 
     Nat.le_trans one.registryGrows two.registryGrows,
     one.pubkeysPrefix.trans two.pubkeysPrefix, two.pubkeysDistinct ∘ one.pubkeysDistinct, ?_,
     two.balancesMatch ∘ one.balancesMatch, two.exitsOrdered ∘ one.exitsOrdered,
-    fun maxAligned => two.aligned maxAligned ∘ one.aligned maxAligned,
+    fun maxAligned holds thresholds =>
+      two.aligned maxAligned (one.aligned maxAligned holds thresholds)
+      (one.thresholdsAligned maxAligned thresholds),
     two.sweepStartInside ∘ one.sweepStartInside,
     two.builderSweepStartInside ∘ one.builderSweepStartInside,
     two.partialWithdrawalsInside ∘ one.partialWithdrawalsInside,
     two.registryIndexable ∘ one.registryIndexable,
-    one.keyFieldsPrefix.trans two.keyFieldsPrefix⟩
+    one.keyFieldsPrefix.trans two.keyFieldsPrefix,
+    fun maxAligned => two.thresholdsAligned maxAligned ∘ one.thresholdsAligned maxAligned⟩
   -- The registry never shrinks, so a position before both steps is a position between them.
   intro position old validator before after slashed
   have inside := (Array.getElem?_eq_some_iff.mp before).1
@@ -237,10 +245,11 @@ theorem Frame.of_registry (sizes : SameSizes state after)
     fun _ _ _ old found => by rw [validators, old] at found; cases found; exact id,
     balancesMatch_of_sameSizes sizes,
     fun ordered => by rw [ExitsOrdered, validators]; exact ordered,
-    fun _ holds => by rw [EffectiveBalancesAligned, validators]; exact holds, sweepStartInside,
+    fun _ holds _ => by rw [EffectiveBalancesAligned, validators]; exact holds, sweepStartInside,
     builderSweepStartInside, partialWithdrawalsInside,
     fun indexable => by unfold BeaconState.RegistryIndexable; rw [validators]; exact indexable,
-    by rw [validatorKeyFields, validatorKeyFields, validators]; exact List.prefix_refl _⟩
+    by rw [validatorKeyFields, validatorKeyFields, validators]; exact List.prefix_refl _,
+    fun _ thresholds => by rw [SweepThresholdsAligned, validators]; exact thresholds⟩
 
 /-- A step that keeps the slot, the checkpoints, the justification bits and the registry.
 
@@ -532,10 +541,14 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     --
     -- Then the new one must have an aligned effective balance.
     (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
+      SweepThresholdsAligned state →
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     MutatorFrame state after := by
   have keys := validatorKeys_setValidatorAt set found (congrArg Prod.fst key)
   have fields := validatorKeyFields_setValidatorAt set found key
+  have thresholds : SweepThresholdsAligned state → SweepThresholdsAligned after :=
+    fun held => sweepThresholdsAligned_setValidatorAt held found
+      (congrArg (fun f => f.2.2.2) key) set
   obtain ⟨inside, rfl⟩ := setValidatorAt_ok set
   have sizes := sameSizes_putValidator state inside validator
   have oldEq : state.validators.data[position] = old := by
@@ -544,11 +557,11 @@ theorem frame_setValidatorAt_of_whole {position : Nat} {validator old : Validato
     by rw [keys]; exact List.prefix_refl _, by unfold PubkeysDistinct; rw [keys]; exact id, ?_,
     balancesMatch_of_sameSizes sizes,
     fun ordered => ordered.putValidator inside (le ordered),
-    fun maxAligned holds =>
-      effectiveBalancesAligned_setValidatorAt holds (whole maxAligned holds) set,
+    fun maxAligned holds held =>
+      effectiveBalancesAligned_setValidatorAt holds (whole maxAligned holds held) set,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
     .of_kept (Nat.le_of_eq sizes.1.symm) rfl, Nat.le_trans (Nat.le_of_eq sizes.1),
-    by rw [fields]; exact List.prefix_refl _⟩,
+    by rw [fields]; exact List.prefix_refl _, fun _ => thresholds⟩,
     rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
   -- Only the written position changes, and the new validator there is slashed if the old one was.
   intro i previous next before after marked
@@ -576,6 +589,7 @@ theorem frame_setValidator_of_whole {index : ValidatorIndex} {validator old : Va
     --
     -- Then the new one must have an aligned effective balance.
     (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
+      SweepThresholdsAligned state →
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     MutatorFrame state after :=
   frame_setValidatorAt_of_whole (by rwa [← setValidator_eq_setValidatorAt])
@@ -596,7 +610,7 @@ theorem frame_setValidator {index : ValidatorIndex} {validator old : Validator}
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) :
     MutatorFrame state after :=
-  frame_setValidator_of_whole set found key slashed le fun _ holds => by
+  frame_setValidator_of_whole set found key slashed le fun _ holds _ => by
     rw [balance]
     exact holds old (mem_of_getValidator found)
 
@@ -783,6 +797,20 @@ private theorem size_lt_of_addValidatorToRegistry {pubkey : BLSPubkey}
     exact Nat.lt_trans fits.1 preset.VALIDATOR_REGISTRY_LIMIT.toNat_lt
   · cases computed
 
+/-- A validator from a deposit has a sweep threshold that is a whole number of increments.
+
+It is `MAX_EFFECTIVE_BALANCE_ELECTRA` from PQ, and zero before. -/
+theorem getValidatorFromDeposit_thresholdAligned (maxAligned : MaxEffectiveBalancesAligned preset)
+    {xmssPubkey vrfRoot : Vector UInt8 36}
+    (pubkey : BLSPubkey) (withdrawalCredentials : Bytes32) (amount : Gwei) :
+    (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
+      vrfRoot).sweepThreshold % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
+  show (if .pq ≤ fork then preset.MAX_EFFECTIVE_BALANCE_ELECTRA else 0) %
+    preset.EFFECTIVE_BALANCE_INCREMENT = 0
+  split
+  · exact maxAligned.2.2.1
+  · exact UInt64.zero_mod
+
 /-- A validator from a deposit has a whole number of increments as effective balance. -/
 private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalancesAligned preset)
     {xmssPubkey vrfRoot : Vector UInt8 36}
@@ -790,7 +818,9 @@ private theorem getValidatorFromDeposit_aligned (maxAligned : MaxEffectiveBalanc
     (getValidatorFromDeposit preset fork pubkey withdrawalCredentials amount xmssPubkey
       vrfRoot).effectiveBalance %
       preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  exact min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _)
+  exact min_sub_mod_mod_self _ (withdrawalMaxEffectiveBalance_aligned maxAligned _
+    fun _ => getValidatorFromDeposit_thresholdAligned (xmssPubkey := xmssPubkey)
+      (vrfRoot := vrfRoot) maxAligned pubkey withdrawalCredentials amount)
 
 /-- Adding a validator with a key that no validator has forms a mutator frame.
 
@@ -841,11 +871,18 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
     · exact ordered validator (Array.mem_of_getElem? old)
     · exact UInt64.le_refl _
   have aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      EffectiveBalancesAligned after := fun maxAligned holds validator member => by
+      SweepThresholdsAligned state → EffectiveBalancesAligned after :=
+    fun maxAligned holds _ validator member => by
     obtain ⟨_, found⟩ := Array.getElem?_of_mem member
     rcases addValidatorToRegistry_validator computed found with old | rfl
     · exact holds validator (Array.mem_of_getElem? old)
     · exact getValidatorFromDeposit_aligned maxAligned _ _ _
+  have thresholds : MaxEffectiveBalancesAligned preset → SweepThresholdsAligned state →
+      SweepThresholdsAligned after := fun maxAligned held pq validator member => by
+    obtain ⟨_, found⟩ := Array.getElem?_of_mem member
+    rcases addValidatorToRegistry_validator computed found with old | rfl
+    · exact held pq validator (Array.mem_of_getElem? old)
+    · exact getValidatorFromDeposit_thresholdAligned maxAligned _ _ _
   have grows := registryGrows_addValidatorToRegistry computed
   have indexable : state.RegistryIndexable → after.RegistryIndexable := fun _ => by
     unfold BeaconState.RegistryIndexable
@@ -861,7 +898,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
     -- The new validator gets a zero byte of flags at the registry size, and each other byte stays.
     refine ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, grows, kept, distinct, slashed, balances,
       exits, aligned, .of_kept grows rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl⟩,
+      .of_kept grows rfl, indexable, fields, thresholds⟩, rfl, rfl, rfl, rfl⟩,
       fun _ position flags => ⟨fun found => ?_, fun found => ?_⟩⟩
     · rw [setOrAppendList_getElem? previousOk] at found
       split at found
@@ -877,7 +914,7 @@ theorem frame_addValidatorToRegistry {pubkey : BLSPubkey}
   · cases computed
     exact ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, grows, kept, distinct, slashed, balances,
       exits, aligned, .of_kept grows rfl, .of_kept (fun _ => Nat.le_refl _) rfl,
-      .of_kept grows rfl, indexable, fields⟩, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
+      .of_kept grows rfl, indexable, fields, thresholds⟩, rfl, rfl, rfl, rfl⟩, .of_eq rfl rfl⟩
   · cases computed
 
 /-- The base laws that carry a reflexive, transitive relation through most steps of an epoch.
@@ -905,6 +942,7 @@ structure EpochCoreLaws (R : BeaconState preset fork → BeaconState preset fork
     (ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch) →
     -- Its effective balance is a whole number of increments, when the preset and state are aligned.
     (MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
+      SweepThresholdsAligned state →
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) → R state after
   -- The other laws cover balance changes, exits and record updates.
   increaseBalance : ∀ {state after index delta},
@@ -1107,6 +1145,7 @@ theorem setValidator {index : ValidatorIndex} {validator old : Validator}
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     -- Its effective balance is a whole number of increments, when the preset and state are aligned.
     (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
+      SweepThresholdsAligned state →
       validator.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after :=
   laws.setValidatorAt (by rwa [← setValidator_eq_setValidatorAt])
     (by rwa [← getValidator_eq_getValidatorAt]) key flag le whole
@@ -1122,7 +1161,7 @@ theorem setValidator_of_sameBalance {index : ValidatorIndex} {validator old : Va
     (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) : R state after :=
-  laws.setValidator set found key flag le fun _ holds => by
+  laws.setValidator set found key flag le fun _ holds _ => by
     rw [balance]
     exact holds old (mem_of_getValidator found)
 
@@ -1137,7 +1176,7 @@ theorem setValidatorAt_of_sameBalance {position : Nat} {validator old : Validato
     (key : validator.keyFields = old.keyFields) (flag : validator.slashed = old.slashed)
     (le : ExitsOrdered state → validator.exitEpoch ≤ validator.withdrawableEpoch)
     (balance : validator.effectiveBalance = old.effectiveBalance := by rfl) : R state after :=
-  laws.setValidatorAt set found key flag le fun _ holds => by
+  laws.setValidatorAt set found key flag le fun _ holds _ => by
     rw [balance]
     exact holds old (mem_of_getValidatorAt found)
 
@@ -1473,7 +1512,7 @@ theorem queueConsolidation {electra : .pectra ≤ fork} {sourceIndex : Validator
   refine laws.trans (keep (frame_computeConsolidationEpochAndUpdateChurn run.churned) validators) <|
     laws.trans (laws.setValidator (old := state.validators.data[sourceIndex.toNat]) run.writtenOk
       (by simp [getValidator_eq_getValidatorAt, getValidatorAt, inside]) rfl rfl
-      (fun _ => le) fun _ holds => holds state.validators.data[sourceIndex.toNat]
+      (fun _ => le) fun _ holds _ => holds state.validators.data[sourceIndex.toNat]
         (Array.getElem_mem inside))
       (keep (BlockFrame.of_validators ⟨rfl, rfl⟩) rfl)
 
@@ -2742,14 +2781,17 @@ theorem updateEffectiveBalance {index : Nat}
   have write {cap : Gwei}
       (rest : ∃ a, updatedEffectiveBalance preset cap balance validator.effectiveBalance = .ok a ∧
         state.setValidatorAt index { validator with effectiveBalance := a } = .ok after)
-      (aligned : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
+      (aligned : MaxEffectiveBalancesAligned preset → SweepThresholdsAligned state →
         cap % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : R state after := by
     obtain ⟨_, updated, set⟩ := rest
     refine laws.setValidatorAt set found rfl rfl
-      (fun ordered => ordered validator (mem_of_getValidatorAt found)) fun maxAligned holds => ?_
-    exact updatedEffectiveBalance_aligned (aligned maxAligned holds)
+      (fun ordered => ordered validator (mem_of_getValidatorAt found))
+      fun maxAligned holds thresholds => ?_
+    exact updatedEffectiveBalance_aligned (aligned maxAligned thresholds)
       (holds validator (mem_of_getValidatorAt found)) updated
-  exact write rest fun maxAligned _ => withdrawalMaxEffectiveBalance_aligned maxAligned validator
+  -- From PQ the cap of a compounding validator is its sweep threshold, which is aligned.
+  exact write rest fun maxAligned thresholds =>
+    withdrawalMaxEffectiveBalance_aligned_of_mem maxAligned thresholds (mem_of_getValidatorAt found)
 
 theorem processEffectiveBalanceUpdates
     (computed : Consensus.processEffectiveBalanceUpdates state = .ok after) : R state after := by
@@ -3318,6 +3360,8 @@ structure Invariant (state : BeaconState preset fork) : Prop where
   partialWithdrawalsInside : PartialWithdrawalsInside state
   -- Each position of the registry fits a 64-bit validator index.
   registryIndexable : state.RegistryIndexable
+  -- From PQ each sweep threshold is a whole number of increments, when the preset's caps are.
+  thresholdsAligned : MaxEffectiveBalancesAligned preset → SweepThresholdsAligned state
 
 /-- A frame keeps the current justified epoch at most the previous epoch. -/
 theorem Frame.justifiedSettled (frame : Frame state after) (settled : JustifiedSettled state) :
@@ -3337,11 +3381,14 @@ theorem Frame.invariant (frame : Frame state after) (holds : Invariant state) :
     rw [frame.finalized, frame.previousJustified, frame.currentJustified]
     exact this
   settled := frame.justifiedSettled holds.settled
-  aligned maxAligned := frame.aligned maxAligned (holds.aligned maxAligned)
+  aligned maxAligned :=
+    frame.aligned maxAligned (holds.aligned maxAligned) (holds.thresholdsAligned maxAligned)
   sweepStartInside := frame.sweepStartInside holds.sweepStartInside
   builderSweepStartInside := frame.builderSweepStartInside holds.builderSweepStartInside
   partialWithdrawalsInside := frame.partialWithdrawalsInside holds.partialWithdrawalsInside
   registryIndexable := frame.registryIndexable holds.registryIndexable
+  thresholdsAligned maxAligned :=
+    frame.thresholdsAligned maxAligned (holds.thresholdsAligned maxAligned)
 
 /-- Justification and finalization keep the checkpoints in order, and the finalized epoch rises.
 
@@ -3405,11 +3452,18 @@ private theorem epoch_invariant {justified : BeaconState preset fork} (holds : I
 /-- An epoch transition keeps the effective balances whole when the largest ones are. -/
 private theorem processEpoch_aligned (holds : Invariant state)
     (computed : processEpoch config checks state = .ok after)
-    (maxAligned : MaxEffectiveBalancesAligned preset) : EffectiveBalancesAligned after := by
+    (maxAligned : MaxEffectiveBalancesAligned preset) :
+    EffectiveBalancesAligned after ∧ SweepThresholdsAligned after := by
   obtain ⟨justified, justifiedOk, frame⟩ := processEpoch_frame computed
   obtain ⟨_, _, _, _, validators, _⟩ :=
     processJustificationAndFinalization_invariant holds.ordered holds.settled justifiedOk
-  refine frame.toFrame.aligned maxAligned ?_
+  -- Justification changes no validator.
+  have thresholds : SweepThresholdsAligned justified := by
+    unfold SweepThresholdsAligned
+    rw [validators]
+    exact holds.thresholdsAligned maxAligned
+  refine ⟨frame.toFrame.aligned maxAligned ?_ thresholds,
+    frame.toFrame.thresholdsAligned maxAligned thresholds⟩
   unfold EffectiveBalancesAligned
   rw [validators]
   exact holds.aligned maxAligned
@@ -3490,7 +3544,8 @@ theorem advanceSlot_invariant (holds : Invariant state)
   · obtain ⟨_, balancesMatch, exitsOrdered, ordered, finalized, current⟩ :=
       processEpoch_invariant cachedHolds epochedOk
     have step := nextSlot_epoch_of_boundary run.next_toNat boundary
-    have whole := fun maxAligned => processEpoch_aligned cachedHolds epochedOk maxAligned
+    have whole := fun maxAligned => (processEpoch_aligned cachedHolds epochedOk maxAligned).1
+    have thresholds := fun maxAligned => (processEpoch_aligned cachedHolds epochedOk maxAligned).2
     have inside := processEpoch_sweepStartInside cachedHolds.sweepStartInside epochedOk
     have builderInside :=
       processEpoch_builderSweepStartInside cachedHolds.builderSweepStartInside epochedOk
@@ -3498,7 +3553,7 @@ theorem advanceSlot_invariant (holds : Invariant state)
       processEpoch_partialWithdrawalsInside cachedHolds.partialWithdrawalsInside epochedOk
     have indexable := processEpoch_registryIndexable cachedHolds.registryIndexable epochedOk
     refine ⟨⟨balancesMatch, exitsOrdered, ordered, ?_, whole, inside, builderInside,
-      partialsInside, indexable⟩, ?_⟩
+      partialsInside, indexable, thresholds⟩, ?_⟩
     · have current' := UInt64.le_iff_toNat_le.mp current
       rw [getCurrentEpoch_toNat, cachedFrame.slot] at current'
       unfold JustifiedSettled
@@ -3511,7 +3566,8 @@ theorem advanceSlot_invariant (holds : Invariant state)
     have step := nextSlot_epoch_of_inside run.next_toNat notBoundary
     refine ⟨⟨cachedHolds.balancesMatch, cachedHolds.exitsOrdered, cachedHolds.ordered, ?_,
       cachedHolds.aligned, cachedHolds.sweepStartInside, cachedHolds.builderSweepStartInside,
-      cachedHolds.partialWithdrawalsInside, cachedHolds.registryIndexable⟩, ?_⟩
+      cachedHolds.partialWithdrawalsInside, cachedHolds.registryIndexable,
+      cachedHolds.thresholdsAligned⟩, ?_⟩
     · have settled := UInt64.le_iff_toNat_le.mp holds.settled
       rw [getPreviousEpoch_toNat, getCurrentEpoch_toNat] at settled
       unfold JustifiedSettled

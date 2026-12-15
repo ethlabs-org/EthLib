@@ -64,6 +64,6 @@ theorem WithinBudget.processBuilderPendingPayments {budget scoreBound : Nat}
   rw [processBuilderPendingPayments_eq computed]
   -- The bounds on the amounts that a run of slots needs read neither field, so the step keeps them.
   exact ⟨holds.within, holds.matched, holds.capped, holds.funded, holds.slashed, holds.scored,
-    holds.carried⟩
+    holds.carried, holds.bounded⟩
 
 end EthLib.Consensus

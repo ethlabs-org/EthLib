@@ -159,7 +159,8 @@ private theorem setValidatorAt {position : Nat} {v old : Validator}
     (key : v.keyFields = old.keyFields) (flag : v.slashed = old.slashed)
     (le : ExitsOrdered state → v.exitEpoch ≤ v.withdrawableEpoch)
     (whole : MaxEffectiveBalancesAligned preset → EffectiveBalancesAligned state →
-      v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) : SlashedKept state after :=
+      SweepThresholdsAligned state → v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
+    SlashedKept state after :=
   SlashedKept.of_flags
     (frame_setValidatorAt_of_whole set found key (fun marked => flag.trans marked) le
       whole).pubkeysPrefix

@@ -841,8 +841,8 @@ theorem ebUp_aligned (h : Setting config checks g split fin pulled anc counted V
     cases found : pulled.validators.data[i]? with
     | none => simp [PinTerms.capAt, found]
     | some w =>
-      exact Internal.capAt_aligned h.aligned (z := (⟨fork, pulled⟩ : ForkedBeaconState preset))
-        electra found
+      exact Internal.capAt_aligned_of_lt_pq h.aligned
+        (z := (⟨fork, pulled⟩ : ForkedBeaconState preset)) electra h.beforePq found
   rw [ht]
   exact (Internal.min_max_aligned (Internal.min_max_aligned a1 a2).2
     (Internal.min_max_aligned capAligned (Internal.round_aligned _ t)).1).2
@@ -1061,9 +1061,12 @@ theorem inducedR_le (config : Config) (pulled anc fin : BeaconState preset fork)
 
 A slot keeps the fork, since no upgrade is due from PQ, and a block keeps the fork.
 
+A switch to compounding credentials raises a cap to the sweep threshold, which must be floored.
+
 A key absent from the first state has cap zero. -/
 private theorem capAt_le_of_step_pq {m e : ForkedBeaconState preset} (caps : CapOrder preset)
-    (pq : .pq ≤ m.fork) (step : Step config checks m e) (i : ℕ) :
+    (pq : .pq ≤ m.fork) (floored : SweepThresholdsFloored m.state)
+    (step : Step config checks m e) (i : ℕ) :
     PinTerms.capAt m i ≤ PinTerms.capAt e i := by
   -- The own cap does not fall from a state to a state of the same fork.
   have same : ∀ {f : Fork} {s t : BeaconState preset f},
@@ -1086,35 +1089,38 @@ private theorem capAt_le_of_step_pq {m e : ForkedBeaconState preset} (caps : Cap
     -- From PQ no upgrade is due.
     obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m', state⟩) pq up
     exact same fun j v found =>
-      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_advanceSlot adv j v found
+      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_advanceSlot caps floored adv j v
+        found
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
     exact same fun j v found =>
-      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_processBlock caps run.processedOk j
-        v found
+      EthLib.Consensus.Internal.withdrawalMaxEffectiveBalance_processBlock caps floored
+        run.processedOk j v found
 
-/-- From PQ, a key's own cap does not fall along a run. -/
+/-- From PQ, a key's own cap does not fall along a run that starts with floored thresholds. -/
 private theorem capAt_le_of_run_pq {p e : ForkedBeaconState preset} (caps : CapOrder preset)
-    (run : Run config checks p e) (pq : .pq ≤ p.fork) (i : ℕ) :
-    PinTerms.capAt p i ≤ PinTerms.capAt e i := by
+    (run : Run config checks p e) (pq : .pq ≤ p.fork) (floored : SweepThresholdsFloored p.state)
+    (i : ℕ) : PinTerms.capAt p i ≤ PinTerms.capAt e i := by
   induction run with
   | nil => exact Nat.le_refl _
   | snoc pre step ih =>
     exact Nat.le_trans ih
-      (capAt_le_of_step_pq caps (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)) step i)
+      (capAt_le_of_step_pq caps (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))
+        (pre.sweepThresholdsFloored_of_pq caps pq floored) step i)
 
 /-- A key's cap does not fall along a run that does not cross into PQ.
 
-The run ends before PQ, or starts from PQ.
+The run ends before PQ, or starts from PQ with floored sweep thresholds.
 
 Across the upgrade to PQ the bound of the cap changes, so such a run is excluded. -/
 theorem cap_le_cap_of_run (caps : CapOrder preset) {z y : ForkedBeaconState preset}
-    (range : y.fork < .pq ∨ .pq ≤ z.fork) (post : Run config checks z y) (i : ℕ) :
+    (range : y.fork < .pq ∨ .pq ≤ z.fork ∧ SweepThresholdsFloored z.state)
+    (post : Run config checks z y) (i : ℕ) :
     PinTerms.capAt z i ≤ PinTerms.capAt y i := by
-  rcases range with early | pq
+  rcases range with early | ⟨pq, floored⟩
   swap
   · -- From PQ no upgrade is due, so each step keeps the key's own cap.
-    exact capAt_le_of_run_pq caps post pq i
+    exact capAt_le_of_run_pq caps post pq floored i
   unfold PinTerms.capAt
   cases found : z.state.validators.data[i]? with
   | none => simp
@@ -1440,9 +1446,12 @@ The run stays at one fork, by `back`.
 
 Before PQ the bound of the cap is the cap.
 
-From PQ no upgrade is due, so each step keeps the key's own cap. -/
+From PQ no upgrade is due, so each step keeps the key's own cap.
+
+That needs the sweep thresholds at `c` floored. -/
 theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks c e)
-    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (i : ℕ) :
+    (caps : CapOrder preset) (back : e.fork ≤ c.fork) (floored : SweepThresholdsFloored c.state)
+    (i : ℕ) :
     ∀ z ∈ tail.balancePath, PinTerms.capAt z i ≤ PinTerms.capAt e i := by
   intro z member
   obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint tail (Run.nil : Run config checks e e) back
@@ -1450,8 +1459,10 @@ theorem capCeil_path {c e : ForkedBeaconState preset} (tail : Run config checks 
   by_cases early : e.fork < .pq
   · exact Internal.cap_le_cap_of_run caps (.inl early) r2 i
   · -- The fork of z is between those of c and e, so it is at least PQ.
-    exact Internal.cap_le_cap_of_run caps (.inr (Nat.le_trans (Nat.le_of_not_lt early)
-      (Nat.le_trans back (fork_le_of_chainSteps r1.chainSteps)))) r2 i
+    have pqC : Fork.pq ≤ c.fork := Nat.le_trans (Nat.le_of_not_lt early) back
+    exact Internal.cap_le_cap_of_run caps
+      (.inr ⟨Nat.le_trans pqC (fork_le_of_chainSteps r1.chainSteps),
+        r1.sweepThresholdsFloored_of_pq caps pqC floored⟩) r2 i
 
 /-- The effective balance of a key is at most its cap at each state of a run from a state `c`.
 
@@ -1494,7 +1505,8 @@ theorem key_stay_to (h : Setting config checks g split fin pulled anc counted V)
     inside Bc
     (PinTerms.capAt (⟨fork, e⟩ : ForkedBeaconState preset) i)
     (effective_le_cap_run h toC fromC tailC i)
-    (Internal.capCeil_path (fromC.append tailC) h.caps (Nat.le_refl _) i) balanceC
+    (Internal.capCeil_path (fromC.append tailC) h.caps (Nat.le_refl _)
+      (fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)) i) balanceC
   by_cases flat : (getCurrentEpoch e).toNat ≤ (getCurrentEpoch c).toNat
   · exact .inl ⟨flat, c2 flat⟩
   · exact .inr ⟨by omega, c3 (by omega), c1⟩
@@ -1658,15 +1670,16 @@ theorem c_ceiling (h : Setting config checks g split fin pulled anc counted V)
   have capSC := Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) tailC i
   have capSP : PinTerms.capAt (⟨fork, split⟩ : ForkedBeaconState preset) i ≤ capI :=
     hcap0 ▸ Internal.cap_le_cap_of_run h.caps (.inl h.beforePq) toPulled i
-  have capCeil := Internal.capCeil_path tailC h.caps (Nat.le_refl _) i
+  have capCeil := Internal.capCeil_path tailC h.caps (Nat.le_refl _)
+    (fun pq => absurd pq (Nat.not_le_of_lt h.beforePq)) i
   have effS := Internal.effective_le_cap_at (shared.append fromFin) h.genesis h.caps h.beforePq i
   have minMax := UInt64.le_iff_toNat_le.mp h.caps.compounding
   obtain ⟨kindS, aMin, -⟩ := Internal.capAt_kind h i inside
   obtain ⟨kindC, -, -⟩ := Internal.capAt_kind h i sizeC
   obtain ⟨wC, foundC⟩ : ∃ w, e.validators.data[i]? = some w :=
     ⟨_, Array.getElem?_eq_getElem sizeC⟩
-  have alignedC := Internal.capAt_aligned h.aligned (z := (⟨fork, e⟩ : ForkedBeaconState preset))
-    electra foundC
+  have alignedC := Internal.capAt_aligned_of_lt_pq h.aligned
+    (z := (⟨fork, e⟩ : ForkedBeaconState preset)) electra h.beforePq foundC
   have startKey : 11 * D * (P * (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum) <
       WEIGHT_DENOMINATOR.toNat * preset.EFFECTIVE_BALANCE_INCREMENT.toNat :=
     Internal.rate_per_increment preset.EFFECTIVE_BALANCE_INCREMENT.toNat WEIGHT_DENOMINATOR.toNat
@@ -2063,15 +2076,24 @@ theorem prefix_envelope (h : Setting config checks g split fin pulled anc counte
   rw [← hB] at floorRound
   omega
 
-/-- A cap at a state of the Electra forks is at most the top cap of its fork. -/
+/-- A cap at a state of the Electra forks is at most the top cap of its fork.
+
+From PQ the state's sweep thresholds must be within `MAX_EFFECTIVE_BALANCE_PQ`. -/
 theorem capAt_le_capMax {z : ForkedBeaconState preset} (caps : CapOrder preset)
-    (_electra : .pectra ≤ z.fork) (i : ℕ) :
+    (_electra : .pectra ≤ z.fork) (bounded : SweepThresholdsBounded z.state) (i : ℕ) :
     PinTerms.capAt z i ≤ (capMaxAt preset z.fork).toNat := by
   cases found : z.state.validators.data[i]? with
   | none => simp [PinTerms.capAt, found]
   | some w =>
     simpa [PinTerms.capAt, found] using
-      UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps z.fork w)
+      UInt64.le_iff_toNat_le.mp (withdrawalMaxEffectiveBalance_le_capMaxAt caps z.fork w
+        fun pq => bounded pq w (Array.mem_of_getElem? found))
+
+/-- Before PQ, a cap at a state of the Electra forks is at most the top cap of its fork. -/
+theorem capAt_le_capMax_of_lt_pq {z : ForkedBeaconState preset} (caps : CapOrder preset)
+    (electra : .pectra ≤ z.fork) (early : z.fork < .pq) (i : ℕ) :
+    PinTerms.capAt z i ≤ (capMaxAt preset z.fork).toNat :=
+  capAt_le_capMax caps electra (fun pq => absurd pq (Nat.not_le_of_lt early)) i
 
 /-- A key with an assigned exit epoch is inactive at every epoch from the exit on, along a run.
 
@@ -2129,9 +2151,10 @@ theorem exited_ceiling (h : Setting config checks g split fin pulled anc counted
       PinTerms.capAt z i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := fun z member => by
     obtain ⟨r1, r2, -⟩ := Internal.balancePath_endpoint run
       (Run.nil : Run config checks ⟨fork, a⟩ ⟨fork, a⟩) (Nat.le_refl _) member
-    exact (Internal.capAt_le_capMax h.caps (Nat.le_trans h.electra
-      (fork_le_of_chainSteps r1.chainSteps)) i).trans (Internal.capMaxAt_le_electra h.caps
-        (Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq))
+    have early := Nat.lt_of_le_of_lt (fork_le_of_chainSteps r2.chainSteps) h.beforePq
+    exact (Internal.capAt_le_capMax_of_lt_pq h.caps (Nat.le_trans h.electra
+      (fork_le_of_chainSteps r1.chainSteps)) early i).trans
+        (Internal.capMaxAt_le_electra h.caps early)
   have notFar : w.exitEpoch ≠ FAR_FUTURE_EPOCH := fun far => by
     have := getCurrentEpoch_succ_lt_farFuture h.twoSlots fin
     have := congrArg UInt64.toNat far

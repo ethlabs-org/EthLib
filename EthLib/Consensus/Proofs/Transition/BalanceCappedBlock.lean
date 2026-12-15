@@ -273,12 +273,13 @@ private theorem rise_setValidator {position : ValidatorIndex} {validator : Valid
     exact ⟨validator, rfl, same here old found⟩
   · exact ⟨old, found, rfl, rfl⟩
 
-/-- A write of a validator that keeps its credentials and key keeps a balance from falling. -/
+/-- A write of a validator that keeps its credentials, threshold and key keeps a balance up. -/
 private theorem rise_setValidator_of_get {position : ValidatorIndex} {validator old : Validator}
     (found : getValidator state position = .ok old)
     (set : state.setValidator position validator = .ok after)
     (key : validator.pubkey = old.pubkey)
-    (credentials : validator.withdrawalCredentials = old.withdrawalCredentials) (index : Nat) :
+    (credentials : validator.withdrawalCredentials = old.withdrawalCredentials)
+    (threshold : validator.sweepThreshold = old.sweepThreshold) (index : Nat) :
     Rise index state after := by
   refine rise_setValidator set fun here current atCurrent => ?_
   have read := getValidator_eq_ok_iff.mp found
@@ -286,7 +287,7 @@ private theorem rise_setValidator_of_get {position : ValidatorIndex} {validator 
   subst read
   refine ⟨key, ?_⟩
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-  rw [credentials]
+  rw [credentials, threshold]
 
 /-- An exit keeps a balance from falling.
 
@@ -298,7 +299,7 @@ private theorem rise_initiateValidatorExit {position : ValidatorIndex}
     initiateValidatorExit_ok computed
   · exact Rise.refl _ _
   · obtain ⟨_, _, rfl⟩ := exitQueue_eq queue
-    exact rise_setValidator_of_get (old := validator) (by exact found) set rfl rfl index
+    exact rise_setValidator_of_get (old := validator) (by exact found) set rfl rfl rfl index
 
 /-- A slashing of another validator keeps the balance of this one from falling. -/
 private theorem rise_slashValidator {slashedIndex : ValidatorIndex}
@@ -310,7 +311,7 @@ private theorem rise_slashValidator {slashedIndex : ValidatorIndex}
     rw [done, run.result_writes]
     exact Rise.of_eq rfl rfl index
   exact (rise_initiateValidatorExit run.exitedOk index).trans <|
-    ((rise_setValidator_of_get run.validatorOk run.markedOk rfl rfl index).trans
+    ((rise_setValidator_of_get run.validatorOk run.markedOk rfl rfl rfl index).trans
       (Rise.of_eq rfl rfl index)).trans <|
     (rise_decreaseBalance run.loweredOk other).trans <|
     (rise_increaseBalance run.raisedOk index).trans <|

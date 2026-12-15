@@ -976,7 +976,8 @@ theorem ChainHolds.scoredHead_pqMainnet {fork : Fork} {state : BeaconState Prese
     obtain rfl := Except.ok.inj (totalOk.symm.trans read)
     have capped := UInt64.le_iff_toNat_le.mp <| UInt64.le_trans
       (holds.shaped.capped _ (Array.getElem_mem (xs := state.validators.data) inside))
-      (capBoundAt_le_capMaxAt .mainnet fork _)
+      (capBoundAt_le_capMaxAt_of_mem .mainnet holds.shaped.bounded
+        (Array.getElem_mem (xs := state.validators.data) inside))
     simp only [capMaxAt, pq, ↓reduceIte] at capped
     have fits : 8192 * per.toNat < 2 ^ 64 := by
       have root : Nat.sqrt (10 ^ 9) = 31622 := (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
@@ -1150,7 +1151,8 @@ private theorem scenarioCap {fork} {s : BeaconState Preset.mainnet fork} (shaped
   by_cases inside : i < s.validators.data.size
   · simp only [effectiveAt, Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
     exact (UInt64.le_iff_toNat_le.mp (shaped.capped _ (Array.getElem_mem inside))).trans
-      ((UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt .mainnet fork _)).trans
+      ((UInt64.le_iff_toNat_le.mp
+        (capBoundAt_le_capMaxAt_of_mem .mainnet shaped.bounded (Array.getElem_mem inside))).trans
         (capMaxAt_le_pq .mainnet fork))
   · simp [effectiveAt, Array.getElem?_eq_none (by omega : s.validators.data.size ≤ i)]
 
@@ -1197,8 +1199,7 @@ private theorem ScenarioChain.holds {startEpoch blocks count spent}
         cases Except.ok.inj (advancedOk.symm.trans read)
         exact ⟨scenarioCap advancedHolds.shaped, floor pq _ advancedOk, budget⟩
       · intro pq
-        refine ⟨scenarioCap (stateTransitionAcross_shaped .mainnet ok before.shaped
-          before.registrations), ?_,
+        refine ⟨scenarioCap (stateTransitionAcross_shaped .mainnet ok before.shaped), ?_,
           fun t read => budget t ((processBlock_baseRewardTotal blockOk) ▸ read)⟩
         -- A block keeps the epoch, both attesting sets and the reward curve.
         intro late epoch which set total read based

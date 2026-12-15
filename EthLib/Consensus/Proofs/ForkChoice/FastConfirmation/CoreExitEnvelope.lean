@@ -28,11 +28,13 @@ open Base Uint64 Models
 variable {preset : Preset} {fork : Fork} {config : Config} {checks : SignatureChecks}
 
 private theorem cap_eq_of_credentials {a b : Validator}
-    (same : a.withdrawalCredentials = b.withdrawalCredentials) :
+    (same : a.withdrawalCredentials = b.withdrawalCredentials)
+    (threshold : a.sweepThreshold = b.sweepThreshold) :
     capBoundAt preset fork a = capBoundAt preset fork b := by
   cases a
   cases b
   cases same
+  cases threshold
   rfl
 
 /-- At PQ a validator with a scheduled exit keeps its effective-balance cap.
@@ -88,8 +90,8 @@ theorem Run.scheduledCap_kept {g : ForkedBeaconState preset} {s : BeaconState pr
       obtain ⟨_, epoch⟩ | ⟨_, unchanged⟩ := epochIfLast_cases slot.epochedOk
       · have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
         simp only [processEpoch, altair, ↓reduceDIte] at epoch
-        obtain ⟨w, written, creds⟩ := processEpochAltair_credentials epoch cached
-        exact ⟨w, written, (cap_eq_of_credentials creds).trans bound⟩
+        obtain ⟨w, written, creds, threshold⟩ := processEpochAltair_credentials epoch cached
+        exact ⟨w, written, (cap_eq_of_credentials creds threshold).trans bound⟩
       · exact ⟨m, by change slot.epoched.validators.data[i.toNat]? = _; rwa [unchanged], bound⟩
 
 /-- The members of the split core with an exit in the next `d` epochs. -/
@@ -251,7 +253,8 @@ theorem pinExitEnvelopeLaw_of_run {g : ForkedBeaconState preset} (genesis : Gene
       have exitEq := (other.exitEpoch set).trans (life.exitEpoch set).symm
       have cohort : pinCohortMember pulled fin i.toNat = true := by
         simp [pinCohortMember, readB, exitEq]; omega
-      obtain ⟨b', readB', up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq _ _ read
+      obtain ⟨b', readB', up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq
+        (pre.sweepThresholdsFloored genesis caps) _ _ read
       obtain rfl := Option.some.inj (readB.symm.trans readB')
       have live : getCurrentEpoch split < v.exitEpoch := by
         rw [UInt64.lt_iff_toNat_lt, ← life.exitEpoch set]
@@ -287,7 +290,8 @@ private theorem pinPrice_le_capAt {g : ForkedBeaconState preset} (genesis : Gene
   cases read : split.validators.data[i.toNat]? with
   | none => simp [pinPrice, cohort, balanceAt, read]
   | some v =>
-    obtain ⟨b, readB, up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq _ _ read
+    obtain ⟨b, readB, up⟩ := toPulled.withdrawalMax_mono_of_pq caps pq
+        (pre.sweepThresholdsFloored genesis caps) _ _ read
     have bal := effectiveWithinOwnCap capsAligned pre genesis caps pq v (Array.mem_of_getElem?
         read) (live v read)
     simpa [pinPrice, cohort, PinTerms.capAt, readB, balanceAt, read] using

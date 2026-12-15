@@ -954,41 +954,45 @@ This keeps the credentials of every validator. -/
 private theorem credentials_setValidator {u w : BeaconState preset fork}
     {index : ValidatorIndex} {old new : Validator} (found : getValidator u index = .ok old)
     (set : u.setValidator index new = .ok w)
-    (same : new.withdrawalCredentials = old.withdrawalCredentials) (j : ValidatorIndex)
+    (same : new.withdrawalCredentials = old.withdrawalCredentials ∧
+      new.sweepThreshold = old.sweepThreshold) (j : ValidatorIndex)
     (before : Validator) (read : getValidator u j = .ok before) :
     ∃ later, getValidator w j = .ok later ∧
-      later.withdrawalCredentials = before.withdrawalCredentials := by
+      later.withdrawalCredentials = before.withdrawalCredentials ∧
+        later.sweepThreshold = before.sweepThreshold := by
   by_cases equal : j = index
   · subst equal
     have := Except.ok.inj (read.symm.trans found)
     subst this
     exact ⟨new, getValidator_setValidator_self set, same⟩
-  · exact ⟨before, (getValidator_setValidator_of_ne set equal).trans read, rfl⟩
+  · exact ⟨before, (getValidator_setValidator_of_ne set equal).trans read, rfl, rfl⟩
 
-/-- Slashing a validator keeps the withdrawal credentials of every validator. -/
+/-- Slashing a validator keeps the withdrawal credentials and sweep threshold of every one. -/
 private theorem credentials_slashValidator {u w : BeaconState preset fork}
     {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
     (computed : slashValidator config u index whistleblower = .ok w) (j : ValidatorIndex)
     (before : Validator) (read : u.validators.data[j.toNat]? = some before) :
     ∃ later, w.validators.data[j.toNat]? = some later ∧
-      later.withdrawalCredentials = before.withdrawalCredentials := by
+      later.withdrawalCredentials = before.withdrawalCredentials ∧
+        later.sweepThreshold = before.sweepThreshold := by
   obtain ⟨run, done⟩ := slashValidator_ok computed
   have exitedRead : ∃ middle, getValidator run.exited j = .ok middle ∧
-      middle.withdrawalCredentials = before.withdrawalCredentials := by
+      middle.withdrawalCredentials = before.withdrawalCredentials ∧
+        middle.sweepThreshold = before.sweepThreshold := by
     obtain ⟨old, found, ⟨_, exited⟩ | ⟨_, queued, _, _, queue, _, set⟩⟩ :=
       initiateValidatorExit_ok run.exitedOk
     · rw [exited]
-      exact ⟨before, getValidator_eq_ok_iff.mpr read, rfl⟩
+      exact ⟨before, getValidator_eq_ok_iff.mpr read, rfl, rfl⟩
     · have same := getValidator_of_validators_eq (exitQueue_validators_removed queue).1
-      exact credentials_setValidator ((same index).trans found) set rfl j before
+      exact credentials_setValidator ((same index).trans found) set ⟨rfl, rfl⟩ j before
         ((same j).trans (getValidator_eq_ok_iff.mpr read))
   obtain ⟨middle, middleRead, middleSame⟩ := exitedRead
   obtain ⟨later, laterRead, laterSame⟩ :=
-    credentials_setValidator run.validatorOk run.markedOk rfl j middle middleRead
+    credentials_setValidator run.validatorOk run.markedOk ⟨rfl, rfl⟩ j middle middleRead
   have registry : w.validators = run.marked.validators := by
     rw [done, run.validators_result, increaseBalance_validators run.lastOk,
       increaseBalance_validators run.raisedOk, decreaseBalance_validators run.loweredOk]
-  refine ⟨later, ?_, laterSame.trans middleSame⟩
+  refine ⟨later, ?_, laterSame.1.trans middleSame.1, laterSame.2.trans middleSame.2⟩
   rw [registry]
   exact getValidator_eq_ok_iff.mp laterRead
 
@@ -1083,9 +1087,9 @@ private theorem ledger_slashValidator {r u w : BeaconState preset fork} {index :
     lowered := fun v member => absurd member (Finset.notMem_empty v)
     kept := fun v before _ read => by
       obtain ⟨later, laterRead, same⟩ := credentials_slashValidator computed v before read
-      refine ⟨later, laterRead, by simp only [hasCompoundingWithdrawalCredential, same], ?_⟩
+      refine ⟨later, laterRead, by simp only [hasCompoundingWithdrawalCredential, same.1], ?_⟩
       unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-      rw [same]
+      rw [same.1, same.2]
     fresh := fun v member => absurd member (Finset.notMem_empty v)
     switched := fun v member => absurd member (Finset.notMem_empty v) }
 

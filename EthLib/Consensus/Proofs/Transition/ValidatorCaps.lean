@@ -84,13 +84,10 @@ private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
   have inPost : i < post.validators.data.size := size ▸ inMerged
   have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
-  obtain ⟨_, credentials, effective, _, lower, _⟩ := upgradePqValidator_epochs stepped
-  simp only [upgradeSweepThreshold_withdrawalCredentials, upgradeSweepThreshold_effectiveBalance,
-    upgradeSweepThreshold_exitEpoch, upgradePqKeys_withdrawalCredentials,
-    upgradePqKeys_effectiveBalance,
-    upgradePqKeys_exitEpoch] at credentials effective lower
+  obtain ⟨_, _, _, _, lower, _⟩ := upgradePqValidator_epochs stepped
+  simp only [upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch] at lower
   refine ⟨_, Array.getElem?_eq_getElem inPost,
-    (mergeCap_capBound caps keep credentials effective).1, fun assigned => ?_⟩
+    (upgradeToPq_at caps ok found (Array.getElem?_eq_getElem inPost)).2.1, fun assigned => ?_⟩
   -- The merge keeps the exit or sets the upgrade epoch, and the upgrade only lowers it.
   have mExit : m.exitEpoch ≠ FAR_FUTURE_EPOCH := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
@@ -165,6 +162,28 @@ theorem Run.effectiveBalance_le_capBoundAt {g x : ForkedBeaconState preset}
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
       (withdrawalMaxEffectiveBalance_le_capBoundAt v))
 
+/-- From PQ, every sweep threshold reached from genesis is at least `MIN_ACTIVATION_BALANCE`.
+
+The preset caps are assumed in order (`CapOrder`). -/
+theorem Run.sweepThresholdsFloored {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) : SweepThresholdsFloored x.state :=
+  (CapStep.run_of_genesis run genesis caps).1.floored caps fun late => by
+    rw [genesis.phase0] at late
+    exact absurd late (by decide)
+
+/-- From PQ, every sweep threshold reached from genesis is at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The preset caps are assumed in order (`CapOrder`). -/
+theorem Run.sweepThresholdsBounded {g x : ForkedBeaconState preset}
+    (run : Run config checks g x) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) : SweepThresholdsBounded x.state :=
+  (CapStep.run_of_genesis run genesis caps).1.bounded caps
+    (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt v)) fun late => by
+    rw [genesis.phase0] at late
+    exact absurd late (by decide)
+
 /-- Each validator reached from genesis has an effective balance at most the fork's largest cap.
 
 The preset caps are assumed in order (`CapOrder`). -/
@@ -173,7 +192,7 @@ theorem Run.effectiveBalance_capped {g x : ForkedBeaconState preset}
     (caps : CapOrder preset) :
     ∀ v ∈ x.state.validators.data, v.effectiveBalance ≤ capMaxAt preset x.fork :=
   fun v member => UInt64.le_trans (run.effectiveBalance_le_capBoundAt genesis caps v member)
-    (capBoundAt_le_capMaxAt caps x.fork v)
+    (capBoundAt_le_capMaxAt_of_mem caps (run.sweepThresholdsBounded genesis caps) member)
 
 /-- Before PQ, each validator reached from genesis has an effective balance at most its cap. -/
 theorem Run.effectiveBalance_capped_of_lt_pq {g x : ForkedBeaconState preset}
@@ -301,14 +320,46 @@ That one must be at most the largest one for compounding credentials. -/
 theorem upgradeNext_capped {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (caps : CapOrder preset)
-    -- At the PQ upgrade every registration names a validator with execution credentials.
-    --
-    -- It names one with no assigned exit (spec 50179bbb9).
-    (registered : t.val.fork = .pq → ∀ (heze : .hegota ≤ s.fork) (before : s.fork < .pq),
-      RegisteredValidatorsEligible.Eligible s.state ⟨heze, before⟩)
     (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state) :
     EffectiveBalancesCapped t.val.state :=
-  CapStep.upgrade_capped caps registered ok capped
+  CapStep.upgrade_capped caps ok capped
+
+/-- One epoch keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem processEpoch_sweepThresholdsBounded {f : Fork} {s t : BeaconState preset f}
+    (caps : CapOrder preset) (ok : processEpoch config checks s = .ok t)
+    (capped : EffectiveBalancesCapped s) (bounded : SweepThresholdsBounded s) :
+    SweepThresholdsBounded t :=
+  (CapStep.epoch ok).1.bounded caps capped bounded
+
+/-- One slot keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem advanceSlot_sweepThresholdsBounded {f : Fork} {s t : BeaconState preset f}
+    (caps : CapOrder preset) (ok : advanceSlot config checks s = .ok t)
+    (capped : EffectiveBalancesCapped s) (bounded : SweepThresholdsBounded s) :
+    SweepThresholdsBounded t :=
+  (CapStep.slot ok).1.bounded caps capped bounded
+
+/-- A block keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem processBlock_sweepThresholdsBounded {f : Fork} {s t : BeaconState preset f}
+    {engine : ExecutionEngine preset f} {block : BeaconBlock preset f} (caps : CapOrder preset)
+    (ok : processBlock config checks engine s block = .ok t)
+    (capped : EffectiveBalancesCapped s) (bounded : SweepThresholdsBounded s) :
+    SweepThresholdsBounded t :=
+  (CapStep.block caps ok).1.bounded caps capped bounded
+
+/-- An upgrade keeps each sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
+
+The effective balances before it must be within their bounds. -/
+theorem upgradeNext_sweepThresholdsBounded {s : ForkedBeaconState preset}
+    {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (caps : CapOrder preset)
+    (ok : upgradeNext config checks s = .ok t) (capped : EffectiveBalancesCapped s.state)
+    (bounded : SweepThresholdsBounded s.state) : SweepThresholdsBounded t.val.state :=
+  CapStep.upgrade_bounded caps ok capped bounded
 
 /-- The epoch prefix before payments preserves effective-balance caps. -/
 theorem capped_epochBeforePayments
@@ -328,13 +379,27 @@ theorem processBlock_validatorCap_mono {f : Fork} {s t : BeaconState preset f}
       capBoundAt preset f v ≤ capBoundAt preset f w :=
   (CapStep.block caps ok).1.monotone i v found
 
+/-- From PQ, a run keeps every sweep threshold at least `MIN_ACTIVATION_BALANCE`.
+
+From PQ no upgrade is due, so no registration premise is needed. -/
+theorem Run.sweepThresholdsFloored_of_pq {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    (floored : SweepThresholdsFloored x.state) : SweepThresholdsFloored y.state :=
+  (CapStep.run run caps fun _ _ before => absurd pq (Nat.not_le_of_lt before)).1.floored caps
+    floored
+
 /-- From PQ, an existing validator's own cap does not fall along a run.
 
 No upgrade is due from PQ, so each slot and each block keeps the fork.
 
-At the upgrade to PQ the cap can fall: a registration's sweep threshold sets it. -/
+At the upgrade to PQ the cap can fall: a registration's sweep threshold sets it.
+
+The start's sweep thresholds must be at least `MIN_ACTIVATION_BALANCE`.
+
+A switch to compounding credentials raises a cap of that much to the threshold. -/
 theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    (floored : SweepThresholdsFloored x.state)
     (i : Nat) (v : Validator) (found : x.state.validators.data[i]? = some v) :
     ∃ w, y.state.validators.data[i]? = some w ∧
       withdrawalMaxEffectiveBalance preset x.fork v ≤
@@ -344,6 +409,9 @@ theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
   | @snoc m e pre step ih =>
     obtain ⟨u, atM, le⟩ := ih
     have mPq : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    -- From PQ no registration premise is needed, and the run keeps the floor.
+    have mFloored : SweepThresholdsFloored m.state :=
+      pre.sweepThresholdsFloored_of_pq caps pq floored
     cases step with
     | slot ok =>
       obtain ⟨f, t⟩ := m
@@ -351,12 +419,12 @@ theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
       obtain ⟨state, adv, up⟩ := ok
       -- From PQ no upgrade is due.
       obtain rfl := processUpgrades_eq_of_pq (forked := ⟨f, state⟩) mPq up
-      obtain ⟨w, atW, rise⟩ := withdrawalMaxEffectiveBalance_advanceSlot adv i u atM
+      obtain ⟨w, atW, rise⟩ := withdrawalMaxEffectiveBalance_advanceSlot caps mFloored adv i u atM
       exact ⟨w, atW, UInt64.le_trans le rise⟩
     | block engine signed due ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       obtain ⟨w, atW, rise⟩ :=
-        withdrawalMaxEffectiveBalance_processBlock caps blockRun.processedOk i u atM
+        withdrawalMaxEffectiveBalance_processBlock caps mFloored blockRun.processedOk i u atM
       exact ⟨w, atW, UInt64.le_trans le rise⟩
 
 /-- At a PQ state reached from genesis, a validator that has not exited is within its own cap.
@@ -382,11 +450,12 @@ Otherwise the upgrade to PQ can store a registered validator's maximum rounded d
 theorem effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) :
     EffectiveWithinOwnCap preset config checks := by
   intro g x run genesis caps pq
-  refine (CapStep.run_of_genesis run genesis caps).1.live aligned
+  refine (CapStep.run_of_genesis run genesis caps).1.live aligned caps
     (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
-      (withdrawalMaxEffectiveBalance_le_capBoundAt v)) ?_ pq
-  intro early
-  rw [genesis.phase0] at early
-  exact absurd early (by decide)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt v)) ?_ ?_ pq
+  all_goals
+    intro early
+    rw [genesis.phase0] at early
+    exact absurd early (by decide)
 
 end EthLib.Consensus

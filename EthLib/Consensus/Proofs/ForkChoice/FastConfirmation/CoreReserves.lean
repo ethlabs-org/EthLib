@@ -40,7 +40,8 @@ The effective balances of the state before the step must be within their caps.
 The upgrade to PQ writes a zero budget. -/
 theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (capped : EffectiveBalancesCapped x.state)
-    (within : CoreEntryWithin x.state) : CoreEntryWithin y.state := by
+    (thresholds : SweepThresholdsBounded x.state) (within : CoreEntryWithin x.state) :
+    CoreEntryWithin y.state := by
   by_cases late : Fork.pq ≤ y.fork
   case neg => exact .of_lt (Nat.lt_of_not_le late) _
   by_cases early : Fork.pq ≤ x.fork
@@ -48,7 +49,7 @@ theorem Step.coreEntryWithin (caps : CapOrder preset) {x y : ForkedBeaconState p
     | slot computed =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
       obtain rfl := processUpgrades_eq_of_pq (forked := ⟨x.fork, advanced⟩) early upgraded
-      exact CoreEntryWithin.of_advanceSlot caps advancedOk capped within
+      exact CoreEntryWithin.of_advanceSlot caps advancedOk capped thresholds within
     | block engine signed due computed =>
       obtain ⟨blockRun, same⟩ := applySignedBlock_steps computed
       rw [same]
@@ -78,7 +79,8 @@ theorem Run.coreEntryWithin (caps : CapOrder preset) {g x : ForkedBeaconState pr
   induction run with
   | nil => exact .of_lt (by rw [genesis.phase0]; decide) _
   | snoc pre step held =>
-    exact step.coreEntryWithin caps (pre.effectiveBalance_le_capBoundAt genesis caps) held
+    exact step.coreEntryWithin caps (pre.effectiveBalance_le_capBoundAt genesis caps)
+      (pre.sweepThresholdsBounded genesis caps) held
 
 end EthLib.Consensus
 
@@ -105,6 +107,26 @@ theorem UpdateInputWithin.capped (caps : CapOrder preset) {g : ForkedBeaconState
     exact capped
   exact (CapStep.epochTrace head).capped cappedCached
 
+/-- An update input of a source that a run from genesis reaches has bounded sweep thresholds. -/
+theorem UpdateInputWithin.bounded (caps : CapOrder preset) {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) {source update : BeaconState preset fork}
+    (pre : Run config checks g ⟨fork, source⟩)
+    (input : UpdateInputWithin config checks source update) : SweepThresholdsBounded update := by
+  obtain ⟨state, slotRun, _, ⟨run⟩, -, -, head, -⟩ := input
+  have capped : EffectiveBalancesCapped state :=
+    (pre.append run).effectiveBalance_le_capBoundAt genesis caps
+  have bounded : SweepThresholdsBounded state :=
+    (pre.append run).sweepThresholdsBounded genesis caps
+  obtain ⟨_, cachedEq⟩ := processSlot_ok slotRun.cachedOk
+  -- Caching the slot keeps the registry.
+  have cappedCached : EffectiveBalancesCapped slotRun.cached := by
+    rw [cachedEq]
+    exact capped
+  have boundedCached : SweepThresholdsBounded slotRun.cached := by
+    rw [cachedEq]
+    exact bounded
+  exact (CapStep.epochTrace head).bounded caps cappedCached boundedCached
+
 /-- An update input of a source reached from genesis opens with a budget within the PQ cap.
 
 The stages before the update keep the budget that the slot started with. -/
@@ -122,13 +144,15 @@ theorem UpdateInputWithin.coreEntryWithin (caps : CapOrder preset) {g : ForkedBe
 
 /-- From PQ, a validator of a state with capped balances weighs at most the PQ cap. -/
 theorem balanceAt_le_pq (caps : CapOrder preset) (pq : .pq ≤ fork)
-    {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state) (index : ℕ) :
+    {state : BeaconState preset fork} (capped : EffectiveBalancesCapped state)
+    (thresholds : SweepThresholdsBounded state) (index : ℕ) :
     balanceAt state index ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat := by
   cases found : state.validators.data[index]? with
   | none => simp [balanceAt, found]
   | some validator =>
     have top := (UInt64.le_iff_toNat_le.mp (capped validator (Array.mem_of_getElem? found))).trans
-      (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt caps fork validator))
+      (UInt64.le_iff_toNat_le.mp (capBoundAt_le_capMaxAt_of_mem caps thresholds
+        (Array.mem_of_getElem? found)))
     simpa only [balanceAt, found, Option.map_some, Option.getD_some, capMaxAt, pq,
       ↓reduceIte] using top
 
@@ -163,6 +187,7 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
   intro update input limit computed
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis pre
+  have thresholds := input.bounded caps genesis pre
   have glamsterdam : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   -- The churn is half the consolidation churn.
   simp only [getCoreEntryChurnLimit, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
@@ -189,7 +214,8 @@ theorem runCoreChurnWithin_of_run (caps : CapOrder preset) (pq : .pq ≤ fork)
     omega
   have weight : stake (fun index => balanceAt update index.toNat) attestingSet.members.toFinset ≤
       (config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat :=
-    (Finset.sum_le_card_nsmul _ _ _ fun index _ => balanceAt_le_pq caps pq capped index.toNat).trans
+    (Finset.sum_le_card_nsmul _ _ _ fun index _ =>
+      balanceAt_le_pq caps pq capped thresholds index.toNat).trans
       (Nat.mul_le_mul_right _ count)
   have totalLe : total.toNat ≤ max preset.EFFECTIVE_BALANCE_INCREMENT.toNat
       ((config.CORE_SIZE.toNat + config.ORBIT_SIZE.toNat) *
@@ -222,6 +248,7 @@ theorem runCoreDepartedWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconS
   intro update input pq previous readOk
   have sized := input.sized (pre.attestingSetsSized_of_lt (by rw [genesis.phase0]; decide))
   have capped := input.capped caps genesis pre
+  have thresholds := input.bounded caps genesis pre
   have count : (previous.core.data.toList.toFinset.filter
       (leftCandidates update (getCurrentEpoch update + 2) · = true)).card ≤
         config.CORE_SIZE.toNat := by
@@ -234,6 +261,6 @@ theorem runCoreDepartedWithin_of_run (caps : CapOrder preset) {g : ForkedBeaconS
   refine (Finset.sum_le_card_nsmul _ _ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat
     fun index _ => ?_).trans (Nat.mul_le_mul_right _ count)
   rw [effectiveBalanceNat_eq_balanceAt]
-  exact balanceAt_le_pq caps pq capped index.toNat
+  exact balanceAt_le_pq caps pq capped thresholds index.toNat
 
 end EthLib.Consensus.Models.Network
