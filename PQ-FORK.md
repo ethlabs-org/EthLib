@@ -8,6 +8,51 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## From PQ an inactivity leak restores two thirds of a frozen core (pq-orbit c9ff9d9a8, pq-orbit-swarm task 430)
+
+**Status: OPEN for review.**
+From PQ, justification compares the core's target votes with the core's stake, and in a leak the core admits no one.
+`twoThirds_of_leakRun_core` (`Proofs/Transition/InactivityLeakCore.lean`) states what the leak does to that test.
+Along a run of leak epochs, either some visited state stops leaking, or finality advances, or the core empties, or twice the core's total is at most three times the voters' balance.
+
+- **The frozen core.** The leak branch of `compute_core_indices_and_update_churn` keeps a core with a member still active, filtered, in its order (`computeCoreIndicesFrom_leak`).
+  `advanceSlot_core_leak` lifts it to the slot that ends a leak epoch without advancing finality.
+  `coreFrozen_of_leakRun` chains it: the core read at the end is part of every visited state's previous-epoch core.
+  It starts from `CoreNested`, where the previous, current and next cores are nested, which holds once the leak has lasted two epochs.
+  The ring premises are `MIN_SEED_LOOKAHEAD = 1` and three slots, as on mainnet and minimal.
+- **What carries over.** The per-validator leak results apply to core members unchanged: `InactivityLeakBound`, `InactivityLeakTrace`, `InactivityLeakBetween`, `InactivityLeakEpoch`, and `effectiveBalance_le_of_leakRun`.
+  `twoThirds_of_leakRun` and `InactivityLeakStake` read the active balance, and their `covered` premise would need an offline validator outside the attesting set to be absent, though it is not eligible.
+  `twoThirds_of_coreBalance_le` and `twoThirds_of_leakRun_core` are their core forms; `covered` ranges over the final core only.
+  `DirectSafety/LeakBudget` and `LeakFloor` bound from above what keys active at `x` lose, for accountable safety; they need no change.
+- **Eligibility is derived.** A member of the final core is, by the frozen core, in every visited state's previous-epoch core, so it is eligible (`eligibleAtPosition_of_mem_core`). Only its missing target flag is a premise (`missing`).
+- **Slashed members.** A slashed member stays in the core until its exit epoch, so it counts in `get_total_core_balance` and never in the target balance. It stays eligible and pays the leak, so the statement counts it among the absent members.
+- **The orbit.** A validator outside the previous attesting set keeps its inactivity score and its balance through the epoch (`untouched_of_not_eligible`). An offline validator outside the core so moves only after epochs it is drawn into the orbit, and the inactivity penalty is not scaled by `orbit_candidate_count`. The orbit never enters the justification test.
+- **Premises kept from `twoThirds_of_leakRun`:** quiet steps between transitions, no pending deposit to an absent member's key, no pending consolidation targeting one, one cap per member, and an aligned threshold above the downward band.
+- **Satisfiable.** `review/pq-ring/PqRing/LeakCoreControl.lean`, built by `lake build PqRing`, constructs a leaking PQ state on the minimal preset with half the core online. It is not a run from genesis. Its cores are nested, the absent member is eligible and misses the target, `strong` holds at a threshold of 1,024 ETH, and the core update admits no waiting candidate. The voters lack two thirds at 2,048 ETH and reach it once the absent member is at 1,024 ETH.
+
+### Mainnet figures, at the 2,048 ETH cap
+
+`Config.mainnet` schedules no PQ fork, so these are facts of the mainnet preset and config constants, not of `Config.mainnet` runs.
+With every member at the cap and a share `f` online, the threshold is `2,048 · f / (2 · (1 − f))` ETH.
+
+| Online share | Threshold | Proved bound (`leakEpochs`) | Computed estimate, not proved |
+|---|---|---|---|
+| 1/2 | 1,024 ETH | 5,789 epochs, 25.7 days (`leakEpochs_mainnet_half`) | 4,820 epochs, 21.4 days |
+| 1/3 | 512 ETH | 10,022 epochs, 44.5 days (`leakEpochs_mainnet_third`) | 6,817 epochs, 30.3 days |
+
+The estimates come from `review/pq-ring-leak-core/trajectory.py` (`trajectory.md`).
+It runs the integer rules per epoch from a score of zero: bias, inactivity penalty, then the effective balance update with its downward band.
+Flag penalties at 2^25 ETH of active stake shorten them to 4,817 and 6,813, and the continuous estimate gives 4,823 and 6,820.
+The proved bound is larger because `leakEpochs` charges each epoch only the threshold plus one increment.
+
+### Rated: deposits to absent members delay recovery
+
+An attacker can deposit to absent core members at the activation churn, 256 ETH an epoch.
+A capped member is only refilled, and its score keeps rising, so the penalty outpaces 256 ETH an epoch after about 680 epochs.
+A simulation puts the delay at about 890 epochs from one half online and 920 from one third, for 1.4M and 1.9M ETH of deposits, most of it leaked.
+Rated against the accepted baseline: an attacker with that ETH, at that cost, delays recovery by about four days; the delay is bounded and recovery still happens.
+The premise `unnamed`, no pending deposit to an absent member's key, excludes this case; the consolidation premise `untargeted` excludes the like case through consolidations.
+
 ## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
 
 **Status: proved; cross-family review done, findings addressed.**

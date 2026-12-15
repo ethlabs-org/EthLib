@@ -7,6 +7,19 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### From PQ, an inactivity leak restores two thirds of a frozen core
+
+pq-orbit-swarm task 430, at pq-orbit c9ff9d9a8. No existing statement changes.
+
+- New (`Proofs/Transition/InactivityLeakCore.lean`): `computeCoreIndicesFrom_leak`, `processAttestingSetUpdate_core_leak`, `processEpoch_core_leak` and `advanceSlot_core_leak`, where an epoch of a leak keeps the core the previous one, filtered, or empties it.
+- New: `CoreNested` and `coreFrozen_of_leakRun`, where along a run of a leak the core read at the end is part of each visited state's previous-epoch core, or the core empties.
+- New: `QuietStep.keepsSets`, `quietSteps_keepsSets`, `eligibleAtPosition_of_mem_core`, `RegistryIndexable.of_within`, `processAttestingSetUpdate_validators` and `validators_of_tail`.
+- New: `twoThirds_of_coreBalance_le` and `twoThirds_of_leakRun_core`, the PQ forms of `twoThirds_of_effectiveBalance_le` and `twoThirds_of_leakRun` over the core's total, with the absent members' eligibility derived rather than assumed.
+- New: `untouched_of_not_eligible`, where a validator outside the previous attesting set keeps its score and balance in an epoch.
+- New: `leakEpochs_mainnet_half` (5,789 epochs), `leakEpochs_mainnet_third` (10,022 epochs) and `leakThresholds_mainnet`, facts of the mainnet preset and config constants.
+- `frame_epochStage` (`Proofs/Transition/PendingTail.lean`) is public; its statement is unchanged.
+- New control: `review/pq-ring/PqRing/LeakCoreControl.lean`; new estimate: `review/pq-ring-leak-core/trajectory.py`.
+
 ### A ranked core update is ordered
 
 pq-orbit-swarm task 410, on the drift-weighted core update of pq-orbit 5f07d0fe8.
