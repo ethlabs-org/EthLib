@@ -486,6 +486,33 @@ theorem processValidatorPqRegistrations_registered {pre merged : BeaconState pre
       simp only [notCompounding]
       exact stays recorded
 
+/-- **The pass returns a threshold for each applied target.**
+
+An applied target recorded a threshold in the first loop, and the third loop keeps it, raised. -/
+theorem processValidatorPqRegistrations_target {pre merged : BeaconState preset .hegota}
+    {out : Std.TreeMap Nat Gwei} (ok : processValidatorPqRegistrations pre = .ok (merged, out))
+    {e : ValidatorIndex × ValidatorIndex} (applied : e ∈ appliedConsolidations pre)
+    {v : Validator} (found : pre.validators.data[e.2.toNat]? = some v) :
+    ∃ t, out[e.2.toNat]? = some t := by
+  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, fold⟩ :=
+    processValidatorPqRegistrations_ok ok
+  -- The applied target holds a threshold of the first loop.
+  have contains : thresholds.contains e.2.toNat = true := by
+    unfold appliedConsolidations at applied
+    rw [credsOk] at applied
+    dsimp only at applied
+    split at applied
+    · rename_i st fold'
+      obtain ⟨list, -, rfl, recorded, -⟩ := foldlM_applyCappedConsolidation_ok fold'
+      exact recorded e (by simpa using applied)
+    · cases applied
+  obtain ⟨u, uFound, -, -⟩ := upgradeCredentials_positions credsOk found
+  obtain ⟨x, xFound, -⟩ := applyUpgradeConsolidations_credentials firstFold uFound
+  obtain ⟨w, -, -, -, raised⟩ := raiseThresholds_position fold (recorded_small credsOk) xFound
+  rw [Std.TreeMap.contains_eq_isSome_getElem?] at contains
+  obtain ⟨base, recorded⟩ := Option.isSome_iff_exists.mp contains
+  exact ⟨_, raised base recorded⟩
+
 /-- A `0x01` validator whose registered threshold is out of range keeps `0x01`.
 
 Its threshold falls back to its Heze maximum, `MIN_ACTIVATION_BALANCE`. -/
@@ -617,22 +644,37 @@ theorem withdrawalMaxEffectiveBalance_pq_default {v w : Validator}
   rw [credentials, threshold]
   cases isCompoundingWithdrawalCredential v.withdrawalCredentials <;> simp +decide
 
-/-- **An unkeyed validator in no applied pair keeps its excess** (option (a) of item 1).
+/-- **An unkeyed validator keeps its excess, unless it is an applied source** (option (a)).
 
 The pass returns no threshold for it, so it keeps its credentials and gets the Electra maximum.
 
-So its cap stays, and so does its balance. -/
+So its cap stays; it is no applied target, so its balance stays as well.
+
+An applied source ends with no balance (`upgradeToPq_balance_of_source`). -/
 theorem upgradeToPq_excess_unkeyed {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
     {v : Validator} (found : pre.validators.data[i.toNat]? = some v)
     (unkeyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i.toNat]? = none)
-    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
-      i ≠ e.1 ∧ i ≠ e.2) :
+    (notSource : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre), i ≠ e.1) :
     ∃ w, post.validators.data[i.toNat]? = some w ∧
       excess preset .pq w ((post.balances.data[i.toNat]?).getD 0).toNat =
         excess preset .hegota v (balanceOf pre i) := by
   obtain ⟨w, wFound, credentials, threshold⟩ := upgradeToPq_unkeyed ok found unkeyed
   refine ⟨w, wFound, ?_⟩
+  -- An applied target gets a threshold from the pass, and `i` gets none.
+  have outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+      i ≠ e.1 ∧ i ≠ e.2 := by
+    intro e applied
+    refine ⟨notSource e applied, fun same => ?_⟩
+    obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
+    obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
+    have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+      unfold registrationThresholds
+      rw [pass]
+    subst same
+    obtain ⟨t, recorded⟩ := processValidatorPqRegistrations_target pass applied found
+    rw [named, recorded] at unkeyed
+    cases unkeyed
   rw [excess, excess, upgradeToPq_balance_of_unrelated ok outside,
     withdrawalMaxEffectiveBalance_pq_default credentials threshold]
 
