@@ -2714,7 +2714,7 @@ def coreEntryBankAt (x : ForkedBeaconState preset) : Nat :=
 
 /-- The drift-weighted membership budget of a window from `x` to epoch `high + 1`.
 
-Entries and displacements share the bank at `x` and one exit churn per epoch.
+Entries and displacements share the bank at `x` and one exit churn per epoch, at `pinCoreTotal`.
 
 An entry counts once and a displacement twice (`Run.CoreLedger.spent`).
 
@@ -2724,7 +2724,7 @@ That is `Run.windowBookings_le`.
 
 Exits that `x` already queued and that land in the window count twice too. -/
 noncomputable def coreMembershipBudgetPq (x : ForkedBeaconState preset) (high : Nat) : Nat :=
-  coreEntryBankAt x + windowEpochs x high * exitChurnCapPq config preset +
+  coreEntryBankAt x + windowEpochs x high * pinExitChurn config preset +
     2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
       windowEpochs x high * (pinExitChurn config preset + pinConsolidationChurn config preset)) +
     2 * windowQueuedCoreExitStake x high
@@ -2741,15 +2741,11 @@ Its premises are the run's genesis, the cap order, the ring window and the churn
 
 They also take the stake fit, two slots an epoch and no legacy key collision in the prefix.
 
-The ring's stake is at least one effective balance increment (pq-orbit-swarm task 472).
-
 The upgrade is in the prefix. -/
 def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
   (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
   Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
   ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
-  -- The ring's stake is at least one increment, so its churn reaches the exit churn read.
-  preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤ ringTotalCap config preset →
   ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
   (getCurrentEpoch u.state).toNat ≤ high + 1 →
     coreMembershipDrift tail ≤
