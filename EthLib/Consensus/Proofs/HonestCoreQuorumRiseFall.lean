@@ -130,29 +130,28 @@ noncomputable def blockCreditBound (config : Config) (y : ForkedBeaconState pres
   (∑ i ∈ positions with recent i, base i) +
     (∑ i ∈ positions with slashed i, effective i) / p.WHISTLEBLOWER_REWARD_QUOTIENT.toNat
 
-/-- From PQ, a step that changes a cap leaves the balance within the activation balance.
+/-- From PQ, of the validators whose cap a step changes, only the block's proposer stays above.
 
-It is above it by at most `blockCreditBound` at the step's end.
+The bound is the activation balance. The set `P` has at most the step's block count of members.
 
-The step is a block, since a slot keeps every cap (`capAt_of_slot`).
+A validator outside `P` whose cap changed is within the activation balance.
 
-The block's switch to compounding queues the excess as a deposit (`queueExcessActiveBalance`).
+One in `P` is above it by at most `blockCreditBound`.
 
-From PQ no block credits a sync reward or a deposit.
-
-So only the proposer and whistleblower credits stay. -/
-theorem actualBalanceAt_le_of_cap_step {g m n : ForkedBeaconState preset}
+`Run.balanceCorrections_of_same_epoch` gives `P` as its proposer keys: off them `pc = 0`. -/
+theorem cap_step_proposer {g m n : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g m) (step : Step config checks m n) (pq : .pq ≤ m.fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    {v : ValidatorIndex} (inside : v.toNat < m.state.validators.data.size)
-    (changed : StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat) :
-    actualBalanceAt n v.toNat ≤
-      preset.MIN_ACTIVATION_BALANCE.toNat + blockCreditBound config n := by
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
+    ∃ P : Finset ValidatorIndex, P.card ≤ (Run.nil.snoc step).blockCount ∧
+      ∀ v : ValidatorIndex, v.toNat < m.state.validators.data.size →
+        StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat →
+        actualBalanceAt n v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
+          (if v ∈ P then blockCreditBound config n else 0) := by
   have stepLe := currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps
   by_cases crossing : getCurrentEpoch m.state < getCurrentEpoch n.state
   · obtain ⟨ok, -⟩ := step.eq_slot_of_crossing crossing
-    exact absurd (capAt_of_slot ok pq inside) changed
+    exact ⟨∅, by simp, fun v inside changed => absurd (capAt_of_slot ok pq inside) changed⟩
   have same : getCurrentEpoch n.state = getCurrentEpoch m.state :=
     UInt64.le_antisymm (UInt64.not_lt.mp crossing) stepLe
   have invM := Run.invariant genesis.invariant history
@@ -164,8 +163,11 @@ theorem actualBalanceAt_le_of_cap_step {g m n : ForkedBeaconState preset}
   extract_lets state slots p positions validator effective current before recent slashed totalGwei
     base seatReward seats sync syncProposer proposerCredit whistleblowerP slashBack blocks debited
     blockDeposits creditedP at bc
-  obtain ⟨-, creditedKeys, pc, deposit, -, -, -, -, off, noDeposit, pcSum, -, converted, -, -,
-    -, -⟩ := bc
+  obtain ⟨-, creditedKeys, pc, deposit, -, -, -, -, off, noDeposit, pcSum, -, converted,
+    ⟨proposerKeys, -, -, propCard, -, pcOff, -⟩, -, -, -⟩ := bc
+  refine ⟨proposerKeys, ?_, fun v inside changed => ?_⟩
+  · simp only [blocks] at propCard
+    split at propCard <;> omega
   obtain ⟨w, foundM⟩ : ∃ w, m.state.validators.data[v.toNat]? = some w :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
   have insideN :=
@@ -191,16 +193,43 @@ theorem actualBalanceAt_le_of_cap_step {g m n : ForkedBeaconState preset}
       exact absurd h.2 (Nat.not_lt_of_le pqN)
     · rfl
   have zeroDeposit := noDeposit (Nat.le_trans (by decide) pqN) v
-  have pcLe : pc v ≤ ∑ k ∈ creditedKeys, pc k := by
-    by_cases member : v ∈ creditedKeys
-    · exact Finset.single_le_sum (fun _ _ => Nat.zero_le _) member
-    · rw [(off v member).1]
-      exact Nat.zero_le _
-  have total : proposerCredit + whistleblowerP = blockCreditBound config n := by
-    simp only [proposerCredit, noSyncProposer, Nat.add_zero]
-    rfl
   rw [noSync, Nat.mul_zero, zeroDeposit] at bound
-  omega
+  by_cases proposer : v ∈ proposerKeys
+  · have pcLe : pc v ≤ ∑ k ∈ creditedKeys, pc k := by
+      by_cases member : v ∈ creditedKeys
+      · exact Finset.single_le_sum (fun _ _ => Nat.zero_le _) member
+      · rw [(off v member).1]
+        exact Nat.zero_le _
+    have total : proposerCredit + whistleblowerP = blockCreditBound config n := by
+      simp only [proposerCredit, noSyncProposer, Nat.add_zero]
+      rfl
+    simp only [proposer, ↓reduceIte]
+    omega
+  · simp only [proposer, ↓reduceIte, pcOff v proposer] at bound ⊢
+    omega
+
+/-- From PQ, a step that changes a cap leaves the balance within the activation balance.
+
+It is above it by at most `blockCreditBound` at the step's end.
+
+The step is a block, since a slot keeps every cap (`capAt_of_slot`).
+
+The block's switch to compounding queues the excess as a deposit (`queueExcessActiveBalance`).
+
+From PQ no block credits a sync reward or a deposit.
+
+So only the proposer and whistleblower credits stay. -/
+theorem actualBalanceAt_le_of_cap_step {g m n : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g m) (step : Step config checks m n) (pq : .pq ≤ m.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} (inside : v.toNat < m.state.validators.data.size)
+    (changed : StakeFall.capAt n v.toNat ≠ StakeFall.capAt m v.toNat) :
+    actualBalanceAt n v.toNat ≤
+      preset.MIN_ACTIVATION_BALANCE.toNat + blockCreditBound config n := by
+  obtain ⟨P, -, bound⟩ := cap_step_proposer genesis history step pq lookahead
+  have one := bound v inside changed
+  split at one <;> omega
 
 /-- The largest balance above the activation balance that a step of a run leaves at position `i`.
 
@@ -254,6 +283,61 @@ theorem conversionExcess_le_maxBlockCredit {g x : ForkedBeaconState preset}
       have bound := actualBalanceAt_le_of_cap_step genesis (history.append pre) step pqM
         lookahead insideM changed
       omega
+
+/-- From PQ, the conversion excesses of first-state positions take one block credit per block.
+
+That credit is `maxBlockCredit`, whatever the number of positions in `S`.
+
+A block keeps a positive excess only at its proposer (`cap_step_proposer`), and a slot at none.
+
+So the count is the run's blocks, not the members of `S`. -/
+theorem sum_conversionExcess_le {g x : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {S : Finset ValidatorIndex} (inside : ∀ v ∈ S, v.toNat < x.state.validators.data.size) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      ∑ v ∈ S, conversionExcess v.toNat tail ≤ tail.blockCount * maxBlockCredit config tail
+  | _, .nil => by simp [conversionExcess]
+  | y, .snoc (middle := m) pre step => by
+    have earlier := sum_conversionExcess_le genesis history pq lookahead inside pre
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    obtain ⟨P, card, bound⟩ := cap_step_proposer genesis (history.append pre) step pqM lookahead
+    -- The excess of the last step is within `blockCreditBound` at its proposer, and zero elsewhere.
+    have stepSum : ∑ v ∈ S, (if StakeFall.capAt y v.toNat = StakeFall.capAt m v.toNat then 0
+        else actualBalanceAt y v.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) ≤
+        P.card * blockCreditBound config y := by
+      calc _ ≤ ∑ v ∈ S, (if v ∈ P then blockCreditBound config y else 0) :=
+            Finset.sum_le_sum fun v member => by
+              split
+              · exact Nat.zero_le _
+              · rename_i changed
+                have one := bound v (Nat.lt_of_lt_of_le (inside v member)
+                  (registryGrows_of_chainSteps pre.chainSteps)) changed
+                omega
+        _ = (S.filter (· ∈ P)).card * blockCreditBound config y := by
+            rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul]
+        _ ≤ P.card * blockCreditBound config y :=
+            Nat.mul_le_mul_right _ (Finset.card_le_card fun v member =>
+              (Finset.mem_filter.mp member).2)
+    have split : ∑ v ∈ S, conversionExcess v.toNat (pre.snoc step) ≤
+        ∑ v ∈ S, conversionExcess v.toNat pre +
+          ∑ v ∈ S, (if StakeFall.capAt y v.toNat = StakeFall.capAt m v.toNat then 0
+            else actualBalanceAt y v.toNat - preset.MIN_ACTIVATION_BALANCE.toNat) := by
+      rw [← Finset.sum_add_distrib]
+      refine Finset.sum_le_sum fun v _ => ?_
+      simp only [conversionExcess]
+      omega
+    have count : (pre.snoc step).blockCount = pre.blockCount + (Run.nil.snoc step).blockCount :=
+      Run.blockCount_append pre (Run.nil.snoc step)
+    have most : maxBlockCredit config (pre.snoc step) =
+        max (maxBlockCredit config pre) (blockCreditBound config y) := rfl
+    have left := Nat.mul_le_mul_left pre.blockCount
+      (le_max_left (maxBlockCredit config pre) (blockCreditBound config y))
+    have right := Nat.mul_le_mul (card.trans (le_refl _))
+      (le_max_right (maxBlockCredit config pre) (blockCreditBound config y))
+    rw [count, most, Nat.add_mul]
+    omega
 
 /-- From PQ, once the cap of `i` has changed, its balance is within the activation balance.
 
@@ -745,12 +829,13 @@ theorem lookahead_order (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
 
 /-- **The premise `subsetRises` of `quorum_of_genesis_top`, from the window sums.**
 
-`R` is the credits `Cred` and `x`'s opening surplus.
+`R` is the credits `Cred`, `x`'s opening surplus, and the window term of `CORE_SIZE` members.
 
-It adds the window term and the block credit `B` of each of `CORE_SIZE` members. -/
+It adds the block credit `B` once per block of the three epochs (`sum_conversionExcess_le`). -/
 theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     (seedLookahead : 2 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) (caps : CapOrder preset)
-    (bands : preset.IncrementWithinUpwardBand) {g : ForkedBeaconState preset}
+    (bands : preset.IncrementWithinUpwardBand) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) {x : BeaconState preset .pq}
     (history : Run config checks g ⟨.pq, x⟩) {Cred B : Nat}
     (credits : CreditsWithin config checks x config.CORE_SIZE.toNat Cred)
@@ -762,7 +847,8 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
         getAttestingSet u (by decide) (getCurrentEpoch u) = .ok attestingSet →
       ∀ S ⊆ attestingSet.core.data.toList.toFinset,
         stake (fun v => balanceAt u v.toNat) S ≤ stake (fun v => balanceAt s v.toNat) S +
-          (Cred + config.CORE_SIZE.toNat * (StakeFall.windowTerm preset + B) +
+          (Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
+            3 * preset.SLOTS_PER_EPOCH.toNat * B +
             openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
   intro s u ⟨pre⟩ ⟨rest⟩ within attestingSet read S sub
   have order := lookahead_order lookahead seedLookahead
@@ -784,17 +870,20 @@ theorem subsetRises_of_sums (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
   have surplus : ∑ v ∈ S, openingSurplusAt (⟨.pq, x⟩ : ForkedBeaconState preset) v.toNat ≤
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) :=
     sum_toNat_le_range _ inside
-  have excess : ∑ v ∈ S, conversionExcess v.toNat (pre.append rest) ≤ S.card * B := by
-    rw [← smul_eq_mul, ← Finset.sum_const]
-    refine Finset.sum_le_sum fun v member => ?_
-    exact (conversionExcess_le_maxBlockCredit genesis history (Nat.le_refl _) order
-      (inside v member) _).trans (blocks _ within)
-  have mulB := Nat.mul_le_mul_right B card
+  -- One block credit per block of the three epochs, not per member.
+  have excess : ∑ v ∈ S, conversionExcess v.toNat (pre.append rest) ≤
+      3 * preset.SLOTS_PER_EPOCH.toNat * B := by
+    have count :=
+      (pre.append rest).blockCount_le_epochs (by omega : 0 < preset.SLOTS_PER_EPOCH.toNat)
+    have epochs : ((getCurrentEpoch u).toNat + 1 - (getCurrentEpoch x).toNat) *
+        preset.SLOTS_PER_EPOCH.toNat ≤ 3 * preset.SLOTS_PER_EPOCH.toNat :=
+      Nat.mul_le_mul_right _ (by omega)
+    exact (sum_conversionExcess_le genesis history (Nat.le_refl _) order inside _).trans
+      (Nat.mul_le_mul (count.trans epochs) (blocks _ within))
   have mulW := Nat.mul_le_mul_right (StakeFall.windowTerm preset) card
   unfold subsetRiseCharges at rise
   rw [Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_add_distrib, Finset.sum_const,
     smul_eq_mul] at rise
-  rw [Nat.mul_add]
   omega
 
 /-- **The premise `falls` of `quorum_of_genesis_top`, from the window sums.**
@@ -869,7 +958,7 @@ This is `quorum_of_genesis_top`, with `subsetRises` and `falls` proved from wind
 
 They are task 459's sums (`CreditsWithin`, `PenaltiesWithin`, `PartialsWithin`) and the credit `B`.
 
-`R` bounds the credits, the window term and `B` of `CORE_SIZE` members, and `x`'s opening surplus.
+`R` bounds the credits, the window term of `CORE_SIZE` members, `B` per block, and `x`'s surplus.
 
 `F` bounds the penalties, partials and window term of `CORE_SIZE` members, and `x`'s deficits.
 
@@ -890,7 +979,8 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
     (penalties : PenaltiesWithin config .bls x config.CORE_SIZE.toNat Pen)
     (partials : PartialsWithin config .bls x config.CORE_SIZE.toNat Par)
     (blocks : BlockCreditWithin config .bls x B)
-    (riseBound : Cred + config.CORE_SIZE.toNat * (StakeFall.windowTerm preset + B) +
+    (riseBound : Cred + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
+      3 * preset.SLOTS_PER_EPOCH.toNat * B +
       openingSurplus (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ R)
     (fallBound : Pen + Par + config.CORE_SIZE.toNat * StakeFall.windowTerm preset +
       positionsDeficit (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ F)
@@ -923,8 +1013,8 @@ theorem quorum_of_genesis_sums (caps : CapOrder preset)
             (committees.flatMap Array.toList).toFinset) :=
   quorum_of_genesis_top caps lookahead three seedLookahead genesis shared honest
     (fun s u first second within set read S sub =>
-      (subsetRises_of_sums lookahead seedLookahead caps bands genesis shared credits blocks s u
-        first second within set read S sub).trans (Nat.add_le_add_left riseBound _))
+      (subsetRises_of_sums lookahead seedLookahead caps bands twoSlots genesis shared credits
+        blocks s u first second within set read S sub).trans (Nat.add_le_add_left riseBound _))
     (fun s u first second within set read =>
       (falls_of_sums lookahead seedLookahead caps bands genesis shared honest twoSlots room
         unslashed penalties partials s u first second within set read).trans
