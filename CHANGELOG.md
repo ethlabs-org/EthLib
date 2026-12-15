@@ -15,6 +15,7 @@ pq-orbit-swarm task 457.
 - New: `processBlock_capChanged_le` (same file): from PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch to compounding, by at most its `flagCredit` and its whistleblower share.
 - New premises (same file): `PenaltiesWithin`, `PartialsWithin`, `CreditsWithin` and `BlockCreditWithin`, pending task 459, and `HonestUnslashed`, the honesty model.
 - New: `penaltiesWithin_of_debits` and `blockCreditWithin_of_window` (same file) take task 459's lemmas in their stated shapes.
+- New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry and fails at the carry bound.
 
 ### A witness for the PQ honest-key premise
 

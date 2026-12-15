@@ -20,8 +20,8 @@ Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 
 With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F ≤ 3H`.
 A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 30,208 ETH`.
-That needs a 95.6% honest share at carry 0, and it **fails at every honest share at the carry bound of 6,144 ETH**.
-A capped core needs 70.7%.
+That needs more than a 95.6% honest share at carry 0 (95.61%, so 95.7% at per mille steps), and it **fails at every honest share at the carry bound of 6,144 ETH**.
+A capped core needs 70.7% at no carry and 70.8% at the carry bound.
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -44,12 +44,13 @@ X_R = Cred + B,  X_F = Pen + Par
 
 ### Mainnet figures
 
-The honest share that the margin needs, at `X_R = X_F = 0`:
+The smallest honest share, in per mille steps, that meets the margin at `X_R = X_F = 0`.
+`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean` decides each bracket (`drift_core_mainnet`, `drift_capped_mainnet`) and the 30,208 ETH slack (`drift_core_slack`).
 
 | Core | `C` | Carry `E = 0` | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) |
 |---|---|---|---|---|
-| 7,168 × 32 ETH | 229,376 ETH | 95.6% | 96.0% | fails at every share (100.07%) |
-| 7,168 × 2,048 ETH | 14,680,064 ETH | 70.6% | 70.6% | 70.7% |
+| 7,168 × 32 ETH | 229,376 ETH | 95.7% | 96.0% | fails at every share (100.07%) |
+| 7,168 × 2,048 ETH | 14,680,064 ETH | 70.7% | 70.7% | 70.8% |
 
 Assumptions:
 - `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024` from `Config.mainnet`. `Top` is 256 stakes, `⌈(7,168 + 1,024) / 32⌉`.
@@ -59,7 +60,7 @@ Assumptions:
 
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 12.9 million ETH of slack at full honesty.
-The figures are arithmetic on these constants, not reached states.
+The figures are arithmetic witnesses on these constants, not reached states.
 Whether `quorum_of_genesis_top` needs the band in both `R` and `F` with these multipliers is a separate question about task 458's statement. This entry leaves that statement unchanged.
 
 ### Premises
@@ -289,7 +290,7 @@ The net rise `R` of task 429 bounds the whole core. A subset can rise while the 
 
 ### Mainnet figures
 
-These figures assume no drift, `R = F = 0`. With the rise and fall of task 457, a 32 ETH core needs 95.6% at no carry and fails at every honest share at the carry bound ([entry](#with-drift-a-32-eth-core-fails-the-honest-core-quorum-margin-at-the-carry-bound-pq-orbit-swarm-task-457)).
+These figures assume no drift, `R = F = 0`. With the rise and fall of task 457, a 32 ETH core needs 95.7% at no carry and fails at every honest share at the carry bound ([entry](#with-drift-a-32-eth-core-fails-the-honest-core-quorum-margin-at-the-carry-bound-pq-orbit-swarm-task-457)).
 
 With no rise and no fall, an honest share `h` meets the margin when `(3h − 2) · B ≥ K'`. `review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean` decides the rows at `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` from `Config.mainnet` (pq-orbit fb56b74f1). The rows at 6,144 / 2,048, the former sizes, are historical arithmetic on literal sizes. They are arithmetic witnesses, not reached states.
 
