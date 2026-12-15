@@ -630,19 +630,21 @@ theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState prese
 
 A pair applies only when its target's balance, with its own source and earlier inflows, fits.
 
-A later pair into the same target applies only under the same check. -/
-theorem cappedSelect_target_le (b : ValidatorIndex → Nat) (recorded : ValidatorIndex → Bool)
+A later pair into the same target applies only under the same check.
+
+The proof reads only the balance check, so it holds for any eligibility predicate. -/
+theorem cappedSelect_target_le (b : ValidatorIndex → Nat) (eligible : ValidatorIndex → Bool)
     (limit : Nat) :
     ∀ (acc l : List (ValidatorIndex × ValidatorIndex)),
       (∀ q ∈ acc, b q.2 + inflow b acc q.2 ≤ limit) →
-      ∀ q ∈ cappedSelect b recorded limit acc l,
-        b q.2 + inflow b (cappedSelect b recorded limit acc l) q.2 ≤ limit
+      ∀ q ∈ cappedSelect b eligible limit acc l,
+        b q.2 + inflow b (cappedSelect b eligible limit acc l) q.2 ≤ limit
   | acc, [], within => by simpa [cappedSelect] using within
   | acc, p :: l, within => by
     unfold cappedSelect
     split
     · rename_i holds
-      refine cappedSelect_target_le b recorded limit (acc ++ [p]) l fun q member => ?_
+      refine cappedSelect_target_le b eligible limit (acc ++ [p]) l fun q member => ?_
       have flow : ∀ x, inflow b (acc ++ [p]) x =
           inflow b acc x + if p.2 = x then b p.1 else 0 := by
         intro x
@@ -657,7 +659,7 @@ theorem cappedSelect_target_le (b : ValidatorIndex → Nat) (recorded : Validato
           simpa using within q old
       · rw [List.mem_singleton.mp new, ite_eq_left_of_eq_true _ _ (eq_true rfl)]
         omega
-    · exact cappedSelect_target_le b recorded limit acc l within
+    · exact cappedSelect_target_le b eligible limit acc l within
 
 /-! ## Excess -/
 
