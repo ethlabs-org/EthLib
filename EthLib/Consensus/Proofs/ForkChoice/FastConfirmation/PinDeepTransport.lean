@@ -427,4 +427,23 @@ theorem slashIfSlashable_fold_of_unslashed {fork : Fork} {i : ℕ} :
       subst step
       exact ⟨cleanMid, upper⟩
 
+/-- A proposer slashing that leaves position `i` unslashed lowers no balance there. -/
+theorem processProposerSlashing_of_unslashed_after {fork : Fork} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {slashing : ProposerSlashing fork}
+    (ok : processProposerSlashing config checks s slashing = .ok t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false ∧
+      actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i :=
+  slashValidator_of_unslashed_after (slashValidator_of_processProposerSlashing ok) clean
+
+/-- An attester slashing that leaves position `i` unslashed lowers no balance there. -/
+theorem processAttesterSlashing_of_unslashed_after {fork : Fork} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {slashing : AttesterSlashing preset fork}
+    (ok : processAttesterSlashing config checks s slashing = .ok t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false ∧
+      actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i :=
+  slashIfSlashable_fold_of_unslashed _ (s, false) (t, true)
+    (foldlM_slashIfSlashable_of_processAttesterSlashing ok) clean
+
 end EthLib.Consensus.Models.Network
