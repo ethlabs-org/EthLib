@@ -236,7 +236,9 @@ theorem endsCovered_deep {g : ForkedBeaconState preset}
 
 A key counts only where its rise weight `ρ` is positive, and then it is active there or idle before.
 
-Each key is in the end's input registry, and one with an assigned exit is not withdrawn there.
+A key with an assigned exit in the end's input registry is not withdrawn there.
+
+A key outside that registry is appended at the end.
 
 The keys that count are missed and slashed or idle, so `crossing_rise_sum_of_missed` bounds them. -/
 theorem gatedOutsideRise_le {g : ForkedBeaconState preset} {z : BeaconState preset .pq}
@@ -252,7 +254,6 @@ theorem gatedOutsideRise_le {g : ForkedBeaconState preset} {z : BeaconState pres
         ∃ u, z.validators.data[c.sourceIndex.toNat]? = some u ∧ u.exitEpoch ≠ FAR_FUTURE_EPOCH)
     (room : (activityFixedEpoch z).toNat < 2 ^ 64 - 1)
     (U : Finset ValidatorIndex) (ρ : ValidatorIndex → ℤ)
-    (registered : ∀ v ∈ U, v.toNat < z.validators.data.size)
     (activeOrIdle : ∀ v ∈ U, 0 < ρ v → isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
       isActiveAt z (getPreviousEpoch z) v.toNat = false)
     (held : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
@@ -284,8 +285,10 @@ theorem gatedOutsideRise_le {g : ForkedBeaconState preset} {z : BeaconState pres
     sources M (fun v member => by
       obtain ⟨inU, pos⟩ := Finset.mem_filter.mp member
       obtain ⟨-, status⟩ := slashed_or_idle_of_gated z w (activeOrIdle v inU) pos
-      have inside := registered v inU
-      refine ⟨z.validators.data[v.toNat], Array.getElem?_eq_getElem inside, ?_, ?_⟩
+      by_cases inside : v.toNat < z.validators.data.size
+      swap
+      · exact .inl (Nat.le_of_not_lt inside)
+      refine .inr ⟨z.validators.data[v.toNat], Array.getElem?_eq_getElem inside, ?_, ?_⟩
       · rcases status with flag | idle
         · left
           simpa [slashedFlagAt, Array.getElem?_eq_getElem inside] using flag

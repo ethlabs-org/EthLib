@@ -723,12 +723,13 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
                 consolidationGain z.state (getCurrentEpoch z.state + 1) c
               else 0).sum) ∧
       -- A key appended at the end rises to at most its credit and its inflow.
-      ∀ v : ValidatorIndex, z.state.validators.data.size ≤ v.toNat →
+      (∀ v : ValidatorIndex, z.state.validators.data.size ≤ v.toNat →
         effectiveAt z' v.toNat ≤ credit v.toNat +
           ((z.state.pendingConsolidations electra).data.toList.map fun c =>
             if c.targetIndex.toNat = v.toNat then
               consolidationGain z.state (getCurrentEpoch z.state + 1) c
-            else 0).sum := by
+            else 0).sum) ∧
+      reset.validators.data.size = z.state.validators.data.size := by
   intro electra
   obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
     exitAct, queue, carry, perKey, appended, sizeEq⟩ :=
@@ -764,7 +765,7 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
         ⟨w, readZ, exitSet⟩
     · exact Nat.le_refl _
   refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
-    fun v old found missed => ?_, fun v far => ?_⟩
+    fun v old found missed => ?_, fun v far => ?_, sizeEq⟩
   rotate_left
   · -- An appended key had no balance at the reset, and no queued consolidation drains it.
     have rise := appended (fun electra' c member => by
@@ -858,7 +859,7 @@ theorem not_withdrawn_of_activity_kept {f g : Fork} {z : BeaconState preset f}
 
 /-- **From PQ, keys missed at an end rise by their slack, one deposit credit and their inflow.**
 
-Each key is missed: slashed, or not active at the previous epoch.
+Each key is appended at the end, or missed: slashed, or not active at the previous epoch.
 
 Each has an exit and is not withdrawn at the end's input, or has none.
 
@@ -878,7 +879,8 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
         ∃ w, z.state.validators.data[c.sourceIndex.toNat]? = some w ∧
           w.exitEpoch ≠ FAR_FUTURE_EPOCH)
     (M : Finset ValidatorIndex)
-    (missed : ∀ v ∈ M, ∃ old, z.state.validators.data[v.toNat]? = some old ∧
+    (missed : ∀ v ∈ M, z.state.validators.data.size ≤ v.toNat ∨
+      ∃ old, z.state.validators.data[v.toNat]? = some old ∧
       (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) ∧
       ((old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
           ¬ old.withdrawableEpoch < getCurrentEpoch z.state + 1) ∨
@@ -893,7 +895,8 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
             consolidationGain z.state (getCurrentEpoch z.state + 1) c
           else 0).sum := by
   intro electra
-  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey, -⟩ :=
+  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey,
+    appended, sizeEq⟩ :=
     crossing_rise_of_missed genesis history ok pq delay next lookahead sources
   set inflow := fun v : ValidatorIndex =>
     ((z.state.pendingConsolidations electra).data.toList.map fun c =>
@@ -904,7 +907,12 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
   have each : ∀ v ∈ M, effectiveAt z' v.toNat - effectiveAt z v.toNat ≤
       (actualBalanceAt z v.toNat - effectiveAt z v.toNat) + credit v.toNat + inflow v := by
     intro v member
-    obtain ⟨old, found, miss, -⟩ := missed v member
+    rcases missed v member with far | ⟨old, found, miss, -⟩
+    · -- An appended key had no effective balance at `z`.
+      have effZ : effectiveAt z v.toNat = 0 := by
+        simp [effectiveAt, Array.getElem?_eq_none far]
+      have rise := appended v far
+      rw [effZ]; simp only [inflowDef]; omega
     have effZ : effectiveAt z v.toNat = old.effectiveBalance.toNat := by
       simp [effectiveAt, found]
     rcases perKey v old found miss with kept | top
@@ -918,9 +926,10 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
     rw [← Finset.sum_image (f := credit) (g := fun v : ValidatorIndex => v.toNat)
       (fun a _ b _ same => UInt64.toNat_inj.mp same)]
     have bound := creditSum (M.image fun v => v.toNat) (by
-      intro i member _
+      intro i member inside
       obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
-      obtain ⟨old, found, -, status⟩ := missed v inM
+      obtain far | ⟨old, found, -, status⟩ := missed v inM
+      · omega
       obtain ⟨later, readR, -⟩ := life.validators _ old found
       refine ⟨later, readR, ?_⟩
       rw [epochR]
