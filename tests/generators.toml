@@ -77,6 +77,12 @@ version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus
 source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vectors/test_pq_signing_vectors.py"
 imports = ["eth_consensus_specs"]
 
+[generators."pq pyspec weak subjectivity period"]
+computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote at the mainnet preset; each case is a state with a full core and orbit and the period that its compute_weak_subjectivity_period returns, with the churn limits it reads"
+version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vectors/test_pq_ws_period_vectors.py"
+imports = ["eth_consensus_specs", "snappy"]
+
 [generators."pq pyspec reftests"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests and three of its Heze tests, with XMSS in py-lean-pq"
 version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
@@ -356,6 +362,10 @@ generator = "pq pyspec signature lists"
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/pq/**/pyspec_tests/**", "minimal/heze/**/pyspec_tests/**"]
 generator = "pq pyspec reftests"
+
+[[directories."tests/consensus/pq"]]
+cases = ["mainnet/pq/weak_subjectivity/**"]
+generator = "pq pyspec weak subjectivity period"
 
 [[directories."tests/consensus/light_client"]]
 cases = ["**"]

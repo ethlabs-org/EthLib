@@ -9,6 +9,88 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The weak subjectivity period at PQ is covered over its churn epochs (pq-orbit-swarm task 415)
+
+**Over the churn epochs of the returned period (P − 256), the drift bound read directly leaves at least 25.17% of core stake accountable for conflicting finality at a capped ring on mainnet presets, and at least 24.17% with a 32 ETH orbit.**
+Both exceed the 23.33% that a 10% safety decay asks. They hold under the premises of `accountableDriftBoundPq`, with the entry bank at its bound, before the observed terms.
+Subtract the weighted observed terms as a share of core stake: (4 · queued core exits + 2 · opening rotation + 4 · carried excess + 4 · opening deficit + 2 · larger tail balance charges + slashed core stake) / 3C. The tail balance charges are observed until pq-orbit-swarm task 459 prices them.
+The figures already include the fixed 1 ETH increment, which no observation can set to zero.
+**The period theorem alone gives less: about 23.17% at a capped ring**, below 23.33% by its fixed one-time charges, before the same observed terms and its churn-variation term `W · churnShortfall δ(x)`, which is zero at both reference states.
+
+**Status: proved; premises not yet witnessed (pq-orbit-swarm task 438).**
+
+Two theorems in [WsPeriod](EthLib/Consensus/Proofs/AccountableSafetyPq/WsPeriod.lean) give the two readings. Both take the premises of `accountableDriftBoundPq` and the core total `T` at the shared state `x`. Both conclude their margin, or hash evidence, or a legacy key collision.
+
+```text
+accountable_share_direct, any window W:
+  T ≤ 3 · stake(accountableKeys) + directChargesPq W + directObservedPq
+  directChargesPq W = W · (6 · pinExitChurn + 4 · pinConsolidationChurn)
+                    + 14 · MAX_EFFECTIVE_BALANCE_ELECTRA + 4 · windowTerm · CORE_SIZE + increment
+
+accountable_safety_of_wsPeriodPq, W ≤ P − 256, with the period and churn read at x:
+  (100 − 3 · SAFETY_DECAY) · T ≤ 300 · stake(accountableKeys) + 100 · wsChargesPq
+```
+
+- **The direct reading** keeps the drift bound's own charge over the window, 4,096 ETH per epoch on mainnet. The mainnet shares evaluate it (`directShare_mainnet`); the reference states are examples, not premises.
+- **The period theorem** pays the window's churn out of the period's own allowance, `6 · W · δ(x) ≤ 0.3 · T`, and keeps only the shortfall of that allowance against the drift bound's rates. So its fixed charges are those of `directChargesPq` at zero epochs, 71,681 ETH on mainnet, and its share is (70 · C − 100 · 71,681 ETH) / (300 · C), about 23.17% (`periodShare_mainnet`).
+- **The reference set is the current core, and the total is the core's stake**, as the spec's period reads it. Neither theorem instantiates nor cites `accountable_safety_of_weakSubjectivityPeriod`, which holds before PQ only ([entry](#the-weak-subjectivity-safety-theorems-hold-before-pq-only-pq-orbit-swarm-task-444)).
+- **`accountable` is the stake of `accountableKeys`, and every charge is named**; there is no free excess.
+- **`T` against the drift bound.** The drift bound bounds the unslashed current core by key, while `getTotalCoreBalance` counts every core position. `totalCore_le_refKeys` proves `T ≤ stake(refKeys x) + slashedRefStake x + EFFECTIVE_BALANCE_INCREMENT`, from distinct keys. `slashedRefStake` is the stake of the current core's slashed keys.
+
+### The charges
+
+`wsChargesPq` is the sum of these terms, each read at `x` or on the two tails:
+
+- the churn-variation term `W · churnShortfall c`, below;
+- `2 · coreEntryBankAt x + 8 · MAX_EFFECTIVE_BALANCE_ELECTRA + 4 · windowQueuedCoreExitStake x high`, the one-time part of twice the membership budget;
+- twice `coreBalanceBudget x high`: four times the window term per reference key, 43,008 ETH at 7,168 keys, and four times `openingDeficit x`;
+- twice `openingRotation x`, and four times `pinCarryExcess x`;
+- twice the larger tail's `derivedBalanceCharges`, observed until task 459;
+- `slashedRefStake x` and one increment.
+
+The direct reading's `directChargesPq` and `directObservedPq` carry the same terms, with the window's churn at the drift bound's rates in place of the shortfall.
+The entry bank is at most 3 · `MAX_EFFECTIVE_BALANCE_ELECTRA` from genesis (`Run.coreEntryWithin`), and the core holds at most `CORE_SIZE` reference keys (`card_refKeys_le`), so neither needs a premise: on mainnet, twice the bank is at most 12,288 ETH and the window terms at most 43,008 ETH.
+
+### Churn variation is an explicit term
+
+The drift bound charges departures at the capped-ring rates, `pinExitChurn` and `pinConsolidationChurn`, not at the limits read over the window. So the theorem needs no premise that the window's limits stay at or below the checkpoint's.
+The only gap is the period's own reading at `x`: over its churn epochs the period pays `6 · δ(x)` per epoch, where the drift bound charges `6 · pinExitChurn + 4 · pinConsolidationChurn`.
+`churnShortfall c` is that difference, truncated at zero, and the charge carries it for each window epoch.
+
+- On mainnet the per-epoch shortfall is zero exactly when δ(x) is at least 682.666666667 ETH, to the Gwei, where 6δ reaches 4,096 ETH (`churnShortfall_mainnet_eq_zero`).
+- At a capped ring δ(x) is about 853.33 ETH, so 6δ is just under 5,120 ETH; with a 32 ETH orbit it is about 758.33 ETH, so 6δ is just under 4,550 ETH. The term is zero at both reference reads (`gloasWeightedChurn_capped`, `gloasWeightedChurn_orbit32`, `churnShortfall_mainnet_reference`), not at every mainnet checkpoint.
+- It is positive at a checkpoint whose active stake puts δ(x) below that threshold, such as a low-stake ring, unless W is zero.
+
+### The 256 epochs
+
+The theorem asks `windowEpochs x fin(b) ≤ P − 256`: the conflict is finalized within the period's churn epochs. Over the last 256 epochs (`MIN_VALIDATOR_WITHDRAWABILITY_DELAY`) it claims nothing.
+The drift bound charges a key when it leaves the core, not when it becomes withdrawable. So it cannot count a key that exited in those epochs, and is still slashable, as accountable.
+
+**A property that breaks: the full period is not covered by these statements.** At W = P the period theorem does not apply. The direct theorem still applies, but its reference lower bounds before observed deductions are about 22.79% and 21.80%, below 23.33%; this does not show a safety failure (`directShare_fullPeriod_mainnet`). Crediting the delay needs a statement about slashability rather than core membership, which pq-orbit-swarm task 415 leaves to a follow-up.
+
+### Mainnet figures
+
+Each is decided in Lean in [WsPeriod](EthLib/Consensus/Proofs/AccountableSafetyPq/WsPeriod.lean), from `Config.mainnet` and `Preset.mainnet`.
+The core is `CORE_SIZE` maximal balances, 14,680,064 ETH (`capCoreMainnet`), and the observed terms are zero.
+
+| State | δ(x) | P | W = P − 256 | Direct charges at W | Direct share at W | Direct share at P |
+| --- | --- | --- | --- | --- | --- | --- |
+| Capped ring, 16,777,216 ETH active | about 853.33 ETH | 1,116 | 860 | 3,594,241 ETH | at least 25.17% | 22.79% to 22.80% |
+| Orbit at 32 ETH, 14,712,832 ETH active | about 758.33 ETH | 1,223 | 967 | 4,032,513 ETH | at least 24.17% | 21.79% to 21.80% |
+
+- The direct charges at W are `directChargesPq` (4,096 · W + 28,672 + 43,008 + 1 ETH), and the share is (C − charges) / 3C (`directShare_mainnet`, `directShare_fullPeriod_mainnet`). W is the period less `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` (`wsWindowsMainnet`).
+- The period theorem's own share at a capped ring is about 23.17%, with the shortfall zero (`periodShare_mainnet`).
+- The periods are pinned as known answers from pyspec at eda0e51e7: `tests/consensus/pq/mainnet/pq/weak_subjectivity/period`, run by the family `pq-ws-period`, which checks EthLib's period and the six values it reads. `balanceChurnPeriod_mainnet` decides the same periods in Lean.
+
+### The heavy-orbit control
+
+`wsHeavyOrbit_control` takes a capped ring with zero turnover. There the orbit's 2,097,152 ETH is over 7.5% of the core's 14,680,064 ETH, so the old theorem's `change` premise fails by `weakSubjectivityChange_not_of_heavyOrbit`, while the new churn term is zero.
+Every other term of `wsChargesPq` reads core keys at `x` or the tails, so at zero turnover only the budgets remain. The control is arithmetic; it witnesses no premise of the new theorem.
+
+### What it supersedes
+
+`safetyMargin_of_entryCarry` stays, marked superseded ([entry](#core-entry-credit-and-the-weak-subjectivity-window)). Its `budget` premise puts both branches' observed departed sums on the left, which the drift bound does not bound, so its free `excess` cannot be discharged. The new theorem prices replacement through the membership law instead.
+
 ## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
 
 **Status: proved; two statement changes, one field each.**
@@ -629,7 +711,7 @@ For a full 1,024-seat orbit together with a full 7,168-seat core averaging 2,048
 Contradicting the quantified premise needs a justified `c` in the interval, which a finalized endpoint provides; so the control does not refute the old implication, and it does not certify a reachable fork conflict.
 The control is the risk register's, posted on pq-orbit-swarm task 415.
 Taking `V c` as core and orbit does not rescue the theorems: that needs two thirds of all attesters, which the spec does not ask, and the orbit is redrawn every epoch.
-The PQ route of pq-orbit-swarm task 415 (`safetyMargin_of_entryCarry`, `AccountableDriftBoundPq`) reads core stake only and is not affected.
+The PQ route of pq-orbit-swarm task 415, `accountable_safety_of_wsPeriodPq` and `accountable_share_direct` on `accountableDriftBoundPq`, reads core stake only and is not affected.
 The theorems were not PQ headlines in the [premise witnesses](#premise-witnesses-of-the-pq-headlines) table, and they no longer apply at PQ, so the table gains no row.
 
 The leak stake theorems get the same treatment, for the same mismatch of totals.
@@ -986,6 +1068,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
+| [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
@@ -7225,7 +7308,7 @@ Each stake uses the effective balances at its update. The bounds apply separatel
 `DirectSafety.replacementCharge_pair_le` counts twice the displaced stake plus the admitted stake on each branch. In those units the two branches can spend six times the common opening credit, less three times the sum of their closing credits.
 `DirectSafety.safetyMargin_of_entryCarry` uses `Run.coreEntryWithin` from genesis to charge at most two validator caps in stake units.
 
-**OPEN: the weak subjectivity proof still owes `overlap` and `budget`.** The theorem takes `accountable`, `other` and `excess` as free natural numbers. A large enough `excess` makes the margin trivial. The result isolates the opening-credit charge.
+**Superseded by `accountable_safety_of_wsPeriodPq` and `accountable_share_direct` (pq-orbit-swarm task 415, [entry](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415)).** `safetyMargin_of_entryCarry` takes `accountable`, `other` and `excess` as free natural numbers, and a large enough `excess` makes the margin trivial. Its `budget` cannot be discharged without `excess`: both branches' observed departed sums sit in it, and the drift bound does not bound them. The new theorem charges replacement through the membership law, with every term named. This theorem stays until a later cleanup task removes it.
 
 - `overlap` needs a two-branch proof from conflicting finality. The reference core stake must fit three times the accountable stake (`accountable`), both replacement charges and `other`, the charge for repricing and all losses outside replacement.
 - `budget` requires `other` plus three times both branches' combined entry limits and departure credits to fit `6 * E * churn + excess`. Here `E` is the period less the withdrawal delay, `churn` is the checkpoint's weighted churn and `excess` covers the amount above that allowance. Exit churn does not bound slashed departures.
