@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
+public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 
 /-!
 # How long an accountable key stays slashable at PQ
@@ -71,24 +72,54 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
       · exact absurd before.1 entered
 
 
-/-- **A processed attestation targets the epoch of its slot, and its slot is not after the state.**
+/-- **A position that cast an accepted vote cannot withdraw until the delay after its target.**
 
-`process_attestation` checks both at every fork. -/
-theorem processAttestation_slot {fork : Fork} {state after : BeaconState preset fork}
-    {parentSlot : Slot}
-    {attestation : Attestation preset fork}
-    (ok : processAttestation config checks state parentSlot attestation = .ok after) :
-    attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
-      attestation.data.slot.toNat ≤ state.slot.toNat := by
-  by_cases altair : .altair ≤ fork
-  · rw [processAttestation_of_altair altair, processAttestationAltair_eq_ok_iff] at ok
-    obtain ⟨⟨-, target, early, -⟩, -⟩ := ok
-    exact ⟨target, by omega⟩
-  · simp only [processAttestation, altair, ↓reduceDIte, bind_ok_iff] at ok
-    obtain ⟨u1, -, u2, slotEpoch, earliest, earliestOk, u3, early, -⟩ := ok
-    rw [ensure_ok_iff] at slotEpoch early
-    simp only [liftAccessor, liftArith, mapError_ok_iff, Uint64.addChecked_ok_iff] at earliestOk
-    have := UInt64.le_iff_toNat_le.mp early
-    exact ⟨slotEpoch, by omega⟩
+Take a run from genesis and a vote for the data `d` that one of its blocks accepted.
+
+The bound is `d.target.epoch + 1 + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or the far future.
+
+It holds at the end of the run for the voting position, unless its exit is the PQ fork epoch. -/
+theorem withdrawable_of_accepted (window : RingWindow preset) (caps : CapOrder preset)
+    (fits : config.UpgradeDelayFits)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {g y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (run : Run config checks g y) {key : BLSPubkey} {d : AttestationData}
+    (accepted : run.Accepted key d) :
+    ∃ (i : Nat) (w : Validator), y.state.validators.data[i]? = some w ∧
+      (w.exitEpoch ≠ config.PQ_FORK_EPOCH →
+        d.target.epoch.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+          w.withdrawableEpoch.toNat ∨ w.withdrawableEpoch = FAR_FUTURE_EPOCH) := by
+  obtain ⟨x0, y0, step, member, i, v, vote, -, -⟩ := accepted
+  obtain ⟨pre, post, -⟩ := run.contains_split step member
+  cases step with
+  | slot ok => simp [Step.votes] at vote
+  | @block fork before after engine signed due applied =>
+    obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps applied
+    obtain ⟨attestation, included, dataEq, indices, indicesOk, iMem⟩ := vote
+    obtain ⟨-, -, -, -, -, -, -, recent, slotEpoch, -⟩ :=
+      processBlock_attestation_checked apart blockRun.processedOk included
+    -- The attesting sets are well formed at the state before the block.
+    have early : g.fork < .pq := by rw [genesis.phase0]; decide
+    have sets := Run.attestingSetsWellFormed window.seedRoom pre (.of_lt early _)
+    have activeBefore := isActiveAt_of_getAttestingIndices indicesOk iMem sets.inRange sets.active
+    simp only at dataEq
+    rw [← slotEpoch, ← dataEq] at activeBefore
+    -- The target is at most the current epoch, so activity there is fixed by the state.
+    have targetLe : d.target.epoch ≤ activityFixedEpoch before := by
+      refine UInt64.le_trans ?_ (getCurrentEpoch_le_activityFixedEpoch before)
+      rw [dataEq]
+      rcases recent with previous | current
+      · rw [previous]
+        exact UInt64.le_iff_toNat_le.mpr (by rw [getPreviousEpoch_toNat]; omega)
+      · exact UInt64.le_of_eq current
+    -- The rest of the run keeps that activity, or lowers the exit to the PQ fork epoch.
+    have kept := ((Run.nil.snoc (Step.block engine signed due applied)).append post).activeKeptTo
+    rcases kept d.target.epoch targetLe i.toNat with same | ⟨-, -, later, laterFound, laterExit⟩
+    · rw [← same] at activeBefore
+      obtain ⟨w, foundY, activeW⟩ := isActiveAt_eq_true_iff.mp activeBefore
+      exact ⟨i.toNat, w, foundY, fun notFell =>
+        withdrawable_of_active run genesis caps fits delay foundY activeW (fun _ => notFell)⟩
+    · exact ⟨i.toNat, later, laterFound, fun notFell => absurd laterExit notFell⟩
 
 end EthLib.Consensus.DirectSafety
