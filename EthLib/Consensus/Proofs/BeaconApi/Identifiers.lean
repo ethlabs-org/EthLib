@@ -12,6 +12,8 @@ public import EthLib.Serialization.Proofs.Ssz.Codec.JsonLaws
 
 Each identifier reads back from its text, and a text that is no identifier gives code 400.
 
+A validator index or a 48-byte key reads back at every fork, and a 40-byte key only from PQ.
+
 The head that the API names is the head of the fork choice.
 
 A slot names the block at that slot on the chain of the head.

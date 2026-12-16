@@ -7860,6 +7860,7 @@ It checks values against an oracle written apart from EthLib: a Gloas payload wr
 
 A path names a state, a block or a validator by an identifier (`Consensus/BeaconApi/Identifiers.lean`).
 `parseStateId_print`, `parseBlockId_print` and `parseValidatorId_print` (`Consensus/Proofs/BeaconApi/Identifiers.lean`) show that each identifier reads back from its text.
+A validator index or a 48-byte key reads back at every fork, and a 40-byte key only from PQ; `parseValidatorId_xmss_of_lt_pq` shows that before PQ its text gets code 400.
 `parseStateId_error_code`, `parseBlockId_error_code` and `parseValidatorId_error_code` show that a text that is no identifier gets code 400.
 `resolveBlockId_head` shows that the head of the API is the head of the fork choice, `getHead`.
 `resolveBlockId_slot` shows that a slot names a known block at that slot, the ancestor of that head at the slot.
