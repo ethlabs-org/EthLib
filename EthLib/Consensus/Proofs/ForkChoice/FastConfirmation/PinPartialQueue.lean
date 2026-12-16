@@ -672,4 +672,15 @@ theorem canRequest_activated {fork : Fork} {s : BeaconState preset fork} {v : Va
     rw [far] at this
     omega
 
+/-- An empty run pays nothing from the queue. -/
+theorem Run.pinPartialPaid_nil {x : ForkedBeaconState preset} (v : ValidatorIndex) :
+    (Run.nil : Run config checks x x).pinPartialPaid v = 0 := by
+  simp [Run.pinPartialPaid, runQueuePaid]
+
+/-- A slot step pays nothing from the queue: only blocks run the withdrawals. -/
+theorem Run.pinPartialPaid_slot {x y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks x = .ok y) (v : ValidatorIndex) :
+    (Run.nil.snoc (Step.slot ok)).pinPartialPaid v = 0 := by
+  simp [Run.pinPartialPaid, runQueuePaid, stepQueuePaid]
+
 end EthLib.Consensus

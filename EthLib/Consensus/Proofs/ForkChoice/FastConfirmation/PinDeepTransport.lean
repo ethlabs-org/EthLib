@@ -1141,4 +1141,35 @@ theorem _root_.EthLib.Consensus.Run.idleDue_le_pinPartialPaid {x y : ForkedBeaco
   unfold idleDue
   split <;> omega
 
+/-- **A run stays in its first epoch, or splits at its last epoch-crossing slot.**
+
+After that slot, the run's last epoch is one segment, and the queue payments add over the split. -/
+theorem _root_.EthLib.Consensus.Run.epochSegment {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) :
+    getCurrentEpoch y.state = getCurrentEpoch x.state ∨
+      ∃ (m0 m : ForkedBeaconState preset) (r0 : Run config checks x m0)
+        (_ : advanceSlotAcross config checks m0 = .ok m) (seg : Run config checks m y),
+        getCurrentEpoch m0.state < getCurrentEpoch m.state ∧
+          getCurrentEpoch y.state = getCurrentEpoch m.state ∧
+          ∀ v, run.pinPartialPaid v = r0.pinPartialPaid v + seg.pinPartialPaid v := by
+  induction run with
+  | nil => exact .inl rfl
+  | @snoc middle last pre step ih =>
+    have split : ∀ v, (pre.snoc step).pinPartialPaid v =
+        pre.pinPartialPaid v + (Run.nil.snoc step).pinPartialPaid v := fun v =>
+      Run.pinPartialPaid_append pre (Run.nil.snoc step) v
+    by_cases cross : getCurrentEpoch middle.state < getCurrentEpoch last.state
+    · obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing cross
+      refine .inr ⟨middle, last, pre, ok, .nil, cross, rfl, fun v => ?_⟩
+      rw [split v, Run.pinPartialPaid_slot ok v, Run.pinPartialPaid_nil]
+    · have sameE : getCurrentEpoch last.state = getCurrentEpoch middle.state :=
+        UInt64.le_antisymm (UInt64.not_lt.mp cross)
+          (currentEpoch_le_of_chainSteps (.single step.chainStep))
+      rcases ih with first | ⟨m0, m, r0, ok, seg, crossed, segE, paid⟩
+      · exact .inl (sameE.trans first)
+      · refine .inr ⟨m0, m, r0, ok, seg.snoc step, crossed, sameE.trans segE, fun v => ?_⟩
+        have segSplit := Run.pinPartialPaid_append seg (Run.nil.snoc step) v
+        simp only [Run.append] at segSplit
+        rw [split v, paid v, segSplit, Nat.add_assoc]
+
 end EthLib.Consensus.Models.Network
