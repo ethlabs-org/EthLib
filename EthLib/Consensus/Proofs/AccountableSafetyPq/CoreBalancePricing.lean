@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
 public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
+public import EthLib.Consensus.Proofs.Transition.BlockCredits
 import EthLib.Consensus.Proofs.StakeFall.Ledger
 import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 
@@ -1176,5 +1177,60 @@ theorem Run.penalties_sum_le_card_orbit {checks : SignatureChecks} {g : ForkedBe
           rw [Finset.sum_const, smul_eq_mul]
   · intro m pre _ _ late set read
     exact orbitWeight_le_orbitSize genesis (history.append pre) caps late read _
+
+/-! ## Proposer credits: each attestation's credit is paid by the flags it sets -/
+
+/-- **From Altair, an attestation's rises over positions `S`, times 448, are paid by its flags.**
+
+An attestation raises only its proposer's balance, by its credit (`attestation_credit`).
+
+So the rises over `S` are at most that credit, and 448 times it is at most the flag growth.
+
+The positions of `S` fit a validator index. -/
+theorem attestation_rises_le_flags {f : Fork} (altair : .altair ≤ f)
+    {checks : SignatureChecks} {s t : BeaconState preset f} {att : Attestation preset f}
+    {parent : Slot} (ok : processAttestation config checks s parent att = .ok t)
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat}
+    (big : 2 ^ 64 ≤ count) (members : BlockCredits.MembersActive s)
+    (reads : ∀ (index : ValidatorIndex) (total reward : Gwei) (target : Epoch),
+      (target = getPreviousEpoch s ∨ target = getCurrentEpoch s) →
+      isActiveAt s target index.toNat = true →
+      (∃ config : Config, getBaseRewardTotal config s = .ok total) →
+      attesterRewardAt s total index target = .ok reward → reward.toNat ≤ base index.toNat) :
+    (∑ i ∈ S, (actualBalanceAt ⟨f, t⟩ i - actualBalanceAt ⟨f, s⟩ i)) * 448 +
+        recentFlagSum s altair base count ≤ recentFlagSum t altair base count := by
+  obtain ⟨proposer, credit, -, ledger, flags⟩ := BlockCredits.attestation_credit altair ok
+  have paid := flags base big members reads
+  have denominator : (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) *
+      WEIGHT_DENOMINATOR.toNat / PROPOSER_WEIGHT.toNat = 448 := by decide
+  rw [denominator] at paid
+  -- Only the proposer's position rises, by at most the credit.
+  have each : ∀ i ∈ S, actualBalanceAt ⟨f, t⟩ i - actualBalanceAt ⟨f, s⟩ i ≤
+      if i = proposer.toNat then credit else 0 := by
+    intro i member
+    have same : (UInt64.ofNat i).toNat = i := UInt64.toNat_ofNat_of_lt' (fits i member)
+    have up : actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i +
+        if UInt64.ofNat i = proposer then credit else 0 := by
+      have raw := ledger.up (UInt64.ofNat i)
+      simp only [Pi.zero_apply, Nat.add_zero, same] at raw
+      exact raw
+    by_cases here : i = proposer.toNat
+    · have back : UInt64.ofNat i = proposer := by
+        rw [here]
+        exact UInt64.ofNat_toNat
+      simp only [back, ↓reduceIte] at up
+      split <;> omega
+    · have other : UInt64.ofNat i ≠ proposer := fun eq => here (eq ▸ same.symm)
+      simp only [other, ↓reduceIte, Nat.add_zero] at up
+      split <;> omega
+  have total : ∑ i ∈ S, (actualBalanceAt ⟨f, t⟩ i - actualBalanceAt ⟨f, s⟩ i) ≤ credit :=
+    (Finset.sum_le_sum each).trans (by
+      rw [Finset.sum_ite_eq']
+      split <;> omega)
+  calc (∑ i ∈ S, (actualBalanceAt ⟨f, t⟩ i - actualBalanceAt ⟨f, s⟩ i)) * 448 +
+        recentFlagSum s altair base count
+      ≤ credit * 448 + recentFlagSum s altair base count :=
+        Nat.add_le_add_right (Nat.mul_le_mul_right 448 total) _
+    _ ≤ recentFlagSum t altair base count := paid
 
 end EthLib.Consensus
