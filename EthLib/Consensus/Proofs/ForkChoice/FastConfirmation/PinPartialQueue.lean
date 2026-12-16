@@ -528,4 +528,79 @@ theorem Run.pinPartialPaid_le_due_of_pq {x y : ForkedBeaconState preset}
       (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList :=
   Nat.le_of_add_right_le (run.pinPartialPaid_net_of_pq pq cutoff short endpoint v)
 
+/-- **From PQ, over a run inside one epoch, the recorded queue payments are at most
+`Run.pinPartialPaid`.**
+
+A block records what the queue pays at its withdrawals pass, which is what the run counts.
+
+A slot inside the epoch records only fork-upgrade events, which the queue does not pay. -/
+theorem Run.partialPaid_le_pinPartialPaid_of_same_epoch {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (DirectSafety.BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events) (i : ℕ) :
+    (events.map (StakeFall.partialPaid i)).sum ≤ run.pinPartialPaid (UInt64.ofNat i) := by
+  unfold Run.pinPartialPaid
+  induction run generalizing events with
+  | nil =>
+    simp only [Run.balanceEvents, pure, Except.pure, Except.ok.injEq] at replayed
+    simp [← replayed]
+  | @snoc middle last pre step ih =>
+    have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (same ▸ step.chainStep.currentEpoch_le)
+        (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have middlePq := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    -- The step records at most what the run counts for it.
+    have stepBound : ∀ stepEvents, step.balanceEvents = .ok stepEvents →
+        (stepEvents.map (StakeFall.partialPaid i)).sum ≤ stepQueuePaid step (UInt64.ofNat i) := by
+      cases step with
+      | block engine signed due ok =>
+        rename_i f s t
+        intro stepEvents stepOk
+        have gloas : Fork.glamsterdam ≤ f := Nat.le_trans (by decide) middlePq
+        have replay := Step.balanceEvents_block_gloas gloas stepOk
+        obtain ⟨applied, -⟩ := applySignedBlock_steps ok
+        obtain ⟨_, _, started, -, -, -⟩ := processBlock_operationsInput applied.processedOk
+        obtain ⟨blockRun, -⟩ := started.exists_run
+        have stateOk : withdrawalState (config := config) (checks := checks) s signed.message =
+            .ok blockRun.headed := by
+          simp only [withdrawalState, gloas, ↓reduceDIte, blockRun.parentedOk gloas, bind,
+            Except.bind, blockRun.headedOk]
+        have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) middlePq
+        rw [PinPartialQueue.gloasBlock_partialPaid middlePq replay stateOk i]
+        simp only [stepQueuePaid, blockQueuePaid, queuePaidOf, electra, ↓reduceDIte, stateOk,
+          Except.map, Except.toOption, Option.getD_some, Nat.le_refl]
+      | slot ok =>
+        intro stepEvents stepOk
+        obtain ⟨_, _, crossings, -, -, -, crossingOk, kept | boundary⟩ :=
+          Step.balanceEvents_slot_any_fork ok stepOk
+        · refine Nat.le_of_eq (List.sum_eq_zero fun n mem => ?_)
+          obtain ⟨e, member, rfl⟩ := List.mem_map.mp mem
+          have crossed := DirectSafety.upgradeBalanceReplay_crossing crossingOk e
+            (kept.2 ▸ member)
+          simp [StakeFall.partialPaid, crossed]
+        · -- The slot after the step is in the same epoch, so it does not start one.
+          exfalso
+          obtain ⟨_, _, _, _, -, -, -, -, -, -, -, -, -, next, sum, -, last', -⟩ := boundary
+          have atNat := congrArg UInt64.toNat last'
+          simp only [UInt64.toNat_mod, UInt64.toNat_zero, sum] at atNat
+          have eq := congrArg UInt64.toNat (same.trans midEpoch.symm)
+          simp only [getCurrentEpoch_toNat] at eq
+          have succ := (advanceSlotAcross_cases ok).1
+          have after := Nat.mod_add_div last.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+          have before := Nat.mod_add_div middle.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+          rw [eq, succ] at after
+          omega
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have priorBound := ih midEpoch priorOk
+    simp only [runQueuePaid]
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨stepEvents, stepOk, rfl⟩ := rest
+      simp only [List.map_append, List.sum_append]
+      exact Nat.add_le_add priorBound (stepBound stepEvents stepOk)
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      exact rest ▸ Nat.le_add_right_of_le priorBound
+
 end EthLib.Consensus
