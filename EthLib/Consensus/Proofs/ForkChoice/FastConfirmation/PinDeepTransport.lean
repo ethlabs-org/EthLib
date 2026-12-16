@@ -233,4 +233,48 @@ theorem dueAmount_eq_zero_of_not_dueMember {pulled fin : BeaconState preset .pq}
   rw [empty]
   rfl
 
+/-- **A pass of deltas with no penalty at `i` records no fall at `i`.**
+
+Each step records a reward, which `penaltyFall` ignores, and a penalty at one index.
+
+That penalty is `0` at `i`, and a penalty elsewhere keeps the balance at `i`. -/
+theorem replayDeltas_penaltyFall_zero {fork : Fork} (source : DirectSafety.BalanceSource)
+    (deltas : Array Gwei × Array Gwei) {i : ℕ} (zero : deltas.2.getD i 0 = 0)
+    {pre post : DirectSafety.BalanceReplay preset fork}
+    (held : ∀ e ∈ pre.2, StakeFall.penaltyFall i e = 0)
+    (ok : DirectSafety.replayDeltas source deltas pre = .ok post) :
+    ∀ e ∈ post.2, StakeFall.penaltyFall i e = 0 := by
+  unfold DirectSafety.replayDeltas at ok
+  refine foldlM_ok_invariant (fun r : DirectSafety.BalanceReplay preset fork =>
+      ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0) (fun r k r' prior step => ?_) held ok
+  simp only [bind_ok_iff] at step
+  obtain ⟨index, indexOk, mid, rewardOk, penaltyOk⟩ := step
+  have indexNat : index.toNat = k := by
+    cases h : Uint64.ofNatChecked k with
+    | error err => simp [liftAccessor, liftArith, Except.mapError, h] at indexOk
+    | ok a =>
+      simp only [liftAccessor, liftArith, Except.mapError, h, Except.ok.injEq] at indexOk
+      subst indexOk
+      exact (Uint64.ofNatChecked_ok_iff.mp h).2
+  simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at rewardOk penaltyOk
+  obtain ⟨_, -, s1, s1Ok, rfl⟩ := rewardOk
+  obtain ⟨_, -, s2, s2Ok, rfl⟩ := penaltyOk
+  intro e member
+  simp only [List.mem_append, List.mem_singleton] at member
+  rcases member with (old | rfl) | rfl
+  · exact prior e old
+  · simp [StakeFall.penaltyFall]
+  · simp only [StakeFall.penaltyFall]
+    split
+    · have down := actualBalanceAt_decreaseBalance (liftAccessor_ok.mp s2Ok) i
+      by_cases here : k = i
+      · subst here
+        rw [zero] at down
+        simp only [indexNat, ↓reduceIte, UInt64.toNat_zero, Nat.sub_zero] at down
+        omega
+      · simp only [indexNat, here, ↓reduceIte, Nat.sub_zero] at down
+        omega
+    · rfl
+
 end EthLib.Consensus.Models.Network
