@@ -368,4 +368,111 @@ theorem held_of_read {pq : .pq ≤ fork} {g : ForkedBeaconState preset}
 
 end PinBranchUpdates
 
+/-- **A member that leaves a ledger's next core was dropped active, or is inactive by the end.**
+
+`Run.CoreLedger.departed` finds the update that dropped it.
+
+If the member is inactive at the epoch that update writes, it was active one epoch before.
+
+So its exit falls in between.
+
+Both epochs are within the update's fixed epoch, so the run's end keeps that exit.
+
+So the member is inactive at the end from that epoch on. -/
+theorem Run.CoreLedger.leaves (window : RingWindow preset) {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) {pq : .pq ≤ fork} {source state : BeaconState preset fork}
+    (toSource : Run config checks g ⟨fork, source⟩)
+    {run : Run config checks ⟨fork, source⟩ ⟨fork, state⟩} {churn : ℕ}
+    {updates : List (BeaconState preset fork)} {v : ValidatorIndex}
+    (ledger : Run.CoreLedger pq run state churn updates)
+    (start : v ∈ heldCore pq source (getCurrentEpoch source + 1))
+    (gone : v ∉ heldCore pq state (getCurrentEpoch state + 1)) :
+    ∃ i, ∃ h : i < updates.length,
+      v ∈ updateRead pq updates[i] ∧ v ∉ updateWritten config pq updates[i] ∧
+      ((∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
+          isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true) ∨
+        ∀ t : Epoch, (getCurrentEpoch source).toNat + i + 2 ≤ t.toNat →
+          isActiveAt state t v.toNat = false) := by
+  obtain ⟨i, h, read, notWritten⟩ := ledger.departed start gone
+  refine ⟨i, h, read, notWritten, ?_⟩
+  by_cases active : ∃ validator, updates[i].validators.data[v.toNat]? = some validator ∧
+      isActiveValidator validator (getCurrentEpoch updates[i] + 2) = true
+  · exact .inl active
+  right
+  intro t lo
+  have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  have epochU := ledger.epochAt i h
+  have tBound : t.toNat < 2 ^ 64 := UInt64.toNat_lt _
+  obtain ⟨m, input, epochM, ⟨toM⟩⟩ := ledger.onRun i h
+  obtain ⟨-, sets, kept, -, ⟨toLast⟩⟩ := input.facts pq
+  have seed := window.seedRoom
+  rw [window.lookahead, UInt64.toNat_one] at seed
+  unfold updateRead heldCore at read
+  rw [sets] at read
+  set e1 := getCurrentEpoch updates[i] + 1 with he1
+  set e2 := getCurrentEpoch updates[i] + 2 with he2
+  have e1Nat : e1.toNat = (getCurrentEpoch source).toNat + i + 1 := by
+    rw [he1, UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+    omega
+  have e2Nat : e2.toNat = (getCurrentEpoch source).toNat + i + 2 := by
+    rw [he2, UInt64.toNat_add, show (2 : UInt64).toNat = 2 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+    omega
+  have mNat : (getCurrentEpoch m).toNat = (getCurrentEpoch source).toNat + i := by
+    rw [epochM]; exact epochU
+  have fixedNat := activityFixedEpoch_toNat m
+  have e1Fixed : e1 ≤ activityFixedEpoch m := UInt64.le_iff_toNat_le.mpr (by
+    rw [fixedNat]
+    exact Nat.le_min.mpr ⟨by omega, by omega⟩)
+  have e2Fixed : e2 ≤ activityFixedEpoch m := UInt64.le_iff_toNat_le.mpr (by
+    rw [fixedNat]
+    exact Nat.le_min.mpr ⟨by omega, by omega⟩)
+  -- The member is in the core of `e1` at `m`, so it is active there at `m`.
+  have wellFormed := (toSource.append toM).attestingSetsWellFormed window.seedRoom
+    (AttestingSetsWellFormed.of_lt early g.state)
+  have activeM : isActiveAt m e1 v.toNat = true := by
+    cases readOk : getAttestingSet m pq e1 with
+    | error _ =>
+      rw [readOk] at read
+      simp at read
+    | ok set =>
+      rw [readOk] at read
+      have inMembers : v ∈ set.members := by
+        simp only [AttestingSet.members_eq_mergeSort]
+        exact (List.mergeSort_perm _ _).mem_iff.mpr
+          (List.mem_append_left _ (List.mem_toFinset.mp read))
+      have inside := wellFormed.inRange pq e1 set readOk v inMembers
+      have found := Array.getElem?_eq_getElem inside
+      exact isActiveAt_eq_true_iff.mpr ⟨_, found,
+        wellFormed.active pq e1 set readOk v inMembers _ found⟩
+  have keptRun := activeKept_of_chainSteps_of_pq toLast.chainSteps pq
+  have activeL : isActiveAt state e1 v.toNat = true := by
+    rw [keptRun e1 e1Fixed]
+    exact activeM
+  obtain ⟨w, foundL, activeW⟩ := isActiveAt_eq_true_iff.mp activeL
+  -- It is not active at `e2` at the update, so not at `m`, so not at the end.
+  have inactiveU : isActiveAt updates[i] e2 v.toNat = false := by
+    unfold isActiveAt
+    cases found : updates[i].validators.data[v.toNat]? with
+    | none => rfl
+    | some val =>
+      simp only [Option.map_some, Option.getD_some]
+      cases act : isActiveValidator val e2
+      · rfl
+      · exact absurd ⟨val, found, act⟩ active
+  have inactiveL : isActiveAt state e2 v.toNat = false := by
+    rw [keptRun e2 e2Fixed, ← kept e2 e2Fixed]
+    exact inactiveU
+  simp only [isActiveAt, foundL, Option.map_some, Option.getD_some] at inactiveL ⊢
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeW
+  simp only [isActiveValidator, Bool.and_eq_false_iff, decide_eq_false_iff_not] at inactiveL ⊢
+  obtain ⟨activated, current⟩ := activeW
+  have activatedNat := UInt64.le_iff_toNat_le.mp activated
+  have currentNat := UInt64.lt_iff_toNat_lt.mp current
+  have exitLe : w.exitEpoch.toNat ≤ e2.toNat := by
+    rcases inactiveL with notActivated | notBefore
+    · exact absurd (UInt64.le_iff_toNat_le.mpr (by omega)) notActivated
+    · exact Nat.le_of_not_lt fun lt => notBefore (UInt64.lt_iff_toNat_lt.mpr lt)
+  exact .inr fun lt => by have := UInt64.lt_iff_toNat_lt.mp lt; omega
+
 end EthLib.Consensus.Models.Network

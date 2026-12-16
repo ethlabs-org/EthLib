@@ -840,6 +840,34 @@ theorem computeCoreIndicesFrom_spec {state after : BeaconState preset fork} {pq 
       exact .inr (retained index inActive)
     · exact .inl (entrantsIn index (prefixOk.subset inAdmitted)).1
 
+/-- Each core member that `computeCoreIndicesFrom` returns was in the previous core or has no exit.
+
+It admits only candidates that are not exiting. -/
+theorem computeCoreIndicesFrom_entrant_unexited {state after : BeaconState preset fork}
+    {pq : .pq ≤ fork} {epoch : Epoch} {candidates core : List ValidatorIndex}
+    (computed : computeCoreIndicesFrom config state pq epoch candidates = .ok (after, core)) :
+    ∃ (previousEpoch : Epoch) (previousSet : AttestingSet preset),
+      liftArith (subChecked epoch 1) = .ok previousEpoch ∧
+      getAttestingSet state pq previousEpoch = .ok previousSet ∧
+      ∀ index ∈ core, index ∈ previousSet.core.data.toList ∨
+        ∃ validator, state.validators.data[index.toNat]? = some validator ∧
+          validator.exitEpoch = FAR_FUTURE_EPOCH := by
+  obtain ⟨previousEpoch, previousSet, active, previousEpochOk, previousOk, activeSub, -, cases⟩ :=
+    computeCoreIndicesFrom_cases computed
+  refine ⟨previousEpoch, previousSet, previousEpochOk, previousOk, ?_⟩
+  rcases cases with ⟨-, -, -, rfl⟩ |
+    ⟨-, -, entrants, staying, staying', displaced, admitted, -, -, -, entrantsIn, -, -,
+      stayingPerm, -, prefixOk, stayingEq, -, -, -, -, corePerm⟩
+  · -- During a leak the core is the previous core, filtered.
+    exact fun index member => .inl (List.mem_filter.mp member).1
+  intro index member
+  rcases List.mem_append.mp (corePerm.mem_iff.mp member) with inStaying | inAdmitted
+  · -- A validator that stays was an active member of the previous core.
+    have inActive : index ∈ active := List.mem_eraseDups.mp (stayingPerm.mem_iff.mp
+      (stayingEq ▸ List.mem_append_left _ inStaying))
+    exact .inl (activeSub.subset inActive)
+  · exact .inr (entrantsIn index (prefixOk.subset inAdmitted)).2.2
+
 /-- `computeCoreIndicesFrom` reads the set of the epoch before.
 
 Its core has at most `CORE_SIZE` validators, or as many as the core of that set.
