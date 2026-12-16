@@ -926,4 +926,40 @@ theorem sum_keyEndFallOpen_le_deepFallPart {g u : ForkedBeaconState preset}
       (fun v member => clean v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
       (fun v member => kept v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2))
 
+/-- **From PQ, a key not upcoming at an end and not due keeps its effective balance across it.**
+
+Exiting later, it was idle in the epoch before, so the idle case applies. -/
+theorem effectiveAt_le_at_crossing_of_notUpcoming_notDue {g R z z' : ForkedBeaconState preset}
+    {pulled fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (fromFin : Run config checks ⟨.pq, fin⟩ R)
+    (pre : Run config checks R z) (pq : .pq ≤ R.fork) (caps : CapOrder preset)
+    (hysteresis : Hysteresis R.state)
+    (same : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ok : advanceSlotAcross config checks z = .ok z') (within : z.state.RegistryWithinLimit)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (capped : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork old)
+    (notUp : pinUpcomingAt z.state (activityFixedEpoch z.state) v.toNat = false)
+    (cappedR : effectiveAt R v.toNat ≤ capAt R v.toNat)
+    (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (notDue : pinDueMember pulled fin v.toNat = false)
+    (outside : pinCohortMember pulled fin v.toNat = false) {w : Validator}
+    (foundFin : fin.validators.data[v.toNat]? = some w) (cleanFin : w.slashed = false)
+    (liveFin : getCurrentEpoch fin < w.exitEpoch)
+    {events : List (BalanceEvent preset)}
+    (replayed : pre.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
+    effectiveAt z v.toNat ≤ effectiveAt z' v.toNat :=
+  effectiveAt_le_at_crossing_of_idle_notDue genesis history fromFin pre pq caps hysteresis same ok
+    within next bands withdrawDelay delays lookahead found exits unslashed capped
+    (isActiveAt_previous_eq_false_of_not_upcoming z.state found exits notUp) cappedR short
+    endpoint notDue outside foundFin cleanFin liveFin replayed
+
 end EthLib.Consensus.Models.Network
