@@ -973,4 +973,14 @@ theorem counted_sub_split_le_depth {split pulled counted fin : BeaconState prese
       (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat := rfl
   omega
 
+/-- **From PQ, at the end of `fin`'s own epoch, a key falls by at most its balance at `fin`.**
+
+Effective balances do not move inside an epoch, so the end's input reads `fin`'s. -/
+theorem endFall_le_balanceAt_fin {fin : BeaconState preset .pq} {z z' : ForkedBeaconState preset}
+    (fromFin : Run config checks ⟨.pq, fin⟩ z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch fin) (i : ℕ) :
+    effectiveAt z i - effectiveAt z' i ≤ balanceAt fin i := by
+  rw [PinBranchDrift.effectiveAt_of_same_epoch fromFin (Nat.le_refl _) same i]
+  exact Nat.sub_le _ _
+
 end EthLib.Consensus.Models.Network
