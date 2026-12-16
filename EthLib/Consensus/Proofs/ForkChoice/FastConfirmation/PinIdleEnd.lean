@@ -905,22 +905,22 @@ theorem applyPendingDeposit_appended_not_withdrawn {f : Fork} {s t : BeaconState
           exact absurd (by omega) other
         · rw [none_s] at found; cases found
 
-/-- **From PQ, a validator that the applied deposits of an epoch append is not withdrawn.**
+/-- **From PQ, a validator that pending deposits applied in turn append is not withdrawn.**
 
 Each deposit keeps the validators before it and leaves the slot.
 
 So each validator it appends is not withdrawn at the epoch after the one of the start. -/
-theorem pendingDepositsRun_appended_not_withdrawn {f : Fork} {s : BeaconState preset f}
-    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {electra : .pectra ≤ f}
-    (run : PendingDepositsRun config checks s electra) {i : ℕ}
+theorem appliedDeposits_appended_not_withdrawn {f : Fork} {s mid : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {applied : List PendingDeposit}
+    (applies : applied.foldlM (applyPendingDeposit config checks) s = .ok mid) {i : ℕ}
     (beyond : s.validators.data.size ≤ i) {v : Validator}
-    (found : run.next.validators.data[i]? = some v) :
+    (found : mid.validators.data[i]? = some v) :
     ¬ v.withdrawableEpoch < getCurrentEpoch s + 1 := by
   refine foldlM_ok_invariant_of_mem (fun now : BeaconState preset f => now.slot = s.slot ∧
       ∀ i, s.validators.data.size ≤ i → ∀ v : Validator, now.validators.data[i]? = some v →
         ¬ v.withdrawableEpoch < getCurrentEpoch s + 1)
     (fun now _ t _ held ok => ⟨(frame_applyPendingDeposit ok).slot.trans held.1, ?_⟩)
-    ⟨rfl, fun i beyond v found => ?_⟩ run.applies |>.2 i beyond v found
+    ⟨rfl, fun i beyond v found => ?_⟩ applies |>.2 i beyond v found
   · intro j far w atT
     by_cases inside : j < now.validators.data.size
     · have before := Array.getElem?_eq_getElem inside
