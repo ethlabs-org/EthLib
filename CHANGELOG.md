@@ -10,7 +10,12 @@ Not yet released.
 ### The consolidation line takes 160-bit leanXMSS, 40-byte keys and the 7,168 / 1,024 sizes (pq-orbit-swarm task 454)
 
 - Breaking, wire format: `ValidatorPQRegistrationRequest` is 198 bytes (`pq_data` 80, was 72 in a 190-byte record), and `BuilderPQRegistrationRequest` 108 bytes (`pq_data` 40, was 36 in 104). Self-registrations are unique in their first 40 bytes.
-- Changed: the crypto, widths and sizes of pq-orbit-swarm tasks 450, 451 and 453, cherry-picked from `work/fradamt/pq-ring` 9adabedaa; PQ-FORK lists the restated statements old → new.
+- Changed: the crypto, widths and sizes of pq-orbit-swarm tasks 450, 451 and 453, cherry-picked from `work/fradamt/pq-ring` 9adabedaa; PQ-FORK lists every changed public signature old → new, grouped by change.
+- Breaking, types: `XMSSPubkey` and `VRFRoot` are 40 bytes (were 36); `PQData` (80 bytes) is new; `XMSS_DEPOSIT_PREFIX` is 8 bytes (was 12); `XMSS_SIGNATURE_SIZE` is 2,264 (was 1,894).
+- Breaking, signatures: the container fields, key derivations, signed messages, registry adders and their readers take `XMSSPubkey`, `VRFRoot` or `PQData` in place of `Vector UInt8 36` or `Vector UInt8 72`.
+  - `upgradePqKeys_effectiveBalance`, `_slashed`, `_activationEligibilityEpoch`, `_activationEpoch`, `_exitEpoch`, `_withdrawableEpoch`, `_pubkey`, `_withdrawalCredentials` and `_xmssPubkey` take `Option PQData` (80 bytes, was `Option (Vector UInt8 72)`).
+  - `computePendingDepositsWith_eq_scan` and `computePendingDepositsWith_kept` take `Std.TreeMap Nat PQData`.
+  - 33 declarations that already named these abbreviations widen with them, with no change of text.
 - Changed, numbers only: `epochConsolidationChargeCapped_mainnet` 1,576,960 → 1,839,104 epochs; `pinCoreCharge_mainnet_stress` at the 7,168-member stress core; `scoredHead_pqMainnet` at orbit scale 20,512; review `mainnet_core_headroom` 37,748,736 → 44,040,192 ETH.
 - Known answers: the Heze registration cases are regenerated at upstream-ready 3cfe84014, with three new width-boundary cases.
 ### The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)

@@ -652,7 +652,16 @@ Their terms over-charge under 5f07d0fe8, so the statements stay true; the reason
 
 ## The consolidation line takes 160-bit leanXMSS, 40-byte keys and the 7,168 / 1,024 sizes (pq-orbit-swarm task 454)
 
-**Status: ported; cross-family review pending; premises not yet witnessed, as for the statements of tasks 450, 451 and 453 that it imports.**
+**Status: ported; cross-family review done (integrator review of fbda6780b); premises not yet witnessed, as for the statements of tasks 450, 451 and 453 that it imports.**
+
+**Premises:** not yet witnessed. The witness follow-up is requested on [pq-orbit-swarm task 438](https://github.com/ethlabs-org/pq-orbit-swarm/issues/438#issuecomment-7755117708).
+The decided mainnet figures below have no premises.
+The width statements keep their premises apart from widths, and their controls (`QueueOverlapControl`, `RegistrationKeysControl` and the Heze width vectors) run on constructed Heze states, not on runs from genesis.
+The own-cap reads of this line keep the caveat of [pq-orbit-swarm task 439](https://github.com/ethlabs-org/pq-orbit-swarm/issues/439).
+`effectiveWithinThreshold`, from EthLib PR 200, takes `Genesis` and a `Run` to PQ as hypotheses, and those are assumed, not witnessed.
+The mechanism controls of `WithinThresholdControl` do not witness them, and `compounding_within_threshold` assumes that run.
+`Config.mainnet` and `Config.minimal` still set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH`, so no run under them reaches PQ.
+This port adds no proof and changes no assumption.
 Spec: `work/pq-orbit-upstream-ready` at [3cfe84014](https://github.com/ethlabs-org/consensus-specs/tree/3cfe84014b5f785fea3c65697a07b7ad7394751e/specs), which carries pq-orbit e956b70f8 (widths), fb56b74f1 (sizes) and eda0e51e7 (orbit cap).
 The width, crypto and size commits of pq-orbit-swarm tasks 450, 451 and 453 come from `work/fradamt/pq-ring` 9adabedaa as cherry-picks, each naming its source; the pq-ring branch is not merged.
 Their pq-ring PQ-FORK sections describe the same changes; this section restates them for this line.
@@ -684,6 +693,35 @@ This line's own sites read the named widths `PQData`, `XMSSPubkey` and `VRFRoot`
 | `addValidatorPq_notLegacy` (`review/pq-ring/PqRing/Keys.lean`) | VRF root `signature.extract 0 36` | `extract 0 40` |
 | `upgradeLegacy_registeredKey` (`review/pq-ring/PqRing/Upgrade.lean`) | key `pqKey ++ pqData.extract 36 72` | `++ pqData.extract 40 80` |
 | MassConsolidation `admits`, `step` and their lemmas, `upgradePqKeys_some_pubkey` | `pqData : Vector UInt8 72`, zero `replicate 72 0` | `pqData : PQData`, zero `replicate 80 0` |
+
+**Full signature inventory, old → new.** Every public declaration whose signature text changes between 2897d2252 and the width-only head c801c8942 is listed here, 134 in all, grouped by identical change.
+The table above gives the statement-level reading of some of them.
+The same comparison against task 405 (75f5eb4f5), EthLib PR 212 (74a693798) and PR 200 (e632a04b4) adds three:
+- `enqueue_step_orders_differ`, from PR 212's side;
+- `requestVrfRoot`, from 405's side;
+- `pinCoreChurn_mainnet`, 512 → 2,048 ETH. That one is 405's own change, already at 75f5eb4f5, not this port's.
+
+| Change | Declarations |
+|---|---|
+| Types | `XMSSPubkey` and `VRFRoot`: `Vector UInt8 36` → `Vector UInt8 40`; `PQData := Vector UInt8 80` is new; `XMSS_DEPOSIT_PREFIX`: `Vector UInt8 12` → `Vector UInt8 8`; `XMSS_SIGNATURE_SIZE` 1,894 → 2,264; `VRFProof` elements 36 → 40 bytes |
+| Container fields | `Validator.xmssPubkey`, `Builder.xmssPubkey`, `VoluntaryExitRequest.pubkey`, `ValidatorPreregistrationRequest.pubkey`, `BuilderPreregistrationRequest.pubkey`, `BuilderPQRegistrationRequest.pqData`, `BuilderPQRegistration.pqData`: `Vector UInt8 36` → `XMSSPubkey`; `Validator.vrfRoot`: → `VRFRoot`; `ValidatorPQRegistrationRequest.pqData`, `ValidatorPQRegistration.pqData`: `Vector UInt8 72` → `PQData` |
+| Key derivations, `Vector UInt8 36` → `XMSSPubkey` or `VRFRoot` | `computeDepositPubkey`, `computeLegacyXmssPubkey`, `computeValidatorDepositPubkey`, `requestXmssPubkey` (now `extract 8 48`), `requestPubkey` (argument), `computeDepositVrfRoot` (now `signature.extract 0 40`), `computeLegacyVrfRoot`, `requestVrfRoot`, `Validator.zeroKey`, `findValidatorByXmssPubkey`, `findValidatorByPubkey_requestPubkey`, `validatorPqKeys`, `depositRecordKeys`, `validatorKeyFields`, `Validator.keyFields`; `pqKey`: `Vector UInt8 72 → Vector UInt8 36` → `PQData → XMSSPubkey` |
+| Signed messages, `Vector UInt8 36` → `Vector UInt8 40` | `pqSigningMessage`, `leanXmssVerify`, `xmssSign`, `computeVrfSecret` (stride 40), `computeVrfLeaf`, `leanXmssVerify_eq_verify`, `leanXmssVerify_xmssSign` |
+| leanXMSS single tree, 72 → 80 chains, 1,894 → 2,264 bytes | `Message`, `ChainIndex`, `codeword?`, `digits`, `leafHash`, `oneTimeSign`, `wotsSecrets`, `signatureBytes`, `size_encodeSignature` |
+| Registry adders, explicit binders `xmssPubkey`, `vrfRoot` → `XMSSPubkey`, `VRFRoot` | `addValidatorToRegistry`, `addValidatorToRegistryAltair`, `getValidatorFromDeposit`, `addBuilderToRegistry` |
+| Their readers, implicit `{xmssPubkey vrfRoot}` → `XMSSPubkey`, `VRFRoot` (42) | `funding_registration`, `addValidatorToRegistry_keeps`, `_kept`, `_balance`, `builderFrame_addValidatorToRegistry`, `activeStep_addValidatorToRegistry`, `isActiveValidator_getValidatorFromDeposit`, `activatedEligible_addValidatorToRegistry`, `appendedEligible_addValidatorToRegistry`, `assignedEligible_getValidatorFromDeposit`, `EligibleKept.of_exitAtOnce`, `earliestLe_addValidator`, `addValidatorToRegistry_history`, `_pendingConsolidations`, `frame_addValidatorToRegistry`, `addValidatorToRegistryAltair_eth1`, `addValidatorToRegistry_eth1`, `_pendingDeposits`, `_push`, `_size_lt`, `_slot`, `_validator`, `_validators_eq_push`, `applyPendingDeposit_of`, `balanceSum_addValidatorToRegistry_le`, `balancesMatch_addValidatorToRegistry`, `balancesMatch_addValidatorToRegistryAltair`, `exitAtOnce_spec`, `addValidator_departureQueues`, `payloadInputs_addValidatorToRegistry`, `writesRegistry_addValidatorToRegistry`, `setsKept_addValidatorToRegistry`, `addValidatorToRegistry_exists_ok`, `_matches`, `getValidatorFromDeposit_effectiveBalance_le`, `addValidatorToRegistry_potential`, `activeTotal_addValidator_le_input`, `effectiveBalanceSum_addValidatorToRegistry_le`, `flagsBelow_add`; review `Ring.addValidatorToRegistry_registrations`, `Ring.addValidatorToRegistry_regsOf`, `CreatedExitedControl.createdExited_written` |
+| The same, both binders typed `XMSSPubkey` (40 bytes, as `VRFRoot`) | `getValidatorFromDeposit_thresholdAligned`, `getValidatorFromDeposit_sweepThreshold`, `Ranked.cursorKept_addValidatorToRegistry` |
+| Builder adder readers, `xmssPubkey : Vector UInt8 36` → `XMSSPubkey` | `addBuilderToRegistry_error_of_le`, `builderBalanceSum_addBuilderToRegistry`, `listsRise_addBuilderToRegistry` |
+| Upgrade data, `Option (Vector UInt8 72)` → `Option PQData` | `upgradePqData`, `upgradePqKeys` (key `pqKey`, the first 40 bytes; root `extract 40 80`), `upgradePqKeys_pubkey`, `_withdrawalCredentials`, `_effectiveBalance`, `_slashed`, `_activationEligibilityEpoch`, `_activationEpoch`, `_exitEpoch`, `_withdrawableEpoch`, `_xmssPubkey`, `upgradePqValidator_upgradePqKeys`, `upgradePqData_eq_some` (argument `PQData`); review `Ring.keyOf`, `Ring.hezeKeyOf`, `Ring.hezePqData`, `Ring.upgradePqKeys_keys_of_pubkey` |
+| Upgrade data maps, `Std.TreeMap Nat (Vector UInt8 72)` → `Std.TreeMap Nat PQData` | `upgradePqDataMap`, `computePendingDepositsWith`, `computeValidatorsWith`, `computePendingDepositsWith_eq_scan`, `computePendingDepositsWith_kept` |
+| Key lemmas, `Vector UInt8 36` → `XMSSPubkey` | `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `isLegacyPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` |
+| MassConsolidation, `Vector UInt8 72` → `PQData`, zero `replicate 72 0` → `replicate 80 0` | Admission `admits`, `admits_of_threshold_ne_zero`, `admits_slots`, `order`, `rankedRegistrations_step`, `step`, `store_refresh`; Cancellation `admits_eq_matched`, `stale_then_restore`, `step_restore`, `store_restore`, `store_stale`; Queue `enqueue_orders`, `queueExcluded_step`, `enqueue_step_orders_differ`; RegistrationOrder `reorderTargetData`, `reorderThirdData`, `step_rejected` |
+| Review controls | `RegistrationKeysControl.allKeys` (`List XMSSPubkey`), `keyData` (`PQData`); `CapCrossingControl.pqData` (`PQData`); `QueueOverlapControl.request` (`replicate 80 0`); `Ring.addValidatorPq_notLegacy` (`extract 0 40`); `Ring.upgradeLegacy_registeredKey` (`extract 40 80`); `RingConfig.mainnet` and `RingConfig.minimal` ⟨6144, 2^11⟩ → ⟨7168, 2^10⟩ |
+| Decided figures | the four of the sizes table below |
+
+**Widened without a text change.** 33 public declarations already named `XMSSPubkey`, `VRFRoot`, `XMSSSignature`, `VRFProof` or `PQData` and change width with the abbreviation alone.
+They are the XMSS key and root getters (`getValidatorXmssPubkey`, `getValidatorVrfRoot`, `getBuilderXmssPubkey`, `upgradeBuilderPqData`), the honest signers of `HonestValidator` and `HonestBuilder`, the VRF tree (`vrfLeaves`, `vrfNodeHash`, `computeVrfNode`, `computeVrfRoot`, `computeVrfProof`, `hashVrfChildren`, `isValidVrfProof`, `computeVrfNode_succ`), the gossip and slashing signature checks, and `pqBlockSignature_ignores_bls`.
+None of them changes form.
 
 **Sizes and cap.** `Config.mainnet` sets `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, and `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` is 128 on mainnet and 16 on minimal.
 This line's charge definitions differ from pq-ring's, so its figures are re-decided here, not copied:
