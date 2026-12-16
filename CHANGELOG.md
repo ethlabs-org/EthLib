@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Form B: the quorum credit with the falls priced a priori
+
+pq-orbit-swarm task 479, step 3b. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/QuorumCreditPriced.lean`:
+  - The rate: `flagCoefficient`, `leakSteps`, `leakSteps_eq`, `penaltyRateNum`, `penaltyRateDen`, `orbitPenaltyPrice` and `leakPenaltySum_le_rate`.
+  - The charges: `Run.peakEligible`, `Run.peakEligible_le_append`, `Run.eligible_le_peakEligible`, `eligibleRise`, `fixedFallChargesOn`, `fallChargesOn_le_priced`, `creditedChargesCapAt`, `coreBalance_creditedCap`, `quorumAllowance_le_membershipDrift`, `formBDriftChargesAt`, `formBDriftRateAt`, `formBQuorumChargesAt`, `Run.derivedOver` and `Run.le_derivedOver`.
+  - Form B: `Models.formB_step`, `PricedWindow`, `FormBGood` (with `zero`, `max` and `mono`), `derivedCreditedDrift_of_splits`, `formBGood_at`, `AccountableDriftBoundPqCreditedWith`, `accountableDriftBoundPqCredited_of_law`, `accountableDriftBoundPqCredited` and `accountableDriftBoundPqCreditedNet`.
+  - Rows: `referenceFloorMainnet`, `formBPointsWithin`, `creditlessPointsWithin` and `formBRows_mainnet`.
+- New control `QuorumCreditControl.formB_tight` (`review/pq-ring`), a stake-model control.
 ### The Beacon API names PQ validators and builders by their 40-byte key
 
 pq-orbit-swarm task 498, decided by the design lead.
