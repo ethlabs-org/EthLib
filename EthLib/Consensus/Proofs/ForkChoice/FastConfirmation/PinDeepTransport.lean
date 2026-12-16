@@ -583,4 +583,29 @@ theorem gloasBlockBalanceReplay_noPenaltyFallWhileClean {fork : Fork} (pq : .pq 
   · simp only [pure, Except.pure, Except.ok.injEq] at rest
     exact rest ▸ attestedHeld
 
+/-- A key unslashed at the end of a persistence was unslashed at its start. -/
+theorem _root_.EthLib.Consensus.SlashedPersistence.clean_before {f h : Fork}
+    {s : BeaconState preset f} {t : BeaconState preset h} (kept : SlashedPersistence s t)
+    {i : ℕ} (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false := by
+  cases atS : s.validators.data[i]? with
+  | none => simp [slashedFlagAt, atS]
+  | some old =>
+    cases flag : old.slashed
+    · simp [slashedFlagAt, atS, flag]
+    · obtain ⟨w, atT, marked⟩ := kept i old atS flag
+      simp [slashedFlagAt, atT, marked] at clean
+
+/-- **From PQ, a block step lowers no key it leaves unslashed at a penalty-type event.** -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_block_noPenaltyFall {fork : Fork}
+    (pq : .pq ≤ fork) {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    ∀ e ∈ events, StakeFall.penaltyFall i e = 0 :=
+  gloasBlockBalanceReplay_noPenaltyFallWhileClean pq
+    (Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) replayed) i clean
+
 end EthLib.Consensus.Models.Network
