@@ -761,4 +761,12 @@ theorem effectiveAt_le_at_crossing_of_idle_notDue {g R z z' : ForkedBeaconState 
     ok within next bands withdrawDelay delays lookahead found exits unslashed capped idle cappedR
     replayed (pre.charged_eq_zero_of_same_epoch pq same _ replayed clean (by omega))
 
+/-- A slot that does not lower a key's effective balance records no end fall for it. -/
+theorem _root_.EthLib.Consensus.Step.keyEndFall_slot_eq_zero_of_le {z z' : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok z') {i : ℕ}
+    (kept : effectiveAt z i ≤ effectiveAt z' i) :
+    (Step.slot ok).keyEndFall i = 0 := by
+  simp only [Step.keyEndFall]
+  split <;> omega
+
 end EthLib.Consensus.Models.Network
