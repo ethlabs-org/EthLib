@@ -1610,4 +1610,62 @@ theorem block_rewards_le_flags {f : Fork} (pq : .pq ≤ f) {checks : SignatureCh
   calc A * 448 + R0 ≤ B * 448 + R1 := Nat.add_le_add (Nat.mul_le_mul_right _ sub) grow
     _ ≤ R2 := paidFlags
 
+/-! ## The flags across an epoch boundary -/
+
+/-- The flags `0` weigh nothing, and any flags weigh nothing at a zero base reward. -/
+theorem flagValue_zero_flags (fork : Fork) (base : Nat) : flagValue fork 0 base = 0 := by
+  have empty : ∀ flag : Fin PARTICIPATION_FLAG_WEIGHTS.length,
+      hasFlag 0 flag.val.toUInt64 = false := by decide
+  simp [flagValue, empty]
+
+theorem flagValue_zero_base (fork : Fork) (flags : ParticipationFlags) :
+    flagValue fork flags 0 = 0 := by
+  simp [flagValue]
+
+/-- **From Altair, an epoch moves the current flags to the previous list and empties the current.**
+
+So, at any weight zero past the registry, the previous list after the epoch weighs at most the
+current list before it, and the current list after it weighs nothing. -/
+theorem processEpoch_flagSum {fork : Fork} {state after : BeaconState preset fork}
+    (altair : .altair ≤ fork) (computed : processEpoch config checks state = .ok after)
+    (base : Nat → Nat) (count : Nat) (support : ∀ j, after.validators.data.size ≤ j → base j = 0) :
+    flagSumOf base count (after.previousEpochParticipation altair) ≤
+        flagSumOf base count (state.currentEpochParticipation altair) ∧
+      flagSumOf base count (after.currentEpochParticipation altair) = 0 := by
+  -- Each position weighs at most its old current flags, and nothing in the new current list.
+  have each : ∀ j, ((after.previousEpochParticipation altair).data[j]?.map
+        (flagValue fork · (base j))).getD 0 ≤
+        ((state.currentEpochParticipation altair).data[j]?.map (flagValue fork · (base j))).getD 0 ∧
+      ((after.currentEpochParticipation altair).data[j]?.map
+        (flagValue fork · (base j))).getD 0 = 0 := by
+    intro j
+    by_cases inside : j < after.validators.data.size
+    · constructor
+      · cases found : (after.previousEpochParticipation altair).data[j]? with
+        | none => simp
+        | some flags =>
+          by_cases zero : flags = 0
+          · subst zero
+            simp [flagValue_zero_flags]
+          · have moved := ((processEpoch_flags altair computed zero inside).1 found).1
+            simp [moved]
+      · cases found : (after.currentEpochParticipation altair).data[j]? with
+        | none => simp
+        | some flags =>
+          by_cases zero : flags = 0
+          · subst zero
+            simp [flagValue_zero_flags]
+          · exact absurd found (processEpoch_flags altair computed zero inside).2
+    · have zero := support j (Nat.le_of_not_lt inside)
+      constructor
+      · cases (after.previousEpochParticipation altair).data[j]? <;>
+          simp [zero, flagValue_zero_base]
+      · cases (after.currentEpochParticipation altair).data[j]? <;>
+          simp [zero, flagValue_zero_base]
+  unfold flagSumOf
+  refine ⟨List.sum_le_sum fun j _ => (each j).1, ?_⟩
+  exact List.sum_eq_zero fun x member => by
+    obtain ⟨j, -, rfl⟩ := List.mem_map.mp member
+    exact (each j).2
+
 end EthLib.Consensus
