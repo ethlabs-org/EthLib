@@ -2429,6 +2429,26 @@ theorem Run.balanceChargesCap_le_priced {checks : SignatureChecks}
   simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
   omega
 
+/-- **The observed charges by headroom are at most any bound on every in-horizon prefix.**
+
+So the headline at each prefix bounds `derivedBalanceChargesCap`. -/
+theorem derivedBalanceChargesCap_le_of_prefixes {checks : SignatureChecks}
+    {x : ForkedBeaconState preset} (high B : Nat) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      (getCurrentEpoch x.state).toNat ≤ high + 1 →
+      (∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
+        (rest : Run config checks u y), tail = pre.append rest →
+          (getCurrentEpoch u.state).toNat ≤ high + 1 → balanceChargesCap pre high ≤ B) →
+      derivedBalanceChargesCap high tail ≤ B
+  | _, .nil, start, each => each .nil .nil rfl start
+  | _, .snoc pre step, start, each => by
+    have prior := derivedBalanceChargesCap_le_of_prefixes high B pre start
+      fun p r same within => each p (r.snoc step) (by rw [same]; rfl) within
+    simp only [derivedBalanceChargesCap]
+    split
+    · exact max_le prior (each (pre.snoc step) .nil rfl ‹_›)
+    · exact prior
+
 end Headline
 
 /-! ## The mainnet rows
