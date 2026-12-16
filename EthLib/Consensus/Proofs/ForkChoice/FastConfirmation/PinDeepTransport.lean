@@ -864,4 +864,25 @@ theorem _root_.EthLib.Consensus.Run.sum_keyEndFallOpen_le {x y : ForkedBeaconSta
     simp only [Run.keyEndFallOpen, Finset.sum_add_distrib, PinBranchDrift.runEndPartWeightedAt]
     omega
 
+/-- **From PQ, repricing the bookings after the split costs at most the run's deep fall parts.**
+
+Each booking reads at least its key's price, less the key's falls while its exit is open.
+
+At each end those falls are at most the end's deep fall part, so the run's parts bound them. -/
+theorem repricing_le_deepFallParts {split last pulled fin : BeaconState preset .pq}
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (windowEnd : Epoch)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false)
+    (charged : PinPostBooked config checks run post booked)
+    (ends : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        ∑ v ∈ post, (Step.slot computed).keyEndFallOpen v.toNat ≤
+          deepFallPart config fin z (pinEndGainLoss config z fin windowEnd)) :
+    stake (pinPrice split pulled fin) post - stake booked post ≤
+      PinBranchDrift.runEndPartWeightedAt config fin windowEnd (deepFallPart config fin)
+        (fun _ => 1) run :=
+  (repricing_le_keyEndFallOpen run post booked outside charged).trans
+    (run.sum_keyEndFallOpen_le (Nat.le_refl _) fin windowEnd _ post ends)
+
 end EthLib.Consensus.Models.Network
