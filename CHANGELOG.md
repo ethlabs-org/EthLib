@@ -25,6 +25,19 @@ pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
 - New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
   No statement of `Run.CoreLedger` or its producers changes.
 
+### A witness of the premises of the core leak run
+
+pq-orbit-swarm task 442, under pq-orbit-swarm task 438, adds the `LeakWitness` modules of `review/kernel-controls/KernelControls`.
+
+- New: `LeakWitness.leakRun_witness` meets every premise of `twoThirds_of_coreTarget_leakRun` on a two-epoch run from a constructed leaking minimal PQ state, checked in the kernel step by step.
+  Consistency only: `missing` is made trivially true.
+- The stage checks use `stateEq`; frame lemmas carry unchanged roots.
+  Each slot's root is the term of its `processSlot`, and full steps are composed from their stages, not compared on their own.
+  The body root of the run's block stays a term, so no check hashes a state or the body.
+- The modules are in `KernelControls`; [BUILDING.md](BUILDING.md#kernel-controls) lists their measured costs.
+  CI does not build them.
+- No existing statement changes.
+
 ### The honest core quorum charges each member's movement once
 
 pq-orbit-swarm task 471 adds `Proofs/HonestCoreQuorumBand.lean`.
