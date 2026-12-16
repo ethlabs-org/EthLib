@@ -602,4 +602,14 @@ theorem Run.partialPaid_le_pinPartialPaid_of_same_epoch {x y : ForkedBeaconState
     · simp only [pure, Except.pure, Except.ok.injEq] at rest
       exact rest ▸ Nat.le_add_right_of_le priorBound
 
+/-- The queue payments of two runs in a row add up. -/
+theorem Run.pinPartialPaid_append {x m y : ForkedBeaconState preset}
+    (pre : Run config checks x m) (tail : Run config checks m y) (v : ValidatorIndex) :
+    (pre.append tail).pinPartialPaid v = pre.pinPartialPaid v + tail.pinPartialPaid v := by
+  unfold Run.pinPartialPaid
+  induction tail with
+  | nil => rfl
+  | snoc tail step ih =>
+    simp only [Run.append, runQueuePaid, ih, Nat.add_assoc]
+
 end EthLib.Consensus
