@@ -9,12 +9,14 @@ Not yet released.
 
 ### Accountable safety over the PQ weak subjectivity period
 
-pq-orbit-swarm task 415.
+pq-orbit-swarm task 415. Two readings of `accountableDriftBoundPq`, both proved:
 
-- New: `accountable_safety_of_wsPeriodPq` (`Proofs/AccountableSafetyPq/WsPeriod.lean`): from the premises of `accountableDriftBoundPq` and the period computed at `x`, a conflict finalized within the period's churn epochs leaves `(100 − 3 · SAFETY_DECAY) · T ≤ 300 · stake(accountableKeys) + 100 · wsChargesPq`.
-  `T` is the core total at `x`, and `wsChargesPq` names every charge, including the churn-variation term `churnShortfall` and the slashed core stake `slashedRefStake`.
-- New: `totalCore_le_refKeys`, the core total against the unslashed reference stake.
-- New: the mainnet figures `gloasWeightedChurn_capped`, `gloasWeightedChurn_orbit32`, `balanceChurnPeriod_mainnet`, `churnShortfall_mainnet_eq_zero`, `churnShortfall_mainnet_reference`, `wsShare_mainnet`, `wsShare_fullPeriod_mainnet` and the control `wsHeavyOrbit_control`.
+- New: `accountable_share_direct` (`Proofs/AccountableSafetyPq/WsPeriod.lean`): over any window of `W` epochs, the core total `T` at `x` is at most three times the accountable stake plus `directChargesPq` (the drift bound's rates over `W`, 14 maximal balances, the window terms of a full core and one increment) and the weighted observed terms `directObservedPq`.
+  On mainnet that leaves at least 25.17% of core stake at `W = 860` (capped ring) and 24.17% at `W = 967` (32 ETH orbit), before the observed terms (`directShare_mainnet`).
+- New: `accountable_safety_of_wsPeriodPq`: with the period computed at `x` and `W ≤ P − 256`, `(100 − 3 · SAFETY_DECAY) · T ≤ 300 · stake(accountableKeys) + 100 · wsChargesPq`.
+  It pays the window's churn out of the period's allowance, so on mainnet it gives about 23.17%, below 23.33% by its fixed charges (`periodShare_mainnet`). `wsChargesPq` names every charge, including the churn-variation term `churnShortfall` and the slashed core stake `slashedRefStake`.
+- New: `totalCore_le_refKeys` and `card_refKeys_le`, the core total and the core's key count against the reference keys.
+- New: `gloasWeightedChurn_capped`, `gloasWeightedChurn_orbit32`, `balanceChurnPeriod_mainnet`, `churnShortfall_mainnet_eq_zero`, `churnShortfall_mainnet_reference`, `directShare_fullPeriod_mainnet` and the control `wsHeavyOrbit_control`.
 - New: the known-answers family `pq-ws-period`, with two mainnet states from pq-orbit eda0e51e7.
 - No existing statement changes. `safetyMargin_of_entryCarry` stays, marked superseded in PQ-FORK.
 

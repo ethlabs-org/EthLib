@@ -67,6 +67,21 @@ theorem totalCore_le_refKeys {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState 
     omega
 
 
+/-- From PQ a state with sized attesting sets has at most `CORE_SIZE` reference keys.
+
+The reference keys are keys of the current core's positions. -/
+theorem card_refKeys_le {fork : Fork} (pq : .pq ≤ fork) {s : BeaconState preset fork}
+    (sized : AttestingSetsSized config s) : (refKeys s).card ≤ config.CORE_SIZE.toNat := by
+  classical
+  refine (Finset.card_filter_le _ _).trans ?_
+  unfold justificationKeys keysAt justificationVoters
+  simp only [pq, ↓reduceDIte]
+  cases read : getAttestingSet s pq (getCurrentEpoch s) with
+  | error e => simp
+  | ok current =>
+    refine (List.toFinset_card_le _).trans ((List.length_filterMap_le _ _).trans ?_)
+    simpa using (sized pq _ current read).1
+
 /-- How far the capped-ring departure rates exceed a checkpoint's weighted churn, six times it.
 
 The drift budget charges `6 · pinExitChurn + 4 · pinConsolidationChurn` per window epoch.
@@ -236,45 +251,167 @@ theorem churnShortfall_mainnet_reference :
   ⟨(churnShortfall_mainnet_eq_zero _).mpr (by decide),
     (churnShortfall_mainnet_eq_zero _).mpr (by decide)⟩
 
-/-- The mainnet charges over `W` window epochs with the observed terms at zero, in ETH.
+/-! ## The direct reading of the drift bound over a window -/
 
-Twice the membership budget at an empty queue is 2 · (2,048 · W + 8,192) ETH.
+/-- The fixed charges of the direct reading over `W` window epochs.
 
-That is `coreMembershipBudgetPq_mainnet`.
+They are the departure rates over the window and 14 maximal balances, for the overshoots and bank.
 
-Twice the entry bank at its bound from genesis, 3 · 2,048 ETH (`Run.coreEntryWithin`).
+They add the window term of a full core, counted four times, and one increment.
 
-Twice the balance budget at a zero opening deficit: 4 · 10,752 ETH (`windowTerm_core_mainnet`). -/
-def wsChargesMainnetEth (W : Nat) : Nat :=
-  2 * (2048 * W + 8192) + 2 * (3 * 2048) + 4 * 10752
+`accountable_share_direct` proves the reading; the mainnet shares evaluate it. -/
+def directChargesPq (config : Config) (preset : Preset) (W : Nat) : Nat :=
+  W * (6 * pinExitChurn config preset + 4 * pinConsolidationChurn config preset) +
+    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat
 
-/-- **The accountable share over the churn epochs.**
+/-- The observed terms of the direct reading, at their weights.
 
-At a capped ring, 860 epochs leave at least 25.17% of the 14,680,064 ETH core accountable.
+Four times: the queued core exits, the carried excess and the opening deficit.
 
-With a 32 ETH orbit, 967 epochs leave at least 24.17%. Both exceed the 23.33% a 10% decay asks. -/
-theorem wsShare_mainnet :
-    2517 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 860) ∧
-      10000 * (14680064 - wsChargesMainnetEth 860) < 2518 * (3 * 14680064) ∧
-      2417 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 967) ∧
-      10000 * (14680064 - wsChargesMainnetEth 967) < 2418 * (3 * 14680064) := by
+Twice: the opening rotation and the larger tail balance charges. Once: the slashed core stake. -/
+noncomputable def directObservedPq (x : ForkedBeaconState preset) (high : Nat)
+    {a b : ForkedBeaconState preset} (left : Run config checks x a)
+    (right : Run config checks x b) : Nat :=
+  4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
+    4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    2 * max (derivedBalanceCharges high left) (derivedBalanceCharges high right) +
+    slashedRefStake x.state
+
+/-- **The core total is at most three times the accountable stake and the named charges.**
+
+This is `accountableDriftBoundPq` over any window of `W` epochs, read directly.
+
+The entry bank is at its bound from genesis, and the core holds at most `CORE_SIZE` keys.
+
+The core total meets the reference stake by `totalCore_le_refKeys`. -/
+theorem accountable_share_direct {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total) :
+    (total.toNat ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          directChargesPq config preset (windowEpochs x b.state.finalizedCheckpoint.epoch.toNat) +
+          directObservedPq (config := config) x b.state.finalizedCheckpoint.epoch.toNat left
+            right ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
+  rcases accountableDriftBoundPq (config := config) (checks := checks) shared left right
+    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    start enoughA enoughB ordered conflict with bound | collision
+  · rcases bound with drift | hashes
+    · refine .inl (.inl ?_)
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have totalLe := totalCore_le_refKeys upgraded unique core
+      have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The entry bank is at most three maximal balances from genesis.
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        have pq : .pq ≤ x.fork := upgraded
+        unfold coreEntryBankAt
+        simp only [pq, ↓reduceDIte]
+        exact (shared.coreEntryWithin caps genesis).le upgraded
+      -- The core holds at most `CORE_SIZE` reference keys.
+      have card := card_refKeys_le (config := config) upgraded
+        (shared.attestingSetsSized_of_lt early)
+      have cards := Nat.mul_le_mul_left (StakeFall.windowTerm preset) card
+      unfold coreDrift coreMembershipBudgetPq coreBalanceBudget at drift
+      unfold directChargesPq directObservedPq
+      set W := windowEpochs x b.state.finalizedCheckpoint.epoch.toNat
+      have rates : W * (6 * pinExitChurn config preset + 4 * pinConsolidationChurn config preset) =
+          6 * (W * pinExitChurn config preset) + 4 * (W * pinConsolidationChurn config preset) := by
+        ring
+      have pair : W * (pinExitChurn config preset + pinConsolidationChurn config preset) =
+          W * pinExitChurn config preset + W * pinConsolidationChurn config preset := by ring
+      omega
+    · exact .inl (.inr hashes)
+  · exact .inr collision
+
+/-! ## Mainnet figures of the two readings
+
+Each is built from `Config.mainnet` and `Preset.mainnet`, with `W` the period less the delay. -/
+
+/-- The mainnet core at its cap: `CORE_SIZE` maximal balances, 14,680,064 ETH. -/
+def capCoreMainnet : Nat :=
+  Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+
+/-- The churn epochs of the two reference periods, 860 and 967. -/
+def wsWindowsMainnet : Nat × Nat :=
+  (1116 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat,
+    1223 - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+
+/-- **The direct reading over the churn epochs, before the observed terms.**
+
+At a capped ring, 860 epochs leave at least 25.17% of the core's 14,680,064 ETH accountable.
+
+With a 32 ETH orbit, 967 epochs leave at least 24.17%.
+
+Both exceed the 23.33% that a 10% decay asks. -/
+theorem directShare_mainnet :
+    2517 * (3 * capCoreMainnet) ≤
+        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1) ∧
+      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1) < 2518 * (3 * capCoreMainnet) ∧
+      2417 * (3 * capCoreMainnet) ≤
+        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) ∧
+      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2) < 2418 * (3 * capCoreMainnet) := by
   decide
 
-/-- **Over the full period the share falls below 23.33%.**
+/-- **Over the full period the direct reading falls below 23.33%.**
 
-At a capped ring, 1,116 epochs leave 22.79%. With a 32 ETH orbit, 1,223 epochs leave 21.79%.
+At a capped ring, 1,116 epochs leave 22.79%; with a 32 ETH orbit, 1,223 epochs leave 21.79%.
 
 The drift bound charges a key when it leaves the core, not when it becomes withdrawable.
 
 So these are gaps in what is proved, not shown failures. -/
-theorem wsShare_fullPeriod_mainnet :
-    2279 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 1116) ∧
-      10000 * (14680064 - wsChargesMainnetEth 1116) < 2280 * (3 * 14680064) ∧
-      2179 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 1223) ∧
-      10000 * (14680064 - wsChargesMainnetEth 1223) < 2180 * (3 * 14680064) ∧
-      10000 * (14680064 - wsChargesMainnetEth 1116) < 2333 * (3 * 14680064) := by
+theorem directShare_fullPeriod_mainnet :
+    2279 * (3 * capCoreMainnet) ≤
+        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) ∧
+      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116) <
+        2280 * (3 * capCoreMainnet) ∧
+      2179 * (3 * capCoreMainnet) ≤
+        10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) ∧
+      10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1223) <
+        2180 * (3 * capCoreMainnet) ∧
+      3 * (10000 * (capCoreMainnet - directChargesPq Config.mainnet Preset.mainnet 1116)) <
+        7 * 10000 * capCoreMainnet := by
   decide
 
+/-- **The period theorem's own reading: about 23.17% at a capped ring, below 23.33%.**
+
+With the churn-variation term at zero, `wsChargesPq` keeps only its fixed charges.
+
+They are those of `directChargesPq` at zero epochs: 71,681 ETH.
+
+`(70 · C − 100 · charges) / (300 · C)` is then 23.17%.
+
+The fixed charges keep it below 7/30. -/
+theorem periodShare_mainnet :
+    2317 * (300 * capCoreMainnet) ≤
+        10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) ∧
+      10000 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
+        2318 * (300 * capCoreMainnet) ∧
+      30 * (70 * capCoreMainnet - 100 * directChargesPq Config.mainnet Preset.mainnet 0) <
+        7 * (300 * capCoreMainnet) := by
+  decide
 
 /-- **The heavy-orbit control, at a capped ring with zero turnover.**
 
