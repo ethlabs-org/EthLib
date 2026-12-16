@@ -328,13 +328,13 @@ structure Steady (s t : BeaconState preset fork) : Prop where
   keeps : StepKeeps s t
   effective : EffectiveKept s t
 
-private theorem Steady.trans (one : Steady s u) (two : Steady u t) : Steady s t :=
+theorem Steady.trans (one : Steady s u) (two : Steady u t) : Steady s t :=
   ⟨one.keeps.trans two.keeps, EffectiveKept.trans one.effective two.effective one.keeps.1⟩
 
 private theorem Kept.steady (kept : Kept s t) : Steady s t := ⟨kept.keeps, kept.effective⟩
 
 /-- The effective balances below the old registry size, read as options. -/
-private theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
+theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
     (inside : j < s.validators.data.size) :
     (s.validators.data[j]?).map (·.effectiveBalance) =
       (t.validators.data[j]?).map (·.effectiveBalance) := by
@@ -411,7 +411,7 @@ private theorem forkActiveKept_of_activeKept {bound : Epoch} (kept : ActiveKept 
   simpa only [isActiveAtFork, isActiveValidatorAtFork] using same
 
 /-- A steady step keeps the base reward total, with its errors. -/
-private theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
+theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
     getBaseRewardTotal config t = getBaseRewardTotal config s :=
   getBaseRewardTotal_congr_of_kept kept.epoch
     (kept.keeps.2.2.mono (getCurrentEpoch_le_activityFixedEpoch s)) kept.effective kept.keeps.1
@@ -419,7 +419,7 @@ private theorem Steady.baseRewardTotal {config : Config} (kept : Steady s t) :
 /-- Take a steady step that keeps the attesting sets.
 
 It keeps the weights of the attester rewards read at the active validators. -/
-private theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
+theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
     {base : ℕ → ℕ} (reads : Reads s base) : Reads t base := by
   intro index total reward target recent isActive totalOk rewardOk
   have previous : getPreviousEpoch t = getPreviousEpoch s := by
@@ -448,7 +448,7 @@ private theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
 /-- A steady step that keeps the attesting sets keeps their members active.
 
 It keeps the current epoch and activity through it, so no lookahead is needed. -/
-private theorem Steady.membersActive (kept : Steady s t) (sets : SetsKept s t)
+theorem Steady.membersActive (kept : Steady s t) (sets : SetsKept s t)
     (held : MembersActive s) : MembersActive t := by
   intro pq epoch set le read member listed
   rw [kept.epoch] at le
@@ -1555,6 +1555,54 @@ theorem block_balances {engine : ExecutionEngine preset fork}
     exact livesVoted.back lifeVoted (.of_frame frameVoted) found eligible
 
 end Block
+
+/-- The steps of a block before its operations keep effective balances and activity.
+
+They are the parent payload from Gloas, the header, the execution, the reveal and the vote. -/
+theorem steady_operationsInput {fork : Fork} {engine : ExecutionEngine preset fork}
+    {s input : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine s block input) : Steady s input := by
+  obtain ⟨run, rfl⟩ := started.exists_run
+  have steadyParent : Steady s run.parented := by
+    by_cases gloas : .glamsterdam ≤ fork
+    · have paidOk := run.parentedOk gloas
+      have effective := effectiveKept_parentPayload paidOk
+      exact ⟨⟨Nat.le_of_eq effective.2.symm,
+        processParentExecutionPayload_step_of ActiveStep ActiveStep.refl ActiveStep.trans
+          (fun frame validators =>
+            ActiveStep.of_validators (congrArg (·.data) validators) frame.slot)
+          activeStep_processWithdrawalRequest activeStep_processConsolidationRequest
+          activeStep_processVoluntaryExitRequest paidOk⟩, effective.1⟩
+    · rw [run.parentedBefore (Nat.lt_of_not_le gloas)]
+      exact steady_of_validators rfl rfl
+  have steadyExecuted : Steady run.headed run.executed := by
+    by_cases bellatrix : .bellatrix ≤ fork
+    · exact steady_processBlockExecution (run.executedOk bellatrix)
+    · rw [run.executedBefore (Nat.lt_of_not_le bellatrix)]
+      exact steady_of_validators rfl rfl
+  have steadyVoted : Steady run.revealed run.result := by
+    by_cases early : fork < .hegota
+    · exact steady_processEth1Data (run.votedOk early)
+    · rw [StateBeforeOperationsRun.result, run.votedSkipped (Nat.le_of_not_lt early)]
+      exact steady_of_validators rfl rfl
+  exact steadyParent.trans <| (steady_processBlockHeader run.headedOk).trans <|
+    steadyExecuted.trans <| (steady_processRandao run.revealedOk).trans steadyVoted
+
+/-- From Altair, the steps of a block before its operations keep what an attestation's credit reads.
+
+A weight of the attester rewards at the block's start bounds them at its operations input.
+
+The members of the attesting sets stay active, and each flag of an existing validator is kept. -/
+theorem operationsInput_kept {fork : Fork} {engine : ExecutionEngine preset fork}
+    {s input : BeaconState preset fork} {block : BeaconBlock preset fork}
+    (started : OperationsInput config checks engine s block input) {base : ℕ → ℕ}
+    (reads : Reads s base) (members : MembersActive s) :
+    Reads input base ∧ MembersActive input ∧ FlagKeeps s input := by
+  have steady := steady_operationsInput started
+  have sets := setsKept_operationsInput started
+  exact ⟨steady.reads sets reads, steady.membersActive sets members,
+    FlagKeeps.of_flags (frame_operationsInput started).toFrame.registryGrows
+      (flags_operationsInput started)⟩
 
 end BlockCredits
 
