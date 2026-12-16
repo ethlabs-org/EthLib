@@ -4878,7 +4878,8 @@ theorem coreMembershipDrift_le_of_laterAt (window : RingWindow preset) (caps : C
     (ceiling : TailCeiling tail A) :
     coreMembershipDrift tail ≤
       coreMembershipBudgetPqAt (config := config) ⟨fork, x⟩ high A + openingRotation ⟨fork, x⟩ +
-        2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A) x := by
+        2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
+          x := by
   classical
   set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
     (recentRefKeys y \ refKeys y) with hl
@@ -4972,8 +4973,9 @@ theorem tailCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
 
 /-- **In a later epoch than `x`, a tail's membership drift fits the drift-weighted budget.**
 
-It is `coreMembershipDrift_le_of_laterAt` at `pinCoreTotal`, where `tailCeiling_pinCoreTotal`
-holds. -/
+It is `coreMembershipDrift_le_of_laterAt` at `pinCoreTotal`.
+
+There `tailCeiling_pinCoreTotal` holds. -/
 theorem coreMembershipDrift_le_of_later (window : RingWindow preset) (caps : CapOrder preset)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -5001,5 +5003,19 @@ theorem coreMembershipLawPq :
   exact coreMembershipLawPqAt shared tail high (pinCoreTotal config preset) genesis caps window
     order fits twoSlots clearShared upgraded within
     (tailCeiling_pinCoreTotal genesis caps fits upgraded shared tail)
+
+/-- `A` bounds each prefix of a tail that ends by epoch `high + 1`, as `TailCeiling` reads it. -/
+def WindowCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) (high : Nat)
+    (A : Gwei) : Prop :=
+  ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m) (post : Run config checks m u),
+    pre.append post = tail → (getCurrentEpoch m.state).toNat ≤ high + 1 → TailCeiling pre A
+
+/-- On a run from genesis through a PQ state `x`, `pinCoreTotal` bounds every window of a tail. -/
+theorem windowCeiling_pinCoreTotal {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (fits : RingStakeFits config preset) (pq : .pq ≤ x.fork)
+    (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) :
+    WindowCeiling tail high (pinCoreTotal config preset) :=
+  fun pre _ _ _ => tailCeiling_pinCoreTotal genesis caps fits pq shared pre
 
 end EthLib.Consensus.DirectSafety
