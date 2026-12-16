@@ -1826,24 +1826,34 @@ def pinDueCaps (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
     PinTerms.capAt ⟨fork, state⟩ i
 
-/-- Whether a validator of the finalized state is idle there, outside the cohort and not due.
+/-- Whether a validator of the finalized state is idle there, outside the cohort.
 
 It was not active in the finalized state's previous epoch, and it is unslashed and exits later.
 
 Such a key can still be paid a queued partial earlier in that epoch, before the finalized state. -/
 def pinFinIdleMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
-  !pinCohortMember state finalizedState i && !pinDueMember state finalizedState i &&
+  !pinCohortMember state finalizedState i &&
     !isActiveAt finalizedState (getPreviousEpoch finalizedState) i &&
     (finalizedState.validators.data[i]?).any fun v =>
       !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
 
-/-- The effective balances at the finalized state of its idle keys outside the cohort, not due.
+/-- The effective balances at the finalized state of its idle keys outside the cohort.
 
 It bounds their falls at the end of the finalized state's own epoch. -/
 def pinFinIdleFalls (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range finalizedState.validators.data.size with
       pinFinIdleMember state finalizedState i,
     balanceAt finalizedState i
+
+/-- The partials due in the window of the validators with one, outside the cohort. -/
+def pinDueAmounts (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
+    pinPartialDueAmount state finalizedState i
+
+/-- The number of validators with a partial due in the window, outside the cohort. -/
+def pinDueCount (state finalizedState : BeaconState preset fork) : ℕ :=
+  ((Finset.range state.validators.data.size).filter
+    fun i => pinDueMember state finalizedState i).card
 
 /-- A validator is in at most one of the two uplift classes. -/
 theorem pinDueMember_disjoint {state finalizedState : BeaconState preset fork} {i : ℕ}
@@ -1987,9 +1997,9 @@ The capped ring holds 7,168 keys at the 2,048 ETH cap, with an 80% margin of 5,8
 
 Its reserves at depths 40, 115 and 116 are `deep_pin2.py`'s, in Gwei, with no due key.
 
-Its rows hold no due key, so `(12 + 5) * pinDueCaps` adds nothing there.
+Its rows hold no due key, so the repricing part `5 * pinDueCaps` adds nothing there.
 
-One due key would add five more caps, 10,240 ETH. -/
+One due key at the cap would add five caps, 10,240 ETH. -/
 
 /-- With no due key the term adds nothing: d40 uses 34.26% and depth 115 is the deepest that fits.
 -/
@@ -1998,9 +2008,9 @@ theorem pinDueRepricing_ring_mainnet :
       5865716130627584 + (12 + 5) * 0 < 5872025600000000 ∧
       ¬ 5917101301710848 + (12 + 5) * 0 < 5872025600000000 := by decide
 
-/-- One due key at the cap adds 10,240 ETH; at depth 115 that no longer fits, so 114 would be last.
+/-- One due key at the cap adds 10,240 ETH of repricing; at depth 115 that no longer fits.
 
-The old weight `12` charges five caps less. -/
+It is five caps, the difference between `(12 + 5)` and `12` caps. -/
 theorem pinDueRepricing_one_key_mainnet :
     (12 + 5) * (2048 * 10 ^ 9) - 12 * (2048 * 10 ^ 9) = 10240 * 10 ^ 9 ∧
       ¬ 5865716130627584 + 5 * (2048 * 10 ^ 9) < 5872025600000000 := by decide
@@ -2023,6 +2033,35 @@ theorem pinFinIdle_ring_mainnet :
 theorem pinFinIdle_one_key_mainnet :
     (12 + 5) * (2048 * 10 ^ 9) = 34816 * 10 ^ 9 ∧
       ¬ 5865716130627584 + (12 + 5) * (2048 * 10 ^ 9) < 5872025600000000 := by decide
+
+/-! ### The due keys' term per charged end, in the kernel
+
+A due key's idle falls sum to at most its due amount and one band and one increment per end.
+
+The capped ring's rows hold no due key, so the term adds nothing there.
+
+On mainnet the band and the increment are 0.25 and 1 ETH. -/
+
+/-- On mainnet a charged end adds 1.25 ETH to a due key's idle falls. -/
+theorem pinDueEnds_band_mainnet :
+    Preset.mainnet.downwardBand + Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat =
+      1250000000 := by decide
+
+/-- With no due key the term adds nothing: d40 still uses 34.26%, and depth 115 still fits. -/
+theorem pinDueEnds_ring_mainnet :
+    2011828299382784 + 12 * (0 + 39 * 1250000000 * 0) + 5 * 0 < 5872025600000000 ∧
+      5865716130627584 + 12 * (0 + 114 * 1250000000 * 0) + 5 * 0 < 5872025600000000 := by
+  decide
+
+/-- One due key of 2,016 ETH costs 24,777 ETH at d40 in the per-end term.
+
+With its repricing at the cap, depth 114 fits and depth 115 does not. -/
+theorem pinDueEnds_one_key_mainnet :
+    12 * (2016000000000 + 39 * 1250000000 * 1) = 24777 * 10 ^ 9 ∧
+      5814330959544320 + 12 * (2016000000000 + 113 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
+        5872025600000000 ∧
+      ¬ 5865716130627584 + 12 * (2016000000000 + 114 * 1250000000 * 1) + 5 * (2048 * 10 ^ 9) <
+        5872025600000000 := by decide
 
 /-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
 
@@ -2138,7 +2177,11 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
       (pinDeepWeightedEnds (pinCallParts config state finalizedState)
         (pinDepth state finalizedState)) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    (12 + 5) * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
+    12 * (pinDueAmounts state finalizedState +
+      (pinDepth state finalizedState - 1) *
+        (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        pinDueCount state finalizedState) +
+    5 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
     pinDepartedRise config preset (pinDepth state finalizedState) +
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
     (3 + 6) * pinDepositCarry finalizedState +

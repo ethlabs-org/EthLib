@@ -6247,7 +6247,7 @@ new: … + pinConsolidationInflow (3 + 6) state finalizedState
        + (12 + 5) * pinFinIdleFalls state finalizedState
 
 pinFinIdleMember state fin i :=
-  !pinCohortMember state fin i && !pinDueMember state fin i &&
+  !pinCohortMember state fin i &&
     !isActiveAt fin (getPreviousEpoch fin) i &&
     (fin.validators.data[i]?).any (fun v => !v.slashed && getCurrentEpoch fin < v.exitEpoch)
 pinFinIdleFalls state fin :=
@@ -6259,6 +6259,36 @@ No other term moves.
 - **The class it prices.** The repricing of a post-split key that is not due is at most its falls at the ends before its booking. At an end where it is upcoming, `deepFallPart` covers its fall (`endFall_le_deepFallPart`). At an end where it is not upcoming it was idle the epoch before (`isActiveAt_previous_eq_false_of_not_upcoming`). It then keeps its effective balance when the end's epoch starts at or after `fin`: the epoch charges it no penalty (`Run.charged_eq_zero_of_same_epoch`), and the queue pays it nothing from `fin` on (`Run.pinPartialPaid_eq_zero_of_not_dueMember`). The end of `fin`'s own epoch is the exception. There the epoch starts before `fin`, and a queued partial paid to the key between that start and `fin` is gone from `fin`'s queue, so `pinDueMember` misses it. The key's fall at that end is at most its effective balance there, which is its effective balance at `fin`, since both are in one epoch (`endFall_le_balanceAt_fin`). The same fall is also the key's `idleFall` there, which the joint bound charges at `7` on the call's branch and `5` on the counted one, as for a due key. Its `idleDue` is 0 at every later end. With the repricing weight `5`, that is `(12 + 5) * pinFinIdleFalls`.
 - **Price, decided in Lean.** The capped ring's rows hold no idle key at `fin`, so the term adds 0 ETH there. d40 stays 34.26% of the 5,872,025.6 ETH margin, and depth 115 still fits (`pinFinIdle_ring_mainnet`). One idle key at the 2,048 ETH cap adds 34,816 ETH, 0.59% of the margin, and depth 115 then no longer fits (`pinFinIdle_one_key_mainnet`).
 - **The tightening that removes it.** pq-orbit-swarm task 496: each queued partial withdrawal names a validator active at its request. A withdrawal request needs an active validator (`canRequest`). A key active at its request whose exit is still unassigned stays active, so it is never idle at a later end. With the invariant, an idle key with an unassigned exit holds no entry, and this term goes, together with the five caps that `(12 + 5) * pinDueCaps` adds for due keys' repricing. `PartialsActivated`, `PartialsActivated.of_subset` and `canRequest_activated` (`PinPartialQueue.lean`) start that task.
+
+### The due keys' idle falls are priced per charged end in `pinDeepAllowance`
+
+**Status: statement change of `pinDeepAllowance`, `pinFinIdleMember` and the deep headlines' `deepDelay`, pq-orbit-swarm task 350, by the integrator's ruling on task 350 (route 2); cross-family review pending with the PR.**
+
+```text
+pinDeepAllowance config state ancestor finalizedState, the due term
+old: (12 + 5) * pinDueCaps state finalizedState
+new: 12 * (pinDueAmounts state finalizedState
+         + (pinDepth state finalizedState - 1) * (downwardBand + EFFECTIVE_BALANCE_INCREMENT)
+           * pinDueCount state finalizedState)
+     + 5 * pinDueCaps state finalizedState
+
+pinDueAmounts state fin :=
+  ∑ i ∈ range state.validators.data.size with pinDueMember state fin i,
+    pinPartialDueAmount state fin i
+pinDueCount state fin := ((range state.validators.data.size).filter (pinDueMember state fin ·)).card
+pinFinIdleMember: drops its `!pinDueMember state fin i` conjunct
+
+deepDelay (the deep headlines' premise, with the headline swap)
+old: pinDeepLimit preset - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+new: pinDeepLimit preset ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
+```
+
+The `5 * pinDueCaps` repricing part is unchanged. `Run.pinPartialPaid_le_due_of_pq` needs the call's next epoch strictly inside `fin`'s withdrawal delay, so `deepDelay` is now strict; mainnet and minimal still discharge it by `decide`, 40 ≤ 256.
+
+- **Why the caps did not price it.** The deep joint bound charges each end's idle falls, `idleFall deepUp`, at `7` on the call's branch and `5` on the counted one, summed over every end each branch crosses. `uplift_le` prices a due key once, from the split to the call, so it does not bound falls repeated across ends. A due key that is pending, which no base invariant rules out, can be charged at several ends.
+- **The class it prices.** At each end a missed key's `idleFall` is at most its `idleDue`: the epoch's charge, plus `downwardBand` and one increment when the charge is not 0 (`idleFall_le_idleDue_on_branch`). An unslashed key takes no penalty-type fall in an epoch (`Run.balanceEvents_noPenaltyFall_of_same_epoch`), so the charge is the queue payments (`Run.partialPaid_le_pinPartialPaid_of_same_epoch`). From `fin`'s next epoch on, those sum along a branch to at most the key's due amount at `fin` (`Run.pinPartialPaid_le_due_of_pq`, `Run.pinPartialPaid_append`). A branch crosses at most `d - 1` ends (`counted_sub_split_le_depth`). The end of `fin`'s own epoch is paid by `(12 + 5) * pinFinIdleFalls`, which now covers idle due keys too.
+- **Price, decided in Lean.** The capped ring's rows hold no due key, so the term adds 0 ETH (`pinDueEnds_ring_mainnet`). On mainnet a charged end adds 1.25 ETH (`pinDueEnds_band_mainnet`). Take one due key whose due amount is 2,016 ETH, all of a capped key above the activation balance. At d40 the per-end term is 24,777 ETH, against 24,576 ETH for the old `12 * cap`. With its 10,240 ETH repricing, depth 114 fits and depth 115 does not (`pinDueEnds_one_key_mainnet`). The reserve at 114, 5,814,330.959544320 ETH, is `deep_pin2.py`'s `total` at that depth on the capped ring.
+- **The tightening that removes it.** pq-orbit-swarm task 496: each queued partial withdrawal names a validator active at its request. With it a due key is active at every end, so its `idleFall` is 0. This term goes, with `pinFinIdleFalls` and the `5 * pinDueCaps` repricing part.
 
 ### The deep producer reads `exitsLate`, discharged by `pinExitsLate_of_pq`
 
