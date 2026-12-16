@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 
 `accountable_share_direct` bounds the core total by three times the accountable stake and charges.
 
-This module states for which windows those charges fit `SAFETY_DECAY` percent of the total.
+This module states for which windows those charges fit `3 * SAFETY_DECAY` percent of the total.
 
 Over such a window, conflicting finality leaves the decayed third of the core accountable.
 
@@ -63,7 +63,7 @@ Take the premises of `accountable_share_direct` and a conflict finalized within 
 
 Let `B` bound each tail's balance charges, until pq-orbit-swarm task 459 prices them.
 
-If the charges of `W` epochs, `x`'s terms and `2 · B` fit `SAFETY_DECAY` percent of the core total,
+If the charges of `W` epochs, `x`'s terms and `2 · B` fit `3 * SAFETY_DECAY` percent of the total,
 
 then the decayed core total is at most three times the accountable stake at `x`'s weights. -/
 theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
