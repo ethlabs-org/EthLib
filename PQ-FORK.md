@@ -9,6 +9,24 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The tail balance charges from PQ with the partial withdrawals priced (pq-orbit-swarm task 495, part 2)
+
+**Status: the headline with the partial withdrawals priced is proved, and its mainnet rows are decided. With them priced, the capped ring's row gives no share at W = 860; the largest window that its room still fits is 594 epochs. The consolidation credits are in progress.**
+
+`Run.balanceChargesCap_le_priced_queues` (`AccountableSafetyPq/TailQueuesPricing.lean`) is task 494's headline with each observed partial term, `partialsOf`, replaced by `partialsPrice x C exitCap` at `C` = the epoch of `u` (part 1's `Run.partials_le_exitChurn_pq`). That price bounds what the tail pays every key set, so it enters twice for the falls and three times for the rises. `exitCap` bounds the exit churn at every step's input; `Run.pinChurnRates` gives `pinExitChurn` under `RingStakeFits` and `ExitChurnOrder`. `Run.balanceChargesCap_le_priced` keeps its statement.
+
+- **The rows.** `tailQueuesRowMainnet W` is task 494's capped-ring price with no leak epoch, plus five partial prices. Each partial price is `pinExitChurn` (512 ETH) for each epoch from `x + MAX_SEED_LOOKAHEAD + 1` through `W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY`. The reference state queues no partial withdrawal and carries no exit balance.
+
+| row (twice the price, ETH) | price | room |
+|---|---|---|
+| capped ring, W = 860 (`tailQueuesRow_mainnet`) | 3,282,031 | 809,778 ✗ |
+| capped ring's price against the 32 ETH orbit's room, W = 967 | 3,839,950 | 371,506 ✗ |
+| capped ring, W = 594 (`tailQueuesWindow_mainnet`) | 1,895,056 | 1,899,314 ✓ |
+| capped ring, W = 595 | 1,900,270 | 1,895,218 ✗ |
+
+  The room is `3 · capCoreMainnet / 10` less `directChargesPq` at the window, as in `fullPeriodRoom_mainnet`. **A failing row means the bound gives no share there: it is a gap in what is proved, not a property that fails.** The price charges the exit churn of the whole window to each key set, while the partials a set is paid are only those of its own keys.
+- **The consolidation credits** stay observed in the credit form (`sourceCredits .consolidations`). The headline reads the headroom form, so they do not enter these rows.
+
 ## The partial withdrawals of a tail from PQ are tied to the run and priced by the exit churn (pq-orbit-swarm task 495, part 1)
 
 **Status: proved, for runs from PQ. The partial withdrawals that a tail pays are at most the due entries of the queue at `x`, the exit carry at `x`, and `exitCap` per epoch through `C − MIN_VALIDATOR_WITHDRAWABILITY_DELAY`. No existing statement changes. The consolidation credits and the mainnet rows are part 2.**

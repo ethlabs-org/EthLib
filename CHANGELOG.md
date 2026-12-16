@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The tail balance charges from PQ with the partial withdrawals priced
+
+pq-orbit-swarm task 495, part 2. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the rows `tailQueuesRowMainnet`, `tailQueuesRow_mainnet` and `tailQueuesWindow_mainnet`.
+
 ### The partial withdrawals of a tail from PQ, tied to the run
 
 pq-orbit-swarm task 495, part 1. No existing public statement changes.
