@@ -11496,7 +11496,7 @@ The change adapts the historical control to the current carrier and changes only
 
 At ring spec `613c2731b` a quorum counts the core of its target epoch, so direct accountable safety at PQ bounds the unslashed core stake at `x`, not the active stake.
 The Lean bound subtracts the observed drift of the two tails (`derivedDrift`), measured on those sets.
-The target conclusion of a ruling, a third of the core stake slashable less core churn including refills, is the a priori bound `AccountableDriftBoundPq`. It is proved from two open laws, as [the next section](#the-a-priori-bound-at-pq-follows-from-two-proved-laws) records; the existing `AccountableDriftBound` is the pre-Gloas form (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
+The target conclusion of a ruling, a third of the core stake slashable less core churn including refills, is the a priori bound `AccountableDriftBoundPq`. It is proved from the proved membership and balance laws, as [the next section](#the-a-priori-bound-at-pq-follows-from-two-proved-laws) records; the existing `AccountableDriftBound` is the pre-Gloas form (the integrator's batch 2 ruling on pq-orbit-swarm task 367).
 A ruling form and its addendum give the changes, an earlier form gives the FFG readers that it reads, and a further ruling dropped the fork guards. Those ruling records are not public. The bullets below state the current signatures, which carry fork conditions of their own.
 
 - `refKeys` is the unslashed keys of `justificationVoters` at the current epoch, and `recentRefKeys` adds the previous epoch's. At PQ these are the current core and the current and previous cores. `refKeys_of_lt` and `recentRefKeys_of_lt` give `unslashedKeys` and `recentKeys` before PQ.
