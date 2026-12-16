@@ -602,6 +602,40 @@ theorem Run.CoreLedger.updateTotal_le {g : ForkedBeaconState preset}
   exact fun _ ok => pinCoreTotal_bounds_of_sized caps fits pq sized
     ((Internal.CapStep.epochTrace head).capped cachedCapped) ok
 
+/-- An update's entry limit is its exit churn, at most the exit churn at a bound `T` on its total.
+-/
+theorem coreEntryLimitAt_le_exitCapAt (order : ExitChurnOrder config) {fork : Fork}
+    (pq : .pq ≤ fork) {u : BeaconState preset fork} {T : Gwei}
+    (totals : ∀ total, getTotalActiveBalance u = .ok total → total.toNat ≤ T.toNat) :
+    coreEntryLimitAt config u ≤ exitCapAt config preset T := by
+  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  unfold coreEntryLimitAt
+  split
+  · rename_i limit computed
+    have exit : exitChurnLimit config u = .ok limit := by
+      simpa only [exitChurnLimit, gloas, ↓reduceIte, getCoreEntryChurnLimit] using computed
+    exact exitChurnLimit_le_exitCapAt order totals exit
+  · exact Nat.zero_le _
+
+/-- **A ledger's entry limits sum to at most one exit churn at a ceiling `A` per update.**
+
+`A` bounds the total at each update input of the ledger's run. -/
+theorem Run.CoreLedger.limitSum_le_of_ceiling (order : ExitChurnOrder config) {fork : Fork}
+    {pq : .pq ≤ fork} {source state : BeaconState preset fork} {last : ForkedBeaconState preset}
+    {run : Run config checks ⟨fork, source⟩ last} {churn : ℕ}
+    {updates : List (BeaconState preset fork)} {A : Gwei}
+    (ledger : Run.CoreLedger pq run state churn updates)
+    (ceiling : ∀ {mid update : BeaconState preset fork}, Run.UpdateAt run mid update →
+      ∀ total, getTotalActiveBalance update = .ok total → total.toNat ≤ A.toNat) :
+    coreEntryLimitSum config updates ≤ updates.length * exitCapAt config preset A := by
+  have each : ∀ y ∈ updates.map (coreEntryLimitAt config), y ≤ exitCapAt config preset A := by
+    intro y member
+    obtain ⟨u, inside, rfl⟩ := List.mem_map.mp member
+    obtain ⟨i, h, rfl⟩ := List.getElem_of_mem inside
+    obtain ⟨mid, input, -, -⟩ := ledger.onRun i h
+    exact coreEntryLimitAt_le_exitCapAt order pq (ceiling input)
+  simpa using List.sum_le_length_nsmul _ _ each
+
 /-- An update's entry limit is its exit churn, at most the exit churn at `pinCoreTotal`. -/
 theorem coreEntryLimitAt_le_pinExitChurn (order : ExitChurnOrder config) {fork : Fork}
     (pq : .pq ≤ fork) {u : BeaconState preset fork}
@@ -3579,6 +3613,28 @@ def TailCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) 
       ∀ total, getTotalActiveBalance m.state = .ok total → total.toNat ≤ A.toNat) ∧
   (∀ {fork : Fork} {mid update : BeaconState preset fork}, Run.UpdateAt tail mid update →
     ∀ total, getTotalActiveBalance update = .ok total → total.toNat ≤ A.toNat)
+
+/-- Under `TailCeiling`, each tail step reads an exit churn of at most `exitCapAt A`.
+
+It reads a consolidation churn of at most `consolidationCapAt A`. -/
+theorem TailCeiling.rates (order : ExitChurnOrder config) {x u : ForkedBeaconState preset}
+    {tail : Run config checks x u} {A : Gwei} (ceiling : TailCeiling tail A) :
+    (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
+      ∀ rate : Gwei, exitChurnLimit config a.state = .ok rate →
+        rate.toNat ≤ exitCapAt config preset A) ∧
+    (∀ {a b : ForkedBeaconState preset} (step : Step config checks a b), tail.Contains step →
+      ∀ rate : Gwei, getConsolidationChurnLimit config a.state = .ok rate →
+        rate.toNat ≤ consolidationCapAt config preset A) := by
+  have totals {a b : ForkedBeaconState preset} (step : Step config checks a b)
+      (member : tail.Contains step) :
+      ∀ total, getTotalActiveBalance a.state = .ok total → total.toNat ≤ A.toNat := by
+    obtain ⟨pre, post, same⟩ := tail.contains_split step member
+    exact ceiling.1 pre ((Run.nil.snoc step).append post)
+      (by rw [same, Run.append_assoc]; rfl)
+  exact ⟨fun step member _ computed => exitChurnLimit_le_exitCapAt order (totals step member)
+      computed,
+    fun step member _ computed => consolidationChurnLimit_le_capAt order (totals step member)
+      computed⟩
 
 /-- **The per-tail core membership law at a ceiling `A` on the attesting stake.**
 
