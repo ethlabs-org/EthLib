@@ -334,14 +334,24 @@ theorem Run.penaltyDebits_le {checks : SignatureChecks} {x y : ForkedBeaconState
       subst last
       omega
 
+/-- The eligible weight of the positions of `S` in an attesting set's orbit. -/
+def orbitWeight {f : Fork} (state : BeaconState preset f) (set : AttestingSet preset)
+    (S : Finset Nat) : Nat :=
+  ∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+    DirectSafety.Apriori.Internal.eligibleWeight state j else 0
+
 open DirectSafety DirectSafety.Apriori.Internal in
-/-- **From PQ, one rewards pass's penalty debits over `S`, priced by `E`, `T` and `U`.**
+/-- **From PQ, one rewards pass's penalty debits over `S`, priced by `E`, `O`, `T` and `U`.**
 
-`E` bounds the eligible weight of `S`, and `T` floors the base-reward total.
+`E` bounds the eligible weight of `S`, and `O` that of its members in the previous epoch's orbit.
 
-`U` bounds the orbit's candidates per seat, and `maxScore` the inactivity scores of `S`.
+`T` floors the base-reward total, `U` bounds the orbit's candidates per seat.
 
-An orbit member pays its flag penalties scaled by candidates over seats, so they cost `U` times. -/
+`maxScore` bounds the inactivity scores of `S`.
+
+Every member pays its flag penalties once, and an orbit member `U - 1` more times.
+
+The scaling of `get_flag_index_deltas` reaches only the orbit, and never the inactivity penalty. -/
 theorem passPenalties_le_priced {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
     (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
     {set : AttestingSet preset}
@@ -353,65 +363,57 @@ theorem passPenalties_le_priced {f : Fork} (pq : .pq ≤ f) {state : BeaconState
     (capped : ∀ j ∈ S, ∀ score : UInt64,
       (state.inactivityScores (Nat.le_trans (by decide) pq)).data[j]? = some score →
         score.toNat ≤ maxScore)
-    {E T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E) (floor : T ≤ total.toNat)
-    (positive : 0 < T) (atLeastOne : 1 ≤ U)
-    (uplift : set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E)
+    (orbitLe : orbitWeight state set S ≤ O) (floor : T ≤ total.toNat)
+    (positive : 0 < T) (uplift : set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
-      U * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+      ((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
-          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
+          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) +
+        (U - 1) * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
         E * maxScore / (config.INACTIVITY_SCORE_BIAS.toNat *
           (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
   have kernel := passPenalties_le_pq pq indexable wellFormed read replayed active S inside capped
-  -- Each flag price is at most the price of `E` at `T`.
+  -- Each flag price at the pass is at most the price of its bound at `T`.
   have rootLe : T.sqrt ≤ total.toNat.sqrt := Nat.sqrt_le_sqrt floor
   have rootPos : 0 < T.sqrt := Nat.sqrt_pos.mpr positive
   have denomPos : 0 < WEIGHT_DENOMINATOR.toNat * T.sqrt :=
     Nat.mul_pos (by decide) rootPos
-  have price : ∀ {w : Nat}, w ≤ E → ∀ c : Nat,
+  have price : ∀ {w W : Nat}, w ≤ W → ∀ c : Nat,
       c * w / (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) ≤
-        c * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) := fun le c =>
+        c * W / (WEIGHT_DENOMINATOR.toNat * T.sqrt) := fun le c =>
     (Nat.div_le_div_right (Nat.mul_le_mul_left c le)).trans
       (Nat.div_le_div_left (Nat.mul_le_mul_left _ rootLe) denomPos)
-  have orbitLe : (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
-      eligibleWeight state j else 0) ≤ E :=
-    (Finset.sum_le_sum fun j _ => by split <;> omega).trans weight
-  set X := ((participationFlagWeight f ⟨0, by decide⟩).toNat +
-    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat * E /
-      (WEIGHT_DENOMINATOR.toNat * T.sqrt)
-  have flag := price weight (((participationFlagWeight f ⟨0, by decide⟩).toNat +
-    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat)
-  have orbitFlag := price orbitLe (((participationFlagWeight f ⟨0, by decide⟩).toNat +
-    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat)
-  -- The uplift is at most `U - 1` times the price.
+  set c := ((participationFlagWeight f ⟨0, by decide⟩).toNat +
+    (participationFlagWeight f ⟨1, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat
+  have flag := price weight c
+  have orbitFlag := price orbitLe c
+  unfold orbitWeight at orbitFlag
+  -- The orbit's uplift is at most `U - 1` times the price of `O`.
   have scaled : (set.orbitCandidateCount.toNat - set.orbit.data.size) *
-      (((participationFlagWeight f ⟨0, by decide⟩).toNat +
-          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
-        preset.BASE_REWARD_FACTOR.toNat *
-        (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+      (c * (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
           eligibleWeight state j else 0) /
-        (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size ≤ (U - 1) * X := by
+        (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size ≤
+      (U - 1) * (c * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) := by
     rcases Nat.eq_zero_or_pos set.orbit.data.size with empty | seats
     · rw [empty, Nat.div_zero]
       exact Nat.zero_le _
     · refine Nat.div_le_of_le_mul ?_
       calc (set.orbitCandidateCount.toNat - set.orbit.data.size) * _
-          ≤ ((U - 1) * set.orbit.data.size) * X := by
+          ≤ ((U - 1) * set.orbit.data.size) * (c * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) := by
             refine Nat.mul_le_mul ?_ orbitFlag
             rw [Nat.sub_mul, Nat.one_mul]
             omega
-        _ = set.orbit.data.size * ((U - 1) * X) := by ring
+        _ = set.orbit.data.size * ((U - 1) * (c * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt))) := by
+            ring
   have inactivity : (∑ j ∈ S, eligibleWeight state j) * maxScore /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) ≤
       E * maxScore / (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) :=
     Nat.div_le_div_right (Nat.mul_le_mul_right _ weight)
-  have split : U * X = X + (U - 1) * X := by
-    obtain ⟨k, rfl⟩ : ∃ k, U = k + 1 := ⟨U - 1, by omega⟩
-    simp only [Nat.add_sub_cancel]
-    ring
-  rw [split]
   omega
 
 open DirectSafety DirectSafety.Apriori.Internal in
@@ -494,7 +496,7 @@ theorem ScoresAtMost.pass {f : Fork} {checks : SignatureChecks} (altair : .altai
 open DirectSafety DirectSafety.Apriori.Internal in
 /-- **From PQ, one epoch replay's penalty debits over `S`, priced at the slot's start `u`.**
 
-`E`, `T` and `U` are read at `u`: the pass reads the same validators, slot and attesting sets.
+`E`, `O`, `T` and `U` are read at `u`: the pass reads the same validators, slot and attesting sets.
 
 The scores at `u` are at most `bound`, so those at the pass are at most `bound` plus the bias. -/
 theorem epochReplay_penaltyDebits_priced {f : Fork} {checks : SignatureChecks} (pq : .pq ≤ f)
@@ -505,15 +507,20 @@ theorem epochReplay_penaltyDebits_priced {f : Fork} {checks : SignatureChecks} (
     (wellFormed : AttestingSetsWellFormed u) (indexable : u.RegistryIndexable)
     {bound : Nat} (scored : ScoresAtMost bound ⟨f, u⟩)
     (S : Finset Nat) (inside : ∀ j ∈ S, j < u.validators.data.size)
-    {E T U : Nat} (weight : ∑ j ∈ S, eligibleWeight u j ≤ E)
+    {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight u j ≤ E)
+    (orbitLe : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      orbitWeight u set S ≤ O)
     (floor : ∀ total, getBaseRewardTotal config u = .ok total → T ≤ total.toNat)
-    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (positive : 0 < T)
     (uplift : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
       set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum ≤
-      U * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+      ((participationFlagWeight f ⟨0, by decide⟩).toNat +
           (participationFlagWeight f ⟨1, by decide⟩).toNat) *
-          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
+          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) +
+        (U - 1) * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
         E * (bound + config.INACTIVITY_SCORE_BIAS.toNat) /
           (config.INACTIVITY_SCORE_BIAS.toNat *
             (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
@@ -559,11 +566,14 @@ theorem epochReplay_penaltyDebits_priced {f : Fork} {checks : SignatureChecks} (
   have weightAtPass : ∑ j ∈ S, eligibleWeight pass j ≤ E := by
     refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) weight
     simp only [eligibleWeight, previous, validators]
+  have orbitAtPass : orbitWeight pass set S ≤ O := by
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) (orbitLe set readAtU)
+    simp only [eligibleWeight, previous, validators]
   exact passPenalties_le_priced pq (indexKept indexable) (wellKept wellFormed) read rewardedOk
     totalOk S passInside
     (fun j _ score found => ScoresAtMost.pass altair scored cachedOk justified updated j score
       found)
-    weightAtPass (floor totalGwei totalAtU) positive atLeastOne (uplift set readAtU)
+    weightAtPass orbitAtPass (floor totalGwei totalAtU) positive (uplift set readAtU)
 
 /-- The price of the flag penalties of eligible weight `E` at base-reward total `T`, unscaled. -/
 def flagPenaltyPrice (preset : Preset) (E T : Nat) : Nat :=
@@ -573,17 +583,19 @@ def flagPenaltyPrice (preset : Preset) (E T : Nat) : Nat :=
 
 /-- The price of one epoch's penalty debits, `t` epochs after a start with scores at most `bound`.
 
-The flag penalties cost `U` times their unscaled price, for the orbit's scaling.
+Every position pays its flag penalties once, at weight `E`.
+
+The previous epoch's orbit members, at weight `O`, pay them `U - 1` more times, for its scaling.
 
 The inactivity penalties read the scores, at most `bound` plus the bias per epoch. -/
-def epochPenaltyPrice (preset : Preset) (config : Config) (E T U bound t : Nat) : Nat :=
-  U * flagPenaltyPrice preset E T +
+def epochPenaltyPrice (preset : Preset) (config : Config) (E O T U bound t : Nat) : Nat :=
+  flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T +
     E * (bound + config.INACTIVITY_SCORE_BIAS.toNat * t) /
       (config.INACTIVITY_SCORE_BIAS.toNat *
         (parameters preset .pq).INACTIVITY_PENALTY_QUOTIENT.toNat)
 
-theorem epochPenaltyPrice_monotone (E T U bound : Nat) :
-    Monotone (epochPenaltyPrice preset config E T U bound) := fun s t le => by
+theorem epochPenaltyPrice_monotone (E O T U bound : Nat) :
+    Monotone (epochPenaltyPrice preset config E O T U bound) := fun s t le => by
   unfold epochPenaltyPrice
   exact Nat.add_le_add_left (Nat.div_le_div_right (Nat.mul_le_mul_left _
     (Nat.add_le_add_left (Nat.mul_le_mul_left _ le) _))) _
@@ -603,6 +615,8 @@ The scores at `x` are at most `bound`.
 
 At each state that splits the run the registry is indexable, and `S` weighs at most `E`.
 
+There the members of `S` in the previous epoch's orbit weigh at most `O`.
+
 There the base-reward total is at least `T`, and the previous set has at most `U` candidates a seat.
 -/
 theorem Run.penaltyDebits_priced {checks : SignatureChecks} {x y : ForkedBeaconState preset}
@@ -612,12 +626,16 @@ theorem Run.penaltyDebits_priced {checks : SignatureChecks} {x y : ForkedBeaconS
     (replayed : run.balanceEvents high = .ok events)
     (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
     (wellFormed : AttestingSetsWellFormed x.state) {bound : Nat} (scored : ScoresAtMost bound x)
-    {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    {E O T U : Nat} (positive : 0 < T)
     (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set S ≤ O)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
@@ -627,8 +645,8 @@ theorem Run.penaltyDebits_priced {checks : SignatureChecks} {x y : ForkedBeaconS
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ j ∈ S, (events.map (penaltyDebit j)).sum ≤
       (epochAt y - epochAt x) *
-        epochPenaltyPrice preset config E T U bound (epochAt y - epochAt x) := by
-  refine run.penaltyDebits_le pq replayed S (epochPenaltyPrice_monotone E T U bound) ?_
+        epochPenaltyPrice preset config E O T U bound (epochAt y - epochAt x) := by
+  refine run.penaltyDebits_le pq replayed S (epochPenaltyPrice_monotone E O T U bound) ?_
   intro m toM rest same cached post cachedOk replayOk
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps toM.chainSteps)
   have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toM.chainSteps)
@@ -639,17 +657,25 @@ theorem Run.penaltyDebits_priced {checks : SignatureChecks} {x y : ForkedBeaconS
   have weightM := weight toM rest same
   have floorM := floor toM rest same
   have upliftM := uplift toM rest same pqM
+  have orbitM := orbitLe toM rest same pqM
   obtain ⟨mf, ms⟩ := m
   obtain rfl : mf = .pq := fork_eq_pq_of_le pqM
   have priced := epochReplay_penaltyDebits_priced (checks := checks) pqM lookahead cachedOk
     replayOk wellM indexM scoredM S (fun j member => Nat.lt_of_lt_of_le (inside j member) sizes)
-    weightM floorM positive atLeastOne upliftM
+    weightM orbitM floorM positive upliftM
+  -- The pass's score cap is the start's bound plus the bias per epoch through `m`'s next epoch.
+  have key : bound + config.INACTIVITY_SCORE_BIAS.toNat *
+        ((getCurrentEpoch ms).toNat - (getCurrentEpoch x.state).toNat) +
+        config.INACTIVITY_SCORE_BIAS.toNat =
+      bound + config.INACTIVITY_SCORE_BIAS.toNat *
+        ((getCurrentEpoch ms).toNat + 1 - (getCurrentEpoch x.state).toNat) := by
+    have before : (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch ms).toNat := xm
+    rw [Nat.add_assoc, ← Nat.mul_succ]
+    congr 2
+    omega
   refine priced.trans (le_of_eq ?_)
-  simp only [epochPenaltyPrice, flagPenaltyPrice, epochAt] at xm ⊢
-  congr 3
-  rw [Nat.add_assoc, ← Nat.mul_succ]
-  congr 2
-  omega
+  simp only [epochPenaltyPrice, flagPenaltyPrice, epochAt]
+  rw [key]
 
 /-! ## Slashings: no charge to a position unslashed at the end -/
 
@@ -918,12 +944,16 @@ theorem Run.penalties_sum_le {checks : SignatureChecks} {g x y : ForkedBeaconSta
     (inside : ∀ v ∈ S, v.toNat < x.state.validators.data.size)
     (unslashed : ∀ v ∈ S, slashedFlagAt y.state v.toNat ≠ some true)
     {bound : Nat} (scored : ScoresAtMost bound x)
-    {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    {E O T U : Nat} (positive : 0 < T)
     (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest →
       ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
@@ -933,7 +963,7 @@ theorem Run.penalties_sum_le {checks : SignatureChecks} {g x y : ForkedBeaconSta
         set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
       (epochAt y - epochAt x) *
-        epochPenaltyPrice preset config E T U bound (epochAt y - epochAt x) := by
+        epochPenaltyPrice preset config E O T U bound (epochAt y - epochAt x) := by
   have holds := history.invariant genesis.invariant
   have wellFormed : AttestingSetsWellFormed x.state :=
     history.attestingSetsWellFormed lookahead
@@ -943,7 +973,7 @@ theorem Run.penalties_sum_le {checks : SignatureChecks} {g x y : ForkedBeaconSta
     tail.penalties_eq_debits_of_unslashed holds pq replayed (unslashed v member)
   rw [Finset.sum_congr rfl each, sum_toNat_image S (fun j => (events.map (penaltyDebit j)).sum)]
   refine tail.penaltyDebits_priced pq lookahead replayed (S.image UInt64.toNat) ?_ wellFormed
-    scored positive atLeastOne indexable ?_ floor uplift
+    scored positive indexable ?_ orbitLe floor uplift
   · intro j member
     obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
     exact inside v chosen
@@ -969,10 +999,14 @@ theorem Run.penalties_sum_le_of_room {checks : SignatureChecks} {g : ForkedBeaco
     (inside : ∀ v ∈ S, v.toNat < x.validators.data.size)
     (unslashed : ∀ v ∈ S, slashedFlagAt y v.toNat ≠ some true)
     {bound : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
-    {E T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    {E O T U : Nat} (positive : 0 < T)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
       (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
       ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
       (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
@@ -983,11 +1017,11 @@ theorem Run.penalties_sum_le_of_room {checks : SignatureChecks} {g : ForkedBeaco
     ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
       (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
           epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
-        epochPenaltyPrice preset config E T U bound
+        epochPenaltyPrice preset config E O T U bound
           (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
             epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
   refine Run.penalties_sum_le genesis history tail (Nat.le_refl _) lookahead replayed S inside
-    unslashed scored positive atLeastOne ?_ weight floor uplift
+    unslashed scored positive ?_ weight orbitLe floor uplift
   intro m pre rest _
   obtain ⟨mf, ms⟩ := m
   obtain rfl : mf = .pq :=
@@ -1029,7 +1063,7 @@ theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconSt
     (inside : ∀ v ∈ S, v.toNat < x.validators.data.size)
     (unslashed : ∀ v ∈ S, slashedFlagAt y v.toNat ≠ some true)
     {bound : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
-    {T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    {T U : Nat} (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
       (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
@@ -1040,18 +1074,29 @@ theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconSt
     ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
       (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
           epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
-        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U
-          bound (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+          (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound
+          (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
             epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
+  -- Every eligible weight is at most the cap, so `S` and its orbit members weigh at most `K` caps.
+  have capped : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∑ v ∈ S, eligibleWeight m.state v.toNat ≤
+        S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+    intro m pre
+    have late : .pq ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
+    calc ∑ v ∈ S, eligibleWeight m.state v.toNat
+        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          Finset.sum_le_sum fun v _ =>
+            eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
+      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          rw [Finset.sum_const, smul_eq_mul]
   refine Run.penalties_sum_le_of_room genesis history tail lookahead room inHorizon replayed S
-    inside unslashed scored positive atLeastOne ?_ floor uplift
-  intro m pre _ _
-  have late : .pq ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
-  calc ∑ v ∈ S, eligibleWeight m.state v.toNat
-      ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-        Finset.sum_le_sum fun v _ =>
-          eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
-    _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-        rw [Finset.sum_const, smul_eq_mul]
+    inside unslashed scored positive ?_ ?_ floor uplift
+  · intro m pre _ _
+    exact capped pre
+  · intro m pre _ _ _ set _
+    refine le_trans ?_ (capped pre)
+    rw [sum_toNat_image S (eligibleWeight m.state)]
+    exact Finset.sum_le_sum fun j _ => by split <;> omega
 
 end EthLib.Consensus
