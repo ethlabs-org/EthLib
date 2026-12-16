@@ -822,4 +822,46 @@ theorem endFall_le_deepFallPart {g z' : ForkedBeaconState preset} {z fin : Beaco
     within bands withdrawDelay caps window delays (fun v member => (Finset.mem_filter.mp member).2)
     (fun v member => clean v (Finset.mem_filter.mp member).1)
 
+/-- **From PQ, keys' open falls along a run are at most its end parts, when each end's are.**
+
+Each epoch end of the run bounds the keys' falls there by its part, read at its input. -/
+theorem _root_.EthLib.Consensus.Run.sum_keyEndFallOpen_le {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (fin : BeaconState preset .pq)
+    (windowEnd : Epoch) (part : BeaconState preset .pq → ReserveParts → ℕ)
+    (keys : Finset ValidatorIndex)
+    (bound : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        ∑ v ∈ keys, (Step.slot computed).keyEndFallOpen v.toNat ≤
+          part z (pinEndGainLoss config z fin windowEnd)) :
+    ∑ v ∈ keys, run.keyEndFallOpen v.toNat ≤
+      PinBranchDrift.runEndPartWeightedAt config fin windowEnd part (fun _ => 1) run := by
+  induction run with
+  | nil => simp [Run.keyEndFallOpen, PinBranchDrift.runEndPartWeightedAt]
+  | @snoc middle last pre step ih =>
+    have before := ih fun z u computed member crossing =>
+      bound z u computed (.earlier member step) crossing
+    -- PQ is the last fork, so every state of the run is at PQ.
+    have midPq : middle.fork = .pq := by
+      have late := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      generalize middle.fork = f at late
+      cases f <;> first | rfl | exact absurd late (by decide)
+    have one : ∑ v ∈ keys, step.keyEndFallOpen v.toNat ≤
+        PinBranchDrift.stepEndPartWeightedAt config fin windowEnd part (fun _ => 1)
+          (getCurrentEpoch x.state).toNat step := by
+      cases step with
+      | block => simp [Step.keyEndFallOpen, Step.keyEndFall]
+      | slot ok =>
+        obtain ⟨f, st⟩ := middle
+        dsimp only at midPq
+        subst midPq
+        simp only [PinBranchDrift.stepEndPartWeightedAt, ↓reduceDIte, cast_eq, Nat.one_mul]
+        split
+        · rename_i crossing
+          exact bound st last ok (.last pre (Step.slot ok)) crossing
+        · rename_i inside
+          simp [Step.keyEndFallOpen, Step.keyEndFall, inside]
+    simp only [Run.keyEndFallOpen, Finset.sum_add_distrib, PinBranchDrift.runEndPartWeightedAt]
+    omega
+
 end EthLib.Consensus.Models.Network
