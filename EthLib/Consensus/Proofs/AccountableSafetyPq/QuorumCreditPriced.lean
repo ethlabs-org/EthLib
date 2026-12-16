@@ -30,7 +30,9 @@ namespace EthLib.Consensus.Models
 
 `Ra`, `Rd`, `Ga` and `Gd` are what the two steps leave, at the rate and at weight 1.
 
-With `ℓ = a / d` and `2ℓ ≤ 3` it reads `C·(1 − 4ℓ/(3 − 2ℓ)) ≤ (3 + 2ℓ)·acc + …`. -/
+With `ℓ = a / d`, `d > 0` and `2a < 3d` it reads `C·(1 − 4ℓ/(3 − 2ℓ)) ≤ (3 + 2ℓ)·acc + …`.
+
+The statement itself is the polynomial one, under the weaker guard `2a ≤ 3d`. -/
 theorem formB_step {C acc D N Ra Rd Ga Gd a d : ℕ} (rate : 2 * a ≤ 3 * d)
     (bound : C ≤ 3 * acc + 2 * D)
     (drift : d * D ≤ 2 * a * N + a * acc + a * Ra + d * Rd)
@@ -204,7 +206,9 @@ theorem Run.eligible_le_peakEligible {x m y : ForkedBeaconState preset} (high j 
 
 Each key is read at its first position at `x`.
 
-It is an observed term of a tail. At a state where every key is at its cap it is 0. -/
+It is an observed term of a tail.
+
+It is 0 when every key is at `MAX_EFFECTIVE_BALANCE_ELECTRA` at `x`, the compounding maximum. -/
 noncomputable def eligibleRise {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (high : Nat) (S : Finset BLSPubkey) : Nat :=
   ∑ k ∈ S, (Run.peakEligible high (keyPosition x.state k) tail - effectiveWeight x.state k)
@@ -519,15 +523,17 @@ noncomputable def formBDriftChargesAt {x u : ForkedBeaconState preset}
 
 /-- **What form B's drift step leaves at the rate `a / d`, on a tail to `u`.**
 
-Three times the eligible rise of `x`'s keys, for the three priced fall sets.
+Twice the eligible rise of `x`'s keys: the two priced fall sets are disjoint.
 
 Twice the stake at `x` of `x`'s keys slashed by `u`, an observed term.
 
-The quorum step does not bound them. They are newly slashed positions, each at most a cap. -/
+The quorum step does not bound them. They are newly slashed positions, each at most a cap.
+
+This entry owns that term as observed; no task prices it. -/
 noncomputable def formBDriftRateAt {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat := by
   classical
-  exact 3 * eligibleRise tail high (refKeys x.state) +
+  exact 2 * eligibleRise tail high (refKeys x.state) +
     2 * Models.stake (effectiveWeight x.state) ((refKeys x.state).filter (SlashedAt u.state ·))
 
 open Classical in
@@ -588,7 +594,9 @@ The premises added are task 494's, by its names, on each prefix that ends by `fi
 - `few`: at most `L` leak epochs (`PricedWindow`); `L = W` discharges it (`Run.leakEpochs_le`);
 - `short`: `fin(b) + 1` is short of half a slashings vector after `x`, and the window is `W`.
 
-With `ℓ = a / d`, the conclusion reads `C·(1 − 4ℓ/(3 − 2ℓ)) ≤ (3 + 2ℓ)·acc + …`. -/
+With `ℓ = a / d`, `d > 0` and `2a < 3d`, it reads `C·(1 − 4ℓ/(3 − 2ℓ)) ≤ (3 + 2ℓ)·acc + …`.
+
+The statement is the polynomial form, under the weaker guard `2a ≤ 3d`. -/
 def AccountableDriftBoundPqCreditedWith (budget : ForkedBeaconState preset → Nat → Nat)
     (W L T U bound : Nat) : Prop :=
   ∀ {g x a b : ForkedBeaconState preset}
@@ -847,6 +855,15 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
       simp only [Finset.mem_filter, Finset.mem_sdiff, Finset.mem_inter] at one two
       exact one.2 two.1.2)]
     exact Finset.sum_le_sum_of_subset (Finset.union_subset subQ subV)
+  -- The two priced fall sets are disjoint, so their eligible rises share one sum.
+  have riseSplit : eligibleRise pre high ((refKeys x.state) \ Q) +
+      eligibleRise pre high ((refKeys x.state ∩ Q).filter (· ∈ excluded)) ≤
+      eligibleRise pre high (refKeys x.state) := by
+    unfold eligibleRise
+    rw [← Finset.sum_union (Finset.disjoint_left.mpr fun k one two => by
+      simp only [Finset.mem_filter, Finset.mem_sdiff, Finset.mem_inter] at one two
+      exact one.2 two.1.2)]
+    exact Finset.sum_le_sum_of_subset (Finset.union_subset subQ subV)
   -- The drift step.
   have split := stateDrift_le_coreMembershipDrift_add pre
   have member := law shared pre high genesis caps ring order fits twoSlots keys upgraded within
@@ -959,12 +976,14 @@ theorem formBGood_at {budget : ForkedBeaconState preset → Nat → Nat}
     have stakeV' := Nat.mul_le_mul_left (penaltyRateNum preset config W L T bound) stakeV
     have riseQ' := Nat.mul_le_mul_left (penaltyRateNum preset config W L T bound) riseQ
     have riseV' := Nat.mul_le_mul_left (penaltyRateNum preset config W L T bound) riseV
+    have riseSplit' := Nat.mul_le_mul_left (penaltyRateNum preset config W L T bound) riseSplit
     have fixed' := Nat.mul_le_mul_left (penaltyRateDen preset config T) fixedSplit
     have voters' := Nat.mul_le_mul_left (penaltyRateDen preset config T) votersRecent
     have fixedQ' := Nat.mul_le_mul_left (penaltyRateDen preset config T)
       (fixedLe ((refKeys x.state) \ Q) subQ)
-    ring_nf at scaled pQ pV stakeQ stakeV' riseQ' riseV' fixed' fixedQ' voters' ⊢
-    linarith only [scaled, pQ, pV, stakeQ, stakeV', riseQ', riseV', fixed', fixedQ', voters']
+    ring_nf at scaled pQ pV stakeQ stakeV' riseQ' riseV' riseSplit' fixed' fixedQ' voters' ⊢
+    linarith only [scaled, pQ, pV, stakeQ, stakeV', riseQ', riseV', riseSplit', fixed', fixedQ',
+      voters']
   · have scaled := Nat.mul_le_mul_left (penaltyRateDen preset config T) nonvoters
     unfold formBQuorumChargesAt
     rw [tailEv]
@@ -1116,13 +1135,18 @@ The first two rows are also conditional on `few` at L = 0 and 51.
 
 Every row is also conditional on no key newly slashed on either tail.
 
-Every other term is 0 there, each for a stated reason:
+The rows measure the leak coefficient only.
 
-- the eligible rise is 0: every key is at its cap, so no key has headroom to rise;
-- the partials, the deficits and the rises are 0, as in task 494;
-- the membership terms are task 415's and task 483's, read beside these rows, not in them.
+Terms priced elsewhere, not shown to be 0 here:
 
-The orbit term does not scale with stake and is priced by task 494's rows. -/
+- the membership terms, by task 415 and task 483;
+- the orbit term, which does not scale with stake, by task 494's rows.
+
+Terms set to 0, each for a stated reason:
+
+- the eligible rise: every key is at `MAX_EFFECTIVE_BALANCE_ELECTRA` at `x`;
+- the slashed opening stake: no key is newly slashed on either tail;
+- the partials, the deficits and the rises, as in task 494. -/
 
 /-- The floor of the reference state, 34,000,000 ETH. -/
 def referenceFloorMainnet : Nat := 34000000 * 10 ^ 9

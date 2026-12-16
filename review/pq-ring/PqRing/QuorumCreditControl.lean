@@ -18,7 +18,8 @@ A non-accountable voter takes three times its fall, and an accountable voter onc
 - `credit_four_fails`: credit 4 on a non-accountable voter exceeds the right side.
 - `credit_two_both_fails`: credit 2 on an accountable voter of both quorums exceeds it.
 - `formB_tight`, a stake-model control at `quorum_tight`'s figures and ℓ = 1/2.
-  Each premise of `Models.formB_step` and its conclusion hold with equality there.
+  Its drift, quorum and safety premises and its conclusion are equalities there.
+  The rate guard is strict, `2 < 6`, so it shows tightness at ℓ = 1/2, not at the guard's bound.
 -/
 
 namespace EthLib.Consensus.QuorumCreditControl
@@ -115,7 +116,9 @@ It reads `quorum_tight`'s figures: `C = 60` and the non-voter's stake `N = 30` f
 
 The rate is `a / d = 1 / 2`, no key is accountable, and nothing is left over (`R = G = 0`).
 
-The quorum step, accountable safety at `D = 30`, the drift step and the conclusion are equal. -/
+The quorum step, accountable safety at `D = 30`, the drift step and the conclusion are equal.
+
+The rate guard `2a ≤ 3d` is strict here, `2 < 6`. -/
 theorem formB_tight :
     let reference : Finset ℕ := {0, 1}
     let old := weights [30, 30]
