@@ -357,7 +357,8 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
           (getCurrentEpoch x).toNat) * (exitCap + consolidationCap) +
         (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v := by
   have early : g.fork < .pq := by rw [genesis.phase0]; decide
-  have unique : PubkeysDistinct x := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis clear
+  have unique : PubkeysDistinct x :=
+    Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis clear
   have positions := windowQueuedCoreExitStake_le_positions pq unique high
   -- Split the run at the step into PQ.
   obtain ⟨m, n, toM, step, rest, split, notPq, nPq⟩ :=

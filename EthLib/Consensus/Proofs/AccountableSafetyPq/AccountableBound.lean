@@ -456,6 +456,122 @@ theorem accountableDriftBoundPqAt_atWith :
       (coreMembershipBudgetPqAt (config := config)) coreBalanceBudget :=
   accountableDriftBoundPqAtWith_of_laws coreMembershipLawPqAt_atWith coreBalanceLaw
 
+/-! ## The net membership budget at a ceiling (pq-orbit-swarm task 489) -/
+
+/-- The net membership budget with the churns read at a ceiling `A` on the attesting stake.
+
+Each departure churn counts from its queue's opening, as in `coreMembershipBudgetPqNet`. -/
+noncomputable def coreMembershipBudgetPqNetAt (x : ForkedBeaconState preset) (high : Nat)
+    (A : Gwei) : Nat :=
+  coreEntryBankAt x + windowEpochs x high * exitCapAt config preset A +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      (high + 2 - openExitEpoch x) * exitCapAt config preset A +
+      (high + 2 - openConsolidationEpoch x) * consolidationCapAt config preset A) +
+    2 * windowQueuedCoreExitStake x high
+
+/-- At the ceiling `pinCoreTotal` the budget is `coreMembershipBudgetPqNet`. -/
+theorem coreMembershipBudgetPqNetAt_pinCoreTotal (x : ForkedBeaconState preset) (high : Nat) :
+    coreMembershipBudgetPqNetAt (config := config) x high (pinCoreTotal config preset) =
+      coreMembershipBudgetPqNet (config := config) x high := rfl
+
+open Classical in
+/-- **In a later epoch than `x`, a tail's membership drift fits the net budget at a ceiling `A`.**
+
+It is `coreMembershipDrift_le_of_later_net` with the churns and the carry read at `A`.
+
+The booked parts share one window bound to `high + 1`, `leavingBooked_le_open_with` at `A`. -/
+theorem coreMembershipDrift_le_of_later_netAt (window : RingWindow preset) (caps : CapOrder preset)
+    (order : ExitChurnOrder config) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
+    (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat) {A : Gwei}
+    (ceiling : TailCeiling tail A) :
+    coreMembershipDrift tail ≤
+      coreMembershipBudgetPqNetAt (config := config) ⟨fork, x⟩ high A + openingRotation ⟨fork, x⟩ +
+        2 * queueCarryExcess (exitCapAt config preset A) (consolidationCapAt config preset A)
+          x := by
+  classical
+  set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
+    (recentRefKeys y \ refKeys y) with hl
+  have opening := coreMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
+    clear ledgerTail leaving hl
+  have next := nextLeaving_sum_le window caps twoSlots genesis pq shared tail later ledgerTail
+    leaving hl
+  obtain ⟨booked, -, bound⟩ := leavingBooked_le_open_with window caps twoSlots genesis pq shared
+    tail .nil clear ledgerTail leaving (exitCapAt config preset A)
+    (consolidationCapAt config preset A) ((ceiling.rates order).1)
+    (fun step member _ => (ceiling.rates order).2 step member) (high + 1) within ∅
+    (fun _ member => absurd member (Finset.notMem_empty _))
+    (fun _ member => absurd member (Finset.notMem_empty _))
+  have popped := leavingPopped_le window genesis pq shared tail clear ledgerTail leaving hl
+  have entries := Run.CoreLedger.entries_le_budgetAt order ledgerTail high within ceiling
+  have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter
+      (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
+        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat))
+    (fun k mem =>
+      (Finset.mem_filter.mp (Finset.mem_filter.mp mem).1).2)
+    (fun k mem => by
+      obtain ⟨old, inX, key, set, landed⟩ := (Finset.mem_filter.mp mem).2
+      exact ⟨old, inX, key, set, by omega⟩)
+  -- The window bound to `high + 1` counts each queue from its opening.
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  have exitOpen : high + 1 + 1 - max (x.earliestExitEpoch electra).toNat
+      ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1) =
+      high + 2 - openExitEpoch ⟨fork, x⟩ := by
+    unfold openExitEpoch
+    simp only [electra, ↓reduceDIte]
+  have consolidationOpen : high + 1 + 1 - max (x.earliestConsolidationEpoch electra).toNat
+      ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat + 1) =
+      high + 2 - openConsolidationEpoch ⟨fork, x⟩ := by
+    unfold openConsolidationEpoch
+    simp only [electra, ↓reduceDIte]
+  simp only [Models.stake, Finset.sum_empty, Nat.add_zero] at bound
+  rw [exitOpen, consolidationOpen] at bound
+  unfold coreMembershipBudgetPqNetAt
+  omega
+
+/-- **The per-tail core membership law on the net budget at a ceiling `A` holds.**
+
+It is `coreMembershipLawPqAt` with the later epochs on `coreMembershipDrift_le_of_later_netAt`. -/
+theorem coreMembershipLawPqNetAt :
+    CoreMembershipLawPqAtWith (preset := preset) (config := config) (checks := checks)
+      (coreMembershipBudgetPqNetAt (config := config)) := by
+  intro g x u shared tail high A genesis caps window order _fits twoSlots clearShared upgraded
+    within ceiling
+  obtain ⟨fork, x⟩ := x
+  obtain ⟨uf, u⟩ := u
+  have pq : .pq ≤ fork := upgraded
+  obtain rfl : uf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  have clear := noLegacyKeyCollision_append_of_pq shared tail pq clearShared
+  obtain ⟨long, ledgerTail, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
+  change (getCurrentEpoch u).toNat ≤ high + 1 at within
+  have order' := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch u).toNat at order'
+  by_cases same : (getCurrentEpoch u).toNat = (getCurrentEpoch x).toNat
+  · have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
+      clear ledgerTail (UInt64.toNat_inj.mp same)
+    have entries := Run.CoreLedger.entries_le_budgetAt order ledgerTail high within ceiling
+    unfold coreMembershipBudgetPqNetAt
+    omega
+  · exact coreMembershipDrift_le_of_later_netAt window caps order twoSlots genesis pq shared tail
+      clear ledgerTail high within (by omega) ceiling
+
+/-- **At `pinCoreTotal` the net law at a ceiling gives back task 483's net law.** -/
+theorem coreMembershipLawPqNet_of_atWith
+    (law : CoreMembershipLawPqAtWith (preset := preset) (config := config) (checks := checks)
+      (coreMembershipBudgetPqNetAt (config := config))) :
+    CoreMembershipLawPqNet (preset := preset) (config := config) (checks := checks) := by
+  intro g x u shared tail high genesis caps window order fits twoSlots clearShared upgraded within
+  exact law shared tail high (pinCoreTotal config preset) genesis caps window order fits twoSlots
+    clearShared upgraded within (tailCeiling_pinCoreTotal genesis caps fits upgraded shared tail)
+
 /-- A tail's observed drift at a ceiling `A` on its window.
 
 It is at most the membership budget at `A`, the balance budget, the opening, the carry and charges.
@@ -521,5 +637,11 @@ theorem accountableDriftBoundPqAt {g x a b : ForkedBeaconState preset}
   accountableDriftBoundPqAt_atWith shared left right parameters genesis caps window order fits
     bands delays withdrawDelay twoSlots room upgraded start enoughA enoughB ordered conflict A
     ceilingLeft ceilingRight
+
+/-- **Direct accountable safety from PQ on the net membership budget at a ceiling `A`.** -/
+theorem accountableDriftBoundPqNetAt :
+    AccountableDriftBoundPqAtWith (preset := preset) (config := config) (checks := checks)
+      (coreMembershipBudgetPqNetAt (config := config)) coreBalanceBudget :=
+  accountableDriftBoundPqAtWith_of_laws coreMembershipLawPqNetAt coreBalanceLaw
 
 end EthLib.Consensus.DirectSafety
