@@ -27,31 +27,39 @@ coreMembershipBudgetPqNet x high =
   + 2 * windowQueuedCoreExitStake x high
 ```
 
-- **The window bound.** `Run.windowExitsPartials_le_open` ([WindowExits](EthLib/Consensus/Proofs/AccountableSafetyPq/WindowExits.lean)) counts each queue's churn from its opening.
+- **The window bound.** `Run.windowBookings_le_open` ([WindowExits](EthLib/Consensus/Proofs/AccountableSafetyPq/WindowExits.lean)) bounds the tail's bookings in the window, with each queue's churn counted from its opening.
   It holds for any exit and consolidation churns that bound each step's churn reads on the tail, so pq-orbit-swarm task 484 can read it at a ceiling.
   No call lands before its trace's starting epoch (`DepartureQueueTrace.earliest_le`), so no booking lands before the opening.
-  The forms at the PQ churns (`Run.windowExitsPartials_le_of_charges`, `_of_two`) follow from it.
+  The landed forms at the PQ churns (`Run.windowExitsPartials_le_of_charges`, `_of_two`) follow from the same proof, with their statements unchanged.
+- **A gap in what is stated, in the landed window forms.** `Run.windowExitsPartials_le`, `_of_charges` and `_of_two` add partial-withdrawal terms read from an existential departure trace.
+  The trace fixes only the calls, not their indices, so the statement does not tie those terms to the run's partial withdrawals: retagging the calls makes them zero.
+  The bookings they bound are tied to the run through `PinPostBooked`.
+  `Run.windowKeyExits_le`, `bookedHeld_sum_le` and `departures_le` restate the same terms, and no landed reader bounds partial withdrawals through them: `leavingBooked_le` cancels them.
 - **The law.** `coreMembershipLawPqNet` proves `CoreMembershipLawPqNet`.
   `coreMembershipBudgetPqNet_le` bounds the net budget by `coreMembershipBudgetPq`, and `coreMembershipLawPq` follows.
 - **The readers.** `accountableDriftBoundPqNet` is the a priori bound at the net budget, through `AccountableDriftBoundPqWith`.
   `AccountableDriftBoundPq` is its instance at `coreMembershipBudgetPq`.
   `accountable_share_direct_net` ([WsPeriod](EthLib/Consensus/Proofs/AccountableSafetyPq/WsPeriod.lean)) reads the net bound with `directChargesPqNet`, and `accountable_share_direct` follows by `directChargesPqNet_le`.
   The integrator ruled on task 483 where three other readers take the net budget:
-  - Task 482's certified window, `accountable_of_certifiedWindowPq`, takes it in pq-orbit-swarm task 484's PR, in one form with the ceiling.
+  - Task 482's certified window, `accountable_of_certifiedWindowPq`, takes it in a follow-up task after tasks 483 and 484.
   - Task 479's quorum credit takes it in that task's item 3b, whose form B states the bound over `AccountableDriftBoundPqWith`.
   - Task 415's `accountable_safety_of_wsPeriodPq` gets no net form, since it spends the period's own allowance rather than the drift budget.
 - **The entry term is not netted.** Core entry has no queue, so admissions and displacements keep one exit churn per window epoch.
 
 ### The credit is `lookahead + q` epochs per queue
 
-A queue whose opening lies `q` epochs past the first landing epoch credits `MAX_SEED_LOOKAHEAD + q` epochs of its churn.
-The direct reading counts that credit four times (`directChargesPq_eq_net_add_credit`, [QueueCredit](EthLib/Consensus/Proofs/AccountableSafetyPq/QueueCredit.lean)).
+A queue whose opening lies `q` epochs past the first landing epoch credits `min(windowEpochs, MAX_SEED_LOOKAHEAD + q)` epochs of its churn.
+The direct reading counts that credit four times.
+The full identity, with `MAX_SEED_LOOKAHEAD + q` epochs for both queues, needs both openings at most `high + 2` (`directChargesPq_eq_net_add_credit`, [QueueCredit](EthLib/Consensus/Proofs/AccountableSafetyPq/QueueCredit.lean)).
+A shorter window credits fewer epochs: at q = 10, a one-epoch window credits one exit epoch, not 14.
 The lookahead part holds even for empty queues: the old budget counted `windowEpochs` epochs, while no booking lands within the lookahead.
 
-- **A queue held at the PQ churn.** At q = 10 on mainnet the queue holds 14 epochs, at most 7,168 ETH of core exits.
+- **A queue held at the PQ churn.** At q = 10 on mainnet, with the window reaching both openings, the queue holds 14 epochs.
+  Its core exits are assumed at most 7,168 ETH, a premise of the control.
   The direct reading charges them at most 28,672 ETH, and the credit of 4 · 14 · 512 = 28,672 ETH covers them (`queueCredit_mainnet`).
-- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs hold up to 14,336 ETH, charged 57,344 ETH.
-  Against the same credit, 28,672 ETH stays uncovered (`queueOverfill_mainnet`), since the credit counts epochs at the PQ churn only.
+- **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs are assumed to hold up to 14,336 ETH, charged up to 57,344 ETH.
+  Against the same credit, up to 28,672 ETH stays uncovered (`queueOverfill_mainnet`), since the credit counts epochs at the PQ churn only.
+  Fewer queued exits, or the consolidation credit, leave less uncovered.
   What the open epoch carries above the PQ churn stays in `pinCarryExcess`, at weight 4.
 - Both controls take the bound on the queued exits as a premise, and check arithmetic only.
 
@@ -62,7 +70,8 @@ The task proposed `high + 1 − open`.
 That count would need an extra argument, such as each churn at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
 This is a remark and is not proved here.
 The integrator ruled for `high + 2 − open` with no premise.
-The extra epoch costs 4 · (512 + 256) = 3,072 ETH in the direct reading on mainnet.
+The extra epoch costs up to 4 · (512 + 256) = 3,072 ETH in the direct reading on mainnet.
+That is the full cost only when both queues' counts rise by one; otherwise it is less.
 
 ## A quorum's own voters are credited in the drift (pq-orbit-swarm task 479)
 

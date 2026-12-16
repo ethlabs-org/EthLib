@@ -1427,7 +1427,7 @@ theorem Run.pinChurnRates {g : ForkedBeaconState preset} {fork : Fork}
 
 /-- The open-epoch window bound for one set of positions, for any churns that bound the tail's.
 
-`Run.windowExitsPartials_le_open` splits it into two disjoint sets. -/
+`Run.windowBookings_le_open` splits it into two disjoint sets and cancels the index-less calls. -/
 private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
@@ -1656,14 +1656,14 @@ private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState pres
       queueCarryExcess exitCap consolidationCap x
   omega
 
-/-- **The exits and the partial withdrawals booked in a window fit each queue's open epochs.**
+/-- **The exits booked in a window fit each queue's churn from its opening.**
 
 Each queue counts its churn from its stored epoch at `x` or the first landing epoch, if later.
 
-The churns are any values that bound each step's churn reads on the tail.
+They also fit two maximal balances and what the queues carry at `x` above the churns.
 
-Two disjoint sets of positions, each charged by the tail in the window, share the bound. -/
-theorem Run.windowExitsPartials_le_open {g : ForkedBeaconState preset} {fork : Fork}
+The churns bound each step's churn reads, and two disjoint charged sets share the bound. -/
+theorem Run.windowBookings_le_open {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (pq : .pq ≤ fork) {x u : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, u⟩)
@@ -1681,39 +1681,42 @@ theorem Run.windowExitsPartials_le_open {g : ForkedBeaconState preset} {fork : F
     ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail one booked ∧
       PinPostBooked config checks tail two booked ∧
       Models.stake booked one + Models.stake booked two = Models.stake booked (one ∪ two) ∧
-      ∃ exits : List (IndexedDepartureCall preset config),
-        DepartureQueueTrace (x.earliestExitEpoch (Nat.le_trans (by decide) pq))
-          (x.exitBalanceToConsume (Nat.le_trans (by decide) pq)) (exits.map (·.call))
-          (u.earliestExitEpoch (Nat.le_trans (by decide) pq))
-          (u.exitBalanceToConsume (Nat.le_trans (by decide) pq)) ∧
-        let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
-        let H := (getCurrentEpoch u).toNat
-        let openExit := max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)
-        let openConsolidation :=
-          max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)
-        let partials := exits.filter fun p =>
-          p.index.isNone && c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H
-        let largest := (partials.map fun p => p.call.amount.toNat).foldr max 0
-        Models.stake booked (one ∪ two) + (partials.map fun p => p.call.amount.toNat).sum ≤
-          max preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat largest +
-            preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
-            (H + 1 - openExit) * exitCap + (H + 1 - openConsolidation) * consolidationCap +
-            queueCarryExcess exitCap consolidationCap x := by
-  obtain ⟨booked, priced, bound⟩ :=
+      let c := (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat
+      let H := (getCurrentEpoch u).toNat
+      Models.stake booked (one ∪ two) ≤
+        2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          (H + 1 - max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat (c + 1)) *
+            exitCap +
+          (H + 1 - max (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
+            (c + 1)) * consolidationCap +
+          queueCarryExcess exitCap consolidationCap x := by
+  obtain ⟨booked, priced, exits, -, ineq⟩ :=
     Run.windowExitsPartials_le_open_post genesis caps pq shared tail exitCap consolidationCap
       exitRates consolidationRates (one ∪ two) charged
   refine ⟨booked, fun v member => priced v (Finset.mem_union_left _ member),
-    fun v member => priced v (Finset.mem_union_right _ member), ?_, bound⟩
-  unfold Models.stake
-  exact (Finset.sum_union apart).symm
+    fun v member => priced v (Finset.mem_union_right _ member), ?_, ?_⟩
+  · unfold Models.stake
+    exact (Finset.sum_union apart).symm
+  -- The trace's index-less calls cancel: their largest is at most their sum.
+  have fold : ∀ l : List ℕ, l.foldr max 0 ≤ l.sum := fun l => by
+    induction l with
+    | nil => simp
+    | cons a l ih =>
+      simp only [List.foldr_cons, List.sum_cons]
+      omega
+  simp only at ineq ⊢
+  have largest := fold ((exits.filter fun p => p.index.isNone &&
+    (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < p.call.epoch.toNat &&
+    p.call.epoch.toNat ≤ (getCurrentEpoch u).toNat).map fun p => p.call.amount.toNat)
+  omega
 
-/-- **The exits and the partial withdrawals booked in a window share one exit churn.**
+/-- **The tail's bookings in a window, with an existential trace's partial terms, fit one churn.**
 
-Each key has a departure charge of the tail landing in the window from `x` to `u`.
+Each key has a departure charge of the tail in the window from `x`'s lookahead to `u`'s epoch.
 
-The window starts after `x`'s epoch plus the seed lookahead and ends at `u`'s epoch.
+The partial terms are the trace's index-less calls, which the statement does not tie to the run.
 
-It is `Run.windowExitsPartials_le_open` at the PQ churns, counted from the first landing epoch. -/
+It is the open-epoch bound at the PQ churns, counted from the first landing epoch. -/
 theorem Run.windowExitsPartials_le_of_charges {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)
@@ -4014,9 +4017,9 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
 
 /-- **Two disjoint booked sets share one window bound.**
 
-Take two disjoint sets of positions, each charged by the tail in the window.
+It bounds the tail's bookings, by `Run.windowExitsPartials_le_of_charges` on the union.
 
-One call of `Run.windowExitsPartials_le_of_charges` on their union prices both.
+It adds partial terms of an existential trace that the statement does not tie to the run.
 
 Each part keeps the union's prices, and their stakes add to the union's. -/
 theorem Run.windowExitsPartials_le_of_two {g : ForkedBeaconState preset} {fork : Fork}
@@ -4550,7 +4553,7 @@ open Classical in
 
 The held bookings of `x`'s next keys and the other window bookings are charged in the window.
 
-They are apart by key, so one `Run.windowExitsPartials_le_open` call prices both. -/
+They are apart by key, so one `Run.windowBookings_le_open` call prices both. -/
 theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder preset)
     (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -4674,23 +4677,13 @@ theorem leavingBooked_le_open (window : RingWindow preset) (caps : CapOrder pres
       exact charge k inB
   obtain ⟨exitRates, consolidationRates⟩ :=
     Run.pinChurnRates genesis caps order fits pq shared tail
-  obtain ⟨booked, ok1, ok2, sumEq, exits, -, ineq⟩ :=
-    Run.windowExitsPartials_le_open genesis caps pq shared tail (pinExitChurn config preset)
+  obtain ⟨booked, ok1, ok2, sumEq, ineq⟩ :=
+    Run.windowBookings_le_open genesis caps pq shared tail (pinExitChurn config preset)
       (pinConsolidationChurn config preset) exitRates consolidationRates post1 post2 apart
       charged
   have le1 := bound1 booked ok1
   have le2 := bound2 booked ok2
-  -- The largest partial is at most the partials' sum.
-  have fold : ∀ l : List ℕ, l.foldr max 0 ≤ l.sum := fun l => by
-    induction l with
-    | nil => simp
-    | cons a l ih =>
-      simp only [List.foldr_cons, List.sum_cons]
-      omega
   simp only at ineq
-  have largest := fold ((exits.filter fun p => p.index.isNone &&
-    (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < p.call.epoch.toNat &&
-    p.call.epoch.toNat ≤ (getCurrentEpoch y).toNat).map fun p => p.call.amount.toNat)
   have carry : queueCarryExcess (pinExitChurn config preset) (pinConsolidationChurn config preset)
       x = pinCarryExcess (config := config) x := rfl
   omega

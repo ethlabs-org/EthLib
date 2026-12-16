@@ -6,11 +6,9 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 /-!
 # The credit for the epochs that the departure queues already hold
 
-A booking at or after `x` lands no earlier than its queue's opening epoch, `openExitEpoch x`.
+The net reading, `directChargesPqNet`, counts each departure churn from its queue's opening.
 
-So the net reading, `directChargesPqNet`, counts each departure churn from that epoch.
-
-The credit against `directChargesPq` is `lookahead + q` epochs of each churn, four times.
+Each queue gets a credit of `min(windowEpochs, lookahead + q)` epochs, four times.
 
 Here `q` is how far the queue's stored epoch lies past the first landing epoch.
 
@@ -64,9 +62,9 @@ theorem directChargesPq_eq_net_add_credit (x : ForkedBeaconState preset) (high :
 
 /-- **A queue held at the PQ churn: on mainnet the credit covers its queued exits.**
 
-At `q = 10` the queue holds the four lookahead epochs and ten more, each at most 512 ETH of exits.
+At `q = 10` the window reaches the opening, and the queued exits are assumed at most 7,168 ETH.
 
-The direct reading charges them four times, at most 28,672 ETH: the credit 4 · 14 · 512 ETH. -/
+The direct reading charges them at most 28,672 ETH: the exit credit 4 · 14 · 512 ETH. -/
 theorem queueCredit_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
     (stored : openExitEpoch x = (getCurrentEpoch x.state).toNat + 1 + 4 + 10)
     (exitLate : openExitEpoch x ≤ high + 2)
@@ -85,9 +83,9 @@ theorem queueCredit_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
 
 /-- **A queue overfilled before the upgrade: the credit counts only PQ churn epochs.**
 
-The same 14 held epochs, filled at twice the PQ exit churn, hold up to 14,336 ETH of exits.
+The same 14 held epochs, assumed to hold up to 14,336 ETH of exits, are charged up to 57,344 ETH.
 
-The direct reading charges 57,344 ETH, and the credit 4 · 14 · 512 ETH leaves 28,672 ETH. -/
+Against the exit credit 4 · 14 · 512 ETH, at most 28,672 ETH stays uncovered. -/
 theorem queueOverfill_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
     (stored : openExitEpoch x = (getCurrentEpoch x.state).toNat + 1 + 4 + 10)
     (exitLate : openExitEpoch x ≤ high + 2)

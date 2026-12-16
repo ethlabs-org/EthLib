@@ -15,7 +15,7 @@ pq-orbit-swarm task 483.
   Its statement does not change.
 - New: `trace_window_selected_open_le` (`Proofs/ForkChoice/FastConfirmation/ExitReserveBound.lean`): a trace's selected calls in a window fit its churn from the queue's opening epoch.
 - New in `Proofs/AccountableSafetyPq/WindowExits.lean`:
-  - `Run.windowExitsPartials_le_open`: the window bound with each queue's churn counted from its opening, for any churns that bound the tail's churn reads.
+  - `Run.windowBookings_le_open`: the tail's bookings in a window fit each queue's churn from its opening, for any churns that bound the tail's churn reads.
     `Run.pinChurnRates` gives the PQ churns as such bounds.
   - `openExitEpoch`, `openConsolidationEpoch`, `coreMembershipBudgetPqNet` and `coreMembershipBudgetPqNet_le` (the net budget is at most `coreMembershipBudgetPq`).
   - `CoreMembershipLawPqNet` and its proof `coreMembershipLawPqNet`, through `leavingBooked_le_open` and `coreMembershipDrift_le_of_later_net`.
@@ -24,6 +24,7 @@ pq-orbit-swarm task 483.
 - New module `Proofs/AccountableSafetyPq/QueueCredit.lean`: `directChargesPq_eq_net_add_credit`, `queueCredit_mainnet` and `queueOverfill_mainnet`.
 - Changed: `Run.windowExitsPartials_le_of_charges`, `leavingBooked_le`, `coreMembershipDrift_le_of_later`, `coreMembershipLawPq`, `derivedDrift_le_coreDrift`, `accountableDriftBoundPq_of_laws` and `accountable_share_direct` now follow from the new forms.
   Their statements do not change.
+- Changed: the docstrings of `Run.windowExitsPartials_le_of_charges` and `Run.windowExitsPartials_le_of_two` say that their partial-withdrawal terms read an existential trace, which the statements do not tie to the run.
 
 ### The weak subjectivity window that a PQ state certifies
 
