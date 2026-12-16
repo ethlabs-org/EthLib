@@ -2588,7 +2588,8 @@ theorem Run.balanceChargesCap_le_mainnet {checks : SignatureChecks}
     {g x u : ForkedBeaconState Preset.mainnet}
     (genesis : Genesis Config.mainnet checks g) (history : Run Config.mainnet checks g x)
     (tail : Run Config.mainnet checks x u) (pq : .pq ≤ x.fork)
-    (short : (getCurrentEpoch u.state).toNat + (Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
+    (short : (getCurrentEpoch u.state).toNat +
+        (Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
       (getCurrentEpoch x.state).toNat + Preset.mainnet.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
     {high : Nat} {events : List (BalanceEvent Preset.mainnet)}
     (replayed : tail.balanceEvents high = .ok events)

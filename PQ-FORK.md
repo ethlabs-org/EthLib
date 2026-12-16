@@ -84,7 +84,8 @@ The credit form is proved too, but the headline does not use it. From PQ a tail'
 
 ### Mainnet rows
 
-The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end, every key and the orbit at the cap.
+The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end.
+The corollary prices the keys and the orbit at the cap but takes `headroomOf … = 0` as a hypothesis, to be proved at the capped reference state by [pq-orbit-swarm task 500](https://github.com/ethlabs-org/pq-orbit-swarm/issues/500), rather than assuming the keys are at the cap.
 Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0.
 `tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`.
 `Run.balanceChargesCap_le_mainnet` proves `balanceChargesCap tail high ≤ tailChargesRowMainnet 10 n L` under these hypotheses, with T = 34,000,000 ETH, U = 10, at most `n` crossed epochs and at most `L` leak epochs ([pq-orbit-swarm task 501](https://github.com/ethlabs-org/pq-orbit-swarm/issues/501)).
