@@ -3523,6 +3523,70 @@ private theorem gloasBlockBalanceReplay_no_deposits {fork : Fork}
     changedOk
   exact record (by decide) (intervalLoss_carry_event P four payloadsOk) syncOk
 
+private theorem gloasBlockBalanceReplay_no_sync_pq {fork : Fork}
+    {s : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {post : BalanceReplay preset fork} (pq : .pq ≤ fork)
+    (replayed : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine
+      s block = .ok post) :
+    ∀ e ∈ post.2, e.source ≠ .sync ∧ e.source ≠ .crossing := by
+  let P : BalanceEvent preset → Prop := fun e => e.source ≠ .sync ∧ e.source ≠ .crossing
+  simp only [gloasBlockBalanceReplay, bind_ok_iff] at replayed
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, revealed, revealedOk, voted,
+    votedOk, proposed, proposedOk, slashed, slashedOk, attested, attestedOk, rest⟩ := replayed
+  -- No recorded source is the sync or the crossing source.
+  have record {source : BalanceSource}
+      {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {pre post : BalanceReplay preset fork} (kept : source ≠ .sync ∧ source ≠ .crossing)
+      (prior : ∀ e ∈ pre.2, P e) (ok : recordBalance source limits action pre = .ok post) :
+      ∀ e ∈ post.2, P e :=
+    intervalLoss_record_event P prior (fun _ _ _ _ _ => kept) ok
+  have fold {α : Type} {source : BalanceSource} (kept : source ≠ .sync ∧ source ≠ .crossing)
+      {limits : α → BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : α → BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {xs : List α} {pre post : BalanceReplay preset fork} (prior : ∀ e ∈ pre.2, P e)
+      (ok : xs.foldlM (fun pre x => recordBalance source (limits x) (action x) pre) pre =
+        .ok post) : ∀ e ∈ post.2, P e :=
+    foldlM_ok_invariant (fun pre => ∀ e ∈ pre.2, P e)
+      (fun _ _ _ prior ok => record kept prior ok) prior ok
+  have start : ∀ e ∈ (s, ([] : List (BalanceEvent preset))).2, P e := by simp
+  -- The passes run in the order of the replay.
+  --
+  -- The payload of the parent records only events of the excess source.
+  have paidFree : ∀ e ∈ paid.2, P e := fun e member =>
+    (parentBalanceReplay_sources paidOk e member).elim (by simp) fun excess => by
+      simp only [P, excess]
+      decide
+  have one := intervalLoss_carry_event P paidFree headedOk
+  have two := intervalLoss_carry_event P (record (by decide) one executedOk) revealedOk
+  -- The vote runs only before Heze.
+  have votedFree : ∀ e ∈ voted.2, P e := by
+    split at votedOk
+    · exact intervalLoss_carry_event P two votedOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at votedOk
+      exact votedOk ▸ two
+  have three := fold (by decide) (fold (by decide) votedFree proposedOk) slashedOk
+  have attestedFree := fold (by decide) three attestedOk
+  -- From PQ the block ends with its attestations.
+  split at rest
+  case isFalse =>
+    simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ attestedFree
+  rename_i before
+  exact absurd pq (Nat.not_le_of_lt before)
+
+/-- From PQ, a successfully replayed block records no sync or crossing event. -/
+theorem _root_.EthLib.Consensus.Step.block_balanceEvents_no_sync_pq {fork : Fork}
+    {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    (pq : .pq ≤ fork) {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source ≠ .sync ∧ e.source ≠ .crossing :=
+  gloasBlockBalanceReplay_no_sync_pq pq
+    (Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) replayed)
+
 /-- From Gloas, a successfully replayed block records no deposit event. -/
 theorem _root_.EthLib.Consensus.Step.block_balanceEvents_no_deposits_gloas {fork : Fork}
     {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}

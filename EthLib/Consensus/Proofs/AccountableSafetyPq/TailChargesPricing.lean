@@ -588,6 +588,96 @@ theorem epochReplay_rewardCredits_priced {f : Fork} {checks : SignatureChecks} (
     totalOk S passInside weightAtPass orbitAtPass (floor totalGwei totalAtU) positive
     (uplift set readAtU)
 
+open DirectSafety in
+/-- A rewards replay credits nothing at a position beyond its state's balances. -/
+theorem replayRewards_creditAt_beyond {f : Fork} {state : BeaconState preset f}
+    {rewarded : BalanceReplay preset f}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded) {j : Nat}
+    (beyond : state.balances.data.size ≤ j) : ∀ e ∈ rewarded.2, StakeFall.creditAt j e = 0 := by
+  have none : ∀ {s : BeaconState preset f}, s.balances.data.size ≤ j →
+      actualBalanceAt ⟨f, s⟩ j = 0 := fun le => by
+    simp [actualBalanceAt, Array.getElem?_eq_none le]
+  refine (replayRewards_induction (config := config)
+    (fun pre => pre.1.balances.data.size ≤ j ∧ ∀ e ∈ pre.2, StakeFall.creditAt j e = 0)
+    (fun held ok => ?_) (fun _ held ok => ?_) ⟨beyond, by simp⟩ replayed).2
+  · simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, _, after, afterOk, rfl⟩ := ok
+    have sizes := (sameSizes_increaseBalance (liftAccessor_ok.mp afterOk)).2
+    refine ⟨by rw [sizes]; exact held.1, fun e member => ?_⟩
+    rcases List.mem_append.mp member with old | new
+    · exact held.2 e old
+    · obtain rfl := List.mem_singleton.mp new
+      simp only [StakeFall.creditAt]
+      rw [none (by rw [sizes]; exact held.1)]
+      exact Nat.zero_sub _
+  · simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, _, after, afterOk, rfl⟩ := ok
+    have sizes := (sameSizes_decreaseBalance (liftAccessor_ok.mp afterOk)).2
+    refine ⟨by rw [sizes]; exact held.1, fun e member => ?_⟩
+    rcases List.mem_append.mp member with old | new
+    · exact held.2 e old
+    · obtain rfl := List.mem_singleton.mp new
+      simp only [StakeFall.creditAt]
+      rw [none (by rw [sizes]; exact held.1)]
+      exact Nat.zero_sub _
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **`epochReplay_rewardCredits_priced` for any positions, with one balance per validator at `u`.**
+
+A position outside the registry at `u` earns nothing from the rewards pass. -/
+theorem epochReplay_rewardCredits_priced_of_matched {f : Fork} {checks : SignatureChecks}
+    (pq : .pq ≤ f)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {u cached : BeaconState preset f} {post : BalanceReplay preset f}
+    (cachedOk : processSlot u = .ok cached)
+    (replayOk : epochBalanceReplay (config := config) (checks := checks) cached = .ok post)
+    (wellFormed : AttestingSetsWellFormed u) (indexable : u.RegistryIndexable)
+    (matched : BalancesMatch u) (S : Finset Nat)
+    {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight u j ≤ E)
+    (orbitLe : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      orbitWeight u set S ≤ O)
+    (floor : ∀ total, getBaseRewardTotal config u = .ok total → T ≤ total.toNat)
+    (positive : 0 < T)
+    (uplift : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (post.2.map (rewardCredit j)).sum ≤ epochRewardPrice preset E O T U := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  set S' := S.filter (· < u.validators.data.size)
+  -- A position outside the registry at `u` earns nothing.
+  have outside : ∀ j ∈ S, ¬ j < u.validators.data.size →
+      (post.2.map (rewardCredit j)).sum = 0 := by
+    intro j _ beyond
+    obtain ⟨just, pass, rewarded, later, justified, updated, rewardedOk, split, laterSources,
+      -⟩ := epochReplay_events altair (epochBalanceReplay_trace replayOk)
+    have passBalances : pass.balances = u.balances := by
+      rw [updated.balances_eq (by decide), justified.balances_eq (by decide)]
+      obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+      rfl
+    have zero := replayRewards_creditAt_beyond rewardedOk (j := j) (by
+      rw [passBalances, matched]
+      omega)
+    refine List.sum_eq_zero fun _ member => ?_
+    obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+    rw [split] at inside
+    simp only [rewardCredit]
+    split
+    · rcases List.mem_append.mp inside with early | late
+      · exact zero e early
+      · rcases laterSources e late with s | s | s | ⟨_, s⟩ <;> simp_all
+    · rfl
+  have restrict : ∑ j ∈ S, (post.2.map (rewardCredit j)).sum =
+      ∑ j ∈ S', (post.2.map (rewardCredit j)).sum := by
+    rw [Finset.sum_filter_of_ne fun j member positive => by
+      by_contra beyond
+      exact positive (outside j member beyond)]
+  rw [restrict]
+  refine epochReplay_rewardCredits_priced pq lookahead cachedOk replayOk wellFormed indexable S'
+    (fun j member => (Finset.mem_filter.mp member).2)
+    ((Finset.sum_le_sum_of_subset (Finset.filter_subset _ S)).trans weight)
+    (fun set read => ?_) floor positive uplift
+  refine le_trans ?_ (orbitLe set read)
+  exact Finset.sum_le_sum_of_subset (Finset.filter_subset _ S)
+
 open DirectSafety DirectSafety.Apriori.Internal in
 /-- The reward credits of some events to `S` are the credits to `S` of their reward events. -/
 theorem sum_rewardCredit_eq (S : Finset Nat) (events : List (BalanceEvent preset)) :
@@ -611,11 +701,11 @@ theorem Run.rewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {high : Nat} {events : List (BalanceEvent preset)}
     (replayed : run.balanceEvents high = .ok events)
-    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
-    (wellFormed : AttestingSetsWellFormed x.state)
+    (S : Finset Nat) (wellFormed : AttestingSetsWellFormed x.state)
     {E O T U : Nat} (positive : 0 < T)
     (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
-      (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+      (rest : Run config checks m y), run = pre.append rest →
+      m.state.RegistryIndexable ∧ BalancesMatch m.state)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       ∑ j ∈ S, eligibleWeight m.state j ≤ E)
@@ -675,11 +765,9 @@ theorem Run.rewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState
         · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
           omega
         · have split : pre.snoc (Step.slot ok) = pre.append (Run.nil.snoc (Step.slot ok)) := rfl
-          have sizes := registryGrows_of_chainSteps pre.chainSteps
           have wellM := pre.attestingSetsWellFormed lookahead wellFormed
-          have priced := epochReplay_rewardCredits_priced (checks := checks) forkM lookahead
-            cachedOk replayOk wellM (indexable pre _ split) S
-            (fun j member => Nat.lt_of_lt_of_le (inside j member) sizes)
+          have priced := epochReplay_rewardCredits_priced_of_matched (checks := checks) forkM
+            lookahead cachedOk replayOk wellM (indexable pre _ split).1 (indexable pre _ split).2 S
             (weight pre _ split) (orbitLe pre _ split forkM) (floor pre _ split) positive
             (uplift pre _ split forkM)
           have more : (epochAt m - epochAt x) * epochRewardPrice preset E O T U +
@@ -1063,5 +1151,122 @@ theorem Run.depositCredits_le {checks : SignatureChecks} {g x y u : ForkedBeacon
         congr 1
         omega
       omega
+
+/-! ## The credit sum by source -/
+
+/-- What some events of one source credit, over all positions. -/
+def sourceCredits (source : DirectSafety.BalanceSource)
+    (events : List (DirectSafety.BalanceEvent preset)) : Nat :=
+  (events.map fun e => if e.source = source then e.credits else 0).sum
+
+open DirectSafety in
+/-- An event credits any positions at most its credits. -/
+theorem sum_creditAt_le_credits (P : Finset Nat) (e : BalanceEvent preset) :
+    ∑ j ∈ P, StakeFall.creditAt j e ≤ e.credits := by
+  calc ∑ j ∈ P, StakeFall.creditAt j e
+      = ∑ j ∈ P.filter (· < e.after.state.balances.data.size), StakeFall.creditAt j e := by
+        refine (Finset.sum_filter_of_ne fun j _ positive => ?_).symm
+        refine Nat.lt_of_not_le fun beyond => positive ?_
+        simp [StakeFall.creditAt, actualBalanceAt, Array.getElem?_eq_none beyond]
+    _ ≤ ∑ j ∈ Finset.range e.after.state.balances.data.size, StakeFall.creditAt j e :=
+        Finset.sum_le_sum_of_subset fun j member => by
+          simpa using (Finset.mem_filter.mp member).2
+    _ = e.credits := rfl
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **Events whose credit has four sources credit `P` their rewards, deposits and two pools.**
+
+The pools are all the credits of the slashing and of the consolidation events. -/
+theorem credits_sum_le_sources (P : Finset Nat) :
+    ∀ (events : List (BalanceEvent preset)), (∀ e ∈ events, e.credits ≤ e.creditLimit) →
+      (∀ e ∈ events, 0 < e.creditLimit → e.source = .rewards ∨ e.source = .slashings ∨
+        e.source = .deposits ∨ e.source = .consolidations) →
+      ∑ j ∈ P, StakeFall.credits j events ≤
+        ∑ j ∈ P, (events.map (rewardCredit j)).sum + ∑ j ∈ P, depositCredits j events +
+          sourceCredits .slashings events + sourceCredits .consolidations events
+  | [], _, _ => by simp [StakeFall.credits]
+  | e :: rest, bounded, sources => by
+    have ih := credits_sum_le_sources P rest (fun e member => bounded e (.tail _ member))
+      (fun e member => sources e (.tail _ member))
+    have head := sum_creditAt_le_credits P e
+    simp only [StakeFall.credits, depositCredits, sourceCredits, List.map_cons, List.sum_cons,
+      List.filter_cons, Finset.sum_add_distrib] at ih ⊢
+    have reward : ∀ j, rewardCredit j e =
+        if e.source = .rewards then StakeFall.creditAt j e else 0 := fun j => rfl
+    by_cases r : e.source = .rewards
+    · simp only [reward, r, ↓reduceIte, show BalanceSource.rewards ≠ .deposits by
+        decide, show BalanceSource.rewards ≠ .slashings by decide,
+        show BalanceSource.rewards ≠ .consolidations by decide, decide_false] at ih ⊢
+      simp only [Bool.false_eq_true, ↓reduceIte] at ih ⊢
+      omega
+    simp only [reward, r, ↓reduceIte, Finset.sum_const_zero, Nat.zero_add] at ih ⊢
+    by_cases d : e.source = .deposits
+    · simp only [d, decide_true, ↓reduceIte, List.map_cons, List.sum_cons, Finset.sum_add_distrib,
+        show BalanceSource.deposits ≠ .slashings by decide,
+        show BalanceSource.deposits ≠ .consolidations by decide] at ih ⊢
+      omega
+    simp only [d, decide_false, Bool.false_eq_true, ↓reduceIte] at ih ⊢
+    by_cases s : e.source = .slashings
+    · simp only [s, ↓reduceIte, show BalanceSource.slashings ≠ .consolidations by decide] at ih ⊢
+      omega
+    by_cases c : e.source = .consolidations
+    · simp only [c, ↓reduceIte, show BalanceSource.consolidations ≠ .slashings by decide] at ih ⊢
+      omega
+    simp only [s, c, ↓reduceIte] at ih ⊢
+    -- Any other event has no credit.
+    have zero : e.creditLimit = 0 := Nat.eq_zero_of_not_pos fun positive => by
+      rcases sources e (.head _) positive with h | h | h | h <;> contradiction
+    have none := bounded e (.head _)
+    omega
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, a tail's events with credit are reward, slashing, deposit or consolidation events.**
+
+Blocks record no sync or crossing event from PQ, and slots record only the epoch replay. -/
+theorem Run.creditSources_pq {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ∀ e ∈ events, 0 < e.creditLimit → e.source = .rewards ∨ e.source = .slashings ∨
+      e.source = .deposits ∨ e.source = .consolidations := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, last⟩ := replayed
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      intro e member positive
+      rcases List.mem_append.mp member with old | new
+      · exact ih priorOk e old positive
+      have holds := (history.append pre).invariant genesis.invariant
+      have sources := (step.balanceEvents_credit_sources_any_fork holds addedOk e new).2 positive
+      have free : e.source ≠ .sync ∧ e.source ≠ .crossing := by
+        cases step with
+        | block engine signed due ok =>
+          exact Step.block_balanceEvents_no_sync_pq pqM addedOk e new
+        | slot ok =>
+          rcases slot_events_pq ok pqM addedOk with rfl | ⟨cached, post, -, replayOk, rfl, -⟩
+          · cases new
+          obtain ⟨_, _, rewarded, later, -, -, -, split, laterSources, rewardSources⟩ :=
+            epochReplay_events (Nat.le_trans (by decide) pqM) (epochBalanceReplay_trace replayOk)
+          rw [split] at new
+          rcases List.mem_append.mp new with early | late
+          · rcases rewardSources e early with s | s | s <;> simp [s]
+          · rcases laterSources e late with s | s | s | ⟨_, s⟩ <;> simp [s]
+      rcases sources with s | s | s | s | s | ⟨_, s⟩
+      · exact .inl s
+      · exact absurd s free.1
+      · exact .inr (.inl s)
+      · exact .inr (.inr (.inl s))
+      · exact .inr (.inr (.inr s))
+      · exact absurd s free.2
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      exact ih priorOk
 
 end EthLib.Consensus
