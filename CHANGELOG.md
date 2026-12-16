@@ -7,6 +7,14 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### SHA-256 and SSZ roots that the kernel reduces cheaply
+
+pq-orbit-swarm task 475 adds `Cryptography/Proofs/Hash/Sha256List.lean` and `Serialization/Proofs/Ssz/ListHasher.lean`, for witnesses that check a hash with `decide +kernel`.
+
+- New: `Sha256.hashList`, SHA-256 over the message as a list, with `Window.ofList`, `compressWindow`, `chainList` and `padList`; `hash_eq_hashList : hash m = hashList m`, and its steps `ofBlock_eq_ofList`, `compress_eq_compressWindow`, `chain_eq_chainList` and `padList_eq`.
+- New: `combineList`, `listHasher`, `listHasher_eq : listHasher = sha256Hasher`, `hashTreeRoot_eq_listHasher`, `SszType.hashTreeRoot_eq_listHasher` (for a lawful projection) and `zeroSubtree_eq_combineList`.
+- No library code changes, and no existing statement changes: `Sha256.hash`, `sha256Hasher` and every root keep their definitions, and the library imports neither module.
+
 ### A witness of the premises of the core leak run
 
 pq-orbit-swarm task 442, under pq-orbit-swarm task 438, adds the `LeakWitness` modules of `review/kernel-controls/KernelControls`.
