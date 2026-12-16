@@ -2462,7 +2462,15 @@ The rows price a capped ring at a floor of 34,000,000 ETH and 10 candidates a se
 
 The scores at `x`, the slashed count, the partials, the headroom and the deficit are 0 there.
 
-That is a capped reference state at an epoch's start: each key at its cap, none slashed. -/
+That is a capped reference state at an epoch's start: each key at its cap, none slashed.
+
+Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail.
+
+Those values come from the reference registry, which does not bound later candidates.
+
+So every row is conditional on them.
+
+The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10. -/
 
 section Rows
 
