@@ -714,28 +714,27 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
             ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
         ∑ i ∈ U, credit i ≤
           (reset.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) ∧
-      ∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
+      (∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
         (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) →
         effectiveAt z' v.toNat ≤ old.effectiveBalance.toNat ∨
           effectiveAt z' v.toNat ≤ actualBalanceAt z v.toNat + credit v.toNat +
             ((z.state.pendingConsolidations electra).data.toList.map fun c =>
               if c.targetIndex.toNat = v.toNat then
                 consolidationGain z.state (getCurrentEpoch z.state + 1) c
-              else 0).sum := by
+              else 0).sum) ∧
+      -- A key appended at the end rises to at most its credit and its inflow.
+      ∀ v : ValidatorIndex, z.state.validators.data.size ≤ v.toNat →
+        effectiveAt z' v.toNat ≤ credit v.toNat +
+          ((z.state.pendingConsolidations electra).data.toList.map fun c =>
+            if c.targetIndex.toNat = v.toNat then
+              consolidationGain z.state (getCurrentEpoch z.state + 1) c
+            else 0).sum := by
   intro electra
   obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
-    exitAct, queue, carry, perKey, -, -⟩ :=
+    exitAct, queue, carry, perKey, appended, sizeEq⟩ :=
     crossing_reset_le_of_missed genesis history ok pq next lookahead
   obtain ⟨deposited, credit, depositedOk, split, creditSum⟩ :=
     pendingBalances_split_appended delay electra pendingOk matched
-  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
-    fun v old found missed => ?_⟩
-  obtain ⟨resetLe, rise⟩ := perKey v old found missed
-  rcases rise with kept | ⟨-, top⟩
-  · exact .inl kept
-  refine .inr ?_
-  have insideR : v.toNat < reset.validators.data.size :=
-    Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 life.size_le
   -- The deposits keep the queue, the slot and every validator of `reset`.
   have depositedQueue : deposited.pendingConsolidations electra =
       z.state.pendingConsolidations electra := by
@@ -745,12 +744,13 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
     unfold getCurrentEpoch
     rw [(frame_processPendingDeposits depositedOk).slot, slotR]
   -- Each entry pays after the deposits at most what it pays at `z`.
-  have gains : ((deposited.pendingConsolidations electra).data.toList.map fun c =>
-        if c.targetIndex.toNat = v.toNat then
+  have gains : ∀ i : ℕ, ((deposited.pendingConsolidations electra).data.toList.map fun c =>
+        if c.targetIndex.toNat = i then
           consolidationGain deposited (getCurrentEpoch deposited + 1) c else 0).sum ≤
       ((z.state.pendingConsolidations electra).data.toList.map fun c =>
-        if c.targetIndex.toNat = v.toNat then
+        if c.targetIndex.toNat = i then
           consolidationGain z.state (getCurrentEpoch z.state + 1) c else 0).sum := by
+    intro i
     rw [depositedQueue]
     apply List.sum_le_sum
     intro c member
@@ -763,7 +763,28 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
       exact consolidationGain_le_of_kept keptR wd persist depositedEpoch c same
         ⟨w, readZ, exitSet⟩
     · exact Nat.le_refl _
+  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
+    fun v old found missed => ?_, fun v far => ?_⟩
+  rotate_left
+  · -- An appended key had no balance at the reset, and no queued consolidation drains it.
+    have rise := appended (fun electra' c member => by
+      obtain ⟨w, readZ, -⟩ := sources electra' c member
+      exact (Array.getElem?_eq_some_iff.mp readZ).1) v.toNat (by omega)
+    have zero : actualBalanceAt ⟨z.fork, reset⟩ v.toNat = 0 := by
+      have := matched; unfold BalancesMatch at this
+      simp [actualBalanceAt, Array.getElem?_eq_none (by omega : reset.balances.data.size ≤ v.toNat)]
+    have one := split v.toNat
+    have two := gains v.toNat
+    omega
+  obtain ⟨resetLe, rise⟩ := perKey v old found missed
+  rcases rise with kept | ⟨-, top⟩
+  · exact .inl kept
+  refine .inr ?_
+  have insideR : v.toNat < reset.validators.data.size :=
+    Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 life.size_le
+  -- The deposits keep the queue, the slot and every validator of `reset`.
   have one := split v.toNat
+  have two := gains v.toNat
   omega
 
 /-- **Under ordered exits, a validator with no exit is not withdrawn at any epoch.**
@@ -872,7 +893,7 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
             consolidationGain z.state (getCurrentEpoch z.state + 1) c
           else 0).sum := by
   intro electra
-  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey⟩ :=
+  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey, -⟩ :=
     crossing_rise_of_missed genesis history ok pq delay next lookahead sources
   set inflow := fun v : ValidatorIndex =>
     ((z.state.pendingConsolidations electra).data.toList.map fun c =>
