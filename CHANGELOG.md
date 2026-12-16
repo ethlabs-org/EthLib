@@ -7,6 +7,19 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The proposer credits priced per epoch and per attesting set
+
+pq-orbit-swarm task 492. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/ProposerCreditTight.lean`:
+  - Weights: `balanceRewardAt`, `attestingWeight`, `attestingBase`, `attestingPotential`, `flagSumOf_attestingWeight_le`, `flagSumOf_attestingBase_le` and `reads_attesting`. A list weighs at most `CORE_SIZE` core weights and `ORBIT_SIZE` orbit weights, and only attesting-set members weigh anything.
+  - Run bounds: `slot_flagSum_attesting`, `Run.stepSum_le_attesting`, `Step.blockRewardCredits_paid_attesting`, `Run.proposerCredits_le_attesting` and `Run.proposerCredits_le_attesting_cap`. Each list is weighed at its own target epoch with one orbit uplift. The generic form takes `orbitBounded`; the `_cap` form prices the orbit at `ORBIT_SIZE` caps and discharges that premise by the effective-balance cap.
+  - Mainnet rows: `proposerEpochList`, `proposerAttestingTwoList`, `proposerAttestingList` and `proposerTight_mainnet`.
+- `Proofs/Transition/BlockCredits.lean`: `recentFlagSumEpoch`, `ReadsEpoch`, `ReadsMembers`, `ReadsAttesting`, `attestation_credit_epoch`, `attestation_credit_members`, `Steady.readsMembers`, `Steady.readsAttesting` and `Kept.readsAttesting`.
+  `attestation_credit` is now the constant-weight corollary of `attestation_credit_epoch`, with its statement unchanged.
+- `Proofs/AccountableSafetyPq/CoreBalancePricing.lean`: `flagPotential`, `previousFlagPotential` and `Run.stepSum_le_flags_of`.
+  `Run.stepSum_le_flags` is now the constant-weight corollary of `Run.stepSum_le_flags_of`, with its statement unchanged.
+
 ### The certified window on the net budget at a ceiling, with queued exits bounded from the run
 
 pq-orbit-swarm task 489. No existing statement changes.
