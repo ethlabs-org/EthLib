@@ -179,11 +179,6 @@ def exitChurnCapPq (config : Config) (preset : Preset) : Nat :=
   roundDownToIncrement preset (max config.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA.toNat
     (ringTotalCap config preset / config.CHURN_LIMIT_QUOTIENT_GLOAS.toNat))
 
-/-- The consolidation churn of one PQ epoch at the largest PQ total. -/
-def consolidationChurnCapPq (config : Config) (preset : Preset) : Nat :=
-  roundDownToIncrement preset
-    (ringTotalCap config preset / config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT.toNat)
-
 /-- The epochs of a window from `x` up to epoch `high + 1`. -/
 def windowEpochs (x : ForkedBeaconState preset) (high : Nat) : Nat :=
   high + 1 - (getCurrentEpoch x.state).toNat

@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The PQ accountable bound reads the drift-weighted membership law
+
+pq-orbit-swarm task 374 restates the bound on task 380's per-tail law.
+
+- New: `accountableDriftBoundPq : AccountableDriftBoundPq coreBalanceBudget` (`AccountableSafetyPq/AccountableBound.lean`), from `coreMembershipLawPq` and `coreBalanceLaw`, with no open law premise.
+- Moved: `coreDrift`, `AccountableDriftBoundPq`, `derivedDrift_le_coreDrift` and `accountableDriftBoundPq_of_laws`, from `AccountableSafetyPq/DriftBoundPq.lean`, and `accountableDriftBoundPq_of_membership`, from `CoreBalance.lean`, to the new `AccountableSafetyPq/AccountableBound.lean`.
+- Changed: `coreDrift balance x high` is `coreMembershipBudgetPq x high + balance x high`.
+- Changed: `AccountableDriftBoundPq` concludes `3·acc + 2·coreDrift + 2·openingRotation x + 4·pinCarryExcess x + 2·max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`. It drops `6·max derivedRefills` and `6·max derivedDepartureRise`, and the carry goes from 10 to 4. The premises do not change.
+- Changed: `derivedDrift_le_coreDrift` and `accountableDriftBoundPq_of_laws` take `CoreMembershipLawPq` in place of `CoreMembershipLaw`, and `accountableDriftBoundPq_of_membership` takes it too.
+- Removed: `CoreMembershipLaw`, `coreMembershipBudget`, `coreChurnBudget`, `coreChurnBudget_mainnet`, `coreEntryChurnCapPq`, `consolidationChurnCapPq`, `DirectSafety.slashedCoreStake`, `refillsAt`, `derivedRefills`, `refillsAt_le_derivedRefills`, `derivedRefills_le_snoc`, `departingKeys`, `slashedDroppedKeys`, `derivedDepartureRise`, `derivedDepartureRise_boundary` and `derivedDepartureRise_le_snoc`.
+  Callers use `CoreMembershipLawPq` and `coreMembershipBudgetPq` (`WindowExits.lean`).
+
 ### The core membership law at PQ, on a drift-weighted budget
 
 pq-orbit-swarm task 380, leaf 2 of task 374.

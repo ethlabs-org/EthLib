@@ -9,6 +9,8 @@ import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 It reduces the bound to the per-tail core membership law and a core balance law.
 
+`accountableDriftBoundPq` then proves it at `coreBalanceBudget`, since both laws are proved.
+
 pq-orbit-swarm task 374 restates it on the drift-weighted membership budget of task 380.
 -/
 
@@ -156,5 +158,13 @@ theorem accountableDriftBoundPq_of_membership
     AccountableDriftBoundPq (preset := preset) (config := config) (checks := checks)
       coreBalanceBudget :=
   accountableDriftBoundPq_of_laws membership coreBalanceLaw
+
+/-- **Direct accountable safety from PQ** at the observed balance budget, with no open law.
+
+Both laws are proved: `coreMembershipLawPq` (pq-orbit-swarm task 380) and `coreBalanceLaw` (381). -/
+theorem accountableDriftBoundPq :
+    AccountableDriftBoundPq (preset := preset) (config := config) (checks := checks)
+      coreBalanceBudget :=
+  accountableDriftBoundPq_of_membership coreMembershipLawPq
 
 end EthLib.Consensus.DirectSafety
