@@ -279,7 +279,7 @@ pq-orbit-swarm task 457.
   `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
   `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
   `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
-  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
+  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, a sensitivity assuming `BlockCreditWithin` at 380 ETH: 97.1% at carry 0.
 
 
 ### A witness for the PQ honest-key premise

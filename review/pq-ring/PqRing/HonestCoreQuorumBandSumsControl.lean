@@ -91,7 +91,11 @@ That bounds actual reward events, while `BlockCreditWithin` bounds task 457's `f
 
 The proved comparison is `credit ≤ flagCredit`, so this price is not yet a producer of the premise.
 
-It also takes no position newly slashed and task 459's four-orbit coverage.
+It assumes the premise directly, so it does not use task 459's four-orbit coverage.
+
+Read as a proposer price alone, it takes no position newly slashed.
+
+The bound of `flagCredit` by this price is task 504's.
 
 The 32 ETH core needs 5,443, 5,453 and 5,569 members at carry 0, 512 ETH and 6,144 ETH.
 

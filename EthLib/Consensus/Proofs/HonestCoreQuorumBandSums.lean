@@ -650,7 +650,7 @@ So `Cred + B + openingSurplus x` is charged three times, and `Pen + Par + positi
 
 The coefficient 3 is the rise of an honest member in the committees.
 
-`Cred` and `Par` are premises until task 494, and the honest members are unslashed (the model).
+`Cred` and `Par` are premises, not produced by task 494, and the honest members are unslashed.
 
 `x` has the registry room to `e + 2`.
 
