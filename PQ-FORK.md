@@ -41,6 +41,70 @@ So the block-stage frame lemmas (`frame_processBlockHeader`, `frame_processRanda
 `BlockFrame.of_validators` takes it last with a `by rfl` default, the four sites that build a block frame with `⟨Frame.of_registry …⟩` add one `rfl`, and `BlockFrame.refl`, `BlockFrame.trans` and `MutatorFrame.toBlockFrame` carry it.
 Attestations form only a `Frame`, so `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots` state the roots for them and for a whole block.
 
+## The honest core quorum charges each member's movement once (pq-orbit-swarm task 471)
+
+**Status: proved; a sibling of `quorum_of_genesis_top`, which is unchanged; premises not yet witnessed; same-family reader pending; cross-family review pending.**
+Spec: pq-orbit eda0e51e7 line; no spec change and no new fixture.
+`Proofs/HonestCoreQuorumBand.lean` (new) adds `quorum_of_genesis_band` with its `e + 1` and `e + 2` cases, `quorum_next_epoch_band` and `quorum_two_epochs_band`.
+
+### The multipliers 10 and 6 are an artefact of the proof
+
+`quorum_of_genesis_top`'s margin, expanded, is `2B + 5E + 5·cc + 3·Top + 10R + 6F ≤ 3H` (task 457).
+Its `e + 2` case goes through two hops, because the core update is decided in the update input's own balances: from `x` to the update input, then from the state after the update slot to `t`.
+Each hop charges the core's rise `2R` and the honest fall `3F`, and the excluded stake `L = Top + 2R + E + cc` is charged three times, with one rise for each hop.
+So `10R = 2R + 2R + 3·2R` and `6F = 3F + 3F`.
+`R` and `F` bound every subset uniformly, so each use pays the whole core's band again, though a member moves at most once per hop: in `epochStages` the effective-balance stage runs before `attestingSetUpdate`, so one hop holds the update at the end of `e` and the other the one at the end of `e + 1`.
+
+### The sibling bounds each member's movement
+
+`moves` bounds, for each member `v`, the total movement of its effective balance over two hops of any run from `x` that ends by `e + 2`: `natDist(eb_x, eb_s) + natDist(eb_s, eb_u) ≤ d v`.
+`d v` covers every cause of movement: the hysteresis band and the member's own balance changes, such as rewards, deposits and consolidations, penalties, slashing and partial withdrawals. The band is `StakeFall.windowTerm` per hop (1.5 ETH on mainnet), so up to twice it over the two hops. So `d v` is twice the band plus that member's priced balance change, task 459's per-member terms when they land.
+`moves` quantifies over every validator, but `d` is free outside the cores, which the margin alone reads. `δmax` bounds `d` only on members of `x`'s core of `e + 1` (`dCore`) and of the cores read by `e + 2` (`dLater`), for the members the update at `e` admits, whose identity `x` cannot know.
+`quorum_two_epochs_band` takes the movement over the states between `x` and `t` instead, as task 381 reads its window terms.
+
+The margin is written in the net form of the quorum: `2·S(C) ≤ 3·S(H)` is `2·S(C \ H) ≤ S(H)` for the honest members `H` of the core `C`.
+So a member outside `H` costs twice its rise, a member of `H` once its fall, and an honest member of the last slot's committees at most three times its movement (`charge_le`).
+The members the update admits are not honest members of `x`'s core, so being in the committees costs them nothing more than their place in the core: the carry and the churn are charged twice, where `quorum_of_genesis_top` charges them five times.
+The genesis margin is:
+
+```text
+2B + 2(E + cc) + 3·Top + 2·(d(C₁ \ H) + CORE_SIZE·δmax) + d(H) + 2·N·δmax ≤ 3H
+```
+
+### Coefficients
+
+`coefficients` decides that the coefficients 2 for a non-honest member's rise and 1 for an honest member's fall are needed, on the quorum inequality itself: with an honest member at 3 and another at 1 the slack is 1, a rise of 1 of the other breaks it, and a fall of 2 of the honest member breaks it while a fall of 1 does not.
+`coefficients` is one toy core; the net form makes 2 and 1 exact in general.
+Two parts of the margin are not tight:
+- The honest members in the committees. The quorum's net sensitivity to such a member's rise is 2, but `charge_le` charges up to 3 times its movement, and cannot take 2: one honest committee member with weights 1 → 2 → 2 costs 3 at `d = 1`, because the first hop reads its stake at `x` through `Top`. Reaching 2 would need the favorable first-hop movement carried. This holds in `quorum_two_epochs_band` too, which pays `d(H) + 2·top_N(d, H)` and three times the first hop's rise of the honest committee members. At `d = 3 ETH`, coefficient 3 instead of 2 on up to 256 members costs 768 ETH; that is only this coefficient, not all the conservatism of the top-`N` terms.
+- The admitted members, in `quorum_of_genesis_band` only. `CORE_SIZE · δmax` counts every seat of `e + 2`, where only the members the update admits need it, and their stake is within `E + cc`. With no floor on a candidate's effective balance in the library, their count is bounded only by `CORE_SIZE`. The raw allowance is 7,168 × 3 = 21,504 ETH at `δmax = 3 ETH`, which enters the margin with coefficient 2, so 43,008 ETH. A proved floor would remove most of it. `quorum_two_epochs_band` charges `d((C₁ ∪ W) \ H)` directly and has no such term.
+
+### Mainnet figures
+
+`review/pq-ring/PqRing/HonestCoreQuorumBandControl.lean` decides the smallest honest count of the core from `Config.mainnet`: `CORE_SIZE` 7,168, `N` 256, `cc` 512 ETH, the band `w` 1.5 ETH, every member at the same weight.
+The old margin takes `R = F = CORE_SIZE · w`, task 457's band; the new one takes `d v = δmax = 2w`, the band over two hops.
+Both count the band alone; members' balance changes add to `R`, `F` and `d`.
+`d = 3 ETH` is band-only arithmetic, twice `windowTerm`, not a proved bound over all runs: actual movements, the band conditions at the window's opening, and changes of the cap all enter `d` (`window_rise`, `window_fall` and their premises in `StakeFall/Window.lean`).
+They are arithmetic witnesses, not reached states.
+
+| Core | Carry `E` | Old: `quorum_of_genesis_top` | New: `quorum_of_genesis_band` |
+|---|---|---|---|
+| 7,168 × 32 ETH | 0 | 6,854 members, 95.62% | 5,777 members, 80.59% |
+| 7,168 × 32 ETH | 512 ETH | 6,880, 95.98% | 5,788, 80.75% |
+| 7,168 × 32 ETH | 6,144 ETH (bound) | not met at any share | 5,901, 82.32% |
+| 7,168 × 2,048 ETH | 0 | 5,064, 70.65% | 5,047, 70.41% |
+| 7,168 × 2,048 ETH | 512 ETH | 5,064, 70.65% | 5,047, 70.41% |
+| 7,168 × 2,048 ETH | 6,144 ETH (bound) | 5,069, 70.72% | 5,049, 70.44% |
+
+So a 32 ETH core recovers under the sibling: about 81% to 82% at the band, where the old margin needs 95.6% and fails at the carry bound.
+
+### Controls
+
+`table` and `coefficients` check arithmetic only.
+No control witnesses that the premises hold together on a run; the entry is in the task 438 register as not yet witnessed.
+
+Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its statement.
+
 ## The honest core quorum margins are not met by a light kernel-scale core on minimal (pq-orbit-swarm task 465)
 
 **Status: decided controls; consistency witness `QuorumWitnessChecks` on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; it makes `R = F = 0` and the carry trivially true, and forces the attesting-set reads at `x` and at the last slots of epochs 11 and 12 to succeed; its steps are checked by compiled evaluation, not in the kernel; a constructed state, not a run from genesis. The three headlines stay premises not yet witnessed (pq-orbit-swarm task 465).**
@@ -129,6 +193,52 @@ Task 425's floor lemmas required the validator to exit after the window's last e
 Every step reads only the withdrawable epoch, except one. In the block, the sweep of an exited validator that is not yet withdrawable pays only its balance above its largest effective balance (`processBlockExecution_floor`, which reads only `epoch < withdrawableEpoch`). So the floor `min(balance, L)` holds. At the epoch's end the update reads only the withdrawable epoch too, and the penalties of the exit epoch stay charged as before.
 
 The exception is the payload of the parent. It can assign an exit, and a slashing later in the same block can then raise the withdrawable epoch. The withdrawable epoch at the block's end then says nothing about the record after the payload. So a slashed validator keeps the exit hypothesis. An unslashed one needs only its withdrawable epoch, which only a slashing raises (`WithdrawableKept`). The old forms remain as corollaries with their statements unchanged.
+
+## The core membership law holds from PQ, on a drift-weighted budget (pq-orbit-swarm task 380)
+
+`coreMembershipLawPq` ([WindowExits](EthLib/Consensus/Proofs/AccountableSafetyPq/WindowExits.lean)) proves `CoreMembershipLawPq`, leaf 2 of [the a priori bound](#the-a-priori-bound-at-pq-rests-on-two-open-laws).
+**It is a new statement beside `CoreMembershipLaw`, which keeps its weight-5 budget here.**
+pq-orbit-swarm task 374 restates `CoreMembershipLaw` and the headline on it.
+
+```text
+coreMembershipDrift tail ≤ coreMembershipBudgetPq x high + openingRotation x + 2 * pinCarryExcess x
+coreMembershipBudgetPq x high =
+    coreEntryBankAt x + windowEpochs x high * pinExitChurn
+  + 2 * (2 * MAX_EFFECTIVE_BALANCE_ELECTRA
+         + windowEpochs x high * (pinExitChurn + pinConsolidationChurn))
+  + 2 * windowQueuedCoreExitStake x high
+```
+
+### What the terms count
+
+- `coreEntryBankAt x` is the core entry balance that `x` stores. With one exit churn at `pinCoreTotal` per epoch it pays every admission and every displacement of an unslashed member (`Run.CoreLedger.entries_le_budget`).
+- Twice the window term prices the exits that the tail books in the window. They are departing members of `x`'s next core, and members that a tail update admitted and that leave again. One exit-queue bound prices both sets (`leavingBooked_le`). Its overshoot is two maximal balances, because a partial withdrawal is not capped but is at most the window's partials.
+- `windowQueuedCoreExitStake x high` prices the next core's members whose exit `x` already set, landing in the window, at their balance at `x` (`queued_sum_le`).
+- `openingRotation x` pays the two core updates before `x`. Its three parts meet the drift's weights exactly: `x`'s boundary stake twice for leaving and once for joining, its reference keys off its next core twice, and its next keys off its current core once (`coreMembershipDrift_le_opening`).
+- `2 * pinCarryExcess x` is the exit churn state carried over the upgrade, from the window exit bound (task 437).
+
+### Premises
+
+`CoreMembershipLawPq` takes the run's genesis, `CapOrder`, `RingWindow`, `ExitChurnOrder`, `RingStakeFits`, `2 ≤ SLOTS_PER_EPOCH`, no legacy key collision in the shared prefix, the upgrade in the shared prefix, and `epoch(u) ≤ high + 1`.
+
+- `2 ≤ SLOTS_PER_EPOCH` places a booking after the seed lookahead (`booked_lands_late`), as `CoreBalanceLaw` (task 381) already takes.
+- No legacy key collision is needed only in the shared prefix: a run from a PQ state derives no legacy keys (`Run.legacyKeys_eq_nil_of_pq`).
+- **There is no floor premise.** The budget reads `pinExitChurn`, the exit churn at `pinCoreTotal`, which bounds each update's entry limit with no floor. It equals `exitChurnCapPq` only when the ring cap is at least one increment (`pinExitChurn_eq_exitChurnCapPq`), which holds on mainnet and minimal (`ringTotalCap_floor_mainnet`, `ringTotalCap_floor_minimal`). With `CORE_SIZE + ORBIT_SIZE = 0`, `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA = 0` and `CHURN_LIMIT_QUOTIENT_GLOAS = 1`, `exitChurnCapPq` is 0 while `pinCoreTotal` is one increment, so `pinExitChurn` is one increment. The integrator ruled for `pinExitChurn` on task 380.
+
+### How it is proved
+
+- **Within `x`'s epoch** no unslashed reference key leaves the recent cores, and the end's boundary keys are `x`'s (`boundary_subset_of_sameEpoch`). The drift fits `openingRotation x` and the admissions (`coreMembershipDrift_le_of_sameEpoch`).
+- **In a later epoch** the departed reference keys and the end's boundary keys are disjoint, so the drift's two weight-2 terms are one sum (`leaveDrift_eq`). Each leaving key is a next key of `x`, another recent key of `x`, or a key admitted during the tail (`leavingAdmitted_sum_le`).
+- A next key of `x` is booked and held, queued at `x`, or popped (`nextLeaving_sum_le`). A key admitted during the tail is booked in the window or popped (`boundaryAdmitted_cases`).
+- An admitted key needs an update before the last: `admitted_booked_or_popped` takes `i + 1 < long.length`. The last update writes the end's next core. A key it admits is held there with no booking or pop, so the lemma fails for it. The composition meets the premise, since such a key is no boundary key of the end.
+- The popped keys of both kinds are priced together by the tail ledger's unslashed pops (`leavingPopped_le`).
+
+### Mainnet figures
+
+`coreMembershipBudgetPq_mainnet` decides the budget on mainnet: 2,048 ETH per window epoch (512 + 2 · (512 + 256) ETH) and 8,192 ETH once, plus `coreEntryBankAt x` and twice `windowQueuedCoreExitStake x high`.
+At 1,575 epochs, with an empty bank and queue at `x`, that is 3,233,792 ETH, 22.03% of C = 14,680,064 ETH.
+The figure excludes `openingRotation x` and `2 * pinCarryExcess x`.
+An independent script gave 3,240,960 ETH; it adds the entry bank at its bound, 6,144 ETH, and the plan's 1,024 ETH for the two opening updates, which this law reads as `coreEntryBankAt x` and `openingRotation x`.
 
 ## The core balance law holds from PQ, with its tail charges observed (pq-orbit-swarm task 381)
 
@@ -259,6 +369,8 @@ The net rise `R` of task 429 bounds the whole core. A subset can rise while the 
 `rise_of_subsetRise` gives the net form from it, so task 457's discharge of `subsetRises` also covers `rises`. `window_rise_sum` already bounds any set, so it fits the discharge.
 
 ### Mainnet figures
+
+These figures assume no drift (`R = F = 0`). With task 457's band in `R` and `F`, a 32 ETH core needs 95.6% at carry 0 and fails at the carry bound; under the sibling `quorum_of_genesis_band` it needs about 81% to 82% ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)).
 
 With no rise and no fall, an honest share `h` meets the margin when `(3h − 2) · B ≥ K'`. `review/pq-ring/PqRing/HonestCoreQuorumLightControl.lean` decides the rows at `CORE_SIZE = 7,168`, `ORBIT_SIZE = 1,024` from `Config.mainnet` (pq-orbit fb56b74f1). The rows at 6,144 / 2,048, the former sizes, are historical arithmetic on literal sizes. They are arithmetic witnesses, not reached states.
 
@@ -846,9 +958,10 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | | `Run.admits_mainnet`, `Run.admits_minimal` | not yet witnessed; restated over `Config.ScheduledFrom` (pq-orbit-swarm task 436) |
 | [Departure charges across the upgrade](#a-departure-charge-is-exact-unless-the-upgrade-lowered-its-exit) (pq-orbit-swarm task 433) | `upgradeToPq_exitEpoch_of_active`, `upgradeToPq_exit_far_of_active`, `upgradeToPq_inactive_of_assigned` | not yet witnessed; `BoundaryControl.upgradeToPq_heze_ok` reaches a PQ state but no control shows a validator active there |
 | | `Run.departureCharge_endpoint`, `Run.chargesExact_of_active`, `Run.pq_or_pqForkEpoch_le`, `Stop.charge_endpoint`, `Stop.charge_cutoff`, `Stop.inactive_charge_cutoff`, `StakeFall.bookedPrice_spec_of_leaver` | not yet witnessed; `upgradePqValidator_lowers_control` checks one local lowering, not these premises |
-| [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | not yet witnessed; `LeakCoreControl` checks single facts at a constructed state, not the run's joint premises; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438 |
+| [Leak restores a frozen core](#from-pq-an-inactivity-leak-restores-two-thirds-of-a-frozen-core-pq-orbit-c9ff9d9a8-pq-orbit-swarm-task-430) (pq-orbit-swarm task 430) | `twoThirds_of_coreTarget_leakRun`, `twoThirds_of_leakRun_core`, `coreFrozen_of_kept` | `twoThirds_of_coreTarget_leakRun`: premises witnessed by `LeakWitness.leakRun_witness` (`review/kernel-controls/KernelControls/LeakWitness.lean`, pq-orbit-swarm task 442), consistency only: `missing` is made trivially true, since the offline members start at the threshold of 1,024 ETH. The run is two epoch transitions and a block, at a constructed leaking minimal PQ state of eight validators that is not a run from genesis, with `.acceptAll`; the proposed variant with a starting balance of 1,025 ETH needs at least 92 transitions and is open. The theorem bounds the initial actual balance by `start`, while `missing` reads the effective balance, so `missing` binding alone does not force that start. `twoThirds_of_leakRun_core` and `coreFrozen_of_kept`: not yet witnessed |
 | [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
+| [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
@@ -948,7 +1061,7 @@ Old → new: no existing statement changes.
 ## From PQ an inactivity leak restores two thirds of a frozen core (pq-orbit c9ff9d9a8, pq-orbit-swarm task 430)
 
 **Status: proved; cross-family review (GPT-6.3) findings addressed.**
-**Premises:** not yet witnessed; the witness is pq-orbit-swarm task 442, under pq-orbit-swarm task 438.
+**Premises:** task 442 witnesses `twoThirds_of_coreTarget_leakRun` on a constructed `.acceptAll` run, for consistency only; `missing` never binds (pq-orbit-swarm task 442, under pq-orbit-swarm task 438).
 From PQ, justification compares the core's target votes with the core's stake, and in a leak the core admits no one.
 `twoThirds_of_coreTarget_leakRun` (`Proofs/Transition/InactivityLeakCore.lean`) is the recovery statement.
 Along a run of leak epochs, one of four things happens:
@@ -11456,7 +11569,7 @@ openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
   - A member already slashed at `x` that the next core still lists is credited too. A consolidation queued before the slashing can still land on it, since `passPendingConsolidations` skips only a slashed source. The effective balances are refreshed before the core update, which then credits the raised balance when it drops the member. Neither `departingKeys` (unslashed keys only), `refillsAt` (keys newly slashed in the tail) nor `slashedCoreStake x` (priced at `x`) sees that rise.
   - So at the same boundary `derivedDepartureRise` also adds, for each key slashed at `x` that the current core drops from the next core (`slashedDroppedKeys`), its effective balance above its effective balance at `x`, with no exit-epoch filter. `derivedDepartureRise_boundary` states that a boundary adds both sums.
   - Under freed-seats-only funding the credit would pay only for the refill of the freed seat, so the rise would count once instead of three times.
-- **Open, leaf 2 (pq-orbit-swarm task 380): `CoreMembershipLaw`**, from the core ledger and the exit law past depth 40. It owes:
+- **Leaf 2 (pq-orbit-swarm task 380): `CoreMembershipLawPq` is proved** on a drift-weighted budget ([entry](#the-core-membership-law-holds-from-pq-on-a-drift-weighted-budget-pq-orbit-swarm-task-380)). `CoreMembershipLaw` stays open until pq-orbit-swarm task 374 restates it on that law. As ruled on task 374, the law owed:
   - the boundary fold of the tail's own updates;
   - a per-landing-epoch exit bound past depth 40, which reads the carried exit churn state (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577) through `pinCarryExcess x.state` (task 437);
   - the weight-3 bound on slashed departures;
