@@ -56,6 +56,12 @@ directories = ["tests/consensus/pq"]
 commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
 directories = ["tests/consensus/pq"]
 
+# The nine core_* cases of tests/consensus/pq/mainnet/pq/weak_subjectivity/period, generated at
+# pq-orbit ca2ef0242, the ring pin (pq-orbit-swarm task 489). The two earlier cases are byte-identical there.
+[repositories."ethlabs-org/consensus-specs (PQ weak subjectivity period at lighter cores)"]
+commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
+directories = ["tests/consensus/pq"]
+
 # The PQ fork of the consensus specification, whose PQ known answers EthLib wrote.
 [repositories."ethlabs-org/consensus-specs"]
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"

@@ -195,36 +195,54 @@ theorem MembersActive.of_wellFormed {fork : Fork} {state : BeaconState preset fo
   intro pq epoch set _ read member listed
   have inside := wellFormed.inRange pq epoch set read member listed
   exact isActiveAt_eq_true_iff.mpr ⟨_, Array.getElem?_eq_getElem inside,
-    wellFormed.active pq epoch set read member listed _ (Array.getElem?_eq_getElem inside)⟩
+    wellFormed.active pq epoch set read member listed _
+      (Array.getElem?_eq_getElem inside)⟩
+
+/-- The flag sums of the two recent epochs, each weighed at its own target epoch.
+
+The previous list reads the weight of the previous epoch.
+
+The current list reads that of the current epoch. -/
+def recentFlagSumEpoch (s : BeaconState preset fork) (altair : .altair ≤ fork)
+    (base : Epoch → ℕ → ℕ) (count : ℕ) : ℕ :=
+  flagSumOf (base (getPreviousEpoch s)) count (s.previousEpochParticipation altair) +
+    flagSumOf (base (getCurrentEpoch s)) count (s.currentEpochParticipation altair)
+
+/-- Weights that bound the attester rewards a state reads at each recent target epoch. -/
+def ReadsEpoch (s : BeaconState preset fork) (base : Epoch → ℕ → ℕ) : Prop :=
+  ∀ (index : ValidatorIndex) (total reward : Gwei) (target : Epoch),
+    (target = getPreviousEpoch s ∨ target = getCurrentEpoch s) →
+    isActiveAt s target index.toNat = true →
+    (∃ config : Config, getBaseRewardTotal config s = .ok total) →
+    attesterRewardAt s total index target = .ok reward →
+    reward.toNat ≤ base target index.toNat
+
+/-- Weights that bound the attester rewards read at the members of each recent attesting set.
+
+Only members of the target epoch's attesting set are weighed. -/
+def ReadsMembers (s : BeaconState preset fork) (pq : .pq ≤ fork) (base : Epoch → ℕ → ℕ) : Prop :=
+  ∀ (index : ValidatorIndex) (total reward : Gwei) (target : Epoch) (set : AttestingSet preset),
+    (target = getPreviousEpoch s ∨ target = getCurrentEpoch s) →
+    getAttestingSet s pq target = .ok set → index ∈ set.members →
+    (∃ config : Config, getBaseRewardTotal config s = .ok total) →
+    attesterRewardAt s total index target = .ok reward →
+    reward.toNat ≤ base target index.toNat
 
 /-- From Altair an attestation credits the proposer of the slot its reward, and nothing else.
 
-448 times that reward is at most what the newly set flags add to the potential.
+The weight may differ at the previous and the current target epoch.
 
-Take each validator active at the previous or the current epoch.
-
-Its weight must bound the attester reward that it reads there.
-
-From PQ that reward scales the base reward of an orbit member.
-
-From PQ the signers come from the attesting sets.
-
-From PQ the bound needs the members of those sets active up to the current epoch. -/
-theorem attestation_credit {attestation : Attestation preset fork}
+`processAttestation` writes only the list of its target epoch, so each list keeps its own weight. -/
+theorem attestation_credit_epoch {attestation : Attestation preset fork}
     {parent : Slot} (altair : .altair ≤ fork)
     (computed : processAttestation config checks s parent attestation = .ok t) :
     ∃ (proposer : ValidatorIndex) (credit : ℕ), getBeaconProposerIndex s = .ok proposer ∧
       Ledger s t ∅ ∅ 0 (fun v => if v = proposer then credit else 0) 0 ∧
-      ∀ (base : ℕ → ℕ) {count : ℕ}, 2 ^ 64 ≤ count → MembersActive s →
-        (∀ (index : ValidatorIndex) (total reward : Gwei) (target : Epoch),
-          (target = getPreviousEpoch s ∨ target = getCurrentEpoch s) →
-          isActiveAt s target index.toNat = true →
-          (∃ config : Config, getBaseRewardTotal config s = .ok total) →
-          attesterRewardAt s total index target = .ok reward →
-          reward.toNat ≤ base index.toNat) →
+      ∀ (base : Epoch → ℕ → ℕ) {count : ℕ}, 2 ^ 64 ≤ count → MembersActive s →
+        ReadsEpoch s base →
         credit * ((WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) * WEIGHT_DENOMINATOR.toNat /
-            PROPOSER_WEIGHT.toNat) + recentFlagSum s altair base count ≤
-          recentFlagSum t altair base count := by
+            PROPOSER_WEIGHT.toNat) + recentFlagSumEpoch s altair base count ≤
+          recentFlagSumEpoch t altair base count := by
   have registry := (processAttestation_registry computed).1
   rw [processAttestation_of_altair altair] at computed
   obtain ⟨⟨recent, slotEpoch, -⟩, earned, _, total, attesters, updated, numerator, proposer,
@@ -264,7 +282,7 @@ theorem attestation_credit {attestation : Attestation preset fork}
   -- Each attester is inside the range, and its weight bounds the attester reward it reads.
   have facts : ∀ attester ∈ attesters, attester.toNat < count ∧
       ∀ reward, attesterRewardAt s total attester attestation.data.target.epoch = .ok reward →
-        reward.toNat ≤ base attester.toNat := by
+        reward.toNat ≤ base attestation.data.target.epoch attester.toNat := by
     intro attester member
     refine ⟨Nat.lt_of_lt_of_le attester.toNat_lt big, fun reward rewardOk => ?_⟩
     -- The target is the previous or the current epoch, so its members are active there.
@@ -276,20 +294,157 @@ theorem attestation_credit {attestation : Attestation preset fork}
         · exact UInt64.le_refl _) read _ listed
     rw [← slotEpoch] at isActive
     exact reads attester total reward _ recent isActive ⟨config, totalOk⟩ rewardOk
-  have more := flagSumOf_foldlM_addAttesterFlags facts folded
+  have more := flagSumOf_foldlM_addAttesterFlags
+    (base := base attestation.data.target.epoch) facts folded
   -- The balance step keeps both lists of flags.
   obtain ⟨_, set⟩ := increaseBalance_ok raisedOk
   obtain ⟨_, rfl⟩ := setBalance_ok set
   simp only [UInt64.toNat_zero, Nat.zero_add] at more
-  unfold recentFlagSum setEpochParticipation
+  have targetRecent := recent
+  unfold recentFlagSumEpoch setEpochParticipation
   split
   · rename_i current
+    have same : attestation.data.target.epoch = getCurrentEpoch s := by
+      simpa using current
     simp only [current, ↓reduceIte] at more
+    rw [same] at more
     dsimp only [BeaconState.putBalance]
+    simp only [getCurrentEpoch, getPreviousEpoch] at *
     omega
   · rename_i current
+    have other : attestation.data.target.epoch ≠ getCurrentEpoch s := by
+      simpa using current
+    have same : attestation.data.target.epoch = getPreviousEpoch s :=
+      targetRecent.resolve_right other
     simp only [current, Bool.false_eq_true, ↓reduceIte] at more
+    rw [same] at more
     dsimp only [BeaconState.putBalance]
+    simp only [getCurrentEpoch, getPreviousEpoch] at *
+    omega
+
+/-- The one-weight form is the per-epoch form at a constant weight. -/
+theorem attestation_credit {attestation : Attestation preset fork}
+    {parent : Slot} (altair : .altair ≤ fork)
+    (computed : processAttestation config checks s parent attestation = .ok t) :
+    ∃ (proposer : ValidatorIndex) (credit : ℕ), getBeaconProposerIndex s = .ok proposer ∧
+      Ledger s t ∅ ∅ 0 (fun v => if v = proposer then credit else 0) 0 ∧
+      ∀ (base : ℕ → ℕ) {count : ℕ}, 2 ^ 64 ≤ count → MembersActive s →
+        (∀ (index : ValidatorIndex) (total reward : Gwei) (target : Epoch),
+          (target = getPreviousEpoch s ∨ target = getCurrentEpoch s) →
+          isActiveAt s target index.toNat = true →
+          (∃ config : Config, getBaseRewardTotal config s = .ok total) →
+          attesterRewardAt s total index target = .ok reward →
+          reward.toNat ≤ base index.toNat) →
+        credit * ((WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) * WEIGHT_DENOMINATOR.toNat /
+            PROPOSER_WEIGHT.toNat) + recentFlagSum s altair base count ≤
+          recentFlagSum t altair base count := by
+  obtain ⟨proposer, credit, read, ledger, potential⟩ := attestation_credit_epoch altair computed
+  refine ⟨proposer, credit, read, ledger, fun base count big members reads => ?_⟩
+  have reads' : ReadsEpoch s (fun _ => base) := reads
+  have := potential (fun _ => base) big members reads'
+  simpa only [recentFlagSumEpoch, recentFlagSum] using this
+
+/-- From PQ an attestation credits the proposer of the slot its reward, and nothing else.
+
+Only the members of the target epoch's attesting set are weighed.
+
+At PQ `process_attestation` writes flags only for `get_attesting_indices`.
+
+The spec is `specs/_features/pq/beacon-chain.md` at ca2ef0242, lines 2433–2490.
+
+They are cut from the target epoch's attesting set, `get_attesting_set` at lines 1293–1315.
+
+The Lean lemma is `getAttestingSet_of_getAttestingIndices`. -/
+theorem attestation_credit_members {attestation : Attestation preset fork}
+    {parent : Slot} (pq : .pq ≤ fork)
+    (computed : processAttestation config checks s parent attestation = .ok t) :
+    ∃ (proposer : ValidatorIndex) (credit : ℕ), getBeaconProposerIndex s = .ok proposer ∧
+      Ledger s t ∅ ∅ 0 (fun v => if v = proposer then credit else 0) 0 ∧
+      ∀ (base : Epoch → ℕ → ℕ) {count : ℕ}, 2 ^ 64 ≤ count →
+        ReadsMembers s pq base →
+        credit * ((WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) * WEIGHT_DENOMINATOR.toNat /
+            PROPOSER_WEIGHT.toNat) + recentFlagSumEpoch s (Nat.le_trans (by decide) pq) base count ≤
+          recentFlagSumEpoch t (Nat.le_trans (by decide) pq) base count := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  have registry := (processAttestation_registry computed).1
+  rw [processAttestation_of_altair altair] at computed
+  obtain ⟨⟨recent, slotEpoch, -⟩, earned, _, total, attesters, updated, numerator, proposer,
+    raised, earnedOk, -, -, totalOk, attestersOk, folded, proposerOk, raisedOk, written⟩ :=
+    processAttestationAltair_reads computed
+  -- From Gloas the last write records payment weights, which no balance or flag reads.
+  rw [written] at registry ⊢
+  have denominator : ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR /
+      PROPOSER_WEIGHT).toNat = 448 := by decide
+  have denominatorNat : (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) *
+      WEIGHT_DENOMINATOR.toNat / PROPOSER_WEIGHT.toNat = 448 := by decide
+  refine ⟨proposer, (numerator /
+      ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)).toNat,
+    proposerOk, ?_, fun base count big reads => ?_⟩
+  · have kept : (setEpochParticipation s
+        (attestation.data.target.epoch == getCurrentEpoch s) updated).balances = s.balances := by
+      unfold setEpochParticipation
+      split <;> rfl
+    have sizes := (sameSizes_increaseBalance raisedOk).2
+    rw [kept] at sizes
+    refine Ledger.of_rise (by rw [registry]) fun v => ?_
+    cases found : s.balances.data[v.toNat]? with
+    | none =>
+      have missing : raised.balances.data[v.toNat]? = none := by
+        rw [Array.getElem?_eq_none_iff] at found ⊢
+        omega
+      simp [actualBalanceAt, found, missing]
+    | some balance =>
+      obtain ⟨final, finalFound, finalValue⟩ :=
+        balance_increaseBalance raisedOk (j := v.toNat) (by rw [kept]; exact found)
+      have same : proposer.toNat = v.toNat ↔ v = proposer :=
+        ⟨fun h => (UInt64.toNat_inj.mp h).symm, fun h => h ▸ rfl⟩
+      simp only [actualBalanceAt, found, finalFound, Option.map_some, Option.getD_some,
+        finalValue]
+      by_cases equal : v = proposer <;> simp [equal, same]
+  rw [UInt64.toNat_div, denominator, denominatorNat]
+  -- Each attester is a member of the target epoch's attesting set.
+  have facts : ∀ attester ∈ attesters, attester.toNat < count ∧
+      ∀ reward, attesterRewardAt s total attester attestation.data.target.epoch = .ok reward →
+        reward.toNat ≤ base attestation.data.target.epoch attester.toNat := by
+    intro attester member
+    refine ⟨Nat.lt_of_lt_of_le attester.toNat_lt big, fun reward rewardOk => ?_⟩
+    have activeSet := mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member
+    rw [← slotEpoch] at activeSet
+    cases read : getAttestingSet s pq attestation.data.target.epoch with
+    | error =>
+      rw [getActiveValidatorIndices, dite_eq_left pq, read] at activeSet
+      simp at activeSet
+    | ok set =>
+      have listed : attester ∈ set.members := by
+        rw [getActiveValidatorIndices, dite_eq_left pq, read] at activeSet
+        exact activeSet
+      exact reads attester total reward _ set recent read listed ⟨config, totalOk⟩ rewardOk
+  have more := flagSumOf_foldlM_addAttesterFlags
+    (base := base attestation.data.target.epoch) facts folded
+  -- The balance step keeps both lists of flags.
+  obtain ⟨_, set⟩ := increaseBalance_ok raisedOk
+  obtain ⟨_, rfl⟩ := setBalance_ok set
+  simp only [UInt64.toNat_zero, Nat.zero_add] at more
+  have targetRecent := recent
+  unfold recentFlagSumEpoch setEpochParticipation
+  split
+  · rename_i current
+    have same : attestation.data.target.epoch = getCurrentEpoch s := by
+      simpa using current
+    simp only [current, ↓reduceIte] at more
+    rw [same] at more
+    dsimp only [BeaconState.putBalance]
+    simp only [getCurrentEpoch, getPreviousEpoch] at *
+    omega
+  · rename_i current
+    have other : attestation.data.target.epoch ≠ getCurrentEpoch s := by
+      simpa using current
+    have same : attestation.data.target.epoch = getPreviousEpoch s :=
+      targetRecent.resolve_right other
+    simp only [current, Bool.false_eq_true, ↓reduceIte] at more
+    rw [same] at more
+    dsimp only [BeaconState.putBalance]
+    simp only [getCurrentEpoch, getPreviousEpoch] at *
     omega
 
 end Grow
@@ -444,6 +599,45 @@ theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
 /-- A kept step keeps the weights of the attester rewards read at the active validators. -/
 theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
     (reads : Reads s base) : Reads t base := kept.steady.reads kept.sets reads
+
+/-- A steady step that keeps the attesting sets keeps member-restricted reward weights. -/
+theorem Steady.readsMembers (kept : Steady s t) (sets : SetsKept s t)
+    (inRange : AttestingSetsInRange s) {pq : .pq ≤ fork} {base : Epoch → ℕ → ℕ}
+    (reads : ReadsMembers s pq base) : ReadsMembers t pq base := by
+  intro index total reward target set recent read listed totalOk rewardOk
+  have previous : getPreviousEpoch t = getPreviousEpoch s := by
+    unfold getPreviousEpoch
+    rw [kept.epoch]
+  rw [previous, kept.epoch] at recent
+  have readS : getAttestingSet s pq target = .ok set := by
+    rw [← sets.getAttestingSet_eq pq]
+    exact read
+  have insideS : index.toNat < s.validators.data.size :=
+    inRange pq target set readS index listed
+  obtain ⟨config, totalOk⟩ := totalOk
+  rw [kept.baseRewardTotal] at totalOk
+  have baseEq : getBaseReward t total index = getBaseReward s total index :=
+    (getBaseReward_congr insideS (kept.effective_map _ insideS)).symm
+  rw [attesterRewardAt_congr sets baseEq] at rewardOk
+  exact reads index total reward target set recent readS listed ⟨config, totalOk⟩ rewardOk
+
+/-- The range of the attesting sets, and weights of the rewards their members read. -/
+def ReadsAttesting (s : BeaconState preset fork) (pq : .pq ≤ fork)
+    (base : Epoch → ℕ → ℕ) : Prop :=
+  AttestingSetsInRange s ∧ ReadsMembers s pq base
+
+/-- A steady step that keeps the attesting sets keeps their range and member-restricted weights. -/
+theorem Steady.readsAttesting (kept : Steady s t) (sets : SetsKept s t)
+    {pq : .pq ≤ fork} {base : Epoch → ℕ → ℕ}
+    (held : ReadsAttesting s pq base) : ReadsAttesting t pq base :=
+  ⟨AttestingSetsInRange.of_kept sets kept.keeps.1 held.1,
+    kept.readsMembers sets held.1 held.2⟩
+
+/-- A kept step keeps the range of the attesting sets and their member-restricted weights. -/
+theorem Kept.readsAttesting (kept : Kept s t) {pq : .pq ≤ fork} {base : Epoch → ℕ → ℕ}
+    (held : ReadsAttesting s pq base) : ReadsAttesting t pq base :=
+  kept.steady.readsAttesting kept.sets held
+
 
 /-- A steady step that keeps the attesting sets keeps their members active.
 

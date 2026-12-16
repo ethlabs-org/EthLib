@@ -4,9 +4,11 @@ public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ExitedConstant
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
@@ -245,6 +247,7 @@ public import EthLib.Consensus.Proofs.HonestContributionSignatures
 public import EthLib.Consensus.Proofs.HonestCoreQuorum
 public import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 public import EthLib.Consensus.Proofs.HonestCoreQuorumBand
+public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.HonestValidator
 public import EthLib.Consensus.Proofs.HonestXmssSigner

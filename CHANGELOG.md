@@ -26,6 +26,37 @@ pq-orbit-swarm task 494.
 - New: `Step.balanceEvents_lifecycle_pq`, `Step.block_balanceEvents_no_deposits_gloas`, `Step.block_balanceEvents_no_sync_pq` and `Step.block_balanceEvents_slashingFall_gloas` (`Proofs/DirectSafety/IntervalBounds.lean`), whose private slashing balance lemmas now hold at every fork; `processSlashings_keeps_of_not_due`; `processEpoch_scoreBound_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`); `passRewards_le_pq` and `flagReward_le_full` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
 - Not yet priced: the partial withdrawals the tail books and pays by its end, and the consolidation credits, which stay observed (pq-orbit-swarm task 495); the newly slashed count; the cap rise by credits after a switch to compounding (the headroom term).
 
+### The proposer credits priced per epoch and per attesting set
+
+pq-orbit-swarm task 492. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/ProposerCreditTight.lean`:
+  - Weights: `balanceRewardAt`, `attestingWeight`, `attestingBase`, `attestingPotential`, `flagSumOf_attestingWeight_le`, `flagSumOf_attestingBase_le` and `reads_attesting`. A list weighs at most `CORE_SIZE` core weights and `ORBIT_SIZE` orbit weights, and only attesting-set members weigh anything.
+  - Run bounds: `slot_flagSum_attesting`, `Run.stepSum_le_attesting`, `Step.blockRewardCredits_paid_attesting`, `Run.proposerCredits_le_attesting` and `Run.proposerCredits_le_attesting_cap`. Each list is weighed at its own target epoch with one orbit uplift. The generic form takes `orbitBounded`; the `_cap` form prices the orbit at `ORBIT_SIZE` caps and discharges that premise by the effective-balance cap.
+  - Mainnet rows: `proposerEpochList`, `proposerAttestingTwoList`, `proposerAttestingList` and `proposerTight_mainnet`.
+- `Proofs/Transition/BlockCredits.lean`: `recentFlagSumEpoch`, `ReadsEpoch`, `ReadsMembers`, `ReadsAttesting`, `attestation_credit_epoch`, `attestation_credit_members`, `Steady.readsMembers`, `Steady.readsAttesting` and `Kept.readsAttesting`.
+  `attestation_credit` is now the constant-weight corollary of `attestation_credit_epoch`, with its statement unchanged.
+- `Proofs/AccountableSafetyPq/CoreBalancePricing.lean`: `flagPotential`, `previousFlagPotential` and `Run.stepSum_le_flags_of`.
+  `Run.stepSum_le_flags` is now the constant-weight corollary of `Run.stepSum_le_flags_of`, with its statement unchanged.
+
+### The certified window on the net budget at a ceiling, with queued exits bounded from the run
+
+pq-orbit-swarm task 489. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/QueueBound.lean`:
+  - `upgradeToPq_heldCores_unexited`, `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` and `Run.heldCore_exit_gt`: a core member had no exit at a PQ state of the run, and exits after its core's epoch.
+  - `queuedCorePositions`, `windowQueuedCoreExitStake_le_positions`, `DepartureQueueTrace.epoch_le_last` and `Run.departureCharge_epoch_le_queues`.
+  - `UpgradeQueuesCarry`, `UpgradeQueuesCarry.of_drained`, `Run.windowQueuedCoreExitStake_le` with its `_ceiling` and `_pin` forms, `queueBoundAt` and `Run.windowQueuedCoreExitStake_le_queueBoundAt`.
+- New in `AccountableBound.lean`:
+  - `derivedDrift_le_of_splits`, `CoreMembershipLawPqAtWith`, `AccountableDriftBoundPqAtWith`, `derivedDrift_le_coreDriftAtWith` and `accountableDriftBoundPqAtWith_of_laws`.
+  - The bridges `coreMembershipLawPqAt_atWith` and `accountableDriftBoundPqAt_atWith`.
+  - `coreMembershipBudgetPqNetAt`, `coreMembershipDrift_le_of_later_netAt`, `coreMembershipLawPqNetAt`, `coreMembershipLawPqNet_of_atWith` and `accountableDriftBoundPqNetAt`.
+- New in `WindowExits.lean`: `Run.windowBookings_le_carry`, the window bound with each queue's carry as an argument.
+- New: `directChargesPqNetAt` and `accountable_share_direct_netAt` (`WsPeriod.lean`); `xTermsPqNetAt`, `accountable_of_certifiedWindowPqNetAt`, `certifiedNetRowCharges`, `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` (`WsCertified.lean`).
+- `upgradeToPq_exitEpoch_of_active_from` and `upgradeToPq_exit_far_of_active_from` (`UpgradeActiveExit.lean`) read activity at any epoch from the upgrade epoch on. The existing lemmas are their instances.
+- Task 484's `derivedDrift_le_coreDriftAt` and `accountableDriftBoundPqAt` now follow from the `AtWith` layer, with unchanged statements.
+- Nine `pq-ws-period` known answers, `core_*`, generated at pq-orbit ca2ef0242.
+
 ### The tail balance charges priced a priori, in part
 
 pq-orbit-swarm task 459. No existing public statement changes.
@@ -221,6 +252,23 @@ pq-orbit-swarm task 470.
 - Changed: `BlockFrame` has the same field beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `BlockFrame.of_validators` takes it last, with a `by rfl` default.
 - New: `processAttestationAltair_stateRoots`, `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots`: a block keeps the state roots.
 - New control: `PqRing.StateRootsCrossingControl` chains a written state whose roots are `processSlot`'s term across a slot step, with no state hashed.
+
+### The rise and fall premises of the honest core quorum
+
+pq-orbit-swarm task 457.
+
+- New: `quorum_of_genesis_sums` (`Proofs/HonestCoreQuorumRiseFall.lean`): `quorum_of_genesis_top` with `subsetRises` and `F` read from window sums. `subsetRises_of_sums` and `falls_of_sums` give the two premises.
+- New: `processBlock_capChanged_le` (same file): from PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch to compounding, by at most its `flagCredit` and its whistleblower share.
+- New premises (same file): `PenaltiesWithin`, `PartialsWithin`, `CreditsWithin` and `BlockCreditWithin`, pending task 459, and `HonestUnslashed`, the honesty model.
+- New: `newlySlashed_card_add`, `newlySlashedStake_le`, `blockWhistleblower_mul_le` and `blockWhistleblower_le` (same file): a tail's whistleblower shares are at most one cap's reward per position in task 459's `newlySlashed`.
+- New: `FlagPaid`, `flagCredit_paid`, `blockFlagCredits_eq_stepSum`, `stepFlagCredit_flagPaid` and `flagCreditsWithin_of_orbit` (same file): `flagCredit` is the largest credit a block's flags pay. Its window sum is priced by task 459's `Run.stepSum_le_window_orbit`.
+- New: `penaltiesWithin_of_genesis` and its `_card` form `penaltiesWithin_card` (same file) give `PenaltiesWithin` from task 459's `Run.penalties_sum_le_of_room`, and `blockCreditWithin_of_window` takes its block-credit lemmas in their stated shapes.
+- New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry, and the bound gives no share at the carry bound.
+  `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
+  `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
+  `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
+  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
+
 
 ### A witness for the PQ honest-key premise
 
