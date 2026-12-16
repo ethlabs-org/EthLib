@@ -248,11 +248,20 @@ instance (m W : Nat) : Decidable (certifiedAtMainnet m W) := by
 
 For members at 1,024, 512 and 128 ETH, 870, 663 and 206 epochs are the largest windows.
 
-The rates are 2,448, 1,552 and 988 ETH an epoch; at 128 ETH the exit churn is its floor. -/
+The churns at the ceilings are 306/153, 194/97 and 128/55 ETH; 128 ETH is the exit floor.
+
+The 1,024 ETH ceiling is 10,051,584 ETH, so `UInt64.ofNat` does not wrap. -/
 theorem certifiedAtMainnet_rows :
     certifiedAtMainnet 1024 870 ∧ ¬ certifiedAtMainnet 1024 871 ∧
       certifiedAtMainnet 512 663 ∧ ¬ certifiedAtMainnet 512 664 ∧
-      certifiedAtMainnet 128 206 ∧ ¬ certifiedAtMainnet 128 207 := by
+      certifiedAtMainnet 128 206 ∧ ¬ certifiedAtMainnet 128 207 ∧
+      (ceilingMainnet 1024).toNat = 10051584 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 306 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 1024) = 153 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 194 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 512) = 97 * 10 ^ 9 ∧
+      exitCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 128 * 10 ^ 9 ∧
+      consolidationCapAt Config.mainnet Preset.mainnet (ceilingMainnet 128) = 55 * 10 ^ 9 := by
   decide
 
 /-- **A core of 32 ETH members is not covered over any window, at any ceiling.**
