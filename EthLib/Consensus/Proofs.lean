@@ -11,6 +11,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
@@ -87,6 +88,7 @@ public import EthLib.Consensus.Proofs.DirectSafety.Cohorts
 public import EthLib.Consensus.Proofs.DirectSafety.ConsolidationPool
 public import EthLib.Consensus.Proofs.DirectSafety.CountPath
 public import EthLib.Consensus.Proofs.DirectSafety.DepartureQueue
+public import EthLib.Consensus.Proofs.Transition.DepartureQueue.PqQueues
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.EntryCarry
 public import EthLib.Consensus.Proofs.DirectSafety.ExitCarry
 public import EthLib.Consensus.Proofs.DirectSafety.FundingBlock

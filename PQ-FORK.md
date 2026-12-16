@@ -9,6 +9,23 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The partial withdrawals of a tail from PQ are tied to the run and priced by the exit churn (pq-orbit-swarm task 495, part 1)
+
+**Status: proved, for runs from PQ. The partial withdrawals that a tail pays are at most the due entries of the queue at `x`, the exit carry at `x`, and `exitCap` per epoch through `C − MIN_VALIDATOR_WITHDRAWABILITY_DELAY`. No existing statement changes. The consolidation credits and the mainnet rows are part 2.**
+
+Before PQ the queue of partial withdrawals is tied to a run by the private `run_indexedTrace_sites_cap`. From PQ the departure traces come from the seat machinery (`Run.departureCallTraces_seatsLowered`), which drops the entries of the exit calls and the queue equation. So the partial terms of `Run.windowExitsPartials_le_of_two` read an exit trace that the statement does not tie to the run, and task 494's headline charges the partials it observes (`partialsOf`).
+
+- **The queue at PQ** (`Run.partialQueue_pq`, `Proofs/Transition/DepartureQueue/PqQueues.lean`). On a run from PQ there are removed entries `removed` and exit calls `exits` with `removed ++ queue y = queue x ++ exits.filterMap (·.entry)`. Each removed entry is due by the epoch of `y`. The calls trace the exit queue from `x` to `y`. Each starts at or after the epoch of `x` plus one plus `MAX_SEED_LOOKAHEAD`. Each spends at most `exitCap`, the bound on the exit churn at every step's input. The proof threads the entries through the parent payload's withdrawal requests, the block's withdrawals, the epoch's registry updates and each slot; the PQ parent payload's exit requests and preregistrations are covered too.
+- **The payments** (`Run.partialQueue_paid_pq`, `Proofs/AccountableSafetyPq/PqPartialQueue.lean`). The run's recorded events pay any positions `P` at most the removed amounts. A block pays from the queue only in its withdrawals event, after its header, which reads the entries the block removes; a slot records only the epoch replay, which pays no partial withdrawal. Each position of `P` must fit a 64-bit index, since a payment names its validator by a 64-bit index.
+- **The price** (`Run.partials_le_exitChurn_pq`). Take a cutoff `C` at or after the epoch of `y`, and let `D` be `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`. The payments are at most the sum of:
+  - the entries of the queue at `x` due by `C`;
+  - the exit carry at `x`, if its epoch is at most `C − D`;
+  - `exitCap` for each epoch from the later of `epoch(x) + 1 + MAX_SEED_LOOKAHEAD` and the earliest exit epoch at `x`, through `C − D`.
+
+  A queued entry is due `D` epochs after its exit-churn epoch, so only calls by `C − D` count.
+
+`Run.windowExitsPartials_le_of_two` and `Run.balanceChargesCap_le_priced` keep their statements. Part 2 prices the consolidation credits, states the headline with both priced terms and decides the mainnet rows.
+
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
 **Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is not covered at its own 1,036 candidates a seat. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
@@ -59,7 +76,7 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 
 ### Not yet priced
 
-- The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
+- The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. Its part 1 prices the partial withdrawals ([entry](#the-partial-withdrawals-of-a-tail-from-pq-are-tied-to-the-run-and-priced-by-the-exit-churn-pq-orbit-swarm-task-495-part-1)); this headline still observes them. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
 - A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
 - The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here (pq-orbit-swarm task 500); the rows set the headroom to 0 for the capped reference state.

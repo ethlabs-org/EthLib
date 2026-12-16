@@ -7,6 +7,13 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The partial withdrawals of a tail from PQ, tied to the run
+
+pq-orbit-swarm task 495, part 1. No existing public statement changes.
+
+- New module `Proofs/Transition/DepartureQueue/PqQueues.lean`: `Run.partialQueue_pq`. On a run from PQ, the entries removed from the queue of partial withdrawals, then the queue at the end, are the queue at the start, then the entries of the run's exit calls; the calls trace the exit queue.
+- New module `Proofs/AccountableSafetyPq/PqPartialQueue.lean`: `Run.partialQueue_paid_pq`, the recorded partial payments are at most the removed amounts, and `Run.partials_le_exitChurn_pq`, which prices them by the due entries at `x`, the exit carry and `exitCap` per epoch through the cutoff less the withdrawal delay.
+
 ### The tail balance charges priced a priori
 
 pq-orbit-swarm task 494.
