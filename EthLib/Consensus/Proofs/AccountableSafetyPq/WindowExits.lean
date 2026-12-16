@@ -3893,4 +3893,36 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
       ∑ k ∈ B, (minWeight tail k).getD 0 + ∑ k ∈ P, (minWeight tail k).getD 0
   omega
 
+/-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
+
+That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
+
+`Run.CoreLedger.unslashedPopped_le` and `Run.CoreLedger.limitSum_le` give it.
+
+The ledger has one update per epoch crossed. -/
+theorem Run.CoreLedger.entries_le_budget {g : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) {fork : Fork} {pq : .pq ≤ fork}
+    {x y : BeaconState preset fork} (shared : Run config checks g ⟨fork, x⟩)
+    {tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩} {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledger : Run.CoreLedger pq tail y churn long)
+    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1) :
+    coreAdmittedSum config pq long +
+      2 * (long.map fun u => Models.stake (effectiveBalanceNat u)
+        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum ≤
+    coreEntryBankAt ⟨fork, x⟩ + windowEpochs ⟨fork, x⟩ high * pinExitChurn config preset := by
+  have spent := Run.CoreLedger.unslashedPopped_le (config := config) ledger
+  have limits := Run.CoreLedger.limitSum_le genesis caps order fits shared ledger
+  have length := ledger.length
+  have bank : coreEntryBankAt ⟨fork, x⟩ = (x.coreEntryBalance pq).toNat := by
+    unfold coreEntryBankAt
+    exact dite_eq_left pq
+  have epochs : long.length ≤ windowEpochs ⟨fork, x⟩ high := by
+    unfold windowEpochs
+    change long.length ≤ high + 1 - (getCurrentEpoch x).toNat
+    omega
+  have scaled := Nat.mul_le_mul_right (pinExitChurn config preset) epochs
+  rw [bank]
+  omega
+
 end EthLib.Consensus.DirectSafety
