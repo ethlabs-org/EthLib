@@ -4152,6 +4152,62 @@ theorem leaving_left {x y : ForkedBeaconState preset} :
   · obtain ⟨recent, notRef⟩ := Finset.mem_sdiff.mp bnd
     unfold recentRefKeys at recent
     exact ⟨notRef, (Finset.mem_filter.mp recent).2⟩
+
+open Classical in
+/-- **The leaving keys in `x`'s next core split into held bookings, queued exits and pops.**
+
+Take a tail whose end `y` is in a later epoch than `x`.
+
+Split it at `y`'s previous epoch and take the ledger to that split from genesis.
+
+The leaving keys meet `departedNext_sum_le` by `leaving_left`. -/
+theorem nextLeaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat)
+    {churn : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn long) (leaving : Finset BLSPubkey)
+    (hl : leaving = ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
+      (recentRefKeys y \ refKeys y)) :
+    ∑ k ∈ leaving.filter (· ∈ nextRefKeys x), (minWeight tail k).getD 0 ≤
+      ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        (minWeight tail k).getD 0 +
+      ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
+          old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat),
+        (minWeight tail k).getD 0 +
+      ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+          ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
+        (minWeight tail k).getD 0 := by
+  -- Split the tail at its last epoch before `y`'s.
+  obtain ⟨z', pre, rest, epochZ, split⟩ :=
+    Run.exists_epoch_split tail ((getCurrentEpoch y).toNat - 1)
+      (by change (getCurrentEpoch x).toNat ≤ _; omega)
+      (by change _ ≤ (getCurrentEpoch y).toNat; omega)
+  obtain ⟨zf, z⟩ := z'
+  obtain rfl : zf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  change (getCurrentEpoch z).toNat = _ at epochZ
+  obtain ⟨short, ledger, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared pre
+  exact departedNext_sum_le window caps twoSlots genesis pq shared tail pre rest split.symm
+    (by omega) ledger ledgerTail _ (fun k mem => (Finset.mem_filter.mp mem).2)
+    (fun k mem => by
+      subst hl
+      exact leaving_left (x := ⟨_, x⟩) (y := ⟨_, y⟩) k (Finset.mem_filter.mp mem).1)
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
