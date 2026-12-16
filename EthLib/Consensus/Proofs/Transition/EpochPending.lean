@@ -1098,16 +1098,13 @@ theorem processPendingDeposits_applied {electra : .pectra ≤ fork}
   exact ⟨⟨read, _, applied, postponed, _, _, _, split, by simpa [pending] using pushed,
     by simpa using bounded, appliedSublist, postponedSublist, perm, applies⟩, rfl⟩
 
-/-- A pending deposit pass retains every existing validator at its index. -/
-theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset fork}
-    {electra : .pectra ≤ fork} (ok : processPendingDeposits config checks s electra = .ok t)
-    (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
+/-- A pending deposit retains every existing validator at its index.
+
+A top-up keeps the registry, and a new validator goes after every existing index. -/
+theorem applyPendingDeposit_getElem? {fork : Fork} {s t : BeaconState preset fork}
+    {deposit : PendingDeposit} (step : applyPendingDeposit config checks s deposit = .ok t)
+    {i : Nat} {v : Validator} (previous : s.validators.data[i]? = some v) :
     t.validators.data[i]? = some v := by
-  refine processPendingDeposits_of
-    (fun a b => a.validators.data[i]? = some v → b.validators.data[i]? = some v)
-    (fun _ => id) (fun one two => two ∘ one) ?_ (fun _ _ _ => id) ok found
-  -- A top-up keeps the registry, and a new validator goes after every existing index.
-  intro _ _ _ step previous
   rcases applyPendingDeposit_cases step with rfl | ⟨_, raised⟩ |
     ⟨_, _, added, same | ⟨_, _, _, -, position, read, -, written⟩⟩
   · exact previous
@@ -1127,9 +1124,20 @@ theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset 
     simp only [Nat.ne_of_lt inside, ↓reduceIte]
     exact previous
 
+/-- A pending deposit pass retains every existing validator at its index. -/
+theorem processPendingDeposits_getElem? {fork : Fork} {s t : BeaconState preset fork}
+    {electra : .pectra ≤ fork} (ok : processPendingDeposits config checks s electra = .ok t)
+    (i : Nat) (v : Validator) (found : s.validators.data[i]? = some v) :
+    t.validators.data[i]? = some v :=
+  processPendingDeposits_of
+    (fun a b => a.validators.data[i]? = some v → b.validators.data[i]? = some v)
+    (fun _ => id) (fun one two => two ∘ one)
+    (fun step previous => applyPendingDeposit_getElem? step previous) (fun _ _ _ => id) ok
+    found
+
 /-- A new validator keeps the pending consolidations. -/
 theorem addValidatorToRegistry_pendingConsolidations {pubkey : Cryptography.Bls.BLSPubkey}
-    {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed :
       addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     after.pendingConsolidations = state.pendingConsolidations := by
@@ -1173,7 +1181,7 @@ theorem processPendingDeposits_pendingConsolidations {electra : .pectra ≤ fork
 
 It also keeps the historical summaries. -/
 theorem addValidatorToRegistry_history {pubkey : Cryptography.Bls.BLSPubkey}
-    {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed :
       addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after) :
     after.slashings = state.slashings ∧ after.historicalRoots = state.historicalRoots ∧

@@ -307,7 +307,7 @@ private theorem FlagsKept.trans {f : Fork} {s t u : BeaconState preset f}
   fun i => (two i).trans (one i)
 
 private theorem FlagsKept.addValidator {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
       = .ok t) : FlagsKept s t := by

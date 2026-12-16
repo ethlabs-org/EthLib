@@ -29,7 +29,7 @@ namespace PinConsolidationQueue
 
 /-- Each queued consolidation is in `L`, or its source has an assigned exit after the epoch `e`.
 -/
-private def Inherited (L : List PendingConsolidation) (e : Epoch) {fork : Fork}
+def Inherited (L : List PendingConsolidation) (e : Epoch) {fork : Fork}
     (s : BeaconState preset fork) : Prop :=
   ∀ electra : .pectra ≤ fork, ∀ c ∈ (s.pendingConsolidations electra).data.toList, c ∈ L ∨
     ∃ w, s.validators.data[c.sourceIndex.toNat]? = some w ∧ e < w.exitEpoch ∧
@@ -123,7 +123,7 @@ end PinConsolidationQueue
 /-- From PQ, each consolidation queued at a run's end was queued at its start.
 
 Otherwise its source exits after the start's epoch. -/
-private theorem Run.consolidationsInherited_of_pq {x y : ForkedBeaconState preset}
+theorem Run.consolidationsInherited_of_pq {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     PinConsolidationQueue.Inherited

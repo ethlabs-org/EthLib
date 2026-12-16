@@ -159,17 +159,24 @@ def pqXmssVerify (root : System.FilePath) : IO Tally := do
       let some pubkey := (field yaml "pubkey").bind hexBytes | return false
       let some message := (field yaml "message").bind hexBytes | return false
       let some signature := (field yaml "signature").bind hexBytes | return false
-      let some output := field yaml "output" | return false
-      -- Inputs of other lengths cannot reach the verifier, so the case fails.
-      if hk : pubkey.size = 36 then
-        if hm : message.size = 36 then
-          if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
-            let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
-              ⟨signature.data, hs⟩
-            return verdict == (output == "true")
-          else return false
-        else return false
-      else return false
+      -- The expected result is exactly `true` or `false`, read as the raw scalar of its line.
+      let scalar := (yaml.splitOn "\n").findSome? fun line =>
+        (line.trimAscii.toString.dropPrefix? "output:").map (·.toString.trimAscii.toString)
+      let some expected := (match scalar with
+        | some "true" => some true
+        | some "false" => some false
+        | _ => none) | return false
+      -- A pubkey or message of another length is not a case of this format, so it fails.
+      let some ⟨pubkey, hk⟩ := (if hk : pubkey.size = 40 then some ⟨pubkey, hk⟩ else none :
+        Option { b : ByteArray // b.size = 40 }) | return false
+      let some ⟨message, hm⟩ := (if hm : message.size = 40 then some ⟨message, hm⟩ else none :
+        Option { b : ByteArray // b.size = 40 }) | return false
+      if hs : signature.size = Consensus.XMSS_SIGNATURE_SIZE.toNat then
+        let verdict := Consensus.leanXmssVerify ⟨pubkey.data, hk⟩ ⟨message.data, hm⟩
+          ⟨signature.data, hs⟩
+        return verdict == expected
+      -- A signature of another length must fail to decode, and so not verify.
+      else return (Cryptography.Xmss.SingleTree.decodeSignature signature).isNone && !expected
     tally := tally.add case.toString ok
   return tally
 
@@ -195,44 +202,6 @@ def pqSignatureCases (root : System.FilePath) (kind : String)
 /-- The PQ state of the minimal preset that a case holds, or none when it does not decode. -/
 def pqState (bytes : ByteArray) : Option (Consensus.BeaconState Consensus.Preset.minimal .pq) :=
   (Serialization.Ssz.SszType.deserialize _ bytes).toOption
-
-/-- The minimal configuration with the three values that an attesting set case overrides.
-
-`config.yaml` gives `CORE_SIZE`, `ORBIT_SIZE` and `CONSOLIDATION_CHURN_LIMIT_QUOTIENT`. -/
-def attestingSetConfig (yaml : String) : Option Consensus.Config := do
-  let core ← (← field yaml "CORE_SIZE").toNat?
-  let orbit ← (← field yaml "ORBIT_SIZE").toNat?
-  let quotient ← (← field yaml "CONSOLIDATION_CHURN_LIMIT_QUOTIENT").toNat?
-  return { Consensus.Config.minimal with
-    CORE_SIZE := core.toUInt64, ORBIT_SIZE := orbit.toUInt64,
-    CONSOLIDATION_CHURN_LIMIT_QUOTIENT := quotient.toUInt64 }
-
-/-- The PQ attesting set vectors of the minimal preset (pq-fast/gloas-min-ring b46f3d41e).
-
-Each case holds the state before and after `process_attesting_set_update`.
-
-It also holds the configuration values it overrides.
-
-The step must give the bytes of the state after it, from the bytes of the state before it. -/
-def pqAttestingSetUpdate (root : System.FilePath) : IO Tally := do
-  let mut tally : Tally := {}
-  let dir := root / "tests/consensus/pq/minimal/pq/epoch_processing/attesting_set_update"
-  for case in ← caseDirs dir do
-    -- The spec's compressed cases run in `pqReftests`.
-    if case.fileName == some "pyspec_tests" then continue
-    let pre ← IO.FS.readBinFile (case / "pre.ssz")
-    let post ← IO.FS.readBinFile (case / "post.ssz")
-    let yaml ← IO.FS.readFile (case / "config.yaml")
-    let ok := match attestingSetConfig yaml, pqState pre with
-      | some config, some state =>
-        match Consensus.processAttestingSetUpdate config state (by decide) with
-        | .error _ => false
-        | .ok after => match Serialization.Ssz.SszType.serialize after with
-          | .ok bytes => bytes == post
-          | .error _ => false
-      | _, _ => false
-    tally := tally.add case.toString ok
-  return tally
 
 /-- The PQ withdrawal vectors of the minimal preset (pq-fast/gloas-min-ring 41b45ffff).
 
@@ -322,6 +291,10 @@ def pqReftestConfig (base : Consensus.Config) (yaml : String) : Consensus.Config
     ORBIT_SIZE := get "ORBIT_SIZE" base.ORBIT_SIZE
     CONSOLIDATION_CHURN_LIMIT_QUOTIENT :=
       get "CONSOLIDATION_CHURN_LIMIT_QUOTIENT" base.CONSOLIDATION_CHURN_LIMIT_QUOTIENT
+    -- From pq-orbit 5f07d0fe8 the core entry churn is the exit churn, which these two set.
+    CHURN_LIMIT_QUOTIENT_GLOAS := get "CHURN_LIMIT_QUOTIENT_GLOAS" base.CHURN_LIMIT_QUOTIENT_GLOAS
+    MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA :=
+      get "MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA" base.MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA
     MIN_VALIDATOR_WITHDRAWABILITY_DELAY :=
       get "MIN_VALIDATOR_WITHDRAWABILITY_DELAY" base.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
     SHARD_COMMITTEE_PERIOD := get "SHARD_COMMITTEE_PERIOD" base.SHARD_COMMITTEE_PERIOD }
@@ -355,13 +328,15 @@ def pqReftestStep (runner handler : String) (case : System.FilePath) (yaml : Str
     return (Consensus.Exports.runEpochStep config handler state).toOption.bind encode
   | _ => return none
 
-/-- Why a PQ fork case waits: the spec commit of the other fork cases has no test that writes it.
+/-- Why a PQ fork case is historical: no test writes it at the current regeneration pin.
 
-Its bytes, from d6491af02, predate the PTC redraw and the `sweep_threshold` field. -/
+Its bytes, from d6491af02, predate the PTC redraw, `sweep_threshold` and the 40-byte keys.
+
+Its test was already gone at 60f972c2b (task 395); 3cfe84014 (task 454) is the current pin. -/
 def noTestAtPin : String :=
-  "its test is gone at 60f972c2b, where the other fork cases were regenerated (task 395)"
+  "historical fixture of d6491af02: no test writes it at 3cfe84014, the current pin (task 454)"
 
-/-- The PQ fork cases that the regeneration at 60f972c2b (pq-orbit-swarm task 395) could not write.
+/-- The historical PQ fork cases, which no regeneration since 60f972c2b (task 395) could write.
 
 Every other fork case runs. -/
 def pqPending : List (String × String) := [
@@ -739,7 +714,7 @@ def pqXmssSign (root : System.FilePath) : IO Tally := do
     let yaml ← IO.FS.readFile (case / "data.yaml")
     let ok := Id.run do
       let some (privkey, leaf, leaves, expected) := signingInputs yaml | return false
-      let some message := (field yaml "message").bind hexBytes |>.bind (Base.exactBytes? 36)
+      let some message := (field yaml "message").bind hexBytes |>.bind (Base.exactBytes? 40)
         | return false
       return signedAsExpected (Consensus.xmssSign leaves privkey leaf message) expected
     tally := tally.add case.toString ok
@@ -871,7 +846,6 @@ public def main (args : List String) : IO UInt32 := do
   let b ← KnownAnswers.report "sha256" (KnownAnswers.sha256 root)
   let c ← KnownAnswers.report "kzg-trusted-setup" KnownAnswers.kzgTrustedSetup
   let d ← KnownAnswers.report "pq-xmss-verify" (KnownAnswers.pqXmssVerify root)
-  let e ← KnownAnswers.report "pq-attesting-set-update" (KnownAnswers.pqAttestingSetUpdate root)
   let f ← KnownAnswers.report "pq-envelope-signature" (KnownAnswers.pqEnvelopeSignature root)
   let g ← KnownAnswers.report "pq-ptc-message-signature" (KnownAnswers.pqPtcMessageSignature root)
   let h ← KnownAnswers.report "pq-proposer-preferences-signature"
@@ -886,5 +860,5 @@ public def main (args : List String) : IO UInt32 := do
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
   let q ← KnownAnswers.report "heze-registrations" (KnownAnswers.hezeRegistrations root)
   let r ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
-  return if a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q && r
+  return if a && b && c && d && f && g && h && i && j && k && l && m && n && o && p && q && r
     then 0 else 1

@@ -339,7 +339,7 @@ private theorem FarWrites.setValidator {f : Fork} {s t : BeaconState preset f}
 
 /-- A new validator is pushed past the registry, so every old record stays. -/
 private theorem farWrites_addValidatorToRegistry {f : Fork} {s t : BeaconState preset f}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (add : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
       = .ok t) : FarWrites s t := by

@@ -79,7 +79,7 @@ theorem queueExcluded_enqueue (distinct : (entries.toList.map (·.validatorIndex
 From 233021b4f the request reads no queue. -/
 theorem queueExcluded_step (held : QueueExcluded entries pending)
     {source : ValidatorIndex} (live : ∀ p ∈ pending, p.sourceIndex ≠ source)
-    (target : ValidatorIndex) (pqData : Vector UInt8 72) (threshold : UInt16) (slot : Slot) :
+    (target : ValidatorIndex) (pqData : PQData) (threshold : UInt16) (slot : Slot) :
     QueueExcluded (step entries source target pqData threshold slot) pending := by
   unfold step
   split
@@ -526,7 +526,7 @@ So when `other` is the source, the two orders end in different entries, with the
 
 /-- The self-registration of a validator with data `d` at slot 0. -/
 def orderSelfEntry (index : ValidatorIndex) (d : UInt8) : ValidatorPQRegistration :=
-  ⟨index, index, Vector.replicate 72 d, 64, 0⟩
+  ⟨index, index, Vector.replicate 80 d, 64, 0⟩
 
 /-- Validators 1 and 2 hold self-registrations, and the queue is empty. -/
 def orderEntries : Array ValidatorPQRegistration := #[orderSelfEntry 1 1, orderSelfEntry 2 2]
@@ -539,17 +539,17 @@ PQ first: `2 → 1` is stored over 2's self-entry, and the EL request removes on
 
 Both orders queue `1 → 2`; the entry `2 → 1` is in one result and not in the other. -/
 theorem enqueue_step_orders_differ :
-    (⟨2, 1, Vector.replicate 72 0, 0, 5⟩ : ValidatorPQRegistration) ∉
-        step (enqueue orderEntries #[] 1 2).1 2 1 (Vector.replicate 72 0) 0 5 ∧
-      (⟨2, 1, Vector.replicate 72 0, 0, 5⟩ : ValidatorPQRegistration) ∈
-        (enqueue (step orderEntries 2 1 (Vector.replicate 72 0) 0 5) #[] 1 2).1 ∧
+    (⟨2, 1, Vector.replicate 80 0, 0, 5⟩ : ValidatorPQRegistration) ∉
+        step (enqueue orderEntries #[] 1 2).1 2 1 (Vector.replicate 80 0) 0 5 ∧
+      (⟨2, 1, Vector.replicate 80 0, 0, 5⟩ : ValidatorPQRegistration) ∈
+        (enqueue (step orderEntries 2 1 (Vector.replicate 80 0) 0 5) #[] 1 2).1 ∧
       (enqueue orderEntries #[] 1 2).2 = #[⟨1, 2⟩] ∧
-      (enqueue (step orderEntries 2 1 (Vector.replicate 72 0) 0 5) #[] 1 2).2 = #[⟨1, 2⟩] := by
+      (enqueue (step orderEntries 2 1 (Vector.replicate 80 0) 0 5) #[] 1 2).2 = #[⟨1, 2⟩] := by
   have distinct : (orderEntries.toList.map (·.validatorIndex)).Nodup := by
     simp [orderEntries, orderSelfEntry]
   have apart : (1 : ValidatorIndex) ≠ 2 := by decide
   -- EL first: no entry of 1 is left, so the consolidation into 1 is not admitted.
-  have gone : admits (cancel orderEntries 1) 2 1 (Vector.replicate 72 0) 0 = false := by
+  have gone : admits (cancel orderEntries 1) 2 1 (Vector.replicate 80 0) 0 = false := by
     simp only [admits, beq_iff_eq, show (2 : ValidatorIndex) ≠ 1 by decide, ↓reduceIte,
       Bool.and_eq_false_imp]
     intro _
@@ -559,7 +559,7 @@ theorem enqueue_step_orders_differ :
     have := ((mem_cancel distinct).mp member).2
     simp_all
   -- PQ first: 1's self-entry admits the consolidation.
-  have found : admits orderEntries 2 1 (Vector.replicate 72 0) 0 = true := by
+  have found : admits orderEntries 2 1 (Vector.replicate 80 0) 0 = true := by
     simp only [admits, beq_iff_eq, show (2 : ValidatorIndex) ≠ 1 by decide, ↓reduceIte,
       Bool.and_eq_true, true_and]
     exact Array.any_eq_true'.mpr ⟨orderSelfEntry 1 1, by simp [orderEntries],

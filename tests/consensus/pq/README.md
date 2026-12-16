@@ -1,10 +1,16 @@
 # PQ known answers
 
 These cases pin rules of the PQ orbit specification (`pq-orbit`) that its released vectors do not cover yet.
-`lake exe known-answers` runs them through EthLib's compiled specification, in the families `heze-registrations`, `pq-xmss-verify`, `pq-attesting-set-update`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing`, `pq-orbit-cap` and the three `pq-*-signature` families.
+`lake exe known-answers` runs them through EthLib's compiled specification, in the families `heze-registrations`, `pq-xmss-verify`, `pq-withdrawals`, `pq-merge`, `pq-block-attestations`, `pq-slashing-blocks`, `pq-reftests`, `pq-ssz-static`, `pq-xmss-sign`, `pq-signing`, `pq-orbit-cap` and the three `pq-*-signature` families.
 
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
+
+**Current pin.** Every PQ case whose test exists at `work/pq-orbit-upstream-ready` `3cfe84014b5f785fea3c65697a07b7ad7394751e` was regenerated there (pq-orbit-swarm task 454); the Heze cases come from the same pin.
+Where a section below names another commit, such as `60f972c2b`, it is historical: the commit where the case was first or earlier generated.
+Three fork cases are historical fixtures and not current coverage: `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` keep their bytes from `d6491af02`, since no test writes them at `3cfe84014`, and `pqPending` sets them aside.
+They are not the three skips of the generator run with `--fork=pq`: those are the three Heze tests of `test_heze_registration_width_vectors.py`, which run with `--fork=heze` and pass.
+The 78 reference cases regenerated at `3cfe84014` are the 75 that `pq-reftests` runs (25 operations, 23 epoch processing and 27 fork cases) and the 3 slashing-limit cases of `sanity/blocks`, which `pq-slashing-blocks` runs.
 
 ## The cases
 
@@ -212,23 +218,27 @@ The family `heze-registrations` runs them, on the Heze `BeaconState` of the mini
 A case agrees when the operation gives exactly `post.ssz_snappy`, or leaves no state after when the case has no `post.ssz_snappy`.
 
 - `validator_pq_registration_request`: all 50 cases of `test/heze/block_processing/test_process_validator_pq_registration_request.py`, and `process_validator_pq_registration_request__consolidation_after_target_update` of `test_heze_consolidation_kills.py`.
-  They pin the 190-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 36 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, a consolidation whose source is the target of a pending consolidation, which is stored, and overwriting the source's entry.
+  They pin the 198-byte request, the stored target index, sweep threshold and slot, the uniqueness of the first 40 bytes among self-registrations, the zero data and zero threshold and the target self-registration that a consolidation needs, and overwriting the source's entry.
+  Three cases of `generator/pq_vectors/test_heze_registration_width_vectors.py` separate the 40-byte key from the earlier 36-byte key and the 80-byte data from the earlier 72 bytes:
+  `key_differs_only_in_bytes_36_to_39` registers a second key that shares its first 36 bytes with the first, `same_key_other_vrf_root` ignores a second key whose VRF root differs only in byte 40, and `consolidation_last_byte_nonzero` ignores a consolidation whose data is zero except byte 79.
   `consolidation_pq_data_of_target`, `consolidation_nonzero_first_part` and `consolidation_nonzero_second_part` reject a consolidation whose data is not zeroed, even when it repeats the target's data.
   `consolidation_nonzero_sweep_threshold` and `consolidation_sweep_threshold_of_target` reject a consolidation with zero data and a nonzero threshold.
-- `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a request into a target which registered a consolidation into another validator is accepted, as in Electra.
+- `consolidation_request`: the 42 Heze cases of the consolidation request, including the five of `test/heze/block_processing/test_process_consolidation_request.py`; `process_consolidation_request__target_registered_pq_consolidation` pins that a consolidation into a target which registered a consolidation into another validator is applied.
   It also holds the three consolidation request cases of `test_heze_consolidation_kills.py`.
 - `builder_pq_registration_request`: the 12 Heze cases of `test/heze/block_processing/test_process_builder_pq_registration_request.py`.
   The three that pin the builder registration `slot` (`records_slot`, `overwrite_updates_slot`, `resubmission_keeps_slot`) were generated at `pq-orbit` 621f48f1c, and their bytes are the same at the pin below.
 
-They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` (pq-orbit-swarm task 388), with:
+They come from `ethlabs-org/consensus-specs` branch `work/pq-orbit-upstream-ready` at commit `3cfe84014b5f785fea3c65697a07b7ad7394751e` (pq-orbit-swarm tasks 388 and 454), with:
 
 ```text
 make test fork=heze preset=minimal reftests=true k="pq_registration_request or test_process_consolidation_request or test_heze_consolidation_kills"
 ```
 
-All cases here come from that pin, except three that 233021b4f changes, which come from `fe6624861dcf071b2584f144a31e49cdf8e15086` (pq-orbit-swarm task 401): `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target`.
-Their tests pass there, with the command above at that commit and the test path `tests/core/pyspec/eth_consensus_specs/test/heze/block_processing`; every other case it writes has the bytes of `60f972c2b`.
-The builder registration cases and `pq_data_registered_by_builder` moved to `60f972c2b` once this branch had the builder `slot` (pq-orbit-swarm task 394).
+All cases here come from that pin; the builder registration cases and `pq_data_registered_by_builder` moved to it once this branch had the builder `slot` (pq-orbit-swarm task 394).
+At `3cfe84014` the validator request holds 80 bytes of PQ data, a 40-byte key and a 40-byte VRF root, and the builder request 40 bytes, so the records are 198 and 108 bytes.
+The same pin also drops the pending-consolidation guards on Heze registrations and consolidation requests, so three cases that were ignored before are now applied:
+`consolidation_request__target_registered_pq_consolidation`, `consolidation_request__target_pq_consolidation_any_preset` and `validator_pq_registration_request__consolidation_pending_consolidation_target`.
+EthLib PR 212 (pq-orbit-swarm task 401) ports that change of the handlers; earlier its bytes of these three came from `fe6624861dcf071b2584f144a31e49cdf8e15086`, with 72-byte data.
 
 The reference-test plugin writes the four cases of `test_heze_consolidation_kills.py` under a handler named after that file.
 They are placed under the operation that each one runs, `consolidation_request` or `validator_pq_registration_request`, which the family reads.
@@ -258,6 +268,39 @@ The fork-choice tests of `fork_choice/test_upgrade.py` and the two unit tests of
 
 ## How the cases were produced
 
+### The 160-bit consolidation pin (pq-orbit-swarm task 454)
+
+The consolidation line moves its PQ cases to `3cfe84014b5f785fea3c65697a07b7ad7394751e` of `work/pq-orbit-upstream-ready`, which carries pq-orbit e956b70f8 (40-byte keys and VRF roots, 80-byte registration data, 2,264-byte signatures), fb56b74f1 (`CORE_SIZE` 7,168, `ORBIT_SIZE` 1,024) and eda0e51e7 (orbit cap 128 on mainnet, 16 on minimal).
+Every case whose test exists at `3cfe84014` was regenerated there from its own test, with `py-lean-pq` `0.24.0b1`: 78 reference cases, `orbit_flag_deltas_scaled_inactivity_not` among them as below, and the 162 files of the generator, the `general/pq/xmss` cases included.
+Every test passed: the reference run 78 of 78, and the generator 27 with 3 skipped, the Heze width tests, which pass with `--fork=heze`.
+The three historical fork cases still have no test and keep their bytes from `d6491af02`; `scripts/KnownAnswers.lean` sets them aside (`pqPending`).
+The commands below ran in a checkout of `3cfe84014`; where they name `a38bf7c07`, read `3cfe84014`.
+
+### The consolidation sync pin
+
+The consolidation line syncs pq-ring and moves its pin to `a38bf7c07e61621b96714f1eed20ebba0928e85c` of `work/pq-orbit-upstream-ready` (pq-orbit-swarm task 405).
+Every case whose test exists at `a38bf7c07` was regenerated there from its own test:
+
+- the 76 reference cases that `pq-reftests` and `pq-slashing-blocks` run, which includes the 14 attesting set update cases of the drift-weighted core churn (first generated at `8474b4377e38dbdbff3064bfce86d9ce35723420`) and `fork_drops_unfinalized_builder_registrations` (first generated on `dcf80de991b39b547e913441b86db00fafdf687a` with the change of `ab9d310cc46eaeaf88d643bf84853e96185a856a`), which now has its own test;
+- every case of the generator, from its 27 tests: the attesting set, withdrawal, signature, signing, signature list and block attestation cases, and the registration pass cases.
+
+Each test passed at `a38bf7c07`, and two runs of the generator gave the same bytes.
+59 reference cases and 42 generator cases changed bytes, since the states they hold change at `a38bf7c07`; the others kept them.
+No case was regenerated from the code.
+The three pending fork cases have no test at `a38bf7c07` and keep their bytes from `d6491af02`.
+
+At `a38bf7c07` the test `test_orbit_flag_deltas_scaled_inactivity_not` is in `test/pq/unittests/test_attesting_set.py`, and the reference-test run writes no case for a unit test.
+So besides the yields around the reward step, `test/pq/epoch_processing/test_process_rewards_and_penalties.py` imports that test, and the run writes its case under `rewards_and_penalties`:
+
+```python
+from eth_consensus_specs.test.pq.unittests.test_attesting_set import (  # noqa: F401
+    test_orbit_flag_deltas_scaled_inactivity_not,
+)
+```
+
+The commands below ran in a checkout of `a38bf7c07`.
+Where the sections below name an earlier generation commit for a case that has a test at `a38bf7c07`, that commit is where the case was first generated.
+
 The tests in `generator/pq_vectors/` run on the executable PQ specification and write the cases.
 Each test also asserts the claim of its cases, so a run that writes them has checked them.
 The attesting set cases follow `test_seat_freed_by_exit_refills_with_equal_balance`, `test_larger_entrant_waits_for_excess_over_freed_seat`, `test_seat_freed_during_leak_refills_after_it` and `test_leak_banks_at_most_max_effective_balance` in `test/pq/epoch_processing/test_process_attesting_set_update.py`, and assert the same claims.
@@ -273,8 +316,8 @@ Every expected result is what the executable specification returned or raised.
 
 - Repository: [`ethlabs-org/consensus-specs`](https://github.com/ethlabs-org/consensus-specs)
 - Branch: `work/pq-orbit-upstream-ready`
-- Generation commit: `60f972c2b8e665803bb1b94b4a350044bfcbf7d2` for every nonpending case whose bytes hold a PQ `Validator`; the three pending fork cases and the cases that hold none keep the pins named below.
-- leanXMSS: `py-lean-pq` `0.23.0b3`, a beta that uses pruned keys in these tests.
+- Generation commit: `3cfe84014b5f785fea3c65697a07b7ad7394751e` (`a38bf7c07e61621b96714f1eed20ebba0928e85c` before pq-orbit-swarm task 454) for every case whose test exists there; the three pending fork cases keep `d6491af02`, and the Heze cases keep the pins named below.
+- leanXMSS: `py-lean-pq` `0.24.0b1` from `3cfe84014` (`0.23.0b3` before), a beta that uses pruned keys in these tests.
 
 ### The sweep threshold field
 
@@ -306,7 +349,7 @@ Each expected signature of the signing cases is what the specification returned,
 
 ### Commands
 
-In a checkout of `60f972c2b`, link the generator in as a test package, build the specification and run the tests.
+In a checkout of `a38bf7c07`, link the generator in as a test package, build the specification and run the tests.
 Below, `$ETHLIB` is the root of an EthLib checkout and `$OUT` an empty directory.
 
 ```bash

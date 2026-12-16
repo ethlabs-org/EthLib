@@ -101,7 +101,7 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := mergeConsolidationRegistrations_epoch mergedOk
   -- The filter of the upgrade keeps the slot, so the epoch.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
+  have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
   refine ⟨Nat.le_of_eq (size.trans keeps.1).symm, fun i v found => ?_⟩
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   rw [epochEq] at keep

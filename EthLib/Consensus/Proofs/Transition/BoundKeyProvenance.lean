@@ -558,7 +558,7 @@ theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconSta
 
 /-- No registration of a PQ key that the upgrade reads registers the key bound by `d`.
 
-They are those of `pre` written by the finalized slot (`removeUnfinalizedRegistrations`).
+They are those of `pre` written by the finalized slot (`removeUnfinalizedPqRegistrations`).
 
 A registration that names a consolidation target registers no key, and the upgrade drops it.
 
@@ -572,7 +572,7 @@ This premise remains an explicit assumption, not a consequence proved from that 
 
 The Lean does not model the check. -/
 def RegisteredKeysSeparated (pre : BeaconState preset .hegota) (d : PendingDeposit) : Prop :=
-  ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations (by decide)).data,
+  ∀ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations (by decide)).data,
     isConsolidationEntry r = false →
       pqKey r.pqData ≠ computeValidatorDepositPubkey d.pubkey.bytes d.withdrawalCredentials
 
@@ -624,7 +624,7 @@ theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
         ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
           LEGACY_DEPOSIT_PUBKEY_DOMAIN) := by
   have bound : validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials =
-      requestPubkey (shake256Bytes36 ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
+      requestPubkey (shake256Bytes40 ((packBytes (d.pubkey.bytes ++ d.withdrawalCredentials)).push
         LEGACY_DEPOSIT_PUBKEY_DOMAIN)) := by
     have pq : Fork.pq ≤ Fork.pq := Nat.le_refl _
     simp only [validatorDepositRecordPubkey, pq, ↓reduceIte, computeValidatorDepositPubkey,

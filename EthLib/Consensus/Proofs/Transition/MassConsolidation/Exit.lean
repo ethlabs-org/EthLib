@@ -40,14 +40,14 @@ def withdrawableAfter (fork delay withdrawable : Nat) (slashed registered moved 
 
 /-- Whether index `i` keeps a self-registration after the finality and key filters. -/
 def registeredAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
-  (pqRegisteredIndices (removeUnfinalizedRegistrations pre)).contains i
+  (pqRegisteredIndices (removeUnfinalizedPqRegistrations pre)).contains i
 
 /-- Whether index `i` is the source of a pair that the upgrade applies.
 
 From ad64fb622 a selected pair above the cap is skipped, and its source is not moved.
 -/
 def movedAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
-  (appliedConsolidations (removeUnfinalizedRegistrations pre)).any (·.1.toNat == i)
+  (appliedConsolidations (removeUnfinalizedPqRegistrations pre)).any (·.1.toNat == i)
 
 /-! ## One validator through `compute_validators` -/
 
@@ -274,7 +274,7 @@ theorem upgradeToPq_epochs {config : Config} {pre : BeaconState preset .hegota}
   have computed := upgradeToPq_validators ok merge
   obtain ⟨-, size, -, moved, stays⟩ := mergeConsolidationRegistrations_validators merge
   have epoch : getCurrentEpoch merged = getCurrentEpoch pre :=
-    mergeConsolidationRegistrations_epoch (pre := removeUnfinalizedRegistrations pre) merge
+    mergeConsolidationRegistrations_epoch (pre := removeUnfinalizedPqRegistrations pre) merge
   have registered : (pqRegisteredIndices merged).contains i = registeredAt pre i := by
     rw [registeredAt, pqRegisteredIndices_eq_of_merge merge]
   -- The filter keeps the registry, so `merged` has the indices of `pre`.
@@ -308,7 +308,7 @@ It needs no premise on owners, activation or slashing, and the source is in the 
 theorem upgradeToPq_epochs_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre)) :
     ∃ w, post.validators.data[source.toNat]? = some w ∧
       w.exitEpoch = getCurrentEpoch pre ∧ w.withdrawableEpoch = getCurrentEpoch pre := by
   have moved : movedAt pre source.toNat = true :=
@@ -347,7 +347,7 @@ theorem upgradeToPq_epochs_of_unregistered {config : Config} {pre : BeaconState 
 /-- An index registered after the filters names a self-registration that the upgrade keeps. -/
 private theorem mem_of_registeredAt {pre : BeaconState preset .hegota} {i : Nat}
     (registered : registeredAt pre i = true) :
-    ∃ t ∈ upgradeValidatorRegistrations (removeUnfinalizedRegistrations pre),
+    ∃ t ∈ upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations pre),
       t.validatorIndex.toNat = i := by
   rw [registeredAt, ← upgradePqDataMap_contains, Std.TreeMap.contains_eq_isSome_getElem?,
     upgradePqDataMap_getElem?, upgradePqData, Option.isSome_map,
@@ -426,7 +426,7 @@ theorem upgradeToPq_epochs_of_stale {config : Config} {pre : BeaconState preset 
     (owners : OwnersDistinct pre (by decide)) {r : ValidatorPQRegistration}
     (stored : r ∈ (pre.validatorPqRegistrations (by decide)).data)
     (entry : r.targetIndex ≠ r.validatorIndex)
-    (unselected : ∀ p ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+    (unselected : ∀ p ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre),
       p.1 ≠ r.validatorIndex)
     (inRange : r.validatorIndex.toNat < pre.validators.data.size) :
     ∃ w, post.validators.data[r.validatorIndex.toNat]? = some w ∧
@@ -465,7 +465,7 @@ theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState pr
     · rfl
     obtain ⟨⟨source, target⟩, member, named⟩ := List.any_eq_true.mp moved
     obtain ⟨apart, r, rIn, -, rSource, rTarget, -⟩ :=
-      (mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff owners).mp
+      (mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff owners).mp
         ((appliedConsolidations_sublist _).subset member)
     obtain ⟨t, tIn, self, tNamed⟩ := exists_of_registeredAt registered
     have sourceNamed : source.toNat = i := by simpa using named

@@ -444,16 +444,16 @@ The share of a slashed source is zero, so its balance would enter the share of i
 A registration that holds a key moves nothing, and a target may be slashed.
 
 A state outside Heze satisfies it with nothing to check. -/
-def RegisteredUnslashed (forked : ForkedBeaconState preset) : Prop :=
+def ConsolidationSourcesUnslashed (forked : ForkedBeaconState preset) : Prop :=
   ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
     ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, isConsolidationEntry r = true →
       ∀ v, pre.validators.data[r.validatorIndex.toNat]? = some v → v.slashed = false
 
 /-- A registered validator with no exit is unslashed, since each slashed validator has an exit. -/
-theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
+theorem ConsolidationSourcesUnslashed.of_eligible {forked : ForkedBeaconState preset}
     (registrations : ∀ (heze : .hegota ≤ forked.fork) (before : forked.fork < .pq),
       RegisteredValidatorsEligible forked.state ⟨heze, before⟩)
-    (exiting : SlashedExitAssigned forked.state) : RegisteredUnslashed forked := by
+    (exiting : SlashedExitAssigned forked.state) : ConsolidationSourcesUnslashed forked := by
   intro pre same r member _ v found
   subst same
   obtain ⟨w, read, far, -⟩ := (registrations (show Fork.hegota ≤ .hegota by decide)
@@ -464,12 +464,12 @@ theorem RegisteredUnslashed.of_eligible {forked : ForkedBeaconState preset}
   · exact absurd far (exiting _ w read flag)
 
 /-- On a run, the consolidation entries of a Heze state after a slot name unslashed sources. -/
-theorem RegisteredUnslashed.of_run {g : ForkedBeaconState preset}
+theorem ConsolidationSourcesUnslashed.of_run {g : ForkedBeaconState preset}
     {pre next : BeaconState preset .hegota} (run : Run config checks g ⟨.hegota, pre⟩)
     (genesis : Genesis config checks g) (caps : CapOrder preset)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (slot : advanceSlot config checks pre = .ok next) :
-    RegisteredUnslashed (⟨.hegota, next⟩ : ForkedBeaconState preset) := by
+    ConsolidationSourcesUnslashed (⟨.hegota, next⟩ : ForkedBeaconState preset) := by
   intro state same r member _ v found
   cases same
   obtain ⟨w, read, -, unslashed, -⟩ :=
@@ -483,7 +483,8 @@ theorem RegisteredUnslashed.of_run {g : ForkedBeaconState preset}
 Only the upgrade to Heze gives a Heze state, and it has no registration. -/
 theorem upgradeNext_registeredUnslashed {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (computed : upgradeNext config checks pre = .ok next) : RegisteredUnslashed next.val := by
+    (computed : upgradeNext config checks pre = .ok next) :
+    ConsolidationSourcesUnslashed next.val := by
   intro state same
   obtain ⟨fork, before⟩ := pre
   cases fork <;>
@@ -784,13 +785,13 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
   -- The merge writes neither the pending deposits nor the slashings.
   have mergedLe : supplyPotential merged epoch ≤ supplyPotential pre epoch := by
     -- The filter of the upgrade keeps a sublist of the registrations, and every other field.
-    have kept : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+    have kept : ∀ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations
         (by decide)).data, isConsolidationEntry r = true → ∀ v,
-        (removeUnfinalizedRegistrations pre).validators.data[r.validatorIndex.toNat]? = some v →
+        (removeUnfinalizedPqRegistrations pre).validators.data[r.validatorIndex.toNat]? = some v →
           v.slashed = false :=
       fun r member => unslashed r (Array.mem_filter.mp member).1
-    show supplyPotential merged epoch ≤ supplyPotential (removeUnfinalizedRegistrations pre) epoch
-    generalize removeUnfinalizedRegistrations pre = filtered at merge kept ⊢
+    show supplyPotential merged epoch ≤ supplyPotential (removeUnfinalizedPqRegistrations pre) epoch
+    generalize removeUnfinalizedPqRegistrations pre = filtered at merge kept ⊢
     have fell := mergeConsolidationRegistrations_shares_le merge kept epoch
     obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
     rw [supplyPotential_eq_shares, supplyPotential_eq_shares] at *
@@ -853,7 +854,8 @@ The state is assumed shaped, and the caps of the preset in order.
 A Heze state must name only unslashed sources in its consolidation entries. -/
 theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (caps : CapOrder preset) (shaped : Shaped pre.state) (registered : RegisteredUnslashed pre)
+    (caps : CapOrder preset) (shaped : Shaped pre.state)
+    (registered : ConsolidationSourcesUnslashed pre)
     (computed : upgradeNext config checks pre = .ok next) (epoch : Nat) :
     supplyPotential next.val.state epoch ≤ supplyPotential pre.state epoch +
       if pre.fork = .dencun then slashedExcess pre.state else 0 := by
@@ -956,7 +958,8 @@ The state is assumed shaped, and the caps of the preset in order.
 
 A Heze state must name only unslashed sources in its consolidation entries. -/
 theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState preset}
-    (caps : CapOrder preset) (shaped : Shaped forked.state) (registered : RegisteredUnslashed forked)
+    (caps : CapOrder preset) (shaped : Shaped forked.state)
+    (registered : ConsolidationSourcesUnslashed forked)
     -- At Heze every registration names a validator with execution credentials and no exit.
     --
     -- So the PQ upgrade keeps the shape (spec 50179bbb9).
@@ -967,7 +970,7 @@ theorem processUpgrades_supplyPotential_le {forked after : ForkedBeaconState pre
       if forked.fork < .pectra then slashedExcess forked.state else 0 := by
   -- Before Electra the bound also counts the balances that the upgrade to Electra would queue.
   have bounded := processUpgrades_induction
-    (property := fun state => Shaped state.state ∧ RegisteredUnslashed state ∧
+    (property := fun state => Shaped state.state ∧ ConsolidationSourcesUnslashed state ∧
       supplyPotential state.state epoch +
           (if state.fork < .pectra then slashedExcess state.state else 0) ≤
         supplyPotential forked.state epoch +

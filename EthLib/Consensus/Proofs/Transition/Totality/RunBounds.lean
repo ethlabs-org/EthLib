@@ -310,7 +310,7 @@ private theorem listsKept_initiateValidatorExit {config : Config} {index : Valid
     exact .refl _
 
 private theorem listsKept_addValidatorToRegistry {pubkey withdrawalCredentials amount}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
     ListsKept state after := by
@@ -753,7 +753,7 @@ private theorem listsRise_settleParentPayment {gloas : .glamsterdam ≤ fork}
 theorem listsRise_addBuilderToRegistry {gloas : .glamsterdam ≤ fork}
     {pubkey : Cryptography.Bls.BLSPubkey}
     {version : UInt8} {executionAddress : ExecutionAddress} {amount : Gwei} {slot : Slot}
-    {xmssPubkey : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey}
     (computed : addBuilderToRegistry state gloas pubkey version executionAddress amount slot
       xmssPubkey = .ok after) :
     ListsRise 0 1 state after := by
@@ -1239,7 +1239,7 @@ theorem RunBounded.of_processEpoch {config : Config} {checks : SignatureChecks}
       rw [congrFun (processEpoch_consolidation_eq computed).2 electra]
       exact holds.consolidationChurn electra,
     QueueCapped.processEpoch holds.consolidationQueue computed, slashedLe.trans holds.slashed,
-    .of_processEpoch caps computed capped thresholds, fun gloas => ?_,
+    .of_processEpoch caps computed capped thresholds holds.coreEntry, fun gloas => ?_,
     fun gloas => by
       rw [((processEpoch_lists computed).1 gloas).1,
         (processEpoch_lists computed).2.2.2 (Nat.le_trans (by decide) gloas)]

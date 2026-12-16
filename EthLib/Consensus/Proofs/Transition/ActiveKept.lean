@@ -228,7 +228,7 @@ theorem stepKeeps_slashValidator {slashedIndex : ValidatorIndex}
     (activeStep_slashValidator computed)
 
 private theorem stepKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -261,7 +261,7 @@ private theorem isActiveValidator_of_far {v : Validator}
 
 Its exit moves from the far future, but it was never activated, so activity stays. -/
 private theorem stepKeeps_exitAtOnce {s a : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     {index : ValidatorIndex} {validator : Validator} {exit withdrawable : Epoch}
     (addedOk : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok a)
@@ -377,7 +377,7 @@ private theorem ExitsStart.append {validator : Validator}
   exact absurd far assigned
 
 private theorem blockKeeps_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -1641,9 +1641,9 @@ theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
     ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
-      mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧
+      mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations state) = .ok merged ∧
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged
-        (registrationThresholds (removeUnfinalizedRegistrations state)) =
+        (registrationThresholds (removeUnfinalizedPqRegistrations state)) =
         .ok post.val.state.validators.data := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok

@@ -22,8 +22,8 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The first 36 bytes of the PQ data of a validator, meant for a PQ public key. -/
-def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
+/-- The first 40 bytes of the PQ data of a validator, meant for a PQ public key. -/
+def pqKey (pqData : PQData) : XMSSPubkey :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
@@ -41,7 +41,11 @@ Both keys are those of validators, and the source has not started to exit.
 
 The source has execution credentials, `0x01` or `0x02`, whose address sent the request.
 
-A source that names itself takes data whose first 36 bytes no other self-registration holds.
+A source that names itself takes data whose first 40 bytes no other self-registration holds.
+
+Those 40 bytes are its XMSS key, as at upstream-ready 3cfe84014 (heze/beacon-chain.md:671).
+
+At 233021b4f and fe6624861 the data was 72 bytes, and the check read its first 36.
 
 A consolidation entry holds zeroed data, so that check skips it.
 
@@ -74,13 +78,13 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   if sourceIndex == targetIndex then
     -- A self-registration carries a key, whose possession the predeploy contract has checked.
     --
-    -- No self-registration of another validator has the same first 36 bytes of PQ data.
+    -- No self-registration of another validator has the same first 40 bytes of PQ data.
     if registrations.any fun r => r.validatorIndex != sourceIndex && !isConsolidationEntry r &&
         pqKey r.pqData == pqKey request.pqData then
       return state
   else
     -- The PQ data is zeroed: a consolidation registers no PQ material.
-    unless request.pqData == Vector.replicate 72 0 do return state
+    unless request.pqData == Vector.replicate 80 0 do return state
     -- The sweep threshold is zero: a consolidation sets no threshold.
     unless request.sweepThreshold == 0 do return state
     -- The target holds a registration for itself; neither its data nor its threshold is read.

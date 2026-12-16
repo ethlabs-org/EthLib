@@ -274,7 +274,7 @@ theorem upgradeToPq_sweepThresholdsBounded {config : Config} (caps : CapOrder pr
     SweepThresholdsBounded post := by
   obtain ⟨merged, _, mergeOk, upgraded, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   rw [named] at upgraded
@@ -285,7 +285,7 @@ theorem upgradeToPq_sweepThresholdsBounded {config : Config} (caps : CapOrder pr
     simp only [capMaxAt, notPq, pectra, ↓reduceIte]
     exact caps.pq
   have below := processValidatorPqRegistrations_sweepThresholdsBounded
-    (pre := removeUnfinalizedRegistrations pre) caps (fun v member =>
+    (pre := removeUnfinalizedPqRegistrations pre) caps (fun v member =>
       UInt64.le_trans (capped v member)
         (UInt64.le_trans (capBoundAt_le_capMaxAt_of_lt_pq caps (by decide) v) electra)) pass
   intro _ validator member

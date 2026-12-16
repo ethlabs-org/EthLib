@@ -46,7 +46,7 @@ def heze : BeaconState Preset.minimal .hegota :=
 
 /-- `S`'s consolidation into `T`, with zero data and a zero threshold. -/
 def request : ValidatorPQRegistrationRequest :=
-  ⟨address, source.pubkey, Vector.replicate 72 0, target.pubkey, 0⟩
+  ⟨address, source.pubkey, Vector.replicate 80 0, target.pubkey, 0⟩
 
 /-- What the test reads of the state after the request: the entries and the queue. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .hegota)) : Bool :=

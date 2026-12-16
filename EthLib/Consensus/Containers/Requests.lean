@@ -141,7 +141,9 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address of a source, to register PQ data for it.
 
-The data has 72 bytes, room for a post-quantum public key and a RANDAO commitment.
+Its encoding is the 198-byte record of the validator predeploy contract.
+
+The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment.
 
 A target other than the source asks to consolidate the source into it at the PQ fork.
 
@@ -149,14 +151,14 @@ Such a consolidation sends zero PQ data and a zero sweep threshold.
 
 A self-registration's sweep threshold is stored without a check.
 
-Spec 60f972c2b states it in heze/beacon-chain.md:138–157. -/
+Upstream-ready 3cfe84014 states it in heze/beacon-chain.md:136–155. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the validator that registers. -/
   sourcePubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 72
+  pqData : PQData
   /-- The key of the validator that the source names: itself, or the target it consolidates into. -/
   targetPubkey : BLSPubkey
   /-- A custom sweep threshold, as an SSZ `Uint16`. -/
@@ -184,7 +186,7 @@ structure ValidatorPQRegistration where
   /-- The validator itself, or the target that it consolidates into. -/
   targetIndex : ValidatorIndex
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 72
+  pqData : PQData
   /-- The registered sweep threshold. -/
   sweepThreshold : UInt16
   /-- The slot in which the registration was last written. -/
@@ -199,14 +201,16 @@ instance : SszType ValidatorPQRegistration :=
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.
 
-The data has 36 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
+Its encoding is the 108-byte record of the builder predeploy contract.
+
+The data has 40 bytes, room for a post-quantum public key, since builders give no RANDAO. -/
 structure BuilderPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The PQ data to register. -/
-  pqData : Vector UInt8 36
+  pqData : XMSSPubkey
   deriving DecidableEq, Repr
 
 instance : SszType BuilderPQRegistrationRequest :=
@@ -224,7 +228,7 @@ structure BuilderPQRegistration where
   /-- The key of the builder. -/
   builderPubkey : BLSPubkey
   /-- The registered PQ data. -/
-  pqData : Vector UInt8 36
+  pqData : XMSSPubkey
   /-- The slot in which the registration was last written. -/
   slot : Slot
   deriving DecidableEq, Repr
@@ -265,7 +269,7 @@ abbrev ConsolidationRequests (preset : Preset) (fork : Fork) :=
 
 /-- A PQ exit requested with the signing key of the validator. -/
 structure VoluntaryExitRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   deriving DecidableEq, Repr
 
 instance : SszType VoluntaryExitRequest :=
@@ -273,7 +277,7 @@ instance : SszType VoluntaryExitRequest :=
 
 /-- A binding verified by the preregistration contract before it emits the request. -/
 structure ValidatorPreregistrationRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   withdrawalCredentials : Bytes32
   vrfRoot : VRFRoot
   deriving DecidableEq, Repr
@@ -295,7 +299,7 @@ instance : SszType ValidatorPreregistration :=
 
 /-- A builder key binding verified by the preregistration contract (PQ spec `b98ed259c`). -/
 structure BuilderPreregistrationRequest where
-  pubkey : Vector UInt8 36
+  pubkey : XMSSPubkey
   withdrawalCredentials : Bytes32
   deriving DecidableEq, Repr
 

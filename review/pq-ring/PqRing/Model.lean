@@ -118,15 +118,15 @@ structure RingConfig where
 def RingConfig.Valid (rc : RingConfig) : Prop :=
   rc.CORE_SIZE.toNat + rc.ORBIT_SIZE.toNat ≤ ATTESTING_SET_LIMIT
 
-/-- The mainnet ring configuration: `CORE_SIZE = 6 * 2^10` and `ORBIT_SIZE = 2 * 2^10`.
+/-- The mainnet ring configuration: `CORE_SIZE = 7 * 2^10` and `ORBIT_SIZE = 2^10`.
 
-These are 6,144 and 2,048, the values of configs/mainnet.yaml. -/
-def RingConfig.mainnet : RingConfig := ⟨6144, 2 ^ 11⟩
+These are 7,168 and 1,024, the values of configs/mainnet.yaml at pq-orbit fb56b74f1. -/
+def RingConfig.mainnet : RingConfig := ⟨7168, 2 ^ 10⟩
 
 /-- The minimal ring configuration (configs/minimal.yaml), the same as mainnet. -/
-def RingConfig.minimal : RingConfig := ⟨6144, 2 ^ 11⟩
+def RingConfig.minimal : RingConfig := ⟨7168, 2 ^ 10⟩
 
-/-- The mainnet ring configuration meets the spec's requirement: 6144 + 2048 ≤ 16384. -/
+/-- The mainnet ring configuration meets the spec's requirement: 7168 + 1024 ≤ 16384. -/
 theorem RingConfig.mainnet_valid : RingConfig.mainnet.Valid := by
   unfold RingConfig.Valid; decide
 
@@ -955,43 +955,31 @@ A registered one keeps its epochs; any other one is withdrawable at the upgrade 
 def computeBuilders (pre : BeaconState preset .hegota) : Builders .pq :=
   EthLib.Consensus.computeBuilders pre
 
-/-- The builder that pays a pending payment, `pre.builders[payment.withdrawal.builder_index]`. -/
-def paymentBuilder (pre : BeaconState preset .hegota) (payment : BuilderPendingPayment) :
-    Except RingError Builder :=
-  let index := payment.withdrawal.builderIndex
-  match (pre.builders (by decide)).data[index.toNat]? with
-  | some builder => .ok builder
-  | none => .error (.positionOutOfRange index (pre.builders (by decide)).data.size)
+/-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md), as EthLib computes it.
 
-/-- `compute_builder_pending_withdrawals` [New in PQ:EIP8530] (fork.md): the builder withdrawals.
+The pending payments of unregistered builders that reached the quorum are appended.
 
-The pending payments of unregistered builders that reached the quorum are appended. -/
+A builder is registered when `isRegisteredBuilder` holds: `get_builder_pq_registrations` names it.
+
+That getter drops each registration of a builder's derived key (fork.md:76–87 at ab9d310cc). -/
 def computeBuilderPendingWithdrawals (pre : BeaconState preset .hegota) :
-    Except RingError BuilderPendingWithdrawals := do
-  let builderPubkeys := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
-  let quorum ← accessor (getBuilderPaymentQuorumThreshold pre)
-  let paid ← (pre.builderPendingPayments (by decide)).elements.toList.filterMapM fun payment => do
-    if payment.withdrawal.amount == 0 then return none
-    let builder ← paymentBuilder pre payment
-    if !builderPubkeys.contains builder.pubkey && quorum ≤ payment.weight then
-      return some payment.withdrawal
-    return none
-  return ⟨(pre.builderPendingWithdrawals (by decide)).data ++ paid.toArray⟩
+    Except RingError BuilderPendingWithdrawals :=
+  transition (EthLib.Consensus.computeBuilderPendingWithdrawals pre)
 
-/-- `compute_builder_pending_payments` [New in PQ:EIP8530] (fork.md): the builder pending payments.
+/-- `compute_builder_pending_payments` [New in PQ:EIP8530] (fork.md), as EthLib computes it.
 
-Those of unregistered builders are cleared. -/
+Those of unregistered builders are cleared, by the test of `computeBuilderPendingWithdrawals`. -/
 def computeBuilderPendingPayments (pre : BeaconState preset .hegota) :
-    Except RingError (BuilderPendingPayments preset) := do
-  let builderPubkeys := (pre.builderPqRegistrations (by decide)).data.toList.map (·.builderPubkey)
-  let payments ← (pre.builderPendingPayments (by decide)).elements.mapM fun payment => do
-    if payment.withdrawal.amount == 0 then return payment
-    let builder ← paymentBuilder pre payment
-    if !builderPubkeys.contains builder.pubkey then return BuilderPendingPayment.empty
-    return payment
-  return .ofVector payments
+    Except RingError (BuilderPendingPayments preset) :=
+  transition (EthLib.Consensus.computeBuilderPendingPayments pre)
 
-/-- `upgrade_to_pq` (fork.md at 1747ff569), line for line.
+/-- `upgrade_to_pq` (fork.md at ab9d310cc), line for line.
+
+It first drops the validator and builder registrations last written after the finalized slot.
+
+That is EthLib's `removeUnfinalizedPqRegistrations` (fork.md:353–359 at ab9d310cc).
+
+Every reader below reads the filtered state, as `upgradeToPq` does.
 
 It runs EthLib's `processValidatorPqRegistrations`, which merges the consolidation entries.
 
@@ -1024,8 +1012,14 @@ def upgradeToPqRing (config : Config) (rc : RingConfig) (pre : BeaconState prese
     Except RingError (RingState preset) := do
   -- `epoch = heze.get_current_epoch(pre)` comes first (fork.md :499 at 3d396fa7a).
   --
-  -- It fails for `SLOTS_PER_EPOCH = 0` even when no consolidation entry moves.
-  let _ ← arith (divChecked pre.slot preset.SLOTS_PER_EPOCH)
+  -- It fails for `SLOTS_PER_EPOCH = 0`, even when no consolidation entry moves.
+  --
+  -- The finalized slot of the filter comes next, and fails when it overflows 64 bits.
+  let _ ← arith do
+    let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
+    computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch
+  -- Only finalized validator and builder registrations count (fork.md:353–359 at ab9d310cc).
+  let pre := removeUnfinalizedPqRegistrations pre
   let (pre, sweepThresholds) ← accessor (processValidatorPqRegistrations pre)
   let validators ← computeValidators config sweepThresholds pre
   -- The builders that did not register exit (as in EIP-8530).

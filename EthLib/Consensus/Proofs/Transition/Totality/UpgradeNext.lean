@@ -264,20 +264,20 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
     (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
-    (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+    (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m →
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
       (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
       (∀ delay out, computeValidators delay m
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
       -- The payload timeliness committees are drawn after the proposers (spec 196f71028).
       ∀ post, upgradeToPqMergedLookahead config
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) m = .ok post →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           PtcDrawable post (getCurrentEpoch pre + offset.toUInt64))
     -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
@@ -285,7 +285,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     ∃ post, upgradeToPq config pre = .ok post := by
   -- The filter keeps a sublist of the registrations, so each still names a validator.
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok
-    (pre := removeUnfinalizedRegistrations pre) slots increment stored room matched
+    (pre := removeUnfinalizedPqRegistrations pre) slots increment stored room matched
     (fun r member => inRegistry r (Array.mem_filter.mp member).1) supply
   have epoch := mergeConsolidationRegistrations_epoch mergeOk
   obtain ⟨named, quorum, drawable, ptcDrawable⟩ := merged m mergeOk
@@ -297,7 +297,7 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (by rw [epoch]; exact ptcDrawable)
   -- The upgrade passes the thresholds of the same registration pass.
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
-  have thresholds : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have thresholds : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   rw [thresholds] at upgraded
@@ -346,20 +346,20 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
     (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
-    (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+    (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m →
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
       (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
       (∀ delay out, computeValidators delay m
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
       -- The payload timeliness committees are drawn after the proposers (spec 196f71028).
       ∀ post, upgradeToPqMergedLookahead config
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) m = .ok post →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           PtcDrawable post (getCurrentEpoch pre + offset.toUInt64))
     -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
@@ -387,20 +387,20 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
     2 * balanceSum pre < 2 ^ 64 ∧
     (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
     AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS ≠ 0 ∧
-    (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+    (∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m →
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
       (∃ q, getBuilderPaymentQuorumThreshold m = .ok q) ∧
       (∀ delay out, computeValidators delay m
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = m.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
             ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
       -- The payload timeliness committees are drawn after the proposers (spec 196f71028).
       ∀ post, upgradeToPqMergedLookahead config
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) m = .ok post →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
     PqFinalizedNotAhead pre
@@ -415,7 +415,8 @@ theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
   rcases mem_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ ∅ index
     held with empty | ⟨r, listed, rfl⟩
   · simp at empty
-  · exact ⟨r, (Array.mem_filter.mp (Array.mem_toList_iff.mp listed)).1, rfl⟩
+  · exact ⟨r, (mem_getValidatorPqRegistrations.mp
+      (Array.mem_filter.mp (Array.mem_toList_iff.mp listed)).1).1, rfl⟩
 
 /-- The registered branch of PQ `compute_validators`, at spec 0272625d3.
 
@@ -563,7 +564,7 @@ def UpgradeReady (forked : ForkedBeaconState preset) : Prop :=
       ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
         preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 ∧
       ∀ delay out, computeValidators delay pre
-          (registrationThresholds (removeUnfinalizedRegistrations pre)) = .ok out →
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)) = .ok out →
         ∀ post : BeaconState preset .pq, post.validators.data = out →
           post.randaoMixes.elements = pre.randaoMixes.elements →
           ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,

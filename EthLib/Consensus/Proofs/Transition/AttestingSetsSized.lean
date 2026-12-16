@@ -197,8 +197,8 @@ theorem AttestingSetsSized.of_processAttestingSetUpdate {state after : BeaconSta
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   obtain ⟨writtenCore, writtenOrbit⟩ := computeAttestingSet_sizes writtenOk
   -- The core that is written is bounded by the set before it, which the state bounds.
   obtain ⟨previousEpoch, previousSet, -, previousOk, coreLength, -⟩ :=

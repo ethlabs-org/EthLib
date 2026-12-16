@@ -184,7 +184,7 @@ The deposit check accepts the deposit.
 
 Only a fork before PQ needs this witness. -/
 private theorem Kept.addValidator {state after : BeaconState preset fork} {pubkey : BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot = .ok after)
     (witness : fork < .pq → ∃ data, inputs data ∧ data.pubkey = pubkey ∧

@@ -166,7 +166,7 @@ private theorem nodup_map_push {α β : Type} [BEq β] [LawfulBEq β] {keys : α
 
 A consolidation entry repeats the data of its target, so it is left out (spec 50179bbb9). -/
 def validatorPqKeys (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) :
-    List (Vector UInt8 36) :=
+    List (XMSSPubkey) :=
   ((state.validatorPqRegistrations heze).data.toList.filter fun r =>
     !isConsolidationEntry r).map (pqKey ·.pqData)
 
@@ -623,10 +623,10 @@ theorem RegisteredValidatorsEligible.eligible (held : RegisteredValidatorsEligib
   held.1
 
 /-- The filter of the upgrade to PQ keeps each registration eligible. -/
-theorem RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations
+theorem RegisteredValidatorsEligible.Eligible.removeUnfinalizedPqRegistrations
     {pre : BeaconState preset .hegota}
     (held : RegisteredValidatorsEligible.Eligible pre (by decide)) :
-    RegisteredValidatorsEligible.Eligible (removeUnfinalizedRegistrations pre) (by decide) :=
+    RegisteredValidatorsEligible.Eligible (removeUnfinalizedPqRegistrations pre) (by decide) :=
   fun r member => held r (Array.mem_filter.mp member).1
 
 /-- No two registrations name the same validator. -/

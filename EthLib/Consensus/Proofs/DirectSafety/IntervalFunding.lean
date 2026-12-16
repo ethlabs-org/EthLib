@@ -2592,8 +2592,8 @@ private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState p
     exact held.source_step sourced balance inc zero set
 
 /-- The filter of the upgrade to PQ keeps a sublist of the registrations, so no new source. -/
-private theorem mergeSources_removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
-    {i : Nat} (member : i ∈ mergeSources ⟨.hegota, removeUnfinalizedRegistrations pre⟩) :
+private theorem mergeSources_removeUnfinalizedPqRegistrations {pre : BeaconState preset .hegota}
+    {i : Nat} (member : i ∈ mergeSources ⟨.hegota, removeUnfinalizedPqRegistrations pre⟩) :
     i ∈ mergeSources ⟨.hegota, pre⟩ := by
   have heze : Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq := ⟨Nat.le_refl _, by decide⟩
   rw [mergeSources, dite_eq_left heze] at member ⊢
@@ -2616,7 +2616,7 @@ private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
   replace size : merged.balances.data.size = pre.balances.data.size := size
   replace fell : ∀ i, actualBalanceAt ⟨.hegota, merged⟩ i < actualBalanceAt ⟨.hegota, pre⟩ i →
       i ∈ mergeSources ⟨.hegota, pre⟩ :=
-    fun i less => mergeSources_removeUnfinalizedRegistrations (fell i less)
+    fun i less => mergeSources_removeUnfinalizedPqRegistrations (fell i less)
   replace total : ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, merged⟩ i ≤
       ∑ i ∈ Finset.range pre.balances.data.size, actualBalanceAt ⟨.hegota, pre⟩ i := total
   have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.hegota, merged⟩ i := by
@@ -4280,7 +4280,7 @@ private theorem funding_append {fork : Fork} {s t : BeaconState preset fork}
 
 /-- Adding a validator raises the potential by at most its amount. -/
 theorem funding_registration {fork : Fork} {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     (queue : List PendingConsolidation) {key : Cryptography.Bls.BLSPubkey}
     {credentials : Bytes32} {amount : Gwei}
     (matched : BalancesMatch s)
@@ -4685,7 +4685,7 @@ private theorem funding_deposit_selection {fork : Fork} {s t : BeaconState prese
     change ¬ (2 ^ 64 - 1 < nextEpoch.toNat)
     omega
   have older {added : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
-      {xmssPubkey vrfRoot : Vector UInt8 36}
+      {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
       (computed : addValidatorToRegistry s key deposit.withdrawalCredentials
         deposit.amount xmssPubkey vrfRoot = .ok added) {v : Validator}
       (read : added.validators.data[i]? = some v) :
