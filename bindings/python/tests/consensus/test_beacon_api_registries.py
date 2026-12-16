@@ -126,6 +126,12 @@ def test_ids_by_index_and_by_public_key() -> None:
     assert answer == {"data": [_entry(1), _entry(2)]}
 
 
+def test_forty_byte_key_names_nothing_before_pq() -> None:
+    """A 40-byte key is the name of a validator only from PQ, so before PQ it names none."""
+    assert _query("validators", ["0x" + "01" * 40]) == {"data": []}
+    assert _query("validator_identities", ["0x" + "01" * 40, "2"])["data"][0]["index"] == "2"
+
+
 @pytest.mark.parametrize(
     ("statuses", "indices"),
     [

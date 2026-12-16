@@ -9,6 +9,44 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The Beacon API names PQ validators and builders by their 40-byte key (pq-orbit-swarm task 498)
+
+**Breaking change, decided by the design lead: from PQ the Beacon API names a validator or a builder by its 40-byte XMSS key.**
+At pq-orbit ca2ef0242 the state's `Validator.pubkey` and `Builder.pubkey` are `XMSSPubkey`, so that is what the validators endpoint returns and what a client looks a validator up by.
+The draft Beacon API for PQ (ethereum/beacon-APIs PR 684) also names a PQ validator by the bare XMSS key; it still says bytes32, from older parameters.
+The 48-byte form, 8 zero bytes then the XMSS key, exists only so that execution-layer requests can tell an XMSS key from a BLS key in one 48-byte field (`is_legacy_pubkey`). The API has no such field, so it needs no prefix.
+EthLib keeps the 48-byte `pubkey` field where requests are decoded; `Validator.apiKey` and `Builder.apiKey` give the name the API uses.
+
+```text
+ValidatorId.pubkey:
+  old: pubkey (key : BLSPubkey), 48 bytes at every fork
+  new: pubkey (key : ValidatorKey), .bls (48 bytes) or .xmss (40 bytes); parseValidatorId reads either
+resolveValidatorId, resolveBuilderId (.pubkey key):
+  old: the first validator (builder) whose 48-byte pubkey is key
+  new: the first validator (builder) whose apiKey fork is key: the XMSS key from PQ, the BLS key before;
+       from PQ a 48-byte key names none (resolveValidatorId_bls_of_pq, resolveBuilderId_bls_of_pq)
+AttesterDuty, ProposerDuty (both versions), PtcDuty .pubkey:
+  old: validator.pubkey (48 bytes)
+  new: validator.apiKey fork (40 bytes from PQ)
+ValidatorIdentityResponse.pubkey, and its SSZ body:
+  old: validator.pubkey, 48 bytes
+  new: validator.apiKey fork; from PQ the SSZ entry is index 8 | key 40 | activation epoch 8
+resolveValidatorId_pubkey, resolveValidatorId_pubkey_isSome, resolveBuilderId_pubkey:
+  old: … validator.pubkey = pubkey …   (pubkey : BLSPubkey)
+  new: … validator.apiKey fork = pubkey …   (pubkey : ValidatorKey)
+stateIdentities_mem:
+  old: … entry.pubkey = validator.pubkey …
+  new: … entry.pubkey = validator.apiKey fork …
+epochSyncCommittees_validators:
+  old: answer.validators[seat]? = resolveValidatorId state (.pubkey committee.pubkeys[seat])
+  new: answer.validators[seat]? = resolveValidatorId state (.pubkey (.bls committee.pubkeys[seat]))
+```
+
+- **`SyncDuty` stays at 48 bytes.** Sync committees are held only from Altair to before PQ (`During .altair .pq`), so no sync duty exists at PQ, and its key is always the BLS key.
+- **A duty's key looks up its own validator, at PQ and before.** `attesterDuties_lookup`, `proposerDuties_lookup` and `ptcDuties_lookup` take `PubkeysDistinct` and `ValidatorsKeysAt`, both proved on runs. From PQ, `KeysAt` makes the 48-byte key the request form of the XMSS key, so equal XMSS keys are equal 48-byte keys (`resolveValidatorId_apiKey`). No new premise.
+- Before PQ the names do not change: there `apiKey` is the 48-byte BLS key. A 40-byte key in a path or a request now parses and names nothing, where it got code 400 before.
+- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form names none, and an identity entry holds 8 + 40 + 8 bytes.
+
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 
 **`accountable_of_certifiedWindowPqNetAt` ([WsCertified](EthLib/Consensus/Proofs/AccountableSafetyPq/WsCertified.lean)) certifies a window on task 483's net budget, at task 484's ceiling `A`. The core exits queued at `x` enter as a bound proved from the run (`queueBoundAt`), not as an observed term. On mainnet the windows are 862, 651 and 188 epochs for core members at 1,024, 512 and 128 ETH. They are shorter than the gross windows (870, 663 and 206), which take the observed queued exits at zero.**

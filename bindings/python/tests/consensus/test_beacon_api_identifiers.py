@@ -112,8 +112,10 @@ def test_validators():
         ("validator", "head", str(count - 1)),
         ("validator", "head", str(count)),
         ("validator", "head", "0x" + "00" * 48),
+        # A 40-byte key parses, but names a validator only from PQ.
+        ("validator", "head", "0x" + "00" * 40),
     )
-    assert [answer and answer["index"] for answer in answers] == [0, 3, count - 1, None, None]
+    assert [answer and answer["index"] for answer in answers] == [0, 3, count - 1, None, None, None]
 
 
 def test_names_of_nothing():
