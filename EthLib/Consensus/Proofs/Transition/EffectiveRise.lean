@@ -472,6 +472,142 @@ theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     simp only [UInt64.toNat_zero, Nat.zero_add] at used
     omega
 
+/-- **From Electra, pending deposits credit old keys and new validators at most the churn.**
+
+The credits to validators that do not withdraw and the appended balances sum to at most the churn.
+
+A deposit to a key that no validator had reads it as not withdrawn, so it takes churn. -/
+theorem rise_pendingDeposits_appended {f : Fork} {s t : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
+    (matched : BalancesMatch s) :
+    ∃ credit : ℕ → ℕ,
+      (∀ i < s.validators.data.size,
+        actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
+      ∀ (U : Finset ℕ) (N : ℕ) (churn : Gwei), depositChurnLimit config s = .ok churn →
+        (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
+          ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
+        ∑ i ∈ U, credit i +
+            ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, t⟩ i ≤
+          (s.depositBalanceToConsume electra).toNat + churn.toNat := by
+  obtain ⟨churn, available, stop, pass, read, applied, moved, churned, avail, statuses, facts,
+    within, balances⟩ := pendingDeposits_pass ok
+  let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
+  refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i), ?_, ?_⟩
+  · intro i inside
+    have bound := appliedDeposits_balances applied s pass.state matched (Nat.le_refl _)
+      (fun _ _ => rfl) facts.applies i inside
+    simpa only [actualBalanceAt, balances] using bound
+  intro U N churn' churnedOk hU
+  rw [churnedOk] at churned
+  cases churned
+  -- The validators appended hold at most the deposits to new keys.
+  have appended := appliedDeposits_appended_sum (config := config) (checks := checks) (s := s) N
+    applied s pass.state matched (fun _ _ => rfl) facts.applies
+  have zero : ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·),
+      actualBalanceAt ⟨f, s⟩ i = 0 := by
+    refine Finset.sum_eq_zero fun i member => ?_
+    have far := (Finset.mem_filter.mp member).2
+    have := matched; unfold BalancesMatch at this
+    simp [actualBalanceAt, Array.getElem?_eq_none (by omega : s.balances.data.size ≤ i)]
+  rw [zero, Nat.zero_add] at appended
+  have tBal : ∀ i, actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, pass.state⟩ i := fun i => by
+    simp only [actualBalanceAt, balances]
+  simp only [tBal]
+  -- The credits come from the deposits whose key first sits in `U`, or no validator had.
+  let inU (d : PendingDeposit) : Bool := match tgt d with
+    | some i => decide (i ∈ U)
+    | none => true
+  have split (A : List PendingDeposit) :
+      ∑ i ∈ U, pendingAmount (A.filter fun d => tgt d == some i) +
+          pendingAmount (A.filter fun d => tgt d == none) =
+        pendingAmount (A.filter inU) := by
+    induction A with
+    | nil => simp [pendingAmount]
+    | cons d rest ih =>
+      have each : ∀ i, pendingAmount ((d :: rest).filter fun d => tgt d == some i) =
+          (if tgt d = some i then d.amount.toNat else 0) +
+            pendingAmount (rest.filter fun d => tgt d == some i) := by
+        intro i
+        simp only [List.filter_cons]
+        split
+        · rename_i hit
+          simp only [beq_iff_eq] at hit
+          simp [hit, pendingAmount]
+        · rename_i miss
+          simp only [beq_iff_eq] at miss
+          simp [miss]
+      rw [Finset.sum_congr rfl (fun i _ => each i), Finset.sum_add_distrib]
+      cases hd : tgt d with
+      | none =>
+        have key : inU d = true := by simp [inU, hd]
+        simp only [List.filter_cons, key, hd, reduceCtorEq, ↓reduceIte, Finset.sum_const_zero,
+          Nat.zero_add, beq_self_eq_true]
+        simp only [pendingAmount, List.map_cons, List.sum_cons] at ih ⊢
+        omega
+      | some j =>
+        have key : inU d = decide (j ∈ U) := by simp [inU, hd]
+        simp only [List.filter_cons, key, hd, Option.some.injEq, Finset.sum_ite_eq, reduceCtorEq,
+          beq_iff_eq, ↓reduceIte]
+        by_cases member : j ∈ U
+        · simp only [member, ↓reduceIte, decide_true]
+          simp only [pendingAmount, List.map_cons, List.sum_cons] at ih ⊢
+          omega
+        · simp only [member, ↓reduceIte, decide_false, Bool.false_eq_true]
+          omega
+  have total := split applied
+  have appendedTgt : ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·),
+      actualBalanceAt ⟨f, pass.state⟩ i ≤ pendingAmount (applied.filter fun d => tgt d == none) :=
+    appended
+  -- A deposit applied to a validator of `U` or to a new key reads neither an exit nor a withdrawal.
+  --
+  -- So it takes churn.
+  have le := pendingAmount_select_filter_le (t := (· != (true, false)))
+    (u := (· == (false, false))) (g := inU) (read := read) (statuses := statuses) (by
+      rintro ⟨d, st⟩ member applies inside
+      cases hd : tgt d with
+      | none =>
+        obtain ⟨k, hk, at_k⟩ := List.getElem_of_mem member
+        rw [List.getElem_zip] at at_k
+        rw [List.length_zip] at hk
+        have hr : k < read.length := by omega
+        have hs : k < statuses.length := by omega
+        obtain ⟨rfl, rfl⟩ := Prod.mk.injEq _ _ _ _ |>.mp at_k
+        have notWithdrawn := passStatus_not_withdrawn_of_absent delay facts hr hs hd
+        simp only [bne_iff_ne, ne_eq] at applies
+        simp only [beq_iff_eq]
+        revert notWithdrawn applies
+        cases statuses[k] with
+        | mk a b =>
+          intro notWithdrawn applies
+          simp only at notWithdrawn
+          subst notWithdrawn
+          cases a
+          · rfl
+          · exact absurd rfl applies
+      | some j =>
+        simp only [inU, hd, decide_eq_true_eq] at inside
+        obtain ⟨v, readV, notWithdrawn⟩ := hU j inside
+        rcases facts.statusStart _ member with start | ⟨-, absent⟩
+        · obtain ⟨v', read', rfl⟩ := depositTargetStatus_of_found hd start
+          rw [readV, Option.some.injEq] at read'
+          subst v'
+          simp only [bne_iff_ne, ne_eq] at applies
+          simp only [beq_iff_eq]
+          simp only [notWithdrawn, decide_false] at applies ⊢
+          cases h : decide (v.exitEpoch < FAR_FUTURE_EPOCH)
+          · rfl
+          · rw [h] at applies
+            exact absurd rfl applies
+        · rw [show tgt d = depositTargetPosition s d.pubkey d.withdrawalCredentials from rfl,
+            absent] at hd
+          cases hd)
+  have used := facts.used
+  have availLe := UInt64.le_iff_toNat_le.mp within
+  simp only [UInt64.toNat_zero, Nat.zero_add] at used
+  rw [← facts.appliedFilter] at le
+  omega
+
 /-- A consolidation moves at most the effective balance of a due source that is not slashed. -/
 def consolidationGain {f : Fork} (s : BeaconState preset f) (next : Epoch)
     (c : PendingConsolidation) : ℕ :=
