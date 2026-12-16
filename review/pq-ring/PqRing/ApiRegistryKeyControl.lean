@@ -29,9 +29,9 @@ private def state : BeaconState Preset.minimal .pq :=
 
 /-- The text of validator 1's 40-byte key names it; the text of its 48-byte form names none. -/
 theorem pq_names_by_xmss_key :
-    ((parseValidatorId (printValidatorId (.pubkey (.xmss (keyed 8).xmssPubkey)))).toOption.bind
+    ((parseValidatorId .pq (printValidatorId (.pubkey (.xmss (keyed 8).xmssPubkey)))).toOption.bind
         (resolveValidatorId state)) = some 1 ∧
-      ((parseValidatorId (printValidatorId (.pubkey (.bls (keyed 8).pubkey)))).toOption.bind
+      ((parseValidatorId .pq (printValidatorId (.pubkey (.bls (keyed 8).pubkey)))).toOption.bind
         (resolveValidatorId state)) = none := by
   cbv
   exact ⟨rfl, trivial⟩
@@ -39,6 +39,17 @@ theorem pq_names_by_xmss_key :
 /-- The identities answer at PQ holds the 40-byte key: 8 + 40 + 8 bytes for one validator. -/
 theorem pq_identity_holds_40_bytes :
     (identitiesSsz state [.index 0]).toOption.map (·.size) = some 56 := by
+  cbv
+
+/-- Before PQ the text of a 40-byte key is malformed (code 400); from PQ a 48-byte key is gone.
+
+A 48-byte key parses at PQ and names nothing (code 404); a 40-byte key gives code 400 at Gloas.
+-/
+theorem widths_follow_the_fork :
+    (parseValidatorId .glamsterdam
+        (printValidatorId (.pubkey (.xmss (keyed 8).xmssPubkey)))).toOption = none ∧
+      (parseValidatorId .pq (printValidatorId (.pubkey (.bls (keyed 8).pubkey)))).toOption =
+        some (.pubkey (.bls (keyed 8).pubkey)) := by
   cbv
 
 /-- Before PQ the same record is named by its 48-byte key. -/

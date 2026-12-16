@@ -143,16 +143,22 @@ def parseBlockId (text : String) : Except ErrorMessage BlockId :=
       -- Else an invalid block identifier: code 400.
       | none => .error (invalidId "block" text)
 
-/-- The validator identifier that a text writes, or an error with code 400. -/
-def parseValidatorId (text : String) : Except ErrorMessage ValidatorId :=
+/-- The validator identifier that a text writes at a fork, or an error with code 400.
+
+A key's width follows the fork: 48 bytes before PQ and 40 bytes from PQ.
+
+From PQ a 48-byte key still reads, so that it names nothing (code 404): it is gone, not malformed.
+
+Before PQ a 40-byte key is malformed (code 400), as any other width is. -/
+def parseValidatorId (fork : Base.Fork) (text : String) : Except ErrorMessage ValidatorId :=
   -- The validator endpoint and the lists of identifiers: a validator index.
   match parseUInt64 text with
   | some index => .ok (.index index)
   -- Else a BLS key: any 48 bytes, hex encoded with the 0x prefix.
   | none => match parseHexBytes 48 text with
     | some pubkey => .ok (.pubkey (.bls ⟨pubkey⟩))
-    -- Else an XMSS key: any 40 bytes, the name of a validator from PQ.
-    | none => match parseHexBytes 40 text with
+    -- Else, from PQ, an XMSS key: any 40 bytes.
+    | none => match (if .pq ≤ fork then parseHexBytes 40 text else none) with
       | some pubkey => .ok (.pubkey (.xmss pubkey))
       -- Else an invalid validator identifier: code 400.
       | none => .error (invalidId "validator" text)

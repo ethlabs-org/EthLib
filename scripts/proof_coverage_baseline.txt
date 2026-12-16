@@ -1429,6 +1429,15 @@ touched fusaka EthLib.Consensus.BeaconApi.invalidEpoch
 touched glamsterdam EthLib.Consensus.BeaconApi.invalidEpoch
 touched hegota EthLib.Consensus.BeaconApi.invalidEpoch
 touched pq EthLib.Consensus.BeaconApi.invalidEpoch
+touched phase0 EthLib.Consensus.BeaconApi.invalidId
+touched altair EthLib.Consensus.BeaconApi.invalidId
+touched bellatrix EthLib.Consensus.BeaconApi.invalidId
+touched shapella EthLib.Consensus.BeaconApi.invalidId
+touched dencun EthLib.Consensus.BeaconApi.invalidId
+touched pectra EthLib.Consensus.BeaconApi.invalidId
+touched fusaka EthLib.Consensus.BeaconApi.invalidId
+touched glamsterdam EthLib.Consensus.BeaconApi.invalidId
+touched hegota EthLib.Consensus.BeaconApi.invalidId
 touched phase0 EthLib.Consensus.BeaconApi.invalidIndex
 touched altair EthLib.Consensus.BeaconApi.invalidIndex
 touched bellatrix EthLib.Consensus.BeaconApi.invalidIndex

@@ -312,8 +312,9 @@ theorem StatusName.parse_group_name (group : CoarseStatus) :
   cases group <;> rfl
 
 /-- More than 64 identifiers in a query string give the error with code 414. -/
-theorem readValidatorIds_too_many {texts : List String} (long : texts.length > MAX_QUERY_IDS) :
-    readValidatorIds true texts =
+theorem readValidatorIds_too_many {fork : Fork} {texts : List String}
+    (long : texts.length > MAX_QUERY_IDS) :
+    readValidatorIds fork true texts =
       .error { code := 414, message := "Too many validator IDs in request" } := by
   simp [readValidatorIds, long]
 

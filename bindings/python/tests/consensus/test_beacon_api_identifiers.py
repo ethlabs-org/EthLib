@@ -112,10 +112,8 @@ def test_validators():
         ("validator", "head", str(count - 1)),
         ("validator", "head", str(count)),
         ("validator", "head", "0x" + "00" * 48),
-        # A 40-byte key parses, but names a validator only from PQ.
-        ("validator", "head", "0x" + "00" * 40),
     )
-    assert [answer and answer["index"] for answer in answers] == [0, 3, count - 1, None, None, None]
+    assert [answer and answer["index"] for answer in answers] == [0, 3, count - 1, None, None]
 
 
 def test_names_of_nothing():
@@ -145,6 +143,12 @@ def test_names_of_nothing():
             ("validator", "head", "0x" + "00" * 32),
             "Invalid validator ID: 0x" + "00" * 32,
             id="validator-root",
+        ),
+        # A 40-byte key is a validator's name only from PQ; before, it is malformed.
+        pytest.param(
+            ("validator", "head", "0x" + "00" * 40),
+            "Invalid validator ID: 0x" + "00" * 40,
+            id="validator-xmss-before-pq",
         ),
         pytest.param(("validator", "now", "0"), "Invalid state ID: now", id="validator-state"),
     ],

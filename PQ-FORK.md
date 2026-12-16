@@ -20,7 +20,10 @@ EthLib keeps the 48-byte `pubkey` field where requests are decoded; `Validator.a
 ```text
 ValidatorId.pubkey:
   old: pubkey (key : BLSPubkey), 48 bytes at every fork
-  new: pubkey (key : ValidatorKey), .bls (48 bytes) or .xmss (40 bytes); parseValidatorId reads either
+  new: pubkey (key : ValidatorKey), .bls (48 bytes) or .xmss (40 bytes)
+parseValidatorId, readValidatorIds, readBuilderIds
+  old: a key is 48 bytes; any other width gets code 400
+  new: they take the state's fork; before PQ as old; from PQ a 40-byte or a 48-byte key reads
 resolveValidatorId, resolveBuilderId (.pubkey key):
   old: the first validator (builder) whose 48-byte pubkey is key
   new: the first validator (builder) whose apiKey fork is key: the XMSS key from PQ, the BLS key before;
@@ -44,8 +47,9 @@ epochSyncCommittees_validators:
 
 - **`SyncDuty` stays at 48 bytes.** Sync committees are held only from Altair to before PQ (`During .altair .pq`), so no sync duty exists at PQ, and its key is always the BLS key.
 - **A duty's key looks up its own validator, at PQ and before.** `attesterDuties_lookup`, `proposerDuties_lookup` and `ptcDuties_lookup` take `PubkeysDistinct` and `ValidatorsKeysAt`, both proved on runs. From PQ, `KeysAt` makes the 48-byte key the request form of the XMSS key, so equal XMSS keys are equal 48-byte keys (`resolveValidatorId_apiKey`). No new premise.
-- Before PQ the names do not change: there `apiKey` is the 48-byte BLS key. A 40-byte key in a path or a request now parses and names nothing, where it got code 400 before.
-- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form names none, and an identity entry holds 8 + 40 + 8 bytes.
+- Before PQ nothing changes: there `apiKey` is the 48-byte BLS key, and a 40-byte key gets code 400, as any width other than 48 bytes does.
+- **From PQ the two widths are not symmetric, as the design lead ruled.** A 40-byte key names a validator. A 48-byte key still reads and names nothing (code 404, not 400), so a client sees that the name is gone, not that it is malformed. `parseValidatorId_xmss_of_lt_pq` proves the code 400 before PQ.
+- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form reads and names none, a 40-byte key is malformed at Gloas, and an identity entry holds 8 + 40 + 8 bytes.
 
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 

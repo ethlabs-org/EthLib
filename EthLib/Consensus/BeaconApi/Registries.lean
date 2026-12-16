@@ -242,7 +242,7 @@ The schema of the source allows at most 64 identifiers in the query string. -/
 def MAX_QUERY_IDS : Nat := 64
 
 /-- The identifiers of a request, or an error with code 400 for a text that is no identifier. -/
-def readValidatorIds (inQuery : Bool) (texts : List String) :
+def readValidatorIds (fork : Fork) (inQuery : Bool) (texts : List String) :
     Except ErrorMessage (List ValidatorId) :=
   -- The GET endpoints: more than 64 identifiers get code 414, with the example message.
   --
@@ -252,7 +252,7 @@ def readValidatorIds (inQuery : Bool) (texts : List String) :
   if inQuery && texts.length > MAX_QUERY_IDS then
     .error { code := 414, message := "Too many validator IDs in request" }
   -- Each text is an index or a public key, else code 400.
-  else texts.mapM parseValidatorId
+  else texts.mapM (parseValidatorId fork)
 
 /-- The status filter of a request, or an error with code 400 for a text that is no name. -/
 def readStatusFilter (texts : List String) : Except ErrorMessage StatusFilter :=
@@ -260,11 +260,11 @@ def readStatusFilter (texts : List String) : Except ErrorMessage StatusFilter :=
   texts.mapM StatusName.parse
 
 /-- The builder identifiers of a request, or an error with code 400 for a text that is none. -/
-def readBuilderIds (texts : List String) : Except ErrorMessage (List ValidatorId) :=
+def readBuilderIds (fork : Fork) (texts : List String) : Except ErrorMessage (List ValidatorId) :=
   -- The builders endpoint: a body with any number of identifiers.
   --
   -- Each is a builder index or a public key, as a validator identifier is, else code 400.
-  texts.mapM fun text => (parseValidatorId text).mapError fun _ => invalidId "builder" text
+  texts.mapM fun text => (parseValidatorId fork text).mapError fun _ => invalidId "builder" text
 
 /-! ## Responses -/
 
