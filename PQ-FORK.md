@@ -3901,7 +3901,7 @@ AccountableDriftBoundPq:
 derivedDrift_le_coreDrift: drops `carries`, adds 5 · pinCarryExcess x.state
 ```
 
-The weight 5 in `CoreMembershipLaw` is the departure weight of the rule before 5f07d0fe8, which this base's budget still reads; the carry is extra bookings.
+The weight 5 in `CoreMembershipLaw` is the departure weight of the rule before 5f07d0fe8, read until pq-orbit-swarm task 374; the carry is extra bookings.
 At the counterexample's 524 ETH that is 2,620 ETH in the membership budget and 5,240 ETH in the drift bound.
 Each law bounds its own window and adds the term once, as an expanded addend; no reader adds another copy, and `coreDrift` does not hold it.
 Per queue the window sum adds that queue's own part (`exitCarryExcess`, `consolidationCarryExcess`), so the two parts sum to `pinCarryExcess` once, not twice.
@@ -11554,7 +11554,7 @@ new: accountableDriftBoundPq : AccountableDriftBoundPq coreBalanceBudget
 
 - **The carry's weight goes from 10 to 4.** `CoreMembershipLawPq` adds `2 * pinCarryExcess x`, where the old law added 5 at the departure weight before 5f07d0fe8. The bound doubles the drift, so 4.
 - **The premises do not change.** `CoreMembershipLawPq` adds `2 ≤ SLOTS_PER_EPOCH`, which the bound already took for the balance law.
-- **Removed:** `CoreMembershipLaw`, `coreMembershipBudget`, `coreChurnBudget` and `coreChurnBudget_mainnet`, `coreEntryChurnCapPq`, `consolidationChurnCapPq`, the DirectSafety `slashedCoreStake`, `refillsAt`, `derivedRefills`, `departingKeys`, `slashedDroppedKeys` and `derivedDepartureRise`, with their lemmas. [The ledger entry](#what-the-a-priori-drift-bounds-terms-become) gives the reason for each.
+- **Removed:** `CoreMembershipLaw`, `coreMembershipBudget`, `coreChurnBudget` and `coreChurnBudget_mainnet`, `coreEntryChurnCapPq`, `consolidationChurnCapPq`, the DirectSafety `slashedCoreStake`, `refillsAt`, `derivedRefills`, `departingKeys`, `slashedDroppedKeys` and `derivedDepartureRise`, with their lemmas. [The ledger entry](#what-the-a-priori-drift-bounds-terms-become) gives the reason for each observed term; the old law, its budget and its churn caps are replaced by `CoreMembershipLawPq` and `coreMembershipBudgetPq`.
 
 #### The terms that remain
 
@@ -11567,7 +11567,7 @@ new: accountableDriftBoundPq : AccountableDriftBoundPq coreBalanceBudget
   - `CapOrder preset` is carried for `Run.coreLedger_of_genesis`. `CapOrder.mainnet` and `.minimal`, `RingWindow.mainnet` and `.minimal`, and `ExitChurnOrder.mainnet` and `.minimal` give the others.
   - The membership law also takes `¬ LegacyKeyCollision shared.legacyKeys`, which the bound supplies from its own last alternative.
 - **The split.** `stateDrift_le_coreMembershipDrift_add` splits each prefix's drift.
-  - Membership prices each key at its least effective balance over the tail states where a held core (previous, current or next) has it (`minWeight`). That price is at most the balance at any tail state where a held core has the key, such as the state after the update that admits or removes it.
+  - Membership prices each key at its least effective balance over the tail states where a held core (previous, current or next) has it (`minWeight`). That price is at most the balance at any tail state where a held core has the key, such as the state after the update that admits or removes it. It need not be at most the balance at an exit booked before `x`: on the empty tail, a current member that booked its exit before `x` and received a queued consolidation before `x` has a minimum equal to its higher balance at `x`.
   - Balance charges the falls to that price and the rises from it, so a dip followed by a recovery pays both.
 - **The opening rotation is observed** (`openingRotation x`, charged twice in the bound). The two core updates before `x` are outside the tail's ledger.
   - The update at the end of epoch(x) − 2 left the boundary keys at `x`: on an empty tail they count three times.

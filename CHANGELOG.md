@@ -16,6 +16,8 @@ pq-orbit-swarm task 374 restates the bound on task 380's per-tail law.
 - Changed: `coreDrift balance x high` is `coreMembershipBudgetPq x high + balance x high`.
 - Changed: `AccountableDriftBoundPq` concludes `3·acc + 2·coreDrift + 2·openingRotation x + 4·pinCarryExcess x + 2·max (derivedBalanceCharges fin(b) left) (derivedBalanceCharges fin(b) right)`. It drops `6·max derivedRefills` and `6·max derivedDepartureRise`, and the carry goes from 10 to 4. The premises do not change.
 - Changed: `derivedDrift_le_coreDrift` and `accountableDriftBoundPq_of_laws` take `CoreMembershipLawPq` in place of `CoreMembershipLaw`, and `accountableDriftBoundPq_of_membership` takes it too.
+- Changed: `derivedDrift_le_coreDrift`'s per-tail conclusion drops the observed refills and departure rises, and the carry goes from 5 to 2.
+  Old: `derivedDrift ≤ coreDrift + openingRotation x + 3·derivedRefills + 3·derivedDepartureRise + 5·pinCarryExcess x + derivedBalanceCharges`. New: `derivedDrift ≤ coreDrift + openingRotation x + 2·pinCarryExcess x + derivedBalanceCharges`.
 - Removed: `CoreMembershipLaw`, `coreMembershipBudget`, `coreChurnBudget`, `coreChurnBudget_mainnet`, `coreEntryChurnCapPq`, `consolidationChurnCapPq`, `DirectSafety.slashedCoreStake`, `refillsAt`, `derivedRefills`, `refillsAt_le_derivedRefills`, `derivedRefills_le_snoc`, `departingKeys`, `slashedDroppedKeys`, `derivedDepartureRise`, `derivedDepartureRise_boundary` and `derivedDepartureRise_le_snoc`.
   Callers use `CoreMembershipLawPq` and `coreMembershipBudgetPq` (`WindowExits.lean`).
 
