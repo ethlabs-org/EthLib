@@ -432,4 +432,266 @@ theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedB
     refine (Finset.sum_le_sum each).trans (le_of_eq ?_)
     rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul, Finset.filter_mem_eq_inter]
 
+/-- The price of the flag rewards of eligible weight `E` at base-reward total `T`, unscaled. -/
+def flagRewardPrice (preset : Preset) (E T : Nat) : Nat :=
+  ((participationFlagWeight .pq ⟨0, by decide⟩).toNat +
+      (participationFlagWeight .pq ⟨1, by decide⟩).toNat +
+      (participationFlagWeight .pq ⟨2, by decide⟩).toNat) *
+    preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt)
+
+/-- One epoch's reward price: every member once, and a member of the orbit `U - 1` more times. -/
+def epochRewardPrice (preset : Preset) (E O T U : Nat) : Nat :=
+  flagRewardPrice preset E T + (U - 1) * flagRewardPrice preset O T
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- From PQ, a rewards pass credits nothing, or it read the base-reward total and the previous set.
+-/
+theorem replayRewards_credit_cases {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
+    {rewarded : BalanceReplay preset f}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
+    (∀ j, (rewarded.2.map (rewardCredit j)).sum = 0) ∨
+      ∃ total set, getBaseRewardTotal config state = .ok total ∧
+        getAttestingSet state pq (getPreviousEpoch state) = .ok set := by
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · left
+    simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
+      at replayed
+    subst replayed
+    intro j
+    rfl
+  right
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, sourceOk, _, _, sourceScaled, -⟩ :=
+    replayRewards_passes_orbit (Nat.le_trans (by decide) pq) genesis replayed
+  obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
+    have read := sourceOk
+    simp only [getFlagIndexDeltas, bind_ok_iff] at read
+    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
+    exact ⟨total, liftAccessor_ok.mp totalOk⟩
+  simp only [OrbitScaled, pq, ↓reduceDIte] at sourceScaled
+  unfold scaleOrbitDeltas at sourceScaled
+  obtain ⟨set, setOk, -⟩ := bind_ok_iff.mp sourceScaled
+  exact ⟨total, set, totalOk, liftAccessor_ok.mp setOk⟩
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, a rewards pass's credits over `S`, priced by `E`, `O`, `T` and `U`.**
+
+Every member earns its flag rewards once, and an orbit member `U - 1` more times. -/
+theorem passRewards_le_priced {f : Fork} (pq : .pq ≤ f) {state : BeaconState preset f}
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {rewarded : BalanceReplay preset f}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded) {total : Gwei}
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    (inside : ∀ j ∈ S, j < state.validators.data.size)
+    {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight state j ≤ E)
+    (orbitLe : orbitWeight state set S ≤ O) (floor : T ≤ total.toNat)
+    (positive : 0 < T) (uplift : set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (rewarded.2.map (rewardCredit j)).sum ≤ epochRewardPrice preset E O T U := by
+  have kernel := passRewards_le_pq pq indexable wellFormed read replayed active S inside
+  have forkPq := fork_eq_pq_of_le pq
+  subst forkPq
+  have rootLe : T.sqrt ≤ total.toNat.sqrt := Nat.sqrt_le_sqrt floor
+  have rootPos : 0 < T.sqrt := Nat.sqrt_pos.mpr positive
+  have denomPos : 0 < WEIGHT_DENOMINATOR.toNat * T.sqrt :=
+    Nat.mul_pos (by decide) rootPos
+  have price : ∀ {w W : Nat}, w ≤ W → ∀ c : Nat,
+      c * w / (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) ≤
+        c * W / (WEIGHT_DENOMINATOR.toNat * T.sqrt) := fun le c =>
+    (Nat.div_le_div_right (Nat.mul_le_mul_left c le)).trans
+      (Nat.div_le_div_left (Nat.mul_le_mul_left _ rootLe) denomPos)
+  unfold epochRewardPrice flagRewardPrice
+  set c := ((participationFlagWeight Fork.pq ⟨0, by decide⟩).toNat +
+    (participationFlagWeight Fork.pq ⟨1, by decide⟩).toNat +
+    (participationFlagWeight Fork.pq ⟨2, by decide⟩).toNat) * preset.BASE_REWARD_FACTOR.toNat
+  have flag := price weight c
+  have orbitFlag := price orbitLe c
+  unfold orbitWeight at orbitFlag
+  have scaled : (set.orbitCandidateCount.toNat - set.orbit.data.size) *
+      (c * (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+          eligibleWeight state j else 0) /
+        (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size ≤
+      (U - 1) * (c * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) := by
+    rcases Nat.eq_zero_or_pos set.orbit.data.size with empty | seats
+    · rw [empty, Nat.div_zero]
+      exact Nat.zero_le _
+    · refine Nat.div_le_of_le_mul ?_
+      calc (set.orbitCandidateCount.toNat - set.orbit.data.size) * _
+          ≤ ((U - 1) * set.orbit.data.size) * (c * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) := by
+            refine Nat.mul_le_mul ?_ orbitFlag
+            rw [Nat.sub_mul, Nat.one_mul]
+            omega
+        _ = set.orbit.data.size * ((U - 1) * (c * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt))) := by
+            ring
+  omega
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, one epoch replay's reward credits over `S`, priced at the slot's start `u`.**
+
+`E`, `O`, `T` and `U` are read at `u`: the pass reads the same validators, slot and attesting sets.
+-/
+theorem epochReplay_rewardCredits_priced {f : Fork} {checks : SignatureChecks} (pq : .pq ≤ f)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {u cached : BeaconState preset f} {post : BalanceReplay preset f}
+    (cachedOk : processSlot u = .ok cached)
+    (replayOk : epochBalanceReplay (config := config) (checks := checks) cached = .ok post)
+    (wellFormed : AttestingSetsWellFormed u) (indexable : u.RegistryIndexable)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < u.validators.data.size)
+    {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight u j ≤ E)
+    (orbitLe : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      orbitWeight u set S ≤ O)
+    (floor : ∀ total, getBaseRewardTotal config u = .ok total → T ≤ total.toNat)
+    (positive : 0 < T)
+    (uplift : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (post.2.map (rewardCredit j)).sum ≤ epochRewardPrice preset E O T U := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  obtain ⟨just, pass, rewarded, later, justified, updated, rewardedOk, split, laterSources,
+    -⟩ := epochReplay_events altair (epochBalanceReplay_trace replayOk)
+  obtain ⟨validators, slot, sets, wellKept, indexKept⟩ :=
+    epochPass_kept lookahead cachedOk justified updated
+  -- The later events record no reward credit.
+  have laterZero : ∀ j, (later.map (rewardCredit j)).sum = 0 := fun j =>
+    List.sum_eq_zero fun _ member => by
+      obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+      simp only [rewardCredit]
+      rcases laterSources e inside with s | s | s | ⟨_, s⟩ <;> simp [s]
+  have total : ∑ j ∈ S, (post.2.map (rewardCredit j)).sum =
+      ∑ j ∈ S, (rewarded.2.map (rewardCredit j)).sum := by
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [split, List.map_append, List.sum_append, laterZero, Nat.add_zero]
+  rw [total]
+  have passInside : ∀ j ∈ S, j < pass.validators.data.size := fun j member => by
+    rw [validators]
+    exact inside j member
+  rcases replayRewards_credit_cases pq rewardedOk with quiet | ⟨totalGwei, set, totalOk, read⟩
+  · rw [Finset.sum_eq_zero fun j _ => quiet j]
+    exact Nat.zero_le _
+  have previous : getPreviousEpoch pass = getPreviousEpoch u := by
+    simp only [getPreviousEpoch, getCurrentEpoch, slot]
+  have totalAtU : getBaseRewardTotal config u = .ok totalGwei := by
+    rw [← totalOk]
+    unfold getBaseRewardTotal getTotalActiveStake getTotalBalance getCurrentEpoch
+    simp only [pq, ↓reduceIte]
+    rw [validators, slot]
+  have readAtU : getAttestingSet u pq (getPreviousEpoch u) = .ok set := by
+    rw [← previous, ← sets.getAttestingSet_eq pq]
+    exact read
+  have weightAtPass : ∑ j ∈ S, eligibleWeight pass j ≤ E := by
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) weight
+    simp only [eligibleWeight, previous, validators]
+  have orbitAtPass : orbitWeight pass set S ≤ O := by
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) (orbitLe set readAtU)
+    simp only [eligibleWeight, previous, validators]
+  exact passRewards_le_priced pq (indexKept indexable) (wellKept wellFormed) read rewardedOk
+    totalOk S passInside weightAtPass orbitAtPass (floor totalGwei totalAtU) positive
+    (uplift set readAtU)
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- The reward credits of some events to `S` are the credits to `S` of their reward events. -/
+theorem sum_rewardCredit_eq (S : Finset Nat) (events : List (BalanceEvent preset)) :
+    ∑ j ∈ S, (events.map (rewardCredit j)).sum =
+      ((events.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum := by
+  induction events with
+  | nil => simp
+  | cons e rest ih =>
+    simp only [List.map_cons, List.sum_cons, Finset.sum_add_distrib, ih, List.filter_cons]
+    by_cases source : e.source = .rewards
+    · simp [source, rewardCredit, StakeFall.creditAt]
+    · simp [source, rewardCredit]
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, a run's reward credits over `S`: its blocks' rewards and one price per epoch.**
+
+The premises at each state that splits the run are those of task 459's penalty debits. -/
+theorem Run.rewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    (wellFormed : AttestingSetsWellFormed x.state)
+    {E O T U : Nat} (positive : 0 < T)
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set S ≤ O)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (events.map (rewardCredit j)).sum ≤
+      Run.blockRewardCredits S run + (epochAt y - epochAt x) * epochRewardPrice preset E O T U := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (Run.nil.snoc step).chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    have prior := ih earlierOk (fun pre' rest' same => indexable pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => weight pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => orbitLe pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => floor pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => uplift pre' (rest'.snoc step)
+      (by rw [same]; rfl))
+    have grow : (epochAt m - epochAt x) * epochRewardPrice preset E O T U ≤
+        (epochAt z - epochAt x) * epochRewardPrice preset E O T U :=
+      Nat.mul_le_mul_right _ (by simp only [epochAt]; omega)
+    have blocks : Run.blockRewardCredits S (pre.snoc step) =
+        Run.blockRewardCredits S pre + Step.blockRewardCredits S step := rfl
+    rw [blocks]
+    split at last
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+      obtain ⟨added, addedOk, rfl⟩ := last
+      simp only [List.map_append, List.sum_append, Finset.sum_add_distrib]
+      cases step with
+      | block engine signed due ok =>
+        have equal : ∑ j ∈ S, (added.map (rewardCredit j)).sum =
+            Step.blockRewardCredits S (Step.block engine signed due ok) := by
+          rw [sum_rewardCredit_eq]
+          simp only [Step.blockRewardCredits, addedOk, Except.toOption, Option.getD_some]
+        rw [equal]
+        omega
+      | slot ok =>
+        have zero : Step.blockRewardCredits S (Step.slot ok) = 0 := rfl
+        rw [zero, Nat.add_zero]
+        rcases slot_events_pq ok forkM addedOk with
+          rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+        · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
+          omega
+        · have split : pre.snoc (Step.slot ok) = pre.append (Run.nil.snoc (Step.slot ok)) := rfl
+          have sizes := registryGrows_of_chainSteps pre.chainSteps
+          have wellM := pre.attestingSetsWellFormed lookahead wellFormed
+          have priced := epochReplay_rewardCredits_priced (checks := checks) forkM lookahead
+            cachedOk replayOk wellM (indexable pre _ split) S
+            (fun j member => Nat.lt_of_lt_of_le (inside j member) sizes)
+            (weight pre _ split) (orbitLe pre _ split forkM) (floor pre _ split) positive
+            (uplift pre _ split forkM)
+          have more : (epochAt m - epochAt x) * epochRewardPrice preset E O T U +
+              epochRewardPrice preset E O T U =
+              (epochAt z - epochAt x) * epochRewardPrice preset E O T U := by
+            rw [← Nat.succ_mul]
+            congr 1
+            rw [← next]
+            simp only [epochAt] at xm ⊢
+            omega
+          omega
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      omega
+
 end EthLib.Consensus
