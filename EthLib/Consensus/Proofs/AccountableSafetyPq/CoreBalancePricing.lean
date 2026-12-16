@@ -1860,34 +1860,49 @@ noncomputable def Step.blockRewardCredits {checks : SignatureChecks} (S : Finset
       fun e => decide (e.source = .rewards)).map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum
   | .slot _ => 0
 
-/-- What a run's blocks' reward events credit the positions `S`. -/
-noncomputable def Run.blockRewardCredits {checks : SignatureChecks} (S : Finset Nat)
+/-- The sum of a quantity over the steps of a run. -/
+noncomputable def Run.stepSum {checks : SignatureChecks}
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
     {x : ForkedBeaconState preset} :
     {y : ForkedBeaconState preset} → Run config checks x y → Nat
   | _, .nil => 0
-  | _, .snoc pre step => Run.blockRewardCredits S pre + Step.blockRewardCredits S step
+  | _, .snoc (middle := z) pre step => Run.stepSum q pre + q z _ step
 
-open DirectSafety in
-/-- **From PQ, a run's block reward credits to `S`, times 448, are paid by the flags they set.**
+/-- What a run's blocks' reward events credit the positions `S`. -/
+noncomputable def Run.blockRewardCredits {checks : SignatureChecks} (S : Finset Nat)
+    {x y : ForkedBeaconState preset} (run : Run config checks x y) : Nat :=
+  Run.stepSum (fun _ _ step => Step.blockRewardCredits S step) run
 
-Each epoch boundary crossed drops one previous list, at most `L`.
+/-- **From PQ, any step quantity that a block's flags pay, times 448, telescopes over a run.**
 
-At each state that splits the run, `base` bounds the attester rewards read there.
+`q` is zero on a slot.
 
-There the members of the attesting sets are active, and each flag list has one entry per validator.
--/
-theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (pq : .pq ≤ x.fork) (S : Finset Nat)
-    (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count)
-    {L : Nat}
+On a block from `s` to `t`, `q · 448 + recentFlagSum s ≤ recentFlagSum t` given facts at `s`.
+
+Those facts are the reads of `base`, active attesting members, and one flag entry per validator.
+
+Each epoch boundary crossed drops one previous list, at most `L`. -/
+theorem Run.stepSum_le_flags {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    (base : Nat → Nat) (count : Nat) {L : Nat}
+    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
+      q z w (Step.slot ok) = 0)
+    (paid : ∀ {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+      {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+      {ok : applySignedBlock config checks engine s signed true = .ok t} (pqF : .pq ≤ f),
+      BlockCredits.Reads s base → BlockCredits.MembersActive s → ParticipationMatches s →
+      q ⟨f, s⟩ ⟨f, t⟩ (Step.block engine signed due ok) * 448 +
+          recentFlagSum s (Nat.le_trans (by decide) pqF) base count ≤
+        recentFlagSum t (Nat.le_trans (by decide) pqF) base count)
     (held : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), run = pre.append rest →
       BlockCredits.Reads m.state base ∧ BlockCredits.MembersActive m.state ∧
         ParticipationMatches m.state ∧ previousFlagsAt m base count ≤ L) :
-    Run.blockRewardCredits S run * 448 + flagsAt x base count ≤
+    Run.stepSum q run * 448 + flagsAt x base count ≤
       flagsAt y base count + (epochAt y - epochAt x) * L := by
   induction run with
-  | nil => simp [Run.blockRewardCredits]
+  | nil => simp [Run.stepSum]
   | @snoc z w pre step ih =>
     have prior := ih (fun pre' rest' same => held pre' (rest'.snoc step) (by rw [same]; rfl))
     have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
@@ -1896,22 +1911,13 @@ theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeacon
     have xz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
     have zw := (Run.nil.snoc step).chainSteps
     have zwEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps zw)
-    simp only [Run.blockRewardCredits]
+    simp only [Run.stepSum]
     cases step with
     | @block f s t engine signed due ok =>
-      have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pqZ
-      obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
-      have replay := Step.balanceEvents_block_gloas gloas replayed
-      have paid := block_rewards_le_flags pqZ gloas engine signed.message replay S fits base big
-        readsZ membersZ sizedZ
+      have step := @paid f s t engine signed due ok pqZ readsZ membersZ sizedZ
       have same : epochAt (⟨f, t⟩ : ForkedBeaconState preset) = epochAt ⟨f, s⟩ := by
         obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
         simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
-      have credit : Step.blockRewardCredits S (Step.block engine signed due ok) =
-          (((events.filter fun e => decide (e.source = .rewards)).map
-            fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum) := by
-        simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
-      rw [credit, same]
       have flagsS : flagsAt (⟨f, s⟩ : ForkedBeaconState preset) base count =
           recentFlagSum s altairZ base count := by
         simp [flagsAt, altairZ]
@@ -1919,18 +1925,17 @@ theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeacon
           recentFlagSum t altairZ base count := by
         simp [flagsAt, altairZ]
       rw [flagsS] at prior
-      rw [flagsT]
-      generalize ((events.filter fun e => decide (e.source = .rewards)).map
-        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = A at paid ⊢
-      generalize recentFlagSum s _ base count = R0 at paid prior
-      generalize recentFlagSum t _ base count = R1 at paid ⊢
-      generalize Run.blockRewardCredits S pre = B at prior ⊢
+      rw [flagsT, same]
+      generalize q _ _ (Step.block engine signed due ok) = A at step ⊢
+      generalize recentFlagSum s _ base count = R0 at step prior
+      generalize recentFlagSum t _ base count = R1 at step ⊢
+      generalize Run.stepSum q pre = B at prior ⊢
       generalize (epochAt (⟨f, s⟩ : ForkedBeaconState preset) - epochAt x) * L = E at prior ⊢
       generalize flagsAt x base count = F at prior ⊢
       calc (B + A) * 448 + F = (B * 448 + F) + A * 448 := by ring
         _ ≤ (R0 + E) + A * 448 := Nat.add_le_add_right prior _
         _ = (A * 448 + R0) + E := by ring
-        _ ≤ R1 + E := Nat.add_le_add_right paid _
+        _ ≤ R1 + E := Nat.add_le_add_right step _
     | slot ok =>
       obtain ⟨late, d, drop, small, inside⟩ := slot_flagSum ok pqZ sizedZ base count
       have altairW : .altair ≤ w.fork := Nat.le_trans (by decide) late
@@ -1946,8 +1951,7 @@ theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeacon
         simp [previousFlagsAt, altairZ]
       rw [prevZ] at boundZ
       rw [flagsZ] at prior
-      rw [flagsW]
-      simp only [Step.blockRewardCredits, Nat.add_zero]
+      rw [flagsW, slotZero ok, Nat.add_zero]
       have succ := (Step.slot ok).chainStep.epoch_le_succ
       by_cases moved : epochAt w = epochAt z
       · rw [inside moved] at drop'
@@ -1960,6 +1964,33 @@ theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeacon
           simp only [epochAt] at xz ⊢
           omega
         omega
+
+open DirectSafety in
+/-- **From PQ, a run's block reward credits to `S`, times 448, are paid by the flags they set.**
+
+It is `Run.stepSum_le_flags` for the reward events of blocks, paid by `block_rewards_le_flags`. -/
+theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (S : Finset Nat)
+    (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count)
+    {L : Nat}
+    (held : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      BlockCredits.Reads m.state base ∧ BlockCredits.MembersActive m.state ∧
+        ParticipationMatches m.state ∧ previousFlagsAt m base count ≤ L) :
+    Run.blockRewardCredits S run * 448 + flagsAt x base count ≤
+      flagsAt y base count + (epochAt y - epochAt x) * L := by
+  refine run.stepSum_le_flags pq _ base count (fun _ => rfl) ?_ held
+  intro f s t engine signed due ok pqF reads members sized
+  have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pqF
+  obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
+  have replay := Step.balanceEvents_block_gloas gloas replayed
+  have credit : Step.blockRewardCredits S (Step.block engine signed due ok) =
+      (((events.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum) := by
+    simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
+  rw [credit]
+  exact block_rewards_le_flags pqF gloas engine signed.message replay S fits base big reads
+    members sized
 
 /-- The base reward per increment at a total of at least `T` is at most its value at `T`. -/
 theorem perIncrement_le_floor {total perIncrement : Gwei} {T : Nat} (positive : 0 < T)
