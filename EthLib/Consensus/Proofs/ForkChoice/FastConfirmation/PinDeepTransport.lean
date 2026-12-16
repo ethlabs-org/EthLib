@@ -446,4 +446,68 @@ theorem processAttesterSlashing_of_unslashed_after {fork : Fork} {checks : Signa
   slashIfSlashable_fold_of_unslashed _ (s, false) (t, true)
     (foldlM_slashIfSlashable_of_processAttesterSlashing ok) clean
 
+/-- A step with a frame keeps a slashed flag set, so a key unslashed after it was unslashed before.
+-/
+theorem _root_.EthLib.Consensus.Frame.clean_before {fork : Fork}
+    {s t : BeaconState preset fork} (frame : Frame s t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false := by
+  cases atS : s.validators.data[i]? with
+  | none => simp [slashedFlagAt, atS]
+  | some old =>
+    have inside := (Array.getElem?_eq_some_iff.mp atS).1
+    have atT := Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside frame.registryGrows)
+    rw [slashedFlagAt, atT] at clean
+    simp only [Option.map_some, Option.getD_some] at clean
+    cases flag : old.slashed
+    · simp [slashedFlagAt, atS, flag]
+    · have := frame.slashed i old _ atS atT flag
+      rw [clean] at this
+      cases this
+
+/-- While a key stays unslashed, no recorded penalty, inactivity or slashing event lowered it. -/
+def NoPenaltyFallWhileClean {fork : Fork} (i : ℕ) (r : DirectSafety.BalanceReplay preset fork) :
+    Prop :=
+  (slashedFlagAt r.1 i).getD false = false → ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0
+
+/-- A carried pass with a frame keeps `NoPenaltyFallWhileClean`. -/
+theorem NoPenaltyFallWhileClean.carry {fork : Fork} {i : ℕ}
+    {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+    {pre post : DirectSafety.BalanceReplay preset fork}
+    (frame : ∀ t, action pre.1 = .ok t → Frame pre.1 t)
+    (held : NoPenaltyFallWhileClean i pre) (ok : DirectSafety.carryBalance action pre = .ok post) :
+    NoPenaltyFallWhileClean i post := by
+  simp only [DirectSafety.carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨t, actionOk, rfl⟩ := ok
+  exact fun clean => held ((frame t actionOk).clean_before clean)
+
+/-- A recorded pass with a frame keeps `NoPenaltyFallWhileClean`.
+
+A penalty-type pass must lower no balance of a key it leaves unslashed. -/
+theorem NoPenaltyFallWhileClean.record {fork : Fork} {i : ℕ}
+    {source : DirectSafety.BalanceSource}
+    {limits : BeaconState preset fork → Except TransitionError (ℕ × ℕ)}
+    {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+    {pre post : DirectSafety.BalanceReplay preset fork}
+    (frame : ∀ t, action pre.1 = .ok t → Frame pre.1 t)
+    (gentle : ∀ t, action pre.1 = .ok t →
+      (source = .penalties ∨ source = .inactivity ∨ source = .slashings) →
+      (slashedFlagAt t i).getD false = false →
+      actualBalanceAt ⟨fork, pre.1⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i)
+    (held : NoPenaltyFallWhileClean i pre)
+    (ok : DirectSafety.recordBalance source limits action pre = .ok post) :
+    NoPenaltyFallWhileClean i post := by
+  simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, -, t, actionOk, rfl⟩ := ok
+  intro clean e member
+  simp only [List.mem_append, List.mem_singleton] at member
+  rcases member with old | rfl
+  · exact held ((frame t actionOk).clean_before clean) e old
+  · simp only [StakeFall.penaltyFall]
+    split
+    · rename_i penaltyType
+      have := gentle t actionOk penaltyType clean
+      omega
+    · rfl
+
 end EthLib.Consensus.Models.Network
