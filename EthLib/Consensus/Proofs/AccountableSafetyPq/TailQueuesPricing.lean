@@ -136,61 +136,54 @@ theorem Run.balanceChargesCap_le_priced_queues {checks : SignatureChecks}
 
 /-! ## Mainnet rows -/
 
-/-- **The headline's price on mainnet over `W` epochs, with the partial withdrawals priced.**
+/-- **The headline's price on mainnet over `W` epochs, with the partials on the joint budget.**
 
 It is task 494's capped-ring price with no leak epoch, `tailChargesRowMainnet 10 W 0`.
 
-It adds five partial prices, two for the falls and three for the rises.
-
-Each partial price is `pinExitChurn` for each epoch of a span.
+It adds one partial price, `pinExitChurn` for each epoch of a span, at the weight of the falls.
 
 The span runs from `MAX_SEED_LOOKAHEAD + 1` after `x` to `W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
+Partials and full exits book one exit-churn budget (`Run.bookingsPartials_le_joint`).
+
+So the falls carry one price for every key set, and the rises carry none (task 505).
+
 The reference state queues no partial withdrawal and carries no exit balance. -/
-def tailQueuesRowMainnet (W : Nat) : Nat :=
+def tailQueuesJointRowMainnet (W : Nat) : Nat :=
   tailChargesRowMainnet 10 W 0 +
-    5 * ((W - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
+    2 * ((W - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
       Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) * Models.Network.pinExitChurn Config.mainnet
         Preset.mainnet)
 
 open DirectSafety in
-/-- **With the partial withdrawals priced, the capped ring's row gives no share at W = 860.**
+/-- **Priced apart from the exits, the joint budget fits the room up to 759 epochs.**
 
-Twice the price is 3,282,031 ETH, against the room of 809,778 ETH.
+At W = 759 twice the price is 1,222,469 ETH, within the room of 1,223,474 ETH.
 
-At W = 967 it is 3,839,950 ETH, against the 32 ETH orbit's room of 371,506 ETH.
+At W = 760 it is 1,224,611 ETH, above the room of 1,219,378 ETH.
 
-Both are gaps in what is proved, not properties that fail.
-
-Each partial price charges the exit churn of the whole window to the key set. -/
-theorem tailQueuesRow_mainnet :
-    2 * tailQueuesRowMainnet 860 = 3282031294546120 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
-        10 * (2 * tailQueuesRowMainnet 860) ∧
-      2 * tailQueuesRowMainnet 967 = 3839950109100114 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 967 <
-        10 * (2 * tailQueuesRowMainnet 967) := by
+The room is `3 · capCoreMainnet / 10` less `directChargesPq` at the window. -/
+theorem tailQueuesJointWindow_mainnet :
+    10 * (2 * tailQueuesJointRowMainnet 759) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 759 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 760 <
+        10 * (2 * tailQueuesJointRowMainnet 760) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
-  simp only [tailQueuesRowMainnet, tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec,
-    Models.Network.pinExitChurn_mainnet]
+  simp only [tailQueuesJointRowMainnet, tailChargesRowMainnet, one, two,
+    leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet]
   decide +kernel
 
 open DirectSafety in
-/-- **The largest window at which the capped ring's room fits the priced headline is 594 epochs.**
+/-- **Priced apart from the exits, the joint budget gives no share at W = 860.**
 
-At W = 594 twice the price is 1,895,056 ETH, within the room of 1,899,314 ETH.
-
-At W = 595 it is 1,900,270 ETH, above the room of 1,895,218 ETH.
-
-The room is `3 · capCoreMainnet / 10` less `directChargesPq` at the window. -/
-theorem tailQueuesWindow_mainnet :
-    10 * (2 * tailQueuesRowMainnet 594) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 594 ∧
-      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 595 <
-        10 * (2 * tailQueuesRowMainnet 595) := by
+Twice the price is 1,438,831 ETH, against the room of 809,778 ETH. -/
+theorem tailQueuesJointRow_mainnet :
+    2 * tailQueuesJointRowMainnet 860 = 1438831294546120 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+        10 * (2 * tailQueuesJointRowMainnet 860) := by
   obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
-  simp only [tailQueuesRowMainnet, tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec,
-    Models.Network.pinExitChurn_mainnet]
+  simp only [tailQueuesJointRowMainnet, tailChargesRowMainnet, one, two,
+    leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet]
   decide +kernel
 
 end EthLib.Consensus
