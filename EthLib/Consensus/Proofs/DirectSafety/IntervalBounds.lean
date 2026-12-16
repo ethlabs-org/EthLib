@@ -3860,6 +3860,23 @@ theorem _root_.EthLib.Consensus.Step.block_balanceEvents_slashingFall_gloas {for
     rw [same]
   · exact Nat.zero_le _
 
+/-- From PQ, each event of a step starts with its exits ordered and ends with its balances matched.
+
+Each exit assigned at the event's start is kept to the step's end, or lowered to the PQ fork
+epoch from after it. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_lifecycle_pq
+    {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
+    (pq : .pq ≤ x.fork)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    ∀ e ∈ events, ExitsOrdered e.before.state ∧ BalancesMatch e.after.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH e.before.state y.state := by
+  intro e member
+  obtain ⟨_, _, _, ordered, matched, _, _, _, _, _, _, _, _, _, _, _, _, _, during, last⟩ :=
+    (intervalLoss_step_sites step holds replayed).1 e member
+  have registered : intervalLoss_Registered x y := fun _ heze before =>
+    absurd (Nat.lt_of_lt_of_le before pq) (Nat.lt_irrefl _)
+  exact ⟨ordered, matched, (during registered).trans (last registered)⟩
+
 /-- The balance events of a step, read per key, before Gloas. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (early : y.fork < .glamsterdam) (holds : Invariant x.state)
