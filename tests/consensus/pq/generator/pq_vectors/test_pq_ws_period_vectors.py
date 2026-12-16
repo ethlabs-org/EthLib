@@ -23,8 +23,10 @@ WS = OUT / "mainnet/pq/weak_subjectivity/period"
 
 
 def write_ring(spec, state, name, orbit_balance, core_balance=None):
-    """Fill the current attesting set with a full core and a full orbit, 2,048 ETH a core member
-    unless `core_balance` is given."""
+    """Fill the current attesting set with a full core and a full orbit.
+
+    Each core member holds `core_balance`, or 2,048 ETH when it is not given.
+    """
     core_size = int(spec.config.CORE_SIZE)
     orbit_size = int(spec.config.ORBIT_SIZE)
     cap = int(spec.MAX_EFFECTIVE_BALANCE_ELECTRA)
