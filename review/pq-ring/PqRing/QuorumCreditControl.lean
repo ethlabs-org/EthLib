@@ -1,0 +1,101 @@
+import EthLib.Consensus.Proofs.Models.Stake
+
+/-!
+# Controls for the quorum credit of pq-orbit-swarm task 479
+
+`Models.stake_le_accountable_add_change_credited` credits each quorum's voters for their falls.
+
+A non-accountable voter takes three times its fall, and an accountable voter once.
+
+- `uniform_fall`: every key falls by one third on each branch, and each quorum holds two thirds.
+  The drift on each branch is positive, the credited drift is zero, and the bound is equal.
+- `quorum_tight`: voters keep their weight, non-voters fall by half, each quorum is two thirds.
+  The non-voters' stake `N` and the reference stake `C` then meet `N·(3 − 2ℓ) = C`.
+- `credit_four_fails`: credit 4 on a non-accountable voter exceeds the right side.
+- `credit_two_both_fails`: credit 2 on an accountable voter of both quorums exceeds it.
+-/
+
+namespace EthLib.Consensus.QuorumCreditControl
+
+open Models
+
+/-- A weight read from a list, zero past its end. -/
+def weights (values : List ℕ) (k : ℕ) : ℕ := values.getD k 0
+
+/-- The drift of one branch: twice the loss, the gain, twice the stake outside the active set. -/
+def drift (reference accountable s active : Finset ℕ) (old w : ℕ → ℕ) : ℕ :=
+  2 * (∑ k ∈ reference \ accountable, (old k - supported s w k)) +
+    (∑ k ∈ s, (w k - supported reference old k)) + 2 * stake w (s \ active)
+
+/-- The credit of a branch's quorum `q`: `c` per non-accountable voter, `a` per accountable one. -/
+def credit (c a : ℕ) (reference accountable q : Finset ℕ) (old w : ℕ → ℕ) : ℕ :=
+  c * (∑ k ∈ (reference ∩ q) \ accountable, (old k - w k)) +
+    a * ∑ k ∈ reference ∩ q ∩ accountable, (old k - w k)
+
+/-- Every key falls from 30 to 20 on both branches.
+
+The quorums `{0, 1}` and `{1, 2}` share the accountable key 1. -/
+theorem uniform_fall :
+    let reference : Finset ℕ := {0, 1, 2}
+    let accountable : Finset ℕ := {1}
+    let old := weights [30, 30, 30]
+    let w := weights [20, 20, 20]
+    -- Each quorum holds exactly two thirds of its branch.
+    2 * stake w reference = 3 * stake w {0, 1} ∧ 2 * stake w reference = 3 * stake w {1, 2} ∧
+    -- The drift is positive on each branch.
+    drift reference accountable reference reference old w = 40 ∧
+    -- The credit takes it to zero on each branch.
+    credit 3 1 reference accountable {0, 1} old w = 40 ∧
+    credit 3 1 reference accountable {1, 2} old w = 40 ∧
+    -- The credited bound holds with equality.
+    stake old reference + credit 3 1 reference accountable {0, 1} old w +
+        credit 3 1 reference accountable {1, 2} old w =
+      3 * stake old (reference ∩ accountable) +
+        drift reference accountable reference reference old w +
+        drift reference accountable reference reference old w := by
+  decide
+
+/-- Voter 0 keeps 30, non-voter 1 falls from 30 to 15 (ℓ = 1/2), and `{0}` is two thirds.
+
+Then `N·(3·2 − 2·1) = 2·C`, with `N = 30` and `C = 60`. -/
+theorem quorum_tight :
+    let reference : Finset ℕ := {0, 1}
+    let old := weights [30, 30]
+    let w := weights [30, 15]
+    2 * stake w reference = 3 * stake w {0} ∧
+    stake old (reference \ {0}) * (3 * 2 - 2 * 1) = 2 * stake old reference := by
+  decide
+
+/-- Credit 4 on a non-accountable voter is unsound.
+
+The quorums `{1}` and `{0, 2}` meet the lemma's premises, and the left side exceeds the right. -/
+theorem credit_four_fails :
+    let reference : Finset ℕ := {0}
+    let accountable : Finset ℕ := ∅
+    let all : Finset ℕ := {0, 1, 2}
+    let old := weights [4, 0, 0]
+    let w₁ := weights [2, 4, 0]
+    let w₂ := weights [0, 0, 2]
+    2 * stake w₁ all ≤ 3 * stake w₁ {1} ∧ 2 * stake w₂ all ≤ 3 * stake w₂ {0, 2} ∧
+    stake old reference + credit 4 1 reference accountable {1} old w₁ +
+        credit 4 1 reference accountable {0, 2} old w₂ >
+      3 * stake old (reference ∩ accountable) + drift reference accountable all all old w₁ +
+        drift reference accountable all all old w₂ := by
+  decide
+
+/-- Credit 2 on an accountable voter of both quorums is unsound: key 0 is in `{0}` and `{0, 1}`. -/
+theorem credit_two_both_fails :
+    let reference : Finset ℕ := {0}
+    let accountable : Finset ℕ := {0}
+    let all : Finset ℕ := {0, 1, 2}
+    let old := weights [4, 0, 0]
+    let w₁ := weights [2, 0, 0]
+    let w₂ := weights [0, 2, 0]
+    2 * stake w₁ all ≤ 3 * stake w₁ {0} ∧ 2 * stake w₂ all ≤ 3 * stake w₂ {0, 1} ∧
+    stake old reference + credit 3 2 reference accountable {0} old w₁ +
+        credit 3 2 reference accountable {0, 1} old w₂ >
+      3 * stake old (reference ∩ accountable) + drift reference accountable all all old w₁ +
+        drift reference accountable all all old w₂ := by
+  decide
+
+end EthLib.Consensus.QuorumCreditControl

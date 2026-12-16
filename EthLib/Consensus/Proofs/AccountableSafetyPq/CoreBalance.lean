@@ -711,6 +711,46 @@ theorem refKeys_subset_heldRefKeys {fork : Fork} (s : BeaconState preset fork) :
     simp only [recentRefKeys, Finset.mem_filter, Finset.mem_union]
     exact ⟨.inl member.1, member.2⟩)
 
+/-- From PQ, one reference key of `x` falls to its least held price by at most its charges.
+
+It pays its penalties and partial withdrawals in the tail's replay, at its first position.
+
+It also pays the window term and its opening deficit at `x`. -/
+theorem refKey_fall_le {g x u : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    {k : BLSPubkey} (member : k ∈ refKeys x.state) :
+    effectiveWeight x.state k - (minWeight tail k).getD 0 ≤
+      StakeFall.penalties (keyPosition x.state k) events +
+        StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
+          openingDeficitAt x (keyPosition x.state k) := by
+  classical
+  -- The key is a voter of `x`, so the registry holds it.
+  have present : ∃ v ∈ x.state.validators.data.toList, v.pubkey = k := by
+    simp only [refKeys, justificationKeys, keysAt, Finset.mem_filter, List.mem_toFinset,
+      List.mem_filterMap, Option.map_eq_some_iff] at member
+    obtain ⟨⟨j, -, v, found, key⟩, -⟩ := member
+    exact ⟨v, by simpa using Array.mem_of_getElem? found, key⟩
+  obtain ⟨v, found, key⟩ := keyPosition_spec present
+  obtain ⟨w, least, -⟩ := minWeight_le_start tail (refKeys_subset_heldRefKeys _ member)
+  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
+    lookahead unique room inHorizon found (key ▸ least) cover replayed
+    (d := openingDeficitAt x (keyPosition x.state k)) (by unfold openingDeficitAt; omega)
+  rw [key] at fall
+  rw [least, Option.getD_some]
+  omega
+
+
 /-- From PQ, the reference keys of `x` fall to their least held prices by at most their charges.
 
 Each key is charged at its first position.
@@ -735,22 +775,8 @@ theorem refKeys_fall_le {g x u : ForkedBeaconState preset}
       ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
         StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
           openingDeficitAt x (keyPosition x.state k)) := by
-  classical
-  refine Finset.sum_le_sum fun k member => ?_
-  -- The key is a voter of `x`, so the registry holds it.
-  have present : ∃ v ∈ x.state.validators.data.toList, v.pubkey = k := by
-    simp only [refKeys, justificationKeys, keysAt, Finset.mem_filter, List.mem_toFinset,
-      List.mem_filterMap, Option.map_eq_some_iff] at member
-    obtain ⟨⟨j, -, v, found, key⟩, -⟩ := member
-    exact ⟨v, by simpa using Array.mem_of_getElem? found, key⟩
-  obtain ⟨v, found, key⟩ := keyPosition_spec present
-  obtain ⟨w, least, -⟩ := minWeight_le_start tail (refKeys_subset_heldRefKeys _ member)
-  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
-    lookahead unique room inHorizon found (key ▸ least) cover replayed
-    (d := openingDeficitAt x (keyPosition x.state k)) (by unfold openingDeficitAt; omega)
-  rw [key] at fall
-  rw [least, Option.getD_some]
-  omega
+  exact Finset.sum_le_sum fun k member => refKey_fall_le genesis history tail pq caps bands fits
+    withdrawDelay twoSlots lookahead unique room inHorizon cover replayed member
 
 /-! ## The rises of the held keys at the end -/
 
