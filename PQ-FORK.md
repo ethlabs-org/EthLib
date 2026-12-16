@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## A quorum's own voters are credited in the drift (pq-orbit-swarm task 479)
 
-**Status: items 1, 2 and 4 and the observed form of item 3 are proved; the a priori form B waits on pq-orbit-swarm task 459's credit pricing.** No existing statement changes.
+**Status: items 1, 2 and 4 and the observed form of item 3 are proved. The a priori form B is a follow-up after pq-orbit-swarm task 459 lands.** No existing statement changes.
 
 The drift of accountable safety counts twice the fall of every reference key.
 A branch finalizes with two thirds of its own stake, and a voter whose balance fell counts for less in that quorum.
@@ -76,18 +76,22 @@ With each non-voter's fall at most a share ℓ of its weight, `N″·(3 − 2ℓ
 ### Form B, the a priori headline: not yet proved
 
 The integrator ruled form B: `AccountableDriftBoundPqCredited`, with `(3 + 2ℓ)·acc` stated without division.
-It prices the falls of the non-voters and of the accountable voters by task 459's penalty price, which is linear in the priced stake (`epochPenaltyPrice`), so ℓ(n) is its rate over an `n`-epoch window.
-`Run.penalties_sum_le` prices a key at its eligible weight at every state that splits the tail.
-Relating that to its weight at `x` needs its rise over the window, which task 459's credit pricing bounds a priori and which has not landed.
+It prices the falls of the non-voters and of the accountable voters by task 459's penalty price, which is linear in the priced stake, so ℓ(n) is its rate over an `n`-epoch window.
+That price reads a key at its eligible weight at every state that splits the tail.
+Relating that to its weight at `x` needs its rise over the window, which task 459's credit pricing bounds a priori.
+Task 459 has not landed, so form B is a follow-up.
 
-### Figures (form B)
+### Figures (form B), conditional on pq-orbit-swarm task 459's pricing; not an a priori bound
 
-These are points of core stake that the leak term takes from the one third, from score 0, with ℓ(n) = n(n+1)/2^25. They are arithmetic, not checked by a theorem, and do not depend on C.
+These are points of core stake that the leak term takes from the one third, from score 0, with ℓ(n) = n(n+1)/2^25.
+They are arithmetic, not checked by a theorem, and do not depend on C.
+**They are not a priori results yet:** form B is not proved, and it needs task 459's pricing.
 
 | Window | ℓ | As charged now, (4/3)·ℓ | Form B, 1/3 − (1 − 4ℓ/(3 − 2ℓ))/(3 + 2ℓ) |
 |---|---|---|---|
 | 256 epochs | 0.196% | 0.261 | 0.131 |
-| Weak subjectivity period | waits for pq-orbit-swarm task 415 | | |
+| Weak subjectivity churn epochs, W = 860 (capped ring; task 415 leaves at least 25.17%) | 2.207% | 2.942 | 1.464 |
+| Weak subjectivity churn epochs, W = 967 (32 ETH orbit; task 415 leaves at least 24.17%) | 2.790% | 3.720 | 1.849 |
 | 1,575 epochs | 7.398% | 9.863 | 4.862 |
 
 The figures use form B, which charges each accountable voter's fall once on a branch, 2ℓ·acc in the bound. The issue's 4ℓ / (3·(3 − 2ℓ)), 0.09 and 3.46, assumed no charge on accountable voters.

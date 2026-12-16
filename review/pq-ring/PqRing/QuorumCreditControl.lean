@@ -11,6 +11,7 @@ A non-accountable voter takes three times its fall, and an accountable voter onc
   The drift on each branch is positive, the credited drift is zero, and the bound is equal.
 - `quorum_tight`: voters keep their weight, non-voters fall by half, each quorum is two thirds.
   The non-voters' stake `N` and the reference stake `C` then meet `N·(3 − 2ℓ) = C`.
+  `Models.three_mul_nonvoters_le` holds with equality there.
 - `credit_four_fails`: credit 4 on a non-accountable voter exceeds the right side.
 - `credit_two_both_fails`: credit 2 on an accountable voter of both quorums exceeds it.
 -/
@@ -63,7 +64,12 @@ theorem quorum_tight :
     let old := weights [30, 30]
     let w := weights [30, 15]
     2 * stake w reference = 3 * stake w {0} ∧
-    stake old (reference \ {0}) * (3 * 2 - 2 * 1) = 2 * stake old reference := by
+    stake old (reference \ {0}) * (3 * 2 - 2 * 1) = 2 * stake old reference ∧
+    -- `three_mul_nonvoters_le` holds with equality: 3·30 = 60 + 2·15 + 0 + 0.
+    3 * stake old ((reference ∩ reference) \ {0}) =
+      stake old reference + 2 * (∑ k ∈ (reference ∩ reference) \ {0}, (old k - w k)) +
+        (∑ k ∈ ({0} : Finset ℕ) ∩ reference, (w k - supported reference old k)) +
+        3 * stake w (({0} : Finset ℕ) \ reference) := by
   decide
 
 /-- Credit 4 on a non-accountable voter is unsound.
