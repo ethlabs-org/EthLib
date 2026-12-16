@@ -1420,4 +1420,54 @@ theorem finIdleFall_crossSum_le_due {g : ForkedBeaconState preset}
   dsimp only at count scaled paid
   split <;> split at total <;> omega
 
+/-- A key past `fin`'s registry has no partial due, since every queued partial names a member. -/
+theorem pinPartialDueAmount_eq_zero_of_ge {pulled fin : BeaconState preset .pq}
+    (inside : PartialWithdrawalsInside fin) {i : ℕ} (far : fin.validators.data.size ≤ i) :
+    pinPartialDueAmount pulled fin i = 0 := by
+  unfold pinPartialDueAmount pinPartialsDue
+  simp only [show Fork.pectra ≤ Fork.pq from by decide, ↓reduceDIte]
+  refine List.sum_eq_zero fun n mem => ?_
+  obtain ⟨w, member, rfl⟩ := List.mem_map.mp mem
+  obtain ⟨member, hit⟩ := List.mem_filter.mp member
+  obtain ⟨queued, -⟩ := List.mem_filter.mp member
+  have within := inside (by decide) w (Array.mem_toList_iff.mp queued)
+  simp only [decide_eq_true_eq] at hit
+  omega
+
+/-- **Per-key bounds that vanish without a due amount sum to the due amounts and counts.**
+
+A key with a due amount is a member of the call's registry, and keys are distinct. -/
+theorem sum_le_pinDueAmounts {pulled fin : BeaconState preset .pq}
+    (inside : PartialWithdrawalsInside fin)
+    (grows : fin.validators.data.size ≤ pulled.validators.data.size)
+    (keys : Finset ValidatorIndex) (b : ℕ) (f : ValidatorIndex → ℕ)
+    (each : ∀ v ∈ keys, f v ≤ if pinPartialDueAmount pulled fin v.toNat = 0 then 0 else
+      pinPartialDueAmount pulled fin v.toNat + b) :
+    ∑ v ∈ keys, f v ≤ pinDueAmounts pulled fin + b * pinDueCount pulled fin := by
+  let g : ℕ → ℕ := fun i =>
+    if pinPartialDueAmount pulled fin i = 0 then 0 else pinPartialDueAmount pulled fin i + b
+  have step : ∑ v ∈ keys, f v ≤ ∑ i ∈ keys.image UInt64.toNat, g i := by
+    rw [Finset.sum_image fun a _ c _ eq => UInt64.toNat_inj.mp eq]
+    exact Finset.sum_le_sum each
+  have inRange : ∑ i ∈ keys.image UInt64.toNat, g i ≤
+      ∑ i ∈ Finset.range pulled.validators.data.size, g i := by
+    rw [← Finset.sum_filter_add_sum_filter_not (keys.image UInt64.toNat)
+      (· < pulled.validators.data.size)]
+    have outside : ∑ i ∈ (keys.image UInt64.toNat).filter
+        (fun i => ¬ i < pulled.validators.data.size), g i = 0 :=
+      Finset.sum_eq_zero fun i member => by
+        have far := Nat.le_of_not_lt (Finset.mem_filter.mp member).2
+        simp [g, pinPartialDueAmount_eq_zero_of_ge inside (Nat.le_trans grows far)]
+    rw [outside, Nat.add_zero]
+    exact Finset.sum_le_sum_of_subset fun i member =>
+      Finset.mem_range.mpr (Finset.mem_filter.mp member).2
+  have split : ∑ i ∈ Finset.range pulled.validators.data.size, g i =
+      pinDueAmounts pulled fin + b * pinDueCount pulled fin := by
+    unfold pinDueAmounts pinDueCount
+    rw [Finset.card_eq_sum_ones, Finset.mul_sum, Finset.sum_filter, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    simp only [g]
+    split <;> simp_all
+  omega
+
 end EthLib.Consensus.Models.Network
