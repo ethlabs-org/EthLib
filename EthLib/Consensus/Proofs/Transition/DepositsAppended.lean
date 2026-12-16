@@ -240,4 +240,59 @@ theorem applyPendingDeposit_appended_effective_le {f : Fork} {s t : BeaconState 
       refine ⟨deposit.amount, ?_, getValidatorFromDeposit_effective_le _ _ _ _ _⟩
       rw [balances, pushedB, sizes, Array.getElem?_push_size]
 
+/-- A pending deposit lowers no balance. -/
+theorem applyPendingDeposit_balance_ge {f : Fork} {s t : BeaconState preset f}
+    {deposit : PendingDeposit} (computed : applyPendingDeposit config checks s deposit = .ok t)
+    (holds : BalancesMatch s) {i : Nat} {balance : Gwei}
+    (found : s.balances.data[i]? = some balance) :
+    ∃ later, t.balances.data[i]? = some later ∧ balance.toNat ≤ later.toNat := by
+  cases hf : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials with
+  | some j =>
+    obtain ⟨⟨old, raised, before, after, value⟩, others⟩ :=
+      applyPendingDeposit_known_balances hf computed
+    by_cases here : i = j
+    · subst here
+      rw [before, Option.some.injEq] at found
+      subst found
+      exact ⟨raised, after, by omega⟩
+    · exact ⟨balance, by rw [others i here, found], Nat.le_refl _⟩
+  | none =>
+    have inside := (Array.getElem?_eq_some_iff.mp found).1
+    rcases applyPendingDeposit_new_balances hf computed holds with same | pushed
+    · exact ⟨balance, by rw [same, found], Nat.le_refl _⟩
+    · exact ⟨balance, by
+      rw [pushed, Array.getElem?_push_lt inside, ← Array.getElem?_eq_getElem inside, found],
+      Nat.le_refl _⟩
+
+/-- **The validators that pending deposits applied in turn append keep effective below balance.**
+
+Each starts with an effective balance of at most its balance.
+
+Later deposits raise only balances.
+-/
+theorem appliedDeposits_appended_effective_le {f : Fork} {s mid : BeaconState preset f}
+    {applied : List PendingDeposit}
+    (applies : applied.foldlM (applyPendingDeposit config checks) s = .ok mid)
+    (holds : BalancesMatch s) {i : Nat} (beyond : s.validators.data.size ≤ i) {v : Validator}
+    (found : mid.validators.data[i]? = some v) :
+    ∃ balance, mid.balances.data[i]? = some balance ∧
+      v.effectiveBalance.toNat ≤ balance.toNat := by
+  refine foldlM_ok_invariant_of_mem (fun now : BeaconState preset f => BalancesMatch now ∧
+      ∀ i, s.validators.data.size ≤ i → ∀ v : Validator, now.validators.data[i]? = some v →
+        ∃ balance, now.balances.data[i]? = some balance ∧
+          v.effectiveBalance.toNat ≤ balance.toNat)
+    (fun now _ t _ held ok => ⟨(applyPendingDeposit_kept ok).1 held.1, ?_⟩)
+    ⟨holds, fun i far v found => ?_⟩ applies |>.2 i beyond v found
+  · intro j far w atT
+    by_cases inside : j < now.validators.data.size
+    · have before := Array.getElem?_eq_getElem inside
+      rw [applyPendingDeposit_getElem? ok before, Option.some.injEq] at atT
+      subst atT
+      obtain ⟨balance, read, le⟩ := held.2 j far _ before
+      obtain ⟨later, readT, ge⟩ := applyPendingDeposit_balance_ge ok held.1 read
+      exact ⟨later, readT, Nat.le_trans le ge⟩
+    · exact applyPendingDeposit_appended_effective_le ok held.1 (Nat.le_of_not_lt inside) atT
+  · rw [Array.getElem?_eq_none_iff.mpr far] at found
+    cases found
+
 end EthLib.Consensus
