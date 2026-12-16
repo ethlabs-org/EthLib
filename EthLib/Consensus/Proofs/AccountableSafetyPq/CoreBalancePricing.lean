@@ -1961,4 +1961,94 @@ theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeacon
           omega
         omega
 
+/-- The base reward per increment at a total of at least `T` is at most its value at `T`. -/
+theorem perIncrement_le_floor {total perIncrement : Gwei} {T : Nat} (positive : 0 < T)
+    (floor : T ≤ total.toNat)
+    (per : getBaseRewardPerIncrement preset total = .ok perIncrement) :
+    perIncrement.toNat ≤
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt := by
+  unfold getBaseRewardPerIncrement liftArith at per
+  simp only [mapError_ok_iff, bind_ok_iff] at per
+  obtain ⟨product, productOk, quotient⟩ := per
+  obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
+  obtain ⟨-, value⟩ := Uint64.divChecked_ok_iff.mp quotient
+  rw [value, Uint64.toNat_integerSquareroot, productValue]
+  exact Nat.div_le_div_left (Nat.sqrt_le_sqrt floor) (Nat.sqrt_pos.mpr positive)
+
+/-- **From PQ, a weight bounds the attester rewards a state reads, from its floor, cap and uplift.**
+
+The weight is `max U 1` times the base reward of the cap at the floor `T`, below position `N`.
+
+The registry has at most `N` positions, and each effective balance is at most the cap.
+
+The base-reward total is at least `T`.
+
+The sets of the previous and current epochs have at most `U` candidates a seat. -/
+theorem reads_window {f : Fork} (pq : .pq ≤ f) {m : BeaconState preset f} {T U N : Nat}
+    (positive : 0 < T) (sizeN : m.validators.data.size ≤ N)
+    (capped : ∀ v ∈ m.validators.data,
+      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (floor : ∀ (config : Config) total, getBaseRewardTotal config m = .ok total →
+      T ≤ total.toNat)
+    (uplift : ∀ epoch set, (epoch = getPreviousEpoch m ∨ epoch = getCurrentEpoch m) →
+      getAttestingSet m pq epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    BlockCredits.Reads m fun j => if j < N then
+      max U 1 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+        preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+        (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt))
+      else 0 := by
+  intro index total reward target recent active ⟨config, totalOk⟩ rewardOk
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  have inside : index.toNat < m.validators.data.size := by
+    rcases recent with rfl | rfl
+    · exact BlockCredits.lt_size_of_isActiveAt_recent (.inl active)
+    · exact BlockCredits.lt_size_of_isActiveAt_recent (.inr active)
+  simp only [show index.toNat < N from Nat.lt_of_lt_of_le inside sizeN, ↓reduceIte]
+  simp only [attesterRewardAt, pq, ↓reduceDIte] at rewardOk
+  unfold getAttesterBaseReward at rewardOk
+  obtain ⟨baseReward, baseOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
+  obtain ⟨set, setOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
+  -- The base reward is the effective balance in increments, at the floor's reward per increment.
+  obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
+    have copy := baseOk
+    simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff]
+      at copy
+    obtain ⟨_, _, per, perOk, _⟩ := copy
+    exact ⟨per, perOk⟩
+  obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+  have perLe := perIncrement_le_floor positive (floor config total totalOk) perOk
+  have ebLe := capped v (Array.mem_of_getElem? found)
+  have baseLe : baseReward.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+      preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+      (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt) := by
+    rw [baseValue]
+    exact Nat.mul_le_mul (Nat.div_le_div_right ebLe) perLe
+  set W := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt)
+  split at rewardOk
+  · -- Outside the orbit the reward is the base reward.
+    simp only [pure, Except.pure, Except.ok.injEq] at rewardOk
+    subst rewardOk
+    exact baseLe.trans (Nat.le_mul_of_pos_left _ (by omega))
+  · -- In the orbit it is scaled by candidates over seats, at most `U`.
+    simp only [liftArith, mapError_ok_iff, bind_ok_iff] at rewardOk
+    obtain ⟨product, productOk, seats, seatsOk, quotient⟩ := rewardOk
+    obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
+    obtain ⟨nonzero, value⟩ := Uint64.divChecked_ok_iff.mp quotient
+    obtain ⟨-, seatsValue⟩ := Uint64.ofNatChecked_ok_iff.mp seatsOk
+    have count := uplift target set recent setOk
+    have seatsPos : 0 < set.orbit.data.size := by
+      rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | pos
+      · exact absurd (UInt64.toNat_inj.mp (by rw [seatsValue, zero]; rfl)) nonzero
+      · exact pos
+    rw [value, productValue, seatsValue]
+    calc baseReward.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
+        ≤ baseReward.toNat * (U * set.orbit.data.size) / set.orbit.data.size :=
+          Nat.div_le_div_right (Nat.mul_le_mul_left _ count)
+      _ = baseReward.toNat * U := by
+          rw [← Nat.mul_assoc, Nat.mul_div_cancel _ seatsPos]
+      _ ≤ W * max U 1 := Nat.mul_le_mul baseLe (Nat.le_max_left _ _)
+      _ = max U 1 * W := Nat.mul_comm _ _
+
 end EthLib.Consensus
