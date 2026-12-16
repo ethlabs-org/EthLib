@@ -47,4 +47,44 @@ theorem runDeepEndParts_le_call (fin : BeaconState preset .pq) (windowEnd : Epoc
     PinBranchDrift.runEndPartWeightedAt_le_sum_mul fin windowEnd _ wFall _ run
       fun z u computed member crossing => (bound z u computed member crossing).2⟩
 
+/-- A step's departure charge reads the key's effective balance at the step's input. -/
+theorem _root_.EthLib.Consensus.Step.departureCharge_amount {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) {c : DirectSafety.DepartureCharge}
+    (member : c ∈ step.departureCharges) : c.amount = effectiveAt x c.index := by
+  unfold Step.departureCharges at member
+  obtain ⟨⟨v, i⟩, inList, hit⟩ := List.mem_filterMap.mp member
+  rw [List.mem_zipIdx_iff_getElem?] at inList
+  dsimp only at hit inList
+  cases found : y.state.validators.data[i]? with
+  | none => rw [found] at hit; cases hit
+  | some next =>
+    rw [found] at hit
+    dsimp only at hit
+    split at hit
+    · rw [Option.some.injEq] at hit
+      subst hit
+      simp [effectiveAt, ← Array.getElem?_toList, inList]
+    · cases hit
+
+/-- **From PQ, a departure booked along a run reads at least the key's start, less its falls.**
+
+The charge reads the key's effective balance at its step's input.
+
+From the run's start to that input, the key falls by at most its end falls. -/
+theorem _root_.EthLib.Consensus.Run.departureCharge_amount_ge {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) {c : DirectSafety.DepartureCharge}
+    (member : c ∈ run.departureCharges) :
+    effectiveAt x c.index - run.keyEndFall c.index ≤ c.amount := by
+  induction run with
+  | nil => simp [Run.departureCharges] at member
+  | @snoc middle after pre step ih =>
+    simp only [Run.departureCharges, List.mem_append] at member
+    simp only [Run.keyEndFall]
+    rcases member with early | here
+    · have := ih early
+      omega
+    · rw [step.departureCharge_amount here]
+      have := pre.effectiveAt_sub_le_keyEndFall pq c.index
+      omega
+
 end EthLib.Consensus.Models.Network
