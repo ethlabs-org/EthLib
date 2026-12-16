@@ -70,4 +70,25 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
       · exact absurd atFork (fell pq)
       · exact absurd before.1 entered
 
+
+/-- **A processed attestation targets the epoch of its slot, and its slot is not after the state.**
+
+`process_attestation` checks both at every fork. -/
+theorem processAttestation_slot {fork : Fork} {state after : BeaconState preset fork}
+    {parentSlot : Slot}
+    {attestation : Attestation preset fork}
+    (ok : processAttestation config checks state parentSlot attestation = .ok after) :
+    attestation.data.target.epoch = computeEpochAtSlot preset attestation.data.slot ∧
+      attestation.data.slot.toNat ≤ state.slot.toNat := by
+  by_cases altair : .altair ≤ fork
+  · rw [processAttestation_of_altair altair, processAttestationAltair_eq_ok_iff] at ok
+    obtain ⟨⟨-, target, early, -⟩, -⟩ := ok
+    exact ⟨target, by omega⟩
+  · simp only [processAttestation, altair, ↓reduceDIte, bind_ok_iff] at ok
+    obtain ⟨u1, -, u2, slotEpoch, earliest, earliestOk, u3, early, -⟩ := ok
+    rw [ensure_ok_iff] at slotEpoch early
+    simp only [liftAccessor, liftArith, mapError_ok_iff, Uint64.addChecked_ok_iff] at earliestOk
+    have := UInt64.le_iff_toNat_le.mp early
+    exact ⟨slotEpoch, by omega⟩
+
 end EthLib.Consensus.DirectSafety
