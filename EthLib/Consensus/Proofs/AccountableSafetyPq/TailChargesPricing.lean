@@ -701,13 +701,20 @@ It runs from `reset`, which carries the deposit churn of the slot's start, to `d
 carry the slot's end keeps. A slot without an epoch records no deposit event. -/
 theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork)
+    (holds : Invariant m.state)
     {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events) :
-    (∀ e ∈ events, e.source ≠ .deposits) ∨
+    (∀ e ∈ events, e.source ≠ .deposits) ∧ (∃ final : BeaconState preset m.fork,
+        n = ⟨m.fork, final⟩ ∧ ∀ electra : .pectra ≤ m.fork,
+          final.depositBalanceToConsume electra = m.state.depositBalanceToConsume electra) ∨
       ∃ (electra : .pectra ≤ m.fork) (reset deposited final : BeaconState preset m.fork),
         processPendingDeposits config checks reset electra = .ok deposited ∧
-        (∀ e ∈ events, e.source = .deposits →
-          e.before = ⟨m.fork, reset⟩ ∧ e.after = ⟨m.fork, deposited⟩) ∧
+        events.filter (fun e => e.source = .deposits) =
+          [⟨.deposits, ⟨m.fork, reset⟩, ⟨m.fork, deposited⟩,
+            consumedDeposits reset deposited electra, 0⟩] ∧
+        m.state.validators.data.size ≤ reset.validators.data.size ∧
         reset.depositBalanceToConsume electra = m.state.depositBalanceToConsume electra ∧
+        reset.slot = m.state.slot ∧ BalancesMatch reset ∧ ExitsOrdered reset ∧
+        RegistryLifecycleTo config.PQ_FORK_EPOCH reset n.state ∧
         n = ⟨m.fork, final⟩ ∧
         final.depositBalanceToConsume electra = deposited.depositBalanceToConsume electra := by
   have electra : .pectra ≤ m.fork := Nat.le_trans (by decide) pq
@@ -717,7 +724,7 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
   have crossed := StakeFall.upgradeBalanceReplay_of_pq (config := config) (checks := checks)
     (s := ⟨m.fork, advanced⟩) pq
   subst nEq
-  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, _⟩
+  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
   · obtain ⟨middle, -, recorded, replayOk, -, -, -, beforeOk⟩ :=
       epochBalanceReplay_result_before run.cached run.epoched epochOk
     have stepEvents := Step.balanceEvents_epoch_slot ok run.cachedOk run.liftedNextOk last replayOk
@@ -757,17 +764,44 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
     have cachedCarry : run.cached.depositBalanceToConsume = m.state.depositBalanceToConsume := by
       obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
       rw [written]
-    refine .inr ⟨electra, before, next, _, edge, fun e member source => ?_,
-      by rw [first, cachedCarry], rfl, ?_⟩
-    · rw [split] at member
-      simp only [List.mem_append, List.mem_singleton] at member
-      rcases member with (reward | slash) | pending
-      · rcases recordedSources e reward with s | s | s <;> rw [s] at source <;> cases source
-      · rw [slash] at source; cases source
-      · simp only [electra, ↓reduceDIte, List.mem_cons, List.not_mem_nil, or_false] at pending
-        rcases pending with rfl | rfl
-        · exact ⟨rfl, rfl⟩
-        · cases source
+    have life := (Step.slot ok).balanceEvents_lifecycle_pq holds pq replayed
+    have slot : before.slot = m.state.slot := by
+      have one := head.transport (fun (first second : BeaconState preset m.fork) =>
+          second.slot = first.slot) (fun _ => rfl) (fun one two => Eq.trans two one)
+        fun _ _ _ _ done => (EpochStage.action_cases.mp done).slot_eq
+      rw [one, (frame_processSlot run.cachedOk).slot]
+    -- From Heze the eth1 reset keeps the state, so the pass starts where the slashings end.
+    have resetEq : epoch.slashed = before := by
+      have edge := epoch.resetOk
+      simp only [EpochStage.Edge, show ¬ m.fork < .hegota from
+        Nat.not_lt.mpr (Nat.le_trans (by decide) pq), ↓reduceDIte] at edge
+      exact edge
+    have slashMember : (⟨.slashings, ⟨m.fork, epoch.registered⟩, ⟨m.fork, epoch.slashed⟩, 0,
+        epoch.limit⟩ : BalanceEvent preset) ∈ epoch.recorded ++
+          [⟨.slashings, ⟨m.fork, epoch.registered⟩, ⟨m.fork, epoch.slashed⟩, 0, epoch.limit⟩] ++
+          (if electra : .pectra ≤ m.fork then
+            [⟨.deposits, ⟨m.fork, before⟩, ⟨m.fork, next⟩, consumedDeposits before next electra, 0⟩,
+              ⟨.consolidations, ⟨m.fork, next⟩, ⟨m.fork, middle⟩,
+                consumedConsolidations next middle electra,
+                consumedConsolidations next middle electra⟩] else []) := by simp
+    have depositMember : (⟨.deposits, ⟨m.fork, before⟩, ⟨m.fork, next⟩,
+        consumedDeposits before next electra, 0⟩ : BalanceEvent preset) ∈ epoch.recorded ++
+          [⟨.slashings, ⟨m.fork, epoch.registered⟩, ⟨m.fork, epoch.slashed⟩, 0, epoch.limit⟩] ++
+          (if electra : .pectra ≤ m.fork then
+            [⟨.deposits, ⟨m.fork, before⟩, ⟨m.fork, next⟩, consumedDeposits before next electra, 0⟩,
+              ⟨.consolidations, ⟨m.fork, next⟩, ⟨m.fork, middle⟩,
+                consumedConsolidations next middle electra,
+                consumedConsolidations next middle electra⟩] else []) := by simp [electra]
+    rw [← split] at slashMember depositMember
+    have matched := (life _ slashMember).2.1
+    rw [resetEq] at matched
+    obtain ⟨ordered, -, grown, lifeTo⟩ := life _ depositMember
+    refine .inr ⟨electra, before, next, _, edge, ?_, grown.size_le,
+      by rw [first, cachedCarry], slot, matched, ordered, lifeTo, rfl, ?_⟩
+    · rw [split, List.filter_append, List.filter_append,
+        List.filter_eq_nil_iff.mpr fun e member same => by
+          rcases recordedSources e member with s | s | s <;> simp_all]
+      simp [electra]
     · rw [advancedEq]
       show run.epoched.depositBalanceToConsume electra = _
       rw [third]
@@ -776,7 +810,10 @@ theorem slot_deposits_pq {checks : SignatureChecks} {m n : ForkedBeaconState pre
       simp [Step.balanceEvents, run.cachedOk, run.liftedNextOk, inside, advancedOk, crossed,
         pure, Except.pure, bind, Except.bind]
     rw [Except.ok.inj (replayed.symm.trans stepEvents)]
-    intro e member
-    cases member
+    refine ⟨fun e member => (by cases member), advanced, rfl, fun electra => ?_⟩
+    obtain ⟨_, written⟩ := processSlot_ok run.cachedOk
+    rw [advancedEq]
+    show run.epoched.depositBalanceToConsume electra = _
+    rw [same, written]
 
 end EthLib.Consensus
