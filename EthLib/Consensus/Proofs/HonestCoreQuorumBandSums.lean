@@ -27,6 +27,8 @@ A member of `H` in the last slot's committees pays at most three times its rise 
 - `upOf`, `downOf`: a member's rise and fall over two hops.
 - `charge_le_dir`: the six charges of the `e + 2` margin, in `upOf` and `downOf`.
 - `quorum_next_epoch_charged`, `quorum_two_epochs_charged`: the two cases with the charge bounded.
+- `upOf_le`, `fallFirst_le`, `downOf_le`: a member's rise and fall over the two hops of a tail.
+  Each costs one window term, read from task 381's ledgers through task 457's position bounds.
 
 `quorum_of_genesis_band` and `quorum_of_genesis_top` stay as they are.
 -/
@@ -35,7 +37,7 @@ A member of `H` in the last slot's committees pays at most three times its rise 
 
 namespace EthLib.Consensus
 
-open Base Uint64 Models
+open Base Uint64 Models DirectSafety
 
 variable {preset : Preset} {fork : Fork} {config : Config}
 
@@ -300,5 +302,110 @@ theorem quorum_two_epochs_charged (lookahead : preset.MIN_SEED_LOOKAHEAD = 1)
     exact ⟨⟨member.1.1.1, member.1.2⟩, member.2⟩
   exact goal.trans (Nat.mul_le_mul_left 3 (stake_mono more))
 
+
+/-! ## Each member's rise and fall over the two hops, from the ledgers -/
+
+/-- **From PQ, a position's rise over two hops of a tail costs one window term.**
+
+The hops run from `x` to `s` to the tail's end `t`.
+
+Each part of the rise is a rise to the end of a run from a state of the tail.
+
+So it is at most the position's credits, the window term, its surplus at `x` and its excess. -/
+theorem upOf_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    {i : Nat} (insideX : i < x.state.validators.data.size)
+    {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : (pre.append rest).balanceEvents high = .ok events) :
+    (effectiveAt s i - effectiveAt x i) + (effectiveAt t i - effectiveAt s i) ≤
+      StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
+        conversionExcess i (pre.append rest) := by
+  have insideS : i < s.state.validators.data.size :=
+    Nat.lt_of_lt_of_le insideX (registryGrows_of_chainSteps pre.chainSteps)
+  -- From `x` to the end.
+  have whole := position_rise_converted genesis history .nil (pre.append rest) pq caps bands
+    insideX cover (by rw [Run.nil_append]; exact replayed)
+  rw [Run.nil_append] at whole
+  -- From `s` to the end.
+  have last := position_rise_converted genesis history pre rest pq caps bands insideS cover replayed
+  -- From `x` to `s`, inside the tail's replay.
+  have coverS : (getCurrentEpoch s.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨inner, innerOk, -⟩ := history.balanceEvents_bounded pre genesis high
+  have first := position_rise_converted genesis history .nil pre pq caps bands insideX coverS
+    (by rw [Run.nil_append]; exact innerOk)
+  rw [Run.nil_append] at first
+  have credits := credits_middle_le genesis history .nil pre rest
+    (by rw [Run.nil_append]; exact replayed) innerOk i
+  have excess := conversionExcess_append i pre rest
+  omega
+
+/-- The entry condition of `position_fall_between` for position `i` on runs from `x` to `t`. -/
+def FallEntry {checks : SignatureChecks} (x t : ForkedBeaconState preset) (i : Nat) : Prop :=
+  ∀ {R : ForkedBeaconState preset}, Run config checks x R → Run config checks R t →
+    getCurrentEpoch R.state = getCurrentEpoch t.state →
+    i < R.state.validators.data.size ∧ (∀ w, R.state.validators.data[i]? = some w →
+      getCurrentEpoch R.state < w.withdrawableEpoch ∧
+        (w.slashed = true → getCurrentEpoch R.state < w.exitEpoch)) ∧
+      R.state.RegistryWithinLimit
+
+/-- **From PQ, a position's fall over the first hop, inside a tail's replay.**
+
+The fall from `x` to `s` is at most its penalties and partials in the tail's replay.
+
+It adds the window term and its opening deficit at `x`. -/
+theorem fallFirst_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    {i : Nat} (insideX : i < x.state.validators.data.size)
+    {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : (pre.append rest).balanceEvents high = .ok events)
+    (entryS : FallEntry (config := config) (checks := checks) x s i) :
+    effectiveAt x i - effectiveAt s i ≤ StakeFall.penalties i events +
+      StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i := by
+  have coverS : (getCurrentEpoch s.state).toNat ≤ high + 1 :=
+    Nat.le_trans (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) cover
+  obtain ⟨inner, innerOk, -⟩ := history.balanceEvents_bounded pre genesis high
+  have first := position_fall_between genesis history .nil pre pq caps bands insideX coverS
+    (by rw [Run.nil_append]; exact innerOk) (fun one two same => entryS one two same)
+  obtain ⟨pen, par⟩ := charged_middle_le genesis history .nil pre rest
+    (by rw [Run.nil_append]; exact replayed) innerOk i
+  omega
+
+/-- **From PQ, a position's fall over two hops of a tail costs one window term.**
+
+The hops run from `x` to `s` to the tail's end `t`.
+
+Each part of the fall is a fall from a state of the tail to the end of a run.
+
+So it is at most the position's penalties, partials, the window term and its deficit at `x`. -/
+theorem downOf_le {checks : SignatureChecks} {g x s t : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pre : Run config checks x s) (rest : Run config checks s t)
+    (pq : .pq ≤ x.fork) (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    {i : Nat} (insideX : i < x.state.validators.data.size)
+    {high : Nat} (cover : (getCurrentEpoch t.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)}
+    (replayed : (pre.append rest).balanceEvents high = .ok events)
+    (entryS : FallEntry (config := config) (checks := checks) x s i)
+    (entryT : FallEntry (config := config) (checks := checks) x t i) :
+    (effectiveAt x i - effectiveAt s i) + (effectiveAt s i - effectiveAt t i) ≤
+      StakeFall.penalties i events + StakeFall.partials i events + StakeFall.windowTerm preset +
+        openingDeficitAt x i := by
+  have insideS : i < s.state.validators.data.size :=
+    Nat.lt_of_lt_of_le insideX (registryGrows_of_chainSteps pre.chainSteps)
+  have firstHop := fallFirst_le genesis history pre rest pq caps bands insideX cover replayed entryS
+  -- From `x` to the end.
+  have whole := position_fall_between genesis history .nil (pre.append rest) pq caps bands insideX
+    cover (by rw [Run.nil_append]; exact replayed) (fun one two same => entryT one two same)
+  -- From `s` to the end.
+  have last := position_fall_between genesis history pre rest pq caps bands insideS cover replayed
+    (fun one two same => entryT one two same)
+  omega
 
 end EthLib.Consensus
