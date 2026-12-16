@@ -29,6 +29,8 @@ A member of `H` in the last slot's committees pays at most three times its rise 
 - `quorum_next_epoch_charged`, `quorum_two_epochs_charged`: the two cases with the charge bounded.
 - `upOf_le`, `fallFirst_le`, `downOf_le`: a member's rise and fall over the two hops of a tail.
   Each costs one window term, read from task 381's ledgers through task 457's position bounds.
+- `sum_riseCharge_le`, `sum_fallCharge_le`: the members' charges, within the priced terms.
+- `quorum_of_genesis_band_sums`: the quorum from one margin at `x`, with the priced terms.
 
 `quorum_of_genesis_band` and `quorum_of_genesis_top` stay as they are.
 -/

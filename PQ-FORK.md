@@ -670,6 +670,63 @@ No control witnesses that the premises hold together on a run; the entry is in t
 
 Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its statement.
 
+## The band form of the honest core quorum reads its movement along the run (pq-orbit-swarm task 497)
+
+**Status: proved with open premises; a sibling of `quorum_of_genesis_band` and `quorum_of_genesis_top`, which are unchanged; `CreditsWithin` and `PartialsWithin` are premises, owned by task 494; `PenaltiesWithin` and `BlockCreditWithin` have task 459's producers under their pricing inputs; `AnchorRegistryRoom` is a premise, shared with task 381; `HonestUnslashed` is the honesty model; the margin is a premise checked at `x`; not witnessed.**
+Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
+`Proofs/HonestCoreQuorumBandSums.lean` (new) adds `quorum_of_genesis_band_sums`, which discharges the movement premise of the band form with the priced terms of task 457, read along the run.
+
+### What the bound gives
+
+**A 32 ETH core needs 76.58% honest stake at carry 0, down from 99.2% under `quorum_of_genesis_sums`, and the bound gives a share at the carry bound (78.33%).**
+**A capped core needs 70.34%.** Both rows take `B` priced at the 32 ETH registry's `N` = 1,060,864 and `U` = 1,036.
+These are gaps in what is proved, not runs that break the quorum.
+
+| Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | 512 ETH | carry bound |
+|---|---|---|---|---|---|---|---|
+| **headline** (`table`) | 1,883.32 ETH | **5,489, 76.58%** | 5,500, 76.73% | 5,615, 78.33% | **5,042, 70.34%** | 5,043, 70.35% | 5,044, 70.37% |
+| conditional on task 492 (`table_492`) | 379.50 ETH | 5,443, 75.93% | 5,453, 76.07% | 5,569, 77.69% | 5,042, 70.34% | 5,042, 70.34% | 5,044, 70.37% |
+
+Both rows charge task 459's headline penalty price `Pen` = 975,289,095,954 Gwei once and take `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
+The headline `B` is task 459's four-orbit price (`proposerWindow_mainnet`), conditional on `Orb` covering the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `flagCreditsWithin_of_orbit`.
+The task 492 row takes `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift (`Run.proposerCredits_le_attesting_cap`), conditional on its `floor` and `uplift` premises.
+
+### The margin
+
+```text
+2·S(C₁) + 2(E + cc) + 3·Top + w·(2·(|C₁ \ H| + CORE_SIZE) + |H| + 3N)
+  + 3·(Cred + B + openingSurplus x) + (Pen + Par + positionsDeficit x) ≤ 3·S(H)
+```
+
+Here `C₁` is `x`'s core of `e + 1`, `H` its honest members, `N` = 256 the members of a slot's committees and `w` = `StakeFall.windowTerm`, 1.5 ETH on mainnet.
+A member outside `H` pays twice its rise, a member of `H` once its fall, and a member of `H` in the last slot's committees three times its rise besides (`charge_le_dir`).
+The `CORE_SIZE` term counts the members the update at `e` may admit, whose identity `x` cannot know.
+
+**The window term is `w` per member and direction, not `2w`.** `upOf_le` bounds the rise over the two hops `x → s → t` by three bounds of `position_rise_converted`, each a rise to the end of a run with one window term: from `x`, from `s`, and from `x` to `s`.
+Whatever signs the hops have, the sum of their rises is one of those three or 0: a rise in both hops telescopes to the rise from `x`, and a rise in one hop is that hop's rise.
+`downOf_le` does the same for the fall with `position_fall_between`.
+Task 471's `d = 2w` bounds `natDist` per hop, which charges a member that rises in one hop and falls in the other for both; the directional form charges each member only the direction the quorum reads.
+
+**The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred`, `B` and the opening surplus bound the whole tail's credits, so they bound the rises of any set of members at once (`sum_riseCharge_le`).
+The quorum reads the rises with coefficient 2 outside `H` and 3 for the honest members in the committees, on disjoint sets, so the aggregate is charged at the larger coefficient, 3.
+3 comes from the first hop of an honest committee member, which `quorum_of_genesis_band` also charges three times (its `charge_le`); a tighter split would need that hop's favorable movement carried.
+The falls are read only on `H`, once, so `Pen + Par + positionsDeficit` is charged once (`sum_fallCharge_le`).
+
+### Why the fixed-`d` form gave 99.2%
+
+`quorum_of_genesis_band` bounds each member's movement by `d v`, fixed before the run, so `d v` must cover that member's worst run and the margin adds every member's worst case. Two causes keep that form from the priced terms:
+- Terms bounded only in aggregate over a tail, the proposer credits `B`, the whistleblower shares, the orbit uplift and `Cred`, have no per-member bound, so each member's `d v` takes them in full: 7,168 times where this form charges them three times.
+- `natDist` charges the falls of the members outside `H` as well as their rises, which the quorum does not need.
+
+Task 457's `quorum_of_genesis_sums` avoids the first by bounding `R` and `F` over subsets, but charges the band of the whole core 16 times; this form charges each member's band once, at its coefficient.
+
+### Controls
+
+`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`: `sources` reads `B` and `Pen` from their theorems; `table` and `table_492` decide each cell's smallest honest count and the count below it, by `decide +kernel`.
+They check arithmetic only. No control witnesses that the premises hold together on a run.
+
+Old → new: no existing statement changes.
+
 ## With drift, the honest core quorum bound needs 99.2% of a 32 ETH core and gives no share at the carry bound (pq-orbit-swarm task 457)
 
 **Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le_of_room` (`penaltiesWithin_of_genesis`) under its pricing inputs; `PartialsWithin` and `CreditsWithin` are premises, owned by task 494; the flag part of `BlockCreditWithin` follows from task 459's `Run.stepSum_le_window_orbit` (`flagCreditsWithin_of_orbit`), and its whistleblower part from `blockWhistleblower_le` at the window's count of newly slashed; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
@@ -767,6 +824,7 @@ The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH cor
 The capped core keeps about 12.9 million ETH of slack at full honesty.
 The figures are arithmetic witnesses on these constants, not reached states.
 The sibling `quorum_of_genesis_band` charges each member's movement once, and a 32 ETH core needs about 81% to 82% there ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)). This entry leaves `quorum_of_genesis_top` unchanged.
+With the priced terms read along the run, `quorum_of_genesis_band_sums` needs 76.58% at carry 0 ([task 497](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497)).
 The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it feeds `quorum_of_genesis_band`'s `moves` from the same window ledger, with no new premise.
 
 ### Premises
@@ -1662,6 +1720,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
+| [Honest core quorum, movement along the run](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) (pq-orbit-swarm task 497) | `quorum_of_genesis_band_sums`, `quorum_next_epoch_charged`, `quorum_two_epochs_charged` | not yet witnessed; `CreditsWithin` and `PartialsWithin` are open premises (pq-orbit-swarm task 494); `sources`, `table` and `table_492` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
 | [Queue opening credit](#the-departure-churns-count-from-each-queues-opening-epoch-pq-orbit-swarm-task-483) (pq-orbit-swarm task 483) | `coreMembershipLawPqNet`, `accountableDriftBoundPqNet`, `accountable_share_direct_net` | not yet witnessed; the premises are those of `accountableDriftBoundPq`. `queueCredit_mainnet` and `queueOverfill_mainnet` check arithmetic only |
