@@ -53,7 +53,7 @@ epochSyncCommittees_validators:
 
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
-**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is not covered at its own 1,036 candidates a seat. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
+**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is covered at its own 1,036 candidates a seat only under the labelled orbit balance scenario; priced at the cap it stays a gap. Everything is in `AccountableSafetyPq/TailChargesPricing.lean` and `AccountableSafetyPq/OrbitBalanceScenario.lean`.
 
 ### The headroom charge
 
@@ -97,7 +97,23 @@ The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at m
 
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Those values come from the reference registry, which does not bound later candidates, so every row is conditional on them. The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10, and at U = 16 it is 49 epochs (`tailChargesRowSeats_mainnet`).
 
-**The 32 ETH orbit row is not covered.** At its own 1,036 candidates a seat, the orbit priced at the cap makes the zero-leak price about 4,846,563 ETH against its room of 371,506 ETH. That is a gap in what is proved, caused by pricing the orbit at the cap with U = 1,036. The Lean statements also decide the capped ring's price at W = 967, 220,110 ETH with no leak and a tolerance of 11 epochs. Those are a cross-state comparison, the capped ring's price against the 32 ETH orbit's room, and cover no row.
+**The 32 ETH orbit row is not covered at the cap.** At its own 1,036 candidates a seat, the orbit priced at the cap makes the zero-leak price about 4,846,563 ETH against its room of 371,506 ETH. That is a gap in what is proved, caused by pricing the orbit at the cap with U = 1,036. The Lean statements also decide the capped ring's price at W = 967, 220,110 ETH with no leak and a tolerance of 11 epochs. Those are a cross-state comparison, the capped ring's price against the 32 ETH orbit's room, and cover no row.
+
+### The orbit at its own balance (pq-orbit-swarm task 502)
+
+`OrbitBalanceScenario` (`AccountableSafetyPq/OrbitBalanceScenario.lean`) is the labelled scenario that prices the orbit at its own balance. Along the tail, at every state and for every attesting set it holds, every validator active at the set's epoch and outside its core has effective balance at most `b`. The orbit is drawn from the active validators outside the core, so this bounds the candidate pool of every draw. It is stated on active validators rather than on the candidate list because a member drawn into an orbit can be slashed after the draw and before its rewards are read: it stays in the set and remains reward-eligible, but it is no longer a candidate. **The scenario fails as soon as any active validator outside the core holds more than `b` during the tail, for example after a switch to compounding and a consolidation.** It is a scenario premise, not a protocol fact.
+
+`orbitWeight_le_orbitSize_of_scenario` bounds the previous epoch's orbit weight by `ORBIT_SIZE * b`. `Run.penalties_positions_le`, `Run.penalties_keys_le` and `Run.balanceChargesCap_le_priced` are the `O = ORBIT_SIZE * MAX_EFFECTIVE_BALANCE_ELECTRA` corollaries of `_of_orbit` forms with an orbit weight `O`, with their statements unchanged. `Run.balanceChargesCap_le_priced_scenario` is the headline at `O = ORBIT_SIZE * b`.
+
+The rows are the headline's price at the reference state with the orbit at `b`, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`, with the observed terms 0 (pq-orbit-swarm task 495 owns them). Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U = 1,036) at each state that splits the tail. `tailChargesRowMainnetAt U n L b` is `tailChargesRowMainnet` with the orbit balance as a parameter; the landed rows are its cap case (`tailChargesRowMainnet_eq_at`).
+
+| row (twice the headline's price at the reference state, ETH) | price | room |
+|---|---|---|
+| 32 ETH orbit, `b` = 32 ETH, U = 1,036, W = 967, no leak (`tailChargesRowOrbitBalance_mainnet`) | 252,449.62 | 371,506 ✓ |
+| largest `b` that fits, same row (`tailChargesRowOrbitBalance_bounds_mainnet`) | `b` = 84.244610732 ETH fits, one Gwei more does not | 371,506 |
+| longest leak at `b` = 32 ETH, same row (`leakToleranceOrbitBalance_mainnet`) | 8 epochs fit, 9 do not | 371,506 |
+
+The cap-priced 32 ETH orbit row stays a gap: at the cap the zero-leak price is about 4,846,563 ETH, so the bound gives no share of the 371,506 ETH room. The capped ring's row is unchanged.
 
 ### Not yet priced
 
@@ -218,11 +234,12 @@ Below the cap, credits stay in full, and the deposit and consolidation credits a
 - `BlockCredits.attestation_credit_members` weighs only the members of the target epoch's attesting set. At PQ `processAttestation` writes flags only for `get_attesting_indices`, which are cut from the target epoch's attesting set (`getAttestingSet_of_getAttestingIndices`; `specs/_features/pq/beacon-chain.md` at ca2ef0242, `process_attestation` lines 2433–2490 and `get_attesting_set` lines 1293–1315).
 - `Run.stepSum_le_flags_of` generalizes the flag telescope to a weight that may read the state and the target epoch. The landed `Run.stepSum_le_flags` is its constant-weight corollary, with its statement unchanged. `Run.stepSum_le_attesting` prices a step quantity per epoch, `Step.blockRewardCredits_paid_attesting` instantiates it for block reward credits, and `Run.proposerCredits_le_attesting` bounds a run's proposer credits by `(2 + n)` lists of `(CORE_SIZE · w0 + ORBIT_SIZE · max U 1 · balanceRewardAt orbitCap) · flagWeightTotal`. `Run.proposerCredits_le_attesting_cap` is its headline at `orbitCap = MAX_EFFECTIVE_BALANCE_ELECTRA`, with the orbit-balance premise discharged by the effective-balance cap.
 - `slot_flagSum_attesting` drops at most the previous epoch's attesting-weighted list at a boundary, and nothing inside an epoch. `reads_attesting` prices core members at the cap and orbit members at `U` times the balance reward of `orbitCap`.
-- Mainnet figures (`proposerTight_mainnet`, Gwei): at the common reference pair the per-epoch form is 243,544.38 ETH at W = 860 and 273,775.53 ETH at W = 967. The capped ring row, with its own `N = 16,600` and `U = 10`, goes 2,682.51, 2,038.68, 1,332.99 ETH as the three tightenings apply. The 32 ETH orbit row, with `N = 1,060,864` and `U = 1,036`, goes 3,469.30 ETH and then 2,043.84 ETH conditional on an orbit-balance premise nobody discharges yet; the headline prices it at the cap, 91,934.28 ETH. Two epochs at the reference pair go 1,883.32, 1,130.14, 756.09, 379.50 ETH.
+- Mainnet figures (`proposerTight_mainnet`, Gwei): at the common reference pair the per-epoch form is 243,544.38 ETH at W = 860 and 273,775.53 ETH at W = 967. The capped ring row, with its own `N = 16,600` and `U = 10`, goes 2,682.51, 2,038.68, 1,332.99 ETH as the three tightenings apply. The 32 ETH orbit row, with `N = 1,060,864` and `U = 1,036`, goes 3,469.30 ETH and then 2,043.84 ETH. pq-orbit-swarm task 502's `Run.proposerCredits_le_attesting_scenario` discharges the orbit-balance premise from `OrbitBalanceScenario` at `b` = 32 ETH, and `proposerTightScenario_mainnet` decides the row. The headline prices it at the cap, 91,934.28 ETH, with no scenario. Two epochs at the reference pair go 1,883.32, 1,130.14, 756.09, 379.50 ETH.
 
-Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Their values come from the row's reference registry, which does not bound later candidates, so the rows are conditional on them. Only the orbit-balance premise is removed by the `_cap` form. At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
+Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Their values come from the row's reference registry, which does not bound later candidates, so the rows are conditional on them. The `_cap` form removes the orbit-balance premise; task 502's scenario form removes it at the row's own balance. At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
 
 - Against task 481's rooms, the capped ring's proposer credits take 0.16% of 809,778 ETH and the 32 ETH orbit row's 24.75% of 371,506 ETH. Only this term is measured against those rooms; the other tail charges are pq-orbit-swarm task 494's.
+- The 32 ETH orbit row under the scenario is 2,043.84 ETH, 0.55% of its room, at its own `N = 1,060,864` and `U = 1,036` (`proposerTightScenario_mainnet`). The scenario fails as soon as any active validator outside the core holds more than 32 ETH during the tail. The proposer row assumes nothing about `BlockCreditWithin`, because it is task 492's bound on the credits blocks actually pay, not on task 457's `flagCredit`.
 
 ## The exited accountable keys count once in the a priori bound (pq-orbit-swarm task 490)
 
