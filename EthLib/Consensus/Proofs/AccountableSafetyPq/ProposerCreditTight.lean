@@ -547,13 +547,12 @@ theorem attestation_rises_le_flags_attesting {f : Fork} (pq : .pq ≤ f)
     {checks : SignatureChecks} {s t : BeaconState preset f} {att : Attestation preset f}
     {parent : Slot} (ok : processAttestation config checks s parent att = .ok t)
     (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Epoch → Nat → Nat) {count : Nat}
-    (big : 2 ^ 64 ≤ count) (members : BlockCredits.MembersActive s)
-    (reads : BlockCredits.ReadsMembers s pq base) :
+    (big : 2 ^ 64 ≤ count) (reads : BlockCredits.ReadsMembers s pq base) :
     (∑ i ∈ S, (actualBalanceAt ⟨f, t⟩ i - actualBalanceAt ⟨f, s⟩ i)) * 448 +
         BlockCredits.recentFlagSumEpoch s (Nat.le_trans (by decide) pq) base count ≤
       BlockCredits.recentFlagSumEpoch t (Nat.le_trans (by decide) pq) base count := by
   obtain ⟨proposer, credit, -, ledger, flags⟩ := BlockCredits.attestation_credit_members pq ok
-  have paid := flags base big members reads
+  have paid := flags base big reads
   have denominator : (WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) *
       WEIGHT_DENOMINATOR.toNat / PROPOSER_WEIGHT.toNat = 448 := by decide
   rw [denominator] at paid
@@ -636,9 +635,8 @@ theorem attestations_rises_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {check
     ∀ (atts : List (Attestation preset f)) {pre post : BalanceReplay preset f},
       atts.foldlM (fun pre att => recordBalance .rewards (limits att)
         (processAttestation config checks · parent att) pre) pre = .ok post →
-      BlockCredits.MembersActive pre.1 →
-        BlockCredits.ReadsAttesting pre.1 pq (attestingBase (capRewardAt preset T)
-          (max U 1 * balanceRewardAt preset T orbitCap) pre.1) →
+      BlockCredits.ReadsAttesting pre.1 pq (attestingBase (capRewardAt preset T)
+        (max U 1 * balanceRewardAt preset T orbitCap) pre.1) →
       ∃ added, post.2 = pre.2 ++ added ∧
         (added.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
             BlockCredits.recentFlagSumEpoch pre.1 (Nat.le_trans (by decide) pq)
@@ -648,10 +646,10 @@ theorem attestations_rises_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {check
               (attestingBase (capRewardAt preset T)
                 (max U 1 * balanceRewardAt preset T orbitCap) post.1) count ∧
         post.1.validators = pre.1.validators ∧ post.1.slot = pre.1.slot ∧ SetsKept pre.1 post.1
-  | [], pre, post, ok, _, _ => by
+  | [], pre, post, ok, _ => by
     cases ok
     exact ⟨[], by simp, by simp, rfl, rfl, SetsKept.refl _⟩
-  | att :: rest, pre, post, ok, members, reads => by
+  | att :: rest, pre, post, ok, reads => by
     simp only [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨middle, first, tail⟩ := ok
     simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at first
@@ -659,10 +657,9 @@ theorem attestations_rises_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {check
     have validators := (processAttestation_registry computed).1
     have slot := (frame_processAttestation computed).slot
     have sets := setsKept_processAttestation computed
-    have step := attestation_rises_le_flags_attesting pq computed S fits _ big members reads.2
+    have step := attestation_rises_le_flags_attesting pq computed S fits _ big reads.2
     obtain ⟨added, split, flags, validators', slot', sets'⟩ :=
       attestations_rises_le_flags_attesting pq parent limits S fits big rest tail
-        (membersActive_of_same validators slot sets members)
         (readsAttesting_of_same pq validators slot sets reads)
     refine ⟨⟨.rewards, ⟨f, pre.1⟩, ⟨f, after⟩, credit, debit⟩ :: added, ?_, ?_,
       validators'.trans validators, slot'.trans slot, sets.trans sets'⟩
@@ -761,13 +758,12 @@ theorem operationsInput_kept_attesting {fork : Fork} {engine : ExecutionEngine p
     {s input : BeaconState preset fork} {block : BeaconBlock preset fork}
     (started : OperationsInput config checks engine s block input)
     {coreW orbW : Nat} {pq : .pq ≤ fork}
-    (reads : BlockCredits.ReadsAttesting s pq (attestingBase coreW orbW s))
-    (members : BlockCredits.MembersActive s) :
+    (reads : BlockCredits.ReadsAttesting s pq (attestingBase coreW orbW s)) :
     BlockCredits.ReadsAttesting input pq (attestingBase coreW orbW input) ∧
-      BlockCredits.MembersActive input ∧ BlockCredits.FlagKeeps s input := by
+      BlockCredits.FlagKeeps s input := by
   have steady := BlockCredits.steady_operationsInput started
   have sets := setsKept_operationsInput started
-  exact ⟨steady_readsAttestingState steady sets reads, steady.membersActive sets members,
+  exact ⟨steady_readsAttestingState steady sets reads,
     BlockCredits.FlagKeeps.of_flags (frame_operationsInput started).toFrame.registryGrows
       (flags_operationsInput started)⟩
 
@@ -784,7 +780,7 @@ theorem block_rewards_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {checks : S
     (big : 2 ^ 64 ≤ count)
     (reads : BlockCredits.ReadsAttesting s pq
       (attestingBase (capRewardAt preset T) (max U 1 * balanceRewardAt preset T orbitCap) s))
-    (members : BlockCredits.MembersActive s) (sized : ParticipationMatches s) :
+    (sized : ParticipationMatches s) :
     ((post.2.filter fun e => decide (e.source = .rewards)).map
         fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
         BlockCredits.recentFlagSumEpoch s (Nat.le_trans (by decide) pq)
@@ -815,7 +811,7 @@ theorem block_rewards_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {checks : S
       by simp only [gloas, ↓reduceDIte]; exact parent, headerOk,
       by simp only [bellatrix, ↓reduceDIte]; exact executionOk, revealOk,
       by simp only [notHeze, ↓reduceDIte, pure, Except.pure]⟩
-  obtain ⟨readsV, membersV, flagsV⟩ := operationsInput_kept_attesting started reads members
+  obtain ⟨readsV, flagsV⟩ := operationsInput_kept_attesting started reads
   let KF := fun a b : BeaconState preset f => BlockCredits.Kept a b ∧ BlockCredits.FlagKeeps a b
   have keptProposed := recordFold_rel .slashings _ _ KF
     (fun a => ⟨BlockCredits.Kept.refl a, BlockCredits.FlagKeeps.refl a⟩)
@@ -832,9 +828,8 @@ theorem block_rewards_le_flags_attesting {f : Fork} (pq : .pq ≤ f) {checks : S
   obtain ⟨⟨keptP, flagsP⟩, addedP, splitP, sourcesP⟩ := keptProposed
   obtain ⟨⟨keptA, flagsA⟩, addedA, splitA, sourcesA⟩ := keptAttested
   have readsA := Kept.readsAttesting' keptA pq (Kept.readsAttesting' keptP pq readsV)
-  have membersA := keptA.membersActive (keptP.membersActive membersV)
   obtain ⟨addedR, splitR, paidFlags, -, -, -⟩ :=
-    attestations_rises_le_flags_attesting pq _ _ S fits big _ rewardedOk membersA readsA
+    attestations_rises_le_flags_attesting pq _ _ S fits big _ rewardedOk readsA
   have sameEpoch : getCurrentEpoch attested.1 = getCurrentEpoch s :=
     keptA.steady.epoch.trans (keptP.steady.epoch.trans
       (BlockCredits.steady_operationsInput started).epoch)
@@ -918,7 +913,7 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
     (paid : ∀ {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
       {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
       {ok : applySignedBlock config checks engine s signed true = .ok t}
-      (pqF : .pq ≤ f) (_wellFormed : AttestingSetsWellFormed s)
+      (pqF : .pq ≤ f)
       (_reads : ∀ pq : .pq ≤ f, BlockCredits.ReadsAttesting s pq
         (attestingBase (capRewardAt preset T)
           (max U 1 * balanceRewardAt preset T orbitCap) s))
@@ -963,7 +958,7 @@ theorem Run.stepSum_le_attesting {g x y : ForkedBeaconState preset}
       AttestingSetsWellFormed m.state ∧ ParticipationMatches m.state)
     (fun {f s t engine signed due ok} pqF reads => by
       have altairF : Fork.altair ≤ f := Nat.le_trans (by decide) pqF
-      have h := @paid f s t engine signed due ok pqF reads.2.1 reads.1 reads.2.2
+      have h := @paid f s t engine signed due ok pqF reads.1 reads.2.2
       simpa only [flagPotential, BlockCredits.recentFlagSumEpoch,
         dite_eq_left altairF] using h)
     (fun {z w} ok pqZ reads sized =>
@@ -1047,7 +1042,6 @@ theorem Step.blockRewardCredits_paid_attesting {checks : SignatureChecks} (S : F
     {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
     {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
     {ok : applySignedBlock config checks engine s signed true = .ok t} (pqF : .pq ≤ f)
-    (wellFormed : AttestingSetsWellFormed s)
     (reads : ∀ pq : .pq ≤ f, BlockCredits.ReadsAttesting s pq
       (attestingBase (capRewardAt preset T)
         (max U 1 * balanceRewardAt preset T orbitCap) s))
@@ -1068,11 +1062,17 @@ theorem Step.blockRewardCredits_paid_attesting {checks : SignatureChecks} (S : F
     simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
   rw [credit]
   exact block_rewards_le_flags_attesting pqF gloas engine signed.message replay S fits big
-    (reads pqF) (BlockCredits.MembersActive.of_wellFormed wellFormed) sized
+    (reads pqF) sized
 
 /-- **From PQ, the proposer credits of a run's blocks, priced per epoch and attesting set.**
 
-The orbit is priced at `ORBIT_SIZE` caps, with no premise on later orbit balances. -/
+The orbit weight is `max U 1 · balanceRewardAt orbitCap`, with `orbitBounded` as a premise.
+
+`Run.proposerCredits_le_attesting_cap` discharges it at `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+The per-list cardinality comes from reachable `AttestingSetsSized`.
+
+It supersedes the segment estimate, not the old segment theorem's union-coverage premise. -/
 theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
@@ -1101,9 +1101,8 @@ theorem Run.proposerCredits_le_attesting {g x y : ForkedBeaconState preset}
   have main := Run.stepSum_le_attesting (count := max (2 ^ 64) (2 ^ 64))
     (orbitCap := orbitCap) genesis history tail pq caps window twoSlots
     (fun _ _ step => Step.blockRewardCredits S step) (fun _ => rfl)
-    (fun pqF wellFormed reads sized =>
-      Step.blockRewardCredits_paid_attesting S fits (Nat.le_max_left _ _) pqF wellFormed
-        reads sized)
+    (fun pqF reads sized =>
+      Step.blockRewardCredits_paid_attesting S fits (Nat.le_max_left _ _) pqF reads sized)
     positive floor uplift orbitBounded
   exact main
 

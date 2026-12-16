@@ -360,7 +360,7 @@ theorem attestation_credit_members {attestation : Attestation preset fork}
     (computed : processAttestation config checks s parent attestation = .ok t) :
     ∃ (proposer : ValidatorIndex) (credit : ℕ), getBeaconProposerIndex s = .ok proposer ∧
       Ledger s t ∅ ∅ 0 (fun v => if v = proposer then credit else 0) 0 ∧
-      ∀ (base : Epoch → ℕ → ℕ) {count : ℕ}, 2 ^ 64 ≤ count → MembersActive s →
+      ∀ (base : Epoch → ℕ → ℕ) {count : ℕ}, 2 ^ 64 ≤ count →
         ReadsMembers s pq base →
         credit * ((WEIGHT_DENOMINATOR.toNat - PROPOSER_WEIGHT.toNat) * WEIGHT_DENOMINATOR.toNat /
             PROPOSER_WEIGHT.toNat) + recentFlagSumEpoch s (Nat.le_trans (by decide) pq) base count ≤
@@ -379,7 +379,7 @@ theorem attestation_credit_members {attestation : Attestation preset fork}
       WEIGHT_DENOMINATOR.toNat / PROPOSER_WEIGHT.toNat = 448 := by decide
   refine ⟨proposer, (numerator /
       ((WEIGHT_DENOMINATOR - PROPOSER_WEIGHT) * WEIGHT_DENOMINATOR / PROPOSER_WEIGHT)).toNat,
-    proposerOk, ?_, fun base count big members reads => ?_⟩
+    proposerOk, ?_, fun base count big reads => ?_⟩
   · have kept : (setEpochParticipation s
         (attestation.data.target.epoch == getCurrentEpoch s) updated).balances = s.balances := by
       unfold setEpochParticipation
@@ -408,13 +408,6 @@ theorem attestation_credit_members {attestation : Attestation preset fork}
         reward.toNat ≤ base attestation.data.target.epoch attester.toNat := by
     intro attester member
     refine ⟨Nat.lt_of_lt_of_le attester.toNat_lt big, fun reward rewardOk => ?_⟩
-    have isActive := isActiveAt_of_getAttestingIndices_of attestersOk member
-      fun pq' set read listed => members pq' _ set (by
-        rw [← slotEpoch]
-        rcases recent with same | same <;> rw [same]
-        · exact getPreviousEpoch_le s
-        · exact UInt64.le_refl _) read _ listed
-    rw [← slotEpoch] at isActive
     have activeSet := mem_getActiveValidatorIndices_of_getAttestingIndices attestersOk member
     rw [← slotEpoch] at activeSet
     cases read : getAttestingSet s pq attestation.data.target.epoch with
