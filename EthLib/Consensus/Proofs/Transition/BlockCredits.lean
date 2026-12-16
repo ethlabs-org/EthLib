@@ -61,31 +61,31 @@ def FlagKeeps {fork : Fork} (state after : BeaconState preset fork) : Prop :=
         hasFlag (((recentParticipation after altair current).data[position]?).getD 0)
           flag.val.toUInt64 = true
 
-private theorem FlagKeeps.refl {fork : Fork} (state : BeaconState preset fork) :
+theorem FlagKeeps.refl {fork : Fork} (state : BeaconState preset fork) :
     FlagKeeps state state :=
   ⟨Nat.le_refl _, fun _ _ _ _ _ set => set⟩
 
-private theorem FlagKeeps.trans {fork : Fork} {first second third : BeaconState preset fork}
+theorem FlagKeeps.trans {fork : Fork} {first second third : BeaconState preset fork}
     (one : FlagKeeps first second) (two : FlagKeeps second third) : FlagKeeps first third :=
   ⟨Nat.le_trans one.1 two.1, fun altair current position flag inside set =>
     two.2 altair current position flag (Nat.lt_of_lt_of_le inside one.1)
       (one.2 altair current position flag inside set)⟩
 
-private theorem FlagKeeps.foldlM {fork : Fork} {α ε : Type}
+theorem FlagKeeps.foldlM {fork : Fork} {α ε : Type}
     {step : BeaconState preset fork → α → Except ε _}
     (each : ∀ a x b, step a x = .ok b → FlagKeeps a b) {items : List α}
     {a b : BeaconState preset fork} (computed : items.foldlM step a = .ok b) : FlagKeeps a b :=
   foldlM_ok_rel FlagKeeps FlagKeeps.refl FlagKeeps.trans each computed
 
 /-- A step that grows the registry and keeps both lists of flags keeps each flag. -/
-private theorem FlagKeeps.of_flags {fork : Fork} {state after : BeaconState preset fork}
+theorem FlagKeeps.of_flags {fork : Fork} {state after : BeaconState preset fork}
     (grows : state.validators.data.size ≤ after.validators.data.size)
     (flags : ParticipationKept state after) : FlagKeeps state after :=
   ⟨grows, fun altair current _ _ _ set => by
     cases current <;> simpa [recentParticipation, flags.1, flags.2] using set⟩
 
 /-- A step that grows the registry and keeps the flags below its old size keeps each flag. -/
-private theorem FlagKeeps.of_below {fork : Fork} {state after : BeaconState preset fork}
+theorem FlagKeeps.of_below {fork : Fork} {state after : BeaconState preset fork}
     (grows : state.validators.data.size ≤ after.validators.data.size)
     (below : ParticipationKeptBelow state after) : FlagKeeps state after :=
   ⟨grows, fun altair current position _ inside set => by
@@ -93,7 +93,7 @@ private theorem FlagKeeps.of_below {fork : Fork} {state after : BeaconState pres
     cases current <;> simpa [recentParticipation, kept.1, kept.2] using set⟩
 
 /-- An attestation keeps each flag of both epochs, and grows no smaller registry. -/
-private theorem flagKeeps_processAttestation {fork : Fork} {state after : BeaconState preset fork}
+theorem flagKeeps_processAttestation {fork : Fork} {state after : BeaconState preset fork}
     {attestation : Attestation preset fork} {parentSlot : Slot}
     (computed : processAttestation config checks state parentSlot attestation = .ok after) :
     FlagKeeps state after :=
@@ -126,7 +126,7 @@ private theorem flagValue_mono {fork : Fork} {a b : ParticipationFlags} (base : 
 
 /-- Flags of existing validators that are kept raise a potential weighed on existing validators.
 -/
-private theorem recentFlagSum_mono_below {fork : Fork} {s t : BeaconState preset fork}
+theorem recentFlagSum_mono_below {fork : Fork} {s t : BeaconState preset fork}
     (grow : FlagKeeps s t) (altair : .altair ≤ fork) (base : ℕ → ℕ) (count : ℕ)
     (support : ∀ i, s.validators.data.size ≤ i → base i = 0) :
     recentFlagSum s altair base count ≤ recentFlagSum t altair base count := by
