@@ -218,6 +218,36 @@ private theorem appliedDeposits_balances {f : Fork} {s : BeaconState preset f} :
       simp only [miss, Bool.false_eq_true, ↓reduceIte] at two
       omega
 
+/-- A deposit raises one balance by at most its amount, and keeps every other balance.
+
+That balance is at the position its key first sits, or a new one at the end. -/
+private theorem applyPendingDeposit_single_balance {f : Fork} {u u1 : BeaconState preset f}
+    {d : PendingDeposit} (step : applyPendingDeposit config checks u d = .ok u1)
+    (matched : BalancesMatch u) :
+    ∃ p, (∀ i, i ≠ p → actualBalanceAt ⟨f, u1⟩ i = actualBalanceAt ⟨f, u⟩ i) ∧
+      actualBalanceAt ⟨f, u1⟩ p ≤ actualBalanceAt ⟨f, u⟩ p + d.amount.toNat ∧
+      (depositTargetPosition u d.pubkey d.withdrawalCredentials = some p ∨
+        depositTargetPosition u d.pubkey d.withdrawalCredentials = none ∧
+          u.validators.data.size ≤ p) := by
+  cases known : depositTargetPosition u d.pubkey d.withdrawalCredentials with
+  | some k =>
+    obtain ⟨⟨balance, raised, before, after, value⟩, others⟩ :=
+      applyPendingDeposit_known_balances known step
+    refine ⟨k, fun i ne => by simp [actualBalanceAt, others i ne], ?_, .inl rfl⟩
+    simp [actualBalanceAt, before, after, value]
+  | none =>
+    refine ⟨u.validators.data.size, ?_⟩
+    have small : u.validators.data.size = u.balances.data.size := by
+      have := matched; unfold BalancesMatch at this; omega
+    rcases applyPendingDeposit_new_balances known step matched with
+      same | pushed
+    · refine ⟨fun i _ => by simp [actualBalanceAt, same], ?_, .inr ⟨rfl, le_rfl⟩⟩
+      simp [actualBalanceAt, same]
+    · refine ⟨fun i ne => ?_, ?_, .inr ⟨rfl, le_rfl⟩⟩
+      · have other : i ≠ u.balances.data.size := by omega
+        simp only [actualBalanceAt, pushed, Array.getElem?_push, other, ↓reduceIte]
+      · simp [actualBalanceAt, pushed, small]
+
 /-- Pending amounts grow with the filter. -/
 private theorem pendingAmount_filter_le (l : List PendingDeposit) {p q : PendingDeposit → Bool}
     (le : ∀ d ∈ l, p d = true → q d = true) :
