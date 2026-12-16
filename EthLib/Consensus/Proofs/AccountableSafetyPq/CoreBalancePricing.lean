@@ -2144,6 +2144,31 @@ theorem Run.stepSum_le_flags {checks : SignatureChecks} {x y : ForkedBeaconState
         omega
 
 open DirectSafety in
+/-- From PQ, a block's reward credits to `S`, times 448, are paid by the flags it sets.
+
+This is the `paid` premise of `Run.stepSum_le_flags` for `Step.blockRewardCredits`, at any weight.
+-/
+theorem Step.blockRewardCredits_paid {checks : SignatureChecks} (S : Finset Nat)
+    (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count)
+    {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+    {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t} (pqF : .pq ≤ f)
+    (reads : BlockCredits.Reads s base) (members : BlockCredits.MembersActive s)
+    (sized : ParticipationMatches s) :
+    Step.blockRewardCredits S (Step.block engine signed due ok) * 448 +
+        recentFlagSum s (Nat.le_trans (by decide) pqF) base count ≤
+      recentFlagSum t (Nat.le_trans (by decide) pqF) base count := by
+  have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pqF
+  obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
+  have replay := Step.balanceEvents_block_gloas gloas replayed
+  have credit : Step.blockRewardCredits S (Step.block engine signed due ok) =
+      (((events.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum) := by
+    simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
+  rw [credit]
+  exact block_rewards_le_flags pqF gloas engine signed.message replay S fits base big reads
+    members sized
+
 /-- **From PQ, a run's block reward credits to `S`, times 448, are paid by the flags they set.**
 
 It is `Run.stepSum_le_flags` for the reward events of blocks, paid by `block_rewards_le_flags`. -/
@@ -2156,19 +2181,10 @@ theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeacon
       BlockCredits.Reads m.state base ∧ BlockCredits.MembersActive m.state ∧
         ParticipationMatches m.state ∧ previousFlagsAt m base count ≤ L) :
     Run.blockRewardCredits S run * 448 + flagsAt x base count ≤
-      flagsAt y base count + (epochAt y - epochAt x) * L := by
-  refine run.stepSum_le_flags pq _ base count (fun _ => rfl) ?_ held
-  intro f s t engine signed due ok pqF reads members sized
-  have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pqF
-  obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
-  have replay := Step.balanceEvents_block_gloas gloas replayed
-  have credit : Step.blockRewardCredits S (Step.block engine signed due ok) =
-      (((events.filter fun e => decide (e.source = .rewards)).map
-        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum) := by
-    simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
-  rw [credit]
-  exact block_rewards_le_flags pqF gloas engine signed.message replay S fits base big reads
-    members sized
+      flagsAt y base count + (epochAt y - epochAt x) * L :=
+  run.stepSum_le_flags pq _ base count (fun _ => rfl)
+    (fun pqF reads members sized =>
+      Step.blockRewardCredits_paid S fits base big pqF reads members sized) held
 
 /-- The base reward per increment at a total of at least `T` is at most its value at `T`. -/
 theorem perIncrement_le_floor {total perIncrement : Gwei} {T : Nat} (positive : 0 < T)
@@ -2184,9 +2200,107 @@ theorem perIncrement_le_floor {total perIncrement : Gwei} {T : Nat} (positive : 
   rw [value, Uint64.toNat_integerSquareroot, productValue]
   exact Nat.div_le_div_left (Nat.sqrt_le_sqrt floor) (Nat.sqrt_pos.mpr positive)
 
+/-- The base reward of `MAX_EFFECTIVE_BALANCE_ELECTRA` at the floor `T`. -/
+def capRewardAt (preset : Preset) (T : Nat) : Nat :=
+  preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt)
+
+/-- A weight `w0` below position `N` and zero past it, raised by `k · w0` where `inOrb` marks. -/
+def splitWeight (N w0 k : Nat) (inOrb : Nat → Bool) (j : Nat) : Nat :=
+  if j < N then w0 + (if inOrb j then k * w0 else 0) else 0
+
+/-- `max U 1` weights are one weight and `max U 1 − 1` more. -/
+theorem max_one_mul_eq (U W : Nat) : max U 1 * W = W + (max U 1 - 1) * W := by
+  obtain ⟨k, hk⟩ : ∃ k, max U 1 = k + 1 := ⟨max U 1 - 1, by have := Nat.le_max_right U 1; omega⟩
+  rw [hk, Nat.add_sub_cancel]
+  ring
+
+/-- **From PQ, a split weight bounds the attester rewards a state reads.**
+
+The weight is the base reward `w0` of the cap at the floor `T` below position `N`.
+
+It is raised by `(max U 1 − 1) · w0` at the positions `inOrb` marks.
+
+The registry has at most `N` positions, and each effective balance is at most the cap.
+
+The base-reward total is at least `T`.
+
+The sets of the previous and current epochs have at most `U` candidates a seat.
+
+`inOrb` marks every member of their orbits. -/
+theorem reads_split {f : Fork} (pq : .pq ≤ f) {m : BeaconState preset f} {T U N : Nat}
+    (positive : 0 < T) (sizeN : m.validators.data.size ≤ N)
+    (capped : ∀ v ∈ m.validators.data,
+      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (floor : ∀ (config : Config) total, getBaseRewardTotal config m = .ok total →
+      T ≤ total.toNat)
+    (uplift : ∀ epoch set, (epoch = getPreviousEpoch m ∨ epoch = getCurrentEpoch m) →
+      getAttestingSet m pq epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (inOrb : Nat → Bool)
+    (orbit : ∀ epoch set, (epoch = getPreviousEpoch m ∨ epoch = getCurrentEpoch m) →
+      getAttestingSet m pq epoch = .ok set →
+        ∀ index : ValidatorIndex, set.orbit.data.contains index = true →
+          inOrb index.toNat = true) :
+    BlockCredits.Reads m (splitWeight N (capRewardAt preset T) (max U 1 - 1) inOrb) := by
+  intro index total reward target recent active ⟨config, totalOk⟩ rewardOk
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  have inside : index.toNat < m.validators.data.size := by
+    rcases recent with rfl | rfl
+    · exact BlockCredits.lt_size_of_isActiveAt_recent (.inl active)
+    · exact BlockCredits.lt_size_of_isActiveAt_recent (.inr active)
+  simp only [splitWeight, show index.toNat < N from Nat.lt_of_lt_of_le inside sizeN, ↓reduceIte]
+  simp only [attesterRewardAt, pq, ↓reduceDIte] at rewardOk
+  unfold getAttesterBaseReward at rewardOk
+  obtain ⟨baseReward, baseOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
+  obtain ⟨set, setOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
+  -- The base reward is the effective balance in increments, at the floor's reward per increment.
+  obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
+    have copy := baseOk
+    simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff]
+      at copy
+    obtain ⟨_, _, per, perOk, _⟩ := copy
+    exact ⟨per, perOk⟩
+  obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
+  have perLe := perIncrement_le_floor positive (floor config total totalOk) perOk
+  have ebLe := capped v (Array.mem_of_getElem? found)
+  have baseLe : baseReward.toNat ≤ capRewardAt preset T := by
+    rw [baseValue, capRewardAt]
+    exact Nat.mul_le_mul (Nat.div_le_div_right ebLe) perLe
+  set W := capRewardAt preset T
+  split at rewardOk
+  · -- Outside the orbit the reward is the base reward.
+    simp only [pure, Except.pure, Except.ok.injEq] at rewardOk
+    subst rewardOk
+    exact baseLe.trans (Nat.le_add_right _ _)
+  · -- In the orbit it is scaled by candidates over seats, at most `U`.
+    rename_i member
+    have marked := orbit target set recent setOk index (by simpa using member)
+    simp only [marked, ↓reduceIte]
+    simp only [liftArith, mapError_ok_iff, bind_ok_iff] at rewardOk
+    obtain ⟨product, productOk, seats, seatsOk, quotient⟩ := rewardOk
+    obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
+    obtain ⟨nonzero, value⟩ := Uint64.divChecked_ok_iff.mp quotient
+    obtain ⟨-, seatsValue⟩ := Uint64.ofNatChecked_ok_iff.mp seatsOk
+    have count := uplift target set recent setOk
+    have seatsPos : 0 < set.orbit.data.size := by
+      rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | pos
+      · exact absurd (UInt64.toNat_inj.mp (by rw [seatsValue, zero]; rfl)) nonzero
+      · exact pos
+    rw [value, productValue, seatsValue]
+    calc baseReward.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
+        ≤ baseReward.toNat * (U * set.orbit.data.size) / set.orbit.data.size :=
+          Nat.div_le_div_right (Nat.mul_le_mul_left _ count)
+      _ = baseReward.toNat * U := by
+          rw [← Nat.mul_assoc, Nat.mul_div_cancel _ seatsPos]
+      _ ≤ W * max U 1 := Nat.mul_le_mul baseLe (Nat.le_max_left _ _)
+      _ = W + (max U 1 - 1) * W := by rw [Nat.mul_comm, max_one_mul_eq]
+
 /-- **From PQ, a weight bounds the attester rewards a state reads, from its floor, cap and uplift.**
 
 The weight is `max U 1` times the base reward of the cap at the floor `T`, below position `N`.
+
+It is `reads_split` with every position raised.
 
 The registry has at most `N` positions, and each effective balance is at most the cap.
 
@@ -2207,58 +2321,14 @@ theorem reads_window {f : Fork} (pq : .pq ≤ f) {m : BeaconState preset f} {T U
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
         (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt))
       else 0 := by
-  intro index total reward target recent active ⟨config, totalOk⟩ rewardOk
-  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
-  have inside : index.toNat < m.validators.data.size := by
-    rcases recent with rfl | rfl
-    · exact BlockCredits.lt_size_of_isActiveAt_recent (.inl active)
-    · exact BlockCredits.lt_size_of_isActiveAt_recent (.inr active)
-  simp only [show index.toNat < N from Nat.lt_of_lt_of_le inside sizeN, ↓reduceIte]
-  simp only [attesterRewardAt, pq, ↓reduceDIte] at rewardOk
-  unfold getAttesterBaseReward at rewardOk
-  obtain ⟨baseReward, baseOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
-  obtain ⟨set, setOk, rewardOk⟩ := bind_ok_iff.mp rewardOk
-  -- The base reward is the effective balance in increments, at the floor's reward per increment.
-  obtain ⟨per, perOk⟩ : ∃ per, getBaseRewardPerIncrement preset total = .ok per := by
-    have copy := baseOk
-    simp only [getBaseReward, altair, ↓reduceIte, bind_ok_iff, liftArith, mapError_ok_iff]
-      at copy
-    obtain ⟨_, _, per, perOk, _⟩ := copy
-    exact ⟨per, perOk⟩
-  obtain ⟨v, found, baseValue⟩ := getBaseReward_eq_mul_of_altair altair perOk baseOk
-  have perLe := perIncrement_le_floor positive (floor config total totalOk) perOk
-  have ebLe := capped v (Array.mem_of_getElem? found)
-  have baseLe : baseReward.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
-      preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-      (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt) := by
-    rw [baseValue]
-    exact Nat.mul_le_mul (Nat.div_le_div_right ebLe) perLe
-  set W := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
-    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt)
-  split at rewardOk
-  · -- Outside the orbit the reward is the base reward.
-    simp only [pure, Except.pure, Except.ok.injEq] at rewardOk
-    subst rewardOk
-    exact baseLe.trans (Nat.le_mul_of_pos_left _ (by omega))
-  · -- In the orbit it is scaled by candidates over seats, at most `U`.
-    simp only [liftArith, mapError_ok_iff, bind_ok_iff] at rewardOk
-    obtain ⟨product, productOk, seats, seatsOk, quotient⟩ := rewardOk
-    obtain ⟨-, productValue⟩ := Uint64.mulChecked_ok_iff.mp productOk
-    obtain ⟨nonzero, value⟩ := Uint64.divChecked_ok_iff.mp quotient
-    obtain ⟨-, seatsValue⟩ := Uint64.ofNatChecked_ok_iff.mp seatsOk
-    have count := uplift target set recent setOk
-    have seatsPos : 0 < set.orbit.data.size := by
-      rcases Nat.eq_zero_or_pos set.orbit.data.size with zero | pos
-      · exact absurd (UInt64.toNat_inj.mp (by rw [seatsValue, zero]; rfl)) nonzero
-      · exact pos
-    rw [value, productValue, seatsValue]
-    calc baseReward.toNat * set.orbitCandidateCount.toNat / set.orbit.data.size
-        ≤ baseReward.toNat * (U * set.orbit.data.size) / set.orbit.data.size :=
-          Nat.div_le_div_right (Nat.mul_le_mul_left _ count)
-      _ = baseReward.toNat * U := by
-          rw [← Nat.mul_assoc, Nat.mul_div_cancel _ seatsPos]
-      _ ≤ W * max U 1 := Nat.mul_le_mul baseLe (Nat.le_max_left _ _)
-      _ = max U 1 * W := Nat.mul_comm _ _
+  have split := reads_split pq positive sizeN capped floor uplift (fun _ => true)
+    fun _ _ _ _ _ _ => rfl
+  have same : splitWeight N (capRewardAt preset T) (max U 1 - 1) (fun _ => true) =
+      fun j => if j < N then max U 1 * capRewardAt preset T else 0 := by
+    funext j
+    simp only [splitWeight, ↓reduceIte, max_one_mul_eq U]
+  rw [same] at split
+  exact split
 
 /-- At a weight `W` below position `N` and zero past it, a list of flags weighs `N · W` weights. -/
 theorem flagSumOf_window_le {fork : Fork} (W N : Nat) {count : Nat} (wide : N ≤ count)
@@ -2300,10 +2370,335 @@ theorem previousFlagsAt_window_le (m : ForkedBeaconState preset) (W N : Nat) {co
   · exact flagSumOf_window_le W N wide _
   · exact Nat.zero_le _
 
+/-- At a split weight, a list of flags weighs `N · w0` plus `k · w0` per marked position below `N`.
+-/
+theorem flagSumOf_split_le {fork : Fork} (N w0 k : Nat) (inOrb : Nat → Bool) {count : Nat}
+    (wide : N ≤ count) (p : EpochParticipation preset fork) :
+    flagSumOf (splitWeight N w0 k inOrb) count p ≤
+      (N * w0 + ((Finset.range N).filter fun j => inOrb j = true).card * (k * w0)) *
+        flagWeightTotal fork := by
+  refine (flagSumOf_le _ count p).trans (Nat.mul_le_mul_right _ (le_of_eq ?_))
+  obtain ⟨extra, rfl⟩ := Nat.exists_eq_add_of_le wide
+  rw [List.range_add, List.map_append, List.sum_append]
+  have finset (g : Nat → Nat) : ((List.range N).map g).sum = ∑ j ∈ Finset.range N, g j := by
+    simp [Finset.sum, Finset.range, Multiset.range]
+  have low : ((List.range N).map (splitWeight N w0 k inOrb)).sum =
+      N * w0 + ((Finset.range N).filter fun j => inOrb j = true).card * (k * w0) := by
+    rw [List.map_congr_left (g := fun j => w0 + if inOrb j then k * w0 else 0) fun j member => by
+      simp [splitWeight, List.mem_range.mp member]]
+    rw [finset, Finset.sum_add_distrib, ← Finset.sum_filter, Finset.sum_const, Finset.sum_const,
+      smul_eq_mul, smul_eq_mul, Finset.card_range]
+  have high : ((List.map (fun j => N + j) (List.range extra)).map
+      (splitWeight N w0 k inOrb)).sum = 0 :=
+    List.sum_eq_zero fun x member => by
+      simp only [List.map_map, List.mem_map, List.mem_range, Function.comp_apply] at member
+      obtain ⟨j, -, rfl⟩ := member
+      simp [splitWeight]
+  rw [low, high, Nat.add_zero]
+
+/-- At a split weight the two recent lists weigh at most twice one list's bound. -/
+theorem flagsAt_split_le (m : ForkedBeaconState preset) (N w0 k : Nat) (inOrb : Nat → Bool)
+    {count : Nat} (wide : N ≤ count) :
+    flagsAt m (splitWeight N w0 k inOrb) count ≤
+      2 * ((N * w0 + ((Finset.range N).filter fun j => inOrb j = true).card * (k * w0)) *
+        flagWeightTotal m.fork) := by
+  unfold flagsAt
+  split
+  · rename_i altair
+    unfold recentFlagSum
+    have one := flagSumOf_split_le N w0 k inOrb wide (m.state.previousEpochParticipation altair)
+    have two := flagSumOf_split_le N w0 k inOrb wide (m.state.currentEpochParticipation altair)
+    omega
+  · exact Nat.zero_le _
+
+/-- At a split weight the previous list weighs at most one list's bound. -/
+theorem previousFlagsAt_split_le (m : ForkedBeaconState preset) (N w0 k : Nat)
+    (inOrb : Nat → Bool) {count : Nat} (wide : N ≤ count) :
+    previousFlagsAt m (splitWeight N w0 k inOrb) count ≤
+      (N * w0 + ((Finset.range N).filter fun j => inOrb j = true).card * (k * w0)) *
+        flagWeightTotal m.fork := by
+  unfold previousFlagsAt
+  split
+  · exact flagSumOf_split_le N w0 k inOrb wide _
+  · exact Nat.zero_le _
+
 /-- The base reward of `MAX_EFFECTIVE_BALANCE_ELECTRA` at the floor `T`, times `max U 1`. -/
 def windowRewardWeight (preset : Preset) (T U : Nat) : Nat :=
   max U 1 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
     (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt))
+
+/-- From PQ, a block's flags pay `q` at every weight: the `paid` premise of `Run.stepSum_le_flags`.
+
+On a block from `s` to `t`, `q · 448 + recentFlagSum s ≤ recentFlagSum t` given facts at `s`.
+
+Those facts are the reads of the weight, active attesting members, and one flag entry per validator.
+-/
+def StepFlagPaid {checks : SignatureChecks}
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat) : Prop :=
+  ∀ (base : Nat → Nat) (count : Nat), 2 ^ 64 ≤ count →
+    ∀ {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+      {signed : SignedBeaconBlock preset f} {due : upgradeDue config ⟨f, s⟩ = false}
+      {ok : applySignedBlock config checks engine s signed true = .ok t} (pqF : .pq ≤ f),
+      BlockCredits.Reads s base → BlockCredits.MembersActive s → ParticipationMatches s →
+      q ⟨f, s⟩ ⟨f, t⟩ (Step.block engine signed due ok) * 448 +
+          recentFlagSum s (Nat.le_trans (by decide) pqF) base count ≤
+        recentFlagSum t (Nat.le_trans (by decide) pqF) base count
+
+/-- A block's reward credits to positions below `2^64` are paid by its flags at every weight. -/
+theorem Step.blockRewardCredits_flagPaid {checks : SignatureChecks} (S : Finset Nat)
+    (fits : ∀ i ∈ S, i < 2 ^ 64) :
+    @StepFlagPaid preset config checks fun _ _ step => Step.blockRewardCredits S step :=
+  fun base _ big _ _ _ _ _ _ _ pqF reads members sized =>
+    Step.blockRewardCredits_paid S fits base big pqF reads members sized
+
+/-- The sum of a step quantity over two appended runs is the sum over each. -/
+theorem Run.stepSum_append {checks : SignatureChecks}
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    {x m y : ForkedBeaconState preset} (pre : Run config checks x m)
+    (rest : Run config checks m y) :
+    Run.stepSum q (pre.append rest) = Run.stepSum q pre + Run.stepSum q rest := by
+  induction rest with
+  | nil => rfl
+  | snoc rest step ih =>
+    show Run.stepSum q (pre.append rest) + _ = _ + (Run.stepSum q rest + _)
+    rw [ih, Nat.add_assoc]
+
+/-- **From PQ, a quantity paid by a block's flags, priced a priori at a split window weight.**
+
+`q` is zero on a slot and paid by the flags of each block, at every weight.
+
+The tail runs from `x`, on a run from genesis, to `y`, and `n` counts the epochs it crosses.
+
+Then `q` summed over the tail, times 448, is at most `(2 + n)` lists of weight `M` each.
+
+`M` is `(N · w0 + K · (max U 1 − 1) · w0) · flagWeightTotal`.
+
+Here `w0` is the base reward of the cap at the floor `T`, and `K` counts marked positions below `N`.
+
+The registry at `y` has at most `N` positions.
+
+At each state that splits the tail, the base-reward total is at least `T`.
+
+There the sets of the previous and current epochs have at most `U` candidates a seat.
+
+There `inOrb` marks each member of their orbits. -/
+theorem Run.stepSum_le_window {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
+      q z w (Step.slot ok) = 0)
+    (paid : StepFlagPaid q) {T U N : Nat} (positive : 0 < T)
+    (sizeY : y.state.validators.data.size ≤ N)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (inOrb : Nat → Bool)
+    (orbit : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        ∀ index : ValidatorIndex, set.orbit.data.contains index = true →
+          inOrb index.toNat = true) :
+    Run.stepSum q tail * 448 ≤
+      (2 + (epochAt y - epochAt x)) * ((N * capRewardAt preset T +
+        ((Finset.range N).filter fun j => inOrb j = true).card *
+          ((max U 1 - 1) * capRewardAt preset T)) * flagWeightTotal Fork.pq) := by
+  set w0 := capRewardAt preset T
+  set k := max U 1 - 1
+  set count := max (2 ^ 64) N
+  have big : 2 ^ 64 ≤ count := Nat.le_max_left _ _
+  have wide : N ≤ count := Nat.le_max_right _ _
+  have forkY : y.fork = .pq := fork_eq_pq_of_le (Nat.le_trans pq (fork_le_of_chainSteps
+    tail.chainSteps))
+  have main := tail.stepSum_le_flags pq q (splitWeight N w0 k inOrb) count slotZero
+    (fun pqF reads members sized => paid _ count big pqF reads members sized)
+    (L := (N * w0 + ((Finset.range N).filter fun j => inOrb j = true).card * (k * w0)) *
+      flagWeightTotal Fork.pq) fun {m} pre rest split => by
+      have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      have reach := history.append pre
+      have sizeN : m.state.validators.data.size ≤ N :=
+        (registryGrows_of_chainSteps rest.chainSteps).trans sizeY
+      have capped : ∀ v ∈ m.state.validators.data,
+          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        intro v member
+        have le := reach.effectiveBalance_capped genesis caps v member
+        rw [capMaxAt_of_pq pqM] at le
+        exact UInt64.le_iff_toNat_le.mp le
+      refine ⟨reads_split pqM positive sizeN capped (floor pre rest split)
+        (uplift pre rest split pqM) inOrb (orbit pre rest split pqM),
+        BlockCredits.MembersActive.of_wellFormed
+          (reach.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)),
+        (reach.shaped genesis caps).participationMatches, ?_⟩
+      have le := previousFlagsAt_split_le m N w0 k inOrb wide
+      rw [fork_eq_pq_of_le pqM] at le
+      exact le
+  have endLe := flagsAt_split_le y N w0 k inOrb wide
+  rw [forkY] at endLe
+  generalize flagsAt x _ count = F at main
+  generalize flagsAt y _ count = F' at main endLe
+  generalize (N * w0 + ((Finset.range N).filter fun j => inOrb j = true).card * (k * w0)) *
+    flagWeightTotal Fork.pq = L at main endLe ⊢
+  generalize epochAt y - epochAt x = e at main ⊢
+  generalize Run.stepSum q tail = C at main ⊢
+  calc C * 448 ≤ C * 448 + F := Nat.le_add_right _ _
+    _ ≤ F' + e * L := main
+    _ ≤ 2 * L + e * L := Nat.add_le_add_right endLe _
+    _ = (2 + e) * L := (Nat.add_mul _ _ _).symm
+
+/-- **From PQ, `Run.stepSum_le_window` with the raised positions a set `Orb` of positions.**
+
+Each list then weighs at most `(N · w0 + Orb.card · (max U 1 − 1) · w0) · flagWeightTotal`.
+
+Over a short tail, `Orb` is the union of the orbits of its epochs. -/
+theorem Run.stepSum_le_window_orbit {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
+      q z w (Step.slot ok) = 0)
+    (paid : StepFlagPaid q) {T U N : Nat} (positive : 0 < T)
+    (sizeY : y.state.validators.data.size ≤ N)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (Orb : Finset Nat)
+    (orbit : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        ∀ index : ValidatorIndex, set.orbit.data.contains index = true → index.toNat ∈ Orb) :
+    Run.stepSum q tail * 448 ≤
+      (2 + (epochAt y - epochAt x)) * ((N * capRewardAt preset T +
+        Orb.card * ((max U 1 - 1) * capRewardAt preset T)) * flagWeightTotal Fork.pq) := by
+  refine (Run.stepSum_le_window genesis history tail pq caps lookahead q slotZero paid positive
+    sizeY floor uplift (fun j => decide (j ∈ Orb)) fun pre rest split late epoch set recent setOk
+      index member =>
+        decide_eq_true (orbit pre rest split late epoch set recent setOk index member)).trans
+    (Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.add_le_add_left
+      (Nat.mul_le_mul_right _ (Finset.card_le_card fun j inside => ?_)) _)))
+  simpa using (Finset.mem_filter.mp inside).2
+
+/-- **From PQ, the window price summed over two-epoch segments, each with its own orbits.**
+
+`q`, the tail and the premises are those of `Run.stepSum_le_window`.
+
+`orbitOf e` holds the orbit of each attesting set of target epoch `e` read in the tail.
+
+Each has at most `R` positions.
+
+The tail is cut at every second epoch from `x`.
+
+Each segment crosses at most two epochs and reads the orbits of at most four.
+
+So each costs at most four lists of weight `(N · w0 + 4 · R · k · w0) · flagWeightTotal`.
+
+Here `k` is `max U 1 − 1`.
+
+The price is linear in the count of epochs crossed. -/
+theorem Run.stepSum_le_segments {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (q : (z y : ForkedBeaconState preset) → Step config checks z y → Nat)
+    (slotZero : ∀ {z w : ForkedBeaconState preset} (ok : advanceSlotAcross config checks z = .ok w),
+      q z w (Step.slot ok) = 0)
+    (paid : StepFlagPaid q) {T U N R : Nat} (positive : 0 < T)
+    (sizeY : y.state.validators.data.size ≤ N)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (orbitOf : Nat → Finset Nat) (sized : ∀ e, (orbitOf e).card ≤ R)
+    (orbit : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        ∀ index : ValidatorIndex, set.orbit.data.contains index = true →
+          index.toNat ∈ orbitOf epoch.toNat) :
+    Run.stepSum q tail * 448 ≤
+      ((epochAt y - epochAt x) / 2 + 1) * (4 * ((N * capRewardAt preset T +
+        4 * R * ((max U 1 - 1) * capRewardAt preset T)) * flagWeightTotal Fork.pq)) := by
+  set P := 4 * ((N * capRewardAt preset T + 4 * R * ((max U 1 - 1) * capRewardAt preset T)) *
+    flagWeightTotal Fork.pq)
+  -- A split of a piece of the tail is a split of the tail.
+  have inner {a b m : ForkedBeaconState preset} {A : Run config checks x a}
+      {mid : Run config checks a b} {B : Run config checks b y}
+      (whole : tail = A.append (mid.append B)) {p : Run config checks a m}
+      {r : Run config checks m b} (split : mid = p.append r) :
+      tail = (A.append p).append (r.append B) := by
+    rw [whole, split, ← Run.append_assoc, Run.append_assoc]
+  -- A piece crossing at most two epochs costs one segment.
+  have segment : ∀ {a b : ForkedBeaconState preset} (A : Run config checks x a)
+      (mid : Run config checks a b) (B : Run config checks b y),
+      tail = A.append (mid.append B) → epochAt b - epochAt a ≤ 2 →
+      Run.stepSum q mid * 448 ≤ P := by
+    intro a b A mid B whole short
+    have pqA : .pq ≤ a.fork := Nat.le_trans pq (fork_le_of_chainSteps A.chainSteps)
+    have ab := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps mid.chainSteps)
+    let Orb := (Finset.Icc (epochAt a - 1) (epochAt b)).biUnion orbitOf
+    have window := Run.stepSum_le_window_orbit genesis (history.append A) mid pqA caps lookahead q
+      slotZero paid positive ((registryGrows_of_chainSteps B.chainSteps).trans sizeY)
+      (fun p r split => floor _ _ (inner whole split))
+      (fun p r split => uplift _ _ (inner whole split)) Orb
+      fun {m} p r split late epoch set recent setOk index member => by
+        have am := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps p.chainSteps)
+        have mb := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps r.chainSteps)
+        have previous := getPreviousEpoch_toNat m.state
+        refine Finset.mem_biUnion.mpr ⟨epoch.toNat, Finset.mem_Icc.mpr ?_,
+          orbit _ _ (inner whole split) late epoch set recent setOk index member⟩
+        simp only [epochAt] at ab ⊢
+        rcases recent with rfl | rfl <;> omega
+    have cardLe : Orb.card ≤ 4 * R := by
+      refine Finset.card_biUnion_le.trans ((Finset.sum_le_card_nsmul _ _ R
+        fun e _ => sized e).trans ?_)
+      rw [smul_eq_mul, Nat.card_Icc]
+      exact Nat.mul_le_mul_right _ (by simp only [epochAt] at ab short ⊢; omega)
+    refine window.trans (Nat.mul_le_mul (by omega) (Nat.mul_le_mul_right _
+      (Nat.add_le_add_left (Nat.mul_le_mul_right _ cardLe) _)))
+  -- Cut every second epoch: `j + 1` segments cover a piece crossing at most `2 · j + 2` epochs.
+  have pieces : ∀ (j : Nat) {a : ForkedBeaconState preset} (A : Run config checks x a)
+      (mid : Run config checks a y), tail = A.append (mid.append .nil) →
+      epochAt y - epochAt a ≤ 2 * j + 2 → Run.stepSum q mid * 448 ≤ (j + 1) * P := by
+    intro j
+    induction j with
+    | zero =>
+      intro a A mid whole short
+      simpa using segment A mid .nil whole (by omega)
+    | succ j ih =>
+      intro a A mid whole span
+      have ay := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps mid.chainSteps)
+      by_cases short : epochAt y - epochAt a ≤ 2
+      · exact (segment A mid .nil whole short).trans (Nat.le_mul_of_pos_left _ (by omega))
+      · obtain ⟨z, p, r, at2, split⟩ := mid.exists_epoch_split (epochAt a + 2) (by simp)
+          (by simp only [epochAt] at short ⊢; omega)
+        have first := segment A p r (by rw [whole, split]; rfl)
+          (by simp only [epochAt] at at2 ⊢; omega)
+        have rest := ih (A.append p) r (by rw [inner whole split])
+          (by simp only [epochAt] at at2 span ⊢; omega)
+        rw [split, Run.stepSum_append, Nat.add_mul]
+        calc Run.stepSum q p * 448 + Run.stepSum q r * 448 ≤ P + (j + 1) * P :=
+              Nat.add_le_add first rest
+          _ = (j + 1 + 1) * P := by ring
+  have all := pieces ((epochAt y - epochAt x) / 2) .nil tail (by rw [Run.nil_append]; rfl)
+    (by omega)
+  exact all
 
 /-- **From PQ, the proposer credits of a run's blocks, priced a priori.**
 
@@ -2314,6 +2709,8 @@ Its blocks' reward events credit any `S` at most `(2 + n) · N · w · flagWeigh
 Here `n` is the count of epochs crossed, and `N` the registry's size at `y`.
 
 `w` is the base reward of the cap at the floor `T`, times `max U 1`.
+
+It is `Run.stepSum_le_window` for `Step.blockRewardCredits`, with every position raised.
 
 At each state that splits the tail, the base-reward total is at least `T`.
 
@@ -2334,41 +2731,14 @@ theorem Run.proposerCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconS
     Run.blockRewardCredits S tail * 448 ≤
       (2 + (epochAt y - epochAt x)) * (y.state.validators.data.size *
         windowRewardWeight preset T U * flagWeightTotal Fork.pq) := by
-  set N := y.state.validators.data.size
-  set W := windowRewardWeight preset T U
-  set count := max (2 ^ 64) N
-  have big : 2 ^ 64 ≤ count := Nat.le_max_left _ _
-  have wide : N ≤ count := Nat.le_max_right _ _
-  have forkY : y.fork = .pq := fork_eq_pq_of_le (Nat.le_trans pq (fork_le_of_chainSteps
-    tail.chainSteps))
-  have main := tail.blockRewardCredits_le pq S fits (fun j => if j < N then W else 0) big
-    (L := N * W * flagWeightTotal Fork.pq) fun {m} pre rest split => by
-      have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
-      have reach := history.append pre
-      have sizeN : m.state.validators.data.size ≤ N := registryGrows_of_chainSteps rest.chainSteps
-      have capped : ∀ v ∈ m.state.validators.data,
-          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-        intro v member
-        have le := reach.effectiveBalance_capped genesis caps v member
-        rw [capMaxAt_of_pq pqM] at le
-        exact UInt64.le_iff_toNat_le.mp le
-      refine ⟨reads_window pqM positive sizeN capped (floor pre rest split)
-        (uplift pre rest split pqM), BlockCredits.MembersActive.of_wellFormed
-          (reach.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)),
-        (reach.shaped genesis caps).participationMatches, ?_⟩
-      have le := previousFlagsAt_window_le m W N wide
-      rw [fork_eq_pq_of_le pqM] at le
-      exact le
-  have endLe := flagsAt_window_le y W N wide
-  rw [forkY] at endLe
-  generalize flagsAt x _ count = F at main
-  generalize flagsAt y _ count = F' at main endLe
-  generalize N * W * flagWeightTotal Fork.pq = L at main endLe ⊢
-  generalize epochAt y - epochAt x = e at main ⊢
-  generalize Run.blockRewardCredits S tail = C at main ⊢
-  calc C * 448 ≤ C * 448 + F := Nat.le_add_right _ _
-    _ ≤ F' + e * L := main
-    _ ≤ 2 * L + e * L := Nat.add_le_add_right endLe _
-    _ = (2 + e) * L := (Nat.add_mul _ _ _).symm
+  have window := Run.stepSum_le_window genesis history tail pq caps lookahead _ (fun _ => rfl)
+    (Step.blockRewardCredits_flagPaid S fits) positive (Nat.le_refl _) floor uplift
+    (fun _ => true) fun _ _ _ _ _ _ _ _ _ _ => rfl
+  have all : ((Finset.range y.state.validators.data.size).filter fun _ => true = true).card =
+      y.state.validators.data.size := by simp
+  rw [all] at window
+  refine window.trans (le_of_eq ?_)
+  congr 2
+  rw [windowRewardWeight, ← capRewardAt, max_one_mul_eq U, Nat.mul_add]
 
 end EthLib.Consensus
