@@ -1,0 +1,85 @@
+import EthLib.Consensus.Proofs.DirectSafety.Drift
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
+
+/-!
+# Both sides of a core-to-core consolidation count in the drift (pq-orbit-swarm task 480)
+
+The a priori bound consumes `stateDrift`, which reads each key at its weights at `x` and at `y`.
+
+A core source that leaves the reference keys counts in `referenceLoss`.
+
+A core target whose weight rises counts in `referenceGain`.
+
+So a consolidation between two core keys is not free when total core weight stays the same.
+
+- `stateDrift_ge_of_transfer`: `stateDrift` is at least twice `S`'s weight at `x` plus `T`'s rise.
+- `stateDrift_ge_of_transfer_example`: two 32 ETH keys, `T` at 64 ETH at `y`, give 96 ETH.
+- `consolidationTerm_mainnet`: the term both laws need, `2 · k · n` at 1,575 epochs, is 806,400 ETH.
+
+This is endpoint arithmetic on two states, not a witness on a run from genesis.
+-/
+
+namespace EthLib.Consensus.CoreConsolidationDriftControl
+
+open Base Cryptography.Bls DirectSafety Models.Network
+
+variable {preset : Preset}
+
+/-- A source that leaves the reference keys and a core target that rises both count in the drift.
+
+The source is an unslashed reference key at `x` and is not a recent reference key at `y`.
+
+The target is a reference key at `x` and a recent reference key at `y`. -/
+theorem stateDrift_ge_of_transfer {x y : ForkedBeaconState preset} {S T : BLSPubkey}
+    (sourceRef : S ∈ refKeys x.state) (sourceUnslashed : ¬ SlashedAt y.state S)
+    (sourceGone : S ∉ recentRefKeys y.state) (targetRef : T ∈ refKeys x.state)
+    (targetRecent : T ∈ recentRefKeys y.state) :
+    2 * effectiveWeight x.state S + (effectiveWeight y.state T - effectiveWeight x.state T) ≤
+      stateDrift x y := by
+  classical
+  have loss : effectiveWeight x.state S ≤ referenceLoss x y := by
+    unfold referenceLoss
+    refine le_trans ?_ (Finset.single_le_sum (f := fun k => effectiveWeight x.state k -
+      Models.supported (recentRefKeys y.state) (effectiveWeight y.state) k)
+      (fun _ _ => Nat.zero_le _) (Finset.mem_filter.mpr ⟨sourceRef, sourceUnslashed⟩))
+    simp [Models.supported, sourceGone]
+  have gain : effectiveWeight y.state T - effectiveWeight x.state T ≤ referenceGain x y := by
+    unfold referenceGain
+    refine le_trans ?_ (Finset.single_le_sum (f := fun k => effectiveWeight y.state k -
+      Models.supported (refKeys x.state) (effectiveWeight x.state) k)
+      (fun _ _ => Nat.zero_le _) targetRecent)
+    simp [Models.supported, targetRef]
+  unfold stateDrift
+  omega
+
+/-- The reviewer's endpoint example: two 32 ETH core keys, and the target at 64 ETH at `y`.
+
+Total core weight is 64 ETH at both ends, yet the drift is at least 96 ETH. -/
+theorem stateDrift_ge_of_transfer_example {x y : ForkedBeaconState preset} {S T : BLSPubkey}
+    (sourceRef : S ∈ refKeys x.state) (sourceUnslashed : ¬ SlashedAt y.state S)
+    (sourceGone : S ∉ recentRefKeys y.state) (targetRef : T ∈ refKeys x.state)
+    (targetRecent : T ∈ recentRefKeys y.state)
+    (sourceWeight : effectiveWeight x.state S = 32 * 10 ^ 9)
+    (targetBefore : effectiveWeight x.state T = 32 * 10 ^ 9)
+    (targetAfter : effectiveWeight y.state T = 64 * 10 ^ 9) :
+    96 * 10 ^ 9 ≤ stateDrift x y := by
+  have := stateDrift_ge_of_transfer sourceRef sourceUnslashed sourceGone targetRef targetRecent
+  rw [sourceWeight, targetBefore, targetAfter] at this
+  omega
+
+/-- The weight-2 consolidation term on mainnet over 1,575 epochs, and its share of the core.
+
+It is twice the consolidation churn at `pinCoreTotal`, 256 ETH, per epoch: 806,400 ETH.
+
+The core holds `CORE_SIZE` members at 2,048 ETH: 14,680,064 ETH.
+
+The term is 549 basis points of that, and two thirds of it is 366 basis points. -/
+theorem consolidationTerm_mainnet :
+    2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575 = 806400 * 10 ^ 9 ∧
+      Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat =
+        14680064 * 10 ^ 9 ∧
+      806400 * 10000 / 14680064 = 549 ∧ 2 * 806400 * 10000 / (3 * 14680064) = 366 := by
+  rw [pinConsolidationChurn_mainnet]
+  refine ⟨by norm_num, by decide, by norm_num, by norm_num⟩
+
+end EthLib.Consensus.CoreConsolidationDriftControl
