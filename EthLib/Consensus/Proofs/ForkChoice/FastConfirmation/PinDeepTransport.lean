@@ -1331,4 +1331,50 @@ theorem _root_.EthLib.Consensus.Run.crossSum_one_le {x y : ForkedBeaconState pre
       omega
     · omega
 
+open Classical in
+/-- A key's fall at an end after `fin`'s epoch, where it is idle, unslashed and exits later.
+
+Elsewhere it is `0`. -/
+noncomputable def finIdleFall (fin : BeaconState preset .pq) (v : ValidatorIndex)
+    (z z' : ForkedBeaconState preset) : ℕ :=
+  if getCurrentEpoch fin < getCurrentEpoch z.state ∧ z.state.RegistryWithinLimit ∧
+      isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false ∧
+      ∃ old, z.state.validators.data[v.toNat]? = some old ∧
+        getCurrentEpoch z.state < old.exitEpoch ∧ old.slashed = false
+  then effectiveAt z v.toNat - effectiveAt z' v.toNat else 0
+
+/-- **From PQ, a key's gated idle falls on a run from `fin` fit its payments and a band per end.**
+
+Each end falls by at most its epoch's idle due (`endFall_le_lastEpochPaid`).
+
+They sum to the run's payments and the band and increment per end, or to 0 if it pays nothing. -/
+theorem finIdleFall_crossSum_le {g y : ForkedBeaconState preset} {fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g ⟨.pq, fin⟩) (W : Run config checks ⟨.pq, fin⟩ y)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (v : ValidatorIndex) :
+    W.crossSum (finIdleFall fin v) ≤ if W.pinPartialPaid v = 0 then 0 else
+      W.pinPartialPaid v + (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        W.crossSum (fun _ _ => 1) := by
+  have total := W.crossSum_le_pinPartialPaid v
+    (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) (finIdleFall fin v)
+    fun {m m'} pre ok cross => by
+      unfold finIdleFall
+      split
+      · rename_i gate
+        obtain ⟨later, within, idle, old, found, exits, unslashed⟩ := gate
+        have next : (getCurrentEpoch m'.state).toNat = (getCurrentEpoch m.state).toNat + 1 := by
+          have := (Step.slot ok).chainStep.epoch_le_succ
+          have := UInt64.lt_iff_toNat_lt.mp cross
+          omega
+        have := endFall_le_lastEpochPaid genesis history pre ok next later within bands caps
+          activation withdrawDelay delays lookahead found exits unslashed idle
+        split at this <;> split <;> omega
+      · exact Nat.zero_le _
+  split <;> split at total <;> omega
+
 end EthLib.Consensus.Models.Network
