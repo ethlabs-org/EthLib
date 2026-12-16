@@ -37,8 +37,7 @@ pq-orbit-swarm task 474, piece (b) of task 380's step 2.
 - New: `Run.windowExitsPartials_le_of_charges` (`Proofs/AccountableSafetyPq/WindowExits.lean`) gives the bound of `Run.windowExitsPartials_le` from departure charges.
   Each key has a charge of the tail that lands after the epoch of `x` plus the seed lookahead and no later than the epoch of `u`.
   Nothing is read at `x` for the keys, so a key may be absent from `x`'s registry.
-- Changed: `Run.windowExitsPartials_le` is now derived from it.
-  Its statement does not change.
+- New: `Run.windowExitsPartials_le`, derived from it.
 
 ### The core ledger's leave side
 
