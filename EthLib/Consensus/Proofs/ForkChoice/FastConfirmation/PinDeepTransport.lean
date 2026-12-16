@@ -66,43 +66,85 @@ theorem _root_.EthLib.Consensus.Step.departureCharge_amount {x y : ForkedBeaconS
       simp [effectiveAt, ← Array.getElem?_toList, inList]
     · cases hit
 
-/-- **From PQ, a departure booked along a run reads at least the key's start, less its falls.**
+/-- A key's fall at a step that ends an epoch, while its exit is not yet assigned at the input. -/
+def _root_.EthLib.Consensus.Step.keyEndFallOpen (i : ℕ) {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) : ℕ :=
+  if (x.state.validators.data[i]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) then step.keyEndFall i
+  else 0
 
-The charge reads the key's effective balance at its step's input.
+/-- A key's falls at a run's epoch ends while its exit is not yet assigned. -/
+def _root_.EthLib.Consensus.Run.keyEndFallOpen (i : ℕ) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, .nil => 0
+  | _, .snoc pre step => pre.keyEndFallOpen i + step.keyEndFallOpen i
 
-From the run's start to that input, the key falls by at most its end falls. -/
-theorem _root_.EthLib.Consensus.Run.departureCharge_amount_ge {x y : ForkedBeaconState preset}
+/-- From PQ, a key charged after a run falls along it by at most its falls with no exit.
+
+A charge later means that its exit is not assigned at any state of the run. -/
+theorem _root_.EthLib.Consensus.Run.effectiveAt_sub_le_keyEndFallOpen
+    {x m : ForkedBeaconState preset} (pre : Run config checks x m) (pq : .pq ≤ x.fork) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks m y)
+      {c : DirectSafety.DepartureCharge}, c ∈ tail.departureCharges →
+      effectiveAt x c.index - effectiveAt m c.index ≤ pre.keyEndFallOpen c.index := by
+  induction pre with
+  | nil => intro _ _ _ _; simp
+  | @snoc u middle pre' step ih =>
+    intro y tail c member
+    have later : c ∈ ((Run.nil.snoc step).append tail).departureCharges := by
+      rw [Run.departureCharges_append]
+      exact List.mem_append_right _ member
+    have before := ih _ later
+    -- The exit is not assigned at `u`: a charge comes later.
+    have open_ : (u.state.validators.data[c.index]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) := by
+      cases found : u.state.validators.data[c.index]? with
+      | none => rfl
+      | some v =>
+        simp only [Option.all_some, beq_iff_eq]
+        by_contra assigned
+        exact ((Run.nil.snoc step).append tail).departure_charge_ne_of_assigned c.index v found
+          assigned c later rfl
+    have uPq : .pq ≤ u.fork := Nat.le_trans pq (fork_le_of_chainSteps pre'.chainSteps)
+    have stepFall := (Run.nil.snoc step).effectiveAt_sub_le_keyEndFall uPq c.index
+    simp only [Run.keyEndFall, Nat.zero_add] at stepFall
+    simp only [Run.keyEndFallOpen, Step.keyEndFallOpen, open_, ↓reduceIte]
+    omega
+
+/-- **From PQ, a departure booked along a run reads at least the start, less the falls before it.**
+
+Only the key's falls while its exit is not yet assigned count. -/
+theorem _root_.EthLib.Consensus.Run.departureCharge_amount_ge_open {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork) {c : DirectSafety.DepartureCharge}
     (member : c ∈ run.departureCharges) :
-    effectiveAt x c.index - run.keyEndFall c.index ≤ c.amount := by
+    effectiveAt x c.index - run.keyEndFallOpen c.index ≤ c.amount := by
   induction run with
   | nil => simp [Run.departureCharges] at member
   | @snoc middle after pre step ih =>
     simp only [Run.departureCharges, List.mem_append] at member
-    simp only [Run.keyEndFall]
+    simp only [Run.keyEndFallOpen]
     rcases member with early | here
     · have := ih early
       omega
     · rw [step.departureCharge_amount here]
-      have := pre.effectiveAt_sub_le_keyEndFall pq c.index
+      have := pre.effectiveAt_sub_le_keyEndFallOpen pq (Run.nil.snoc step)
+        (by simpa [Run.departureCharges] using here)
       omega
 
-/-- **From PQ, repricing the bookings after the split costs at most those keys' end falls.**
+/-- **From PQ, repricing the bookings after the split costs at most those keys' falls before them.**
 
 Outside the cohort a key's price is its effective balance at the split.
 
-Each booking reads at least that, less the key's end falls along the run to it. -/
-theorem repricing_le_keyEndFall {split last pulled fin : BeaconState preset .pq}
+Each booking reads at least that, less the key's end falls while its exit is not assigned. -/
+theorem repricing_le_keyEndFallOpen {split last pulled fin : BeaconState preset .pq}
     (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (post : Finset ValidatorIndex)
     (booked : ValidatorIndex → ℕ) (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false)
     (charged : PinPostBooked config checks run post booked) :
     stake (pinPrice split pulled fin) post - stake booked post ≤
-      ∑ v ∈ post, run.keyEndFall v.toNat := by
+      ∑ v ∈ post, run.keyEndFallOpen v.toNat := by
   unfold stake
-  have each : ∀ v ∈ post, pinPrice split pulled fin v ≤ booked v + run.keyEndFall v.toNat := by
+  have each : ∀ v ∈ post, pinPrice split pulled fin v ≤ booked v + run.keyEndFallOpen v.toNat := by
     intro v member
     obtain ⟨c, inRun, index, amount⟩ := charged v member
-    have ge := run.departureCharge_amount_ge (Nat.le_refl _) inRun
+    have ge := run.departureCharge_amount_ge_open (Nat.le_refl _) inRun
     rw [index, amount] at ge
     have price : pinPrice split pulled fin v = effectiveAt ⟨.pq, split⟩ v.toNat := by
       simp [pinPrice, outside v member, balanceAt, effectiveAt]
