@@ -2431,4 +2431,106 @@ theorem Run.balanceChargesCap_le_priced {checks : SignatureChecks}
 
 end Headline
 
+/-! ## The mainnet rows
+
+The rows price a capped ring at a floor of 34,000,000 ETH and 10 candidates a seat.
+
+`refKeys x` holds at most `CORE_SIZE` keys and the recent keys at the end at most twice that.
+
+The scores at `x`, the slashed count, the partials, the headroom and the deficit are 0 there.
+
+That is a capped reference state at an epoch's start: each key at its cap, none slashed. -/
+
+section Rows
+
+/-- `leakPenaltySum` by recursion on the epochs, which the kernel evaluates. -/
+def leakPenaltyRec (preset : Preset) (config : Config) (F E bound L : Nat) : Nat → Nat
+  | 0 => 0
+  | n + 1 => leakPenaltyRec preset config F E bound L n +
+      (F + E * (bound + config.INACTIVITY_SCORE_BIAS.toNat * min (n + 1) L) /
+        inactivityQuotient preset config)
+
+theorem leakPenaltySum_eq_rec (preset : Preset) (config : Config) (F E bound n L : Nat) :
+    leakPenaltySum preset config F E bound n L = leakPenaltyRec preset config F E bound L n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [leakPenaltySum, Finset.sum_range_succ, ← leakPenaltySum, ih]; rfl
+
+/-- The flag price of `K` capped keys and a capped orbit at 10 candidates a seat, on mainnet. -/
+def flagRowMainnet (K : Nat) : Nat :=
+  flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      (34000000 * 10 ^ 9) +
+    (10 - 1) * flagPenaltyPrice Preset.mainnet
+      (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+      (34000000 * 10 ^ 9)
+
+/-- **The headline's price of a capped mainnet ring over `n` epochs with at most `L` leak epochs.**
+
+Twice the falls of 7,168 keys and three times the rises of 14,336 keys, with their window term. -/
+def tailChargesRowMainnet (n L : Nat) : Nat :=
+  2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 7168)
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+    3 * (leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 14336)
+      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+      14336 * StakeFall.windowTerm Preset.mainnet)
+
+theorem flagRowMainnet_values :
+    flagRowMainnet 7168 = 7460952755 ∧ flagRowMainnet 14336 = 10725119587 := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  simp only [flagRowMainnet, flagPenaltyPrice, root]
+  decide
+
+/-- **The rows with no leak and at the worst leak, on mainnet.**
+
+With no leak epoch on the tail (`n_leak = 0`), twice the charges fit both rooms.
+
+The rooms are those of `fullPeriodRoom_mainnet`.
+
+That is 210,031 ETH against 809,778 ETH at W = 860, and 220,110 ETH against 371,506 at W = 967.
+
+When every epoch of the window is a leak epoch they do not: about 5,393,251 ETH and 6,772,502 ETH.
+
+That is a gap in what is proved during a window-long leak. -/
+theorem tailChargesRow_mainnet :
+    2 * tailChargesRowMainnet 860 0 ≤ 809778 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 860 0 = 210031294546120 ∧
+      2 * tailChargesRowMainnet 967 0 ≤ 371506 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 967 0 = 220110109100114 ∧
+      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 860 860 ∧
+      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 967 967 := by
+  obtain ⟨one, two⟩ := flagRowMainnet_values
+  simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
+  decide +kernel
+
+/-- **The leak each row tolerates, under the scalar score bound with no recovery.**
+
+Twice the charges fit the room up to 51 leak epochs at W = 860, and up to 11 at W = 967.
+
+One more leak epoch does not fit. -/
+theorem leakTolerance_mainnet :
+    2 * tailChargesRowMainnet 860 51 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 860 52 ∧
+      2 * tailChargesRowMainnet 967 11 ≤ 371506 * 10 ^ 9 ∧
+      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 967 12 := by
+  obtain ⟨one, two⟩ := flagRowMainnet_values
+  simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
+  decide +kernel
+
+/-- **Per key, the inactivity of a window-long leak, summed over its epochs, on mainnet.**
+
+A capped key charged each epoch at the bound through that epoch pays 45.19 ETH at W = 860.
+
+Task 459's price, every epoch at the final score, is 90.28 ETH. -/
+theorem leakPerKey_mainnet :
+    leakPenaltySum Preset.mainnet Config.mainnet 0
+        Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat 0 860 860 = 45194091393 ∧
+      860 * (Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+          (Config.mainnet.INACTIVITY_SCORE_BIAS.toNat * 860) /
+        inactivityQuotient Preset.mainnet Config.mainnet) = 90283202480 := by
+  simp only [leakPenaltySum_eq_rec]
+  decide +kernel
+
+end Rows
+
 end EthLib.Consensus
