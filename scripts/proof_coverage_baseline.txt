@@ -2740,6 +2740,9 @@ touched fusaka EthLib.Consensus.Builder.KeysAt
 touched glamsterdam EthLib.Consensus.Builder.KeysAt
 touched hegota EthLib.Consensus.Builder.KeysAt
 touched pq EthLib.Consensus.Builder.KeysAt
+touched glamsterdam EthLib.Consensus.Builder.apiKey
+touched hegota EthLib.Consensus.Builder.apiKey
+touched pq EthLib.Consensus.Builder.apiKey
 touched phase0 EthLib.Consensus.Builder.sszAt
 touched altair EthLib.Consensus.Builder.sszAt
 touched bellatrix EthLib.Consensus.Builder.sszAt
@@ -8994,6 +8997,16 @@ touched fusaka EthLib.Consensus.Validator.KeysAt
 touched glamsterdam EthLib.Consensus.Validator.KeysAt
 touched hegota EthLib.Consensus.Validator.KeysAt
 touched pq EthLib.Consensus.Validator.KeysAt
+touched phase0 EthLib.Consensus.Validator.apiKey
+touched altair EthLib.Consensus.Validator.apiKey
+touched bellatrix EthLib.Consensus.Validator.apiKey
+touched shapella EthLib.Consensus.Validator.apiKey
+touched dencun EthLib.Consensus.Validator.apiKey
+touched pectra EthLib.Consensus.Validator.apiKey
+touched fusaka EthLib.Consensus.Validator.apiKey
+touched glamsterdam EthLib.Consensus.Validator.apiKey
+touched hegota EthLib.Consensus.Validator.apiKey
+touched pq EthLib.Consensus.Validator.apiKey
 touched phase0 EthLib.Consensus.Validator.sszAt
 touched altair EthLib.Consensus.Validator.sszAt
 touched bellatrix EthLib.Consensus.Validator.sszAt
