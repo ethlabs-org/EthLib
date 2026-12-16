@@ -87,4 +87,28 @@ theorem _root_.EthLib.Consensus.Run.departureCharge_amount_ge {x y : ForkedBeaco
       have := pre.effectiveAt_sub_le_keyEndFall pq c.index
       omega
 
+/-- **From PQ, repricing the bookings after the split costs at most those keys' end falls.**
+
+Outside the cohort a key's price is its effective balance at the split.
+
+Each booking reads at least that, less the key's end falls along the run to it. -/
+theorem repricing_le_keyEndFall {split last pulled fin : BeaconState preset .pq}
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (post : Finset ValidatorIndex)
+    (booked : ValidatorIndex → ℕ) (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false)
+    (charged : PinPostBooked config checks run post booked) :
+    stake (pinPrice split pulled fin) post - stake booked post ≤
+      ∑ v ∈ post, run.keyEndFall v.toNat := by
+  unfold stake
+  have each : ∀ v ∈ post, pinPrice split pulled fin v ≤ booked v + run.keyEndFall v.toNat := by
+    intro v member
+    obtain ⟨c, inRun, index, amount⟩ := charged v member
+    have ge := run.departureCharge_amount_ge (Nat.le_refl _) inRun
+    rw [index, amount] at ge
+    have price : pinPrice split pulled fin v = effectiveAt ⟨.pq, split⟩ v.toNat := by
+      simp [pinPrice, outside v member, balanceAt, effectiveAt]
+    omega
+  have := Finset.sum_le_sum each
+  rw [Finset.sum_add_distrib] at this
+  omega
+
 end EthLib.Consensus.Models.Network
