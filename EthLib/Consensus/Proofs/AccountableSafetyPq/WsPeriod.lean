@@ -275,4 +275,20 @@ theorem wsShare_fullPeriod_mainnet :
       10000 * (14680064 - wsChargesMainnetEth 1116) < 2333 * (3 * 14680064) := by
   decide
 
+
+/-- **The heavy-orbit control, at a capped ring with zero turnover.**
+
+The orbit's 2,097,152 ETH is over 7.5% of the 14,680,064 ETH core: the first conjunct.
+
+So the old `change` premise fails there (`weakSubjectivityChange_not_of_heavyOrbit`).
+
+The new charge reads the orbit only through the churn, and its churn term is zero there.
+
+Its other terms read core keys at `x` or the tails, all zero at zero turnover but for the budgets. -/
+theorem wsHeavyOrbit_control :
+    3 * (Config.mainnet.CORE_SIZE.toNat * 2048) <
+        40 * (Config.mainnet.ORBIT_SIZE.toNat * 2048) ∧
+      churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 :=
+  ⟨by decide, churnShortfall_mainnet_reference.1⟩
+
 end EthLib.Consensus.DirectSafety
