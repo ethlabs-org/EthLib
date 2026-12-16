@@ -12,6 +12,7 @@ Not yet released.
 pq-orbit-swarm task 495, part 2. No existing public statement changes.
 
 - New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the rows `tailQueuesRowMainnet`, `tailQueuesRow_mainnet` and `tailQueuesWindow_mainnet`.
+- New module `Proofs/Transition/DepartureQueue/PqConsolidations.lean`: `Run.consolidationQueue_pq`. On a run from PQ, the entries removed from the queue of pending consolidations, then the queue at the end, are the queue at the start, then the appended entries, each naming the source of a call that traces the consolidation queue.
 
 ### The partial withdrawals of a tail from PQ, tied to the run
 

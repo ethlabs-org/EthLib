@@ -25,7 +25,8 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 | capped ring, W = 595 | 1,900,270 | 1,895,218 ✗ |
 
   The room is `3 · capCoreMainnet / 10` less `directChargesPq` at the window, as in `fullPeriodRoom_mainnet`. **A failing row means the bound gives no share there: it is a gap in what is proved, not a property that fails.** The price charges the exit churn of the whole window to each key set, while the partials a set is paid are only those of its own keys.
-- **The consolidation credits** stay observed in the credit form (`sourceCredits .consolidations`). The headline reads the headroom form, so they do not enter these rows.
+- **The consolidation queue at PQ** (`Run.consolidationQueue_pq`, `Proofs/Transition/DepartureQueue/PqConsolidations.lean`). On a run from PQ there are removed entries `removed`, appended entries `added` and consolidation calls `cons` with `removed ++ queue y = queue x ++ added`. Each appended entry names the source of the call at its place (`cons.map (·.index) = added.map (some ·.sourceIndex.toNat)`). The calls trace the consolidation queue from `x` to `y`, start at or after `epoch(x) + 1 + MAX_SEED_LOOKAHEAD`, and spend at most `cap`, the bound on the consolidation churn at every step's input. Only the parent payload's consolidation requests append, and only an epoch's pending-consolidation pass removes.
+- **The consolidation credits** stay observed in the credit form (`sourceCredits .consolidations`); their price awaits a ruling. A source that is itself the target of an earlier pending consolidation can move more than it booked, so the credits are not bounded by the consolidation churn alone. The headline reads the headroom form, so they do not enter these rows.
 
 ## The partial withdrawals of a tail from PQ are tied to the run and priced by the exit churn (pq-orbit-swarm task 495, part 1)
 
