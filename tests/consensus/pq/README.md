@@ -24,10 +24,11 @@ The four `verify_leaf_*` cases come from `test_xmss_verify_any_leaf` of the gene
 
 ## Regenerated at 160-bit leanXMSS
 
-Every case in this directory, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins (pq-orbit-swarm task 452).
+Every case that pq-orbit-swarm task 452 regenerated here, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins.
 That commit carries e956b70f8, which moves leanXMSS to 160 bits: 40-byte keys, messages and VRF values, 2,264-byte signatures and an 8-byte `XMSS_DEPOSIT_PREFIX`; upstream consensus-specs PR 6005 (03107a1c5) merged the same migration.
 It also carries fb56b74f1, `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, and eda0e51e7 itself, `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` 128 on mainnet and 16 on minimal.
 Every state holds keys, so nearly every case has new bytes; the set of cases is unchanged.
+The fifteen XMSS verify cases of the section above came later, at `ca2ef0242`.
 
 The sections below say what each case pins, which test writes it, and the commit where it was first generated.
 At `eda0e51e7` every one of those tests passes and writes its case, with the commands below, after `make build`:
