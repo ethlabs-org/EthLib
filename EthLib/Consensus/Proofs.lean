@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.ExitedConstant
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
