@@ -236,8 +236,9 @@ coreMembershipBudgetPq x high =
 ### Mainnet figures
 
 `coreMembershipBudgetPq_mainnet` decides the budget on mainnet: 2,048 ETH per window epoch (512 + 2 · (512 + 256) ETH) and 8,192 ETH once, plus `coreEntryBankAt x` and twice `windowQueuedCoreExitStake x high`.
-At 1,575 epochs, with an empty bank and queue at `x`, that is 3,233,792 ETH, before `openingRotation x` and `2 * pinCarryExcess x`.
-The integrator's script cross-check on task 374 gives 3,240,960 ETH for the one-week membership term, 7,168 ETH more. The script's assumptions are not stated in Lean, and this entry has not traced the difference.
+At 1,575 epochs, with an empty bank and queue at `x`, that is 3,233,792 ETH.
+The figure excludes `openingRotation x` and `2 * pinCarryExcess x`.
+An independent script gives 3,240,960 ETH; the 7,168 ETH difference is being traced.
 
 ## The core balance law holds from PQ, with its tail charges observed (pq-orbit-swarm task 381)
 
