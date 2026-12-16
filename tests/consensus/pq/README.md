@@ -22,6 +22,14 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --f
 23 tests pass; copy the cases of `general/pq/xmss/verify/xmss/` one level up.
 The four `verify_leaf_*` cases come from `test_xmss_verify_any_leaf` of the generator below, run with `--preset=minimal --fork=pq`.
 
+These theorems cover the following properties; the vectors also exercise verification end to end.
+The cases stay as known answers.
+
+- `digit_sum_above_target` and `digit_sum_below_target`: `SingleTree.verify_eq_false_of_not_codeword`.
+- `trailing_byte` and `wrong_length`: `SingleTree.decodeSignature_eq_none_of_size_ne`.
+- `leaf_with_bit_16_set`, `leaf_with_bit_31_set` and the valid leaves of a key over a range: `SingleTree.decodeSignature_encodeSignature`; the round trip covers decoding all 32 bits; the vectors exercise their use in verification.
+- The valid cases: `SingleTree.verify_sign`, which is completeness only.
+
 ## Regenerated at 160-bit leanXMSS
 
 Every case that pq-orbit-swarm task 452 regenerated here, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins.
@@ -69,6 +77,12 @@ Its `data.yaml` holds the period and what the period reads: the core and active 
 The family `pq-ws-period` decodes each state and compares EthLib's period and those six reads.
 `generator/pq_vectors/test_pq_ws_period_vectors.py` writes them: run the generator command above at `eda0e51e7`, with `--preset=mainnet` and that file as the test path.
 Two runs give the same bytes.
+
+The nine `core_*` cases hold the core at 1,024, 512 or 128 ETH a member, and the orbit capped at 2,048 ETH, at the core's balance, or at 32 ETH (pq-orbit-swarm task 489).
+Their periods are 965, 1,037 and 1,146; 824, 1,037 and 1,065; and 467, 501 and 504 epochs.
+`test_ws_period_core_rows` writes them and asserts each period, and the exit, activation and consolidation churn limits of the capped and uniform rings.
+They come from the same file at pq-orbit `ca2ef0242a08c50e0cca85571d652130858fdae7`, the ring pin, where `make build` needs uv 0.13.4 or later.
+There the two earlier cases come out byte-identical, and two runs give the same bytes.
 
 `general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
 The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
