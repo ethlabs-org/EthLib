@@ -650,4 +650,26 @@ theorem PartialsActivated.of_subset {f h : Fork} {s : BeaconState preset f}
     rw [eq] at far
     omega
 
+/-- A validator allowed to request a withdrawal is activated by the state's epoch.
+
+It is active now, and its exit is the far future, so its activation is not. -/
+theorem canRequest_activated {fork : Fork} {s : BeaconState preset fork} {v : Validator}
+    (allowed : canRequest config s v = .ok true) :
+    v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch s := by
+  unfold canRequest at allowed
+  simp only [bind, Except.bind, pure, Except.pure] at allowed
+  split at allowed
+  · cases allowed
+  · rename_i guard
+    simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq, not_or, Bool.not_eq_false,
+      Decidable.not_not] at guard
+    obtain ⟨active, open_⟩ := guard
+    simp only [isActiveValidatorAtFork, isActiveValidator, Bool.and_eq_true,
+      decide_eq_true_eq] at active
+    have below := UInt64.lt_iff_toNat_lt.mp (open_ ▸ active.2)
+    refine ⟨fun far => ?_, active.1⟩
+    have := UInt64.le_iff_toNat_le.mp active.1
+    rw [far] at this
+    omega
+
 end EthLib.Consensus
