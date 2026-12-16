@@ -528,8 +528,7 @@ theorem Run.pinPartialPaid_le_due_of_pq {x y : ForkedBeaconState preset}
       (x.state.pendingPartialWithdrawals (Nat.le_trans (by decide) pq)).data.toList :=
   Nat.le_of_add_right_le (run.pinPartialPaid_net_of_pq pq cutoff short endpoint v)
 
-/-- **From PQ, over a run inside one epoch, the recorded queue payments are at most
-`Run.pinPartialPaid`.**
+/-- **From PQ, a run inside one epoch records at most `Run.pinPartialPaid` in queue payments.**
 
 A block records what the queue pays at its withdrawals pass, which is what the run counts.
 
