@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A balance floor for runs starting at PQ (pq-orbit-swarm task 486)
+
+`Run.effectiveAt_ge_of_balanceFloor_of_pq` in `PinBridgePrice` gives the reference bound without a cap exception for a run starting at PQ with a history from genesis.
+The `_of_pq` forms of `PinBridge.effective_loss_le_of_payment_floor`, `PinBridge.effective_kept_of_constant_balance` and `PinBridge.effective_loss_le_due_of_payment_floor` drop `live` and `capsAligned`.
+The original statements remain available.
+
 ### From PQ every effective balance is within its own cap, and no threshold falls (pq-orbit-swarm task 398)
 
 At consensus-specs 60f972c2b (spec text of 88a61e5f2) the upgrade raises each registered threshold to the effective balance, other validators take the default threshold `MAX_EFFECTIVE_BALANCE_ELECTRA`, and nothing after the upgrade writes a threshold.

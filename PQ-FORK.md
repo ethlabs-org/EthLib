@@ -324,6 +324,28 @@ A switch to compounding credentials raises a cap from `MIN_ACTIVATION_BALANCE` t
 - `capped_upgradeToPq`, `upgradeNext_capped`, `upgradeNext_shaped`, `processUpgrades_shaped` and `stateTransitionAcross_shaped` drop `registered`: the upgrade's cap proof no longer reads the registrations.
 - `PqRing.ReservedCrossingControl` is restated against the field: see [the reserved replay entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing).
 
+## The effective-balance floor after the PQ upgrade (pq-orbit-swarm task 486)
+
+`Run.effectiveAt_ge_of_balanceFloor_of_pq` in `PinBridgePrice` covers a run starting at a PQ state reached from genesis.
+Take a validator with an assigned activation epoch and a reference in whole increments.
+If the reference is at most the initial effective balance and every actual balance on the path, it is at most the final effective balance.
+The path includes the state inside each slot before upgrades.
+
+The general floor requires `¬ run.ReserveOn i` and allows a cap on the path as an alternative lower bound.
+A run starting at PQ cannot cross the upgrade to PQ.
+With `CapOrder`, `effectiveWithinThreshold` bounds the starting effective balance by the validator's own cap, even after exit.
+That cap cannot fall along the path, so the alternative also gives the reference bound.
+The result does not cover a transfer at the upgrade itself.
+
+| Original `PinBridge` statement | Original inputs → additional `_of_pq` form |
+| --- | --- |
+| `effective_loss_le_of_payment_floor` | `live` and `capsAligned` → neither; the payment floor and positive increment remain |
+| `effective_kept_of_constant_balance` | `live` and `capsAligned` → neither; the starting effective balance must still be aligned and the actual balance constant |
+| `effective_loss_le_due_of_payment_floor` | `live` and `capsAligned` → neither; the payment floor and the queue's time bounds remain |
+
+The original statements follow as corollaries. No form derives the payment floor from the queue alone.
+All four new statements: **premises not yet witnessed** ([pq-orbit-swarm task 439](https://github.com/ethlabs-org/pq-orbit-swarm/issues/439)).
+
 ## From PQ every effective balance is within its own cap, and no threshold falls (pq-orbit-swarm task 398)
 
 **Status: proved, along a run from genesis, on every preset with `CapOrder`.** It supersedes the liveness filter and the alignment premise of the next section.
