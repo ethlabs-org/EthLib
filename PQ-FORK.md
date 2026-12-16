@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
-**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits both rooms of `fullPeriodRoom_mainnet`. At a window-long leak it does not; that is a gap in what is proved during such a leak. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
+**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is not covered at its own 1,036 candidates a seat. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
 
 ### The headroom charge
 
@@ -42,22 +42,25 @@ The credit form is proved too, but the headline does not use it. From PQ a tail'
 
 ### Mainnet rows
 
-The rows price a capped ring: floor 34,000,000 ETH, 10 candidates a seat, at most 7,168 reference keys at `x` and 14,336 recent keys at the end. Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0. That is a capped reference state at an epoch's start. `tailChargesRowMainnet n L` is the headline's price there, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`; no single Lean statement instantiates the headline at the reference state.
+The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end, every key and the orbit at the cap. Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0. `tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`. No Lean statement yet instantiates the headline at the reference state; pq-orbit-swarm task 501 proves that corollary.
 
-| row (twice the headline's price at the reference state, ETH) | W = 860 | room | W = 967 | room |
-|---|---|---|---|---|
-| no leak epoch (`n_leak = 0`) | 210,031 | 809,778 ✓ | 220,110 | 371,506 ✓ |
-| every epoch a leak epoch | about 5,393,251 | ✗ | about 6,772,502 | ✗ |
-| longest leak that fits, scalar bound with no recovery (`leakTolerance_mainnet`) | 51 epochs | | 11 epochs | |
+| row (twice the headline's price at the reference state, ETH) | price | room |
+|---|---|---|
+| capped ring (U = 10, W = 860), no leak epoch (`n_leak = 0`) | 210,031 | 809,778 ✓ |
+| capped ring (U = 10, W = 860), every epoch a leak epoch | about 5,393,251 | 809,778 ✗ |
+| capped ring (U = 10, W = 860), longest leak within the worst-placement budget (`leakTolerance_mainnet`) | 51 epochs | 809,778 |
+| 32 ETH orbit (U = 1,036, W = 967), no leak epoch (`tailChargesRowOrbit_mainnet`) | about 4,846,563 | 371,506 ✗ |
 
-`tailChargesRow_mainnet` and `leakTolerance_mainnet` decide these in Lean. At W = 860 and 967, the bound covers a tail whose leak lasts at most 51 and 11 epochs. For a longer leak it gives no share. That is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it.
+`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the bound covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it.
+
+**The 32 ETH orbit row is not covered.** At its own 1,036 candidates a seat, the orbit priced at the cap makes the zero-leak price about 4,846,563 ETH against its room of 371,506 ETH. That is a gap in what is proved, caused by pricing the orbit at the cap with U = 1,036. The Lean statements also decide the capped ring's price at W = 967, 220,110 ETH with no leak and a tolerance of 11 epochs. Those are a cross-state comparison, the capped ring's price against the 32 ETH orbit's room, and cover no row.
 
 ### Not yet priced
 
 - The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
-- A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself. Its last `le_trans` step currently hits a kernel deep recursion.
-- The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here; the rows set the headroom to 0 for the capped reference state.
+- A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
+- The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here (pq-orbit-swarm task 500); the rows set the headroom to 0 for the capped reference state.
 
 ### Changed statement
 

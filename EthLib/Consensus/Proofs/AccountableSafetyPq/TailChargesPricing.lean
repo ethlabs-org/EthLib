@@ -333,6 +333,8 @@ open DirectSafety DirectSafety.Apriori.Internal in
 
 The premises are those of `Run.penalties_sum_le`, with the positions unslashed at `x`.
 
+The registry is indexable at each state that splits the tail, read from the run from genesis.
+
 The tail ends short of half a slashings vector after `x`.
 
 The penalties are task 459's `n` epoch prices plus one slashing charge per position newly slashed.
@@ -351,8 +353,6 @@ theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedB
     (unslashed : ∀ v ∈ S, slashedFlagAt x.state v.toNat ≠ some true)
     {bound : Nat} (scored : ScoresAtMost bound x)
     {E O T U : Nat} (positive : 0 < T)
-    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
-      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest →
       ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
@@ -373,6 +373,9 @@ theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedB
         (S.image UInt64.toNat ∩ newlySlashed x y).card *
           (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
+  have indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable :=
+    fun pre _ _ => ((history.append pre).invariant genesis.invariant).registryIndexable
   set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
     preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
   have wellFormed : AttestingSetsWellFormed x.state :=
@@ -2049,8 +2052,6 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
     (unslashed : ∀ v ∈ S, slashedFlagAt x.state v.toNat ≠ some true)
     {bound : Nat} (scored : ScoresAtMost bound x)
     {E O T U : Nat} (positive : 0 < T)
-    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
-      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable)
     (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
       (rest : Run config checks m y), tail = pre.append rest →
       ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
@@ -2071,6 +2072,9 @@ theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
         (S.image UInt64.toNat ∩ newlySlashed x y).card *
           (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
+  have indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable :=
+    fun pre _ _ => ((history.append pre).invariant genesis.invariant).registryIndexable
   set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
     preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
   have wellFormed : AttestingSetsWellFormed x.state :=
@@ -2189,7 +2193,6 @@ theorem Run.penalties_positions_le {checks : SignatureChecks} {g x y : ForkedBea
     (fun v member => unslashed v.toNat (back ▸ Finset.mem_image_of_mem _ member)) scored
     (E := S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
     (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) positive
-    (fun pre _ _ => ((history.append pre).invariant genesis.invariant).registryIndexable)
     (fun pre _ _ => by
       have late : Fork.pq ≤ _ := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
       calc ∑ v ∈ S, eligibleWeight _ v.toNat
@@ -2476,64 +2479,87 @@ theorem leakPenaltySum_eq_rec (preset : Preset) (config : Config) (F E bound n L
   | zero => rfl
   | succ n ih => rw [leakPenaltySum, Finset.sum_range_succ, ← leakPenaltySum, ih]; rfl
 
-/-- The flag price of `K` capped keys and a capped orbit at 10 candidates a seat, on mainnet. -/
-def flagRowMainnet (K : Nat) : Nat :=
+/-- The flag price of `K` capped keys and a capped orbit at `U` candidates a seat, on mainnet. -/
+def flagRowMainnet (U K : Nat) : Nat :=
   flagPenaltyPrice Preset.mainnet (K * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
       (34000000 * 10 ^ 9) +
-    (10 - 1) * flagPenaltyPrice Preset.mainnet
+    (U - 1) * flagPenaltyPrice Preset.mainnet
       (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
       (34000000 * 10 ^ 9)
 
-/-- **The headline's price of a capped mainnet ring over `n` epochs with at most `L` leak epochs.**
+/-- **The headline's price on mainnet over `n` epochs with at most `L` leak epochs.**
 
-Twice the falls of 7,168 keys and three times the rises of 14,336 keys, with their window term. -/
-def tailChargesRowMainnet (n L : Nat) : Nat :=
-  2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 7168)
+Twice the falls of 7,168 keys and three times the rises of 14,336 keys, with their window term.
+
+The orbit is priced at the cap with `U` candidates a seat. -/
+def tailChargesRowMainnet (U n L : Nat) : Nat :=
+  2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet U 7168)
       (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
-    3 * (leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 14336)
+    3 * (leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet U 14336)
       (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
       14336 * StakeFall.windowTerm Preset.mainnet)
 
 theorem flagRowMainnet_values :
-    flagRowMainnet 7168 = 7460952755 ∧ flagRowMainnet 14336 = 10725119587 := by
+    flagRowMainnet 10 7168 = 7460952755 ∧ flagRowMainnet 10 14336 = 10725119587 ∧
+      flagRowMainnet 1036 7168 = 485894547977 ∧ flagRowMainnet 1036 14336 = 489158714809 := by
   have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
     (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
   simp only [flagRowMainnet, flagPenaltyPrice, root]
   decide
 
-/-- **The rows with no leak and at the worst leak, on mainnet.**
+/-- **The capped ring's rows with no leak and at the worst leak, on mainnet.**
 
-With no leak epoch on the tail (`n_leak = 0`), twice the charges fit both rooms.
+The capped ring has 10 candidates a seat.
 
-The rooms are those of `fullPeriodRoom_mainnet`.
+Its room is the W = 860 room of `fullPeriodRoom_mainnet`.
 
-That is 210,031 ETH against 809,778 ETH at W = 860, and 220,110 ETH against 371,506 at W = 967.
+With no leak epoch on the tail (`n_leak = 0`), twice the price is 210,031 ETH against 809,778 ETH.
 
-When every epoch of the window is a leak epoch they do not: about 5,393,251 ETH and 6,772,502 ETH.
+When every epoch of the window is a leak epoch it is about 5,393,251 ETH, which does not fit.
 
-That is a gap in what is proved during a window-long leak. -/
+That is a gap in what is proved during a window-long leak.
+
+The W = 967 entries are a cross-state comparison: the capped ring's price, the 32 ETH orbit's room.
+
+They do not cover the 32 ETH orbit row, which `tailChargesRowOrbit_mainnet` prices. -/
 theorem tailChargesRow_mainnet :
-    2 * tailChargesRowMainnet 860 0 ≤ 809778 * 10 ^ 9 ∧
-      2 * tailChargesRowMainnet 860 0 = 210031294546120 ∧
-      2 * tailChargesRowMainnet 967 0 ≤ 371506 * 10 ^ 9 ∧
-      2 * tailChargesRowMainnet 967 0 = 220110109100114 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 860 860 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 967 967 := by
-  obtain ⟨one, two⟩ := flagRowMainnet_values
+    2 * tailChargesRowMainnet 10 860 0 ≤ 809778 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 10 860 0 = 210031294546120 ∧
+      2 * tailChargesRowMainnet 10 967 0 ≤ 371506 * 10 ^ 9 ∧
+      2 * tailChargesRowMainnet 10 967 0 = 220110109100114 ∧
+      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 860 ∧
+      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 967 := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
-/-- **The leak each row tolerates, under the scalar score bound with no recovery.**
+/-- **The 32 ETH orbit row at its own candidates a seat does not fit its room, with no leak.**
 
-Twice the charges fit the room up to 51 leak epochs at W = 860, and up to 11 at W = 967.
+At 1,036 candidates a seat, with the orbit priced at the cap, the price is far above the room.
 
-One more leak epoch does not fit. -/
+Twice the price at W = 967 is about 4,846,563 ETH against 371,506 ETH.
+
+That is a gap in what is proved, from pricing the orbit at the cap with `U` = 1,036. -/
+theorem tailChargesRowOrbit_mainnet :
+    2 * tailChargesRowMainnet 1036 967 0 = 4846562974896854 ∧
+      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 1036 967 0 := by
+  obtain ⟨-, -, one, two⟩ := flagRowMainnet_values
+  simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
+  decide +kernel
+
+/-- **The leak each capped row tolerates, under the scalar score bound with no recovery.**
+
+Twice the worst-placement price fits the room up to 51 leak epochs at W = 860.
+
+One more leak epoch exceeds it, which bounds the budget, not necessarily a run's own price.
+
+The W = 967 entries, 11 and 12, are the cross-state comparison of `tailChargesRow_mainnet`. -/
 theorem leakTolerance_mainnet :
-    2 * tailChargesRowMainnet 860 51 ≤ 809778 * 10 ^ 9 ∧
-      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 860 52 ∧
-      2 * tailChargesRowMainnet 967 11 ≤ 371506 * 10 ^ 9 ∧
-      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 967 12 := by
-  obtain ⟨one, two⟩ := flagRowMainnet_values
+    2 * tailChargesRowMainnet 10 860 51 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 860 52 ∧
+      2 * tailChargesRowMainnet 10 967 11 ≤ 371506 * 10 ^ 9 ∧
+      371506 * 10 ^ 9 < 2 * tailChargesRowMainnet 10 967 12 := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
