@@ -13,7 +13,7 @@ pq-orbit-swarm task 489. No existing statement changes.
 
 - New module `Proofs/AccountableSafetyPq/QueueBound.lean`:
   - `upgradeToPq_heldCores_unexited`, `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` and `Run.heldCore_exit_gt`: a core member had no exit at a PQ state of the run, and exits after its core's epoch.
-  - `positionWeight`, `queuedCorePositions`, `windowQueuedCoreExitStake_le_positions`, `DepartureQueueTrace.epoch_le_last` and `Run.departureCharge_epoch_le_queues`.
+  - `queuedCorePositions`, `windowQueuedCoreExitStake_le_positions`, `DepartureQueueTrace.epoch_le_last` and `Run.departureCharge_epoch_le_queues`.
   - `UpgradeQueuesCarry`, `UpgradeQueuesCarry.of_drained`, `Run.windowQueuedCoreExitStake_le` with its `_ceiling` and `_pin` forms, `queueBoundAt` and `Run.windowQueuedCoreExitStake_le_queueBoundAt`.
 - New in `AccountableBound.lean`:
   - `derivedDrift_le_of_splits`, `CoreMembershipLawPqAtWith`, `AccountableDriftBoundPqAtWith`, `derivedDrift_le_coreDriftAtWith` and `accountableDriftBoundPqAtWith_of_laws`.

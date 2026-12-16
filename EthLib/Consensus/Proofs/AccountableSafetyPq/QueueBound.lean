@@ -6,6 +6,7 @@ import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import EthLib.Consensus.Proofs.Transition.RegisteredEligible
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 import EthLib.Consensus.Proofs.UpgradeAttestingSets
+public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 
 /-!
 # The exits queued at a PQ state, bounded from the run (pq-orbit-swarm task 489)
@@ -167,10 +168,6 @@ theorem Run.heldCore_exit_gt {g : ForkedBeaconState preset} {fork : Fork}
 
 /-! ## The queued core exits, by position -/
 
-/-- The effective balance of a position, and 0 past the registry. -/
-def positionWeight {fork : Fork} (x : BeaconState preset fork) (v : ValidatorIndex) : Nat :=
-  ((x.validators.data[v.toNat]?).map (·.effectiveBalance.toNat)).getD 0
-
 open Classical in
 /-- The positions of `x`'s current and next cores whose exit is set and lands by `high + 1`. -/
 noncomputable def queuedCorePositions {fork : Fork} (pq : .pq ≤ fork) (x : BeaconState preset fork)
@@ -205,7 +202,7 @@ open Classical in
 theorem windowQueuedCoreExitStake_le_positions {fork : Fork} (pq : .pq ≤ fork)
     {x : BeaconState preset fork} (unique : PubkeysDistinct x) (high : Nat) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
-      ∑ v ∈ queuedCorePositions pq x high, positionWeight x v := by
+      ∑ v ∈ queuedCorePositions pq x high, positionWeight x v.toNat := by
   let keyAt : ValidatorIndex → Cryptography.Bls.BLSPubkey := fun v =>
     ((x.validators.data[v.toNat]?).map (·.pubkey)).getD default
   -- Each queued key is the key of a queued position.
@@ -233,7 +230,7 @@ theorem windowQueuedCoreExitStake_le_positions {fork : Fork} (pq : .pq ≤ fork)
     · simp [keyAt, read, keyU]
   -- A queued position's key weighs its effective balance.
   have weight : ∀ v ∈ queuedCorePositions pq x high,
-      effectiveWeight x (keyAt v) = positionWeight x v := by
+      effectiveWeight x (keyAt v) = positionWeight x v.toNat := by
     intro v member
     obtain ⟨u, read, -⟩ := (Finset.mem_filter.mp member).2
     simp only [keyAt, positionWeight, read, Option.map_some, Option.getD_some]
@@ -349,7 +346,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
     (high : Nat) (r : ValidatorIndex → ℕ)
     -- Task 459's rise: a position's balance at `x` above any booking of its exit.
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
-      charge.index = v.toNat → positionWeight x v ≤ charge.amount + r v) :
+      charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
       2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
@@ -443,7 +440,8 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
       rate ok)
     (getCurrentEpoch x).toNat startLe H post charged XE XC openE openC
   -- Each position's balance at `x` is at most its booking and its rise.
-  have risen : ∑ v ∈ post, positionWeight x v ≤ Models.stake booked post + ∑ v ∈ post, r v := by
+  have risen : ∑ v ∈ post, positionWeight x v.toNat ≤
+      Models.stake booked post + ∑ v ∈ post, r v := by
     unfold Models.stake
     rw [← Finset.sum_add_distrib]
     refine Finset.sum_le_sum fun v member => ?_
@@ -483,7 +481,7 @@ theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} 
       (consolidationCapAt config preset A) XE XC)
     (high : Nat) (r : ValidatorIndex → ℕ)
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
-      charge.index = v.toNat → positionWeight x v ≤ charge.amount + r v) :
+      charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
       2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
@@ -511,7 +509,7 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
       (pinConsolidationChurn config preset) XE XC)
     (high : Nat) (r : ValidatorIndex → ℕ)
     (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
-      charge.index = v.toNat → positionWeight x v ≤ charge.amount + r v) :
+      charge.index = v.toNat → positionWeight x v.toNat ≤ charge.amount + r v) :
     windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
       2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
@@ -552,7 +550,7 @@ theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState p
     (rise : ∀ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
         heldCore upgraded x.state (getCurrentEpoch x.state + 1),
       ∀ charge ∈ shared.departureCharges, charge.index = v.toNat →
-        positionWeight x.state v ≤ charge.amount + r v)
+        positionWeight x.state v.toNat ≤ charge.amount + r v)
     (riseSum : ∑ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
         heldCore upgraded x.state (getCurrentEpoch x.state + 1), r v ≤ R)
     (high : Nat) :

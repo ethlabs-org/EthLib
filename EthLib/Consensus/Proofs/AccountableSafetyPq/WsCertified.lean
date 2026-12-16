@@ -242,7 +242,7 @@ theorem accountable_of_certifiedWindowPqNetAt {g x a b : ForkedBeaconState prese
     (rise : ∀ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
         heldCore upgraded x.state (getCurrentEpoch x.state + 1),
       ∀ charge ∈ shared.departureCharges, charge.index = v.toNat →
-        positionWeight x.state v ≤ charge.amount + r v)
+        positionWeight x.state v.toNat ≤ charge.amount + r v)
     (riseSum : ∑ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
         heldCore upgraded x.state (getCurrentEpoch x.state + 1), r v ≤ R)
     (certified : 100 * (directChargesPqNetAt config x ((getCurrentEpoch x.state).toNat + W - 1) A +
