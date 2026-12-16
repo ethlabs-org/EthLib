@@ -1106,12 +1106,20 @@ theorem accountableDriftBoundPqCreditedNet (W L T U bound : Nat) :
 
 /-! ## Mainnet rows
 
-The rows read task 494's reference state: a floor of 34,000,000 ETH and scores 0 at `x`.
+The rows read task 494's reference state, with scores 0 at `x`.
+
+Every row is conditional on `floor` (T = 34,000,000 ETH) on each prefix of either tail.
+
+Each such prefix ends by `fin(b) + 1`.
+
+The first two rows are also conditional on `few` at L = 0 and 51.
+
+Every row is also conditional on no key newly slashed on either tail.
 
 Every other term is 0 there, each for a stated reason:
 
 - the eligible rise is 0: every key is at its cap, so no key has headroom to rise;
-- no key is newly slashed, and the partials, the deficits and the rises are 0, as in task 494;
+- the partials, the deficits and the rises are 0, as in task 494;
 - the membership terms are task 415's and task 483's, read beside these rows, not in them.
 
 The orbit term does not scale with stake and is priced by task 494's rows. -/
