@@ -1193,6 +1193,196 @@ theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
   | nil => rfl
   | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
 
+/-- From Altair, the slot that ends an epoch, read from its last state, with its appended keys.
+
+A key appended after the reset, which no queued consolidation drains, rises to its balance at most.
+
+That balance is read after the pending balances. -/
+theorem rise_edge_full {z z' : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok z')
+    (altair : .altair ≤ z.fork)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1) :
+    ∃ cached justified scored rewarded reset before : BeaconState preset z.fork,
+      processSlot z.state = .ok cached ∧
+      processJustificationAndFinalization cached = .ok justified ∧
+      processInactivityUpdates config justified altair = .ok scored ∧
+      -- The rewards read the state after the inactivity update, which follows justification.
+      processRewardsAndPenalties config scored = .ok rewarded ∧
+      -- The steps after them up to the pending balances only lower balances, and keep the reads.
+      (∀ i, actualBalanceAt ⟨z.fork, reset⟩ i ≤ actualBalanceAt ⟨z.fork, rewarded⟩ i) ∧
+      processPendingBalances config checks reset = .ok before ∧
+      reset.slot = z.state.slot ∧ z.state.validators.data.size ≤ reset.validators.data.size ∧
+      (∀ epoch ≤ activityFixedEpoch z.state, ∀ i,
+        isActiveAt reset epoch i = isActiveAt z.state epoch i) ∧
+      EffectiveKept z.state reset ∧ RegistryLifecycle z.state reset ∧
+      WithdrawableKept z.state reset ∧
+      (∃ total, getTotalActiveBalance reset = .ok total) ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
+      (ExitsOrdered z.state → ExitsOrdered reset) ∧
+      (BalancesMatch z.state → BalancesMatch reset) ∧
+      (PendingConsolidationInvariant config z.state →
+        PendingConsolidationInvariant config reset) ∧
+      reset.pendingConsolidations = z.state.pendingConsolidations ∧
+      reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
+      SetsKept z.state reset ∧
+      -- From Electra the steps up to the pending balances exit only activated validators.
+      (.pectra ≤ z.fork → ∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
+      -- An effective balance after the slot rises only past the upward band.
+      --
+      -- It rises to at most the balance after the pending balances and the largest value before.
+      --
+      (∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
+        effectiveAt z' i ≤
+            v.effectiveBalance.toNat ∨
+          (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨z.fork, before⟩ i ∧
+            effectiveAt z' i ≤
+              actualBalanceAt ⟨z.fork, before⟩ i ∧
+            effectiveAt z' i ≤
+              (withdrawalMaxEffectiveBalance preset z.fork v).toNat)) ∧
+      -- A key appended after the reset, which no consolidation drains, rises to its balance.
+      (BalancesMatch z.state →
+        (∀ (electra : .pectra ≤ z.fork), ∀ c ∈ (z.state.pendingConsolidations electra).data.toList,
+          c.sourceIndex.toNat < z.state.validators.data.size) →
+        ∀ i, reset.validators.data.size ≤ i →
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+  have slotAfter : z'.state.slot = run.next := processUpgrades_slot upgraded
+  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cachedOk := run.cachedOk
+  have epochedOk := run.epochedOk
+  rw [cachedEq] at cachedOk epochedOk
+  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := epochIfLast_cases epochedOk
+  swap
+  · have same := nextSlot_epoch_of_inside run.next_toNat inside
+    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, slotAfter] at next
+    omega
+  obtain ⟨justified, scored, rewarded, reset, before, after, justifiedOk, scoredOk, rewardedOk,
+    lower, pendingOk, ⟨paid, paidEdge, updated⟩, validators, slot, size, active, kept, life, wd,
+    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct⟩ :=
+    rise_epoch altair epochedOk
+  refine ⟨_, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
+    rewardedOk, lower, pendingOk, slot, size, active, kept,
+    RegistryLifecycle.trans (RegistryLifecycle.of_data (by rfl)) life,
+    wd, total, persist, exits,
+    matched, holds, queue,
+    carry, SetsKept.trans SetsKept.of_eq sets,
+    fun electra i v w found read unset set => by
+      simpa [getCurrentEpoch, cachedEq] using
+        exitAct electra i v w (by simpa [cachedEq] using found) read unset set,
+    fun i v found => ?_, fun holdsZ sourcesZ i far => ?_⟩
+  have inside := (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨w, read, sameKeys⟩ := cred i v found
+  have insideReset := (Array.getElem?_eq_some_iff.mp read).1
+  have readPaid : paid.validators.data[i]? = some w := by
+    rw [paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
+      pendingBalances_validators pendingOk i insideReset]
+    exact read
+  have paidBalance : actualBalanceAt ⟨z.fork, paid⟩ i = actualBalanceAt ⟨z.fork, before⟩ i := by
+    simp only [actualBalanceAt,
+      paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩]
+  have effective : w.effectiveBalance.toNat = v.effectiveBalance.toNat := by
+    have one := kept i inside
+    simp only [effectiveAt, read, found, Option.map_some, Option.getD_some] at one
+    exact one
+  -- Off the crossing the upgrades raise no effective balance; at it the gain is charged.
+  have upgradedLe : effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
+      effectiveAt ⟨z.fork, run.result⟩ i := by
+    by_cases early : z.fork < .pq
+    swap
+    · -- From PQ no upgrade is due, so the slot ends at its own transition.
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨z.fork, run.result⟩)
+        (Nat.le_of_not_lt early) upgraded
+      exact Nat.sub_le _ _
+    by_cases crossed : Fork.pq ≤ z'.fork
+    · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
+      omega
+    · exact (Nat.sub_le _ _).trans
+        (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
+  rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
+  have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
+      effectiveAt ⟨z.fork, after⟩ i := by
+    simp only [effectiveAt, validators]
+  have capSame : withdrawalMaxEffectiveBalance preset z.fork w =
+      withdrawalMaxEffectiveBalance preset z.fork v := by
+    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
+    rw [sameKeys]
+  rw [← effective, ← capSame]
+  rcases rise_update updated readPaid with low | ⟨crossed, belowBalance, belowCap⟩
+  · exact .inl (by omega)
+  · rw [paidBalance] at crossed belowBalance
+    exact .inr ⟨crossed, by omega, by omega⟩
+  -- A key appended after the reset.
+  --
+  -- Off the crossing the upgrades raise no effective balance; at it the gain is charged.
+  have upgradedLe : effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
+      effectiveAt ⟨z.fork, run.result⟩ i := by
+    by_cases early : z.fork < .pq
+    swap
+    · -- From PQ no upgrade is due, so the slot ends at its own transition.
+      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨z.fork, run.result⟩)
+        (Nat.le_of_not_lt early) upgraded
+      exact Nat.sub_le _ _
+    by_cases crossed : Fork.pq ≤ z'.fork
+    · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
+      omega
+    · exact (Nat.sub_le _ _).trans
+        (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
+  rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
+  have endSame : effectiveAt ⟨z.fork, run.result⟩ i = effectiveAt ⟨z.fork, after⟩ i := by
+    simp only [effectiveAt, validators]
+  have paidV : paid.validators = before.validators :=
+    paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩
+  have paidBalance : actualBalanceAt ⟨z.fork, paid⟩ i = actualBalanceAt ⟨z.fork, before⟩ i := by
+    simp only [actualBalanceAt,
+      paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩]
+  have sz : z.state.validators.data.size ≤ reset.validators.data.size := size
+  cases readPaid : paid.validators.data[i]? with
+  | none =>
+    have others := effectiveUpdates_others updated i
+    rw [readPaid, Option.map_none] at others
+    have absent : after.validators.data[i]? = none := by
+      cases h : after.validators.data[i]? with
+      | none => rfl
+      | some _ => rw [h] at others; cases others
+    have zero : effectiveAt ⟨z.fork, after⟩ i = 0 := by simp [effectiveAt, absent]
+    omega
+  | some w =>
+    -- Its effective balance is at most its balance after the pending balances.
+    have wLe : w.effectiveBalance.toNat ≤ actualBalanceAt ⟨z.fork, before⟩ i := by
+      rw [paidV] at readPaid
+      unfold processPendingBalances at pendingOk
+      split at pendingOk
+      · rename_i electra
+        obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp pendingOk
+        change processPendingDeposits config checks reset electra = .ok deposited at depositedOk
+        rw [pendingConsolidations_validators consolidatedOk] at readPaid
+        obtain ⟨b, readB, le⟩ :=
+          processPendingDeposits_appended_effective_le depositedOk (matched holdsZ) far readPaid
+        have ge := processPendingConsolidations_ge consolidatedOk i (fun c member => by
+          rw [show deposited.pendingConsolidations = reset.pendingConsolidations from
+            processPendingDeposits_pendingConsolidations depositedOk] at member
+          have queued : c ∈ (z.state.pendingConsolidations electra).data.toList := by
+            have q : reset.pendingConsolidations = z.state.pendingConsolidations := queue
+            rw [q] at member
+            exact member
+          have := sourcesZ electra c queued
+          omega)
+        have bd : actualBalanceAt ⟨z.fork, deposited⟩ i = b.toNat := by
+          simp [actualBalanceAt, readB]
+        omega
+      · simp only [pure, Except.pure, Except.ok.injEq] at pendingOk
+        subst pendingOk
+        rw [Array.getElem?_eq_none far] at readPaid
+        cases readPaid
+    rcases rise_update updated readPaid with low | ⟨-, belowBalance, -⟩
+    · omega
+    · rw [paidBalance] at belowBalance
+      omega
+
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
 theorem rise_edge {z z' : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok z')
@@ -1238,73 +1428,11 @@ theorem rise_edge {z z' : ForkedBeaconState preset}
               actualBalanceAt ⟨z.fork, before⟩ i ∧
             effectiveAt z' i ≤
               (withdrawalMaxEffectiveBalance preset z.fork v).toNat) := by
-  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-  have slotAfter : z'.state.slot = run.next := processUpgrades_slot upgraded
-  obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-  have cachedOk := run.cachedOk
-  have epochedOk := run.epochedOk
-  rw [cachedEq] at cachedOk epochedOk
-  obtain ⟨_, epochedOk⟩ | ⟨inside, _⟩ := epochIfLast_cases epochedOk
-  swap
-  · have same := nextSlot_epoch_of_inside run.next_toNat inside
-    rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, slotAfter] at next
-    omega
-  obtain ⟨justified, scored, rewarded, reset, before, after, justifiedOk, scoredOk, rewardedOk,
-    lower, pendingOk, ⟨paid, paidEdge, updated⟩, validators, slot, size, active, kept, life, wd,
-    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct⟩ :=
-    rise_epoch altair epochedOk
-  refine ⟨_, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
-    rewardedOk, lower, pendingOk, slot, size, active, kept,
-    RegistryLifecycle.trans (RegistryLifecycle.of_data (by rfl)) life,
-    wd, total, persist, exits,
-    matched, holds, queue,
-    carry, SetsKept.trans SetsKept.of_eq sets,
-    fun electra i v w found read unset set => by
-      simpa [getCurrentEpoch, cachedEq] using
-        exitAct electra i v w (by simpa [cachedEq] using found) read unset set,
-    fun i v found => ?_⟩
-  have inside := (Array.getElem?_eq_some_iff.mp found).1
-  obtain ⟨w, read, sameKeys⟩ := cred i v found
-  have insideReset := (Array.getElem?_eq_some_iff.mp read).1
-  have readPaid : paid.validators.data[i]? = some w := by
-    rw [paidEdge.validators_eq ⟨nofun, nofun, nofun, fun _ => nofun⟩,
-      pendingBalances_validators pendingOk i insideReset]
-    exact read
-  have paidBalance : actualBalanceAt ⟨z.fork, paid⟩ i = actualBalanceAt ⟨z.fork, before⟩ i := by
-    simp only [actualBalanceAt,
-      paidEdge.balances_eq ⟨nofun, nofun, nofun, nofun, nofun, nofun⟩]
-  have effective : w.effectiveBalance.toNat = v.effectiveBalance.toNat := by
-    have one := kept i inside
-    simp only [effectiveAt, read, found, Option.map_some, Option.getD_some] at one
-    exact one
-  -- Off the crossing the upgrades raise no effective balance; at it the gain is charged.
-  have upgradedLe : effectiveAt z' i - (Step.slot ok : Step config checks z z').mergeGain i ≤
-      effectiveAt ⟨z.fork, run.result⟩ i := by
-    by_cases early : z.fork < .pq
-    swap
-    · -- From PQ no upgrade is due, so the slot ends at its own transition.
-      obtain rfl := processUpgrades_eq_of_pq (forked := ⟨z.fork, run.result⟩)
-        (Nat.le_of_not_lt early) upgraded
-      exact Nat.sub_le _ _
-    by_cases crossed : Fork.pq ≤ z'.fork
-    · simp only [Step.mergeGain, early, crossed, and_self, ↓reduceIte, advancedOk]
-      omega
-    · exact (Nat.sub_le _ _).trans
-        (balanceDrift_upgrades_upper_of_lt_pq upgraded (Nat.lt_of_not_le crossed) i)
-  rw [Step.mergeGain_eq_zero, Nat.sub_zero] at upgradedLe
-  have endSame : effectiveAt ⟨z.fork, run.result⟩ i =
-      effectiveAt ⟨z.fork, after⟩ i := by
-    simp only [effectiveAt, validators]
-  have capSame : withdrawalMaxEffectiveBalance preset z.fork w =
-      withdrawalMaxEffectiveBalance preset z.fork v := by
-    unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance hasCompoundingWithdrawalCredential
-    rw [sameKeys]
-  rw [← effective, ← capSame]
-  rcases rise_update updated readPaid with low | ⟨crossed, belowBalance, belowCap⟩
-  · exact .inl (by omega)
-  · rw [paidBalance] at crossed belowBalance
-    exact .inr ⟨crossed, by omega, by omega⟩
+  obtain ⟨cached, justified, scored, rewarded, reset, before, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, -⟩ :=
+    rise_edge_full ok altair next
+  exact ⟨cached, justified, scored, rewarded, reset, before, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22⟩
 
 /-! ### The rise of one validator, in natural numbers -/
 
