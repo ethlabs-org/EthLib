@@ -468,7 +468,9 @@ So it pays the exit or the consolidation churn of those epochs (`Run.windowBooki
 
 The bookings also take two maximal balances and `x`'s carry.
 
-An exit that `x` already queued is part of `windowQueuedCoreExitStake`, at its weight at `x`.
+An exit that `x` already queued lands by `E` less the delay, at its weight at `x`.
+
+`windowQueuedCoreExitStake x H` counts exits set at `x` to land by `H + 1`, so it holds those.
 
 It needs no collision among the legacy keys of the shared run, and `E` below the far future. -/
 theorem exitedAccountable_le {g x a b : ForkedBeaconState preset}
@@ -587,7 +589,9 @@ That weight is at most the exit prices and `exitedFall`.
 
 `exitedAccountable_le` bounds the prices by both churns from `x`'s lookahead to `E` less the delay.
 
-The bound adds, three times, `x`'s carry and the exits `x` queued that land by then.
+The bound adds three times `x`'s carry and `windowQueuedCoreExitStake x (E - delay)`.
+
+That term counts the exits set at `x` to land by `E - delay + 1`.
 
 `E` is the later finalized epoch, below the far future by the run's invariant. -/
 theorem accountable_unwithdrawn_share_exited {g x a b : ForkedBeaconState preset}
