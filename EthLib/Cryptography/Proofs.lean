@@ -77,6 +77,7 @@ public import EthLib.Cryptography.Proofs.MillerAte
 public import EthLib.Cryptography.Proofs.ScaledCurve
 public import EthLib.Cryptography.Proofs.Xmss.Ots
 public import EthLib.Cryptography.Proofs.Xmss.Serialization
+public import EthLib.Cryptography.Proofs.Xmss.SingleTreeReject
 public import EthLib.Cryptography.Proofs.Models.XmssHonestSigner
 public import EthLib.Cryptography.Proofs.Xmss.HonestSigner
 
