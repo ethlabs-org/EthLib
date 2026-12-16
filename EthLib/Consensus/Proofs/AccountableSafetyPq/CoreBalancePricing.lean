@@ -1733,4 +1733,109 @@ theorem block_rewards_le_flags {f : Fork} (pq : .pq ≤ f) {checks : SignatureCh
   calc A * 448 + R0 ≤ B * 448 + R1 := Nat.add_le_add (Nat.mul_le_mul_right _ sub) grow
     _ ≤ R2 := paidFlags
 
+/-- **From Altair, an epoch keeps each current flag of the registry in its new previous list.**
+
+Take one flag entry per validator before the epoch, and any weight.
+
+Then the current list before it weighs at most the previous list after it.
+
+The stages before the rotation keep each flag (`growsLaws`), and the rotation moves the list. -/
+theorem processEpoch_flagSum_ge {fork : Fork} {state after : BeaconState preset fork}
+    (altair : .altair ≤ fork) (computed : processEpoch config checks state = .ok after)
+    (sized : ParticipationMatches state) (base : Nat → Nat) (count : Nat) :
+    flagSumOf base count (state.currentEpochParticipation altair) ≤
+      flagSumOf base count (after.previousEpochParticipation altair) := by
+  rw [processEpoch_of_altair altair] at computed
+  obtain ⟨justified, rooted, justifiedOk, head, tail⟩ :=
+    BlockCredits.growsLaws.processEpochAltair_rotationSplit (fun _ ok => by
+      rw [processBuilderPendingPayments_eq ok]
+      exact BlockCredits.FlagKeeps.refl _) computed
+  have keeps := processJustificationAndFinalization_keeps justifiedOk
+  have justSize : justified.validators.data.size = state.validators.data.size := by
+    rw [keeps.2.2.2.2.2.1]
+  obtain ⟨-, curSize⟩ := sized altair
+  unfold flagSumOf
+  refine List.sum_le_sum fun j _ => ?_
+  rw [BlockCredits.flagTerm, BlockCredits.flagTerm]
+  by_cases inside : j < state.validators.data.size
+  · refine BlockCredits.flagValue_mono _ fun flag set => ?_
+    -- The flag sits in the justified state's current list, then in the rotated previous list.
+    have atJust : hasFlag (((justified.currentEpochParticipation altair).data[j]?).getD 0)
+        flag.val.toUInt64 = true := by
+      rw [keeps.2.2.2.2.2.2.2.2.2]
+      exact set
+    have atRooted := head.2 altair true j flag (by rw [justSize]; exact inside)
+      (by simpa [recentParticipation] using atJust)
+    have insideRooted : j < rooted.validators.data.size :=
+      Nat.lt_of_lt_of_le (by rw [justSize]; exact inside) head.1
+    have atAfter := tail.2 altair false j flag insideRooted (by
+      simpa [recentParticipation, processParticipationFlagUpdates_previous] using atRooted)
+    simpa [recentParticipation] using atAfter
+  · have none : (state.currentEpochParticipation altair).data[j]? = none :=
+      Array.getElem?_eq_none (by omega)
+    rw [none, Option.getD_none, flagValue_zero_flags]
+    exact Nat.zero_le _
+
+/-- **From PQ, a slot drops at most the previous list of flags, and only when it ends an epoch.**
+
+The weight of the flags at the slot's start is at most the weight after it, plus `d`.
+
+`d` is at most the weight of the previous list at the start, and `0` inside an epoch.
+
+The state before the slot has one flag entry per validator. -/
+theorem slot_flagSum {checks : SignatureChecks} {z y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok y) (pq : .pq ≤ z.fork)
+    (sizedZ : ParticipationMatches z.state) (base : Nat → Nat) (count : Nat) :
+    ∃ (late : .pq ≤ y.fork) (d : Nat),
+      recentFlagSum z.state (Nat.le_trans (by decide) pq) base count ≤
+        recentFlagSum y.state (Nat.le_trans (by decide) late) base count + d ∧
+      d ≤ flagSumOf base count (z.state.previousEpochParticipation (Nat.le_trans (by decide) pq)) ∧
+      (epochAt y = epochAt z → d = 0) := by
+  obtain ⟨fork, zs⟩ := z
+  obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pq ok
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  refine ⟨pq, ?_⟩
+  obtain ⟨run, rfl⟩ := advanceSlot_steps afterOk
+  obtain ⟨w, cachedEq⟩ := processSlot_ok run.cachedOk
+  have cachedFlags :
+      (run.cached.previousEpochParticipation altair = zs.previousEpochParticipation altair) ∧
+        run.cached.currentEpochParticipation altair = zs.currentEpochParticipation altair := by
+    rw [cachedEq]
+    exact ⟨rfl, rfl⟩
+  rcases epochIfLast_cases run.epochedOk with ⟨last, epochOk⟩ | ⟨inside, same⟩
+  · -- The epoch moves the current list to the previous one and empties the current list.
+    have sizedC : ParticipationMatches run.cached := by
+      intro a
+      rw [cachedEq]
+      exact sizedZ a
+    have prev := processEpoch_flagSum_ge altair epochOk sizedC base count
+    refine ⟨flagSumOf base count (zs.previousEpochParticipation altair), ?_, Nat.le_refl _, ?_⟩
+    · show flagSumOf base count (zs.previousEpochParticipation altair) +
+          flagSumOf base count (zs.currentEpochParticipation altair) ≤
+        flagSumOf base count (run.epoched.previousEpochParticipation altair) +
+          flagSumOf base count (run.epoched.currentEpochParticipation altair) +
+          flagSumOf base count (zs.previousEpochParticipation altair)
+      rw [cachedFlags.2] at prev
+      omega
+    · -- The epoch's last slot moves the state into the next epoch.
+      intro sameEpoch
+      exfalso
+      have zero : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+        simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using congrArg UInt64.toNat last
+      have dvd : preset.SLOTS_PER_EPOCH.toNat ∣ zs.slot.toNat + 1 := by
+        rw [← run.next_toNat]
+        exact Nat.dvd_of_mod_eq_zero zero
+      have step := sameEpoch
+      simp only [epochAt, getCurrentEpoch_toNat, AdvanceSlotRun.result, run.next_toNat,
+        Nat.succ_div, dvd, ↓reduceIte] at step
+      omega
+  · -- Inside an epoch the flags stay.
+    refine ⟨0, ?_, Nat.zero_le _, fun _ => rfl⟩
+    show flagSumOf base count (zs.previousEpochParticipation altair) +
+        flagSumOf base count (zs.currentEpochParticipation altair) ≤
+      flagSumOf base count (run.epoched.previousEpochParticipation altair) +
+        flagSumOf base count (run.epoched.currentEpochParticipation altair) + 0
+    rw [same, cachedFlags.1, cachedFlags.2]
+    omega
+
 end EthLib.Consensus
