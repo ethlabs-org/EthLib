@@ -314,6 +314,30 @@ At 1,575 epochs, with an empty bank and queue at `x`, that is 3,233,792 ETH, 22.
 The figure excludes `openingRotation x` and `2 * pinCarryExcess x`.
 An independent script gave 3,240,960 ETH; it adds the entry bank at its bound, 6,144 ETH, and the plan's 1,024 ETH for the two opening updates, which this law reads as `coreEntryBankAt x` and `openingRotation x`.
 
+## Core-to-core consolidations are charged twice because the drift counts both sides (pq-orbit-swarm task 480)
+
+**Status: no saving; no statement changes.**
+A joint consolidation charge that skips consolidations into core targets would not bound the drift that the a priori bound consumes.
+The membership law's weight-2 consolidation term is needed by this accounting.
+That rules out cancellation by conservation alone; it does not say that the term is tight, nor that a new accountability measure is the only route to a smaller one.
+
+- **The drift reads each key at both ends.** `stateDrift x y` (`DirectSafety/Drift.lean`) is twice `referenceLoss`, plus `referenceGain`, plus twice the boundary stake, each read per key at its weights at `x` and `y`.
+  If a core source `S` stays unslashed and is outside even the recent reference keys at `y`, it counts in `referenceLoss`; if a core target `T` is a recent reference key at `y`, its rise counts in `referenceGain`.
+  The membership law prices the first and the balance law the second, so neither charge covers the other.
+- **Accountable stake is read at `x`.** A target caught on both sides counts at its weight at `x` (`AccountableDriftBoundPq`), without the amount it received.
+- **The example, not a rule.** The transfer moves actual balances, not effective weights directly.
+  When `S`'s reference weight and `T`'s effective rise both equal m, these two summands contribute 3m, so the drift is at least 3m; that is a lower bound in the example, not a per-transfer identity or cap.
+- **Timing.** A consolidation books the source's exit and sets `withdrawableEpoch = exitEpoch + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`; the transfer can land only when `nextEpoch ≥ withdrawableEpoch`, since the pass skips a slashed source and stops at an earlier entry that cannot yet withdraw (`processConsolidationRequest`, `passPendingConsolidations` and `processPendingConsolidations`, `Transition/Requests.lean`).
+  So the source leaves the core at least 256 epochs on mainnet before the target's balance rises.
+  A test of the target's membership at landing misses the earlier prefixes in which the source has already left, and `derivedDrift` keeps their maximum.
+- **The control** (`PqRing.CoreConsolidationDriftControl`) is endpoint arithmetic on two states, not a witness on a run from genesis.
+  `stateDrift_ge_of_transfer` is conditional: if `S` is an unslashed reference key at `x` outside the recent reference keys at `y`, and `T` is a reference key at `x` and recent at `y`, then `stateDrift x y` is at least twice `S`'s weight at `x` plus `T`'s rise.
+  `stateDrift_ge_of_transfer_example` takes `S` and `T` at 32 ETH at `x` and `T` at 64 ETH at `y`: the drift is at least 96 ETH.
+  In the illustrative case where only `S` and `T` are current at `x` and only `T` at `y`, total current-core weight is 64 ETH at both ends.
+- **The size** (`consolidationTerm_mainnet`, decided from `Config.mainnet`): twice the consolidation churn at `pinCoreTotal`, 256 ETH, over 1,575 epochs is 806,400 ETH.
+  That is 5.49% of C = 7,168 · 2,048 ETH = 14,680,064 ETH, and two thirds of it is about 3.66 points of accountable stake.
+- **A route not taken.** Counting a caught target at its landed weight would change `accountable_safety` and the headline; it is recorded as an option, not filed.
+
 ## The core balance law holds from PQ, with its tail charges observed (pq-orbit-swarm task 381)
 
 `coreBalanceLaw` ([CoreBalance](EthLib/Consensus/Proofs/AccountableSafetyPq/CoreBalance.lean)) proves `CoreBalanceLaw coreBalanceBudget`, leaf 3 of [the a priori bound](#the-a-priori-bound-at-pq-follows-from-two-proved-laws).
