@@ -4264,6 +4264,49 @@ theorem nextLeaving_sum_le (window : RingWindow preset) (caps : CapOrder preset)
     (fun k mem => by
       subst hl
       exact leaving_left (x := ⟨_, x⟩) (y := ⟨_, y⟩) k (Finset.mem_filter.mp mem).1)
+
+open Classical in
+/-- **Within `x`'s epoch a tail's membership drift fits the opening rotation and the admissions.**
+
+No unslashed reference key of `x` leaves the recent cores, so nothing departs.
+
+The end's boundary keys are `x`'s, priced at `x`: twice `x`'s boundary stake.
+
+The joins add that stake once more, `x`'s next keys off its current core and the admissions. -/
+theorem coreMembershipDrift_le_of_sameEpoch (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    (same : getCurrentEpoch y = getCurrentEpoch x) :
+    coreMembershipDrift tail ≤ openingRotation ⟨fork, x⟩ + coreAdmittedSum config pq long := by
+  classical
+  have sets : AttestingSetsWellFormed x := Run.attestingSetsWellFormed window.seedRoom
+    shared (.of_lt (by rw [genesis.phase0]; decide) _)
+  have join := joined_sum_le window twoSlots genesis pq shared tail clear ledgerTail
+  have held := joinedHeld_le ⟨fork, x⟩
+  -- Nothing departs.
+  have empty : ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) = ∅ := by
+    refine Finset.eq_empty_of_forall_notMem fun k member => ?_
+    obtain ⟨inF, notRecent⟩ := Finset.mem_filter.mp member
+    obtain ⟨inRef, unslashed⟩ := Finset.mem_filter.mp inF
+    exact notRecent (refKeys_mem_recent_of_sameEpoch pq tail same inRef unslashed)
+  -- The boundary keys of `y` are `x`'s, each at most its price at `x`.
+  have boundary : ∑ k ∈ recentRefKeys y \ refKeys y, (minWeight tail k).getD 0 ≤
+      boundaryStake ⟨fork, x⟩ := by
+    unfold boundaryStake Models.stake
+    refine (Finset.sum_le_sum fun k member => ?_).trans
+      (Finset.sum_le_sum_of_subset (boundary_subset_of_sameEpoch pq sets.inRange tail same))
+    obtain ⟨w, eq, le⟩ := minWeight_le_start tail (recentRefKeys_subset_heldRefKeys _
+      (Finset.mem_sdiff.mp (boundary_subset_of_sameEpoch pq sets.inRange tail same member)).1)
+    rw [eq, Option.getD_some]
+    exact le
+  unfold coreMembershipDrift openingRotation
+  simp only at held boundary ⊢
+  rw [empty, Finset.sum_empty]
+  omega
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
