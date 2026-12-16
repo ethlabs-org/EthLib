@@ -2051,4 +2051,44 @@ theorem reads_window {f : Fork} (pq : .pq ≤ f) {m : BeaconState preset f} {T U
       _ ≤ W * max U 1 := Nat.mul_le_mul baseLe (Nat.le_max_left _ _)
       _ = max U 1 * W := Nat.mul_comm _ _
 
+/-- At a weight `W` below position `N` and zero past it, a list of flags weighs `N · W` weights. -/
+theorem flagSumOf_window_le {fork : Fork} (W N : Nat) {count : Nat} (wide : N ≤ count)
+    (p : EpochParticipation preset fork) :
+    flagSumOf (fun j => if j < N then W else 0) count p ≤ N * W * flagWeightTotal fork := by
+  refine (flagSumOf_le _ count p).trans (Nat.mul_le_mul_right _ (le_of_eq ?_))
+  obtain ⟨extra, rfl⟩ := Nat.exists_eq_add_of_le wide
+  rw [List.range_add, List.map_append, List.sum_append]
+  have low : ((List.range N).map fun j => if j < N then W else 0).sum = N * W := by
+    rw [List.map_congr_left (g := fun _ => W) fun j member => by
+      simp [List.mem_range.mp member]]
+    simp
+  have high : ((List.map (fun j => N + j) (List.range extra)).map
+      fun j => if j < N then W else 0).sum = 0 :=
+    List.sum_eq_zero fun x member => by
+      simp only [List.map_map, List.mem_map, List.mem_range, Function.comp_apply] at member
+      obtain ⟨j, -, rfl⟩ := member
+      simp
+  rw [low, high, Nat.add_zero]
+
+/-- At that weight the two recent lists weigh at most twice one list's bound. -/
+theorem flagsAt_window_le (m : ForkedBeaconState preset) (W N : Nat) {count : Nat}
+    (wide : N ≤ count) :
+    flagsAt m (fun j => if j < N then W else 0) count ≤ 2 * (N * W * flagWeightTotal m.fork) := by
+  unfold flagsAt
+  split
+  · rename_i altair
+    unfold recentFlagSum
+    have one := flagSumOf_window_le W N wide (m.state.previousEpochParticipation altair)
+    have two := flagSumOf_window_le W N wide (m.state.currentEpochParticipation altair)
+    omega
+  · exact Nat.zero_le _
+
+theorem previousFlagsAt_window_le (m : ForkedBeaconState preset) (W N : Nat) {count : Nat}
+    (wide : N ≤ count) :
+    previousFlagsAt m (fun j => if j < N then W else 0) count ≤ N * W * flagWeightTotal m.fork := by
+  unfold previousFlagsAt
+  split
+  · exact flagSumOf_window_le W N wide _
+  · exact Nat.zero_le _
+
 end EthLib.Consensus
