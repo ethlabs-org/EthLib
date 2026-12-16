@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.Operations
 public import EthLib.Consensus.Proofs.Transition.Invariants
 public import EthLib.Consensus.Proofs.Transition.EpochPending
+import Batteries.Data.UInt
 
 /-!
 # Validators that the pending deposits of an epoch append
@@ -190,5 +191,53 @@ theorem applyPendingDeposit_new_balances {f : Fork} {s t : BeaconState preset f}
   · exact .inr pushed
   · rw [(exitAtOnce_spec addedOk position read written).2.1]
     exact .inr pushed
+
+/-- A validator made from a deposit has an effective balance of at most the amount. -/
+theorem getValidatorFromDeposit_effective_le {f : Fork} (pubkey : BLSPubkey)
+    (withdrawalCredentials : Bytes32) (amount : Gwei) (xmssPubkey : XMSSPubkey)
+    (vrfRoot : VRFRoot) :
+    (getValidatorFromDeposit preset f pubkey withdrawalCredentials amount xmssPubkey
+      vrfRoot).effectiveBalance.toNat ≤ amount.toNat := by
+  simp only [getValidatorFromDeposit]
+  rw [UInt64.toNat_min, Base.Uint64.toNat_sub_mod]
+  have := Nat.mod_le amount.toNat preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+  omega
+
+/-- **A validator that a pending deposit appends has an effective balance of at most its balance.**
+
+Its balance is the amount, and its effective balance is that amount rounded down, or less. -/
+theorem applyPendingDeposit_appended_effective_le {f : Fork} {s t : BeaconState preset f}
+    {deposit : PendingDeposit} (computed : applyPendingDeposit config checks s deposit = .ok t)
+    (holds : BalancesMatch s) {i : Nat} (beyond : s.validators.data.size ≤ i) {v : Validator}
+    (found : t.validators.data[i]? = some v) :
+    ∃ balance, t.balances.data[i]? = some balance ∧
+      v.effectiveBalance.toNat ≤ balance.toNat := by
+  have none_s : s.validators.data[i]? = none := Array.getElem?_eq_none_iff.mpr beyond
+  have sizes : s.validators.data.size = s.balances.data.size := by
+    have := holds; unfold BalancesMatch at this; omega
+  cases hf : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials with
+  | some j =>
+    rw [(applyPendingDeposit_known hf computed).2, none_s] at found
+    cases found
+  | none =>
+    rcases applyPendingDeposit_new_cases hf computed with rfl | ⟨-, added, addedOk, outcome⟩
+    · rw [none_s] at found; cases found
+    obtain ⟨pushedV, pushedB⟩ := addValidatorToRegistry_push addedOk holds
+    have atEnd : i = s.validators.data.size := by
+      have bound := (Array.getElem?_eq_some_iff.mp found).1
+      rcases outcome with rfl | ⟨index, validator, withdrawable, -, position, read, -, written⟩
+      · rw [pushedV, Array.size_push] at bound; omega
+      · rw [(exitAtOnce_spec addedOk position read written).1, Array.size_push] at bound; omega
+    subst atEnd
+    rcases outcome with rfl | ⟨index, validator, withdrawable, -, position, read, -, written⟩
+    · rw [pushedV, Array.getElem?_push_size, Option.some.injEq] at found
+      subst found
+      refine ⟨deposit.amount, ?_, getValidatorFromDeposit_effective_le _ _ _ _ _⟩
+      rw [pushedB, sizes, Array.getElem?_push_size]
+    · obtain ⟨spec, balances, -⟩ := exitAtOnce_spec addedOk position read written
+      rw [spec, Array.getElem?_push_size, Option.some.injEq] at found
+      subst found
+      refine ⟨deposit.amount, ?_, getValidatorFromDeposit_effective_le _ _ _ _ _⟩
+      rw [balances, pushedB, sizes, Array.getElem?_push_size]
 
 end EthLib.Consensus
