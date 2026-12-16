@@ -11,6 +11,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.ConsolidationCap
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailQueuesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
