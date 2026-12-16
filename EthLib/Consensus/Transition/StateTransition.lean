@@ -1,5 +1,6 @@
 module
 
+public import EthLib.Base.ListEq
 public import EthLib.Consensus.Proposers
 public import EthLib.Consensus.Transition.BuilderPayments
 public import EthLib.Consensus.Transition.EpochParticipation
@@ -71,7 +72,10 @@ def processSlot (state : BeaconState preset fork) :
   -- The latest block header takes `r` as its state root if that root is still 32 zero bytes.
   --
   -- A block leaves that root empty, so the header of the latest block gets it at the next slot.
+  --
+  -- The roots are compared through their lists, which the kernel reduces cheaply.
   let header :=
+    have := Base.vectorDecEq header.stateRoot (Vector.replicate 32 0)
     if header.stateRoot = Vector.replicate 32 0 then { header with stateRoot } else header
   let state := { state with latestBlockHeader := header }
   -- Entry `s mod SLOTS_PER_HISTORICAL_ROOT` of the block roots becomes the root of that header.

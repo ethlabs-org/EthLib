@@ -2,6 +2,7 @@ module
 
 public import EthLib.Base.ByteOrder
 public import EthLib.Base.Bytes
+public import EthLib.Base.ListEq
 public import EthLib.Cryptography.Hash.Keccak
 public import EthLib.Cryptography.Merkle.Tree
 public import EthLib.Consensus.DepositPubkey
@@ -55,7 +56,7 @@ def isValidVrfProof (vrfRoot : VRFRoot) (slot : UInt64) (proof : VRFProof) : Boo
   -- `v = H(proof_(h+1) || v)` if bit `h` of the slot is 1, else `v = H(v || proof_(h+1))`.
   let rebuilt := (Cryptography.Merkle.climb (m := Id)
     (fun _ left right => hashVrfChildren left right) ⟨0, slot.toNat⟩ leaf (proof.toList.drop 1)).run
-  -- The reveal is valid when the climb ends at the VRF root.
-  rebuilt == vrfRoot
+  -- The reveal is valid when the climb ends at the VRF root, compared through their lists.
+  Base.vectorBEq rebuilt vrfRoot
 
 end EthLib.Consensus

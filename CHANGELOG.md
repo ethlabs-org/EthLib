@@ -7,11 +7,73 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A witness of the premises of the core leak run
+
+pq-orbit-swarm task 442, under pq-orbit-swarm task 438, adds the `LeakWitness` modules of `review/kernel-controls/KernelControls`.
+
+- New: `LeakWitness.leakRun_witness` meets every premise of `twoThirds_of_coreTarget_leakRun` on a two-epoch run from a constructed leaking minimal PQ state, checked in the kernel step by step.
+  Consistency only: `missing` is made trivially true.
+- The stage checks use `stateEq`; frame lemmas carry unchanged roots.
+  Each slot's root is the term of its `processSlot`, and full steps are composed from their stages, not compared on their own.
+  The body root of the run's block stays a term, so no check hashes a state or the body.
+- The modules are in `KernelControls`; [BUILDING.md](BUILDING.md#kernel-controls) lists their measured costs.
+  CI does not build them.
+- No existing statement changes.
+
+### The honest core quorum charges each member's movement once
+
+pq-orbit-swarm task 471 adds `Proofs/HonestCoreQuorumBand.lean`.
+
+- New: `quorum_of_genesis_band`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with each member's movement of effective balance over two hops bounded by `d v` and charged once, in the net form of the quorum. Against `quorum_of_genesis_top` with task 457's band in `R` and `F`, a 32 ETH core goes from 95.6% (and failing at the carry bound) to about 81% to 82%, with twice the band over the two hops.
+- New: `quorum_next_epoch_band`, `quorum_two_epochs_band`, `charge_le`, `natDist`, `riseOf`, `fallOf`, `stake_le_add_riseOf`, `stake_le_add_fallOf`, `riseOf_le`, `fallOf_le`, `stake_sdiff_add_inter`, `stake_sdiff_add_of_subset`, `stake_le_card_mul`, `topStake_le_mul_of`, `weightAt`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumBandControl.lean`): `table`, `coefficients`.
+- No existing statement changes: `quorum_of_genesis_top` is unchanged.
+
+### The epoch transition and blocks keep the state roots
+
+pq-orbit-swarm task 470.
+
+- Changed: `EpochFrame` (`Proofs/Transition/Invariants.lean`) has the field `stateRoots : after.stateRoots = state.stateRoots` beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `EpochFrame.of_validators` takes it last, with a `by rfl` default.
+- New: `processJustificationAndFinalization_stateRoots` and `processEpoch_stateRoots` (justification and the epoch transition keep the state roots), and `advanceSlot_stateRoots` and `advanceSlot_stateRoots_getD` (a slot step ends with the state roots that its `processSlot` wrote, epoch transition or not).
+- Changed: `BlockFrame` has the same field beside `blockRoots`. A caller that builds it with `⟨…⟩` adds one `rfl` after the block roots; `BlockFrame.of_validators` takes it last, with a `by rfl` default.
+- New: `processAttestationAltair_stateRoots`, `processAttestation_stateRoots`, `processOperations_stateRoots` and `processBlock_stateRoots`: a block keeps the state roots.
+- New control: `PqRing.StateRootsCrossingControl` chains a written state whose roots are `processSlot`'s term across a slot step, with no state hashed.
+
+### A witness for the PQ honest-key premise
+
+pq-orbit-swarm task 434, part 2.
+
+- Changed: `upgradeToPq_carried` (`Proofs/Transition/Totality/RunUpgrades.lean`) is public. The witness reads the pending deposits, inactivity scores and slashings that the upgrade carries.
+- New: `upgradeToPq_exitBalanceToConsume` (same file): the upgrade carries the exit balance left to consume.
+- Changed: `size_beaconCommitteeOf` (`Proofs/Transition/Totality/PtcWindow.lean`) is public. The witness bounds the size of a beacon committee with it.
+- New: `upgradeToPq_hashAndDeposits` (`Proofs/Transition/Totality/RunUpgrades.lean`): the upgrade keeps the latest block hash, and at most the pending deposits.
+- New control: `HonestKeysWitness.pqProposalConditions_after` (`review/pq-ring/PqRing/HonestKeysWitness.lean`): `PqProposalConditions` at a state upgraded from a constructed Heze state, under one signing premise on the proposer's key.
+- New: `BeaconState.sized_of_counts` (`Proofs/ForkChoice/FastConfirmation/HeldStatesSized.lean`): from PQ a state whose twelve progressive lists count below `2^256` is sized. `ChainHolds.sized` now ends with it, with no change in statement.
+
+### The balance charge weights on one real crossing
+
+pq-orbit-swarm task 466 adds controls only; no statement changes.
+
+- New control (`review/pq-ring/PqRing/BalanceWeightsWitness.lean`): `WeightsWitnessed`, which shows positive fall and credit charges on one real crossing; effective balances unchanged, and `witness_of_check`, which derives it from `check = true`.
+- New kernel control (`review/kernel-controls/KernelControls/BalanceWeightsWitnessControl.lean`): `check_true` and `witness`. Its measured peak is in BUILDING.md; build it alone with at least 30 GiB.
+### The PQ slot and block compare vectors through their lists
+
+pq-orbit-swarm task 469 adds `Base/ListEq.lean`.
+Lean core compares vectors through `Array.isEqv`, which recurses well-foundedly, so the kernel took over 8 GiB to compare the 2,264 zero bytes of a PQ self-built bid's signature.
+
+- New: `Base.vectorBEq` and `Base.vectorDecEq`, which compare through `toList`, with `Base.vectorBEq_eq_beq`, `Base.vectorBEq_iff_eq` and `Base.decide_vectorDecEq` (`Base/Proofs/ListEq.lean`).
+- New: `checkpointBEq` and `checkpointDecEq` (`Participation.lean`), with `checkpointBEq_eq_beq` and `decide_checkpointDecEq`.
+- Changed: the vector comparisons of `processSlot`, `processBlockHeader`, `processParentExecutionPayload`, `isParentBlockFull`, `SignedExecutionPayloadBid.signatureEmpty`, `checkExecutionPayloadBid`, `isValidVrfProof`, `isAttestationSameSlot` and `getAttestationParticipationFlagIndices` go through them.
+  A comparison written `a = b` keeps its proposition and decides it through `Base.vectorDecEq`.
+- New control (`review/kernel-controls/KernelControls/SelfBuildBidControl.lean`): `selfBuilt_signatureEmpty` and `signed_not_empty`, by `decide +kernel`.
+- No existing statement changes.
+
 ### The honest core quorum premises on minimal
 
 pq-orbit-swarm task 465 adds the control `review/pq-ring/PqRing/HonestCoreQuorumMinimalControl.lean`.
 
 - New controls: `minimal_constants`, `minimal_constants_base`, `genesisTop_margin_needs`, `genesis_margin_needs`, `churn_floor`, `xLevel_counts`, `heavy_meets`. On the minimal family the genesis margins need a core of 2,560 and 4,096 caps, and, as arithmetic with one dishonest member, zero carry and `R = F = 0`, `C = 64 ETH` and `N = ⌈k / 8⌉`, the margins of `quorum_two_epochs_top` and `quorum_of_x` need 22 and 13 light (32 ETH) members; a core that is not light meets them in the same arithmetic.
+- New consistency witness under `review/kernel-controls/KernelControls/`: `QuorumWitnessSetup` (a two-constant change of minimal and a constructed Heze state), `QuorumWitnessStates` (24 written states), `QuorumWitnessRun` (the run's steps by compiled evaluation, not kernel-checked) and `QuorumWitnessChecks` (kernel-checked: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed). They use the shared `KernelControls.StatePrinter`. The three headlines stay premises not yet witnessed.
 - No existing statement changes.
 
 ### The window floor holds for a validator that cannot withdraw yet
