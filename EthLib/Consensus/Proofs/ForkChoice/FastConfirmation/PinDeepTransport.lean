@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointInflow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
 import EthLib.Consensus.Proofs.StakeFall.Window
+import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
 
 /-!
 # The end transport past depth 4
@@ -276,5 +277,53 @@ theorem replayDeltas_penaltyFall_zero {fork : Fork} (source : DirectSafety.Balan
       · simp only [indexNat, here, ↓reduceIte, Nat.sub_zero] at down
         omega
     · rfl
+
+/-- **From PQ, the replay of the rewards records no fall at a position that is not eligible.**
+
+Its flag deltas and its inactivity deltas hold no penalty there, and scaling keeps that. -/
+theorem replayRewards_penaltyFall_zero_pq {fork : Fork} (pq : .pq ≤ fork)
+    {pre post : DirectSafety.BalanceReplay preset fork} (indexable : pre.1.RegistryIndexable)
+    {i : ℕ} (inside : i < pre.1.validators.data.size)
+    (ineligible : eligibleAtPosition pre.1 pre.1.validators.data[i] i = false)
+    (held : ∀ e ∈ pre.2, StakeFall.penaltyFall i e = 0)
+    (ok : DirectSafety.replayRewards (config := config) pre = .ok post) :
+    ∀ e ∈ post.2, StakeFall.penaltyFall i e = 0 := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  unfold DirectSafety.replayRewards at ok
+  split at ok
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    exact held
+  rename_i genesis
+  obtain ⟨ordinary, ordinaryOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨inactivity, inactivityOk, rest⟩ := bind_ok_iff.mp rest
+  dsimp only at rest
+  obtain ⟨scaled, scaledOk, rest⟩ := bind_ok_iff.mp rest
+  obtain ⟨mid, midOk, lastOk⟩ := bind_ok_iff.mp rest
+  -- Each pass of flag deltas holds no penalty at the position.
+  have rawZero : ∀ d ∈ ordinary, d.1.getD i 0 = 0 ∧ d.2.getD i 0 = 0 := by
+    intro d member
+    simp only [rewardPasses, genesis, altair, ↓reduceIte, ↓reduceDIte] at ordinaryOk
+    obtain ⟨flag, _, computed⟩ := mapM_ok_mem ordinaryOk _ member
+    obtain ⟨_, _, _, _, _, _, _, _, entries⟩ := getFlagIndexDeltas_getD indexable computed
+    obtain ⟨eligible, tested, empty, _⟩ := entries i inside
+    rw [ineligible] at tested
+    exact empty tested.symm
+  have scaledZero : ∀ d ∈ scaled, d.2.getD i 0 = 0 := by
+    intro d member
+    obtain ⟨source, sourceIn, computed⟩ := mapM_ok_mem scaledOk _ member
+    exact (scaleOrbitDeltas_getD_zero pq computed (rawZero source sourceIn).1
+      (rawZero source sourceIn).2).2
+  have midHeld := foldlM_ok_invariant_of_mem (fun r : DirectSafety.BalanceReplay preset fork =>
+      ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0)
+    (fun r d r' member prior step => replayDeltas_penaltyFall_zero _ d (scaledZero d member)
+      prior step) held midOk
+  have inactivityZero : inactivity.2.getD i 0 = 0 := by
+    obtain ⟨_, _, entries⟩ := getInactivityPenaltyDeltas_getD_of_altair altair indexable
+      inactivityOk
+    obtain ⟨eligible, tested, -, penalty, _⟩ := entries i inside
+    rw [ineligible] at tested
+    exact penalty (.inl tested.symm)
+  exact replayDeltas_penaltyFall_zero _ inactivity inactivityZero midHeld lastOk
 
 end EthLib.Consensus.Models.Network
