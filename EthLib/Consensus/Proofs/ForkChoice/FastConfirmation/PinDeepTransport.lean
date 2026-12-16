@@ -983,4 +983,74 @@ theorem endFall_le_balanceAt_fin {fin : BeaconState preset .pq} {z z' : ForkedBe
   rw [PinBranchDrift.effectiveAt_of_same_epoch fromFin (Nat.le_refl _) same i]
   exact Nat.sub_le _ _
 
+/-- **From PQ, keys' open falls along a run fit its end parts, plus one extra at one epoch's end.**
+
+The end of epoch `e0` may exceed its part by `extra`; a run crosses that end at most once. -/
+theorem _root_.EthLib.Consensus.Run.sum_keyEndFallOpen_le_extra {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (fin : BeaconState preset .pq)
+    (windowEnd : Epoch) (part : BeaconState preset .pq → ReserveParts → ℕ)
+    (keys : Finset ValidatorIndex) (e0 : Epoch) (extra : ℕ)
+    (bound : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        ∑ v ∈ keys, (Step.slot computed).keyEndFallOpen v.toNat ≤
+          part z (pinEndGainLoss config z fin windowEnd) +
+            (if getCurrentEpoch z = e0 then extra else 0)) :
+    ∑ v ∈ keys, run.keyEndFallOpen v.toNat ≤
+      PinBranchDrift.runEndPartWeightedAt config fin windowEnd part (fun _ => 1) run +
+        (if e0 < getCurrentEpoch y.state then extra else 0) := by
+  induction run with
+  | nil => simp [Run.keyEndFallOpen, PinBranchDrift.runEndPartWeightedAt]
+  | @snoc middle last pre step ih =>
+    have before := ih fun z u computed member crossing =>
+      bound z u computed (.earlier member step) crossing
+    have midPq : middle.fork = .pq := by
+      have late := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      generalize middle.fork = f at late
+      cases f <;> first | rfl | exact absurd late (by decide)
+    have forward := currentEpoch_le_of_chainSteps (.single step.chainStep)
+    -- Once past `e0`, the run stays past it.
+    have mono : (if e0 < getCurrentEpoch middle.state then extra else 0) ≤
+        (if e0 < getCurrentEpoch last.state then extra else 0) := by
+      split
+      · rename_i past
+        simp [UInt64.lt_of_lt_of_le past forward]
+      · exact Nat.zero_le _
+    -- The step adds its part, and the extra only at the end of `e0`, which leaves `e0` behind.
+    have one : ∑ v ∈ keys, step.keyEndFallOpen v.toNat +
+        (if e0 < getCurrentEpoch middle.state then extra else 0) ≤
+        PinBranchDrift.stepEndPartWeightedAt config fin windowEnd part (fun _ => 1)
+          (getCurrentEpoch x.state).toNat step +
+          (if e0 < getCurrentEpoch last.state then extra else 0) := by
+      cases step with
+      | block =>
+        simp only [Step.keyEndFallOpen, Step.keyEndFall, ite_self, Finset.sum_const_zero,
+          Nat.zero_add, PinBranchDrift.stepEndPartWeightedAt]
+        exact mono
+      | slot ok =>
+        obtain ⟨f, st⟩ := middle
+        dsimp only at midPq
+        subst midPq
+        dsimp only at mono ⊢
+        simp only [PinBranchDrift.stepEndPartWeightedAt, ↓reduceDIte, cast_eq, Nat.one_mul]
+        by_cases crossing : getCurrentEpoch st < getCurrentEpoch last.state
+        · simp only [crossing, ↓reduceIte]
+          have here := bound st last ok (.last pre (Step.slot ok)) crossing
+          by_cases at0 : getCurrentEpoch st = e0
+          · have past : e0 < getCurrentEpoch last.state := at0 ▸ crossing
+            have notYet : ¬ e0 < getCurrentEpoch st := by rw [at0]; exact UInt64.lt_irrefl _
+            simp only [notYet, past, ↓reduceIte]
+            simp only [at0, ↓reduceIte] at here
+            omega
+          · simp only [at0, ↓reduceIte, Nat.add_zero] at here
+            omega
+        · simp only [crossing, ↓reduceIte]
+          have zero : ∑ v ∈ keys, (Step.slot ok).keyEndFallOpen v.toNat = 0 :=
+            Finset.sum_eq_zero fun v _ => by
+              simp only [Step.keyEndFallOpen, Step.keyEndFall]
+              split <;> simp_all
+          omega
+    simp only [Run.keyEndFallOpen, Finset.sum_add_distrib, PinBranchDrift.runEndPartWeightedAt]
+    omega
+
 end EthLib.Consensus.Models.Network
