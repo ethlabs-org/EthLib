@@ -36,7 +36,10 @@ coreMembershipBudgetPqNet x high =
 - **The readers.** `accountableDriftBoundPqNet` is the a priori bound at the net budget, through `AccountableDriftBoundPqWith`.
   `AccountableDriftBoundPq` is its instance at `coreMembershipBudgetPq`.
   `accountable_share_direct_net` ([WsPeriod](EthLib/Consensus/Proofs/AccountableSafetyPq/WsPeriod.lean)) reads the net bound with `directChargesPqNet`, and `accountable_share_direct` follows by `directChargesPqNet_le`.
-  `accountable_safety_of_wsPeriodPq` and the quorum credit of task 479 still read the old budget.
+  The integrator ruled on task 483 where three other readers take the net budget:
+  - Task 482's certified window, `accountable_of_certifiedWindowPq`, takes it in pq-orbit-swarm task 484's PR, in one form with the ceiling.
+  - Task 479's quorum credit takes it in that task's item 3b, whose form B states the bound over `AccountableDriftBoundPqWith`.
+  - Task 415's `accountable_safety_of_wsPeriodPq` gets no net form, since it spends the period's own allowance rather than the drift budget.
 - **The entry term is not netted.** Core entry has no queue, so admissions and displacements keep one exit churn per window epoch.
 
 ### The credit is `lookahead + q` epochs per queue
