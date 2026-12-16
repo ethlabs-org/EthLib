@@ -448,7 +448,7 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
   have inv : Invariant z.state := history.invariant genesis.invariant
   obtain ⟨cached, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slotR, -, activeR, keptR, life, wd, -, persist, exitsR, matched,
-    -, queue, carry, -, exitAct, perKey, appended⟩ := rise_edge_full ok altairZ next
+    -, queue, carry, -, exitAct, perKey, appended, -⟩ := rise_edge_full ok altairZ next
   refine ⟨reset, before, pendingOk, life, wd, keptR, persist, matched inv.balancesMatch,
     exitsR inv.exitsOrdered, slotR, activeR, exitAct (Nat.le_trans (by decide) pq), queue, carry,
     fun v old found missed => ⟨?_, ?_⟩, fun sources i far =>
