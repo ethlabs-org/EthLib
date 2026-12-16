@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A quorum's own voters are credited in the drift of accountable safety
+
+pq-orbit-swarm task 479. No existing statement changes.
+
+- New: `Models.stake_le_accountable_add_change_credited` and `Models.three_mul_nonvoters_le` (`Proofs/Models/Stake.lean`).
+- New in `DirectSafety/Safety.lean`: `voterCredit`, `quorumsAt`, `creditedStateDrift`, `derivedCreditedDrift`, `CreditedAccountableOrHashEvidence`, `creditedStateDrift_le`, `derivedCreditedDrift_le`, `CreditedAccountableOrHashEvidence.accountableOrHashEvidence` and `accountable_safety_credited`.
+- New module `AccountableSafetyPq/QuorumCredit.lean`: `fallChargesOn`, `creditedChargesAt`, `creditedCharges`, `derivedCreditedCharges` with its two lemmas, `derivedCreditedDrift_le_of_prefixes`, `coreBalance_credited`, `derivedCreditedDrift_le_budget` and `accountableDriftBoundPq_credited_observed`.
+- New: `refKey_fall_le` (`CoreBalance.lean`), the per-key form of `refKeys_fall_le`, which now sums it.
+- New control (`review/pq-ring/PqRing/QuorumCreditControl.lean`): `uniform_fall`, `quorum_tight`, `credit_four_fails` and `credit_two_both_fails`.
+
 ### The PQ accountable bound reads the drift-weighted membership law
 
 pq-orbit-swarm task 374 restates the bound on task 380's per-tail law.
