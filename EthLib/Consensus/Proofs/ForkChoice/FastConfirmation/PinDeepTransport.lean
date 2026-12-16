@@ -1053,4 +1053,67 @@ theorem _root_.EthLib.Consensus.Run.sum_keyEndFallOpen_le_extra {x y : ForkedBea
     simp only [Run.keyEndFallOpen, Finset.sum_add_distrib, PinBranchDrift.runEndPartWeightedAt]
     omega
 
+/-- **From PQ, the repricing of the post-split bookings fits the due caps and the deep fall parts.**
+
+The due keys' repricing is at most their caps at the call.
+
+Each other key reprices by at most its open falls.
+
+The run's ends bound those, with one extra at the end of epoch `e0`. -/
+theorem repricing_le_due_add_deepFallParts {g : ForkedBeaconState preset}
+    {split last pulled fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (toSplit : Run config checks g ⟨.pq, split⟩)
+    (toPulled : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (windowEnd e0 : Epoch) (extra : ℕ)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false)
+    (charged : PinPostBooked config checks run post booked)
+    (ends : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        ∑ v ∈ post with pinDueMember pulled fin v.toNat = false,
+            (Step.slot computed).keyEndFallOpen v.toNat ≤
+          deepFallPart config fin z (pinEndGainLoss config z fin windowEnd) +
+            (if getCurrentEpoch z = e0 then extra else 0)) :
+    stake (pinPrice split pulled fin) post - stake booked post ≤
+      pinDueCaps pulled fin +
+        PinBranchDrift.runEndPartWeightedAt config fin windowEnd (deepFallPart config fin)
+          (fun _ => 1) run + extra := by
+  -- Each key reprices by at most its open falls.
+  have each : ∀ v ∈ post,
+      pinPrice split pulled fin v - booked v ≤ run.keyEndFallOpen v.toNat := by
+    intro v member
+    obtain ⟨c, inRun, index, amount⟩ := charged v member
+    have ge := run.departureCharge_amount_ge_open (Nat.le_refl _) inRun
+    rw [index, amount] at ge
+    have price : pinPrice split pulled fin v = effectiveAt ⟨.pq, split⟩ v.toNat := by
+      simp [pinPrice, outside v member, balanceAt, effectiveAt]
+    omega
+  have total : stake (pinPrice split pulled fin) post - stake booked post ≤
+      ∑ v ∈ post, (pinPrice split pulled fin v - booked v) := by
+    unfold stake
+    have := Finset.sum_le_sum (s := post) fun v (_ : v ∈ post) =>
+      show pinPrice split pulled fin v ≤ (pinPrice split pulled fin v - booked v) + booked v by
+        omega
+    rw [Finset.sum_add_distrib] at this
+    omega
+  rw [← Finset.sum_filter_add_sum_filter_not post
+    (fun v => pinDueMember pulled fin v.toNat = true)] at total
+  have due := repricing_due_le_pinDueCaps genesis caps toSplit toPulled post booked outside
+  have rest : ∑ v ∈ post with ¬pinDueMember pulled fin v.toNat = true,
+      (pinPrice split pulled fin v - booked v) ≤
+        PinBranchDrift.runEndPartWeightedAt config fin windowEnd (deepFallPart config fin)
+          (fun _ => 1) run + extra := by
+    refine (Finset.sum_le_sum fun v member => each v (Finset.mem_filter.mp member).1).trans ?_
+    have lifted := run.sum_keyEndFallOpen_le_extra (Nat.le_refl _) fin windowEnd
+      (deepFallPart config fin) (post.filter fun v => pinDueMember pulled fin v.toNat = false)
+      e0 extra ends
+    have same : (post.filter fun v => ¬pinDueMember pulled fin v.toNat = true) =
+        post.filter fun v => pinDueMember pulled fin v.toNat = false := by
+      simp
+    rw [same]
+    split at lifted <;> omega
+  omega
+
 end EthLib.Consensus.Models.Network
