@@ -284,7 +284,7 @@ So the old `change` premise fails there (`weakSubjectivityChange_not_of_heavyOrb
 
 The new charge reads the orbit only through the churn, and its churn term is zero there.
 
-Its other terms read core keys at `x` or the tails, all zero at zero turnover but for the budgets. -/
+Its other terms read core keys at `x` or the tails; at zero turnover only the budgets remain. -/
 theorem wsHeavyOrbit_control :
     3 * (Config.mainnet.CORE_SIZE.toNat * 2048) <
         40 * (Config.mainnet.ORBIT_SIZE.toNat * 2048) ∧
