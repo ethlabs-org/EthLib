@@ -78,8 +78,15 @@ theorem consolidationTerm_mainnet :
     2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575 = 806400 * 10 ^ 9 ∧
       Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat =
         14680064 * 10 ^ 9 ∧
-      806400 * 10000 / 14680064 = 549 ∧ 2 * 806400 * 10000 / (3 * 14680064) = 366 := by
-  rw [pinConsolidationChurn_mainnet]
-  refine ⟨by norm_num, by decide, by norm_num, by norm_num⟩
+      2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575 * 10000 /
+          (Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) =
+        549 ∧
+      2 * (2 * pinConsolidationChurn Config.mainnet Preset.mainnet * 1575) * 10000 /
+          (3 * (Config.mainnet.CORE_SIZE.toNat *
+            Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)) = 366 := by
+  have core : Config.mainnet.CORE_SIZE.toNat *
+      Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 14680064 * 10 ^ 9 := by decide
+  rw [pinConsolidationChurn_mainnet, core]
+  refine ⟨by norm_num, rfl, by norm_num, by norm_num⟩
 
 end EthLib.Consensus.CoreConsolidationDriftControl
