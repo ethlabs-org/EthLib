@@ -34,7 +34,9 @@ open Base HonestCoreQuorumBandControl
 
 `B` is the proposer term, charged three times, and `Pen` the penalty term, charged once.
 
-`Cred`, `Par`, `openingSurplus` and `positionsDeficit` are zero. -/
+`Cred`, `Par`, `openingSurplus` and `positionsDeficit` are zero.
+
+`B` is a proposer price alone, so the whistleblower part is zero: nothing is newly slashed. -/
 def meets (B Pen eb E h : Nat) : Bool :=
   decide (2 * (c * eb) + 2 * (E + cc) + 3 * (slotN * eb) +
     w * (2 * ((c - h) + c) + h + 3 * slotN) + 3 * B + Pen ≤ 3 * (h * eb))
@@ -56,6 +58,8 @@ theorem sources :
 `B` is task 459's two-epoch price over four orbits, 1,883.32 ETH (`proposerWindow_mainnet`).
 
 The four-orbit size assumes that `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions.
+
+It also needs no position newly slashed on any qualifying tail, so the whistleblower part is zero.
 
 `Pen` is the headline penalty price `penHeadline`, about 975.29 ETH.
 
@@ -79,11 +83,15 @@ theorem table :
       meets B Pen cap (6144 * e) 5044 = true ∧ meets B Pen cap (6144 * e) 5043 = false := by
   decide +kernel
 
-/-- **Conditional on task 492's premises: with its tight price, a 32 ETH core needs 75.93%.**
+/-- **A sensitivity assuming `BlockCreditWithin x 379501674496`: a 32 ETH core needs 75.93%.**
 
-`B` is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 379.50 ETH.
+The figure is `Run.proposerCredits_le_attesting_cap` over two epochs at `U = 1,036`, 379.50 ETH.
 
-It takes `floor` (T = 34,000,000 ETH) and `uplift` (U) as premises, as task 492's rows do.
+That bounds actual reward events, while `BlockCreditWithin` bounds task 457's `flagCredit`.
+
+The proved comparison is `credit ≤ flagCredit`, so this price is not yet a producer of the premise.
+
+It also takes no position newly slashed and task 459's four-orbit coverage.
 
 The 32 ETH core needs 5,443, 5,453 and 5,569 members at carry 0, 512 ETH and 6,144 ETH.
 

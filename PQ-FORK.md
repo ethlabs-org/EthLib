@@ -672,7 +672,7 @@ Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its st
 
 ## The band form of the honest core quorum reads its movement along the run (pq-orbit-swarm task 497)
 
-**Status: proved with open premises; a sibling of `quorum_of_genesis_band` and `quorum_of_genesis_top`, which are unchanged; `CreditsWithin` and `PartialsWithin` are premises, owned by task 494; `PenaltiesWithin` and `BlockCreditWithin` have task 459's producers under their pricing inputs; `AnchorRegistryRoom` is a premise, shared with task 381; `HonestUnslashed` is the honesty model; the margin is a premise checked at `x`; not witnessed.**
+**Status: proved with open premises; a sibling of `quorum_of_genesis_band` and `quorum_of_genesis_top`, which are unchanged; `CreditsWithin` and `PartialsWithin` are premises, owned by task 494; `PenaltiesWithin` and `BlockCreditWithin` have task 459's producers under their pricing inputs, and task 492's price is not yet a producer of `BlockCreditWithin`; `AnchorRegistryRoom` is a premise, shared with task 381; `HonestUnslashed` is the honesty model; `active`, that the honest members of `x`'s core of `e + 1` are active at `e + 2`, is a premise; the margin is a premise checked at `x`; not witnessed.**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/HonestCoreQuorumBandSums.lean` (new) adds `quorum_of_genesis_band_sums`, which discharges the movement premise of the band form with the priced terms of task 457, read along the run.
 
@@ -685,11 +685,17 @@ These are gaps in what is proved, not runs that break the quorum.
 | Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | 512 ETH | carry bound |
 |---|---|---|---|---|---|---|---|
 | **headline** (`table`) | 1,883.32 ETH | **5,489, 76.58%** | 5,500, 76.73% | 5,615, 78.33% | **5,042, 70.34%** | 5,043, 70.35% | 5,044, 70.37% |
-| conditional on task 492 (`table_492`) | 379.50 ETH | 5,443, 75.93% | 5,453, 76.07% | 5,569, 77.69% | 5,042, 70.34% | 5,042, 70.34% | 5,044, 70.37% |
+| sensitivity assuming `BlockCreditWithin x 379501674496` (`table_492`) | 379.50 ETH | 5,443, 75.93% | 5,453, 76.07% | 5,569, 77.69% | 5,042, 70.34% | 5,042, 70.34% | 5,044, 70.37% |
 
 Both rows charge task 459's headline penalty price `Pen` = 975,289,095,954 Gwei once and take `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
-The headline `B` is task 459's four-orbit price (`proposerWindow_mainnet`), conditional on `Orb` covering the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `flagCreditsWithin_of_orbit`.
-The task 492 row takes `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift (`Run.proposerCredits_le_attesting_cap`), conditional on its `floor` and `uplift` premises.
+Both rows take `B` as a proposer price alone, so they need the whistleblower part of `BlockCreditWithin` at 0: nothing is newly slashed on any qualifying tail.
+Both rows also need task 459's four-orbit coverage: `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `flagCreditsWithin_of_orbit`.
+The headline `B` is task 459's four-orbit price (`proposerWindow_mainnet`), and `flagCreditsWithin_of_orbit` produces `BlockCreditWithin` at it under those conditions.
+**The task 492 row is an arithmetic sensitivity assuming `BlockCreditWithin x 379501674496`.**
+That figure is `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift.
+Task 492 bounds the reward events a run's blocks actually pay (`Run.proposerCredits_le_attesting_cap`), under its `floor` and `uplift` premises.
+`BlockCreditWithin` bounds task 457's `flagCredit`, the largest credit paid at every valid constant weight, and the proved comparison runs `credit ≤ flagCredit`, the wrong way to carry task 492's bound over.
+So `floor` and `uplift` alone do not give the premise at 379.50 ETH; a bound of `flagCredit` by task 492's price is a separate result.
 
 ### The margin
 
@@ -712,13 +718,15 @@ The quorum reads the rises with coefficient 2 outside `H` and 3 for the honest m
 3 comes from the first hop of an honest committee member, which `quorum_of_genesis_band` also charges three times (its `charge_le`); a tighter split would need that hop's favorable movement carried.
 The falls are read only on `H`, once, so `Pen + Par + positionsDeficit` is charged once (`sum_fallCharge_le`).
 
-### Why the fixed-`d` form gave 99.2%
+### Why task 457's aggregate bound and task 471's fixed-`d` form charge more
 
-`quorum_of_genesis_band` bounds each member's movement by `d v`, fixed before the run, so `d v` must cover that member's worst run and the margin adds every member's worst case. Two causes keep that form from the priced terms:
+Task 457's 99.2% comes from `quorum_of_genesis_sums`, which bounds `R` and `F` in aggregate over subsets and charges the band of the whole core 16 times in `quorum_of_genesis_top`'s margin: 16 × 10,752 ETH = 172,032 ETH.
+
+Task 471's `quorum_of_genesis_band` charges each member's band once but bounds each member's movement by `d v`, fixed before the run, so `d v` must cover that member's worst run and the margin adds every member's worst case. Two causes keep the fixed-`d` form from the priced terms:
 - Terms bounded only in aggregate over a tail, the proposer credits `B`, the whistleblower shares, the orbit uplift and `Cred`, have no per-member bound, so each member's `d v` takes them in full: 7,168 times where this form charges them three times.
 - `natDist` charges the falls of the members outside `H` as well as their rises, which the quorum does not need.
 
-Task 457's `quorum_of_genesis_sums` avoids the first by bounding `R` and `F` over subsets, but charges the band of the whole core 16 times; this form charges each member's band once, at its coefficient.
+This form takes the aggregate terms as task 457 does and charges each member's band once, at its coefficient, as task 471 does.
 
 ### Controls
 
@@ -825,7 +833,6 @@ The capped core keeps about 12.9 million ETH of slack at full honesty.
 The figures are arithmetic witnesses on these constants, not reached states.
 The sibling `quorum_of_genesis_band` charges each member's movement once, and a 32 ETH core needs about 81% to 82% there ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)). This entry leaves `quorum_of_genesis_top` unchanged.
 With the priced terms read along the run, `quorum_of_genesis_band_sums` needs 76.58% at carry 0 ([task 497](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497)).
-The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it feeds `quorum_of_genesis_band`'s `moves` from the same window ledger, with no new premise.
 
 ### Premises
 

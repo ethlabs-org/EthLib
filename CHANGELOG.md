@@ -16,7 +16,7 @@ pq-orbit-swarm task 497. No existing statement changes.
   - `quorum_next_epoch_charged` and `quorum_two_epochs_charged`: the two cases with the charge bounded by `M`.
   - `upOf_le`, `fallFirst_le`, `downOf_le`, `stake_upOf_le`, `stake_honestDownOf_le`, `sum_riseCharge_le` and `sum_fallCharge_le`: a member's two-hop rise and fall cost one window term each, and the rest sums within the priced terms.
   - `quorum_of_genesis_band_sums`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with `3·(Cred + B + openingSurplus)` and `Pen + Par + positionsDeficit`. A 32 ETH core needs 76.58% at carry 0, down from 99.2% under `quorum_of_genesis_sums`.
-- New controls (`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`): `sources`, `table`, `table_492`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`): `sources`, `table`, and `table_492`, an arithmetic sensitivity assuming `BlockCreditWithin x 379501674496`.
 
 ### The proposer credits priced per epoch and per attesting set
 

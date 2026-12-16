@@ -654,6 +654,8 @@ The coefficient 3 is the rise of an honest member in the committees.
 
 `x` has the registry room to `e + 2`.
 
+The honest members of `C₁` are active at `e + 2` (`active`).
+
 `quorum_of_genesis_band` and `quorum_of_genesis_top` stay as they are. -/
 theorem quorum_of_genesis_band_sums (caps : CapOrder preset)
     (lookahead : preset.MIN_SEED_LOOKAHEAD = 1) (three : preset.ATTESTING_SET_EPOCHS = 3)
