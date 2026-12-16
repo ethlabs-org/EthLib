@@ -443,16 +443,17 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
       ((∀ (electra : .pectra ≤ z.fork), ∀ c ∈ (z.state.pendingConsolidations electra).data.toList,
           c.sourceIndex.toNat < z.state.validators.data.size) →
         ∀ i, reset.validators.data.size ≤ i →
-          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) := by
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) ∧
+      reset.validators.data.size = z.state.validators.data.size := by
   have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
   have inv : Invariant z.state := history.invariant genesis.invariant
   obtain ⟨cached, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slotR, -, activeR, keptR, life, wd, -, persist, exitsR, matched,
-    -, queue, carry, -, exitAct, perKey, appended, -⟩ := rise_edge_full ok altairZ next
+    -, queue, carry, -, exitAct, perKey, appended, sizeEq⟩ := rise_edge_full ok altairZ next
   refine ⟨reset, before, pendingOk, life, wd, keptR, persist, matched inv.balancesMatch,
     exitsR inv.exitsOrdered, slotR, activeR, exitAct (Nat.le_trans (by decide) pq), queue, carry,
     fun v old found missed => ⟨?_, ?_⟩, fun sources i far =>
-      appended inv.balancesMatch sources i far⟩
+      appended inv.balancesMatch sources i far, sizeEq⟩
   rotate_left
   · rcases perKey v.toNat old found with kept | ⟨rises, top, -⟩
     · exact .inl kept
@@ -723,7 +724,7 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
               else 0).sum := by
   intro electra
   obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
-    exitAct, queue, carry, perKey, -⟩ :=
+    exitAct, queue, carry, perKey, -, -⟩ :=
     crossing_reset_le_of_missed genesis history ok pq next lookahead
   obtain ⟨deposited, credit, depositedOk, split, creditSum⟩ :=
     pendingBalances_split_appended delay electra pendingOk matched
