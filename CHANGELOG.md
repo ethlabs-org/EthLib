@@ -25,6 +25,13 @@ pq-orbit-swarm task 483.
 - Changed: `Run.windowExitsPartials_le_of_charges`, `leavingBooked_le`, `coreMembershipDrift_le_of_later`, `coreMembershipLawPq`, `derivedDrift_le_coreDrift`, `accountableDriftBoundPq_of_laws` and `accountable_share_direct` now follow from the new forms.
   Their statements do not change.
 
+### The weak subjectivity window that a PQ state certifies
+
+pq-orbit-swarm task 482. No existing statement changes.
+
+- New (`Proofs/AccountableSafetyPq/WsCertified.lean`): `certified_of_charges`, `windowQueuedCoreExitStake_mono`, `xTermsPq` and `accountable_of_certifiedWindowPq`, a window over which conflicting finality leaves the decayed third of `x`'s core stake accountable, with the tail balance charges bounded by a premise `B` until task 459.
+- New mainnet rows: `coreMainnetAt`, `certifiesMainnet`, `certifiedWindow_mainnet`, `gloasWeightedChurn_ring`, `balanceChurnPeriod_ring_mainnet` and `certifiedWindow_vs_period_mainnet`.
+
 ### The weak subjectivity safety theorem at PQ, with the core as the trusted set
 
 pq-orbit-swarm task 485.

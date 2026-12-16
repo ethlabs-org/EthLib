@@ -7,6 +7,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 public import EthLib.Consensus.Proofs.AttestingSetUpdate
 public import EthLib.Consensus.Proofs.CoreDisplacement
