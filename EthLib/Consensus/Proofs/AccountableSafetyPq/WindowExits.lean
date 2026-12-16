@@ -4343,6 +4343,151 @@ theorem leavingPopped_le (window : RingWindow preset)
       · exact (Finset.mem_filter.mp inP).1
     subst hl
     exact (leaving_left (x := ⟨_, x⟩) (y := ⟨_, y⟩) k inL).2
+
+open Classical in
+/-- **The two booked leaving parts share one window bound.**
+
+The held bookings of `x`'s next keys and the other window bookings are charged in the window.
+
+They are apart by key, so one `Run.windowExitsPartials_le_of_two` call prices both.
+
+The largest partial withdrawal is at most the partials' sum.
+
+So the booked stake fits two maximal balances, the window's churn and `x`'s carried excess. -/
+theorem leavingBooked_le (window : RingWindow preset) (caps : CapOrder preset)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    (leaving : Finset BLSPubkey) :
+      ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter
+        (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms),
+        (minWeight tail k).getD 0 +
+      ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+          v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH →
+              (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 ≤
+      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        ((getCurrentEpoch y).toNat - ((getCurrentEpoch x).toNat +
+          preset.MAX_SEED_LOOKAHEAD.toNat)) *
+          (pinExitChurn config preset + pinConsolidationChurn config preset) +
+        pinCarryExcess (config := config) x := by
+  classical
+  set HB := (leaving.filter (· ∈ nextRefKeys x)).filter
+        (fun k => ∃ v ∈ heldCore pq x (getCurrentEpoch x + 1), ∃ old w,
+          x.validators.data[v.toNat]? = some old ∧ old.pubkey = k ∧
+          y.validators.data[v.toNat]? = some w ∧ old.exitEpoch = FAR_FUTURE_EPOCH ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ w.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH → k ∈ heldRefKeys ms) with hHB
+  set B := leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+          v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH →
+              (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                wy.pubkey ∈ heldRefKeys ms) with hB
+  -- The held bookings: positions charged in the window, keyed into `HB`.
+  obtain ⟨post1, charged1, keys1, bound1⟩ := bookedHeld_charged window twoSlots genesis pq
+    shared tail clear HB fun k mem => (Finset.mem_filter.mp mem).2
+  -- The window bookings: one admitted position for each key of `B`.
+  let keyOf : ValidatorIndex → BLSPubkey := fun v =>
+    ((y.validators.data[v.toNat]?).map (·.pubkey)).getD default
+  have eachB := fun k (mem : k ∈ B) => (Finset.mem_filter.mp mem).2.2
+  choose! vOf iOf hiOf entered wy read key charge held using eachB
+  let post2 := B.image vOf
+  have keyOfV : ∀ k ∈ B, keyOf (vOf k) = k := fun k mem => by
+    simp only [keyOf, read k mem, Option.map_some, Option.getD_some, key k mem]
+  have imageEq : post2.image keyOf = B := by
+    ext k
+    simp only [post2, Finset.mem_image]
+    constructor
+    · rintro ⟨v, ⟨k', mem, rfl⟩, rfl⟩
+      rw [keyOfV k' mem]
+      exact mem
+    · exact fun mem => ⟨vOf k, ⟨k, mem, rfl⟩, keyOfV k mem⟩
+  have each2 : ∀ v ∈ post2, ∃ i, ∃ hi : i < long.length,
+      v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+      ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = keyOf v ∧
+      (∃ charge ∈ tail.departureCharges, charge.index = v.toNat) ∧
+      ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+        (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+        pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+          w'.exitEpoch = FAR_FUTURE_EPOCH →
+          (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+            wy.pubkey ∈ heldRefKeys ms := by
+    intro v mem
+    obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp mem
+    obtain ⟨c, inC, index, -⟩ := charge k inB
+    exact ⟨iOf k, hiOf k inB, entered k inB, wy k inB, read k inB,
+      (key k inB).trans (keyOfV k inB).symm, ⟨c, inC, index⟩, held k inB⟩
+  have bound2 := admittedBooked_sum_le window genesis pq shared tail clear ledgerTail post2
+    keyOf each2
+  rw [imageEq] at bound2
+  -- The two sets are apart: their keys are in `x`'s next core or not.
+  have apart : Disjoint post1 post2 := by
+    refine disjoint_of_keys keyOf (keys := HB) (keys' := B) (fun v mem => ?_) (fun v mem => ?_)
+      (Finset.disjoint_left.mpr fun k inHB inB =>
+        (Finset.mem_filter.mp inB).2.1 (Finset.mem_filter.mp (Finset.mem_filter.mp inHB).1).2)
+    · obtain ⟨w, readW, inHB⟩ := keys1 v mem
+      simp only [keyOf, readW, Option.map_some, Option.getD_some]
+      exact inHB
+    · obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp mem
+      rw [keyOfV k inB]
+      exact inB
+  have charged : ∀ v ∈ post1 ∪ post2, ∃ c ∈ tail.departureCharges, c.index = v.toNat ∧
+      (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < c.epoch ∧
+      c.epoch ≤ (getCurrentEpoch y).toNat := by
+    intro v mem
+    rcases Finset.mem_union.mp mem with one | two
+    · exact charged1 v one
+    · obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp two
+      exact charge k inB
+  obtain ⟨booked, ok1, ok2, sumEq, exits, -, ineq⟩ :=
+    Run.windowExitsPartials_le_of_two genesis caps order fits pq shared tail post1 post2 apart
+      charged
+  have le1 := bound1 booked ok1
+  have le2 := bound2 booked ok2
+  -- The largest partial is at most the partials' sum.
+  have fold : ∀ l : List ℕ, l.foldr max 0 ≤ l.sum := fun l => by
+    induction l with
+    | nil => simp
+    | cons a l ih =>
+      simp only [List.foldr_cons, List.sum_cons]
+      omega
+  simp only at ineq
+  have largest := fold ((exits.filter fun p => p.index.isNone &&
+    (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < p.call.epoch.toNat &&
+    p.call.epoch.toNat ≤ (getCurrentEpoch y).toNat).map fun p => p.call.amount.toNat)
+  omega
+
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
