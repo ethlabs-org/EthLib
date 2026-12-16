@@ -10,6 +10,8 @@ Its 48-byte request form names nothing, and the identities answer holds 40 bytes
 
 The same validator, read at Gloas, is named by its 48-byte key.
 
+The validators and builders answers carry the 40-byte key from PQ and the 48-byte one before.
+
 Each check fails at the base, where every name was the 48-byte key.
 -/
 
@@ -50,6 +52,34 @@ theorem widths_follow_the_fork :
         (printValidatorId (.pubkey (.xmss (keyed 8).xmssPubkey)))).toOption = none ∧
       (parseValidatorId .pq (printValidatorId (.pubkey (.bls (keyed 8).pubkey)))).toOption =
         some (.pubkey (.bls (keyed 8).pubkey)) := by
+  cbv
+
+/-- A builder whose 48-byte key is the request form of its 40-byte key `k`, as from PQ. -/
+private def builderKeyed (k : UInt8) : Builder :=
+  ⟨requestPubkey (Vector.replicate 40 k), 3, Vector.replicate 20 0, 32000000000, 0, 0,
+    Vector.replicate 40 k⟩
+
+/-- The length of the `pubkey` text of the record under `field` in an answer's entry. -/
+private def keyTextLength (entry : Except Err Lean.Json) (field : String) : Option Nat :=
+  match entry with
+  | .ok json => match (json.getObjValD field).getObjValD "pubkey" with
+    | .str text => some text.length
+    | _ => none
+  | .error _ => none
+
+/-- The validators and builders answers carry the 40-byte key from PQ, and the 48-byte one before.
+
+A key's text is `0x` and two hex digits a byte: 82 characters for 40 bytes, 98 for 48 bytes. -/
+theorem registry_json_key_widths :
+    keyTextLength (ValidatorResponse.toJson .pq ⟨1, 32000000000, .activeOngoing, keyed 8⟩)
+        "validator" = some 82 ∧
+      keyTextLength (BuilderResponse.toJson .pq ⟨0, .active, builderKeyed 8⟩) "builder" =
+        some 82 ∧
+      keyTextLength
+          (ValidatorResponse.toJson .glamsterdam ⟨1, 32000000000, .activeOngoing, keyed 8⟩)
+          "validator" = some 98 ∧
+      keyTextLength (BuilderResponse.toJson .glamsterdam ⟨0, .active, builderKeyed 8⟩)
+          "builder" = some 98 := by
   cbv
 
 /-- Before PQ the same record is named by its 48-byte key. -/
