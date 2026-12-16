@@ -97,8 +97,8 @@ def test_ws_period_orbit_32_eth(spec, state):
 
 ETH = 10**9
 
-# Each row: core and orbit balance in ETH, the exit, activation and consolidation churn limits in
-# ETH (or None where they are not pinned in advance), and the period in epochs.
+# Each row holds a name, the core and orbit balances in ETH, three churn limits and the period.
+# The churn limits are the exit, activation and consolidation ones in ETH, or None if not pinned.
 CORE_ROWS = [
     ("core_1024_capped_orbit", 1024, 2048, (288, 256, 144), 965),
     ("core_1024_uniform_ring", 1024, 1024, (256, 256, 128), 1037),
