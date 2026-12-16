@@ -345,4 +345,35 @@ theorem processSlashings_balance_of_unslashed {fork : Fork} {s t : BeaconState p
   simp only [notDue, ↓reduceIte, Option.map_id'] at after
   simp only [actualBalanceAt, after]
 
+/-- **A slashing lowers no balance but the slashed key's, at every fork.**
+
+It debits the slashed key, and credits the proposer and the whistleblower.
+
+From Gloas it also cancels the proposer's pending builder payments, which hold no balance. -/
+theorem slashValidator_balance_ge_of_ne {fork : Fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (ok : slashValidator config s index whistleblower = .ok t) {i : ℕ}
+    (other : index.toNat ≠ i) :
+    actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i := by
+  obtain ⟨run, final⟩ := slashValidator_ok ok
+  obtain ⟨v, found, _⟩ := initiateValidatorExit_ok run.exitedOk
+  have exited := (effectiveBalance_initiateValidatorExit found run.exitedOk).1
+  have marked : run.marked.balances = s.balances := by
+    obtain ⟨_, put⟩ := setValidator_ok run.markedOk
+    rw [put]
+    exact exited
+  have down := actualBalanceAt_decreaseBalance run.loweredOk i
+  simp only [other, ↓reduceIte, Nat.sub_zero] at down
+  have one := actualBalanceAt_increaseBalance run.raisedOk i
+  have two := actualBalanceAt_increaseBalance run.lastOk i
+  have resultBal : actualBalanceAt ⟨fork, run.result⟩ i = actualBalanceAt ⟨fork, run.last⟩ i := by
+    unfold SlashValidatorRun.result
+    split <;> rfl
+  have start : actualBalanceAt ⟨fork, { run.marked with slashings := run.slashings }⟩ i =
+      actualBalanceAt ⟨fork, s⟩ i := by
+    simp only [actualBalanceAt, marked]
+  rw [final, resultBal]
+  rw [start] at down
+  omega
+
 end EthLib.Consensus.Models.Network
