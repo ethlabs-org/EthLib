@@ -2571,6 +2571,29 @@ theorem leakTolerance_mainnet :
   simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
   decide +kernel
 
+/-- **How far the capped ring's covered row reaches in candidates a seat, on mainnet.**
+
+The rows read `uplift` at each state that splits the tail, so they are conditional on `U`.
+
+With no leak epoch the W = 860 row fits up to `U` = 159, and not at 160.
+
+At `U` = 16 it tolerates 49 leak epochs, and not 50. -/
+theorem tailChargesRowSeats_mainnet :
+    2 * tailChargesRowMainnet 159 860 0 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 160 860 0 ∧
+      2 * tailChargesRowMainnet 16 860 49 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * tailChargesRowMainnet 16 860 50 := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have values : flagRowMainnet 159 7168 = 76941075258 ∧ flagRowMainnet 159 14336 = 80205242090 ∧
+      flagRowMainnet 160 7168 = 77407384805 ∧ flagRowMainnet 160 14336 = 80671551637 ∧
+      flagRowMainnet 16 7168 = 10258810037 ∧ flagRowMainnet 16 14336 = 13522976869 := by
+    simp only [flagRowMainnet, flagPenaltyPrice, root]
+    decide
+  obtain ⟨a, b, c, d, e, f⟩ := values
+  simp only [tailChargesRowMainnet, a, b, c, d, e, f, leakPenaltySum_eq_rec]
+  decide +kernel
+
 /-- **Per key, the inactivity of a window-long leak, summed over its epochs, on mainnet.**
 
 A capped key charged each epoch at the bound through that epoch pays 45.19 ETH at W = 860.
