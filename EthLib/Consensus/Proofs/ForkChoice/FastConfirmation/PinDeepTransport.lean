@@ -626,4 +626,56 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_slot_inside_noPenaltyFall
     rw [UInt64.toNat_mod, sum] at atNat
     exact absurd atNat inside
 
+/-- **From PQ, a run inside one epoch lowers no key unslashed at its end by a penalty-type event.**
+
+Its blocks lower no key they leave unslashed, and its slots record only fork-upgrade events.
+
+A key unslashed at the end was unslashed after each step, since no step clears a slashed flag. -/
+theorem _root_.EthLib.Consensus.Run.balanceEvents_noPenaltyFall_of_same_epoch
+    {x y : ForkedBeaconState preset} (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    {i : ℕ} (clean : (slashedFlagAt y.state i).getD false = false) :
+    ∀ e ∈ events, StakeFall.penaltyFall i e = 0 := by
+  induction run generalizing events with
+  | nil =>
+    simp only [Run.balanceEvents, pure, Except.pure, Except.ok.injEq] at replayed
+    simp [← replayed]
+  | @snoc middle last pre step ih =>
+    have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (same ▸ step.chainStep.currentEpoch_le)
+        (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have midFork : middle.fork = x.fork := pre.fork_eq_of_same_epoch midEpoch
+    have midClean := step.slashedPersistence.clean_before clean
+    -- Each event of the step itself lowers no key that the step leaves unslashed.
+    have stepFree : ∀ stepEvents, step.balanceEvents = .ok stepEvents →
+        ∀ e ∈ stepEvents, StakeFall.penaltyFall i e = 0 := by
+      cases step with
+      | block engine signed due ok =>
+        exact fun _ stepOk => Step.balanceEvents_block_noPenaltyFall
+          (by rw [← midFork] at pq; exact pq) stepOk clean
+      | slot ok =>
+        intro _ stepOk
+        refine Step.balanceEvents_slot_inside_noPenaltyFall ok ?_ stepOk i
+        -- The slot after the step is in the same epoch, so it does not start one.
+        have succ := (advanceSlotAcross_cases ok).1
+        have eq := congrArg UInt64.toNat (same.trans midEpoch.symm)
+        simp only [getCurrentEpoch_toNat] at eq
+        have after := Nat.mod_add_div last.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+        have before := Nat.mod_add_div middle.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+        rw [eq, succ] at after
+        omega
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have priorFree := ih midEpoch priorOk midClean
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨stepEvents, stepOk, rfl⟩ := rest
+      intro e member
+      rcases List.mem_append.mp member with old | new
+      · exact priorFree e old
+      · exact stepFree stepEvents stepOk e new
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      exact rest ▸ priorFree
+
 end EthLib.Consensus.Models.Network
