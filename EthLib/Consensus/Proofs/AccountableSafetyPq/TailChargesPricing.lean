@@ -154,8 +154,7 @@ theorem slot_slashingFalls_zero {checks : SignatureChecks} {x m n : ForkedBeacon
   rw [recordedZero]
   split <;> simp [StakeFall.penaltyFall, kept]
 
-/-- A sum over the events that pass a filter, each charged when it marks a position, is at most
-the count of the marking events times the charge. -/
+/-- Events that pass a filter, each charged only when it marks, cost at most a charge a mark. -/
 theorem sum_filter_le_countP {α : Type} (l : List α) (p : α → Bool) (f : α → Nat)
     (marks : α → Bool) (c : Nat) (each : ∀ e ∈ l, p e = true → f e ≤ cond (marks e) c 0) :
     ((l.filter p).map f).sum ≤ l.countP marks * c := by
@@ -309,5 +308,128 @@ theorem Run.slashingFalls_le_countP {checks : SignatureChecks} {g x y : ForkedBe
         exact Nat.zero_le _
     · cases rest
       exact previous
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- A position's penalties are its penalty and inactivity debits and its slashing falls. -/
+theorem penalties_eq_debits_add_slashingFalls (j : Nat) (events : List (BalanceEvent preset)) :
+    StakeFall.penalties j events = (events.map (penaltyDebit j)).sum + slashingFalls j events := by
+  induction events with
+  | nil => rfl
+  | cons e rest ih =>
+    simp only [StakeFall.penalties, slashingFalls, List.map_cons, List.sum_cons,
+      List.filter_cons] at ih ⊢
+    rw [ih]
+    by_cases source : e.source = .slashings
+    · simp [source, StakeFall.penaltyFall, penaltyDebit]
+      omega
+    · simp only [source, decide_false, Bool.false_eq_true, ↓reduceIte]
+      simp only [StakeFall.penaltyFall, penaltyDebit, source, or_false]
+      omega
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **(2), from PQ: the penalties of positions unslashed at `x`, slashed or not by the end.**
+
+The premises are those of `Run.penalties_sum_le`, with the positions unslashed at `x`.
+
+The tail ends short of half a slashings vector after `x`.
+
+The penalties are task 459's `n` epoch prices plus one slashing charge per position newly slashed.
+
+The charge is `MAX_EFFECTIVE_BALANCE_ELECTRA / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA`. -/
+theorem Run.penalties_sum_le_slashed {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
+      (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v.toNat < x.state.validators.data.size)
+    (unslashed : ∀ v ∈ S, slashedFlagAt x.state v.toNat ≠ some true)
+    {bound : Nat} (scored : ScoresAtMost bound x)
+    {E O T U : Nat} (positive : 0 < T)
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
+      (epochAt y - epochAt x) *
+          epochPenaltyPrice preset config E O T U bound (epochAt y - epochAt x) +
+        (S.image UInt64.toNat ∩ newlySlashed x y).card *
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
+  set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+    preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
+  have wellFormed : AttestingSetsWellFormed x.state :=
+    history.attestingSetsWellFormed lookahead
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+  simp only [penalties_eq_debits_add_slashingFalls, Finset.sum_add_distrib]
+  apply Nat.add_le_add
+  · rw [sum_toNat_image S (fun j => (events.map (penaltyDebit j)).sum)]
+    refine tail.penaltyDebits_priced pq lookahead replayed (S.image UInt64.toNat) ?_ wellFormed
+      scored positive indexable ?_ orbitLe floor uplift
+    · intro j member
+      obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
+      exact inside v chosen
+    · intro m toM rest same
+      rw [← sum_toNat_image S (eligibleWeight m.state)]
+      exact weight toM rest same
+  · rw [sum_toNat_image S (fun j => slashingFalls j events)]
+    obtain ⟨-, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+    -- Each position pays at most one charge, and only if the tail newly slashes it.
+    have each : ∀ j ∈ S.image UInt64.toNat,
+        slashingFalls j events ≤ if j ∈ newlySlashed x y then c else 0 := by
+      intro j member
+      obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
+      obtain ⟨w, found⟩ : ∃ w, x.state.validators.data[v.toNat]? = some w :=
+        ⟨_, Array.getElem?_eq_getElem (inside v chosen)⟩
+      have open' : w.slashed = false := by
+        have := unslashed v chosen
+        simp only [slashedFlagAt, found, Option.map_some, ne_eq, Option.some.injEq] at this
+        simpa using this
+      have falls := Run.slashingFalls_le_countP genesis history tail pq caps delay short replayed
+        found open' v.toNat_lt
+      have counted : events.countP (newlySlashedBy v.toNat) ≤
+          if v.toNat ∈ newlySlashed x y then 1 else 0 := by
+        have one := once v.toNat
+        split
+        · rename_i fresh
+          exact one.trans (by split <;> omega)
+        · rename_i old
+          have unmarked : (!(x.state.validators.data[v.toNat]?.map (·.slashed)).getD false &&
+              (y.state.validators.data[v.toNat]?.map (·.slashed)).getD false) = false := by
+            cases marked : (!(x.state.validators.data[v.toNat]?.map (·.slashed)).getD false &&
+                (y.state.validators.data[v.toNat]?.map (·.slashed)).getD false)
+            · rfl
+            · exfalso
+              apply old
+              refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr ?_, marked⟩
+              by_contra outside
+              simp [Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at marked
+          simp only [unmarked, Bool.false_eq_true, ↓reduceIte] at one
+          exact one
+      refine falls.trans ?_
+      split
+      · rename_i fresh
+        simp only [fresh, ↓reduceIte] at counted
+        simpa using Nat.mul_le_mul_right c counted
+      · rename_i old
+        simp only [old, ↓reduceIte, Nat.le_zero] at counted
+        rw [counted, Nat.zero_mul]
+    refine (Finset.sum_le_sum each).trans (le_of_eq ?_)
+    rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul, Finset.filter_mem_eq_inter]
 
 end EthLib.Consensus
