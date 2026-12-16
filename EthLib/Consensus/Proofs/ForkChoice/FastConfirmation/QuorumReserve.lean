@@ -2007,20 +2007,22 @@ theorem pinDueRepricing_one_key_mainnet :
 
 /-! ### The idle keys at the finalized state's own epoch end, in the kernel
 
+The joint bound charges such a key at `7` and `5` there, as a due key, and the repricing at `5`.
+
 The capped ring's rows hold no idle key at the finalized state, so the term adds nothing there.
 
-One idle key at the 2,048 ETH cap would add five caps, 10,240 ETH. -/
+One idle key at the 2,048 ETH cap would add seventeen caps, 34,816 ETH. -/
 
 /-- With no idle key the term adds nothing: d40 still uses 34.26%, and depth 115 still fits. -/
 theorem pinFinIdle_ring_mainnet :
-    2011828299382784 + 5 * 0 < 5872025600000000 ∧
-      5865716130627584 + 5 * 0 < 5872025600000000 ∧
-      ¬ 5917101301710848 + 5 * 0 < 5872025600000000 := by decide
+    2011828299382784 + (12 + 5) * 0 < 5872025600000000 ∧
+      5865716130627584 + (12 + 5) * 0 < 5872025600000000 ∧
+      ¬ 5917101301710848 + (12 + 5) * 0 < 5872025600000000 := by decide
 
-/-- One idle key at the cap adds 10,240 ETH, and depth 115 then no longer fits. -/
+/-- One idle key at the cap adds 34,816 ETH, and depth 115 then no longer fits. -/
 theorem pinFinIdle_one_key_mainnet :
-    5 * (2048 * 10 ^ 9) = 10240 * 10 ^ 9 ∧
-      ¬ 5865716130627584 + 5 * (2048 * 10 ^ 9) < 5872025600000000 := by decide
+    (12 + 5) * (2048 * 10 ^ 9) = 34816 * 10 ^ 9 ∧
+      ¬ 5865716130627584 + (12 + 5) * (2048 * 10 ^ 9) < 5872025600000000 := by decide
 
 /-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
 
@@ -2141,7 +2143,7 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
     (3 + 6) * pinDepositCarry finalizedState +
     pinConsolidationInflow (3 + 6) state finalizedState +
-    5 * pinFinIdleFalls state finalizedState
+    (12 + 5) * pinFinIdleFalls state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 
