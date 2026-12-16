@@ -7,6 +7,24 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The departure churns count from each queue's opening epoch
+
+pq-orbit-swarm task 483.
+
+- Changed: `DepartureQueueTrace.earliest_le` (`Proofs/Transition/DepartureQueue/Trace.lean`) is public.
+  Its statement does not change.
+- New: `trace_window_selected_open_le` (`Proofs/ForkChoice/FastConfirmation/ExitReserveBound.lean`): a trace's selected calls in a window fit its churn from the queue's opening epoch.
+- New in `Proofs/AccountableSafetyPq/WindowExits.lean`:
+  - `Run.windowExitsPartials_le_open`: the window bound with each queue's churn counted from its opening, for any churns that bound the tail's churn reads.
+    `Run.pinChurnRates` gives the PQ churns as such bounds.
+  - `openExitEpoch`, `openConsolidationEpoch`, `coreMembershipBudgetPqNet` and `coreMembershipBudgetPqNet_le` (the net budget is at most `coreMembershipBudgetPq`).
+  - `CoreMembershipLawPqNet` and its proof `coreMembershipLawPqNet`, through `leavingBooked_le_open` and `coreMembershipDrift_le_of_later_net`.
+- New in `Proofs/AccountableSafetyPq/AccountableBound.lean`: `CoreMembershipLawPqWith`, `coreDriftWith`, `AccountableDriftBoundPqWith`, `derivedDrift_le_coreDriftWith`, `accountableDriftBoundPqWith_of_laws` and `accountableDriftBoundPqNet`.
+- New in `Proofs/AccountableSafetyPq/WsPeriod.lean`: `directChargesPqNet`, `directChargesPqNet_le` and `accountable_share_direct_net`.
+- New module `Proofs/AccountableSafetyPq/QueueCredit.lean`: `directChargesPq_eq_net_add_credit`, `queueCredit_mainnet` and `queueOverfill_mainnet`.
+- Changed: `Run.windowExitsPartials_le_of_charges`, `leavingBooked_le`, `coreMembershipDrift_le_of_later`, `coreMembershipLawPq`, `derivedDrift_le_coreDrift`, `accountableDriftBoundPq_of_laws` and `accountable_share_direct` now follow from the new forms.
+  Their statements do not change.
+
 ### A quorum's own voters are credited in the drift of accountable safety
 
 pq-orbit-swarm task 479. No existing statement changes.
