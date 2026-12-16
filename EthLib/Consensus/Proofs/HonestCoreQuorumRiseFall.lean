@@ -293,6 +293,134 @@ theorem blockCredits_eq {x : ForkedBeaconState preset} :
       blockCredits_eq pre]
     omega
 
+/-- The positions newly slashed over two pieces of a run are newly slashed over the whole.
+
+They are disjoint, since the first piece's are slashed at its end and the second's are not. -/
+theorem newlySlashed_card_add {x z w : ForkedBeaconState preset}
+    (xz : SlashedPersistence x.state z.state) (zw : SlashedPersistence z.state w.state) :
+    (newlySlashed x z).card + (newlySlashed z w).card ≤ (newlySlashed x w).card := by
+  -- A position slashed at a state is in its registry.
+  have present : ∀ (s : ForkedBeaconState preset) i,
+      (s.state.validators.data[i]?.map (·.slashed)).getD false = true →
+        i < s.state.validators.data.size := fun s i flag => by
+    by_contra outside
+    rw [Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at flag
+    simp at flag
+  have disjoint : Disjoint (newlySlashed x z) (newlySlashed z w) := by
+    refine Finset.disjoint_left.mpr fun i first second => ?_
+    simp only [newlySlashed, Finset.mem_filter, Bool.and_eq_true, Bool.not_eq_true'] at first second
+    rw [first.2.2] at second
+    exact Bool.noConfusion second.2.1
+  rw [← Finset.card_union_of_disjoint disjoint]
+  refine Finset.card_le_card fun i member => ?_
+  simp only [newlySlashed, Finset.mem_union, Finset.mem_filter, Finset.mem_range, Bool.and_eq_true,
+    Bool.not_eq_true'] at member ⊢
+  rcases member with ⟨-, atX, atZ⟩ | ⟨inside, atZ, atW⟩
+  · have atW := zw.flag i atZ
+    exact ⟨present w i atW, atX, atW⟩
+  · refine ⟨inside, ?_, atW⟩
+    cases atX : (x.state.validators.data[i]?.map (·.slashed)).getD false with
+    | false => rfl
+    | true => rw [xz.flag i atX] at atZ; exact Bool.noConfusion atZ
+
+/-- With effective balances at most the cap at `n`, its newly slashed stake is a cap each. -/
+theorem newlySlashedStake_le {m n : ForkedBeaconState preset}
+    (capped : ∀ v ∈ n.state.validators.data,
+      v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) :
+    newlySlashedStake m n ≤
+      (newlySlashed m n).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have same : ((Finset.range n.state.validators.data.size).filter fun i =>
+      slashedAt n i = true ∧ slashedAt m i = false) = newlySlashed m n := by
+    unfold newlySlashed
+    refine Finset.filter_congr fun i _ => ?_
+    simp only [slashedAt, Bool.and_eq_true, Bool.not_eq_true']
+    exact And.comm
+  unfold newlySlashedStake
+  rw [same]
+  refine (Finset.sum_le_card_nsmul _ _ _ fun i member => ?_).trans (by rw [smul_eq_mul])
+  have inside : i < n.state.validators.data.size := by
+    simp only [newlySlashed, Finset.mem_filter, Finset.mem_range] at member
+    exact member.1
+  simp only [balanceAt, Array.getElem?_eq_getElem inside, Option.map_some, Option.getD_some]
+  exact capped _ (Array.getElem_mem inside)
+
+/-- **From PQ, a tail's whistleblower shares, times the quotient, are a cap per newly slashed.**
+
+The positions are those unslashed at `x` and slashed at `y` (task 459's `newlySlashed`).
+
+Each is newly slashed by one step at most, and its effective balance is at most the cap. -/
+theorem blockWhistleblower_mul_le {g x : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) {y : ForkedBeaconState preset} (tail : Run config checks x y) :
+    blockWhistleblower tail * preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ≤
+      (newlySlashed x y).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  induction tail with
+  | nil =>
+    simp only [blockWhistleblower, Nat.zero_mul]
+    exact Nat.zero_le _
+  | @snoc z w pre step ih =>
+    have counts := newlySlashed_card_add pre.slashedPersistence
+      (Run.nil.snoc step).slashedPersistence
+    have share : stepWhistleblower step * preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat ≤
+        (newlySlashed z w).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+      have pqW : .pq ≤ w.fork := Nat.le_trans pq (fork_le_of_chainSteps (pre.snoc step).chainSteps)
+      have capped : ∀ v ∈ w.state.validators.data,
+          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        intro v member
+        have le := (history.append (pre.snoc step)).effectiveBalance_capped genesis caps v member
+        rw [capMaxAt_of_pq pqW] at le
+        exact UInt64.le_iff_toNat_le.mp le
+      cases step with
+      | slot => simp only [stepWhistleblower, Nat.zero_mul]; exact Nat.zero_le _
+      | @block f s t =>
+        have quotient : (parameters preset f).WHISTLEBLOWER_REWARD_QUOTIENT =
+            preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA := by
+          have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pqW
+          simp [parameters, electra]
+        simp only [stepWhistleblower, quotient]
+        exact (Nat.div_mul_le_self _ _).trans (newlySlashedStake_le capped)
+    simp only [blockWhistleblower, Nat.add_mul]
+    calc _ ≤ (newlySlashed x z).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+          (newlySlashed z w).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          Nat.add_le_add ih share
+      _ = ((newlySlashed x z).card + (newlySlashed z w).card) *
+          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := (Nat.add_mul _ _ _).symm
+      _ ≤ _ := Nat.mul_le_mul_right _ counts
+
+/-- **From PQ, a tail's whistleblower shares are at most a cap's reward per newly slashed.**
+
+It is `blockWhistleblower_mul_le` divided by `WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
+
+It gives the `whistle` input of `blockCreditWithin_of_window` from a count of newly slashed. -/
+theorem blockWhistleblower_le {g x : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) {y : ForkedBeaconState preset} (tail : Run config checks x y) :
+    blockWhistleblower tail ≤ (newlySlashed x y).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+      preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat := by
+  have main := blockWhistleblower_mul_le genesis history pq caps tail
+  rcases Nat.eq_zero_or_pos preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat with zero | positive
+  · cases tail with
+    | nil => exact Nat.zero_le _
+    | snoc pre step =>
+      -- A zero quotient makes each share zero.
+      have none : ∀ {y : ForkedBeaconState preset} (run : Run config checks x y),
+          blockWhistleblower run = 0 := by
+        intro y run
+        induction run with
+        | nil => rfl
+        | @snoc z w pre step ih =>
+          have pqW : .pq ≤ w.fork :=
+            Nat.le_trans pq (fork_le_of_chainSteps (pre.snoc step).chainSteps)
+          simp only [blockWhistleblower, ih, Nat.zero_add]
+          cases step with
+          | slot => rfl
+          | @block f s t =>
+            have electra : Fork.pectra ≤ f := Nat.le_trans (by decide) pqW
+            simp [stepWhistleblower, parameters, electra, zero]
+      rw [none]
+      exact Nat.zero_le _
+  · exact (Nat.le_div_iff_mul_le positive).mpr main
+
 /-- A heavier weight weighs a list of flags at least as much. -/
 private theorem flagSumOf_base_mono {fork : Fork} {low high : Nat → Nat}
     (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
