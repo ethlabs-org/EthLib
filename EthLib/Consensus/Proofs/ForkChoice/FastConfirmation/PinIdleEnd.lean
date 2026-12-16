@@ -5,7 +5,6 @@ public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
-public import EthLib.Consensus.Proofs.Transition.DepositsAppended
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinBranchDrift
 import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointEnds
