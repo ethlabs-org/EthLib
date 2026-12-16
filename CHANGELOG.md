@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The core membership law at PQ, on a drift-weighted budget
+
+pq-orbit-swarm task 380, leaf 2 of task 374.
+
+- New: `coreMembershipLawPq : CoreMembershipLawPq` (`Proofs/AccountableSafetyPq/WindowExits.lean`): a tail's `coreMembershipDrift` is at most `coreMembershipBudgetPq x high + openingRotation x + 2 * pinCarryExcess x`.
+  The budget is `coreEntryBankAt x`, one `pinExitChurn` per window epoch, twice two maximal balances and the window's exit and consolidation churns, and twice `windowQueuedCoreExitStake x high`.
+  Its premises add `2 ≤ SLOTS_PER_EPOCH` to those of `CoreMembershipLaw`; it takes no legacy-key premise beyond the shared prefix and no floor on the ring cap.
+- New: `coreMembershipBudgetPq_mainnet`: 2,048 ETH per window epoch and 8,192 ETH once on mainnet, beside the bank and twice the queued exits.
+- New lemmas on the way, among them `coreMembershipDrift_le_of_sameEpoch`, `coreMembershipDrift_le_of_later`, `leavingBooked_le`, `leavingPopped_le`, `nextLeaving_sum_le` and `boundary_subset_of_sameEpoch`.
+- No existing statement changes. `CoreMembershipLaw` and `coreMembershipBudget` keep their statements until task 374 restates them.
+
 ### The window exit bound for keys given by their departure charges
 
 pq-orbit-swarm task 474, piece (b) of task 380's step 2.

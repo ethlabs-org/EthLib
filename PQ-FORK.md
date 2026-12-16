@@ -194,6 +194,51 @@ Every step reads only the withdrawable epoch, except one. In the block, the swee
 
 The exception is the payload of the parent. It can assign an exit, and a slashing later in the same block can then raise the withdrawable epoch. The withdrawable epoch at the block's end then says nothing about the record after the payload. So a slashed validator keeps the exit hypothesis. An unslashed one needs only its withdrawable epoch, which only a slashing raises (`WithdrawableKept`). The old forms remain as corollaries with their statements unchanged.
 
+## The core membership law holds from PQ, on a drift-weighted budget (pq-orbit-swarm task 380)
+
+`coreMembershipLawPq` ([WindowExits](EthLib/Consensus/Proofs/AccountableSafetyPq/WindowExits.lean)) proves `CoreMembershipLawPq`, leaf 2 of [the a priori bound](#the-a-priori-bound-at-pq-rests-on-two-open-laws).
+**It is a new statement beside `CoreMembershipLaw`, which keeps its weight-5 budget here.**
+pq-orbit-swarm task 374 restates `CoreMembershipLaw` and the headline on it.
+
+```text
+coreMembershipDrift tail ≤ coreMembershipBudgetPq x high + openingRotation x + 2 * pinCarryExcess x
+coreMembershipBudgetPq x high =
+    coreEntryBankAt x + windowEpochs x high * pinExitChurn
+  + 2 * (2 * MAX_EFFECTIVE_BALANCE_ELECTRA
+         + windowEpochs x high * (pinExitChurn + pinConsolidationChurn))
+  + 2 * windowQueuedCoreExitStake x high
+```
+
+### What the terms count
+
+- `coreEntryBankAt x` is the core entry balance that `x` stores. With one exit churn at `pinCoreTotal` per epoch it pays every admission and every displacement of an unslashed member (`Run.CoreLedger.entries_le_budget`).
+- Twice the window term prices the exits that the tail books in the window. They are departing members of `x`'s next core, and members that a tail update admitted and that leave again. One exit-queue bound prices both sets (`leavingBooked_le`). Its overshoot is two maximal balances, because a partial withdrawal is not capped but is at most the window's partials.
+- `windowQueuedCoreExitStake x high` prices the next core's members whose exit `x` already set, landing in the window, at their balance at `x` (`queued_sum_le`).
+- `openingRotation x` pays the two core updates before `x`. Its three parts meet the drift's weights exactly: `x`'s boundary stake twice for leaving and once for joining, its reference keys off its next core twice, and its next keys off its current core once (`coreMembershipDrift_le_opening`).
+- `2 * pinCarryExcess x` is the exit churn state carried over the upgrade, from the window exit bound (task 437).
+
+### Premises
+
+`CoreMembershipLawPq` takes the run's genesis, `CapOrder`, `RingWindow`, `ExitChurnOrder`, `RingStakeFits`, `2 ≤ SLOTS_PER_EPOCH`, no legacy key collision in the shared prefix, the upgrade in the shared prefix, and `epoch(u) ≤ high + 1`.
+
+- `2 ≤ SLOTS_PER_EPOCH` places a booking after the seed lookahead (`booked_lands_late`), as `CoreBalanceLaw` (task 381) already takes.
+- No legacy key collision is needed only in the shared prefix: a run from a PQ state derives no legacy keys (`Run.legacyKeys_eq_nil_of_pq`).
+- **There is no floor premise.** The budget reads `pinExitChurn`, the exit churn at `pinCoreTotal`, which bounds each update's entry limit with no floor. It equals `exitChurnCapPq` only when the ring cap is at least one increment (`pinExitChurn_eq_exitChurnCapPq`), which holds on mainnet and minimal (`ringTotalCap_floor_mainnet`, `ringTotalCap_floor_minimal`). With `CORE_SIZE + ORBIT_SIZE = 0`, `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA = 0` and `CHURN_LIMIT_QUOTIENT_GLOAS = 1`, `exitChurnCapPq` is 0 while `pinCoreTotal` is one increment, so `pinExitChurn` is one increment. The integrator ruled for `pinExitChurn` on task 380.
+
+### How it is proved
+
+- **Within `x`'s epoch** no unslashed reference key leaves the recent cores, and the end's boundary keys are `x`'s (`boundary_subset_of_sameEpoch`). The drift fits `openingRotation x` and the admissions (`coreMembershipDrift_le_of_sameEpoch`).
+- **In a later epoch** the departed reference keys and the end's boundary keys are disjoint, so the drift's two weight-2 terms are one sum (`leaveDrift_eq`). Each leaving key is a next key of `x`, another recent key of `x`, or a key admitted during the tail (`leavingAdmitted_sum_le`).
+- A next key of `x` is booked and held, queued at `x`, or popped (`nextLeaving_sum_le`). A key admitted during the tail is booked in the window or popped (`boundaryAdmitted_cases`).
+- An admitted key needs an update before the last: `admitted_booked_or_popped` takes `i + 1 < long.length`. The last update writes the end's next core. A key it admits is held there with no booking or pop, so the lemma fails for it. The composition meets the premise, since such a key is no boundary key of the end.
+- The popped keys of both kinds are priced together by the tail ledger's unslashed pops (`leavingPopped_le`).
+
+### Mainnet figures
+
+`coreMembershipBudgetPq_mainnet` decides the budget on mainnet: 2,048 ETH per window epoch (512 + 2 · (512 + 256) ETH) and 8,192 ETH once, plus `coreEntryBankAt x` and twice `windowQueuedCoreExitStake x high`.
+At 1,575 epochs, with an empty bank and queue at `x`, that is 3,233,792 ETH, before `openingRotation x` and `2 * pinCarryExcess x`.
+The integrator's script cross-check on task 374 gives 3,240,960 ETH for the one-week membership term, 7,168 ETH more. The script's assumptions are not stated in Lean, and this entry has not traced the difference.
+
 ## The core balance law holds from PQ, with its tail charges observed (pq-orbit-swarm task 381)
 
 `coreBalanceLaw` ([CoreBalance](EthLib/Consensus/Proofs/AccountableSafetyPq/CoreBalance.lean)) proves `CoreBalanceLaw coreBalanceBudget`, leaf 3 of [the a priori bound](#the-a-priori-bound-at-pq-rests-on-two-open-laws).
@@ -11523,7 +11568,7 @@ openingRotation x = 3 * boundaryStake x + 2 * stake (refKeys x \ nextRefKeys x)
   - A member already slashed at `x` that the next core still lists is credited too. A consolidation queued before the slashing can still land on it, since `passPendingConsolidations` skips only a slashed source. The effective balances are refreshed before the core update, which then credits the raised balance when it drops the member. Neither `departingKeys` (unslashed keys only), `refillsAt` (keys newly slashed in the tail) nor `slashedCoreStake x` (priced at `x`) sees that rise.
   - So at the same boundary `derivedDepartureRise` also adds, for each key slashed at `x` that the current core drops from the next core (`slashedDroppedKeys`), its effective balance above its effective balance at `x`, with no exit-epoch filter. `derivedDepartureRise_boundary` states that a boundary adds both sums.
   - Under freed-seats-only funding the credit would pay only for the refill of the freed seat, so the rise would count once instead of three times.
-- **Open, leaf 2 (pq-orbit-swarm task 380): `CoreMembershipLaw`**, from the core ledger and the exit law past depth 40. It owes:
+- **Leaf 2 (pq-orbit-swarm task 380): `CoreMembershipLawPq` is proved** on a drift-weighted budget ([entry](#the-core-membership-law-holds-from-pq-on-a-drift-weighted-budget-pq-orbit-swarm-task-380)). `CoreMembershipLaw` stays open until pq-orbit-swarm task 374 restates it on that law. As ruled on task 374, the law owed:
   - the boundary fold of the tail's own updates;
   - a per-landing-epoch exit bound past depth 40, which reads the carried exit churn state (`exit_balance_to_consume` and `earliest_exit_epoch`, `fork.md` L576–577) through `pinCarryExcess x.state` (task 437);
   - the weight-3 bound on slashed departures;
