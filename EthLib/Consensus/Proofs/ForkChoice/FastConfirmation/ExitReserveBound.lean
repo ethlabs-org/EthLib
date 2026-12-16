@@ -142,6 +142,40 @@ theorem trace_window_selected_carry_le {α : Type} {earliest last : Epoch}
       rw [List.filter_cons, skipped]
       simpa using rest
 
+/-- **The calls of a queue trace that land after `c` and by `H` fit the churns from the opening.**
+
+The queue opens at its starting epoch or after `c`, whichever is later.
+
+It is `trace_window_selected_carry_le` with the epochs counted from that opening. -/
+theorem trace_window_selected_open_le {α : Type} {earliest last : Epoch}
+    {available left : Gwei} (f : α → DepartureQueueCall) (xs : List α)
+    (trace : DepartureQueueTrace earliest available (xs.map f) last left)
+    (selected : α → Bool) (c H cap M X : Nat)
+    (rates : ∀ x ∈ xs, (f x).rate.toNat ≤ cap)
+    (amounts : ∀ x ∈ xs, selected x = true → (f x).amount.toNat ≤ M)
+    -- A queue that opens after `c` carries at most a churn and `X`.
+    (carry : c < earliest.toNat → available.toNat ≤ cap + X) :
+    ((xs.filter fun x => selected x && c < (f x).epoch.toNat && (f x).epoch.toNat ≤ H).map
+      fun x => (f x).amount.toNat).sum ≤ M + (H + 1 - max earliest.toNat (c + 1)) * cap + X := by
+  -- The window starts the epoch before the opening, since no call lands earlier.
+  set start := max earliest.toNat (c + 1) - 1 with startEq
+  have late : ∀ x ∈ xs, earliest.toNat ≤ (f x).epoch.toNat := fun x member =>
+    trace.earliest_le (f x) (List.mem_map.mpr ⟨x, member, rfl⟩)
+  have same : (xs.filter fun x => selected x && c < (f x).epoch.toNat &&
+      (f x).epoch.toNat ≤ H) = xs.filter fun x => selected x && start < (f x).epoch.toNat &&
+        (f x).epoch.toNat ≤ H := by
+    apply List.filter_congr
+    intro x member
+    have after := late x member
+    have iff : c < (f x).epoch.toNat ↔ start < (f x).epoch.toNat := by omega
+    simp only [iff]
+  rw [same]
+  have bound := trace_window_selected_carry_le f xs trace selected start H cap M X rates amounts
+    fun opens => carry (by omega)
+  have count : H - start = H + 1 - max earliest.toNat (c + 1) := by omega
+  rw [count] at bound
+  exact bound
+
 /-- The calls of a queue trace that land after epoch `c` and by epoch `H` fit `H - c` churns.
 
 One call, the first to land after `c`, may also overshoot by its amount.
