@@ -1962,6 +1962,30 @@ The branches need not land the same entries, since one branch can slash a source
 theorem pinDueReachOf_landed_once :
     pinDueReachOf 0 0 0 0 (2048 * 10 ^ 9) = 2048 * 10 ^ 9 := by decide
 
+/-! ### The due keys' repricing weight on the capped ring, in the kernel
+
+The capped ring holds 7,168 keys at the 2,048 ETH cap, with an 80% margin of 5,872,025.6 ETH.
+
+Its reserves at depths 40, 115 and 116 are `deep_pin2.py`'s, in Gwei, with no due key.
+
+Its rows hold no due key, so `(12 + 5) * pinDueCaps` adds nothing there.
+
+One due key would add five more caps, 10,240 ETH. -/
+
+/-- With no due key the term adds nothing: d40 uses 34.26% and depth 115 is the deepest that fits.
+-/
+theorem pinDueRepricing_ring_mainnet :
+    2011828299382784 + (12 + 5) * 0 < 5872025600000000 ∧
+      5865716130627584 + (12 + 5) * 0 < 5872025600000000 ∧
+      ¬ 5917101301710848 + (12 + 5) * 0 < 5872025600000000 := by decide
+
+/-- One due key at the cap adds 10,240 ETH; at depth 115 that no longer fits, so 114 would be last.
+
+The old weight `12` charges five caps less. -/
+theorem pinDueRepricing_one_key_mainnet :
+    (12 + 5) * (2048 * 10 ^ 9) - 12 * (2048 * 10 ^ 9) = 10240 * 10 ^ 9 ∧
+      ¬ 5865716130627584 + 5 * (2048 * 10 ^ 9) < 5872025600000000 := by decide
+
 /-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
 
 The integrator ruled these values on pq-orbit-swarm task 349.
@@ -2057,6 +2081,10 @@ It adds the rise of keys funded past the fixed epochs, `pinDepartedRise`.
 
 It adds the counted branch's repricing of its bookings: five times the falls of each of its ends.
 
+A booked key that joined after the split can be pending at an end, where only its due bounds it.
+
+That repricing is five times the due keys' caps, so the due keys' caps weigh `12 + 5`.
+
 It adds the deposit carry at the finalized state, at the largest rise coefficients `3 + 6`.
 
 It bounds the carry at the split together with the slack of `pinDepartedRise`.
@@ -2072,7 +2100,7 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
       (pinDeepWeightedEnds (pinCallParts config state finalizedState)
         (pinDepth state finalizedState)) +
     pinDeepBridgeBound state finalizedState + 11 * pinCohort state finalizedState +
-    12 * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
+    (12 + 5) * pinDueCaps state finalizedState + pinSeparatorTerm state finalizedState +
     pinDepartedRise config preset (pinDepth state finalizedState) +
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
     (3 + 6) * pinDepositCarry finalizedState +

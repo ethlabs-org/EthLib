@@ -5730,6 +5730,22 @@ new: (3 + 6) * (MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS + MAX_PENDING_DEPOSIT
 - **Price, from `deep_pin2.py`.** On the capped ring (`deep_pin2_electra.md`, the published environment `PIN_CAP=2048 PIN_CORE=7168 PIN_ORBIT=1024`), the charge per end is 9 × 276 = 2,484 ETH. Four more ends add 9,936 ETH at every deep depth: 96,876 ETH at d40, against 86,940 before. The steady row's d40 goes from 34.09% to 34.26% of the 80% margin, and the deepest depth that fits stays 115. With a queue, the deepest depths are 110 at C = 224, 109 at C = 256 and 111 on the observed window. On the former 8,192 ETH basis (`deep_pin2.md`) the Threshold row's d40 goes from 107.41% to 107.61%, and its deepest depth stays 37.
 - **The tightening that recovers it.** A joint form of `pinEndRise_sub_inflow_le` over its risers and the missed keys that are not withdrawn would let both share one credit at an early end, and give back the 9,936 ETH. It is not a task now.
 
+### The due keys weigh `12 + 5` in `pinDeepAllowance`, for post-split joiners' repricing
+
+**Status: statement change of `pinDeepAllowance`, pq-orbit-swarm task 350, by the integrator's ruling on task 350 (second route); cross-family review pending with the PR.**
+
+```text
+pinDeepAllowance config state ancestor finalizedState, the due keys' term
+old: 12 * pinDueCaps state finalizedState
+new: (12 + 5) * pinDueCaps state finalizedState
+```
+
+No other term moves.
+
+- **The class it prices.** `PinDeepBalanceDriftWithin` charges five times the repricing of the counted branch's bookings after the split. A booking reads the key's effective balance at its step's input (`Run.departureCharge_amount_ge_open`), so the repricing is at most the key's end falls before its exit is assigned (`repricing_le_keyEndFallOpen`). A key active at such an end falls inside that end's `deepFallPart`, which `5·(d−1)·falls` pays. A key that joined the core after the split can be pending at an earlier end. `deepUp` misses it there, and only its idle due bounds its fall (`balanceAt_le_of_not_upcoming_on_branch`). The due weights 7 and 5 already spend `12 * pinDueCaps`, so five more caps pay that repricing.
+- **Price, decided in Lean.** The capped ring's rows hold no due key, so the term adds 0 ETH there (`pinDueRepricing_ring_mainnet`). The d40 reserve stays 2,011,828.299382784 ETH, 34.26% of the 5,872,025.6 ETH margin, and the deepest depth that fits stays 115. Each due key at the 2,048 ETH cap would add 10,240 ETH, 0.17% of the margin. One due key would move the deepest depth from 115 to 114 (`pinDueRepricing_one_key_mainnet`). The figures are `deep_pin2.py`'s, which regenerates both outputs byte for byte.
+- **The tightening that removes it.** A run invariant would make the term unnecessary: every queued partial withdrawal names a validator activated by the current epoch. With it, a pending key has no queued partial, `charged` is 0 for it, and `effectiveAt_le_at_crossing_of_idle_uncharged` gives it no fall. Its repricing is then 0. Carrying that invariant through every epoch and block step, each upgrade's queue carry and the PQ registration filter is larger than task 350. It can be filed as its own task.
+
 ### The deep producer reads `exitsLate`, discharged by `pinExitsLate_of_pq`
 
 **Status: discharged by `pinExitsLate_of_pq` (pq-orbit-swarm task 467); no premise remains.**

@@ -147,7 +147,7 @@ def parts_allowance(groups, churn, core_joining, depth):
 
     It is the larger of the call's quorum reserve and `pinDeepWeightedEnds`.
     That is shape (a) with the proved falls and the rises extra on the kept rises.
-    The steady rows hold no due key, so `12 * pinDueCaps` adds nothing.
+    The steady rows hold no due key, so `(12 + 5) * pinDueCaps` adds nothing.
     """
     parts = {}
     gain, loss = PA.gain_loss(groups, churn, core_joining, pin=True, parts=parts)
