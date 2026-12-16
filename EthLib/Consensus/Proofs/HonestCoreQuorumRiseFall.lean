@@ -527,6 +527,8 @@ It is task 459's `Run.stepSum_le_window_orbit` for `stepFlagCredit`, over at mos
 
 `N` bounds the registry at the tail's end, and `Orb` holds the orbits of the window's epochs.
 
+`Orb` and that coverage are inputs: the lemma does not prove `Orb.card ≤ 4 · ORBIT_SIZE`.
+
 At each state from `x` the base-reward total is at least `T > 0`.
 
 There the sets of the previous and current epochs have at most `U` candidates a seat. -/

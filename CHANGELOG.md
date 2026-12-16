@@ -215,6 +215,7 @@ pq-orbit-swarm task 457.
 - New: `penaltiesWithin_of_genesis` and its `_card` form `penaltiesWithin_card` (same file) give `PenaltiesWithin` from task 459's `Run.penalties_sum_le_of_room`, and `blockCreditWithin_of_window` takes its block-credit lemmas in their stated shapes.
 - New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry, and the bound gives no share at the carry bound.
   `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
+  `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
   `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
   `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
 

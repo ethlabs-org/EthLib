@@ -100,21 +100,42 @@ theorem penalty_price_mainnet :
 
 #print axioms penalty_price_mainnet
 
+/-- Task 459's headline window penalty price in Gwei, `Pen = 2 · epochPenaltyPrice E O … 2`.
+
+`E` is `CORE_SIZE` caps and `O` the orbit at the cap, at the inputs of `penalty_price_mainnet`. -/
+def penHeadline : Nat :=
+  2 * epochPenaltyPrice Preset.mainnet Config.mainnet
+    (Config.mainnet.CORE_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (34000000 * 10 ^ 9) 1036 0 2
+
+/-- **The headline penalty price is 975,289,095,954 Gwei**, about 975.29 ETH. -/
+theorem penHeadline_eq : penHeadline = 975289095954 := by
+  decide +kernel
+
+#print axioms penHeadline_eq
+
 /-- **With task 459's proposer price in `R`, a 32 ETH core needs 99.2% honest stake at no carry.**
 
 `B` charges the window's flag credits at task 459's two-epoch price, 1,883.32 ETH.
 
 That is `flagCreditsWithin_of_orbit` with the union of four orbits (`proposerWindow_mainnet`).
 
+The four-orbit size assumes that `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions.
+
+That coverage is an input of `flagCreditsWithin_of_orbit`, not proved here.
+
 The window has no slashing, so `B` has no whistleblower part.
 
-`R` charges `B` ten times, and `F` charges the headline penalty price of 975 ETH six times.
+`R` charges `B` ten times, and `F` charges the headline penalty price `penHeadline` six times.
+
+That price is about 975.29 ETH, charged in full in Gwei.
 
 At 512 ETH of carry the core needs 99.6%, and at the carry bound the bound gives no share.
 
 A capped core needs 70.7%, and 70.8% at the carry bound. -/
 theorem proposer_price_mainnet :
-    let priced (a top : Nat) := driftCharge a top + 10 * 1883317993472 + 6 * (975 * 10 ^ 9)
+    let priced (a top : Nat) := driftCharge a top + 10 * 1883317993472 + 6 * penHeadline
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
     let cap := 2048 * 10 ^ 9
@@ -128,7 +149,7 @@ theorem proposer_price_mainnet :
       meets 706 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
       meets 708 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
       meets 707 (c * cap) (priced carryBound (slotMembers c * cap)) = false :=
-  ⟨proposerWindow_mainnet.1, by decide +kernel⟩
+  ⟨proposerWindow_mainnet.1, by rw [penHeadline_eq]; decide +kernel⟩
 
 #print axioms proposer_price_mainnet
 
@@ -144,7 +165,7 @@ At 512 ETH of carry the core needs 97.4%, and at the carry bound the bound gives
 
 A capped core needs 70.7%, and 70.8% at the carry bound. -/
 theorem proposer_price_492 :
-    let priced (a top : Nat) := driftCharge a top + 10 * (380 * 10 ^ 9) + 6 * (975 * 10 ^ 9)
+    let priced (a top : Nat) := driftCharge a top + 10 * (380 * 10 ^ 9) + 6 * penHeadline
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
     let cap := 2048 * 10 ^ 9
@@ -157,6 +178,7 @@ theorem proposer_price_492 :
       meets 706 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
       meets 708 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
       meets 707 (c * cap) (priced carryBound (slotMembers c * cap)) = false := by
+  rw [penHeadline_eq]
   decide +kernel
 
 #print axioms proposer_price_492

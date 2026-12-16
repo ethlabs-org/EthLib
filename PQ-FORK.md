@@ -626,7 +626,7 @@ Task 492 (plan accepted) reprices it per epoch over attesting-set members, at ab
 | **headline** (`proposer_price_mainnet`) | 1,883.32 ETH | **99.2%** | 99.6% | the bound gives no share (103.7%) | **70.7%** | 70.8% |
 | conditional on task 492 (`proposer_price_492`) | 380 ETH | 97.1% | 97.4% | the bound gives no share (101.5%) | 70.7% | 70.8% |
 
-Both rows charge task 459's headline penalty price, `Pen` = 975 ETH, six times in `F`, and take no slashing in the window.
+Both rows charge task 459's headline penalty price, `Pen` = 975,289,095,954 Gwei (about 975.29 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. Both take `B` at task 459's four-orbit size, which is conditional on orbit coverage for the tails priced (below).
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -665,6 +665,7 @@ Assumptions:
 - Task 459's terms count as 0 in this table. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
 
 **The penalty part of `X_F` is now priced** (`penalty_price_mainnet`, at a base-reward total of 34 million ETH, scores starting at zero and `U = 1,036`, about 1.06 million candidates on 1,024 orbit seats).
+`penalty_price_mainnet` shows the prices as whole-ETH floors for display; the margins charge the full price in Gwei (`penHeadline`).
 Task 459's price is `flagPenaltyPrice E + (U − 1) · flagPenaltyPrice O` plus the inactivity term, where `O` bounds the eligible weight of the positions that are in the previous epoch's orbit.
 `PenaltiesWithin` covers any `K` positions, so `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA`, and `F` charges `Pen` six times:
 
@@ -672,7 +673,7 @@ Task 459's price is `flagPenaltyPrice E + (U − 1) · flagPenaltyPrice O` plus 
 |---|---|---|---|
 | 0 | 10 ETH | 95.6% | 70.6% |
 | the orbit at 32 ETH, 1,024 × 32 ETH | 25 ETH | 95.6% | 70.6% |
-| **headline:** the orbit at the cap, `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA` | 975 ETH | **96.5%** | **70.7%** |
+| **headline:** the orbit at the cap, `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA` | 975.29 ETH | **96.5%** | **70.7%** |
 | `K · MAX_EFFECTIVE_BALANCE_ELECTRA`, the `_card` form | 6,766 ETH | the bound gives no share (101.5%) | 70.7% |
 
 **The headline is the third row.** `penaltiesWithin_card` takes it with no observed premise: `E` comes from the caps through `eligibleWeight_le_max`, and `O` from the orbit's size through task 459's `orbitWeight_le_orbitSize`, which rests on `Run.attestingSetsSized_of_lt`.
@@ -681,14 +682,15 @@ The first two rows need a premise on the orbit's actual weight. The last row is 
 
 **The proposer part of `X_R` is now priced** (`proposer_price_mainnet`).
 `flagCreditsWithin_of_orbit` bounds the window's flag credits through task 459's `Run.stepSum_le_window_orbit`, with `Orb` the union of the four orbits that the window's states read.
+**The four-orbit size is conditional on orbit coverage for the tails priced.** `flagCreditsWithin_of_orbit` takes `Orb` and the premise that it covers each orbit the tail's states read; it does not prove `Orb.card ≤ 4 · ORBIT_SIZE`. The 1,883.32 ETH figure takes `Orb.card = 4 · ORBIT_SIZE`.
 At the same inputs, with 1,060,864 positions, that is task 459's two-epoch price of 1,883.32 ETH (`proposerWindow_mainnet`). `R` charges it ten times:
 
 | `X_R` | `X_F` | 32 ETH core: carry 0 | `E = 512 ETH` | carry bound | Capped core: carry 0 | carry bound |
 |---|---|---|---|---|---|---|
-| **headline:** `B` = 1,883.32 ETH | `Pen` = 975 ETH | **99.2%** | 99.6% | the bound gives no share (103.7%) | **70.7%** | 70.8% |
+| **headline:** `B` = 1,883.32 ETH | `Pen` = 975.29 ETH | **99.2%** | 99.6% | the bound gives no share (103.7%) | **70.7%** | 70.8% |
 
 The row takes no slashing in the window, so `B` has no whistleblower part, and `Cred` and `Par` count as 0.
-The 32 ETH core keeps about 5,525 ETH of slack at full honesty and carry 0.
+The 32 ETH core keeps about 5,523 ETH of slack at full honesty and carry 0.
 The capped-core figures use the 32 ETH registry's `N` and `U`. Task 492 reprices them at the ring's own `N` and `U`.
 `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, as a sensitivity row conditional on task 492.
 
