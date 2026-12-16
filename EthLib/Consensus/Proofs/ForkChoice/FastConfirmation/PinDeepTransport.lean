@@ -1470,4 +1470,47 @@ theorem sum_le_pinDueAmounts {pulled fin : BeaconState preset .pq}
     split <;> simp_all
   omega
 
+open PinDeepJoint in
+/-- **A key with a positive fall weight on A at an epoch is active at the call later.**
+
+Its weight comes from a core of the call, or from a later update of branch A. -/
+theorem activeLater_of_fallWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {E : ℕ}
+    (pos : 0 < fallWeightA config pq pulled voters updates v E) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt pulled t v.toNat = true := by
+  rcases fallWeightA_pos pos with ⟨early, core⟩ | moved
+  · have prevNat := getPreviousEpoch_toNat pulled
+    have nextBound := getCurrentEpoch_succ_lt_farFuture twoSlots pulled
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    rcases core with p | c | n
+    · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf p⟩
+    · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf c⟩
+    · refine ⟨_, ?_, PinBranchDrift.active_of_coreSetAt pq wf n⟩
+      rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      omega
+  · exact active_later_of_follows window twoSlots genesis pre branch wf moved
+
+open PinDeepJoint in
+/-- **A key with a positive fall weight on B at an epoch is active at the counted state later.**
+-/
+theorem activeLater_of_fallWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wf : AttestingSetsWellFormed counted) {voters : Finset ValidatorIndex}
+    {v : ValidatorIndex} {E : ℕ}
+    (pos : 0 < fallWeightB config pq counted voters updates v E) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt counted t v.toNat = true := by
+  rcases fallWeightB_pos pos with ⟨early, core⟩ | moved
+  · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf core⟩
+  · exact active_later_of_follows window twoSlots genesis pre branch wf moved
+
 end EthLib.Consensus.Models.Network
