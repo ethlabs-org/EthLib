@@ -4520,4 +4520,58 @@ theorem Run.CoreLedger.entries_le_budget {g : ForkedBeaconState preset}
   rw [bank]
   omega
 
+open Classical in
+/-- **In a later epoch than `x`, a tail's membership drift fits the drift-weighted budget.**
+
+`coreMembershipDrift_le_opening` leaves twice the next, booked and popped leaving sums.
+
+The next ones split by `nextLeaving_sum_le`; their queued part is in `windowQueuedCoreExitStake`.
+
+The two booked parts share one window bound, `leavingBooked_le`, over at most `windowEpochs`.
+
+The two popped parts and the admissions fit the entry term, by `entries_le_budget`. -/
+theorem coreMembershipDrift_le_of_later (window : RingWindow preset) (caps : CapOrder preset)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    (high : Nat) (within : (getCurrentEpoch y).toNat ≤ high + 1)
+    (later : (getCurrentEpoch x).toNat < (getCurrentEpoch y).toNat) :
+    coreMembershipDrift tail ≤
+      coreMembershipBudgetPq (config := config) ⟨fork, x⟩ high + openingRotation ⟨fork, x⟩ +
+        2 * pinCarryExcess (config := config) x := by
+  classical
+  set leaving := ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
+    (recentRefKeys y \ refKeys y) with hl
+  have opening := coreMembershipDrift_le_opening window caps twoSlots genesis pq shared tail
+    clear ledgerTail leaving hl
+  have next := nextLeaving_sum_le window caps twoSlots genesis pq shared tail later ledgerTail
+    leaving hl
+  have booked := leavingBooked_le window caps order fits twoSlots genesis pq shared tail clear
+    ledgerTail leaving
+  have popped := leavingPopped_le window genesis pq shared tail clear ledgerTail leaving hl
+  have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+    high within
+  have queued := queued_sum_le tail high ((leaving.filter (· ∈ nextRefKeys x)).filter
+      (fun k => ∃ old ∈ x.validators.data.toList, old.pubkey = k ∧
+        old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧ old.exitEpoch.toNat ≤ (getCurrentEpoch y).toNat))
+    (fun k mem =>
+      (Finset.mem_filter.mp (Finset.mem_filter.mp mem).1).2)
+    (fun k mem => by
+      obtain ⟨old, inX, key, set, landed⟩ := (Finset.mem_filter.mp mem).2
+      exact ⟨old, inX, key, set, by omega⟩)
+  -- The window from the seed lookahead to `y` is at most `windowEpochs`.
+  have length : (getCurrentEpoch y).toNat - ((getCurrentEpoch x).toNat +
+      preset.MAX_SEED_LOOKAHEAD.toNat) ≤ windowEpochs ⟨fork, x⟩ high := by
+    unfold windowEpochs
+    change _ ≤ high + 1 - (getCurrentEpoch x).toNat
+    omega
+  have scaled := Nat.mul_le_mul_right
+    (pinExitChurn config preset + pinConsolidationChurn config preset) length
+  unfold coreMembershipBudgetPq
+  omega
+
 end EthLib.Consensus.DirectSafety
