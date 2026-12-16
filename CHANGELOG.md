@@ -213,9 +213,10 @@ pq-orbit-swarm task 457.
 - New: `newlySlashed_card_add`, `newlySlashedStake_le`, `blockWhistleblower_mul_le` and `blockWhistleblower_le` (same file): a tail's whistleblower shares are at most one cap's reward per position in task 459's `newlySlashed`.
 - New: `FlagPaid`, `flagCredit_paid`, `blockFlagCredits_eq_stepSum`, `stepFlagCredit_flagPaid` and `flagCreditsWithin_of_orbit` (same file): `flagCredit` is the largest credit a block's flags pay. Its window sum is priced by task 459's `Run.stepSum_le_window_orbit`.
 - New: `penaltiesWithin_of_genesis` and its `_card` form `penaltiesWithin_card` (same file) give `PenaltiesWithin` from task 459's `Run.penalties_sum_le_of_room`, and `blockCreditWithin_of_window` takes its block-credit lemmas in their stated shapes.
-- New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry and fails at the carry bound.
+- New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry, and the bound gives no share at the carry bound.
   `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
-  `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0, and a capped core 70.7%.
+  `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
+  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
 
 
 ### A witness for the PQ honest-key premise

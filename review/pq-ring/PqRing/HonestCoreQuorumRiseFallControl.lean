@@ -32,11 +32,11 @@ def band : Nat :=
 def driftCharge (a top : Nat) : Nat :=
   charge a top + 10 * band + 6 * band
 
-/-- **A core of 32 ETH validators fails at every honest share at the carry bound.**
+/-- **For a core of 32 ETH validators the bound gives no honest share at the carry bound.**
 
 The band is 10,752 ETH. With no carry the core needs 95.7% honest stake (957 meets, 956 does not).
 
-With the carry at 512 ETH it needs 96.0%. At the carry bound even a fully honest core fails. -/
+With the carry at 512 ETH it needs 96.0%. At the carry bound the bound gives no share. -/
 theorem drift_core_mainnet :
     let c := Config.mainnet.CORE_SIZE.toNat
     let w := 32 * 10 ^ 9
@@ -110,7 +110,7 @@ The window has no slashing, so `B` has no whistleblower part.
 
 `R` charges `B` ten times, and `F` charges the headline penalty price of 975 ETH six times.
 
-At 512 ETH of carry the core needs 99.6%, and at the carry bound it fails.
+At 512 ETH of carry the core needs 99.6%, and at the carry bound the bound gives no share.
 
 A capped core needs 70.7%, and 70.8% at the carry bound. -/
 theorem proposer_price_mainnet :
@@ -131,5 +131,34 @@ theorem proposer_price_mainnet :
   ⟨proposerWindow_mainnet.1, by decide +kernel⟩
 
 #print axioms proposer_price_mainnet
+
+/-- **Conditional on task 492: with `B` at 380 ETH, a 32 ETH core needs 97.1% at no carry.**
+
+Task 492 reprices the proposer term per epoch over attesting-set members.
+
+Its arithmetic gives about 380 ETH over the two-epoch window, against task 459's 1,883.32 ETH.
+
+This row is a sensitivity row, not a proved price: it takes `B` at that figure.
+
+At 512 ETH of carry the core needs 97.4%, and at the carry bound the bound gives no share.
+
+A capped core needs 70.7%, and 70.8% at the carry bound. -/
+theorem proposer_price_492 :
+    let priced (a top : Nat) := driftCharge a top + 10 * (380 * 10 ^ 9) + 6 * (975 * 10 ^ 9)
+    let c := Config.mainnet.CORE_SIZE.toNat
+    let w := 32 * 10 ^ 9
+    let cap := 2048 * 10 ^ 9
+    meets 971 (c * w) (priced 0 (slotMembers c * w)) = true ∧
+      meets 970 (c * w) (priced 0 (slotMembers c * w)) = false ∧
+      meets 974 (c * w) (priced (512 * 10 ^ 9) (slotMembers c * w)) = true ∧
+      meets 973 (c * w) (priced (512 * 10 ^ 9) (slotMembers c * w)) = false ∧
+      meets 1000 (c * w) (priced carryBound (slotMembers c * w)) = false ∧
+      meets 707 (c * cap) (priced 0 (slotMembers c * cap)) = true ∧
+      meets 706 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
+      meets 708 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
+      meets 707 (c * cap) (priced carryBound (slotMembers c * cap)) = false := by
+  decide +kernel
+
+#print axioms proposer_price_492
 
 end EthLib.Consensus.HonestCoreQuorumRiseFallControl
