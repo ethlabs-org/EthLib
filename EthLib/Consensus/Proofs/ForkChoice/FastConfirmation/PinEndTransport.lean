@@ -482,6 +482,61 @@ def PinEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
       (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls ≤
         (pinCallParts config pulled fin).falls
 
+/-- **`PinEndsTransport` past depth 4: each end's kept rise and falls are at most the call's.**
+
+Take the calls and the branches of `BridgeFits`, with any runs of both branches.
+
+At a slot step of either run that ends an epoch, read the pin-only reserve at the step's input.
+
+Its falls are at most the call's (`pinCallParts`), and so is its kept rise from the call's epoch on.
+
+Before the call's epoch its kept rise without the due stake, `dueFreeRise`, is at most the call's.
+
+It reads the same ends as `PinEndsTransport`, for the depths from 5 to `pinDeepLimit`.
+
+Part 2 of pq-orbit-swarm task 350 proves `PinDeepBalanceDriftWithin` from it. -/
+def PinDeepEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
+  ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
+    (pulled anc fin : BeaconState preset fork)
+    (target : Checkpoint),
+    (e.world n).time ≤ last →
+    ((e.world n).state u).getHead config = .ok node →
+    ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled →
+    ((e.world n).state u).getCurrentTarget config node.root = .ok target →
+    ((e.world n).state u).blockStates[target.root]? = some anc →
+    (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+      ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
+    (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
+    ∀ w ∈ J, ∀ k (root : Root) (base counted split : BeaconState preset fork),
+    (e.world k).time ≤ last →
+    ((e.world k).state w).blockStates[root]? = some base →
+    (counted = base ∨ ∃ slot, processSlots config checks base slot = .ok counted) →
+    Nonempty (Run config checks g ⟨fork, fin⟩) →
+    Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) →
+    ∀ (toPulled : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+      (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
+    anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch split →
+    getCurrentEpoch pulled ≤ getCurrentEpoch counted →
+    (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
+    4 < pinDepth pulled fin → pinDepth pulled fin ≤ pinDeepLimit preset →
+    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets pulled pq,
+      (slashedFlagAt pulled v.toNat).getD false = false) →
+    (∀ v ∈ heldCoreSets split pq ∪ heldCoreSets counted pq,
+      (slashedFlagAt counted v.toNat).getD false = false) →
+    ∀ (z : BeaconState preset fork) (y : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨fork, z⟩ = .ok y),
+    (toPulled.Contains (Step.slot computed) ∨ toCounted.Contains (Step.slot computed)) →
+    getCurrentEpoch z < getCurrentEpoch y.state →
+    -- Before the call's epoch the inflow charge pays the due stake, so the kept rise drops it.
+    (getCurrentEpoch z < getCurrentEpoch pulled →
+        dueFreeRise config z fin (getCurrentEpoch pulled + 1) ≤
+          (pinCallParts config pulled fin).keptRise) ∧
+      (getCurrentEpoch pulled ≤ getCurrentEpoch z →
+        (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).keptRise ≤
+          (pinCallParts config pulled fin).keptRise) ∧
+      (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls ≤
+        (pinCallParts config pulled fin).falls
+
 end Execution
 
 end EthLib.Consensus.Models.Network
