@@ -478,7 +478,7 @@ theorem trace_window_envelope_from {earliest epoch : Epoch} {available left : Gw
   simpa only [queueEnvelopePotential, queue_capacity_truncate] using spent
 
 /-- Every call in a trace completes at or after the starting queue epoch. -/
-private theorem DepartureQueueTrace.earliest_le {earliest epoch : Epoch} {available left : Gwei}
+theorem DepartureQueueTrace.earliest_le {earliest epoch : Epoch} {available left : Gwei}
     {calls : List DepartureQueueCall}
     (trace : DepartureQueueTrace earliest available calls epoch left) :
     ∀ call ∈ calls, earliest.toNat ≤ call.epoch.toNat := by
