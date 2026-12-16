@@ -4574,4 +4574,38 @@ theorem coreMembershipDrift_le_of_later (window : RingWindow preset) (caps : Cap
   unfold coreMembershipBudgetPq
   omega
 
+/-- **The per-tail core membership law holds.**
+
+The upgrade is in the shared prefix, so the tail stays in `x`'s PQ fork.
+
+Its ledger comes from genesis.
+
+Within `x`'s epoch the drift fits the opening rotation and the admissions, inside the entry term.
+
+In a later epoch it is `coreMembershipDrift_le_of_later`. -/
+theorem coreMembershipLawPq :
+    CoreMembershipLawPq (preset := preset) (config := config) (checks := checks) := by
+  intro g x u shared tail high genesis caps window order fits twoSlots clearShared upgraded within
+  obtain ⟨fork, x⟩ := x
+  obtain ⟨uf, u⟩ := u
+  have pq : .pq ≤ fork := upgraded
+  obtain rfl : uf = fork :=
+    (fork_eq_pq (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps))).trans
+      (fork_eq_pq pq).symm
+  have clear := noLegacyKeyCollision_append_of_pq shared tail pq clearShared
+  obtain ⟨long, ledgerTail, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis shared tail
+  change (getCurrentEpoch u).toNat ≤ high + 1 at within
+  have order' := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps tail.chainSteps)
+  change (getCurrentEpoch x).toNat ≤ (getCurrentEpoch u).toNat at order'
+  by_cases same : (getCurrentEpoch u).toNat = (getCurrentEpoch x).toNat
+  · have drift := coreMembershipDrift_le_of_sameEpoch window twoSlots genesis pq shared tail
+      clear ledgerTail (UInt64.toNat_inj.mp same)
+    have entries := Run.CoreLedger.entries_le_budget genesis caps order fits shared ledgerTail
+      high within
+    unfold coreMembershipBudgetPq
+    omega
+  · exact coreMembershipDrift_le_of_later window caps order fits twoSlots genesis pq shared tail
+      clear ledgerTail high within (by omega)
+
 end EthLib.Consensus.DirectSafety
