@@ -4032,10 +4032,9 @@ theorem leaveDrift_eq {x y : ForkedBeaconState preset} (tail : Run config checks
     · exact .inr bnd
 
 open Classical in
-/-- **The held joins of a tail fit `x`'s boundary stake and its next keys outside its current core.**
+/-- **The held joins of a tail fit `x`'s boundary stake and its next keys off its current core.**
 
-The keys that `joined_sum_le` prices at `x` are boundary keys of `x` or next keys outside its
-reference keys.
+The keys that `joined_sum_le` prices at `x` are boundary keys or other next keys of `x`.
 
 Both stakes are parts of `openingRotation x`. -/
 theorem joinedHeld_le (x : ForkedBeaconState preset) :
