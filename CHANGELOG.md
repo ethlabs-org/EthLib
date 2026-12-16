@@ -1202,6 +1202,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `Run.sum_keyEndFallOpen_le` and `repricing_le_deepFallParts` (`PinDeepTransport.lean`): from PQ, repricing the post-split bookings costs at most the run's deep fall parts at weight one, given each end's bound.
 - New: `Run.sum_keyEndFallOpen_le_extra` (`PinDeepTransport.lean`): the same lift when the end of one epoch may exceed its part by an extra amount, which the run then adds at most once.
 - New: `repricing_le_due_add_deepFallParts` (`PinDeepTransport.lean`): from PQ, the repricing of the post-split bookings is at most the due keys' caps, the run's deep fall parts, and one extra at one epoch's end.
+- New: `Run.idleDue_le_pinPartialPaid` (`PinDeepTransport.lean`): from PQ, an in-epoch run's idle due for a key unslashed at its end is at most its queue payments over the run, the downward band and one increment.
 - New: `counted_sub_split_le_depth` (`PinDeepTransport.lean`): the counted branch crosses at most `d - 1` epochs after the split at depth `d`.
 - New: `endFall_le_balanceAt_fin` (`PinDeepTransport.lean`): from PQ, at the end of `fin`'s own epoch, a key falls by at most its effective balance at `fin`, which `pinFinIdleFalls` sums.
 - New: `PartialsActivated`, `PartialsActivated.of_subset` and `canRequest_activated` (`PinPartialQueue.lean`): each queued partial names an activated validator; a step whose queue only drops entries keeps that, and a validator allowed to request a withdrawal is activated. These start pq-orbit-swarm task 496.

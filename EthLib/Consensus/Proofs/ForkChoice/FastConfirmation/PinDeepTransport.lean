@@ -1116,4 +1116,29 @@ theorem repricing_le_due_add_deepFallParts {g : ForkedBeaconState preset}
     split at lifted <;> omega
   omega
 
+/-- **From PQ, an in-epoch run's idle due for a key unslashed at its end fits its queue payments.**
+
+The run charges the key only its queue payments, which `Run.pinPartialPaid` bounds.
+
+A charged epoch adds the downward band and one increment. -/
+theorem _root_.EthLib.Consensus.Run.idleDue_le_pinPartialPaid {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    {v : ValidatorIndex} (clean : (slashedFlagAt y.state v.toNat).getD false = false) :
+    idleDue events v.toNat ≤
+      run.pinPartialPaid v + preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  have penalties := run.balanceEvents_noPenaltyFall_of_same_epoch pq same high replayed clean
+  have paid := run.partialPaid_le_pinPartialPaid_of_same_epoch pq same high replayed v.toNat
+  rw [UInt64.ofNat_toNat] at paid
+  have onlyPaid : events.map (fun e => StakeFall.penaltyFall v.toNat e +
+      StakeFall.partialPaid v.toNat e) = events.map (StakeFall.partialPaid v.toNat) :=
+    List.map_congr_left fun e member => by rw [penalties e member, Nat.zero_add]
+  have chargedLe : StakeFall.charged v.toNat events ≤ run.pinPartialPaid v := by
+    unfold StakeFall.charged
+    rw [onlyPaid]
+    exact paid
+  unfold idleDue
+  split <;> omega
+
 end EthLib.Consensus.Models.Network
