@@ -3782,4 +3782,17 @@ theorem boundaryAdmitted_cases (window : RingWindow preset) (caps : CapOrder pre
     cases readY
     exact ⟨validator, atU, keyY.symm.trans key⟩
 
+/-- **Positions whose keys lie in disjoint key sets are disjoint.**
+
+The per-tail law reads this for the two booked sets.
+
+Bookings from `x`'s next core have next keys of `x`.
+
+Admitted bookings have keys outside `x`'s recent and next keys. -/
+theorem disjoint_of_keys {post one : Finset ValidatorIndex} {keys keys' : Finset BLSPubkey}
+    (keyOf : ValidatorIndex → BLSPubkey) (inKeys : ∀ v ∈ post, keyOf v ∈ keys)
+    (inKeys' : ∀ v ∈ one, keyOf v ∈ keys') (apart : Disjoint keys keys') : Disjoint post one :=
+  Finset.disjoint_left.mpr fun v inPost inOne =>
+    Finset.disjoint_left.mp apart (inKeys v inPost) (inKeys' v inOne)
+
 end EthLib.Consensus.DirectSafety
