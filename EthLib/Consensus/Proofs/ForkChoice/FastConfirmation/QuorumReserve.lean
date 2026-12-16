@@ -1826,6 +1826,25 @@ def pinDueCaps (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
     PinTerms.capAt ⟨fork, state⟩ i
 
+/-- Whether a validator of the finalized state is idle there, outside the cohort and not due.
+
+It was not active in the finalized state's previous epoch, and it is unslashed and exits later.
+
+Such a key can still be paid a queued partial earlier in that epoch, before the finalized state. -/
+def pinFinIdleMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
+  !pinCohortMember state finalizedState i && !pinDueMember state finalizedState i &&
+    !isActiveAt finalizedState (getPreviousEpoch finalizedState) i &&
+    (finalizedState.validators.data[i]?).any fun v =>
+      !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
+
+/-- The effective balances at the finalized state of its idle keys outside the cohort, not due.
+
+It bounds their falls at the end of the finalized state's own epoch. -/
+def pinFinIdleFalls (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range finalizedState.validators.data.size with
+      pinFinIdleMember state finalizedState i,
+    balanceAt finalizedState i
+
 /-- A validator is in at most one of the two uplift classes. -/
 theorem pinDueMember_disjoint {state finalizedState : BeaconState preset fork} {i : ℕ}
     (due : pinDueMember state finalizedState i = true) :
@@ -1986,6 +2005,23 @@ theorem pinDueRepricing_one_key_mainnet :
     (12 + 5) * (2048 * 10 ^ 9) - 12 * (2048 * 10 ^ 9) = 10240 * 10 ^ 9 ∧
       ¬ 5865716130627584 + 5 * (2048 * 10 ^ 9) < 5872025600000000 := by decide
 
+/-! ### The idle keys at the finalized state's own epoch end, in the kernel
+
+The capped ring's rows hold no idle key at the finalized state, so the term adds nothing there.
+
+One idle key at the 2,048 ETH cap would add five caps, 10,240 ETH. -/
+
+/-- With no idle key the term adds nothing: d40 still uses 34.26%, and depth 115 still fits. -/
+theorem pinFinIdle_ring_mainnet :
+    2011828299382784 + 5 * 0 < 5872025600000000 ∧
+      5865716130627584 + 5 * 0 < 5872025600000000 ∧
+      ¬ 5917101301710848 + 5 * 0 < 5872025600000000 := by decide
+
+/-- One idle key at the cap adds 10,240 ETH, and depth 115 then no longer fits. -/
+theorem pinFinIdle_one_key_mainnet :
+    5 * (2048 * 10 ^ 9) = 10240 * 10 ^ 9 ∧
+      ¬ 5865716130627584 + 5 * (2048 * 10 ^ 9) < 5872025600000000 := by decide
+
 /-- The consolidation inflow's coefficient at depth `d`: `6` at depths 3 and 4, `0` at depth 2.
 
 The integrator ruled these values on pq-orbit-swarm task 349.
@@ -2104,7 +2140,8 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     pinDepartedRise config preset (pinDepth state finalizedState) +
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
     (3 + 6) * pinDepositCarry finalizedState +
-    pinConsolidationInflow (3 + 6) state finalizedState
+    pinConsolidationInflow (3 + 6) state finalizedState +
+    5 * pinFinIdleFalls state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.
 
