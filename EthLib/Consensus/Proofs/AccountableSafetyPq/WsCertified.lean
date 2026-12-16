@@ -384,7 +384,7 @@ Both queues open at `epoch(x) + 1 + MAX_SEED_LOOKAHEAD`, with `XE = XC = R = B =
 
 The other terms that `x` determines are zero. -/
 
-/-- The certified charges of the net reading at `A` over `W` epochs, with `queueBoundAt` at zero.
+/-- The certified charges of the net reading at `A` over `W` epochs, with `X = R = 0`.
 
 Both queues open at the first landing epoch, so each departure churn counts `W − lookahead` epochs.
 -/

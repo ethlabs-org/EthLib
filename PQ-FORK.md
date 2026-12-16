@@ -26,12 +26,12 @@ windowQueuedCoreExitStake x high ≤ 2 · MAX_EFFECTIVE_BALANCE_ELECTRA
 - **A seat needs an unset exit, and a member keeps its seat only while active.** So every exit that `x`'s current or next core has queued was booked from the first PQ state on (`Run.heldCores_unexited_at`, through `Step.crossing_heldCores_unexited` and task 472's ledger). It lands after `x`'s epoch (`Run.heldCore_exit_gt`), and by `x`'s later queue epoch (`Run.departureCharge_epoch_le_queues`).
 - **The churns** bound each step's reads from PQ on. `Run.windowQueuedCoreExitStake_le_ceiling` reads them at a ceiling `A`, and `_pin` at `pinCoreTotal` with no premise.
 - **The held epochs are counted once, to the later of the two queues.** A queued core exit may have gone through either queue, so both churns pay for them.
-- **The pre-fork carry `XE + XC` is the only part of the bound not proved from the run.** It is what the first PQ state's queues carry above the churns, from Heze. `UpgradeQueuesCarry.of_drained` proves it zero once those queues have drained by `x`'s epoch.
-- **The rise `r` is task 459's per-key rise**: a position's effective balance at `x` against any booking of its exit. It is a premise, zero in the rows. A key at 2,048 ETH is at the cap and cannot rise. As arithmetic, not a proof: at 34,000,000 ETH of active stake the base reward is 347 Gwei per increment, so a key at 2,048 ETH earns about 0.71 mETH an epoch of base reward. Over the rows' 5 held epochs that is about 3.6 mETH. A key below the cap therefore rises at most one increment there, and only if its balance already sat within a few mETH of the upward threshold.
+- **The pre-fork carry `XE + XC` is the one part of the queue accounting not proved from the run.** It is what the first PQ state's queues carry above the churns, from Heze. `UpgradeQueuesCarry` constrains only the run's step into PQ, and `UpgradeQueuesCarry.of_drained` proves the carry zero once those queues have drained by `x`'s epoch.
+- **The rise `r` is a separate premise, also unproved: task 459's per-key rise.** It is a position's effective balance at `x` against any booking of its exit, and it is zero in the rows. A key at 2,048 ETH is at the cap and cannot rise. As an illustration, not a bound: at 34,000,000 ETH of active stake the base reward is 347 Gwei per increment, so a key at 2,048 ETH earns about 0.71 mETH an epoch of base reward, about 3.6 mETH over 5 epochs. That figure covers neither other balance credits nor the time between a booking and `x`, so it does not bound `r`.
 
 **The bound against task 483's credit.**
 - It does not recover `queueCredit_mainnet`'s assumed 14 · 512 ETH. The run gives two maximal balances and both churns over the held epochs, 768 ETH an epoch on mainnet.
-- It makes `queueOverfill_mainnet`'s case, 2 · 512 ETH an epoch, unreachable for core members, up to those constants and `XE + XC`.
+- It makes `queueOverfill_mainnet`'s case, 2 · 512 ETH an epoch, unreachable for core members, up to those constants, `XE + XC` and `Σ r`.
 
 ### The net law at a ceiling, through one layer
 
@@ -58,7 +58,7 @@ The rows (`certifiedAtMainnet_rows`, `certifiedNetAtMainnet_rows`) take a core o
 | 128 ETH | uniform | 245 | 501 | short by 39 | short by 57 |
 | 128 ETH | 32 ETH | 248 | 504 | short by 42 | short by 60 |
 
-**A property that does not hold at six cells: the window does not reach `P − 256`, and at no cell does it reach `P`.**
+**The bound gives no certificate through `P − 256` in six cells, and none through `P` in any cell.** No run that breaks the property is exhibited; these are gaps in what is proved.
 - The cause is the ceiling, not the rate. A light orbit lengthens the specification's period, while `A` must allow a capped orbit and 1,200 epochs of entries.
 - At 128 ETH the fixed 71,681 ETH alone is 72 epochs at the cell's rate.
 - The net window is shorter than the gross one because `queueBoundAt` charges the held epochs in advance, 5 epochs of both churns and two maximal balances, four times. Counting from the openings saves 4 epochs of both churns, four times.

@@ -290,18 +290,23 @@ theorem Run.departureCharge_epoch_le_queues {fork : Fork} (pq : .pq ≤ fork)
 
 /-- What the first PQ state's queues carry into `x`'s window: at most a churn and `XE` or `XC`.
 
-The first PQ state is the end of the run's step into PQ. Its queues are Heze's.
+The first PQ state is the end of the run's step into PQ, the only step it constrains.
+
+Its queues are Heze's.
 
 A queue counts only while its epoch is past `x`'s; nothing from PQ bounds it a priori. -/
 def UpgradeQueuesCarry {g : ForkedBeaconState preset} {fork : Fork} {x : BeaconState preset fork}
     (shared : Run config checks g ⟨fork, x⟩) (exitCap consolidationCap XE XC : ℕ) : Prop :=
   ∀ {m n : ForkedBeaconState preset} (toM : Run config checks g m)
     (step : Step config checks m n) (rest : Run config checks n ⟨fork, x⟩),
-    (toM.snoc step).append rest = shared → m.fork < .pq → ∀ pn : .pectra ≤ n.fork,
-      ((getCurrentEpoch x).toNat < (n.state.earliestExitEpoch pn).toNat →
-        (n.state.exitBalanceToConsume pn).toNat ≤ exitCap + XE) ∧
-      ((getCurrentEpoch x).toNat < (n.state.earliestConsolidationEpoch pn).toNat →
-        (n.state.consolidationBalanceToConsume pn).toNat ≤ consolidationCap + XC)
+    (toM.snoc step).append rest = shared → m.fork < .pq → ∀ pn : .pq ≤ n.fork,
+      ((getCurrentEpoch x).toNat <
+          (n.state.earliestExitEpoch (Nat.le_trans (by decide) pn)).toNat →
+        (n.state.exitBalanceToConsume (Nat.le_trans (by decide) pn)).toNat ≤ exitCap + XE) ∧
+      ((getCurrentEpoch x).toNat <
+          (n.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pn)).toNat →
+        (n.state.consolidationBalanceToConsume (Nat.le_trans (by decide) pn)).toNat ≤
+          consolidationCap + XC)
 
 /-- **Queues that drained by `x`'s epoch carry nothing into its window.**
 
@@ -311,9 +316,11 @@ theorem UpgradeQueuesCarry.of_drained {g : ForkedBeaconState preset} {fork : For
     (exitCap consolidationCap : ℕ)
     (drained : ∀ {m n : ForkedBeaconState preset} (toM : Run config checks g m)
       (step : Step config checks m n) (rest : Run config checks n ⟨fork, x⟩),
-      (toM.snoc step).append rest = shared → m.fork < .pq → ∀ pn : .pectra ≤ n.fork,
-        (n.state.earliestExitEpoch pn).toNat ≤ (getCurrentEpoch x).toNat ∧
-          (n.state.earliestConsolidationEpoch pn).toNat ≤ (getCurrentEpoch x).toNat) :
+      (toM.snoc step).append rest = shared → m.fork < .pq → ∀ pn : .pq ≤ n.fork,
+        (n.state.earliestExitEpoch (Nat.le_trans (by decide) pn)).toNat ≤
+            (getCurrentEpoch x).toNat ∧
+          (n.state.earliestConsolidationEpoch (Nat.le_trans (by decide) pn)).toNat ≤
+            (getCurrentEpoch x).toNat) :
     UpgradeQueuesCarry shared exitCap consolidationCap 0 0 := by
   intro m n toM step rest split early pn
   obtain ⟨exitDrained, consolidationDrained⟩ := drained toM step rest split early pn
@@ -432,7 +439,7 @@ theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : 
     · exact Run.departureCharge_epoch_le_queues pq rest indexable inRest
   have startLe : (getCurrentEpoch ns).toNat ≤ (getCurrentEpoch x).toNat :=
     UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
-  obtain ⟨openE, openC⟩ := inherited toM step rest split.symm mEarly (Nat.le_trans (by decide) nPq)
+  obtain ⟨openE, openC⟩ := inherited toM step rest split.symm mEarly nPq
   obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_carry genesis caps pq (toM.snoc step) rest
     exitCap consolidationCap
     (fun st member rate ok => exitRates st (inShared st member) (restPq st member) rate ok)
