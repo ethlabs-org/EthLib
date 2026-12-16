@@ -962,4 +962,15 @@ theorem effectiveAt_le_at_crossing_of_notUpcoming_notDue {g R z z' : ForkedBeaco
     (isActiveAt_previous_eq_false_of_not_upcoming z.state found exits notUp) cappedR short
     endpoint notDue outside foundFin cleanFin liveFin replayed
 
+/-- **The counted branch crosses at most `d - 1` epochs after the split, at depth `d`.**
+
+The split is at or after `fin`, and the counted state is at most one epoch after the call. -/
+theorem counted_sub_split_le_depth {split pulled counted fin : BeaconState preset .pq}
+    (finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat)
+    (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1) :
+    (getCurrentEpoch counted).toNat - (getCurrentEpoch split).toNat ≤ pinDepth pulled fin - 1 := by
+  have depthNat : pinDepth pulled fin =
+      (getCurrentEpoch pulled).toNat + 2 - (getCurrentEpoch fin).toNat := rfl
+  omega
+
 end EthLib.Consensus.Models.Network
