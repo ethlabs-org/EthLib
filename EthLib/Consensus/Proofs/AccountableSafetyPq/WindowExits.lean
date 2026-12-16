@@ -1130,33 +1130,15 @@ theorem departed_booked_or_popped (window : RingWindow preset)
       exact .inl ⟨set, assigned, landed, charge, charged, index⟩
     · exact .inr (.inl ⟨set, landed⟩)
 
-/-- **A key slashed at the start of a PQ run is slashed at its end.**
-
-A slashed validator stays slashed at its index, and the index keeps its key. -/
-theorem slashedAt_of_run {fork : Fork} (pq : .pq ≤ fork) {x y : BeaconState preset fork}
-    (run : Run config checks ⟨fork, x⟩ ⟨fork, y⟩) {k : BLSPubkey} (slashed : SlashedAt x k) :
-    SlashedAt y k := by
-  obtain ⟨a, mem, key, flag⟩ := slashed
-  obtain ⟨i, found⟩ := List.getElem?_of_mem mem
-  rw [Array.getElem?_toList] at found
-  obtain ⟨w, read, marked⟩ := run.slashedPersistence i a found flag
-  obtain ⟨current, read', sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
-    (validatorKeys_prefix_and_distinct_of_chainSteps run.chainSteps (.of_pq_le pq)).1 found
-  rw [read] at read'
-  cases read'
-  refine ⟨w, ?_, sameKey.trans key, marked⟩
-  rw [← Array.getElem?_toList] at read
-  exact List.mem_of_getElem? read
-
-/-- **Within `x`'s epoch no unslashed reference key leaves the recent cores.**
+/-- **Within `x`'s epoch no unslashed reference key leaves the reference keys.**
 
 A run inside one epoch writes no ring slot, so both states read the same current core.
 
 Each of its members keeps its key along the run. -/
-theorem refKeys_mem_recent_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
+theorem refKeys_mem_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
     {x y : BeaconState preset fork} (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
     (same : getCurrentEpoch y = getCurrentEpoch x) {k : BLSPubkey} (member : k ∈ refKeys x)
-    (unslashed : ¬ SlashedAt y k) : k ∈ recentRefKeys y := by
+    (unslashed : ¬ SlashedAt y k) : k ∈ refKeys y := by
   classical
   obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq tail
   cases eq
@@ -1173,10 +1155,19 @@ theorem refKeys_mem_recent_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
     exact held
   obtain ⟨current, read, key⟩ := validators_getElem?_of_validatorKeys_prefix
     (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
-  unfold recentRefKeys
-  refine Finset.mem_filter.mpr ⟨Finset.mem_union_left _ ?_, unslashed⟩
+  unfold refKeys
+  refine Finset.mem_filter.mpr ⟨?_, unslashed⟩
   unfold justificationKeys
   exact key ▸ mem_keysAt_of_heldCore pq heldT read
+
+/-- **Within `x`'s epoch no unslashed reference key leaves the recent cores.**
+
+It stays a reference key, by `refKeys_mem_of_sameEpoch`. -/
+theorem refKeys_mem_recent_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
+    {x y : BeaconState preset fork} (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (same : getCurrentEpoch y = getCurrentEpoch x) {k : BLSPubkey} (member : k ∈ refKeys x)
+    (unslashed : ¬ SlashedAt y k) : k ∈ recentRefKeys y :=
+  refKeys_subset_recentRefKeys _ (refKeys_mem_of_sameEpoch pq tail same member unslashed)
 
 /-- **A next key of `x` that leaves a later state's recent cores was booked, queued or popped.**
 
