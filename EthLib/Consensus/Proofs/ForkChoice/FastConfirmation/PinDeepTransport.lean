@@ -1120,13 +1120,13 @@ theorem repricing_le_due_add_deepFallParts {g : ForkedBeaconState preset}
 
 The run charges the key only its queue payments, which `Run.pinPartialPaid` bounds.
 
-A charged epoch adds the downward band and one increment. -/
+A charged epoch adds the downward band and one increment; an unpaid one has no idle due. -/
 theorem _root_.EthLib.Consensus.Run.idleDue_le_pinPartialPaid {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (pq : .pq ≤ x.fork)
     (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
     {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
     {v : ValidatorIndex} (clean : (slashedFlagAt y.state v.toNat).getD false = false) :
-    idleDue events v.toNat ≤
+    idleDue events v.toNat ≤ if run.pinPartialPaid v = 0 then 0 else
       run.pinPartialPaid v + preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
   have penalties := run.balanceEvents_noPenaltyFall_of_same_epoch pq same high replayed clean
   have paid := run.partialPaid_le_pinPartialPaid_of_same_epoch pq same high replayed v.toNat
@@ -1139,7 +1139,7 @@ theorem _root_.EthLib.Consensus.Run.idleDue_le_pinPartialPaid {x y : ForkedBeaco
     rw [onlyPaid]
     exact paid
   unfold idleDue
-  split <;> omega
+  split <;> split <;> omega
 
 /-- A key's queue payments since a run's last epoch crossing, or since its start if none. -/
 noncomputable def _root_.EthLib.Consensus.Run.lastEpochPaid {x : ForkedBeaconState preset} :
@@ -1201,5 +1201,63 @@ theorem _root_.EthLib.Consensus.Run.lastEpochPaid_segment {x y : ForkedBeaconSta
         simp only [Run.append] at segSplit
         obtain ⟨lastEq, paidEq⟩ := paid v
         exact ⟨by rw [last' v, lastEq, segSplit], by rw [split v, paidEq, segSplit, Nat.add_assoc]⟩
+
+/-- A slot that crosses an epoch lands on the first slot of the next epoch. -/
+theorem _root_.EthLib.Consensus.slot_mod_eq_zero_of_crossing {x y : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks x = .ok y)
+    (cross : getCurrentEpoch x.state < getCurrentEpoch y.state) :
+    y.state.slot % preset.SLOTS_PER_EPOCH = 0 := by
+  have moved := (advanceSlotAcross_cases ok).1
+  have more := UInt64.lt_iff_toNat_lt.mp cross
+  rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, moved, Nat.succ_div] at more
+  have divides : preset.SLOTS_PER_EPOCH.toNat ∣ y.state.slot.toNat := by
+    by_contra outside
+    rw [moved] at outside
+    simp [outside] at more
+  exact UInt64.toNat_inj.mp (by rw [UInt64.toNat_mod, Nat.mod_eq_zero_of_dvd divides]; rfl)
+
+/-- **From PQ, after `fin`'s epoch, an idle key falls at an end by at most its epoch's payments.**
+
+The end's epoch starts after a crossing slot of the run from `fin`.
+
+The key falls by its idle due there: 0 if the epoch paid it nothing.
+
+Otherwise it is the payments, the band and one increment. -/
+theorem endFall_le_lastEpochPaid {g z z' : ForkedBeaconState preset}
+    {fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g ⟨.pq, fin⟩) (W : Run config checks ⟨.pq, fin⟩ z)
+    (ok : advanceSlotAcross config checks z = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (later : getCurrentEpoch fin < getCurrentEpoch z.state) (within : z.state.RegistryWithinLimit)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (idle : isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) :
+    effectiveAt z v.toNat - effectiveAt z' v.toNat ≤ if W.lastEpochPaid v = 0 then 0 else
+      W.lastEpochPaid v + preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
+  rcases W.lastEpochPaid_segment with ⟨sameE, -⟩ | ⟨m0, m, r0, okm, seg, crossed, segE, paid⟩
+  · exact absurd (sameE ▸ later) (UInt64.lt_irrefl _)
+  have toM : Run config checks g m := (history.append r0).snoc (.slot okm)
+  have mPq : .pq ≤ m.fork := fork_le_of_chainSteps ((Run.nil : Run config checks
+    ⟨.pq, fin⟩ ⟨.pq, fin⟩).append (r0.snoc (.slot okm))).chainSteps
+  have banded := hysteresis_of_run_slot genesis bands caps activation (history.append r0) okm
+    (slot_mod_eq_zero_of_crossing okm crossed)
+  obtain ⟨events, replayed⟩ := seg.balanceEvents_ok_any_fork (getCurrentEpoch m.state).toNat
+  have historyZ : Run config checks g z := toM.append seg
+  have fall := effectiveAt_le_at_crossing_of_idle genesis toM seg mPq caps banded segE ok within
+    next bands withdrawDelay delays lookahead found exits unslashed
+    (capped_of_run genesis historyZ caps found) idle
+    (effectiveAt_le_capAt_of_run genesis toM caps _) replayed
+  have clean : (slashedFlagAt z.state v.toNat).getD false = false := by
+    simp [slashedFlagAt, found, unslashed]
+  have due := seg.idleDue_le_pinPartialPaid mPq segE _ replayed clean
+  rw [← (paid v).1] at due
+  have fallEff : effectiveAt z v.toNat ≤ effectiveAt z' v.toNat + idleDue events v.toNat := fall
+  split at due <;> split <;> omega
 
 end EthLib.Consensus.Models.Network
