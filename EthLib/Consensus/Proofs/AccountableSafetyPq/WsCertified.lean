@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 
 `accountable_share_direct` bounds the core total by three times the accountable stake and charges.
 
-This module states for which windows those charges fit `SAFETY_DECAY` percent of the total.
+This module states for which windows those charges fit `3 * SAFETY_DECAY` percent of the total.
 
 Over such a window, conflicting finality leaves the decayed third of the core accountable.
 
@@ -63,7 +63,7 @@ Take the premises of `accountable_share_direct` and a conflict finalized within 
 
 Let `B` bound each tail's balance charges, until pq-orbit-swarm task 459 prices them.
 
-If the charges of `W` epochs, `x`'s terms and `2 · B` fit `SAFETY_DECAY` percent of the core total,
+If the charges of `W` epochs, `x`'s terms and `2 · B` fit `3 * SAFETY_DECAY` percent of the total,
 
 then the decayed core total is at most three times the accountable stake at `x`'s weights. -/
 theorem accountable_of_certifiedWindowPq {g x a b : ForkedBeaconState preset}
@@ -254,13 +254,13 @@ theorem gloasWeightedChurn_ring {fork : Fork} (pq : .pq ≤ fork)
 Their churn epochs are 781, 781, 245 and 65. -/
 theorem balanceChurnPeriod_ring_mainnet :
     balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (7340032 * 10 ^ 9) 469333333332 = .ok 1037 ∧
+        (.ofNat (coreMainnetAt 1024)) 469333333332 = .ok 1037 ∧
       balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (3670016 * 10 ^ 9) 234666666665 = .ok 1037 ∧
+        (.ofNat (coreMainnetAt 512)) 234666666665 = .ok 1037 ∧
       balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (917504 * 10 ^ 9) 186666666665 = .ok 501 ∧
+        (.ofNat (coreMainnetAt 128)) 186666666665 = .ok 501 ∧
       balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (229376 * 10 ^ 9) 174666666665 = .ok 321 :=
+        (.ofNat (coreMainnetAt 32)) 174666666665 = .ok 321 :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- **The certified window against the period's churn epochs and the period.**
@@ -271,14 +271,18 @@ They do not reach `P` (1,116 and 1,223).
 
 Members at 1,024, 512 and 128 ETH certify 520, 251 and 49 epochs.
 
-They miss `P − 256`, which is 781, 781 and 245 at their rings.
+They miss `P − 256`, which is 781, 781 and 245 at their rings, and so `P` as well.
+
+Members at 32 ETH certify none, so they miss 65 and 321.
 
 Each miss is a gap in what is proved, not a shown failure. -/
 theorem certifiedWindow_vs_period_mainnet :
     (certifiesMainnet 2048 (1116 - 256) ∧ certifiesMainnet 2048 (1223 - 256) ∧
         ¬ certifiesMainnet 2048 1116 ∧ ¬ certifiesMainnet 2048 1223) ∧
       ¬ certifiesMainnet 1024 (1037 - 256) ∧ ¬ certifiesMainnet 512 (1037 - 256) ∧
-      ¬ certifiesMainnet 128 (501 - 256) ∧ ¬ certifiesMainnet 32 (321 - 256) := by
+      ¬ certifiesMainnet 128 (501 - 256) ∧ ¬ certifiesMainnet 32 (321 - 256) ∧
+      ¬ certifiesMainnet 1024 1037 ∧ ¬ certifiesMainnet 512 1037 ∧
+      ¬ certifiesMainnet 128 501 ∧ ¬ certifiesMainnet 32 321 := by
   decide
 
 end EthLib.Consensus.DirectSafety

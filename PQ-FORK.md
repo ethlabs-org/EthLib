@@ -869,6 +869,9 @@ Taking `V c` as core and orbit does not rescue the theorems: that needs two thir
 The PQ route of pq-orbit-swarm task 415, `accountable_safety_of_wsPeriodPq` and `accountable_share_direct` on `accountableDriftBoundPq`, reads core stake only and is not affected.
 The theorems were not PQ headlines in the [premise witnesses](#premise-witnesses-of-the-pq-headlines) table, and they no longer apply at PQ, so the table gains no row.
 
+`accountable_safety_of_weakSubjectivityPeriod_pq` (pq-orbit-swarm task 485) restores the literal form at PQ, with the current core as the trusted set and the core's stake as the total, both from one `getAttestingSet` read at the current epoch.
+It is a model-level statement under an assumed `change` premise, as on master, weaker than task 415's run theorems, and its premises are not witnessed; it takes `large`, a core stake of at least one increment (1 ETH on mainnet), and changes no statement and not the spec's period.
+
 The leak stake theorems get the same treatment, for the same mismatch of totals.
 `twoThirds_of_effectiveBalance_le` and `twoThirds_of_leak` (`Proofs/Transition/InactivityLeakStake.lean`), `twoThirds_of_leakRun` (`InactivityLeakRun.lean`) and `twoThirds_of_leakRun_start` (`InactivityLeakVoterRun.lean`) compare the voters with `getTotalActiveBalance`, which from PQ is the core and the orbit.
 Two thirds of that need not be two thirds of the core, which is what justification counts.

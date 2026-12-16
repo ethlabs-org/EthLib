@@ -22,6 +22,14 @@ pq-orbit-swarm task 482. No existing statement changes.
 - New (`Proofs/AccountableSafetyPq/WsCertified.lean`): `certified_of_charges`, `windowQueuedCoreExitStake_mono`, `xTermsPq` and `accountable_of_certifiedWindowPq`, a window over which conflicting finality leaves the decayed third of `x`'s core stake accountable, with the tail balance charges bounded by a premise `B` until task 459.
 - New mainnet rows: `coreMainnetAt`, `certifiesMainnet`, `certifiedWindow_mainnet`, `gloasWeightedChurn_ring`, `balanceChurnPeriod_ring_mainnet` and `certifiedWindow_vs_period_mainnet`.
 
+### The weak subjectivity safety theorem at PQ, with the core as the trusted set
+
+pq-orbit-swarm task 485.
+
+- New: `accountable_safety_of_weakSubjectivityPeriod_pq` (`Proofs/Transition/WeakSubjectivitySafety.lean`): from PQ, with the current core as the trusted set and its stake as the total, under an assumed `change` premise as before PQ.
+  It is a model-level statement, weaker than task 415's run theorems; its premises are not witnessed.
+- No existing statement changes.
+
 ### A quorum's own voters are credited in the drift of accountable safety
 
 pq-orbit-swarm task 479. No existing statement changes.
