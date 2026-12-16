@@ -9,6 +9,68 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The accountable stake still unwithdrawable when a conflict appears (pq-orbit-swarm task 488)
+
+**At c = 3, the accountable stake that is still slashed or not yet withdrawable on the left branch at the later finalization falls below 23.33% at both reference states: at least 22.01% of core stake at a capped ring (W = 860) and 20.45% with a 32 ETH orbit (W = 967).**
+These figures come before the weighted observed terms, the queue at `x`, the carry and the exited keys' fall.
+They are a limit that holds at c = 3: the tight constant is 3 when the drift is read at the justified checkpoints, and 1 when it is read over the window, as `derivedDrift` reads it ([below](#the-constant-on-the-exited-stake)).
+At c = 1 the capped ring would stay above 23.33%, at 24.11%.
+The exposure is inherited in shape, since mainnet's period has the same one, so it is not a finding against the specification.
+
+**Status: proved; premises not yet witnessed (pq-orbit-swarm task 438).**
+
+The theorems in [WsUnwithdrawn](EthLib/Consensus/Proofs/AccountableSafetyPq/WsUnwithdrawn.lean) take the premises of `accountable_share_direct`, with E the later finalized epoch. Each concludes its bound, or hash evidence, or a legacy key collision.
+
+```text
+accountable_unwithdrawn_share:
+  T ≤ 3 · stake_x(unwithdrawnAccountableKeys E) + directChargesPq W + directObservedPq
+      + 3 · stake_x(exitedAccountableKeys E)
+
+exitedAccountable_le:
+  Σ_{k ∈ exitedAccountableKeys E} exitPrice k
+    ≤ 2 · MAX_EFFECTIVE_BALANCE_ELECTRA
+      + (E − MIN_VALIDATOR_WITHDRAWABILITY_DELAY − (epoch(x) + MAX_SEED_LOOKAHEAD))
+          · (pinExitChurn + pinConsolidationChurn)
+      + pinCarryExcess x + windowQueuedCoreExitStake x (E − MIN_VALIDATOR_WITHDRAWABILITY_DELAY)
+
+accountable_unwithdrawn_share_exited:
+  T ≤ 3 · stake_x(unwithdrawnAccountableKeys E) + directChargesPq W + directObservedPq
+      + 3 · (exitedChurnPq (exitedEpochs x E) + pinCarryExcess x
+             + windowQueuedCoreExitStake x (E − MIN_VALIDATOR_WITHDRAWABILITY_DELAY))
+      + 3 · exitedFall
+```
+
+- **The split.** `unwithdrawnAccountableKeys` holds the accountable keys whose position at the left end `a` is slashed or has a withdrawable epoch after E. `exitedAccountableKeys` holds those whose position there is unslashed and withdrawable by E. Both need a position at `a`, so neither set is vacuously large. `accountableKeys_subset` shows that the two cover the accountable keys, since a reference key of `x` keeps its position along the tail.
+- **c = 3** is `accountable_share_direct` with that split. No existing statement changes.
+- **The exits are bounded by both churns.** An exited key is unslashed at `a` and withdrawable by E, so its exit waits the delay and lands by E − `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`. Its position is active at `x`'s epoch, which rules out the `PqUnqueuedExit` cases (`exitedKey_cases`). If `x` already queued it, it is in `windowQueuedCoreExitStake`. If the left tail booked it, the booking lands after `x`'s epoch and the lookahead (`exit_after_lookahead`) and pays the exit or the consolidation churn of those epochs, by `Run.windowBookings_le_upTo`. That theorem states the private open-epoch bound of `WindowExits.lean` for any last landing epoch, which may be after the tail's end.
+- **Exit churn alone is the unsound reading.** A consolidation's source also becomes withdrawable, through the consolidation churn. The register's figure of 512 · 860 ETH counts the exit churn only. `exitOnlyShare_mainnet` evaluates that reading (23.05% and 21.68%) only to name it.
+- **The price is the booked price, not `minWeight`.** `exitPrice` is the left tail's departure charge for the key's position: the effective balance just before the step that books the exit. A key that `x` already queued keeps its weight at `x`. The window bound bounds charges, and `minWeight` is at most a charge only when a held core still has the key at its booking (`minWeight_sum_le_booked`). A key can leave the held cores first: it is outside `x`'s next core, or an update pops it. At `minWeight`, the bound would also need the ledger's popped stake and `stake(refKeys x \ nextRefKeys x)`, as `departures_le` does.
+- **The fall term is charged on its own.** `exitedFall` is the exited keys' fall from their weight at `x` to their exit price. For a key held at its booking, it is at most the key's fall to its least held price. `refKeys_fall_le` bounds that fall by the key's penalties and partial withdrawals in the tail's replay, the window term and its opening deficit at `x`. Those are the terms `fallChargesAt` (inside `directObservedPq` through the tail balance charges), `openingDeficit` (in `directObservedPq`) and the window term (in `directChargesPq`). The drift bound already spends them at weight 4 on the falls of every unslashed reference key, so `exitedFall` is not absorbed there and is charged again, at weight 3. It stays unpriced until pq-orbit-swarm task 459.
+- **The queue at `x` and the carry are named terms.** Pq-orbit-swarm task 489 item 1 bounds the queue. Both are set to 0 in the rows below, and the queue term is charged here once more, beside its weight-4 use in `directObservedPq`.
+- **E is below the far future**, from the run invariant (`finalized ≤ current epoch`), which `exitedAccountable_le` needs so that a withdrawable epoch at most E is not the far future.
+
+### The constant on the exited stake
+
+The register's control, three keys of weight 1 with quorums {A, B} and {B, C} where B exits on the left after its votes, reads the drift as 1. That matches neither reading of the drift, which counts a joining key once and a leaving key twice in both.
+
+- **Read at the justified checkpoints' sets**, as `Models.Ffg.accountable_safety_of_change` reads it, a key that leaves after its last counted vote adds no drift. The three keys then need `3 ≤ 3 · 0 + 2 · 0 + c · 1`, so **c = 3 is tight** in that model. The first two controls in the module check this: the three keys fail at c = 0 and c = 2 and hold at c = 3, and weights (1, 1, 2, 2) with quorums {2, 3} and {0, 1, 2} fail at c = 2 with an exited key of weight 2.
+- **Read at every state of the window**, as `derivedDrift` reads it up to E + 1, the exited key's departure is in the left drift. Then the three keys hold at c = 0, which the third control checks. An instance with weights (3, 1, 3, 6, 5) needs **c = 1**: the right branch drops key 0 before its quorum {1, 2, 3}, the left quorum is {0, 1, 2, 4}, and key 2 exits on the left after voting, so `18 ≤ 3 · 1 + 2 · 6 + c · 3`. The fourth control checks it.
+- **c = 1 suffices in the window reading**, by an argument not checked in Lean. With each drift read at its quorum's state, the two quorums give `T ≤ 3 · acc + dL + dR`. An exited key of the left quorum adds twice its stake to the left drift after its vote, so `2 · max(DL, DR) ≥ dL + dR + 2 · exited`, and `T ≤ 3 · unw + 2 · max(DL, DR) + exited`.
+- **A small-instance search agrees.** It covered every instance up to 6 keys with weights 1 or 2 and up to 5 keys with weights 1 to 3, and random instances of 5, 6 and 7 keys with weights up to 6, 5 and 4. The script is not committed. No instance needs c above 3 in the checkpoint reading, or above 1 in the window reading.
+- **What a constant below 3 needs inside `accountable_safety`'s proof.** The proof would have to bound `T` by the per-quorum sum of the two drifts, not twice the larger observed drift. It would also have to show that an exited accountable key's departure after its vote is among the states the left drift observes. That re-proof is not attempted here.
+
+### Mainnet figures
+
+Decided from `Config.mainnet` and `Preset.mainnet` (`unwithdrawnShare_mainnet`, `unwithdrawnShare_c1_mainnet`, `exitOnlyShare_mainnet`). The exits land in the window less one epoch, the 256-epoch delay and the 4-epoch lookahead: 599 and 706 epochs.
+The queue at `x`, the carry, the observed terms and `exitedFall` are 0 in every row.
+
+| Reference state | W | Exited bound, both churns | c = 3 | c = 1 | Exit churn alone, c = 3 (unsound) |
+| --- | --- | --- | --- | --- | --- |
+| Capped ring | 860 | 599 · 768 + 4,096 = 464,128 ETH | at least 22.01% | at least 24.11% | 23.05% |
+| 32 ETH orbit | 967 | 706 · 768 + 4,096 = 546,304 ETH | at least 20.45% | at least 22.93% | 21.68% |
+
+Against 23.33%, both c = 3 rows fall below. At c = 1 the capped ring stays above and the 32 ETH orbit does not.
+
 ## The departure churns count from each queue's opening epoch (pq-orbit-swarm task 483)
 
 **Status: proved. No existing statement changes, and the readers take the premises of `accountableDriftBoundPq`.**
@@ -1339,6 +1401,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 
 | [Accountable votes bound withdrawable epochs](#an-accountable-keys-votes-bound-its-positions-withdrawable-epochs-pq-orbit-swarm-task-481) (pq-orbit-swarm task 481) | `accountable_slashable_after_vote` | not yet witnessed; `fullPeriodRoom_mainnet` checks arithmetic only |
+| [Unwithdrawn accountable stake](#the-accountable-stake-still-unwithdrawable-when-a-conflict-appears-pq-orbit-swarm-task-488) (pq-orbit-swarm task 488) | `accountable_unwithdrawn_share`, `exitedAccountable_le`, `accountable_unwithdrawn_share_exited` | not yet witnessed; the premises are those of `accountable_share_direct`. The controls on `Models.stake` and the mainnet rows check arithmetic only |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
 
