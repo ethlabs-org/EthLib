@@ -4004,6 +4004,32 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
       ∑ k ∈ B, (minWeight tail k).getD 0 + ∑ k ∈ P, (minWeight tail k).getD 0
   omega
 
+
+open Classical in
+/-- **The leaving part of the membership drift is twice one sum over leaving keys.**
+
+The departed reference keys of `x` and the boundary keys of `y` are disjoint.
+
+Each of them is a recent key of `x` or a boundary key of `y`, as `leavingAdmitted_sum_le` asks. -/
+theorem leaveDrift_eq {x y : ForkedBeaconState preset} (tail : Run config checks x y) :
+    2 * (∑ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
+        (· ∉ recentRefKeys y.state), (minWeight tail k).getD 0) +
+      2 * (∑ k ∈ recentRefKeys y.state \ refKeys y.state, (minWeight tail k).getD 0) =
+      2 * ∑ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
+          (· ∉ recentRefKeys y.state) ∪ (recentRefKeys y.state \ refKeys y.state),
+        (minWeight tail k).getD 0 ∧
+    ∀ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
+          (· ∉ recentRefKeys y.state) ∪ (recentRefKeys y.state \ refKeys y.state),
+      k ∈ recentRefKeys x.state ∨ k ∈ recentRefKeys y.state \ refKeys y.state := by
+  refine ⟨?_, fun k mem => ?_⟩
+  · -- A departed key is no recent key of `y`; a boundary key is one.
+    rw [Finset.sum_union, Nat.mul_add]
+    exact Finset.disjoint_left.mpr fun k dep bnd =>
+      (Finset.mem_filter.mp dep).2 (Finset.mem_sdiff.mp bnd).1
+  · rcases Finset.mem_union.mp mem with dep | bnd
+    · exact .inl (refKeys_subset_recentRefKeys _
+        (Finset.mem_filter.mp (Finset.mem_filter.mp dep).1).1)
+    · exact .inr bnd
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
