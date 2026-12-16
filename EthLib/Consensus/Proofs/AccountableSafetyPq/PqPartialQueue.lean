@@ -183,7 +183,9 @@ Its recorded events pay the positions `P` partial withdrawals.
 
 Those payments are at most the amounts of the entries it removes.
 
-Each position of `P` fits a 64-bit index. -/
+Each position of `P` fits a 64-bit index.
+
+Any set of positions of a registry within `VALIDATOR_REGISTRY_LIMIT`, 2^40 on mainnet, meets it. -/
 theorem Run.partialQueue_paid_pq {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (pq : .pq ≤ x.fork) (exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
