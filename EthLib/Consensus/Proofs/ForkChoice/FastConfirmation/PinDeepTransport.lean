@@ -791,4 +791,35 @@ theorem isActiveAt_previous_eq_false_of_not_upcoming {fork : Fork} (z : BeaconSt
     rw [notUp] at up
     cases up
 
+/-- **From PQ, unslashed keys fall at an end by at most its fall part, if only upcoming ones fall.**
+
+The upcoming keys fall by at most the end's falls, read at its own fixed epoch.
+
+The others keep their effective balance across the end. -/
+theorem endFall_le_deepFallPart {g z' : ForkedBeaconState preset} {z fin : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, z⟩)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z).toNat + 1)
+    (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (keys : Finset ValidatorIndex) (parts : ReserveParts)
+    (clean : ∀ v ∈ keys,
+      ((z'.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false)
+    (kept : ∀ v ∈ keys, pinUpcomingAt z (activityFixedEpoch z) v.toNat = false →
+      effectiveAt ⟨.pq, z⟩ v.toNat ≤ effectiveAt z' v.toNat) :
+    ∑ v ∈ keys, (effectiveAt ⟨.pq, z⟩ v.toNat - effectiveAt z' v.toNat) ≤
+      deepFallPart config fin z parts := by
+  rw [← Finset.sum_filter_add_sum_filter_not keys
+    (fun v => pinUpcomingAt z (activityFixedEpoch z) v.toNat = true)]
+  have idle : ∑ v ∈ keys.filter (fun v => ¬pinUpcomingAt z (activityFixedEpoch z) v.toNat = true),
+      (effectiveAt ⟨.pq, z⟩ v.toNat - effectiveAt z' v.toNat) = 0 :=
+    Finset.sum_eq_zero fun v member => by
+      obtain ⟨inKeys, notUp⟩ := Finset.mem_filter.mp member
+      exact Nat.sub_eq_zero_of_le (kept v inKeys (by simpa using notUp))
+  rw [idle, Nat.add_zero]
+  exact PinBranchDrift.pinEndFall_le_falls (Nat.le_refl _) genesis history ok .nil rfl next
+    within bands withdrawDelay caps window delays (fun v member => (Finset.mem_filter.mp member).2)
+    (fun v member => clean v (Finset.mem_filter.mp member).1)
+
 end EthLib.Consensus.Models.Network
