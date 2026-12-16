@@ -154,7 +154,7 @@ def test_validator_pq_registration_request_other_layouts(size):
 
 # The two predeploy records of the Heze unit test of the validator PQ registration request.
 # Heze ccfa50275: the self-registration carries 80 bytes of data. The consolidation
-# encodes its target after 32 zero bytes. The roots follow from the four SSZ field roots.
+# encodes its target after 32 zero bytes. The Heze pyspec at ccfa50275 confirms both roots.
 PREDEPLOY_RECORDS = [
     (
         b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 80 + b"\x34\x12",

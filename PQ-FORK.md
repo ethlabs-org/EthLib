@@ -34,10 +34,15 @@ The list model `admits` takes decoded indices and normalized data, not raw reque
 
 ```text
 request_eq, request_rejected, request_accepted, request_appends, request_overwrites,
+request_rejected_of_threshold_ne_zero, SourceChecked.admitted,
 admitted_registrations, request_ok_cases, registered_of_live_source:
   old: source and target from separate keys; admit and store request.pqData
   new: resolve the embedded target or the source, check its kind and activity,
        admit and store request.storedData (zero for consolidation)
+
+admits for self-registration, including the selfAdmitted premise of order:
+  old: compare the 40-byte key only with other validators' self-registrations
+  new: compare it with every entry of every other validator, including consolidations
 ```
 
 The consensus transition starts from an execution request. It does not execute the registration predeploy or verify a proof of possession there.

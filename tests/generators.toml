@@ -54,7 +54,9 @@ source = "tests/consensus/large_amounts/README.md"
 imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec, EthLib scenarios"]
-computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
+computes = """
+pytest runs EthLib scenarios against the PQ Python specification of ethlabs-org/consensus-specs, with XMSS in py-lean-pq.
+The README's field permutation re-encodes the six registration-pass states from their 3cfe84014 bytes in ccfa50275 order."""
 version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 3cfe84014 (Heze state order ccfa50275) for the attesting set, withdrawal, signature and registration pass cases, pq-orbit 4f23e3e64 for the xmss verify cases, which 3cfe84014 writes at 40 bytes; py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
@@ -80,7 +82,10 @@ source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vect
 imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec reftests"]
-computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
+computes = """
+pytest runs the PQ tests of ethlabs-org/consensus-specs with --reftests and XMSS in py-lean-pq.
+The README's field permutation re-encodes 27 fork inputs from their 3cfe84014 bytes in ccfa50275 order.
+Only fork_pending_consolidation_into_consolidated_source and fork_ptc_window_matches_smaller_selection differ from the inputs generated at ccfa50275."""
 version = """
 ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 3cfe84014, package eth-consensus-specs 1.7.0-beta.6, except three fork cases at d6491af02; Heze state order ccfa50275
 py-lean-pq 0.24.0b1, with the libraries of its uv.lock"""
