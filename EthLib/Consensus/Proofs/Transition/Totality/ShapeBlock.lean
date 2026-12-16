@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.Totality.Shape
+public import EthLib.Consensus.Proofs.Transition.Trace
 import EthLib.Consensus.Proofs.Frames
 import EthLib.Consensus.Proofs.Mutators
 import EthLib.Consensus.Proofs.Transition.Block
@@ -17,6 +18,7 @@ import EthLib.Consensus.Proofs.Transition.StateTransition
 import EthLib.Consensus.Proofs.Transition.TargetFlags
 import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
 import EthLib.Consensus.Proofs.Transition.ValidatorCaps
+import EthLib.Consensus.Proofs.Transition.ChainRoots
 import EthLib.Consensus.Proofs.Transition.Withdrawals
 
 /-!
@@ -683,5 +685,41 @@ theorem stateTransitionAcross_shaped {fork : Fork} {engine : ExecutionEngine pre
   obtain ⟨run, rfl⟩ := applySignedBlock_steps applied
   exact processBlock_shaped caps run.processedOk
     (advanceSlotsAcross_shaped caps advancedOk shaped)
+
+/-- A genesis state built from deposits has the shape that the epoch steps assume.
+
+It is at Phase 0, so the flags, the scores and the queued consolidations impose nothing.
+
+Its effective balances are within their caps (`Genesis.effectiveBalance_capped`). -/
+theorem Genesis.shaped {g : ForkedBeaconState preset} (genesis : Genesis config checks g) :
+    Shaped g.state := by
+  obtain ⟨fork, state⟩ := g
+  have phase0 : fork = .phase0 := genesis.phase0
+  subst phase0
+  have notAltair : ¬ Fork.altair ≤ Fork.phase0 := by decide
+  have notElectra : ¬ Fork.pectra ≤ Fork.phase0 := by decide
+  exact ⟨genesis.invariant.balancesMatch, fun altair => absurd altair notAltair,
+    fun altair => absurd altair notAltair, fun v member =>
+      UInt64.le_trans (genesis.effectiveBalance_capped v member)
+        (withdrawalMaxEffectiveBalance_le_capBoundAt v),
+    fun electra => absurd electra notElectra⟩
+
+/-- A run from genesis keeps the shape that the epoch steps assume.
+
+Each block keeps it (`processBlock_shaped`), and so does each slot with its upgrades.
+
+The preset caps must be in order (`CapOrder`). -/
+theorem Run.shaped {g x : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (caps : CapOrder preset) (run : Run config checks g x) : Shaped x.state := by
+  induction run with
+  | nil => exact genesis.shaped
+  | snoc _ step held =>
+    cases step with
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact processBlock_shaped caps blockRun.processedOk held
+    | slot ok =>
+      obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+      exact processUpgrades_shaped caps upgraded (advanceSlot_shaped advancedOk held)
 
 end EthLib.Consensus
