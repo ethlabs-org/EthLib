@@ -510,4 +510,77 @@ theorem NoPenaltyFallWhileClean.record {fork : Fork} {i : ℕ}
       omega
     · rfl
 
+/-- **From PQ, a block's replay lowers no key it leaves unslashed at a penalty-type event.**
+
+Before its slashings the replay records no penalty-type event at all.
+
+Its slashings lower no key they leave unslashed, and its attestations keep the slashed flags. -/
+theorem gloasBlockBalanceReplay_noPenaltyFallWhileClean {fork : Fork} (pq : .pq ≤ fork)
+    {s : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {post : DirectSafety.BalanceReplay preset fork}
+    (replayed : DirectSafety.gloasBlockBalanceReplay (config := config) (checks := checks) gloas
+      engine s block = .ok post) (i : ℕ) :
+    NoPenaltyFallWhileClean i post := by
+  simp only [DirectSafety.gloasBlockBalanceReplay, bind_ok_iff] at replayed
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, revealed, revealedOk, voted,
+    votedOk, proposed, proposedOk, slashed, slashedOk, attested, attestedOk, rest⟩ := replayed
+  -- Before the slashings each event is of a source that `penaltyFall` ignores.
+  let Q : DirectSafety.BalanceReplay preset fork → Prop := fun r =>
+    ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0
+  have carry : ∀ {action : BeaconState preset fork →
+      Except TransitionError (BeaconState preset fork)}
+      {a b : DirectSafety.BalanceReplay preset fork}, Q a →
+      DirectSafety.carryBalance action a = .ok b → Q b := by
+    intro action a b held ok
+    simp only [DirectSafety.carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, _, rfl⟩ := ok
+    exact held
+  have paidFree : Q paid := fun e member => by
+    rcases DirectSafety.parentBalanceReplay_sources paidOk e member with old | excess
+    · simp at old
+    · simp [StakeFall.penaltyFall, excess]
+  have headedFree := carry paidFree headedOk
+  have executedFree : Q executed := by
+    simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+      at executedOk
+    obtain ⟨_, -, _, -, rfl⟩ := executedOk
+    intro e member
+    simp only [List.mem_append, List.mem_singleton] at member
+    rcases member with old | rfl
+    · exact headedFree e old
+    · simp [StakeFall.penaltyFall]
+  have revealedFree := carry executedFree revealedOk
+  have votedFree : Q voted := by
+    split at votedOk
+    · exact carry revealedFree votedOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at votedOk
+      exact votedOk ▸ revealedFree
+  -- From the slashings on, the invariant reads the flag at the current state.
+  have startHeld : NoPenaltyFallWhileClean i voted := fun _ => votedFree
+  have proposedHeld : NoPenaltyFallWhileClean i proposed :=
+    foldlM_ok_invariant (fun r => NoPenaltyFallWhileClean i r)
+      (fun r sl r' prior ok => NoPenaltyFallWhileClean.record
+        (fun t okT => (frame_processProposerSlashing okT).toFrame)
+        (fun t okT _ clean => (processProposerSlashing_of_unslashed_after okT clean).2)
+        prior ok) startHeld proposedOk
+  have slashedHeld : NoPenaltyFallWhileClean i slashed :=
+    foldlM_ok_invariant (fun r => NoPenaltyFallWhileClean i r)
+      (fun r sl r' prior ok => NoPenaltyFallWhileClean.record
+        (fun t okT => (frame_processAttesterSlashing okT).toFrame)
+        (fun t okT _ clean => (processAttesterSlashing_of_unslashed_after okT clean).2)
+        prior ok) proposedHeld slashedOk
+  have attestedHeld : NoPenaltyFallWhileClean i attested :=
+    foldlM_ok_invariant (fun r => NoPenaltyFallWhileClean i r)
+      (fun r att r' prior ok => NoPenaltyFallWhileClean.record
+        (fun t okT => frame_processAttestation okT)
+        (fun t _ source => by rcases source with h | h | h <;> cases h)
+        prior ok) slashedHeld attestedOk
+  -- From PQ the block ends with its attestations.
+  split at rest
+  · rename_i before
+    exact absurd pq (Nat.not_le.mpr before)
+  · simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ attestedHeld
+
 end EthLib.Consensus.Models.Network
