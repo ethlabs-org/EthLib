@@ -678,4 +678,26 @@ theorem _root_.EthLib.Consensus.Run.balanceEvents_noPenaltyFall_of_same_epoch
     · simp only [pure, Except.pure, Except.ok.injEq] at rest
       exact rest ▸ priorFree
 
+/-- **From PQ, an in-epoch run charges nothing to a key it leaves unslashed and the queue skips.**
+
+No penalty-type event lowers it.
+
+The queue payments it records are at most what the run counts, which is nothing. -/
+theorem _root_.EthLib.Consensus.Run.charged_eq_zero_of_same_epoch
+    {x y : ForkedBeaconState preset} (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    {v : ValidatorIndex} (clean : (slashedFlagAt y.state v.toNat).getD false = false)
+    (unpaid : run.pinPartialPaid v = 0) :
+    StakeFall.charged v.toNat events = 0 := by
+  have penalties := run.balanceEvents_noPenaltyFall_of_same_epoch pq same high replayed clean
+  have paid := run.partialPaid_le_pinPartialPaid_of_same_epoch pq same high replayed v.toNat
+  rw [UInt64.ofNat_toNat, unpaid] at paid
+  have onlyPaid : events.map (fun e => StakeFall.penaltyFall v.toNat e +
+      StakeFall.partialPaid v.toNat e) = events.map (StakeFall.partialPaid v.toNat) :=
+    List.map_congr_left fun e member => by rw [penalties e member, Nat.zero_add]
+  unfold StakeFall.charged
+  rw [onlyPaid]
+  omega
+
 end EthLib.Consensus.Models.Network
