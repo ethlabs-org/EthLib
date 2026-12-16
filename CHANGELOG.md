@@ -59,6 +59,14 @@ pq-orbit-swarm task 479. No existing statement changes.
 - New: `refKey_fall_le` (`CoreBalance.lean`), the per-key form of `refKeys_fall_le`, which now sums it.
 - New control (`review/pq-ring/PqRing/QuorumCreditControl.lean`): `uniform_fall`, `quorum_tight`, `credit_four_fails` and `credit_two_both_fails`.
 
+### An accountable key's votes bound its positions' withdrawable epochs
+
+pq-orbit-swarm task 481.
+
+- New: `accountable_slashable_after_vote` (`Proofs/AccountableSafetyPq/WsSlashable.lean`): each accountable key has slashing evidence in a tail, or a slashable vote pair. For each vote, the position that cast it under the key has its withdrawable epoch at least its target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or the far future, at the end of the run that accepted it, or its exit epoch is the PQ fork epoch by value (`VoteHeldToDelay`). This bounds the withdrawable epoch; it does not guarantee that a slashing is included.
+- New: `withdrawable_of_accepted`, `withdrawable_of_active` and the mainnet room `fullPeriodRoom_mainnet`.
+- No existing statement changes.
+
 ### Accountable safety over the PQ weak subjectivity period
 
 pq-orbit-swarm task 415. Two readings of `accountableDriftBoundPq`, both proved; each concludes its margin, or hash evidence, or a legacy key collision:
