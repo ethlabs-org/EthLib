@@ -7,6 +7,34 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The core membership law at PQ, on a drift-weighted budget
+
+pq-orbit-swarm task 380, leaf 2 of task 374.
+
+- New: `coreMembershipLawPq : CoreMembershipLawPq` (`Proofs/AccountableSafetyPq/WindowExits.lean`): a tail's `coreMembershipDrift` is at most `coreMembershipBudgetPq x high + openingRotation x + 2 * pinCarryExcess x`.
+  The budget is `coreEntryBankAt x`, one `pinExitChurn` per window epoch, twice two maximal balances and the window's exit and consolidation churns, and twice `windowQueuedCoreExitStake x high`.
+  Its premises add `2 ≤ SLOTS_PER_EPOCH` to those of `CoreMembershipLaw`; it takes no legacy-key premise beyond the shared prefix and no floor on the ring cap.
+- New: `coreMembershipBudgetPq_mainnet`: 2,048 ETH per window epoch and 8,192 ETH once on mainnet, beside the bank and twice the queued exits.
+- New lemmas on the way, among them `coreMembershipDrift_le_of_sameEpoch`, `coreMembershipDrift_le_of_later`, `leavingBooked_le`, `leavingPopped_le`, `nextLeaving_sum_le` and `boundary_subset_of_sameEpoch`.
+- No existing statement changes. `CoreMembershipLaw` and `coreMembershipBudget` keep their statements until task 374 restates them.
+
+### The window exit bound for keys given by their departure charges
+
+pq-orbit-swarm task 474, piece (b) of task 380's step 2.
+
+- New: `Run.windowExitsPartials_le_of_charges` (`Proofs/AccountableSafetyPq/WindowExits.lean`) gives the bound of `Run.windowExitsPartials_le` from departure charges.
+  Each key has a charge of the tail that lands after the epoch of `x` plus the seed lookahead and no later than the epoch of `u`.
+  Nothing is read at `x` for the keys, so a key may be absent from `x`'s registry.
+- New: `Run.windowExitsPartials_le`, derived from it.
+
+### The core ledger's leave side
+
+pq-orbit-swarm task 424, part (b) of task 380's per-tail cover.
+
+- New: `Run.CoreLedger.departed` (`Proofs/ForkChoice/FastConfirmation/CoreChain.lean`): a member of the source's next core outside the state's next core is in some update's read core and outside its written core.
+- New: `Run.CoreLedger.leaves` (`Proofs/ForkChoice/FastConfirmation/PinJointMembership.lean`): from a run from genesis and the ring window, that update either still has the member active at the epoch it writes, or the member is inactive at the run's end from that epoch on.
+  No statement of `Run.CoreLedger` or its producers changes.
+
 ### SHA-256 and SSZ roots that the kernel reduces cheaply
 
 pq-orbit-swarm task 475 adds `Cryptography/Proofs/Hash/Sha256List.lean` and `Serialization/Proofs/Ssz/ListHasher.lean`, for witnesses that check a hash with `decide +kernel`.
