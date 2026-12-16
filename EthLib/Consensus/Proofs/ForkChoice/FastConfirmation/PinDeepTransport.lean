@@ -897,4 +897,33 @@ theorem _root_.EthLib.Consensus.Step.sum_keyEndFallOpen_slot_le {z u : ForkedBea
   simp only [Step.keyEndFallOpen, Step.keyEndFall]
   split <;> (try split) <;> omega
 
+/-- **From PQ, keys' open falls at an end are at most its deep fall part.**
+
+Only the keys whose exit is open at the end's input count.
+
+Those are unslashed after it, and the ones not upcoming keep their effective balance. -/
+theorem sum_keyEndFallOpen_le_deepFallPart {g u : ForkedBeaconState preset}
+    {z fin : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, z⟩)
+    (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u)
+    (next : (getCurrentEpoch u.state).toNat = (getCurrentEpoch z).toNat + 1)
+    (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (keys : Finset ValidatorIndex) (parts : ReserveParts)
+    (clean : ∀ v ∈ keys,
+      (z.validators.data[v.toNat]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) = true →
+        ((u.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false)
+    (kept : ∀ v ∈ keys,
+      (z.validators.data[v.toNat]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) = true →
+        pinUpcomingAt z (activityFixedEpoch z) v.toNat = false →
+          effectiveAt ⟨.pq, z⟩ v.toNat ≤ effectiveAt u v.toNat) :
+    ∑ v ∈ keys, (Step.slot computed).keyEndFallOpen v.toNat ≤
+      deepFallPart config fin z parts :=
+  (Step.sum_keyEndFallOpen_slot_le computed keys).trans
+    (endFall_le_deepFallPart genesis history computed next within bands withdrawDelay caps
+      window delays _ parts
+      (fun v member => clean v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
+      (fun v member => kept v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2))
+
 end EthLib.Consensus.Models.Network
