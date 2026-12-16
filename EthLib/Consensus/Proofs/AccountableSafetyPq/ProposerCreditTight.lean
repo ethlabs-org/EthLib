@@ -1177,6 +1177,16 @@ It gives 273,775.53 ETH at `W = 967`.
 
 The capped ring row uses its own `N = 16,600` and `U = 10`.
 
+Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail.
+
+Their values come from the row's reference registry, which does not bound later candidates.
+
+So the rows are conditional on them.
+
+Only the orbit-balance premise is removed by the `_cap` form.
+
+At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
+
 The 32 ETH orbit row uses its own `N = 1,060,864` and `U = 1,036`.
 
 The 32 ETH orbit row is priced at the cap, 91,934.28 ETH.
