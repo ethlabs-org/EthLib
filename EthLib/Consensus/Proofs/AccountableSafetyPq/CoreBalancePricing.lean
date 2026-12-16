@@ -996,4 +996,62 @@ theorem Run.penalties_sum_le_of_room {checks : SignatureChecks} {g : ForkedBeaco
   exact (pre.registryWithinLimit_of_room (UInt64.le_trans epochs inHorizon)
     fun _ => room).indexable
 
+open DirectSafety.Apriori.Internal in
+/-- From PQ, on a run from genesis, each eligible weight is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+-/
+theorem eligibleWeight_le_max {checks : SignatureChecks} {g m : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (run : Run config checks g m) (caps : CapOrder preset)
+    (pq : .pq ≤ m.fork) (j : Nat) :
+    eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  unfold eligibleWeight
+  split
+  · rename_i v found
+    split
+    · have capped := run.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found)
+      rw [capMaxAt_of_pq pq] at capped
+      exact UInt64.le_iff_toNat_le.mp capped
+    · exact Nat.zero_le _
+  · exact Nat.zero_le _
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **(2), unslashed `_card` form: `E` is `S.card · MAX_EFFECTIVE_BALANCE_ELECTRA`.**
+
+It is `Run.penalties_sum_le_of_room` with the eligible weight bounded by the caps. -/
+theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconState preset}
+    {x y : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : getCurrentEpoch y ≤ horizon)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v.toNat < x.validators.data.size)
+    (unslashed : ∀ v ∈ S, slashedFlagAt y v.toNat ≠ some true)
+    {bound : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
+    {T U : Nat} (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
+      (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+          epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
+        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U
+          bound (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+            epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
+  refine Run.penalties_sum_le_of_room genesis history tail lookahead room inHorizon replayed S
+    inside unslashed scored positive atLeastOne ?_ floor uplift
+  intro m pre _ _
+  have late : .pq ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
+  calc ∑ v ∈ S, eligibleWeight m.state v.toNat
+      ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        Finset.sum_le_sum fun v _ =>
+          eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
+    _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        rw [Finset.sum_const, smul_eq_mul]
+
 end EthLib.Consensus
