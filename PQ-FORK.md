@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The penalties of any validators over a PQ tail are priced a priori (pq-orbit-swarm task 459)
 
-**Status: in progress; the penalty, proposer and whistleblower sums are proved, the credit and partial sums are not yet.**
+**Status: the penalty sum for unslashed positions, the proposer credits and the whistleblower credits are proved; the slashed positions' penalties, the credit sum and the partial-withdrawal sum are not.**
 `Run.penalties_sum_le` (`AccountableSafetyPq/CoreBalancePricing.lean`) bounds `∑ v ∈ S, StakeFall.penalties v events` over a tail from `x` on a run from genesis, for any set `S` of validators unslashed at the tail's end, by `n · epochPenaltyPrice E O T U bound n`, where `n` counts the epochs crossed.
 `Run.penalties_sum_le_of_room` reads the registry bound from the anchor's room, and `Run.penalties_sum_le_card` sets `E` and `O` to `K · MAX_EFFECTIVE_BALANCE_ELECTRA` for `K = S.card`.
 
