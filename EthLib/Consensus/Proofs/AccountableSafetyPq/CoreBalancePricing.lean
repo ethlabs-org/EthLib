@@ -1838,4 +1838,127 @@ theorem slot_flagSum {checks : SignatureChecks} {z y : ForkedBeaconState preset}
     rw [same, cachedFlags.1, cachedFlags.2]
     omega
 
+/-! ## Proposer credits over a run -/
+
+/-- The weight of a state's two lists of flags, and zero before Altair. -/
+def flagsAt (m : ForkedBeaconState preset) (base : Nat → Nat) (count : Nat) : Nat :=
+  if h : .altair ≤ m.fork then recentFlagSum m.state h base count else 0
+
+/-- The weight of a state's previous list of flags, and zero before Altair. -/
+def previousFlagsAt (m : ForkedBeaconState preset) (base : Nat → Nat) (count : Nat) : Nat :=
+  if h : .altair ≤ m.fork then flagSumOf base count (m.state.previousEpochParticipation h) else 0
+
+open DirectSafety in
+/-- What a step's reward events credit the positions `S`: those of a block, and none of a slot.
+
+An epoch's reward events pay the attesters, not a proposer, so a slot counts none. -/
+noncomputable def Step.blockRewardCredits {checks : SignatureChecks} (S : Finset Nat)
+    {z y : ForkedBeaconState preset} (step : Step config checks z y) : Nat :=
+  match step with
+  | .block engine signed due ok =>
+    ((((Step.block engine signed due ok).balanceEvents.toOption.getD []).filter
+      fun e => decide (e.source = .rewards)).map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum
+  | .slot _ => 0
+
+/-- What a run's blocks' reward events credit the positions `S`. -/
+noncomputable def Run.blockRewardCredits {checks : SignatureChecks} (S : Finset Nat)
+    {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre step => Run.blockRewardCredits S pre + Step.blockRewardCredits S step
+
+open DirectSafety in
+/-- **From PQ, a run's block reward credits to `S`, times 448, are paid by the flags they set.**
+
+Each epoch boundary crossed drops one previous list, at most `L`.
+
+At each state that splits the run, `base` bounds the attester rewards read there.
+
+There the members of the attesting sets are active, and each flag list has one entry per validator.
+-/
+theorem Run.blockRewardCredits_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (S : Finset Nat)
+    (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count)
+    {L : Nat}
+    (held : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      BlockCredits.Reads m.state base ∧ BlockCredits.MembersActive m.state ∧
+        ParticipationMatches m.state ∧ previousFlagsAt m base count ≤ L) :
+    Run.blockRewardCredits S run * 448 + flagsAt x base count ≤
+      flagsAt y base count + (epochAt y - epochAt x) * L := by
+  induction run with
+  | nil => simp [Run.blockRewardCredits]
+  | @snoc z w pre step ih =>
+    have prior := ih (fun pre' rest' same => held pre' (rest'.snoc step) (by rw [same]; rfl))
+    have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pqZ
+    obtain ⟨readsZ, membersZ, sizedZ, boundZ⟩ := held pre (Run.nil.snoc step) rfl
+    have xz := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have zw := (Run.nil.snoc step).chainSteps
+    have zwEpoch := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps zw)
+    simp only [Run.blockRewardCredits]
+    cases step with
+    | @block f s t engine signed due ok =>
+      have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pqZ
+      obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
+      have replay := Step.balanceEvents_block_gloas gloas replayed
+      have paid := block_rewards_le_flags pqZ gloas engine signed.message replay S fits base big
+        readsZ membersZ sizedZ
+      have same : epochAt (⟨f, t⟩ : ForkedBeaconState preset) = epochAt ⟨f, s⟩ := by
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        simp only [epochAt, getCurrentEpoch, (frame_processBlock blockRun.processedOk).slot]
+      have credit : Step.blockRewardCredits S (Step.block engine signed due ok) =
+          (((events.filter fun e => decide (e.source = .rewards)).map
+            fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum) := by
+        simp only [Step.blockRewardCredits, replayed, Except.toOption, Option.getD_some]
+      rw [credit, same]
+      have flagsS : flagsAt (⟨f, s⟩ : ForkedBeaconState preset) base count =
+          recentFlagSum s altairZ base count := by
+        simp [flagsAt, altairZ]
+      have flagsT : flagsAt (⟨f, t⟩ : ForkedBeaconState preset) base count =
+          recentFlagSum t altairZ base count := by
+        simp [flagsAt, altairZ]
+      rw [flagsS] at prior
+      rw [flagsT]
+      generalize ((events.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = A at paid ⊢
+      generalize recentFlagSum s _ base count = R0 at paid prior
+      generalize recentFlagSum t _ base count = R1 at paid ⊢
+      generalize Run.blockRewardCredits S pre = B at prior ⊢
+      generalize (epochAt (⟨f, s⟩ : ForkedBeaconState preset) - epochAt x) * L = E at prior ⊢
+      generalize flagsAt x base count = F at prior ⊢
+      calc (B + A) * 448 + F = (B * 448 + F) + A * 448 := by ring
+        _ ≤ (R0 + E) + A * 448 := Nat.add_le_add_right prior _
+        _ = (A * 448 + R0) + E := by ring
+        _ ≤ R1 + E := Nat.add_le_add_right paid _
+    | slot ok =>
+      obtain ⟨late, d, drop, small, inside⟩ := slot_flagSum ok pqZ sizedZ base count
+      have altairW : .altair ≤ w.fork := Nat.le_trans (by decide) late
+      have drop' : recentFlagSum z.state altairZ base count ≤
+          recentFlagSum w.state altairW base count + d := drop
+      have small' : d ≤ flagSumOf base count (z.state.previousEpochParticipation altairZ) := small
+      have flagsZ : flagsAt z base count = recentFlagSum z.state altairZ base count := by
+        simp [flagsAt, altairZ]
+      have flagsW : flagsAt w base count = recentFlagSum w.state altairW base count := by
+        simp [flagsAt, altairW]
+      have prevZ : previousFlagsAt z base count =
+          flagSumOf base count (z.state.previousEpochParticipation altairZ) := by
+        simp [previousFlagsAt, altairZ]
+      rw [prevZ] at boundZ
+      rw [flagsZ] at prior
+      rw [flagsW]
+      simp only [Step.blockRewardCredits, Nat.add_zero]
+      have succ := (Step.slot ok).chainStep.epoch_le_succ
+      by_cases moved : epochAt w = epochAt z
+      · rw [inside moved] at drop'
+        rw [moved]
+        omega
+      · have next : epochAt w = epochAt z + 1 := by simp only [epochAt] at moved ⊢; omega
+        have more : (epochAt z - epochAt x) * L + L = (epochAt w - epochAt x) * L := by
+          rw [next, ← Nat.succ_mul]
+          congr 1
+          simp only [epochAt] at xz ⊢
+          omega
+        omega
+
 end EthLib.Consensus
