@@ -1377,4 +1377,14 @@ theorem finIdleFall_crossSum_le {g y : ForkedBeaconState preset} {fin : BeaconSt
       · exact Nat.zero_le _
   split <;> split at total <;> omega
 
+/-- The queue's amount due for a key by the call's next epoch is `pinPartialDueAmount`. -/
+theorem dueAmount_eq_pinPartialDueAmount (pulled fin : BeaconState preset .pq)
+    (v : ValidatorIndex) :
+    PinPartialQueue.dueAmount ((getCurrentEpoch pulled).toNat + 1) v
+        (fin.pendingPartialWithdrawals (by decide)).data.toList =
+      pinPartialDueAmount pulled fin v.toNat := by
+  unfold PinPartialQueue.dueAmount pinPartialDueAmount pinPartialsDue
+  simp only [show Fork.pectra ≤ Fork.pq from by decide, ↓reduceDIte, List.filter_filter]
+  congr 2
+
 end EthLib.Consensus.Models.Network
