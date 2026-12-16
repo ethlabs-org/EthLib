@@ -304,8 +304,9 @@ private theorem appliedDeposits_appended_sum {f : Fork} {s : BeaconState preset 
     obtain ⟨p, others, atP, place⟩ := applyPendingDeposit_single_balance step matched
     have one := sum_le_add_single ((Finset.range N).filter (s.validators.data.size ≤ ·)) others atP
     have later := appliedDeposits_appended_sum N rest u1 w matched1 same1 ok
-    -- A deposit to a key that some validator had at the start raises a balance before `n`.
-    have charged : (if p ∈ (Finset.range N).filter (s.validators.data.size ≤ ·) then d.amount.toNat else 0) ≤
+    -- A deposit to a key that some validator had at the start raises a balance before its size.
+    have charged : (if p ∈ (Finset.range N).filter (s.validators.data.size ≤ ·) then
+          d.amount.toNat else 0) ≤
         (if (depositTargetPosition s d.pubkey d.withdrawalCredentials == none) = true then
           d.amount.toNat else 0) := by
       cases atS : depositTargetPosition s d.pubkey d.withdrawalCredentials with
