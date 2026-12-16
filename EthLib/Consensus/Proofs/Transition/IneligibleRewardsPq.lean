@@ -86,6 +86,22 @@ theorem scaleOrbitDeltas_getD_zero {state : BeaconState preset fork} (pq : .pq �
   subst done
   exact ⟨scale_getD_zero rewardsOk holds.1, scale_getD_zero penaltiesOk holds.2⟩
 
+/-- Scaling the orbit's deltas keeps a zero reward at zero, whatever the penalty. -/
+theorem scaleOrbitDeltas_reward_getD_zero {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    {deltas scaled : Array Gwei × Array Gwei}
+    (ok : scaleOrbitDeltas state pq deltas = .ok scaled) {j : Nat}
+    (reward : deltas.1.getD j 0 = 0) : scaled.1.getD j 0 = 0 := by
+  unfold scaleOrbitDeltas at ok
+  obtain ⟨set, -, folded⟩ := bind_ok_iff.mp ok
+  rw [← Array.foldlM_toList] at folded
+  refine foldlM_keeps (fun d : Array Gwei × Array Gwei => d.1.getD j 0 = 0)
+    _ (fun acc index res computed holds => ?_) _ deltas scaled reward folded
+  obtain ⟨rewards, rewardsOk, rest⟩ := bind_ok_iff.mp computed
+  obtain ⟨penalties, -, done⟩ := bind_ok_iff.mp rest
+  simp only [pure, Except.pure, Except.ok.injEq] at done
+  subst done
+  exact scale_getD_zero rewardsOk holds
+
 /-- From PQ, the rewards and penalties keep the balance of a validator that is not eligible.
 
 Its flag deltas and its inactivity deltas are zero, and scaling keeps them zero. -/
@@ -146,5 +162,84 @@ theorem processRewardsAndPenalties_balance_of_ineligible_pq {state after : Beaco
   have value := (balances i).1 inside
   rw [read, Option.map_some, unchanged _ zero] at value
   exact value
+
+/-- **From PQ, the rewards and penalties do not raise the balance of a slashed validator.**
+
+A slashed validator is outside every set of unslashed participants, so each flag reward is zero.
+
+Scaling keeps those rewards zero, and the inactivity deltas hold no reward.
+
+Only penalties remain, and a penalty stops the balance at zero. -/
+theorem processRewardsAndPenalties_balance_le_of_slashed_pq
+    {state after : BeaconState preset fork}
+    (pq : .pq ≤ fork) (indexable : state.RegistryIndexable)
+    (ok : processRewardsAndPenalties config state = .ok after) {i : Nat}
+    (inside : i < state.validators.data.size)
+    (slashed : state.validators.data[i].slashed = true) {b : Gwei}
+    (read : state.balances.data[i]? = some b) :
+    ∃ b', after.balances.data[i]? = some b' ∧ b'.toNat ≤ b.toNat := by
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · obtain rfl := Except.ok.inj ((processRewardsAndPenalties_genesis config genesis).symm.trans ok)
+    exact ⟨b, read, Nat.le_refl _⟩
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨raw, flags, inactivity, rawOk, scaledOk, -, inactivityOk, balances⟩ :=
+    processRewardsAndPenalties_balances_of_altair altair genesis ok
+  have index : i.toUInt64.toNat = i := by
+    unfold BeaconState.RegistryIndexable at indexable
+    have size : UInt64.size = 2 ^ 64 := rfl
+    exact UInt64.toNat_ofNat_of_lt' (by omega)
+  -- The validator is outside every set of unslashed participants.
+  have outside : ∀ {flagIndex : UInt64} {epoch : Epoch} {participating : List ValidatorIndex},
+      getUnslashedParticipatingIndices state altair flagIndex epoch = .ok participating →
+      i.toUInt64 ∉ participating := by
+    intro _ _ _ computed member
+    obtain ⟨-, ⟨validator, found, unslashed⟩, -⟩ :=
+      mem_getUnslashedParticipatingIndices computed _ member
+    rw [getValidator_eq_ok_iff, index, Array.getElem?_eq_getElem inside,
+      Option.some.injEq] at found
+    rw [← found, slashed] at unslashed
+    exact Bool.noConfusion unslashed
+  -- Each raw flag reward is zero at the validator, and so is its scaled form.
+  have rawZero : ∀ delta ∈ raw, delta.1.getD i 0 = 0 := by
+    intro delta member
+    obtain ⟨flag, _, computed⟩ := mapM_ok_mem rawOk _ member
+    obtain ⟨participating, _, _, _, participatingOk, _, _, _, entries⟩ :=
+      getFlagIndexDeltas_getD indexable computed
+    obtain ⟨eligible, -, empty, present⟩ := entries i inside
+    cases eligible
+    · exact (empty rfl).1
+    · obtain ⟨_, _, -, absent⟩ := present rfl
+      exact (absent (outside participatingOk)).1
+  have zero : ∀ delta ∈ flags ++ [inactivity], delta.1.getD i 0 = 0 := by
+    intro delta member
+    rcases List.mem_append.mp member with flag | last
+    · obtain ⟨source, sourceIn, computed⟩ := mapM_ok_mem (scaledOk pq) _ flag
+      exact scaleOrbitDeltas_reward_getD_zero pq computed (rawZero source sourceIn)
+    · obtain rfl := List.mem_singleton.mp last
+      obtain ⟨_, _, entries⟩ := getInactivityPenaltyDeltas_getD_of_altair altair indexable
+        inactivityOk
+      obtain ⟨_, _, reward, _⟩ := entries i inside
+      exact reward
+  have lowered : ∀ (ds : List (Array Gwei × Array Gwei)) (start : Gwei),
+      (∀ d ∈ ds, d.1.getD i 0 = 0) →
+      (ds.foldl (fun balance delta =>
+        saturatingSub (balance + delta.1.getD i 0) (delta.2.getD i 0)) start).toNat ≤
+        start.toNat := by
+    intro ds
+    induction ds with
+    | nil => exact fun _ _ => Nat.le_refl _
+    | cons d ds ih =>
+      intro start empty
+      simp only [List.foldl_cons, empty d List.mem_cons_self, UInt64.add_zero]
+      refine Nat.le_trans (ih _ (fun d member => empty d (List.mem_cons_of_mem _ member))) ?_
+      unfold saturatingSub
+      split
+      · rename_i lt
+        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt lt)]
+        omega
+      · simp
+  have value := (balances i).1 inside
+  rw [read, Option.map_some] at value
+  exact ⟨_, value, lowered _ _ zero⟩
 
 end EthLib.Consensus

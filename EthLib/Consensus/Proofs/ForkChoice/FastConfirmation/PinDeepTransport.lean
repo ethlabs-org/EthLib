@@ -1,0 +1,900 @@
+module
+
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointInflow
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
+import EthLib.Consensus.Proofs.StakeFall.Window
+import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
+
+/-!
+# The end transport past depth 4
+
+This is a piece of the deep pin producer (pq-orbit-swarm task 350, part 2).
+
+The deep end bounds charge each end its kept rise and falls at its own fixed epoch.
+
+`PinDeepEndsTransport` bounds those parts by the call's, so the weighted ends meet the call.
+-/
+
+@[expose] public section
+
+namespace EthLib.Consensus.Models.Network
+
+open Base Uint64 Models DirectSafety
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- **A run's weighted deep end parts are at most the call's, weight by weight.**
+
+At each epoch end of the run, the end's own kept rise and falls are at most the call's parts.
+
+So each weighted sum is at most the call's part times the weights of the epochs the run crosses. -/
+theorem runDeepEndParts_le_call (fin : BeaconState preset .pq) (windowEnd : Epoch)
+    (callParts : ReserveParts) (wRise wFall : ℕ → ℕ) {x y : ForkedBeaconState preset}
+    (run : Run config checks x y)
+    (bound : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        (pinEndGainLoss config z fin (activityFixedEpoch z)).keptRise ≤ callParts.keptRise ∧
+          (pinEndGainLoss config z fin (activityFixedEpoch z)).falls ≤ callParts.falls) :
+    PinBranchDrift.runEndPartWeightedAt config fin windowEnd (deepRestPart config fin) wRise
+        run ≤
+        (∑ k ∈ Finset.range ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat),
+          wRise k) * callParts.keptRise ∧
+      PinBranchDrift.runEndPartWeightedAt config fin windowEnd (deepFallPart config fin) wFall
+        run ≤
+        (∑ k ∈ Finset.range ((getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat),
+          wFall k) * callParts.falls :=
+  ⟨PinBranchDrift.runEndPartWeightedAt_le_sum_mul fin windowEnd _ wRise _ run
+      fun z u computed member crossing => (bound z u computed member crossing).1,
+    PinBranchDrift.runEndPartWeightedAt_le_sum_mul fin windowEnd _ wFall _ run
+      fun z u computed member crossing => (bound z u computed member crossing).2⟩
+
+/-- A step's departure charge reads the key's effective balance at the step's input. -/
+theorem _root_.EthLib.Consensus.Step.departureCharge_amount {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) {c : DirectSafety.DepartureCharge}
+    (member : c ∈ step.departureCharges) : c.amount = effectiveAt x c.index := by
+  unfold Step.departureCharges at member
+  obtain ⟨⟨v, i⟩, inList, hit⟩ := List.mem_filterMap.mp member
+  rw [List.mem_zipIdx_iff_getElem?] at inList
+  dsimp only at hit inList
+  cases found : y.state.validators.data[i]? with
+  | none => rw [found] at hit; cases hit
+  | some next =>
+    rw [found] at hit
+    dsimp only at hit
+    split at hit
+    · rw [Option.some.injEq] at hit
+      subst hit
+      simp [effectiveAt, ← Array.getElem?_toList, inList]
+    · cases hit
+
+/-- A key's fall at a step that ends an epoch, while its exit is not yet assigned at the input. -/
+def _root_.EthLib.Consensus.Step.keyEndFallOpen (i : ℕ) {x y : ForkedBeaconState preset}
+    (step : Step config checks x y) : ℕ :=
+  if (x.state.validators.data[i]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) then step.keyEndFall i
+  else 0
+
+/-- A key's falls at a run's epoch ends while its exit is not yet assigned. -/
+def _root_.EthLib.Consensus.Run.keyEndFallOpen (i : ℕ) {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, .nil => 0
+  | _, .snoc pre step => pre.keyEndFallOpen i + step.keyEndFallOpen i
+
+/-- From PQ, a key charged after a run falls along it by at most its falls with no exit.
+
+A charge later means that its exit is not assigned at any state of the run. -/
+theorem _root_.EthLib.Consensus.Run.effectiveAt_sub_le_keyEndFallOpen
+    {x m : ForkedBeaconState preset} (pre : Run config checks x m) (pq : .pq ≤ x.fork) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks m y)
+      {c : DirectSafety.DepartureCharge}, c ∈ tail.departureCharges →
+      effectiveAt x c.index - effectiveAt m c.index ≤ pre.keyEndFallOpen c.index := by
+  induction pre with
+  | nil => intro _ _ _ _; simp
+  | @snoc u middle pre' step ih =>
+    intro y tail c member
+    have later : c ∈ ((Run.nil.snoc step).append tail).departureCharges := by
+      rw [Run.departureCharges_append]
+      exact List.mem_append_right _ member
+    have before := ih _ later
+    -- The exit is not assigned at `u`: a charge comes later.
+    have open_ : (u.state.validators.data[c.index]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) := by
+      cases found : u.state.validators.data[c.index]? with
+      | none => rfl
+      | some v =>
+        simp only [Option.all_some, beq_iff_eq]
+        by_contra assigned
+        exact ((Run.nil.snoc step).append tail).departure_charge_ne_of_assigned c.index v found
+          assigned c later rfl
+    have uPq : .pq ≤ u.fork := Nat.le_trans pq (fork_le_of_chainSteps pre'.chainSteps)
+    have stepFall := (Run.nil.snoc step).effectiveAt_sub_le_keyEndFall uPq c.index
+    simp only [Run.keyEndFall, Nat.zero_add] at stepFall
+    simp only [Run.keyEndFallOpen, Step.keyEndFallOpen, open_, ↓reduceIte]
+    omega
+
+/-- **From PQ, a departure booked along a run reads at least the start, less the falls before it.**
+
+Only the key's falls while its exit is not yet assigned count. -/
+theorem _root_.EthLib.Consensus.Run.departureCharge_amount_ge_open {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) {c : DirectSafety.DepartureCharge}
+    (member : c ∈ run.departureCharges) :
+    effectiveAt x c.index - run.keyEndFallOpen c.index ≤ c.amount := by
+  induction run with
+  | nil => simp [Run.departureCharges] at member
+  | @snoc middle after pre step ih =>
+    simp only [Run.departureCharges, List.mem_append] at member
+    simp only [Run.keyEndFallOpen]
+    rcases member with early | here
+    · have := ih early
+      omega
+    · rw [step.departureCharge_amount here]
+      have := pre.effectiveAt_sub_le_keyEndFallOpen pq (Run.nil.snoc step)
+        (by simpa [Run.departureCharges] using here)
+      omega
+
+/-- **From PQ, repricing the bookings after the split costs at most those keys' falls before them.**
+
+Outside the cohort a key's price is its effective balance at the split.
+
+Each booking reads at least that, less the key's end falls while its exit is not assigned. -/
+theorem repricing_le_keyEndFallOpen {split last pulled fin : BeaconState preset .pq}
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (post : Finset ValidatorIndex)
+    (booked : ValidatorIndex → ℕ) (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false)
+    (charged : PinPostBooked config checks run post booked) :
+    stake (pinPrice split pulled fin) post - stake booked post ≤
+      ∑ v ∈ post, run.keyEndFallOpen v.toNat := by
+  unfold stake
+  have each : ∀ v ∈ post, pinPrice split pulled fin v ≤ booked v + run.keyEndFallOpen v.toNat := by
+    intro v member
+    obtain ⟨c, inRun, index, amount⟩ := charged v member
+    have ge := run.departureCharge_amount_ge_open (Nat.le_refl _) inRun
+    rw [index, amount] at ge
+    have price : pinPrice split pulled fin v = effectiveAt ⟨.pq, split⟩ v.toNat := by
+      simp [pinPrice, outside v member, balanceAt, effectiveAt]
+    omega
+  have := Finset.sum_le_sum each
+  rw [Finset.sum_add_distrib] at this
+  omega
+
+/-- **From PQ, the repricing of the due keys' bookings is at most their caps at the call.**
+
+A due key's repricing is at most its price at the split, its effective balance there.
+
+That is at most its cap at the split, and caps only rise along the run to the call. -/
+theorem repricing_due_le_pinDueCaps {g : ForkedBeaconState preset}
+    {split pulled fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (toSplit : Run config checks g ⟨.pq, split⟩)
+    (toPulled : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false) :
+    ∑ v ∈ post with pinDueMember pulled fin v.toNat = true,
+        (pinPrice split pulled fin v - booked v) ≤ pinDueCaps pulled fin := by
+  -- Each due key's repricing is at most its cap at the call.
+  have each : ∀ v ∈ post, pinPrice split pulled fin v - booked v ≤
+      PinTerms.capAt ⟨.pq, pulled⟩ v.toNat := by
+    intro v member
+    have price : pinPrice split pulled fin v = effectiveAt ⟨.pq, split⟩ v.toNat := by
+      simp [pinPrice, outside v member, balanceAt, effectiveAt]
+    have atSplit := effectiveAt_le_capAt_of_run genesis toSplit caps v.toNat
+    have rises := StakeFall.capAt_mono toPulled caps v.toNat
+    have same : StakeFall.capAt ⟨.pq, pulled⟩ v.toNat = PinTerms.capAt ⟨.pq, pulled⟩ v.toNat := rfl
+    have sameSplit : capAt ⟨.pq, split⟩ v.toNat = StakeFall.capAt ⟨.pq, split⟩ v.toNat := rfl
+    omega
+  -- Off the registry at the call the cap is `0`, so only its due positions count.
+  calc ∑ v ∈ post with pinDueMember pulled fin v.toNat = true,
+        (pinPrice split pulled fin v - booked v)
+      ≤ ∑ v ∈ post with pinDueMember pulled fin v.toNat = true,
+          PinTerms.capAt ⟨.pq, pulled⟩ v.toNat :=
+        Finset.sum_le_sum fun v member => each v (Finset.mem_filter.mp member).1
+    _ = ∑ i ∈ (post.filter fun v => pinDueMember pulled fin v.toNat = true).image UInt64.toNat,
+          PinTerms.capAt ⟨.pq, pulled⟩ i := by
+        rw [Finset.sum_image fun a _ b _ eq => UInt64.toNat_inj.mp eq]
+    _ ≤ pinDueCaps pulled fin := by
+        unfold pinDueCaps
+        rw [← Finset.sum_filter_add_sum_filter_not _ (· < pulled.validators.data.size)]
+        have outer : ∑ i ∈ ((post.filter fun v => pinDueMember pulled fin v.toNat = true).image
+            UInt64.toNat).filter (fun i => ¬ i < pulled.validators.data.size),
+            PinTerms.capAt ⟨.pq, pulled⟩ i = 0 :=
+          Finset.sum_eq_zero fun i member => by
+            have far := (Finset.mem_filter.mp member).2
+            simp [PinTerms.capAt, Array.getElem?_eq_none (Nat.le_of_not_lt far)]
+        rw [outer, Nat.add_zero]
+        refine Finset.sum_le_sum_of_subset fun i member => ?_
+        obtain ⟨inImage, inside⟩ := Finset.mem_filter.mp member
+        obtain ⟨v, inPost, rfl⟩ := Finset.mem_image.mp inImage
+        exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr inside,
+          (Finset.mem_filter.mp inPost).2⟩
+
+/-- **A key that is not a due member, yet unslashed and not exited at `fin`, has nothing due.**
+
+Outside the cohort, unslashed and exiting later, a key with a partial due in the window is due.
+
+So the queue at `fin` holds no partial of it due by the call's next epoch. -/
+theorem dueAmount_eq_zero_of_not_dueMember {pulled fin : BeaconState preset .pq}
+    {v : ValidatorIndex} (notDue : pinDueMember pulled fin v.toNat = false)
+    (outside : pinCohortMember pulled fin v.toNat = false) {w : Validator}
+    (found : fin.validators.data[v.toNat]? = some w) (clean : w.slashed = false)
+    (live : getCurrentEpoch fin < w.exitEpoch) :
+    PinPartialQueue.dueAmount ((getCurrentEpoch pulled).toNat + 1) v
+      (fin.pendingPartialWithdrawals (by decide)).data.toList = 0 := by
+  unfold PinPartialQueue.dueAmount
+  have empty : ((fin.pendingPartialWithdrawals (by decide)).data.toList.filter fun x =>
+      x.validatorIndex = v ∧ x.withdrawableEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1) =
+      [] := by
+    rw [List.filter_eq_nil_iff]
+    intro x member hit
+    simp only [decide_eq_true_eq] at hit
+    apply Bool.false_ne_true
+    rw [← notDue]
+    simp only [pinDueMember, outside, found, clean, live, Bool.not_false, Bool.true_and,
+      Option.any_some, decide_true, Bool.and_true, Bool.and_self]
+    simp only [pinPartialsDue, show Fork.pectra ≤ Fork.pq by decide, ↓reduceDIte,
+      List.any_eq_true, List.mem_filter, decide_eq_true_eq, beq_iff_eq]
+    exact ⟨x, ⟨member, hit.2⟩, by rw [hit.1]⟩
+  rw [empty]
+  rfl
+
+/-- **From `fin`, the queue pays nothing by the call's next epoch to a key that is not due.**
+
+Within the withdrawal delay the run pays at most what `fin`'s queue has due by then.
+
+For such a key that is nothing. -/
+theorem _root_.EthLib.Consensus.Run.pinPartialPaid_eq_zero_of_not_dueMember
+    {pulled fin : BeaconState preset .pq} {y : ForkedBeaconState preset}
+    (run : Run config checks ⟨.pq, fin⟩ y)
+    (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    {v : ValidatorIndex} (notDue : pinDueMember pulled fin v.toNat = false)
+    (outside : pinCohortMember pulled fin v.toNat = false) {w : Validator}
+    (found : fin.validators.data[v.toNat]? = some w) (clean : w.slashed = false)
+    (live : getCurrentEpoch fin < w.exitEpoch) :
+    run.pinPartialPaid v = 0 :=
+  Nat.le_zero.mp ((run.pinPartialPaid_le_due_of_pq (Nat.le_refl _) _ short endpoint v).trans_eq
+    (dueAmount_eq_zero_of_not_dueMember notDue outside found clean live))
+
+/-- **A pass of deltas with no penalty at `i` records no fall at `i`.**
+
+Each step records a reward, which `penaltyFall` ignores, and a penalty at one index.
+
+That penalty is `0` at `i`, and a penalty elsewhere keeps the balance at `i`. -/
+theorem replayDeltas_penaltyFall_zero {fork : Fork} (source : DirectSafety.BalanceSource)
+    (deltas : Array Gwei × Array Gwei) {i : ℕ} (zero : deltas.2.getD i 0 = 0)
+    {pre post : DirectSafety.BalanceReplay preset fork}
+    (held : ∀ e ∈ pre.2, StakeFall.penaltyFall i e = 0)
+    (ok : DirectSafety.replayDeltas source deltas pre = .ok post) :
+    ∀ e ∈ post.2, StakeFall.penaltyFall i e = 0 := by
+  unfold DirectSafety.replayDeltas at ok
+  refine foldlM_ok_invariant (fun r : DirectSafety.BalanceReplay preset fork =>
+      ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0) (fun r k r' prior step => ?_) held ok
+  simp only [bind_ok_iff] at step
+  obtain ⟨index, indexOk, mid, rewardOk, penaltyOk⟩ := step
+  have indexNat : index.toNat = k := by
+    cases h : Uint64.ofNatChecked k with
+    | error err => simp [liftAccessor, liftArith, Except.mapError, h] at indexOk
+    | ok a =>
+      simp only [liftAccessor, liftArith, Except.mapError, h, Except.ok.injEq] at indexOk
+      subst indexOk
+      exact (Uint64.ofNatChecked_ok_iff.mp h).2
+  simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+    at rewardOk penaltyOk
+  obtain ⟨_, -, s1, s1Ok, rfl⟩ := rewardOk
+  obtain ⟨_, -, s2, s2Ok, rfl⟩ := penaltyOk
+  intro e member
+  simp only [List.mem_append, List.mem_singleton] at member
+  rcases member with (old | rfl) | rfl
+  · exact prior e old
+  · simp [StakeFall.penaltyFall]
+  · simp only [StakeFall.penaltyFall]
+    split
+    · have down := actualBalanceAt_decreaseBalance (liftAccessor_ok.mp s2Ok) i
+      by_cases here : k = i
+      · subst here
+        rw [zero] at down
+        simp only [indexNat, ↓reduceIte, UInt64.toNat_zero, Nat.sub_zero] at down
+        omega
+      · simp only [indexNat, here, ↓reduceIte, Nat.sub_zero] at down
+        omega
+    · rfl
+
+/-- **From PQ, the replay of the rewards records no fall at a position that is not eligible.**
+
+Its flag deltas and its inactivity deltas hold no penalty there, and scaling keeps that. -/
+theorem replayRewards_penaltyFall_zero_pq {fork : Fork} (pq : .pq ≤ fork)
+    {pre post : DirectSafety.BalanceReplay preset fork} (indexable : pre.1.RegistryIndexable)
+    {i : ℕ} (inside : i < pre.1.validators.data.size)
+    (ineligible : eligibleAtPosition pre.1 pre.1.validators.data[i] i = false)
+    (held : ∀ e ∈ pre.2, StakeFall.penaltyFall i e = 0)
+    (ok : DirectSafety.replayRewards (config := config) pre = .ok post) :
+    ∀ e ∈ post.2, StakeFall.penaltyFall i e = 0 := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  unfold DirectSafety.replayRewards at ok
+  split at ok
+  · simp only [pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    exact held
+  rename_i genesis
+  obtain ⟨ordinary, ordinaryOk, rest⟩ := bind_ok_iff.mp ok
+  obtain ⟨inactivity, inactivityOk, rest⟩ := bind_ok_iff.mp rest
+  dsimp only at rest
+  obtain ⟨scaled, scaledOk, rest⟩ := bind_ok_iff.mp rest
+  obtain ⟨mid, midOk, lastOk⟩ := bind_ok_iff.mp rest
+  -- Each pass of flag deltas holds no penalty at the position.
+  have rawZero : ∀ d ∈ ordinary, d.1.getD i 0 = 0 ∧ d.2.getD i 0 = 0 := by
+    intro d member
+    simp only [rewardPasses, genesis, altair, ↓reduceIte, ↓reduceDIte] at ordinaryOk
+    obtain ⟨flag, _, computed⟩ := mapM_ok_mem ordinaryOk _ member
+    obtain ⟨_, _, _, _, _, _, _, _, entries⟩ := getFlagIndexDeltas_getD indexable computed
+    obtain ⟨eligible, tested, empty, _⟩ := entries i inside
+    rw [ineligible] at tested
+    exact empty tested.symm
+  have scaledZero : ∀ d ∈ scaled, d.2.getD i 0 = 0 := by
+    intro d member
+    obtain ⟨source, sourceIn, computed⟩ := mapM_ok_mem scaledOk _ member
+    exact (scaleOrbitDeltas_getD_zero pq computed (rawZero source sourceIn).1
+      (rawZero source sourceIn).2).2
+  have midHeld := foldlM_ok_invariant_of_mem (fun r : DirectSafety.BalanceReplay preset fork =>
+      ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0)
+    (fun r d r' member prior step => replayDeltas_penaltyFall_zero _ d (scaledZero d member)
+      prior step) held midOk
+  have inactivityZero : inactivity.2.getD i 0 = 0 := by
+    obtain ⟨_, _, entries⟩ := getInactivityPenaltyDeltas_getD_of_altair altair indexable
+      inactivityOk
+    obtain ⟨eligible, tested, -, penalty, _⟩ := entries i inside
+    rw [ineligible] at tested
+    exact penalty (.inl tested.symm)
+  exact replayDeltas_penaltyFall_zero _ inactivity inactivityZero midHeld lastOk
+
+/-- **From Electra, the slashings keep the balance of a validator that is not slashed.**
+
+Only a slashed validator owes the delayed penalty. -/
+theorem processSlashings_balance_of_unslashed {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    (ok : processSlashings s = .ok t) {i : ℕ} {v : Validator}
+    (found : s.validators.data[i]? = some v) (clean : v.slashed = false) :
+    actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, s⟩ i := by
+  obtain ⟨_, _, -, -, each⟩ := processSlashings_balances_of_electra electra indexable ok
+  obtain ⟨w, readW, after⟩ := (each i).1 (Array.getElem?_eq_some_iff.mp found).1
+  rw [found, Option.some.injEq] at readW
+  subst readW
+  have notDue : ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v := fun due => by
+    have flag := due.1
+    rw [clean] at flag
+    exact Bool.false_ne_true flag
+  simp only [notDue, ↓reduceIte, Option.map_id'] at after
+  simp only [actualBalanceAt, after]
+
+/-- **A slashing lowers no balance but the slashed key's, at every fork.**
+
+It debits the slashed key, and credits the proposer and the whistleblower.
+
+From Gloas it also cancels the proposer's pending builder payments, which hold no balance. -/
+theorem slashValidator_balance_ge_of_ne {fork : Fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (ok : slashValidator config s index whistleblower = .ok t) {i : ℕ}
+    (other : index.toNat ≠ i) :
+    actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i := by
+  obtain ⟨run, final⟩ := slashValidator_ok ok
+  obtain ⟨v, found, _⟩ := initiateValidatorExit_ok run.exitedOk
+  have exited := (effectiveBalance_initiateValidatorExit found run.exitedOk).1
+  have marked : run.marked.balances = s.balances := by
+    obtain ⟨_, put⟩ := setValidator_ok run.markedOk
+    rw [put]
+    exact exited
+  have down := actualBalanceAt_decreaseBalance run.loweredOk i
+  simp only [other, ↓reduceIte, Nat.sub_zero] at down
+  have one := actualBalanceAt_increaseBalance run.raisedOk i
+  have two := actualBalanceAt_increaseBalance run.lastOk i
+  have resultBal : actualBalanceAt ⟨fork, run.result⟩ i = actualBalanceAt ⟨fork, run.last⟩ i := by
+    unfold SlashValidatorRun.result
+    split <;> rfl
+  have start : actualBalanceAt ⟨fork, { run.marked with slashings := run.slashings }⟩ i =
+      actualBalanceAt ⟨fork, s⟩ i := by
+    simp only [actualBalanceAt, marked]
+  rw [final, resultBal]
+  rw [start] at down
+  omega
+
+/-- A slashing that leaves position `i` unslashed did not slash it, so it lowered no balance there.
+
+It also leaves the flag at `i` as it was. -/
+theorem slashValidator_of_unslashed_after {fork : Fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (ok : slashValidator config s index whistleblower = .ok t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false ∧
+      actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i := by
+  obtain ⟨flag, others⟩ := slashValidator_slashedFlag ok
+  have other : index.toNat ≠ i := by
+    rintro rfl
+    cases read : getValidator t index with
+    | error e => simp [slashedFlag, read, Except.map] at flag
+    | ok v =>
+      have marked : v.slashed = true := by
+        simpa [slashedFlag, read, Except.map] using flag
+      rw [slashedFlagAt, getValidator_eq_ok_iff.mp read] at clean
+      simp [marked] at clean
+  exact ⟨by rw [← others i (Ne.symm other)]; exact clean,
+    slashValidator_balance_ge_of_ne ok other⟩
+
+/-- **A fold of slashings that leaves position `i` unslashed lowers no balance there.** -/
+theorem slashIfSlashable_fold_of_unslashed {fork : Fork} {i : ℕ} :
+    ∀ (xs : List ValidatorIndex) (st r : BeaconState preset fork × Bool),
+      xs.foldlM (slashIfSlashable config) st = .ok r →
+      (slashedFlagAt r.1 i).getD false = false →
+      (slashedFlagAt st.1 i).getD false = false ∧
+        actualBalanceAt ⟨fork, st.1⟩ i ≤ actualBalanceAt ⟨fork, r.1⟩ i
+  | [], st, r, ok, clean => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    exact ⟨clean, Nat.le_refl _⟩
+  | x :: xs, st, r, ok, clean => by
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨mid, step, rest⟩ := ok
+    obtain ⟨cleanMid, upper⟩ := slashIfSlashable_fold_of_unslashed xs mid r rest clean
+    obtain ⟨st0, any⟩ := st
+    simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨v, -, step⟩ := step
+    split at step
+    · obtain ⟨t, slashed, done⟩ := bind_ok_iff.mp step
+      simp only [pure, Except.pure, Except.ok.injEq] at done
+      subst done
+      obtain ⟨cleanSt, lower⟩ := slashValidator_of_unslashed_after (liftAccessor_ok.mp slashed)
+        cleanMid
+      exact ⟨cleanSt, Nat.le_trans lower upper⟩
+    · simp only [pure, Except.pure, Except.ok.injEq] at step
+      subst step
+      exact ⟨cleanMid, upper⟩
+
+/-- A proposer slashing that leaves position `i` unslashed lowers no balance there. -/
+theorem processProposerSlashing_of_unslashed_after {fork : Fork} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {slashing : ProposerSlashing fork}
+    (ok : processProposerSlashing config checks s slashing = .ok t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false ∧
+      actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i :=
+  slashValidator_of_unslashed_after (slashValidator_of_processProposerSlashing ok) clean
+
+/-- An attester slashing that leaves position `i` unslashed lowers no balance there. -/
+theorem processAttesterSlashing_of_unslashed_after {fork : Fork} {checks : SignatureChecks}
+    {s t : BeaconState preset fork} {slashing : AttesterSlashing preset fork}
+    (ok : processAttesterSlashing config checks s slashing = .ok t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false ∧
+      actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i :=
+  slashIfSlashable_fold_of_unslashed _ (s, false) (t, true)
+    (foldlM_slashIfSlashable_of_processAttesterSlashing ok) clean
+
+/-- A step with a frame keeps a slashed flag set, so a key unslashed after it was unslashed before.
+-/
+theorem _root_.EthLib.Consensus.Frame.clean_before {fork : Fork}
+    {s t : BeaconState preset fork} (frame : Frame s t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false := by
+  cases atS : s.validators.data[i]? with
+  | none => simp [slashedFlagAt, atS]
+  | some old =>
+    have inside := (Array.getElem?_eq_some_iff.mp atS).1
+    have atT := Array.getElem?_eq_getElem (Nat.lt_of_lt_of_le inside frame.registryGrows)
+    rw [slashedFlagAt, atT] at clean
+    simp only [Option.map_some, Option.getD_some] at clean
+    cases flag : old.slashed
+    · simp [slashedFlagAt, atS, flag]
+    · have := frame.slashed i old _ atS atT flag
+      rw [clean] at this
+      cases this
+
+/-- While a key stays unslashed, no recorded penalty, inactivity or slashing event lowered it. -/
+def NoPenaltyFallWhileClean {fork : Fork} (i : ℕ) (r : DirectSafety.BalanceReplay preset fork) :
+    Prop :=
+  (slashedFlagAt r.1 i).getD false = false → ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0
+
+/-- A carried pass with a frame keeps `NoPenaltyFallWhileClean`. -/
+theorem NoPenaltyFallWhileClean.carry {fork : Fork} {i : ℕ}
+    {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+    {pre post : DirectSafety.BalanceReplay preset fork}
+    (frame : ∀ t, action pre.1 = .ok t → Frame pre.1 t)
+    (held : NoPenaltyFallWhileClean i pre) (ok : DirectSafety.carryBalance action pre = .ok post) :
+    NoPenaltyFallWhileClean i post := by
+  simp only [DirectSafety.carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨t, actionOk, rfl⟩ := ok
+  exact fun clean => held ((frame t actionOk).clean_before clean)
+
+/-- A recorded pass with a frame keeps `NoPenaltyFallWhileClean`.
+
+A penalty-type pass must lower no balance of a key it leaves unslashed. -/
+theorem NoPenaltyFallWhileClean.record {fork : Fork} {i : ℕ}
+    {source : DirectSafety.BalanceSource}
+    {limits : BeaconState preset fork → Except TransitionError (ℕ × ℕ)}
+    {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+    {pre post : DirectSafety.BalanceReplay preset fork}
+    (frame : ∀ t, action pre.1 = .ok t → Frame pre.1 t)
+    (gentle : ∀ t, action pre.1 = .ok t →
+      (source = .penalties ∨ source = .inactivity ∨ source = .slashings) →
+      (slashedFlagAt t i).getD false = false →
+      actualBalanceAt ⟨fork, pre.1⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i)
+    (held : NoPenaltyFallWhileClean i pre)
+    (ok : DirectSafety.recordBalance source limits action pre = .ok post) :
+    NoPenaltyFallWhileClean i post := by
+  simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+  obtain ⟨_, -, t, actionOk, rfl⟩ := ok
+  intro clean e member
+  simp only [List.mem_append, List.mem_singleton] at member
+  rcases member with old | rfl
+  · exact held ((frame t actionOk).clean_before clean) e old
+  · simp only [StakeFall.penaltyFall]
+    split
+    · rename_i penaltyType
+      have := gentle t actionOk penaltyType clean
+      omega
+    · rfl
+
+/-- **From PQ, a block's replay lowers no key it leaves unslashed at a penalty-type event.**
+
+Before its slashings the replay records no penalty-type event at all.
+
+Its slashings lower no key they leave unslashed, and its attestations keep the slashed flags. -/
+theorem gloasBlockBalanceReplay_noPenaltyFallWhileClean {fork : Fork} (pq : .pq ≤ fork)
+    {s : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {post : DirectSafety.BalanceReplay preset fork}
+    (replayed : DirectSafety.gloasBlockBalanceReplay (config := config) (checks := checks) gloas
+      engine s block = .ok post) (i : ℕ) :
+    NoPenaltyFallWhileClean i post := by
+  simp only [DirectSafety.gloasBlockBalanceReplay, bind_ok_iff] at replayed
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, revealed, revealedOk, voted,
+    votedOk, proposed, proposedOk, slashed, slashedOk, attested, attestedOk, rest⟩ := replayed
+  -- Before the slashings each event is of a source that `penaltyFall` ignores.
+  let Q : DirectSafety.BalanceReplay preset fork → Prop := fun r =>
+    ∀ e ∈ r.2, StakeFall.penaltyFall i e = 0
+  have carry : ∀ {action : BeaconState preset fork →
+      Except TransitionError (BeaconState preset fork)}
+      {a b : DirectSafety.BalanceReplay preset fork}, Q a →
+      DirectSafety.carryBalance action a = .ok b → Q b := by
+    intro action a b held ok
+    simp only [DirectSafety.carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
+    obtain ⟨_, _, rfl⟩ := ok
+    exact held
+  have paidFree : Q paid := fun e member => by
+    rcases DirectSafety.parentBalanceReplay_sources paidOk e member with old | excess
+    · simp at old
+    · simp [StakeFall.penaltyFall, excess]
+  have headedFree := carry paidFree headedOk
+  have executedFree : Q executed := by
+    simp only [DirectSafety.recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq]
+      at executedOk
+    obtain ⟨_, -, _, -, rfl⟩ := executedOk
+    intro e member
+    simp only [List.mem_append, List.mem_singleton] at member
+    rcases member with old | rfl
+    · exact headedFree e old
+    · simp [StakeFall.penaltyFall]
+  have revealedFree := carry executedFree revealedOk
+  have votedFree : Q voted := by
+    split at votedOk
+    · exact carry revealedFree votedOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at votedOk
+      exact votedOk ▸ revealedFree
+  -- From the slashings on, the invariant reads the flag at the current state.
+  have startHeld : NoPenaltyFallWhileClean i voted := fun _ => votedFree
+  have proposedHeld : NoPenaltyFallWhileClean i proposed :=
+    foldlM_ok_invariant (fun r => NoPenaltyFallWhileClean i r)
+      (fun r sl r' prior ok => NoPenaltyFallWhileClean.record
+        (fun t okT => (frame_processProposerSlashing okT).toFrame)
+        (fun t okT _ clean => (processProposerSlashing_of_unslashed_after okT clean).2)
+        prior ok) startHeld proposedOk
+  have slashedHeld : NoPenaltyFallWhileClean i slashed :=
+    foldlM_ok_invariant (fun r => NoPenaltyFallWhileClean i r)
+      (fun r sl r' prior ok => NoPenaltyFallWhileClean.record
+        (fun t okT => (frame_processAttesterSlashing okT).toFrame)
+        (fun t okT _ clean => (processAttesterSlashing_of_unslashed_after okT clean).2)
+        prior ok) proposedHeld slashedOk
+  have attestedHeld : NoPenaltyFallWhileClean i attested :=
+    foldlM_ok_invariant (fun r => NoPenaltyFallWhileClean i r)
+      (fun r att r' prior ok => NoPenaltyFallWhileClean.record
+        (fun t okT => frame_processAttestation okT)
+        (fun t _ source => by rcases source with h | h | h <;> cases h)
+        prior ok) slashedHeld attestedOk
+  -- From PQ the block ends with its attestations.
+  split at rest
+  · rename_i before
+    exact absurd pq (Nat.not_le.mpr before)
+  · simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ attestedHeld
+
+/-- A key unslashed at the end of a persistence was unslashed at its start. -/
+theorem _root_.EthLib.Consensus.SlashedPersistence.clean_before {f h : Fork}
+    {s : BeaconState preset f} {t : BeaconState preset h} (kept : SlashedPersistence s t)
+    {i : ℕ} (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false := by
+  cases atS : s.validators.data[i]? with
+  | none => simp [slashedFlagAt, atS]
+  | some old =>
+    cases flag : old.slashed
+    · simp [slashedFlagAt, atS, flag]
+    · obtain ⟨w, atT, marked⟩ := kept i old atS flag
+      simp [slashedFlagAt, atT, marked] at clean
+
+/-- **From PQ, a block step lowers no key it leaves unslashed at a penalty-type event.** -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_block_noPenaltyFall {fork : Fork}
+    (pq : .pq ≤ fork) {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    ∀ e ∈ events, StakeFall.penaltyFall i e = 0 :=
+  gloasBlockBalanceReplay_noPenaltyFallWhileClean pq
+    (Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) replayed) i clean
+
+/-- **A slot inside an epoch records no penalty-type event.**
+
+Its only events are those of the fork upgrades. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_slot_inside_noPenaltyFall
+    {x y : ForkedBeaconState preset} (ok : advanceSlotAcross config checks x = .ok y)
+    (inside : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (i : ℕ) : ∀ e ∈ events, StakeFall.penaltyFall i e = 0 := by
+  obtain ⟨_, _, crossings, -, -, -, crossingOk, kept | boundary⟩ :=
+    Step.balanceEvents_slot_any_fork ok replayed
+  · intro e member
+    have crossed := DirectSafety.upgradeBalanceReplay_crossing crossingOk e (kept.2 ▸ member)
+    simp [StakeFall.penaltyFall, crossed]
+  · obtain ⟨_, _, _, _, -, -, -, -, -, -, -, -, -, next, sum, -, last, -⟩ := boundary
+    have atNat := congrArg UInt64.toNat last
+    rw [UInt64.toNat_mod, sum] at atNat
+    exact absurd atNat inside
+
+/-- **From PQ, a run inside one epoch lowers no key unslashed at its end by a penalty-type event.**
+
+Its blocks lower no key they leave unslashed, and its slots record only fork-upgrade events.
+
+A key unslashed at the end was unslashed after each step, since no step clears a slashed flag. -/
+theorem _root_.EthLib.Consensus.Run.balanceEvents_noPenaltyFall_of_same_epoch
+    {x y : ForkedBeaconState preset} (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    {i : ℕ} (clean : (slashedFlagAt y.state i).getD false = false) :
+    ∀ e ∈ events, StakeFall.penaltyFall i e = 0 := by
+  induction run generalizing events with
+  | nil =>
+    simp only [Run.balanceEvents, pure, Except.pure, Except.ok.injEq] at replayed
+    simp [← replayed]
+  | @snoc middle last pre step ih =>
+    have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (same ▸ step.chainStep.currentEpoch_le)
+        (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have midFork : middle.fork = x.fork := pre.fork_eq_of_same_epoch midEpoch
+    have midClean := step.slashedPersistence.clean_before clean
+    -- Each event of the step itself lowers no key that the step leaves unslashed.
+    have stepFree : ∀ stepEvents, step.balanceEvents = .ok stepEvents →
+        ∀ e ∈ stepEvents, StakeFall.penaltyFall i e = 0 := by
+      cases step with
+      | block engine signed due ok =>
+        exact fun _ stepOk => Step.balanceEvents_block_noPenaltyFall
+          (by rw [← midFork] at pq; exact pq) stepOk clean
+      | slot ok =>
+        intro _ stepOk
+        refine Step.balanceEvents_slot_inside_noPenaltyFall ok ?_ stepOk i
+        -- The slot after the step is in the same epoch, so it does not start one.
+        have succ := (advanceSlotAcross_cases ok).1
+        have eq := congrArg UInt64.toNat (same.trans midEpoch.symm)
+        simp only [getCurrentEpoch_toNat] at eq
+        have after := Nat.mod_add_div last.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+        have before := Nat.mod_add_div middle.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+        rw [eq, succ] at after
+        omega
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    have priorFree := ih midEpoch priorOk midClean
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨stepEvents, stepOk, rfl⟩ := rest
+      intro e member
+      rcases List.mem_append.mp member with old | new
+      · exact priorFree e old
+      · exact stepFree stepEvents stepOk e new
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      exact rest ▸ priorFree
+
+/-- **From PQ, an in-epoch run charges nothing to a key it leaves unslashed and the queue skips.**
+
+No penalty-type event lowers it.
+
+The queue payments it records are at most what the run counts, which is nothing. -/
+theorem _root_.EthLib.Consensus.Run.charged_eq_zero_of_same_epoch
+    {x y : ForkedBeaconState preset} (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (high : ℕ)
+    {events : List (BalanceEvent preset)} (replayed : run.balanceEvents high = .ok events)
+    {v : ValidatorIndex} (clean : (slashedFlagAt y.state v.toNat).getD false = false)
+    (unpaid : run.pinPartialPaid v = 0) :
+    StakeFall.charged v.toNat events = 0 := by
+  have penalties := run.balanceEvents_noPenaltyFall_of_same_epoch pq same high replayed clean
+  have paid := run.partialPaid_le_pinPartialPaid_of_same_epoch pq same high replayed v.toNat
+  rw [UInt64.ofNat_toNat, unpaid] at paid
+  have onlyPaid : events.map (fun e => StakeFall.penaltyFall v.toNat e +
+      StakeFall.partialPaid v.toNat e) = events.map (StakeFall.partialPaid v.toNat) :=
+    List.map_congr_left fun e member => by rw [penalties e member, Nat.zero_add]
+  unfold StakeFall.charged
+  rw [onlyPaid]
+  omega
+
+/-- **From PQ, an idle key that is not due keeps its effective balance across the end's crossing.**
+
+The run from `fin` pays it nothing from the queue, so neither does the epoch before the crossing.
+
+Unslashed at the end, it takes no penalty-type fall either, so the epoch charges it nothing. -/
+theorem effectiveAt_le_at_crossing_of_idle_notDue {g R z z' : ForkedBeaconState preset}
+    {pulled fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g R)
+    (fromFin : Run config checks ⟨.pq, fin⟩ R)
+    (pre : Run config checks R z) (pq : .pq ≤ R.fork) (caps : CapOrder preset)
+    (hysteresis : Hysteresis R.state)
+    (same : getCurrentEpoch z.state = getCurrentEpoch R.state)
+    (ok : advanceSlotAcross config checks z = .ok z') (within : z.state.RegistryWithinLimit)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {v : ValidatorIndex} {old : Validator} (found : z.state.validators.data[v.toNat]? = some old)
+    (exits : getCurrentEpoch z.state < old.exitEpoch) (unslashed : old.slashed = false)
+    (capped : old.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset z.fork old)
+    (idle : isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false)
+    (cappedR : effectiveAt R v.toNat ≤ capAt R v.toNat)
+    (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch z.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (notDue : pinDueMember pulled fin v.toNat = false)
+    (outside : pinCohortMember pulled fin v.toNat = false) {w : Validator}
+    (foundFin : fin.validators.data[v.toNat]? = some w) (cleanFin : w.slashed = false)
+    (liveFin : getCurrentEpoch fin < w.exitEpoch)
+    {events : List (BalanceEvent preset)}
+    (replayed : pre.balanceEvents (getCurrentEpoch R.state).toNat = .ok events) :
+    effectiveAt z v.toNat ≤ effectiveAt z' v.toNat := by
+  have whole := (fromFin.append pre).pinPartialPaid_eq_zero_of_not_dueMember short endpoint
+    notDue outside foundFin cleanFin liveFin
+  rw [Run.pinPartialPaid_append] at whole
+  have clean : (slashedFlagAt z.state v.toNat).getD false = false := by
+    simp [slashedFlagAt, found, unslashed]
+  exact effectiveAt_le_at_crossing_of_idle_uncharged genesis history pre pq caps hysteresis same
+    ok within next bands withdrawDelay delays lookahead found exits unslashed capped idle cappedR
+    replayed (pre.charged_eq_zero_of_same_epoch pq same _ replayed clean (by omega))
+
+/-- A slot that does not lower a key's effective balance records no end fall for it. -/
+theorem _root_.EthLib.Consensus.Step.keyEndFall_slot_eq_zero_of_le {z z' : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok z') {i : ℕ}
+    (kept : effectiveAt z i ≤ effectiveAt z' i) :
+    (Step.slot ok).keyEndFall i = 0 := by
+  simp only [Step.keyEndFall]
+  split <;> omega
+
+/-- **A key that exits later and is not upcoming at the fixed epoch was idle the epoch before.**
+
+Active then, it would be active now, since it exits later, and so upcoming. -/
+theorem isActiveAt_previous_eq_false_of_not_upcoming {fork : Fork} (z : BeaconState preset fork)
+    {i : ℕ} {v : Validator} (found : z.validators.data[i]? = some v)
+    (live : getCurrentEpoch z < v.exitEpoch)
+    (notUp : pinUpcomingAt z (activityFixedEpoch z) i = false) :
+    isActiveAt z (getPreviousEpoch z) i = false := by
+  cases prev : isActiveAt z (getPreviousEpoch z) i with
+  | false => rfl
+  | true =>
+    simp only [isActiveAt, found, Option.map_some, Option.getD_some, isActiveValidator,
+      Bool.and_eq_true, decide_eq_true_eq] at prev
+    have now : isActiveAt z (getCurrentEpoch z) i = true := by
+      simp only [isActiveAt, found, Option.map_some, Option.getD_some, isActiveValidator,
+        Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨UInt64.le_trans prev.1 (getPreviousEpoch_le z), live⟩
+    have up : pinUpcomingAt z (activityFixedEpoch z) i = true := by
+      simp [pinUpcomingAt, getCurrentEpoch_le_activityFixedEpoch, now]
+    rw [notUp] at up
+    cases up
+
+/-- **From PQ, unslashed keys fall at an end by at most its fall part, if only upcoming ones fall.**
+
+The upcoming keys fall by at most the end's falls, read at its own fixed epoch.
+
+The others keep their effective balance across the end. -/
+theorem endFall_le_deepFallPart {g z' : ForkedBeaconState preset} {z fin : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, z⟩)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok z')
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z).toNat + 1)
+    (within : z.RegistryWithinLimit) (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (keys : Finset ValidatorIndex) (parts : ReserveParts)
+    (clean : ∀ v ∈ keys,
+      ((z'.state.validators.data[v.toNat]?).map (·.slashed)).getD false = false)
+    (kept : ∀ v ∈ keys, pinUpcomingAt z (activityFixedEpoch z) v.toNat = false →
+      effectiveAt ⟨.pq, z⟩ v.toNat ≤ effectiveAt z' v.toNat) :
+    ∑ v ∈ keys, (effectiveAt ⟨.pq, z⟩ v.toNat - effectiveAt z' v.toNat) ≤
+      deepFallPart config fin z parts := by
+  rw [← Finset.sum_filter_add_sum_filter_not keys
+    (fun v => pinUpcomingAt z (activityFixedEpoch z) v.toNat = true)]
+  have idle : ∑ v ∈ keys.filter (fun v => ¬pinUpcomingAt z (activityFixedEpoch z) v.toNat = true),
+      (effectiveAt ⟨.pq, z⟩ v.toNat - effectiveAt z' v.toNat) = 0 :=
+    Finset.sum_eq_zero fun v member => by
+      obtain ⟨inKeys, notUp⟩ := Finset.mem_filter.mp member
+      exact Nat.sub_eq_zero_of_le (kept v inKeys (by simpa using notUp))
+  rw [idle, Nat.add_zero]
+  exact PinBranchDrift.pinEndFall_le_falls (Nat.le_refl _) genesis history ok .nil rfl next
+    within bands withdrawDelay caps window delays (fun v member => (Finset.mem_filter.mp member).2)
+    (fun v member => clean v (Finset.mem_filter.mp member).1)
+
+/-- **From PQ, keys' open falls along a run are at most its end parts, when each end's are.**
+
+Each epoch end of the run bounds the keys' falls there by its part, read at its input. -/
+theorem _root_.EthLib.Consensus.Run.sum_keyEndFallOpen_le {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork) (fin : BeaconState preset .pq)
+    (windowEnd : Epoch) (part : BeaconState preset .pq → ReserveParts → ℕ)
+    (keys : Finset ValidatorIndex)
+    (bound : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        ∑ v ∈ keys, (Step.slot computed).keyEndFallOpen v.toNat ≤
+          part z (pinEndGainLoss config z fin windowEnd)) :
+    ∑ v ∈ keys, run.keyEndFallOpen v.toNat ≤
+      PinBranchDrift.runEndPartWeightedAt config fin windowEnd part (fun _ => 1) run := by
+  induction run with
+  | nil => simp [Run.keyEndFallOpen, PinBranchDrift.runEndPartWeightedAt]
+  | @snoc middle last pre step ih =>
+    have before := ih fun z u computed member crossing =>
+      bound z u computed (.earlier member step) crossing
+    -- PQ is the last fork, so every state of the run is at PQ.
+    have midPq : middle.fork = .pq := by
+      have late := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      generalize middle.fork = f at late
+      cases f <;> first | rfl | exact absurd late (by decide)
+    have one : ∑ v ∈ keys, step.keyEndFallOpen v.toNat ≤
+        PinBranchDrift.stepEndPartWeightedAt config fin windowEnd part (fun _ => 1)
+          (getCurrentEpoch x.state).toNat step := by
+      cases step with
+      | block => simp [Step.keyEndFallOpen, Step.keyEndFall]
+      | slot ok =>
+        obtain ⟨f, st⟩ := middle
+        dsimp only at midPq
+        subst midPq
+        simp only [PinBranchDrift.stepEndPartWeightedAt, ↓reduceDIte, cast_eq, Nat.one_mul]
+        split
+        · rename_i crossing
+          exact bound st last ok (.last pre (Step.slot ok)) crossing
+        · rename_i inside
+          simp [Step.keyEndFallOpen, Step.keyEndFall, inside]
+    simp only [Run.keyEndFallOpen, Finset.sum_add_distrib, PinBranchDrift.runEndPartWeightedAt]
+    omega
+
+/-- **From PQ, repricing the bookings after the split costs at most the run's deep fall parts.**
+
+Each booking reads at least its key's price, less the key's falls while its exit is open.
+
+At each end those falls are at most the end's deep fall part, so the run's parts bound them. -/
+theorem repricing_le_deepFallParts {split last pulled fin : BeaconState preset .pq}
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (windowEnd : Epoch)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false)
+    (charged : PinPostBooked config checks run post booked)
+    (ends : ∀ (z : BeaconState preset .pq) (u : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok u),
+      run.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch u.state →
+        ∑ v ∈ post, (Step.slot computed).keyEndFallOpen v.toNat ≤
+          deepFallPart config fin z (pinEndGainLoss config z fin windowEnd)) :
+    stake (pinPrice split pulled fin) post - stake booked post ≤
+      PinBranchDrift.runEndPartWeightedAt config fin windowEnd (deepFallPart config fin)
+        (fun _ => 1) run :=
+  (repricing_le_keyEndFallOpen run post booked outside charged).trans
+    (run.sum_keyEndFallOpen_le (Nat.le_refl _) fin windowEnd _ post ends)
+
+/-- At a slot, keys' open falls are the falls of the keys whose exit is open at its input. -/
+theorem _root_.EthLib.Consensus.Step.sum_keyEndFallOpen_slot_le {z u : ForkedBeaconState preset}
+    (computed : advanceSlotAcross config checks z = .ok u) (keys : Finset ValidatorIndex) :
+    ∑ v ∈ keys, (Step.slot computed).keyEndFallOpen v.toNat ≤
+      ∑ v ∈ keys.filter (fun v =>
+          (z.state.validators.data[v.toNat]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) = true),
+        (effectiveAt z v.toNat - effectiveAt u v.toNat) := by
+  rw [Finset.sum_filter]
+  refine Finset.sum_le_sum fun v _ => ?_
+  simp only [Step.keyEndFallOpen, Step.keyEndFall]
+  split <;> (try split) <;> omega
+
+end EthLib.Consensus.Models.Network
