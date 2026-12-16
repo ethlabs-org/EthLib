@@ -2741,4 +2741,37 @@ theorem Run.proposerCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconS
   congr 2
   rw [windowRewardWeight, ← capRewardAt, max_one_mul_eq U, Nat.mul_add]
 
+/-- One list's weight in the window price at mainnet, for `orbits` uplifted orbits.
+
+The floor `T` is 34,000,000 ETH, `U` is 1,036 candidates a seat, and `N` is 1,060,864 positions. -/
+def proposerListMainnet (orbits : Nat) : Nat :=
+  (1060864 * capRewardAt Preset.mainnet (34000000 * 10 ^ 9) +
+    orbits * Config.mainnet.ORBIT_SIZE.toNat *
+      ((max 1036 1 - 1) * capRewardAt Preset.mainnet (34000000 * 10 ^ 9))) *
+    flagWeightTotal Fork.pq
+
+/-- **The proposer credits a priori at mainnet: 1,883 ETH over two epochs, linear beyond.**
+
+The rows are in Gwei, at a floor of 34,000,000 ETH, 1,036 candidates a seat and 1,060,864 positions.
+
+Over two epochs, `Run.stepSum_le_window_orbit` with the union of four orbits gives 1,883.32 ETH.
+
+Over 860 and 967 epochs, `Run.stepSum_le_segments` gives 811,710 ETH and 911,526 ETH.
+
+That is 431 and 484 segments of 1,883.32 ETH.
+
+A price with one list per epoch and its two orbits, the tightening, would be 282.53 ETH an epoch. -/
+theorem proposerWindow_mainnet :
+    (2 + 2) * proposerListMainnet 4 / 448 = 1883317993472 ∧
+      (860 / 2 + 1) * (4 * proposerListMainnet 4) / 448 = 811710055186432 ∧
+      (967 / 2 + 1) * (4 * proposerListMainnet 4) / 448 = 911525908840448 ∧
+      proposerListMainnet 2 / 448 = 282534084608 := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have w0 : capRewardAt Preset.mainnet (34000000 * 10 ^ 9) = 710656 := by
+    rw [capRewardAt, root]
+    decide
+  simp only [proposerListMainnet, w0]
+  decide
+
 end EthLib.Consensus
