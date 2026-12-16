@@ -2091,4 +2091,75 @@ theorem previousFlagsAt_window_le (m : ForkedBeaconState preset) (W N : Nat) {co
   · exact flagSumOf_window_le W N wide _
   · exact Nat.zero_le _
 
+/-- The base reward of `MAX_EFFECTIVE_BALANCE_ELECTRA` at the floor `T`, times `max U 1`. -/
+def windowRewardWeight (preset : Preset) (T U : Nat) : Nat :=
+  max U 1 * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat / preset.EFFECTIVE_BALANCE_INCREMENT.toNat *
+    (preset.EFFECTIVE_BALANCE_INCREMENT.toNat * preset.BASE_REWARD_FACTOR.toNat / T.sqrt))
+
+/-- **From PQ, the proposer credits of a run's blocks, priced a priori.**
+
+The tail runs from `x`, on a run from genesis, to `y`.
+
+Its blocks' reward events credit any `S` at most `(2 + n) · N · w · flagWeightTotal / 448`.
+
+Here `n` is the count of epochs crossed, and `N` the registry's size at `y`.
+
+`w` is the base reward of the cap at the floor `T`, times `max U 1`.
+
+At each state that splits the tail, the base-reward total is at least `T`.
+
+There the sets of the previous and current epochs have at most `U` candidates a seat. -/
+theorem Run.proposerCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U : Nat} (positive : 0 < T)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    Run.blockRewardCredits S tail * 448 ≤
+      (2 + (epochAt y - epochAt x)) * (y.state.validators.data.size *
+        windowRewardWeight preset T U * flagWeightTotal Fork.pq) := by
+  set N := y.state.validators.data.size
+  set W := windowRewardWeight preset T U
+  set count := max (2 ^ 64) N
+  have big : 2 ^ 64 ≤ count := Nat.le_max_left _ _
+  have wide : N ≤ count := Nat.le_max_right _ _
+  have forkY : y.fork = .pq := fork_eq_pq_of_le (Nat.le_trans pq (fork_le_of_chainSteps
+    tail.chainSteps))
+  have main := tail.blockRewardCredits_le pq S fits (fun j => if j < N then W else 0) big
+    (L := N * W * flagWeightTotal Fork.pq) fun {m} pre rest split => by
+      have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      have reach := history.append pre
+      have sizeN : m.state.validators.data.size ≤ N := registryGrows_of_chainSteps rest.chainSteps
+      have capped : ∀ v ∈ m.state.validators.data,
+          v.effectiveBalance.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        intro v member
+        have le := reach.effectiveBalance_capped genesis caps v member
+        rw [capMaxAt_of_pq pqM] at le
+        exact UInt64.le_iff_toNat_le.mp le
+      refine ⟨reads_window pqM positive sizeN capped (floor pre rest split)
+        (uplift pre rest split pqM), BlockCredits.MembersActive.of_wellFormed
+          (reach.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)),
+        (reach.shaped genesis caps).participationMatches, ?_⟩
+      have le := previousFlagsAt_window_le m W N wide
+      rw [fork_eq_pq_of_le pqM] at le
+      exact le
+  have endLe := flagsAt_window_le y W N wide
+  rw [forkY] at endLe
+  generalize flagsAt x _ count = F at main
+  generalize flagsAt y _ count = F' at main endLe
+  generalize N * W * flagWeightTotal Fork.pq = L at main endLe ⊢
+  generalize epochAt y - epochAt x = e at main ⊢
+  generalize Run.blockRewardCredits S tail = C at main ⊢
+  calc C * 448 ≤ C * 448 + F := Nat.le_add_right _ _
+    _ ≤ F' + e * L := main
+    _ ≤ 2 * L + e * L := Nat.add_le_add_right endLe _
+    _ = (2 + e) * L := (Nat.add_mul _ _ _).symm
+
 end EthLib.Consensus
