@@ -1260,4 +1260,47 @@ theorem endFall_le_lastEpochPaid {g z z' : ForkedBeaconState preset}
   have fallEff : effectiveAt z v.toNat ≤ effectiveAt z' v.toNat + idleDue events v.toNat := fall
   split at due <;> split <;> omega
 
+/-- An amount read at each step of a run that crosses an epoch, summed, in `ℕ`.
+
+Only a slot crosses an epoch (`Step.eq_slot_of_crossing`). -/
+def _root_.EthLib.Consensus.Run.crossSum
+    (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, .nil => 0
+  | _, .snoc (middle := m) (last := l) pre _ =>
+    pre.crossSum f + if getCurrentEpoch m.state < getCurrentEpoch l.state then f m l else 0
+
+/-- **Per-end bounds by the payments since the last crossing sum to the run's payments.**
+
+Each end adds at most its epoch's payments, plus `K` when they are not 0.
+
+So the ends add at most the run's payments and `K` per end, and nothing if the run pays nothing. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_le_pinPartialPaid {x y : ForkedBeaconState preset}
+    (W : Run config checks x y) (v : ValidatorIndex) (K : ℕ)
+    (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (bound : ∀ {m m' : ForkedBeaconState preset} (pre : Run config checks x m)
+      (_ : advanceSlotAcross config checks m = .ok m'),
+      getCurrentEpoch m.state < getCurrentEpoch m'.state →
+        f m m' ≤ if pre.lastEpochPaid v = 0 then 0 else pre.lastEpochPaid v + K) :
+    W.crossSum f + W.lastEpochPaid v ≤
+      if W.pinPartialPaid v = 0 then 0 else W.pinPartialPaid v + K * W.crossSum (fun _ _ => 1) := by
+  induction W with
+  | nil => simp [Run.crossSum, Run.lastEpochPaid, Run.pinPartialPaid_nil]
+  | @snoc middle last pre step ih =>
+    have lastLe := pre.lastEpochPaid_le v
+    have split : (pre.snoc step).pinPartialPaid v =
+        pre.pinPartialPaid v + (Run.nil.snoc step).pinPartialPaid v := by
+      have := Run.pinPartialPaid_append pre (Run.nil.snoc step) v
+      simpa only [Run.append] using this
+    by_cases cross : getCurrentEpoch middle.state < getCurrentEpoch last.state
+    · obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing cross
+      have here := bound pre ok cross
+      simp only [Run.crossSum, Run.lastEpochPaid, cross, ↓reduceIte, Nat.add_zero, split,
+        Run.pinPartialPaid_slot ok v]
+      rw [Nat.mul_add, Nat.mul_one]
+      split at ih <;> split at here <;> split <;> omega
+    · simp only [Run.crossSum, Run.lastEpochPaid, cross, ↓reduceIte, Nat.add_zero, split]
+      split at ih <;> split <;> omega
+
 end EthLib.Consensus.Models.Network
