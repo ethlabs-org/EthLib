@@ -6,6 +6,7 @@ public import EthLib.Cryptography.Proofs.Hash.Keccak
 public import EthLib.Cryptography.Proofs.Hash.Padding
 public import EthLib.Cryptography.Proofs.Hash.PrimeRoots
 public import EthLib.Cryptography.Proofs.Hash.Sha256
+public import EthLib.Cryptography.Proofs.Hash.Sha256List
 public import EthLib.Cryptography.Proofs.Hash.Sha512
 public import EthLib.Cryptography.Proofs.Hash.Ripemd160
 public import EthLib.Cryptography.Proofs.Hash.Hmac
