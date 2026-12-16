@@ -15,7 +15,7 @@ Both `R` and `F` contain the band `CORE_SIZE · windowTerm`, 10,752 ETH on mainn
 
 Each theorem below decides the margin with `R` and `F` at that band alone, at per mille brackets.
 
-Task 459's terms are taken as zero, and `x` is the first state of an epoch.
+Task 459's terms are zero unless a theorem prices them, and `x` is the first state of an epoch.
 
 They are arithmetic witnesses, not reached states.
 -/
@@ -99,5 +99,37 @@ theorem penalty_price_mainnet :
   decide +kernel
 
 #print axioms penalty_price_mainnet
+
+/-- **With task 459's proposer price in `R`, a 32 ETH core needs 99.2% honest stake at no carry.**
+
+`B` charges the window's flag credits at task 459's two-epoch price, 1,883.32 ETH.
+
+That is `flagCreditsWithin_of_orbit` with the union of four orbits (`proposerWindow_mainnet`).
+
+The window has no slashing, so `B` has no whistleblower part.
+
+`R` charges `B` ten times, and `F` charges the headline penalty price of 975 ETH six times.
+
+At 512 ETH of carry the core needs 99.6%, and at the carry bound it fails.
+
+A capped core needs 70.7%, and 70.8% at the carry bound. -/
+theorem proposer_price_mainnet :
+    let priced (a top : Nat) := driftCharge a top + 10 * 1883317993472 + 6 * (975 * 10 ^ 9)
+    let c := Config.mainnet.CORE_SIZE.toNat
+    let w := 32 * 10 ^ 9
+    let cap := 2048 * 10 ^ 9
+    (2 + 2) * proposerListMainnet 4 / 448 = 1883317993472 ∧
+      meets 992 (c * w) (priced 0 (slotMembers c * w)) = true ∧
+      meets 991 (c * w) (priced 0 (slotMembers c * w)) = false ∧
+      meets 996 (c * w) (priced (512 * 10 ^ 9) (slotMembers c * w)) = true ∧
+      meets 995 (c * w) (priced (512 * 10 ^ 9) (slotMembers c * w)) = false ∧
+      meets 1000 (c * w) (priced carryBound (slotMembers c * w)) = false ∧
+      meets 707 (c * cap) (priced 0 (slotMembers c * cap)) = true ∧
+      meets 706 (c * cap) (priced 0 (slotMembers c * cap)) = false ∧
+      meets 708 (c * cap) (priced carryBound (slotMembers c * cap)) = true ∧
+      meets 707 (c * cap) (priced carryBound (slotMembers c * cap)) = false :=
+  ⟨proposerWindow_mainnet.1, by decide +kernel⟩
+
+#print axioms proposer_price_mainnet
 
 end EthLib.Consensus.HonestCoreQuorumRiseFallControl

@@ -559,7 +559,7 @@ Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its st
 
 ## With drift, a 32 ETH core fails the honest core quorum margin at the carry bound (pq-orbit-swarm task 457)
 
-**Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le_of_room` (`penaltiesWithin_of_genesis`) under its pricing inputs; the other three window sums are premises pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
+**Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le_of_room` (`penaltiesWithin_of_genesis`) under its pricing inputs; `PartialsWithin` and `CreditsWithin` are premises pending task 459; the flag part of `BlockCreditWithin` follows from task 459's `Run.stepSum_le_window_orbit` (`flagCreditsWithin_of_orbit`), and its whistleblower part is pending task 459; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/HonestCoreQuorumRiseFall.lean` (new) discharges the rise premise `subsetRises` and the fall premise `F` of `quorum_of_genesis_top` on runs from genesis, through task 381's window ledger.
 `quorum_of_genesis_sums` is `quorum_of_genesis_top` with `R` and `F` read from the sums below.
@@ -570,7 +570,7 @@ With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F 
 A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 30,208 ETH`.
 That needs more than a 95.6% honest share at carry 0 (95.61%, so 95.7% at per mille steps), and it **fails at every honest share at the carry bound of 6,144 ETH**.
 A capped core needs 70.7% at no carry and 70.8% at the carry bound.
-With task 459's penalty price at its headline row (below), a 32 ETH core needs 96.5% at carry 0 and a capped core 70.7%.
+With task 459's penalty price at its headline row and its proposer price (both below), a 32 ETH core needs 99.2% at carry 0, 99.6% at 512 ETH of carry, and fails at the carry bound; a capped core needs 70.7%.
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -606,7 +606,7 @@ Assumptions:
 - `CORE_SIZE = 7,168` and `ORBIT_SIZE = 1,024` from `Config.mainnet`. `Top` is 256 stakes, `⌈(7,168 + 1,024) / 32⌉`.
 - `cc = 512 ETH`, from 8,192 × 2,048 ETH / 32,768.
 - `x` is the first state of an epoch, so the opening terms are 0.
-- Task 459's terms count as 0. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
+- Task 459's terms count as 0 in this table. Each 1,000 ETH of `X_R` adds 1.45 points to the 32 ETH row, and each 1,000 ETH of `X_F` adds 0.87.
 
 **The penalty part of `X_F` is now priced** (`penalty_price_mainnet`, at a base-reward total of 34 million ETH, scores starting at zero and `U = 1,036`, about 1.06 million candidates on 1,024 orbit seats).
 Task 459's price is `flagPenaltyPrice E + (U − 1) · flagPenaltyPrice O` plus the inactivity term, where `O` bounds the eligible weight of the positions that are in the previous epoch's orbit.
@@ -623,6 +623,18 @@ Task 459's price is `flagPenaltyPrice E + (U − 1) · flagPenaltyPrice O` plus 
 The first two rows need a premise on the orbit's actual weight. The last row is task 459's plain `_card` form, `Run.penalties_sum_le_card`: it counts every one of the `K` positions as an orbit member, so it is loose by construction and breaks the 32 ETH core.
 `penaltiesWithin_of_genesis` takes `O` as a premise, and any bound on the previous orbit's eligible weight discharges it, so the third row needs no new premise of the protocol.
 
+**The proposer part of `X_R` is now priced** (`proposer_price_mainnet`).
+`flagCreditsWithin_of_orbit` bounds the window's flag credits through task 459's `Run.stepSum_le_window_orbit`, with `Orb` the union of the four orbits that the window's states read.
+At the same inputs, with 1,060,864 positions, that is task 459's two-epoch price of 1,883.32 ETH (`proposerWindow_mainnet`). `R` charges it ten times:
+
+| `X_R` | `X_F` | 32 ETH core: carry 0 | `E = 512 ETH` | carry bound | Capped core: carry 0 | carry bound |
+|---|---|---|---|---|---|---|
+| **headline:** `B` = 1,883.32 ETH | `Pen` = 975 ETH | **99.2%** | 99.6% | fails at every share (103.7%) | **70.7%** | 70.8% |
+
+The row takes no slashing in the window, so `B` has no whistleblower part, and `Cred` and `Par` count as 0.
+The 32 ETH core keeps about 5,525 ETH of slack at full honesty and carry 0.
+The capped-core figures use the 32 ETH registry's `N` and `U`. Task 492 reprices them at the ring's own `N` and `U`.
+
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 12.9 million ETH of slack at full honesty.
 The figures are arithmetic witnesses on these constants, not reached states.
@@ -632,7 +644,7 @@ The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it fee
 ### Premises
 
 - `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA` and the orbit weight `O` at `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, through task 459's `eligibleWeight_le_max` and `orbitWeight_le_orbitSize`.
-- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes the flag and whistleblower window bounds, which come from `Run.blockFlagCredits_le` and task 459's whistleblower bound once task 459's split weight lands.
+- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members. They are premises pending task 459. `BlockCreditWithin` bounds the window's block credits. `blockCreditWithin_of_window` gives it from a flag bound and a whistleblower bound. `flagCreditsWithin_of_orbit` gives the flag bound from task 459's `Run.stepSum_le_window_orbit`, with its floor, uplift, registry size and orbit-union inputs. The whistleblower bound waits on task 459's sum of newly slashed stake over a run's steps.
 - `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
 

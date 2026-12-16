@@ -386,23 +386,58 @@ theorem blockFlagCredits_eq_stepSum {x : ForkedBeaconState preset} :
   | _, .snoc pre step => by
     simp only [blockFlagCredits, Run.stepSum, blockFlagCredits_eq_stepSum pre]
 
-/-- **From PQ, a run's block flag credits, times 448, are paid by the flags they set.**
-
-It is task 459's `Run.stepSum_le_flags` for `stepFlagCredit`, paid by `flagCredit_paid`.
-
-Its premises are those of task 459's `Run.blockRewardCredits_le`. -/
-theorem Run.blockFlagCredits_le {x y : ForkedBeaconState preset} (run : Run config checks x y)
-    (pq : .pq ≤ x.fork) (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count) {L : Nat}
-    (held : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
-      (rest : Run config checks m y), run = pre.append rest →
-      BlockCredits.Reads m.state base ∧ BlockCredits.MembersActive m.state ∧
-        ParticipationMatches m.state ∧ previousFlagsAt m base count ≤ L) :
-    blockFlagCredits config run * 448 + flagsAt x base count ≤
-      flagsAt y base count + (epochAt y - epochAt x) * L := by
-  rw [blockFlagCredits_eq_stepSum]
-  refine run.stepSum_le_flags pq _ base count (fun _ => rfl) ?_ held
-  intro f s t engine signed due ok pqF reads members sized
+/-- `stepFlagCredit` is paid by a block's flags at every weight: task 459's `StepFlagPaid`. -/
+theorem stepFlagCredit_flagPaid :
+    StepFlagPaid (preset := preset) (config := config) (checks := checks)
+      fun _ _ step => stepFlagCredit config step := by
+  intro base count big f s t engine signed due ok pqF reads members sized
   exact flagCredit_paid ok pqF base big reads members sized
+
+/-- **From PQ, the flag credits of a tail from `x` by epoch `x + 2`, priced a priori.**
+
+It is task 459's `Run.stepSum_le_window_orbit` for `stepFlagCredit`, over at most two epochs.
+
+`N` bounds the registry at the tail's end, and `Orb` holds the orbits of the window's epochs.
+
+At each state from `x` the base-reward total is at least `T > 0`.
+
+There the sets of the previous and current epochs have at most `U` candidates a seat. -/
+theorem flagCreditsWithin_of_orbit {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {T U N : Nat} (positive : 0 < T) (Orb : Finset Nat)
+    (sized : ∀ {t : BeaconState preset .pq}, Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩ →
+      (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2 → t.validators.data.size ≤ N)
+    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (orbit : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      (getCurrentEpoch m.state).toNat ≤ (getCurrentEpoch x).toNat + 2 →
+      ∀ (late : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state late epoch = .ok set →
+        ∀ index : ValidatorIndex, set.orbit.data.contains index = true → index.toNat ∈ Orb)
+    {t : BeaconState preset .pq} (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, t⟩)
+    (within : (getCurrentEpoch t).toNat ≤ (getCurrentEpoch x).toNat + 2) :
+    blockFlagCredits config tail ≤ 4 * ((N * capRewardAt preset T +
+      Orb.card * ((max U 1 - 1) * capRewardAt preset T)) * flagWeightTotal Fork.pq) / 448 := by
+  have main := Run.stepSum_le_window_orbit genesis history tail (Nat.le_refl _) caps lookahead _
+    (fun _ => rfl) stepFlagCredit_flagPaid positive (sized tail within)
+    (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre) Orb
+    (fun pre rest _ => orbit pre (Nat.le_trans
+      (UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)) within))
+  rw [← blockFlagCredits_eq_stepSum] at main
+  have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
+      epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
+    simp only [epochAt]
+    omega
+  refine (Nat.le_div_iff_mul_le (by decide)).mpr (main.trans (Nat.mul_le_mul_right _ ?_))
+  omega
 
 /-- From PQ, a step leaves at most one position whose cap it changes above the activation balance.
 
