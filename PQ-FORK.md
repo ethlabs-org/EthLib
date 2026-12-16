@@ -32,7 +32,7 @@ accountable_safety_of_wsPeriodPq, W ≤ P − 256, with the period and churn rea
 ```
 
 - **The direct reading** keeps the drift bound's own charge over the window, 4,096 ETH per epoch on mainnet. The mainnet shares evaluate it (`directShare_mainnet`); the reference states are examples, not premises.
-- **The period theorem** pays the window's churn out of the period's own allowance, `6 · W · δ(x) ≤ 0.3 · T`, and keeps only the shortfall of that allowance against the drift bound's rates. So its fixed charges are those of `directChargesPq` at zero epochs, 71,681 ETH on mainnet, and its share is (70 · C − 100 · 71,681 ETH) / 300 · C, about 23.17% (`periodShare_mainnet`).
+- **The period theorem** pays the window's churn out of the period's own allowance, `6 · W · δ(x) ≤ 0.3 · T`, and keeps only the shortfall of that allowance against the drift bound's rates. So its fixed charges are those of `directChargesPq` at zero epochs, 71,681 ETH on mainnet, and its share is (70 · C − 100 · 71,681 ETH) / (300 · C), about 23.17% (`periodShare_mainnet`).
 - **The reference set is the current core, and the total is the core's stake**, as the spec's period reads it. Neither theorem instantiates nor cites `accountable_safety_of_weakSubjectivityPeriod`, which holds before PQ only ([entry](#the-weak-subjectivity-safety-theorems-hold-before-pq-only-pq-orbit-swarm-task-444)).
 - **`accountable` is the stake of `accountableKeys`, and every charge is named**; there is no free excess.
 - **`T` against the drift bound.** The drift bound bounds the unslashed current core by key, while `getTotalCoreBalance` counts every core position. `totalCore_le_refKeys` proves `T ≤ stake(refKeys x) + slashedRefStake x + EFFECTIVE_BALANCE_INCREMENT`, from distinct keys. `slashedRefStake` is the stake of the current core's slashed keys.
@@ -66,8 +66,7 @@ The only gap is the period's own reading at `x`: over its churn epochs the perio
 The theorem asks `windowEpochs x fin(b) ≤ P − 256`: the conflict is finalized within the period's churn epochs. Over the last 256 epochs (`MIN_VALIDATOR_WITHDRAWABILITY_DELAY`) it claims nothing.
 The drift bound charges a key when it leaves the core, not when it becomes withdrawable. So it cannot count a key that exited in those epochs, and is still slashable, as accountable.
 
-**A property that breaks: the full period is not covered by these statements.** At W = P the direct reading leaves 22.79% at a capped ring and 21.79% with a 32 ETH orbit, both below 23.33% (`directShare_fullPeriod_mainnet`).
-That is arithmetic on `directChargesPq` outside both theorems, a gap in what is proved, not a shown failure. Crediting the delay needs a statement about slashability rather than core membership, which pq-orbit-swarm task 415 leaves to a follow-up.
+**A property that breaks: the full period is not covered by these statements.** At W = P the period theorem does not apply. The direct theorem still applies, but its reference lower bounds before observed deductions are about 22.79% and 21.80%, below 23.33%; this does not show a safety failure (`directShare_fullPeriod_mainnet`). Crediting the delay needs a statement about slashability rather than core membership, which pq-orbit-swarm task 415 leaves to a follow-up.
 
 ### Mainnet figures
 

@@ -9,7 +9,7 @@ Not yet released.
 
 ### Accountable safety over the PQ weak subjectivity period
 
-pq-orbit-swarm task 415. Two readings of `accountableDriftBoundPq`, both proved:
+pq-orbit-swarm task 415. Two readings of `accountableDriftBoundPq`, both proved; each concludes its margin, or hash evidence, or a legacy key collision:
 
 - New: `accountable_share_direct` (`Proofs/AccountableSafetyPq/WsPeriod.lean`): over any window of `W` epochs, the core total `T` at `x` is at most three times the accountable stake plus `directChargesPq` (the drift bound's rates over `W`, 14 maximal balances, the window terms of a full core and one increment) and the weighted observed terms `directObservedPq`.
   On mainnet that leaves at least 25.17% of core stake at `W = 860` (capped ring) and 24.17% at `W = 967` (32 ETH orbit), before the observed terms (`directShare_mainnet`).
