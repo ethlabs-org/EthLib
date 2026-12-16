@@ -45,6 +45,14 @@ The last input checks an uneven split of the same sum; neither list alone exceed
 Signatures retain the template bytes because these tests check only the budget reason, before structure and signature checks, and do not claim acceptance.
 In the signature-list port the other cases kept their generation pins and bytes, since that port changed no state layout or rule that they exercise; since `eda0e51e7` every case has new bytes.
 
+`mainnet/pq/weak_subjectivity/period/` pins `compute_weak_subjectivity_period` at the mainnet preset (pq-orbit-swarm task 415).
+Each case holds a state with a full core of 7,168 and a full orbit of 1,024 in the current attesting set, as `state.ssz_snappy`.
+Its `data.yaml` holds the period and what the period reads: the core and active totals and the exit, activation, consolidation and core entry churn limits.
+`capped_ring` holds every member at 2,048 ETH, and the period is 1,116 epochs; `orbit_32_eth` holds the orbit at 32 ETH, and the period is 1,223 epochs.
+The family `pq-ws-period` decodes each state and compares EthLib's period and those six reads.
+`generator/pq_vectors/test_pq_ws_period_vectors.py` writes them: run the generator command above at `eda0e51e7`, with `--preset=mainnet` and that file as the test path.
+Two runs give the same bytes.
+
 `general/pq/xmss/verify/` pins that `xmss_verify` accepts a valid signature at any leaf.
 The check reads no leaf, since the specification has no `XMSS_RESERVED_LEAVES`.
 

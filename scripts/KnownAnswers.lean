@@ -16,6 +16,7 @@ import EthLib.Consensus.Transition.Basic
 import EthLib.Consensus.Transition.Payload
 import EthLib.Consensus.Transition.Requests
 import EthLib.Consensus.Transition.Withdrawals
+import EthLib.Consensus.WeakSubjectivity
 import EthLib.Consensus.Exports.Transition
 import EthLib.Networking.Snappy.Block
 
@@ -777,6 +778,38 @@ def kzgTrustedSetup : IO Tally := do
       tally := tally.add s!"g1LagrangeBrp[{i}].idft" (actual == expected)
     return tally
 
+/-- The PQ weak subjectivity period on mainnet states, at pq-orbit eda0e51e7.
+
+Each case holds a state with a full core and orbit, and the period the specification returns.
+
+The period and the four churn limits it reads must match. -/
+def pqWsPeriod (root : System.FilePath) : IO Tally := do
+  let mut tally : Tally := {}
+  let dir := root / "tests/consensus/pq/mainnet/pq/weak_subjectivity/period"
+  for case in ← caseDirs dir do
+    let yaml ← IO.FS.readFile (case / "data.yaml")
+    let want (key : String) : Option Nat := (field yaml key).bind String.toNat?
+    let some bytes ← snappyFile (case / "state.ssz_snappy")
+      | tally := tally.add case.toString false; continue
+    let state? : Option (Consensus.BeaconState Consensus.Preset.mainnet .pq) :=
+      (Serialization.Ssz.SszType.deserialize _ bytes).toOption
+    let config := Consensus.Config.mainnet
+    let ok := match state? with
+      | none => false
+      | some state =>
+        let got (r : Except Consensus.AccessorError UInt64) : Option Nat := r.toOption.map (·.toNat)
+        let period := (Consensus.computeWeakSubjectivityPeriod config state).toOption.map (·.toNat)
+        period == want "period" &&
+          got (Consensus.getExitChurnLimit config state) == want "exit_churn_limit" &&
+          got (Consensus.getActivationChurnLimit config state) == want "activation_churn_limit" &&
+          got (Consensus.getConsolidationChurnLimit config state) ==
+            want "consolidation_churn_limit" &&
+          got (Consensus.getCoreEntryChurnLimit config state) == want "core_entry_churn_limit" &&
+          got (Consensus.getTotalCoreBalance state (by decide)) == want "total_core_balance" &&
+          got (Consensus.getTotalActiveBalance state) == want "total_active_balance"
+    tally := tally.add case.toString ok
+  return tally
+
 /-- Run one family, print its counts and its time, and say whether it ran a case and all agreed. -/
 def report (name : String) (family : IO Tally) : IO Bool := do
   let start ← IO.monoNanosNow
@@ -813,5 +846,6 @@ public def main (args : List String) : IO UInt32 := do
   let o ← KnownAnswers.report "pq-xmss-sign" (KnownAnswers.pqXmssSign root)
   let p ← KnownAnswers.report "pq-signing" (KnownAnswers.pqSigning root)
   let q ← KnownAnswers.report "pq-orbit-cap" (KnownAnswers.pqOrbitCap root)
-  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q
+  let r ← KnownAnswers.report "pq-ws-period" (KnownAnswers.pqWsPeriod root)
+  return if a && b && c && d && f && g && h && i && j && l && m && n && o && p && q && r
     then 0 else 1
