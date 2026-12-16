@@ -879,18 +879,21 @@ theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconSta
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
-    {K bound E T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
-    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    {K bound E O T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩) (positive : 0 < T)
     (weight : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
       ∀ S : Finset ValidatorIndex, S.card ≤ K →
         ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ S : Finset ValidatorIndex, S.card ≤ K → ∀ (late : .pq ≤ m.fork) set,
+        getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+          orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
     (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
     (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
       ∀ (late : .pq ≤ m.fork) set,
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
-    PenaltiesWithin config checks x K (2 * epochPenaltyPrice preset config E T U bound 2) := by
+    PenaltiesWithin config checks x K (2 * epochPenaltyPrice preset config E O T U bound 2) := by
   intro t tail high events replayed within S card inside unslashed
   have sum := Run.penalties_sum_le_of_room genesis history tail lookahead room
     (UInt64.le_iff_toNat_le.mpr (by omega)) replayed S inside (fun v member flagged => by
@@ -898,17 +901,17 @@ theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconSta
       obtain ⟨w, found, isSlashed⟩ := Option.map_eq_some_iff.mp flagged
       rw [unslashed v member w found] at isSlashed
       cases isSlashed)
-    scored positive atLeastOne (fun pre _ _ => weight pre S card) (fun pre _ _ => floor pre)
-    (fun pre _ _ => uplift pre)
+    scored positive (fun pre _ _ => weight pre S card) (fun pre _ _ => orbitLe pre S card)
+    (fun pre _ _ => floor pre) (fun pre _ _ => uplift pre)
   have epochs : epochAt (⟨.pq, t⟩ : ForkedBeaconState preset) -
       epochAt (⟨.pq, x⟩ : ForkedBeaconState preset) ≤ 2 := by
     simp only [epochAt]
     omega
-  exact sum.trans (Nat.mul_le_mul epochs (epochPenaltyPrice_monotone E T U bound epochs))
+  exact sum.trans (Nat.mul_le_mul epochs (epochPenaltyPrice_monotone E O T U bound epochs))
 
-/-- **From PQ, `PenaltiesWithin` with `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA`, unpremised.**
+/-- **From PQ, `PenaltiesWithin` with `E` and `O` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA`.**
 
-On a run from genesis each eligible weight is at most the cap.
+On a run from genesis each eligible weight is at most the cap, and so is each orbit weight.
 
 That is task 459's `eligibleWeight_le_max`. -/
 theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
@@ -917,8 +920,7 @@ theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState pre
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
     (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
-    {K bound T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
-    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    {K bound T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩) (positive : 0 < T)
     (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
       ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
     (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
@@ -926,17 +928,31 @@ theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState pre
         getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     PenaltiesWithin config checks x K
-      (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U
-        bound 2) := by
-  refine penaltiesWithin_of_genesis genesis history lookahead room inHorizon scored positive
-    atLeastOne (fun {m} run S card => ?_) floor uplift
-  have pqM : .pq ≤ m.fork := fork_le_of_chainSteps run.chainSteps
-  calc ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat
-      ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-        Finset.sum_le_sum fun v _ => eligibleWeight_le_max genesis (history.append run) caps pqM _
-    _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-        rw [Finset.sum_const, smul_eq_mul]
-    _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := Nat.mul_le_mul_right _ card
+      (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+        (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound 2) := by
+  -- Each eligible weight of a state from `x` is at most the cap.
+  have capped : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m → ∀ j,
+      Apriori.Internal.eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+    fun run j => eligibleWeight_le_max genesis (history.append run) caps
+      (fork_le_of_chainSteps run.chainSteps) j
+  intro t tail
+  refine penaltiesWithin_of_genesis (K := K) (E := K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+    (O := K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) genesis history lookahead room inHorizon
+    scored positive (fun {m} run S card => ?_) (fun {m} run S card late set _ => ?_) floor uplift
+    tail
+  · calc ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat
+        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          Finset.sum_le_sum fun v _ => capped run _
+      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          rw [Finset.sum_const, smul_eq_mul]
+      _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := Nat.mul_le_mul_right _ card
+  · calc orbitWeight m.state set (S.image UInt64.toNat)
+        ≤ ∑ _j ∈ S.image UInt64.toNat, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          Finset.sum_le_sum fun j _ => by split <;> simp [capped run j]
+      _ = (S.image UInt64.toNat).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          rw [Finset.sum_const, smul_eq_mul]
+      _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          Nat.mul_le_mul_right _ (Finset.card_image_le.trans card)
 
 /-- `BlockCreditWithin` from window bounds on the flag credits and on the whistleblower rewards.
 

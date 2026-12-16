@@ -75,21 +75,25 @@ theorem drift_capped_mainnet :
 
 #print axioms drift_capped_mainnet
 
-/-- **Task 459's penalty price over the window, `Pen = 2 · epochPenaltyPrice … 2`, in whole ETH.**
+/-- **Task 459's penalty price over the window, `Pen = 2 · epochPenaltyPrice E O … 2`, in ETH.**
 
 The base-reward total is 34 million ETH and the scores start at zero.
 
-The eligible weight `E` is the 32 ETH core's stake or `CORE_SIZE` validators at the cap.
+`E` bounds any `CORE_SIZE` positions, so it is `CORE_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`.
 
-The orbit uplift `U` is 1, or 1,036 for about 1.06 million candidates on 1,024 seats.
+`O` bounds their weight in the previous orbit: zero, the orbit at 32 ETH or at the cap, or `E`.
 
-At `K · MAX_EFFECTIVE_BALANCE_ELECTRA` and `U = 1,036`, `6 · Pen` is above the 32 ETH slack. -/
+The orbit uplift `U` is 1,036, about 1.06 million candidates on 1,024 seats.
+
+At `O = E`, the `_card` form, `6 · Pen` is above the 32 ETH core's slack of 30,208 ETH. -/
 theorem penalty_price_mainnet :
-    let pen (E U : Nat) := 2 * epochPenaltyPrice Preset.mainnet Config.mainnet E
-      (34000000 * 10 ^ 9) U 0 2 / 10 ^ 9
-    let core := Config.mainnet.CORE_SIZE.toNat
-    pen (core * 32 * 10 ^ 9) 1036 = 105 ∧ pen (core * 2048 * 10 ^ 9) 1 = 10 ∧
-      pen (core * 2048 * 10 ^ 9) 1036 = 6766 ∧ 30208 < 6 * 6766 := by
+    let pen (E O : Nat) := 2 * epochPenaltyPrice Preset.mainnet Config.mainnet E O
+      (34000000 * 10 ^ 9) 1036 0 2 / 10 ^ 9
+    let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+    let E := Config.mainnet.CORE_SIZE.toNat * cap
+    let orbit := Config.mainnet.ORBIT_SIZE.toNat
+    pen E 0 = 10 ∧ pen E (orbit * 32 * 10 ^ 9) = 25 ∧ pen E (orbit * cap) = 975 ∧
+      pen E E = 6766 ∧ 6 * 975 ≤ 30208 ∧ 30208 < 6 * 6766 := by
   decide +kernel
 
 #print axioms penalty_price_mainnet
