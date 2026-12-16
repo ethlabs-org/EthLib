@@ -6,12 +6,29 @@ These cases pin rules of the PQ orbit specification (`pq-orbit`) that its releas
 See [PQ-FORK](../../../PQ-FORK.md) for the implementation pin.
 The fixture sources below record the commits used to generate the bytes.
 
+## XMSS verify cases at ca2ef0242
+
+`general/pq/xmss/verify/` comes from pq-orbit `ca2ef0242a08c50e0cca85571d652130858fdae7` (pq-orbit-swarm task 397).
+That commit merges pq-orbit PR 30, which adds fifteen cases to `test/pq/xmss/test_verify.py`, cross-checked there by a second reference implementation.
+They cover a leaf index read with bit 16 or bit 31 dropped, a digit sum above or below the target, a trailing byte, a flipped randomizer, chain value or path node, another public parameter, the leaf after the signed one, and three valid leaves of a key over a range.
+The twelve earlier cases are byte-identical at this commit.
+In a checkout of it, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=general --fork=pq \
+  --reftests --reftests-output="$REF" pq/xmss/test_verify.py
+```
+
+23 tests pass; copy the cases of `general/pq/xmss/verify/xmss/` one level up.
+The four `verify_leaf_*` cases come from `test_xmss_verify_any_leaf` of the generator below, run with `--preset=minimal --fork=pq`.
+
 ## Regenerated at 160-bit leanXMSS
 
-Every case in this directory, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins (pq-orbit-swarm task 452).
+Every case that pq-orbit-swarm task 452 regenerated here, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins.
 That commit carries e956b70f8, which moves leanXMSS to 160 bits: 40-byte keys, messages and VRF values, 2,264-byte signatures and an 8-byte `XMSS_DEPOSIT_PREFIX`; upstream consensus-specs PR 6005 (03107a1c5) merged the same migration.
 It also carries fb56b74f1, `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, and eda0e51e7 itself, `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` 128 on mainnet and 16 on minimal.
 Every state holds keys, so nearly every case has new bytes; the set of cases is unchanged.
+The fifteen XMSS verify cases of the section above came later, at `ca2ef0242`.
 
 The sections below say what each case pins, which test writes it, and the commit where it was first generated.
 At `eda0e51e7` every one of those tests passes and writes its case, with the commands below, after `make build`:
