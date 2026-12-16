@@ -135,38 +135,40 @@ def test_unknown_container():
 
 @pytest.mark.parametrize(
     "container, size",
-    [("ValidatorPQRegistrationRequest", 198), ("BuilderPQRegistrationRequest", 108)],
+    [("ValidatorPQRegistrationRequest", 150), ("BuilderPQRegistrationRequest", 108)],
 )
 def test_pq_registration_request_size(container, size):
     # The pinned Heze spec gives each request the size of its predeploy contract record.
-    # From #5987 (spec 50179bbb9) the validator request holds a target key and a sweep threshold.
+    # Heze ccfa50275 puts a consolidation target in the last 48 bytes of PQ data.
     _, encoded = consensus.ssz_static("minimal", "hegota", container, bytes(size))
     assert encoded == bytes(size)
     with raises(SszError, f"input rejected: EthLib.Serialization.Ssz.Err.scope {size} {size - 1}"):
         consensus.ssz_static("minimal", "hegota", container, bytes(size - 1))
 
 
+@pytest.mark.parametrize("size", [148, 198])
+def test_validator_pq_registration_request_other_layouts(size):
+    with raises(SszError, f"input rejected: EthLib.Serialization.Ssz.Err.scope 150 {size}"):
+        consensus.ssz_static("minimal", "hegota", "ValidatorPQRegistrationRequest", bytes(size))
+
+
 # The two predeploy records of the Heze unit test of the validator PQ registration request.
-# Each holds the source address, the source key, the PQ data, the target key and the threshold.
-# The first is a self-registration, and the second a consolidation into it, with zeroed data.
-# The roots come from the Heze spec at upstream-ready 3cfe84014b5f785fea3c65697a07b7ad7394751e.
-# There the PQ data is 80 bytes and the record is 198 bytes.
-# Zero data of 72 or 80 bytes fills the same three chunks, so the second root is that of 60f972c2b.
+# Heze ccfa50275: the self-registration carries 80 bytes of data. The consolidation
+# encodes its target after 32 zero bytes. The roots follow from the four SSZ field roots.
 PREDEPLOY_RECORDS = [
     (
-        b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 80 + b"\x22" * 48 + b"\x34\x12",
-        "862ccb00b4ec8e9466b423356203f78fa9cb68041306d03b66d17262003d307e",
+        b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 80 + b"\x34\x12",
+        "2d4258108666586723f646e014a4bdec31dfbff7d104bb43e4e2b7c1d77cfaf6",
     ),
     (
-        b"\x55" * 20 + b"\x44" * 48 + b"\x00" * 80 + b"\x22" * 48 + b"\x78\x56",
-        "fad42f1c30b0fdd011844d8553dcc1f5d6dc3ff12346f3e29113226f0513a63a",
+        b"\x55" * 20 + b"\x44" * 48 + bytes(32) + b"\x22" * 48 + bytes(2),
+        "a636ac9db25bba5c7bbb8a45e268c1efb4cb4826caf0dd8954ffaf9d9f749152",
     ),
 ]
 
 
 @pytest.mark.parametrize("record, root", PREDEPLOY_RECORDS)
 def test_validator_pq_registration_request_field_order(record, root):
-    # The PQ data and the target key differ in each record, so another order gives another root.
     container = "ValidatorPQRegistrationRequest"
     got_root, encoded = consensus.ssz_static("minimal", "hegota", container, record)
     assert got_root.hex() == root

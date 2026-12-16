@@ -184,48 +184,6 @@ theorem QueueHolds.of_cancel (holds : QueueHolds state heze)
 
 /-! ## A PQ registration request -/
 
-/-- A PQ registration request changes nothing, or its source passes the checks on validators. -/
-theorem registrationRequest_cases {request : ValidatorPQRegistrationRequest}
-    (ok : processValidatorPqRegistrationRequest state heze request = .ok after) :
-    after = state ∨ ∃ source target, SourceChecked state request source target := by
-  unfold processValidatorPqRegistrationRequest at ok
-  simp only [bind, Except.bind, pure, Except.pure] at ok
-  -- Both keys resolve, and both positions fit an index.
-  split at ok
-  rotate_left
-  · cases ok
-    exact .inl rfl
-  rename_i p sourceFound
-  split at ok
-  rotate_left
-  · cases ok
-    exact .inl rfl
-  rename_i q targetFound
-  split at ok
-  · cases ok
-  rename_i source sourceIndex
-  split at ok
-  · cases ok
-  rename_i target targetIndex
-  -- A source that fails a check on validators leaves the state.
-  by_cases live : (state.validators.data[p].exitEpoch == FAR_FUTURE_EPOCH) = true
-  · by_cases execution : hasExecutionWithdrawalCredential state.validators.data[p] = true
-    · by_cases sender : (credentialAddress state.validators.data[p].withdrawalCredentials ==
-          request.sourceAddress) = true
-      · exact .inr ⟨source, target, p, q, sourceFound, targetFound,
-          mapError_ok_iff.mp (liftAccessor_ok.mp sourceIndex),
-          mapError_ok_iff.mp (liftAccessor_ok.mp targetIndex), beq_iff_eq.mp live, execution,
-          beq_iff_eq.mp sender⟩
-      · simp only [live, execution, sender, ↓reduceIte, Bool.false_eq_true] at ok
-        cases ok
-        exact .inl rfl
-    · simp only [live, execution, ↓reduceIte, Bool.false_eq_true] at ok
-      cases ok
-      exact .inl rfl
-  · simp only [live, ↓reduceIte, Bool.false_eq_true] at ok
-    cases ok
-    exact .inl rfl
-
 /-- A checked request keeps the registry and the queue. -/
 theorem admitted_kept {request : ValidatorPQRegistrationRequest} {source target : ValidatorIndex} :
     (admitted state heze request source target).validators = state.validators ∧
@@ -615,14 +573,14 @@ theorem registered_of_live_source {request : ValidatorPQRegistrationRequest}
     {p : PendingConsolidation} (queued : p ∈ pendingQueue state heze)
     (checked : SourceChecked state request p.sourceIndex p.sourceIndex)
     (fresh : admits (state.validatorPqRegistrations heze).data p.sourceIndex p.sourceIndex
-      request.pqData request.sweepThreshold = true) :
+      request.storedData request.sweepThreshold = true) :
     ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after ∧
       p ∈ pendingQueue after heze ∧
       ∃ r ∈ (after.validatorPqRegistrations heze).data, r.validatorIndex = p.sourceIndex := by
   refine ⟨_, request_eq checked, ?_, ?_⟩
   · rw [admitted_kept.2]
     exact queued
-  · refine ⟨⟨p.sourceIndex, p.sourceIndex, request.pqData, request.sweepThreshold, state.slot⟩,
+  · refine ⟨⟨p.sourceIndex, p.sourceIndex, request.storedData, request.sweepThreshold, state.slot⟩,
       ?_, rfl⟩
     rw [admitted_registrations]
     simp only [step, fresh, ↓reduceIte]

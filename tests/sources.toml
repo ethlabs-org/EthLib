@@ -85,10 +85,9 @@ commit = "fe6624861dcf071b2584f144a31e49cdf8e15086"
 directories = ["tests/consensus/pq"]
 
 # The Heze operations cases of registration consolidations, from the branch's own tests:
-# the request wire order and the zero consolidation request (pq-orbit-swarm task 388),
-# regenerated at 198-byte requests (pq-orbit-swarm task 454).
+# Heze registration requests and the field order of registrations in Heze states.
 [repositories."ethlabs-org/consensus-specs (Heze registration requests, upstream-ready)"]
-commit = "3cfe84014b5f785fea3c65697a07b7ad7394751e"
+commit = "ccfa50275ec14e19f393116a5812e0169c441813"
 directories = ["tests/consensus/pq"]
 
 # The roots of PQ attestations whose signature is a list of XMSS signatures, and the slashing-limit

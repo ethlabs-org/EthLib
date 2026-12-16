@@ -562,24 +562,21 @@ def test_execution_requests_of_builders():
 
 # From Heze a validator and a builder PQ registration follow, with their types 5 and 6.
 # PQ spec 6a1619b43, Heze beacon chain: the two requests carry PQ data.
-# From spec 50179bbb9 the validator request also names a target key and a sweep threshold.
-# At spec 60f972c2b the PQ data comes before the target key, as in the predeploy record.
-# At upstream-ready 3cfe84014 (pq-orbit e956b70f8) the data is 80 and 40 bytes.
-# The validator request is therefore 198 bytes in all.
-VALIDATOR_PQ_REGISTRATION = (
-    bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 80 + bytes([12]) * 48 + bytes([13]) * 2
-)
+# Heze ccfa50275 puts the target inside the 80 bytes of data, leaving a 150-byte record.
+VALIDATOR_PQ_REGISTRATION = bytes([6]) * 20 + bytes([7]) * 48 + bytes([8]) * 80 + bytes([13]) * 2
 BUILDER_PQ_REGISTRATION = bytes([9]) * 20 + bytes([10]) * 48 + bytes([11]) * 40
 
 
 def test_execution_requests_of_pq_registrations():
+    consolidation = bytes([6]) * 20 + bytes([12]) * 48 + bytes(32) + bytes([7]) * 48 + bytes(2)
+    validators = VALIDATOR_PQ_REGISTRATION + consolidation
     entries = [
         b"\x04" + BUILDER_EXIT,
-        b"\x05" + VALIDATOR_PQ_REGISTRATION,
+        b"\x05" + validators,
         b"\x06" + BUILDER_PQ_REGISTRATION * 2,
     ]
     got = consensus.get_execution_requests("mainnet", "hegota", entries)
-    lists = [b"", b"", b"", b"", BUILDER_EXIT, VALIDATOR_PQ_REGISTRATION]
+    lists = [b"", b"", b"", b"", BUILDER_EXIT, validators]
     assert got == requests_bytes([*lists, BUILDER_PQ_REGISTRATION * 2])
 
 

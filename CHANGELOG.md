@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Heze embeds the consolidation target in validator registration data (pq-orbit-swarm task 476)
+
+- Breaking, wire format: `ValidatorPQRegistrationRequest` shrinks from 198 to 150 bytes.
+  `validator_pubkey` replaces `source_pubkey`, and the separate `target_pubkey` disappears.
+  The state encodes `pq_data` before `target_index`. This changes the roots of populated lists.
+- A zero prefix of 32 bytes selects consolidation. The remaining 48 bytes name a different active validator with a self-registration.
+  A consolidation needs a zero threshold and stores zero data. It cannot register a key for itself.
+- `SourceChecked` now checks the decoded target and its activity for consolidations.
+  `request_accepted`, `request_appends`, `request_overwrites` and `request_ok_cases` use `request.storedData` in place of `request.pqData`.
+  `request_kind` derives the stored kind from the wire prefix for every successful transition that changes the state.
+
 ### The consolidation line takes 160-bit leanXMSS, 40-byte keys and the 7,168 / 1,024 sizes (pq-orbit-swarm task 454)
 
 - Breaking, wire format: `ValidatorPQRegistrationRequest` is 198 bytes (`pq_data` 80, was 72 in a 190-byte record), and `BuilderPQRegistrationRequest` 108 bytes (`pq_data` 40, was 36 in 104). Self-registrations are unique in their first 40 bytes.

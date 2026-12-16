@@ -1,9 +1,7 @@
 """Write Heze registration cases at the boundaries of the 80-byte PQ data."""
 
-# At upstream-ready 3cfe84014 a validator registers 80 bytes: a 40-byte key and a 40-byte VRF root.
-# Self-registrations must differ in the key, and a consolidation must send all 80 bytes zeroed.
-# Each case separates that rule from a reading at the earlier widths of 36 and 72 bytes.
-# It also separates the rule from a reading that compares more or fewer bytes than the key.
+# At ccfa50275 a zero prefix of 32 bytes selects consolidation, not self-registration.
+# The key comparison for self-registrations still covers 40 bytes.
 
 import os
 from pathlib import Path
@@ -24,16 +22,11 @@ def _set_address(spec, state, index):
     )
 
 
-def _request(spec, state, index, pq_data, target=None, threshold=None):
-    if target is None:
-        target = index
-    if threshold is None:
-        threshold = 32 if target == index else 0
+def _request(spec, state, index, pq_data, threshold=32):
     return spec.ValidatorPQRegistrationRequest(
         source_address=ADDRESS,
-        source_pubkey=state.validators[index].pubkey,
+        validator_pubkey=state.validators[index].pubkey,
         pq_data=pq_data,
-        target_pubkey=state.validators[target].pubkey,
         sweep_threshold=threshold,
     )
 
@@ -93,19 +86,14 @@ def test_same_key_other_vrf_root(spec, phases, state):
 @with_phases(phases=[HEZE])
 @spec_test
 @with_state
-def test_consolidation_last_byte_nonzero(spec, phases, state):
-    """A consolidation whose PQ data is zero except byte 79 is ignored.
-
-    A zero check over the first 72 bytes would accept it.
-    """
+def test_consolidation_last_byte(spec, phases, state):
+    """Changing only byte 79 loses the target. Restoring it stores zero data."""
     _set_address(spec, state, 0)
     _set_address(spec, state, 1)
     spec.process_validator_pq_registration_request(state, _request(spec, state, 1, b"\x22" * 80))
-    data = b"\x00" * 79 + b"\x01"
-
-    assert not _case(
-        spec, state, "consolidation_last_byte_nonzero", _request(spec, state, 0, data, target=1)
-    )
-    assert [(r.validator_index, r.target_index) for r in state.validator_pq_registrations] == [
-        (1, 1)
-    ]
+    data = bytes(32) + bytes(state.validators[1].pubkey)
+    other = data[:-1] + bytes([data[-1] ^ 1])
+    assert not _case(spec, state, "unknown_last_byte", _request(spec, state, 0, other, 0))
+    assert _case(spec, state, "known_last_byte", _request(spec, state, 0, data, 0))
+    entry = state.validator_pq_registrations[-1]
+    assert (entry.validator_index, entry.target_index, bytes(entry.pq_data)) == (0, 1, bytes(80))

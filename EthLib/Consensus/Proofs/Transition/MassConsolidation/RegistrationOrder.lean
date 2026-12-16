@@ -6,7 +6,7 @@ import Mathlib.Data.List.Nodup
 /-!
 # Positions in the validator PQ registration list, from Heze until PQ
 
-See heze/beacon-chain.md:318–325 and 725–792 at ad64fb622.
+See Heze at ccfa50275.
 
 Admission and Cancellation give membership only; this file gives positions.
 
@@ -91,12 +91,12 @@ variable {preset : Preset} {fork : Fork}
 
 Every earlier entry keeps its position. -/
 theorem request_appends (checked : SourceChecked state request source target)
-    (accepted : admits (state.validatorPqRegistrations heze).data source target request.pqData
+    (accepted : admits (state.validatorPqRegistrations heze).data source target request.storedData
       request.sweepThreshold = true)
     (fresh : ∀ r ∈ (state.validatorPqRegistrations heze).data, r.validatorIndex ≠ source) :
     ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after ∧
       (after.validatorPqRegistrations heze).data = (state.validatorPqRegistrations heze).data.push
-        ⟨source, target, request.pqData, request.sweepThreshold, state.slot⟩ := by
+        ⟨source, target, request.storedData, request.sweepThreshold, state.slot⟩ := by
   refine ⟨_, request_eq checked, ?_⟩
   rw [admitted_registrations]
   simp only [step, accepted, ↓reduceIte]
@@ -107,13 +107,13 @@ theorem request_appends (checked : SourceChecked state request source target)
 The entry keeps position `i`, its slot becomes `state.slot`, and every other position stays. -/
 theorem request_overwrites (checked : SourceChecked state request source target)
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
-    (accepted : admits (state.validatorPqRegistrations heze).data source target request.pqData
+    (accepted : admits (state.validatorPqRegistrations heze).data source target request.storedData
       request.sweepThreshold = true)
     {i : Nat} (inside : i < (state.validatorPqRegistrations heze).data.size)
     (owner : (state.validatorPqRegistrations heze).data[i].validatorIndex = source) :
     ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after ∧
       (after.validatorPqRegistrations heze).data = (state.validatorPqRegistrations heze).data.set i
-        ⟨source, target, request.pqData, request.sweepThreshold, state.slot⟩ inside := by
+        ⟨source, target, request.storedData, request.sweepThreshold, state.slot⟩ inside := by
   refine ⟨_, request_eq checked, ?_⟩
   rw [admitted_registrations]
   simp only [step, accepted, ↓reduceIte]
@@ -128,43 +128,36 @@ theorem request_ok_cases {after : BeaconState preset fork}
     (ok : processValidatorPqRegistrationRequest state heze request = .ok after) :
     after = state ∨ ∃ s t, SourceChecked state request s t ∧
       admits (state.validatorPqRegistrations heze).data s t
-        request.pqData request.sweepThreshold = true ∧
+        request.storedData request.sweepThreshold = true ∧
       after = admitted state heze request s t := by
-  by_cases checked : ∃ s t, SourceChecked state request s t
-  · obtain ⟨s, t, checked⟩ := checked
-    rw [request_eq checked] at ok
-    cases ok
-    by_cases accepted : admits (state.validatorPqRegistrations heze).data
-        s t request.pqData request.sweepThreshold = true
-    · exact .inr ⟨s, t, checked, accepted, rfl⟩
-    · exact .inl (by simp [admitted, accepted])
-  · left
-    unfold processValidatorPqRegistrationRequest at ok
-    rcases src : findValidatorByPubkey state request.sourcePubkey with _ | p
-    · simp only [src, pure, Except.pure, Except.ok.injEq] at ok
-      exact ok.symm
-    rcases tgt : findValidatorByPubkey state request.targetPubkey with _ | q
-    · simp only [src, tgt, pure, Except.pure, Except.ok.injEq] at ok
-      exact ok.symm
-    rcases sIndex : Uint64.ofNatChecked p.val with _ | s
-    · simp [src, tgt, sIndex, liftAccessor, liftArith, Except.mapError, bind, Except.bind] at ok
-    rcases tIndex : Uint64.ofNatChecked q.val with _ | t
-    · simp [src, tgt, sIndex, tIndex, liftAccessor, liftArith, Except.mapError, bind,
-        Except.bind] at ok
-    by_cases live : state.validators.data[p.val].exitEpoch = FAR_FUTURE_EPOCH
-    · by_cases execution : hasExecutionWithdrawalCredential state.validators.data[p.val] = true
-      · by_cases sender : credentialAddress state.validators.data[p.val].withdrawalCredentials =
-            request.sourceAddress
-        · exact (checked ⟨s, t, p, q, src, tgt, sIndex, tIndex, live, execution, sender⟩).elim
-        · simp [src, tgt, sIndex, tIndex, live, execution, sender, liftAccessor, liftArith,
-            Except.mapError, bind, Except.bind, pure, Except.pure] at ok
-          exact ok.symm
-      · simp [src, tgt, sIndex, tIndex, live, execution, liftAccessor, liftArith,
-          Except.mapError, bind, Except.bind, pure, Except.pure] at ok
-        exact ok.symm
-    · simp [src, tgt, sIndex, tIndex, live, liftAccessor, liftArith, Except.mapError, bind,
-        Except.bind, pure, Except.pure] at ok
-      exact ok.symm
+  rcases registrationRequest_cases ok with unchanged | ⟨s, t, checked⟩
+  · exact .inl unchanged
+  rw [request_eq checked] at ok
+  cases ok
+  by_cases accepted : admits (state.validatorPqRegistrations heze).data
+      s t request.storedData request.sweepThreshold = true
+  · exact .inr ⟨s, t, checked, accepted, rfl⟩
+  · exact .inl (by simp [admitted, accepted])
+
+/-- Every write agrees with the wire discriminator, even from a constructed state.
+
+A consolidation clears the target bytes. A self-registration retains its nonzero prefix. -/
+theorem request_kind {after : BeaconState preset fork}
+    (ok : processValidatorPqRegistrationRequest state heze request = .ok after) :
+    after = state ∨ ∃ r : ValidatorPQRegistration,
+      (after.validatorPqRegistrations heze).data =
+        store (state.validatorPqRegistrations heze).data r ∧
+      isConsolidationEntry r = request.consolidates ∧
+      r.pqData = if request.consolidates then Vector.replicate 80 0 else request.pqData := by
+  rcases request_ok_cases ok with unchanged | ⟨s, t, checked, accepted, rfl⟩
+  · exact .inl unchanged
+  obtain ⟨_, _, _, _, _, _, _, _, _, valid⟩ := checked
+  have kind : request.consolidates = (s != t) := beq_iff_eq.mp (Bool.and_eq_true_iff.mp valid).1
+  right
+  rw [admitted_registrations, step, ite_eq_left accepted]
+  refine ⟨_, rfl, ?_, rfl⟩
+  apply Bool.eq_iff_iff.mpr
+  simp [isConsolidationEntry, kind, ne_comm]
 
 /-! ## A removal -/
 
@@ -234,8 +227,8 @@ theorem size_cancel {i : Nat} (inside : i < entries.size)
 
 /-! ## A removal reorders the sources of one target -/
 
-/-- The PQ data of the target in `cancel_reorders`: zeroed, so its consolidations send it too. -/
-def reorderTargetData : PQData := Vector.replicate 80 0
+/-- The PQ data of the target in `cancel_reorders`: nonzero to select self-registration. -/
+def reorderTargetData : PQData := Vector.replicate 80 2
 
 /-- The PQ data of the third party in `cancel_reorders`. -/
 def reorderThirdData : PQData := Vector.replicate 80 1
@@ -245,7 +238,7 @@ def reorderThirdData : PQData := Vector.replicate 80 1
 Target 0 and third party 1 self-register, then sources 2 and 3 consolidate into 0. -/
 def reorderEntries : Array ValidatorPQRegistration :=
   step (step (step (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData 0 5)
-    2 0 reorderTargetData 0 5) 3 0 reorderTargetData 0 5
+    2 0 (Vector.replicate 80 0) 0 5) 3 0 (Vector.replicate 80 0) 0 5
 
 /-- Removing the entry of an unrelated third party can swap two sources of one target.
 
@@ -262,9 +255,9 @@ theorem cancel_reorders :
     admits #[] 0 0 reorderTargetData 0 = true ∧
       admits (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData 0 = true ∧
       admits (step (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData 0 5)
-        2 0 reorderTargetData 0 = true ∧
+        2 0 (Vector.replicate 80 0) 0 = true ∧
       admits (step (step (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData
-        0 5) 2 0 reorderTargetData 0 5) 3 0 reorderTargetData 0 = true ∧
+        0 5) 2 0 (Vector.replicate 80 0) 0 5) 3 0 (Vector.replicate 80 0) 0 = true ∧
       reorderEntries.map (·.validatorIndex) = #[0, 1, 2, 3] ∧
       reorderEntries.map (·.targetIndex) = #[0, 1, 0, 0] ∧
       reorderEntries.findIdx? (·.validatorIndex == 2) = some 2 ∧
@@ -281,39 +274,40 @@ theorem cancel_reorders :
   have s0 : step #[] 0 0 reorderTargetData 0 5 = #[⟨0, 0, reorderTargetData, 0, 5⟩] := by
     simp [step, admits, store]
   have a1 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩] 1 1 reorderThirdData 0 = true := by
-    simp [admits, isConsolidationEntry, key]
+    simp [admits, key]
   have s1 : step #[⟨0, 0, reorderTargetData, 0, 5⟩] 1 1 reorderThirdData 0 5 =
       #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] := by
     simp only [step, a1, ↓reduceIte]
     rw [store_eq_push (by simp)]
     rfl
   have a2 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] 2 0
-      reorderTargetData 0 = true := by
-    simp [admits, reorderTargetData]
+      (Vector.replicate 80 0) 0 = true := by
+    simp [admits]
   have s2 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] 2 0
-      reorderTargetData 0 5 = #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-        ⟨2, 0, reorderTargetData, 0, 5⟩] := by
+      (Vector.replicate 80 0) 0 5 =
+      #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
+        ⟨2, 0, Vector.replicate 80 0, 0, 5⟩] := by
     simp only [step, a2, ↓reduceIte]
     rw [store_eq_push (by simp)]
     rfl
   have a3 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-      ⟨2, 0, reorderTargetData, 0, 5⟩] 3 0 reorderTargetData 0 = true := by
-    simp [admits, reorderTargetData]
+      ⟨2, 0, Vector.replicate 80 0, 0, 5⟩] 3 0 (Vector.replicate 80 0) 0 = true := by
+    simp [admits]
   have s3 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-      ⟨2, 0, reorderTargetData, 0, 5⟩] 3 0 reorderTargetData 0 5 =
+      ⟨2, 0, Vector.replicate 80 0, 0, 5⟩] 3 0 (Vector.replicate 80 0) 0 5 =
       #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-        ⟨2, 0, reorderTargetData, 0, 5⟩, ⟨3, 0, reorderTargetData, 0, 5⟩] := by
+        ⟨2, 0, Vector.replicate 80 0, 0, 5⟩, ⟨3, 0, Vector.replicate 80 0, 0, 5⟩] := by
     simp only [step, a3, ↓reduceIte]
     rw [store_eq_push (by simp)]
     rfl
   have entries : reorderEntries = #[⟨0, 0, reorderTargetData, 0, 5⟩,
-      ⟨1, 1, reorderThirdData, 0, 5⟩, ⟨2, 0, reorderTargetData, 0, 5⟩,
-      ⟨3, 0, reorderTargetData, 0, 5⟩] := by
+      ⟨1, 1, reorderThirdData, 0, 5⟩, ⟨2, 0, Vector.replicate 80 0, 0, 5⟩,
+      ⟨3, 0, Vector.replicate 80 0, 0, 5⟩] := by
     rw [reorderEntries, s0, s1, s2, s3]
   have removed : cancel #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-      ⟨2, 0, reorderTargetData, 0, 5⟩, ⟨3, 0, reorderTargetData, 0, 5⟩] 1 =
-      #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨3, 0, reorderTargetData, 0, 5⟩,
-        ⟨2, 0, reorderTargetData, 0, 5⟩] :=
+      ⟨2, 0, Vector.replicate 80 0, 0, 5⟩, ⟨3, 0, Vector.replicate 80 0, 0, 5⟩] 1 =
+      #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨3, 0, Vector.replicate 80 0, 0, 5⟩,
+        ⟨2, 0, Vector.replicate 80 0, 0, 5⟩] :=
     (cancel_eq_set_pop (v := 1) (i := 1) (by simp) (by rfl) fun j below => by
       obtain rfl : j = 0 := by omega
       simp).trans rfl

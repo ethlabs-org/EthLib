@@ -609,7 +609,7 @@ def test_paid_self_built_bid_carries_its_value():
 
 @pytest.mark.parametrize("threshold, kept", [(0, False), (1, True)])
 def test_consolidation_request_needs_zero_threshold(threshold, kept):
-    # From the Heze case where a zero-data consolidation into a self-registered target sends 64.
+    # From the Heze case where a consolidation into a self-registered target sends 64.
     # A consolidation is admitted only with a zero sweep threshold, so 1 keeps the state.
     # Threshold 0 is the control: the same request is then admitted, and the state changes.
     case = (
@@ -620,9 +620,9 @@ def test_consolidation_request_needs_zero_threshold(threshold, kept):
     )
     pre = snappy.decompress((case / "pre.ssz_snappy").read_bytes())
     sent = snappy.decompress((case / "validator_pq_registration_request.ssz_snappy").read_bytes())
-    # The last two bytes of the 198-byte request are its sweep threshold, little-endian.
-    assert len(sent) == 198
-    request = sent[:196] + threshold.to_bytes(2, "little")
+    # The last two bytes of the 150-byte request are its sweep threshold, little-endian.
+    assert len(sent) == 150
+    request = sent[:148] + threshold.to_bytes(2, "little")
     config = replacements(YAML(typ="safe").load((case / "config.yaml").read_text()), "minimal")
     after = consensus.process_operation(
         "minimal", "hegota", "validator_pq_registration_request", pre, request, True, config

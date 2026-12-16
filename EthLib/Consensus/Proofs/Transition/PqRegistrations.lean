@@ -256,16 +256,16 @@ theorem processValidatorPqRegistrationRequest_keys_nodup {heze : .hegota ≤ for
   · rename_i fresh _ _ hit
     refine nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices
       (by simpa using (Array.findFinIdx?_eq_some_iff.mp hit).1) ?_
-    intro _ y member differ keptY same
+    intro _ y member differ _ same
     exact fresh (Array.any_eq_true'.mpr ⟨y, member, by
       simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
-      exact ⟨⟨differ, keptY⟩, same⟩⟩)
+      exact ⟨differ, same⟩⟩)
   · rename_i fresh _ miss
     refine nodup_filter_push_others (owner := (·.validatorIndex)) distinct miss ?_
-    intro _ y member differ keptY same
+    intro _ y member differ _ same
     exact fresh (Array.any_eq_true'.mpr ⟨y, member, by
       simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, beq_iff_eq]
-      exact ⟨⟨differ, keptY⟩, same⟩⟩)
+      exact ⟨differ, same⟩⟩)
   -- A consolidation entry is not kept, so it needs no fresh key.
   · rename_i _ _ hit
     refine nodup_filter_set_others (owner := (·.validatorIndex)) distinct indices

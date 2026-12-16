@@ -9,7 +9,41 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
-The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
+
+## The first 32 bytes distinguish a consolidation from a self-registration (pq-orbit-swarm task 476)
+
+On the partial-fill line, [Heze at ccfa50275](https://github.com/ethlabs-org/consensus-specs/blob/ccfa50275ec14e19f393116a5812e0169c441813/specs/heze/beacon-chain.md) supersedes the earlier registration layouts below.
+This change leaves the upgrade accounting to the separate partial-fill port.
+
+```text
+old request: address 20 | source key 48 | data 80 | target key 48 | threshold 2
+new request: address 20 | validator key 48 | data 80 | threshold 2
+old entry:   validator index | target index | data | threshold | slot
+new entry:   validator index | data | target index | threshold | slot
+```
+
+For example, 32 zero bytes followed by the sender's own key are a rejected consolidation, even at threshold zero.
+Changing only byte 31 to a nonzero value selects self-registration, subject to the 40-byte key check against every other entry.
+The target of a consolidation must exist, differ from the sender, be active and already hold a self-registration.
+The threshold must be zero. The state retains the target index and clears all 80 data bytes.
+
+`registrationRequest_cases` derives the validator checks, including activity at the current epoch, from the transition or returns the unchanged state.
+`request_kind` proves that every state-changing write has exactly the kind selected by the prefix and stores the corresponding data.
+It needs no registry uniqueness, key validity or reachability assumption.
+The list model `admits` takes decoded indices and normalized data, not raw request bytes.
+
+```text
+request_eq, request_rejected, request_accepted, request_appends, request_overwrites,
+admitted_registrations, request_ok_cases, registered_of_live_source:
+  old: source and target from separate keys; admit and store request.pqData
+  new: resolve the embedded target or the source, check its kind and activity,
+       admit and store request.storedData (zero for consolidation)
+```
+
+The consensus transition starts from an execution request. It does not execute the registration predeploy or verify a proof of possession there.
+In particular, it does not prove that a key generator can never produce a zero prefix.
+The [known answers](tests/consensus/pq/README.md) separate the Heze wire change from the later balance changes.
+
 ## The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)
 
 **Status: merged and built; review pending.**

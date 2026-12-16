@@ -9051,6 +9051,8 @@ touched fusaka EthLib.Consensus.ValidatorIndex
 touched glamsterdam EthLib.Consensus.ValidatorIndex
 touched hegota EthLib.Consensus.ValidatorIndex
 touched pq EthLib.Consensus.ValidatorIndex
+touched hegota EthLib.Consensus.ValidatorPQRegistrationRequest.consolidates
+touched hegota EthLib.Consensus.ValidatorPQRegistrationRequest.storedData
 touched phase0 EthLib.Consensus.ValidatorPQRegistrations
 touched altair EthLib.Consensus.ValidatorPQRegistrations
 touched bellatrix EthLib.Consensus.ValidatorPQRegistrations

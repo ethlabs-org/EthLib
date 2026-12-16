@@ -17,7 +17,7 @@ The state `heze` is a constructed minimal Heze state at slot 80, not a run from 
 - Validator 2, `X`, has `0x01` credentials and has started to exit.
   The queue holds the pending consolidation `X → S`.
 
-`S` asks to consolidate into `T`, with zero data and a zero threshold.
+`S` asks to consolidate into `T`, with the target key after 32 zero bytes.
 
 - `overlap_stored`: the request stores the entry `S → T`, and the queue still holds `X → S`.
 
@@ -44,9 +44,9 @@ def heze : BeaconState Preset.minimal .hegota :=
     pendingConsolidations := fun _ => ⟨#[⟨2, 1⟩], fun h => absurd h (by decide)⟩
     validatorPqRegistrations := fun _ => ⟨#[⟨0, 0, keyData, 0, 70⟩]⟩ }
 
-/-- `S`'s consolidation into `T`, with zero data and a zero threshold. -/
+/-- `S`'s consolidation into `T`, with the target key after 32 zero bytes. -/
 def request : ValidatorPQRegistrationRequest :=
-  ⟨address, source.pubkey, Vector.replicate 80 0, target.pubkey, 0⟩
+  requestOf source
 
 /-- What the test reads of the state after the request: the entries and the queue. -/
 def reads (result : Except TransitionError (BeaconState Preset.minimal .hegota)) : Bool :=

@@ -55,7 +55,7 @@ imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec, EthLib scenarios"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on test functions that EthLib wrote, with XMSS in py-lean-pq"
-version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 3cfe84014 for the attesting set, withdrawal, signature and registration pass cases, pq-orbit 4f23e3e64 for the xmss verify cases, which 3cfe84014 writes at 40 bytes; py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
+version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 3cfe84014 (Heze state order ccfa50275) for the attesting set, withdrawal, signature and registration pass cases, pq-orbit 4f23e3e64 for the xmss verify cases, which 3cfe84014 writes at 40 bytes; py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
 
@@ -80,15 +80,15 @@ source = "tests/consensus/pq/README.md, and tests/consensus/pq/generator/pq_vect
 imports = ["eth_consensus_specs"]
 
 [generators."pq pyspec reftests"]
-computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests and three of its Heze tests, with XMSS in py-lean-pq"
+computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own PQ tests, with XMSS in py-lean-pq"
 version = """
-ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 3cfe84014, package eth-consensus-specs 1.7.0-beta.6, except three fork cases at d6491af02; the three Heze builder_pq_registration_request cases at pq-orbit 621f48f1c
+ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 3cfe84014, package eth-consensus-specs 1.7.0-beta.6, except three fork cases at d6491af02; Heze state order ccfa50275
 py-lean-pq 0.24.0b1, with the libraries of its uv.lock"""
 source = "tests/consensus/pq/README.md"
 
 [generators."heze pyspec reftests, registration consolidations"]
-computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest with --reftests on its own Heze operations tests"
-version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready 60f972c2b; with the libraries of each uv.lock"
+computes = "the Heze Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest on its Heze operations tests with --reftests and on the registration width cases with PQ_VECTORS_OUT"
+version = "ethlabs-org/consensus-specs work/pq-orbit-upstream-ready ccfa50275; with the libraries of each uv.lock"
 source = "tests/consensus/pq/README.md"
 
 [generators."pyspec v1.7.0-alpha.12"]
@@ -363,22 +363,12 @@ cases = ["minimal/pq/ssz_static/**"]
 generator = "pq pyspec signature lists"
 
 [[directories."tests/consensus/pq"]]
-cases = ["minimal/pq/**/pyspec_tests/**", "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/*_slot/**"]
+cases = ["minimal/pq/**/pyspec_tests/**"]
 generator = "pq pyspec reftests"
 
 [[directories."tests/consensus/pq"]]
 cases = [
-  "minimal/heze/operations/validator_pq_registration_request/**",
-  "minimal/heze/operations/consolidation_request/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__success/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__exited_builder/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__unknown_pubkey/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__wrong_source_address/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__builder_shares_validator_pubkey/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__overwrites_registration/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__pq_data_already_registered/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__pq_data_registered_by_validator/**",
-  "minimal/heze/operations/builder_pq_registration_request/pyspec_tests/process_builder_pq_registration_request__registrations_for_two_builders/**",
+  "minimal/heze/operations/**",
 ]
 generator = "heze pyspec reftests, registration consolidations"
 

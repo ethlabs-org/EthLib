@@ -141,35 +141,31 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address of a source, to register PQ data for it.
 
-Its encoding is the 198-byte record of the validator predeploy contract.
+Its encoding is the 150-byte record of the validator predeploy contract.
 
 The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment.
 
-A target other than the source asks to consolidate the source into it at the PQ fork.
-
-Such a consolidation sends zero PQ data and a zero sweep threshold.
+With a zero prefix of 32 bytes, the last 48 bytes name a consolidation target instead.
 
 A self-registration's sweep threshold is stored without a check.
 
-Upstream-ready 3cfe84014 states it in heze/beacon-chain.md:136–155. -/
+See Heze at af30c331f. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
   /-- The key of the validator that registers. -/
-  sourcePubkey : BLSPubkey
-  /-- The PQ data to register. -/
+  validatorPubkey : BLSPubkey
+  /-- The PQ data to register or the encoded target. -/
   pqData : PQData
-  /-- The key of the validator that the source names: itself, or the target it consolidates into. -/
-  targetPubkey : BLSPubkey
   /-- A custom sweep threshold, as an SSZ `Uint16`. -/
   sweepThreshold : UInt16
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistrationRequest :=
-  .container ["source_address", "source_pubkey", "pq_data", "target_pubkey", "sweep_threshold"]
-    (fun r => (r.sourceAddress, r.sourcePubkey, r.pqData, r.targetPubkey, r.sweepThreshold))
-    (fun (sourceAddress, sourcePubkey, pqData, targetPubkey, sweepThreshold) =>
-      ⟨sourceAddress, sourcePubkey, pqData, targetPubkey, sweepThreshold⟩)
+  .container ["source_address", "validator_pubkey", "pq_data", "sweep_threshold"]
+    (fun r => (r.sourceAddress, r.validatorPubkey, r.pqData, r.sweepThreshold))
+    (fun (sourceAddress, validatorPubkey, pqData, sweepThreshold) =>
+      ⟨sourceAddress, validatorPubkey, pqData, sweepThreshold⟩)
 
 /-- From Heze: the PQ data that the state holds for a validator.
 
@@ -194,9 +190,9 @@ structure ValidatorPQRegistration where
   deriving DecidableEq, Repr
 
 instance : SszType ValidatorPQRegistration :=
-  .container ["validator_index", "target_index", "pq_data", "sweep_threshold", "slot"]
-    (fun r => (r.validatorIndex, r.targetIndex, r.pqData, r.sweepThreshold, r.slot))
-    (fun (validatorIndex, targetIndex, pqData, sweepThreshold, slot) =>
+  .container ["validator_index", "pq_data", "target_index", "sweep_threshold", "slot"]
+    (fun r => (r.validatorIndex, r.pqData, r.targetIndex, r.sweepThreshold, r.slot))
+    (fun (validatorIndex, pqData, targetIndex, sweepThreshold, slot) =>
       ⟨validatorIndex, targetIndex, pqData, sweepThreshold, slot⟩)
 
 /-- From Heze: a request, sent from the address of a builder, to register PQ data for it.

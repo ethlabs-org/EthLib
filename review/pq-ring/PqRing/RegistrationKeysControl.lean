@@ -13,7 +13,7 @@ The current form reads the keys through `validatorPqKeys`, which skips consolida
 
 The key of a registration is `pqKey`, the first 40 bytes of its 80 bytes of PQ data.
 
-That is the width at upstream-ready 3cfe84014; at 89dee62f9 it was the first 36 of 72.
+That is the width at upstream-ready 3cfe84014; at ccfa50275 it was the first 36 of 72.
 
 The state `heze` is a constructed minimal Heze state at slot 80, not a run from genesis.
 
@@ -24,13 +24,13 @@ It holds three active validators with no exit, whose credentials name one addres
 
 Each source sends a registration request that names `target` as its target.
 
-Its PQ data and sweep threshold are zero, as the rule asks.
+Its zero prefix precedes the target key, and its sweep threshold is zero.
 
-The rule is `processValidatorPqRegistrationRequest`, at work/pq-orbit-upstream-ready 89dee62f9.
+The rule is `processValidatorPqRegistrationRequest`, at work/pq-orbit-upstream-ready ccfa50275.
 
 A consolidation entry skips the key check there.
 
-It needs a self-registration of its target, and zero data and threshold.
+It needs an active target with a self-registration and a zero threshold.
 
 So the two consolidation entries repeat one key, the zero key.
 
@@ -149,9 +149,9 @@ def heze : BeaconState Preset.minimal .hegota where
 
 /-- The consolidation request of a source into `target`, from the shared address.
 
-Its PQ data and sweep threshold are zero, as a consolidation's must be. -/
+Its zero prefix precedes the target key, and its sweep threshold is zero. -/
 def requestOf (source : Validator) : ValidatorPQRegistrationRequest :=
-  ⟨address, source.pubkey, Vector.replicate 80 0, target.pubkey, 0⟩
+  ⟨address, source.pubkey, Vector.replicate 32 (0 : UInt8) ++ target.pubkey.bytes, 0⟩
 
 /-- Both requests, in turn. -/
 def both : Except TransitionError (BeaconState Preset.minimal .hegota) := do
