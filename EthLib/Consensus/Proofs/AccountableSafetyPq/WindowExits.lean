@@ -3766,7 +3766,7 @@ Each is booked by the tail's charges and held after its update: task 473's booke
 
 Their keys at the tail's end have least held prices at most their booked prices.
 
-The booked prices are departure charges of the tail.
+Any prices given by the tail's charges bound them, so one window bound can price them with others.
 
 `Run.windowExitsPartials_le_of_charges` bounds them. -/
 theorem admittedBooked_sum_le (window : RingWindow preset)
@@ -3787,7 +3787,7 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
           w'.exitEpoch = FAR_FUTURE_EPOCH →
           (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
             wy.pubkey ∈ heldRefKeys ms) :
-    ∃ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked ∧
+    ∀ booked : ValidatorIndex → ℕ, PinPostBooked config checks tail post booked →
       ∑ k ∈ post.image keyOf, (minWeight tail k).getD 0 ≤ Models.stake booked post := by
   classical
   -- The keys at `y` are distinct, so `keyOf` tells the positions apart.
@@ -3798,20 +3798,8 @@ theorem admittedBooked_sum_le (window : RingWindow preset)
     obtain ⟨-, -, -, wa, readA, keyA, -⟩ := each a inA
     obtain ⟨-, -, -, wb, readB, keyB, -⟩ := each b inB
     exact UInt64.toNat_inj.mp (uniqueY.index_eq readA readB (keyA.trans (same.trans keyB.symm)))
-  -- Each position's price is the amount of one of its charges.
-  have chargeOf : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat := by
-    intro v member
-    obtain ⟨-, -, -, -, -, -, charged, -⟩ := each v member
-    exact charged
-  let booked : ValidatorIndex → ℕ := fun v =>
-    if h : ∃ charge ∈ tail.departureCharges, charge.index = v.toNat then h.choose.amount else 0
-  have bookedOk : PinPostBooked config checks tail post booked := by
-    intro v member
-    have h := chargeOf v member
-    refine ⟨h.choose, h.choose_spec.1, h.choose_spec.2, ?_⟩
-    simp only [booked, h, ↓reduceDIte]
-  refine ⟨booked, bookedOk, minWeight_sum_le_booked_at_step tail post booked bookedOk keyOf
-    distinct ?_⟩
+  intro booked bookedOk
+  refine minWeight_sum_le_booked_at_step tail post booked bookedOk keyOf distinct ?_
   intro v member m a pre step rest w w' split atM unexited atA setA
   obtain ⟨i, hi, entered, wy, read, key, -, heldAfter⟩ := each v member
   obtain ⟨mf, ms⟩ := m
