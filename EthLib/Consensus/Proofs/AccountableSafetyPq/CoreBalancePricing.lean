@@ -1472,4 +1472,142 @@ theorem heldKeys_rise_le_tight {checks : SignatureChecks} {g x u : ForkedBeaconS
 
 end RiseTight
 
+open DirectSafety in
+/-- A replay fold of one recorded action carries a step relation, and adds events of its source. -/
+theorem recordFold_rel {f : Fork} {α : Type} (source : BalanceSource)
+    (limits : α → BeaconState preset f → Except TransitionError (Nat × Nat))
+    (action : α → BeaconState preset f → Except TransitionError (BeaconState preset f))
+    (P : BeaconState preset f → BeaconState preset f → Prop) (refl : ∀ s, P s s)
+    (trans : ∀ {a b c}, P a b → P b c → P a c)
+    (each : ∀ x s t, action x s = .ok t → P s t) :
+    ∀ (items : List α) {pre post : BalanceReplay preset f},
+      items.foldlM (fun pre x => recordBalance source (limits x) (action x) pre) pre = .ok post →
+      P pre.1 post.1 ∧ ∃ added, post.2 = pre.2 ++ added ∧ ∀ e ∈ added, e.source = source
+  | [], pre, post, ok => by
+    cases ok
+    exact ⟨refl _, [], by simp, by simp⟩
+  | x :: rest, pre, post, ok => by
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, first, tail⟩ := ok
+    simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at first
+    obtain ⟨⟨credit, debit⟩, -, after, computed, rfl⟩ := first
+    obtain ⟨later, added, split, sources⟩ :=
+      recordFold_rel source limits action P refl trans each rest tail
+    refine ⟨trans (each x _ _ computed) later,
+      ⟨source, ⟨f, pre.1⟩, ⟨f, after⟩, credit, debit⟩ :: added, ?_, ?_⟩
+    · rw [split]
+      simp
+    · intro e member
+      rcases List.mem_cons.mp member with rfl | inside
+      · rfl
+      · exact sources e inside
+
+/-- A sum over the members of a list that pass a test is at most the sum over the whole list. -/
+theorem sum_filter_le {α : Type} (l : List α) (p : α → Bool) (g : α → Nat) :
+    ((l.filter p).map g).sum ≤ (l.map g).sum := by
+  induction l with
+  | nil => simp
+  | cons a rest ih =>
+    simp only [List.filter_cons, List.map_cons, List.sum_cons]
+    split
+    · simp only [List.map_cons, List.sum_cons]
+      omega
+    · omega
+
+open DirectSafety in
+/-- **From PQ, a block's reward events credit `S` at most the growth of the flags over 448.**
+
+The replay of a PQ block records rewards only in its attestation fold, which ends the block.
+
+Its parent payload, header, execution, reveal and slashings keep the reads and every flag. -/
+theorem block_rewards_le_flags {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
+    (gloas : .glamsterdam ≤ f) (engine : ExecutionEngine preset f) {s : BeaconState preset f}
+    (block : BeaconBlock preset f) {post : BalanceReplay preset f}
+    (ok : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine s block =
+      .ok post)
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat}
+    (big : 2 ^ 64 ≤ count) (reads : BlockCredits.Reads s base)
+    (members : BlockCredits.MembersActive s)
+    (support : ∀ i, s.validators.data.size ≤ i → base i = 0) :
+    ((post.2.filter fun e => decide (e.source = .rewards)).map
+        fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
+        recentFlagSum s (Nat.le_trans (by decide) pq) base count ≤
+      recentFlagSum post.1 (Nat.le_trans (by decide) pq) base count := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  have bellatrix : .bellatrix ≤ f := Nat.le_trans (by decide) gloas
+  simp only [gloasBlockBalanceReplay, bind_ok_iff] at ok
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, randao, randaoOk, voted,
+    votedOk, proposed, proposedOk, attested, attestedOk, rewarded, rewardedOk, rest⟩ := ok
+  -- From PQ the block ends with its attestations.
+  have notEarly : ¬ f < .pq := Nat.not_lt_of_le pq
+  simp only [notEarly, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at rest
+  subst rest
+  -- The steps before the operations.
+  have parent := parentBalanceReplay_parent paidOk
+  simp only [carryBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at headedOk randaoOk
+  obtain ⟨headedState, headerOk, rfl⟩ := headedOk
+  obtain ⟨randaoState, revealOk, rfl⟩ := randaoOk
+  simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at executedOk
+  obtain ⟨⟨wCredit, wDebit⟩, -, executedState, executionOk, rfl⟩ := executedOk
+  have notHeze : ¬ f < .hegota := Nat.not_lt_of_le (Nat.le_trans (by decide) pq)
+  simp only [notHeze, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at votedOk
+  subst votedOk
+  have started : OperationsInput config checks engine s block randaoState :=
+    ⟨paid.1, headedState, executedState, randaoState,
+      by simp only [gloas, ↓reduceDIte]; exact parent, headerOk,
+      by simp only [bellatrix, ↓reduceDIte]; exact executionOk, revealOk,
+      by simp only [notHeze, ↓reduceDIte, pure, Except.pure]⟩
+  obtain ⟨readsV, membersV, flagsV⟩ := BlockCredits.operationsInput_kept started reads members
+  -- The slashings keep the reads, the members and every flag, and record slashing events.
+  let KF := fun a b : BeaconState preset f => BlockCredits.Kept a b ∧ BlockCredits.FlagKeeps a b
+  have keptProposed := recordFold_rel .slashings _ _ KF
+    (fun a => ⟨BlockCredits.Kept.refl a, BlockCredits.FlagKeeps.refl a⟩)
+    (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
+    (fun _ _ _ computed => ⟨BlockCredits.kept_processProposerSlashing computed, by
+      obtain ⟨_, _, _, _, _, credited⟩ := BlockCredits.credited_processProposerSlashing computed
+      exact credited.grow⟩) _ proposedOk
+  have keptAttested := recordFold_rel .slashings _ _ KF
+    (fun a => ⟨BlockCredits.Kept.refl a, BlockCredits.FlagKeeps.refl a⟩)
+    (fun one two => ⟨one.1.trans two.1, one.2.trans two.2⟩)
+    (fun _ _ _ computed => ⟨BlockCredits.kept_processAttesterSlashing computed, by
+      obtain ⟨_, _, _, _, _, credited⟩ := BlockCredits.credited_processAttesterSlashing computed
+      exact credited.grow⟩) _ attestedOk
+  obtain ⟨⟨keptP, flagsP⟩, addedP, splitP, sourcesP⟩ := keptProposed
+  obtain ⟨⟨keptA, flagsA⟩, addedA, splitA, sourcesA⟩ := keptAttested
+  have readsA := keptA.reads (keptP.reads readsV)
+  have membersA := keptA.membersActive (keptP.membersActive membersV)
+  -- The attestations.
+  obtain ⟨addedR, splitR, paidFlags, -, -, -⟩ :=
+    attestations_rises_le_flags pq _ _ S fits base big _ rewardedOk membersA readsA
+  -- The flags at the start of the attestations are at least those at the block's start.
+  have grow := BlockCredits.recentFlagSum_mono_below ((flagsV.trans flagsP).trans flagsA) altair
+    base count support
+  -- No event before the attestations is a reward.
+  have quiet : ∀ e ∈ attested.2, e.source ≠ .rewards := by
+    intro e member
+    rw [splitA, splitP] at member
+    simp only [List.mem_append] at member
+    rcases member with ((parentEv | withdrawal) | slashing) | slashing
+    · rcases parentBalanceReplay_sources paidOk e parentEv with none | excess
+      · cases none
+      · rw [excess]; decide
+    · simp only [List.mem_singleton] at withdrawal
+      subst withdrawal
+      simp
+    · rw [sourcesP e slashing]; decide
+    · rw [sourcesA e slashing]; decide
+  have none : attested.2.filter (fun e => decide (e.source = .rewards)) = [] :=
+    List.filter_eq_nil_iff.mpr fun e member => by simpa using quiet e member
+  rw [splitR, List.filter_append, none, List.nil_append]
+  have sub := sum_filter_le addedR (fun e => decide (e.source = .rewards))
+    (fun e => ∑ i ∈ S, StakeFall.creditAt i e)
+  generalize ((addedR.filter fun e => decide (e.source = .rewards)).map
+    fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = A at sub ⊢
+  generalize (addedR.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = B at sub paidFlags
+  generalize recentFlagSum s altair base count = R0 at grow ⊢
+  generalize recentFlagSum attested.1 altair base count = R1 at grow paidFlags
+  generalize recentFlagSum rewarded.1 altair base count = R2 at paidFlags ⊢
+  calc A * 448 + R0 ≤ B * 448 + R1 := Nat.add_le_add (Nat.mul_le_mul_right _ sub) grow
+    _ ≤ R2 := paidFlags
+
 end EthLib.Consensus
