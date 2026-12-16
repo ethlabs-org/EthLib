@@ -204,4 +204,33 @@ theorem repricing_due_le_pinDueCaps {g : ForkedBeaconState preset}
         exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr inside,
           (Finset.mem_filter.mp inPost).2⟩
 
+/-- **A key that is not a due member, yet unslashed and not exited at `fin`, has nothing due.**
+
+Outside the cohort, unslashed and exiting later, a key with a partial due in the window is due.
+
+So the queue at `fin` holds no partial of it due by the call's next epoch. -/
+theorem dueAmount_eq_zero_of_not_dueMember {pulled fin : BeaconState preset .pq}
+    {v : ValidatorIndex} (notDue : pinDueMember pulled fin v.toNat = false)
+    (outside : pinCohortMember pulled fin v.toNat = false) {w : Validator}
+    (found : fin.validators.data[v.toNat]? = some w) (clean : w.slashed = false)
+    (live : getCurrentEpoch fin < w.exitEpoch) :
+    PinPartialQueue.dueAmount ((getCurrentEpoch pulled).toNat + 1) v
+      (fin.pendingPartialWithdrawals (by decide)).data.toList = 0 := by
+  unfold PinPartialQueue.dueAmount
+  have empty : ((fin.pendingPartialWithdrawals (by decide)).data.toList.filter fun x =>
+      x.validatorIndex = v ∧ x.withdrawableEpoch.toNat ≤ (getCurrentEpoch pulled).toNat + 1) =
+      [] := by
+    rw [List.filter_eq_nil_iff]
+    intro x member hit
+    simp only [decide_eq_true_eq] at hit
+    apply Bool.false_ne_true
+    rw [← notDue]
+    simp only [pinDueMember, outside, found, clean, live, Bool.not_false, Bool.true_and,
+      Option.any_some, decide_true, Bool.and_true, Bool.and_self]
+    simp only [pinPartialsDue, show Fork.pectra ≤ Fork.pq by decide, ↓reduceDIte,
+      List.any_eq_true, List.mem_filter, decide_eq_true_eq, beq_iff_eq]
+    exact ⟨x, ⟨member, hit.2⟩, by rw [hit.1]⟩
+  rw [empty]
+  rfl
+
 end EthLib.Consensus.Models.Network
