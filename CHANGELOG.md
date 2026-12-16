@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The accountable stake still unwithdrawable when a conflict appears
+
+pq-orbit-swarm task 488. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/WsUnwithdrawn.lean`:
+  - `unwithdrawnAccountableKeys`, `exitedAccountableKeys`, `refKeys_position`, `accountableKeys_subset` and `accountable_unwithdrawn_share`: the core total is at most three times the unwithdrawn stake, the direct charges and three times the exited stake, or hash evidence, or a legacy key collision.
+  - `exitPrice`, `exitedChurnPq`, `exitedEpochs`, `find?_charge_index`, `exit_after_lookahead`, `exitedKey_cases` and `exitedAccountable_le`: the exited keys at their booked prices fit both departure churns up to the later finalized epoch less the withdrawal delay, with two maximal balances, the carry and the queued exits at `x`.
+  - `exitedFall`, `accountable_unwithdrawn_share_exited` and `exitedEpochs_eq`: the headline at the weight at `x`, with the fall named.
+  - The mainnet rows `unwithdrawnChargesPq`, `exitOnlyChargesPq`, `unwithdrawnShare_mainnet`, `unwithdrawnShare_c1_mainnet` and `exitOnlyShare_mainnet`, and four controls on `Models.stake`.
+- New: `Run.windowBookings_le_upTo` (`Proofs/AccountableSafetyPq/WindowExits.lean`): the tail's bookings that land by any epoch fit both PQ churns up to it.
+  The private open-epoch bound it reads now takes that epoch as an argument; its readers pass the tail's end and their statements do not change.
+
 ### The weak subjectivity window at a ceiling on the attesting stake
 
 pq-orbit-swarm task 484. No existing statement changes.
