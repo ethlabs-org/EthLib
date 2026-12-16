@@ -885,4 +885,16 @@ theorem repricing_le_deepFallParts {split last pulled fin : BeaconState preset .
   (repricing_le_keyEndFallOpen run post booked outside charged).trans
     (run.sum_keyEndFallOpen_le (Nat.le_refl _) fin windowEnd _ post ends)
 
+/-- At a slot, keys' open falls are the falls of the keys whose exit is open at its input. -/
+theorem _root_.EthLib.Consensus.Step.sum_keyEndFallOpen_slot_le {z u : ForkedBeaconState preset}
+    (computed : advanceSlotAcross config checks z = .ok u) (keys : Finset ValidatorIndex) :
+    ∑ v ∈ keys, (Step.slot computed).keyEndFallOpen v.toNat ≤
+      ∑ v ∈ keys.filter (fun v =>
+          (z.state.validators.data[v.toNat]?).all (·.exitEpoch == FAR_FUTURE_EPOCH) = true),
+        (effectiveAt z v.toNat - effectiveAt u v.toNat) := by
+  rw [Finset.sum_filter]
+  refine Finset.sum_le_sum fun v _ => ?_
+  simp only [Step.keyEndFallOpen, Step.keyEndFall]
+  split <;> (try split) <;> omega
+
 end EthLib.Consensus.Models.Network
