@@ -4131,6 +4131,27 @@ theorem coreMembershipDrift_le_opening (window : RingWindow preset) (caps : CapO
   unfold openingRotation
   simp only at parts recent ⊢
   omega
+
+open Classical in
+/-- **Every leaving key is unslashed at the tail's end and outside its reference keys.**
+
+A departed reference key of `x` is unslashed at `y` and no recent key of `y`.
+
+A boundary key of `y` is a recent key of `y`, so it is unslashed there.
+
+So the leaving keys in `x`'s next core meet the premise of `departedNext_sum_le`. -/
+theorem leaving_left {x y : ForkedBeaconState preset} :
+    ∀ k ∈ ((refKeys x.state).filter (¬ SlashedAt y.state ·)).filter
+          (· ∉ recentRefKeys y.state) ∪ (recentRefKeys y.state \ refKeys y.state),
+      k ∉ refKeys y.state ∧ ¬ SlashedAt y.state k := by
+  intro k mem
+  rcases Finset.mem_union.mp mem with dep | bnd
+  · obtain ⟨inRef, notRecent⟩ := Finset.mem_filter.mp dep
+    exact ⟨fun ref => notRecent (refKeys_subset_recentRefKeys _ ref),
+      (Finset.mem_filter.mp inRef).2⟩
+  · obtain ⟨recent, notRef⟩ := Finset.mem_sdiff.mp bnd
+    unfold recentRefKeys at recent
+    exact ⟨notRef, (Finset.mem_filter.mp recent).2⟩
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
