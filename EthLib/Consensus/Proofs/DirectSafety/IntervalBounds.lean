@@ -3929,8 +3929,11 @@ theorem _root_.EthLib.Consensus.Step.block_balanceEvents_slashingFall_gloas {for
 
 /-- From PQ, each event of a step starts with its exits ordered and ends with its balances matched.
 
-Each exit assigned at the step's start is kept to the event's start, and from there to the step's
-end, or lowered to the PQ fork epoch from after it. -/
+An exit assigned at the step's start is kept to the event's start, or lowered to the fork epoch.
+
+From the event's start it is kept to the step's end, or lowered to the fork epoch.
+
+The fork epoch is `PQ_FORK_EPOCH`. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_lifecycle_pq
     {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
     (pq : .pq ≤ x.fork)
