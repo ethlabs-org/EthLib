@@ -12,7 +12,7 @@ Not yet released.
 pq-orbit-swarm task 484. No existing statement changes.
 
 - New (`Proofs/AccountableSafetyPq/WindowExits.lean`): `coreEntryLimitAt_le_exitCapAt`, `Run.CoreLedger.limitSum_le_of_ceiling`, `coreMembershipBudgetPqAt`, `TailCeiling`, `TailCeiling.rates`, `CoreMembershipLawPqAt`, `leavingBooked_le_caps`, `Run.CoreLedger.entries_le_budgetAt`, `coreMembershipDrift_le_of_laterAt`, `coreMembershipLawPqAt`, `tailCeiling_pinCoreTotal`, `WindowCeiling` and `windowCeiling_pinCoreTotal`.
-- New: `derivedDrift_le_of_splits`, `derivedDrift_le_coreDriftAt` and `accountableDriftBoundPqAt` (`AccountableBound.lean`); `directChargesPqAt`, `directObservedPqAt`, `accountable_share_directAt`, `churnShortfallAt` and the mainnet rows `certifiedAtMainnet_rows` and `certified_32_mainnet` (`WsPeriod.lean`); `xTermsPqAt` and `accountable_of_certifiedWindowPqAt` (`WsCertified.lean`).
+- New: `derivedDrift_le_of_splits`, `derivedDrift_le_coreDriftAt` and `accountableDriftBoundPqAt` (`AccountableBound.lean`); `directChargesPqAt`, `directObservedPqAt`, `accountable_share_directAt` and `churnShortfallAt` (`WsPeriod.lean`); `xTermsPqAt`, `accountable_of_certifiedWindowPqAt` and the mainnet rows `ceilingMainnet`, `certifiedAtMainnet`, `certifiedAtMainnet_rows` and `certified_32_mainnet` (`WsCertified.lean`).
 - `coreMembershipLawPq`, `coreMembershipDrift_le_of_later`, `leavingBooked_le` and `accountable_share_direct` are now proved from the ceiling forms at `pinCoreTotal`.
 
 ### The weak subjectivity window that a PQ state certifies
