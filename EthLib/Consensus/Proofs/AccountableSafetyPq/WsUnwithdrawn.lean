@@ -140,11 +140,15 @@ The first two controls read the drift at the justified checkpoints' sets.
 
 That is how `Models.Ffg.accountable_safety_of_change` reads it.
 
-There, a key that leaves after its last counted vote adds no drift, and `c = 3` is tight.
+There, a key that leaves after its last counted vote adds no drift.
+
+So 3 is tight for these stake inequalities, which are not conflicting-run witnesses.
 
 The last two read it at every state of the window, as `derivedDrift` does.
 
-There, an exited key's departure is in the left drift, and the instance below needs `c = 1`. -/
+There, an exited key's departure is in the left drift, and 1 is necessary in the instance below.
+
+Whether 1 suffices in general is unproved (pq-orbit-swarm task 490). -/
 
 /-- **The three-key control: the exited stake needs a constant above 0, and here 3.**
 
@@ -170,7 +174,7 @@ example :
         3 * Models.stake w exited := by
   decide
 
-/-- **A second control: `c = 3` is tight with an exited key of weight 2.**
+/-- **A second control: 3 is tight for this stake inequality, with an exited key of weight 2.**
 
 Weights 1, 1, 2, 2 and quorums {2, 3} and {0, 1, 2}, each of two thirds, make key 2 accountable.
 
@@ -208,7 +212,7 @@ example :
     Models.stake w V ≤ 3 * Models.stake w (∅ : Finset ℕ) + 2 * drift := by
   decide
 
-/-- **When the drift reads every state of the window, an instance needs `c = 1`.**
+/-- **When the drift reads every state of the window, 1 is necessary in this instance.**
 
 Weights 3, 1, 3, 6 and 5. The right branch drops key 0 before its quorum {1, 2, 3}.
 
@@ -676,11 +680,13 @@ def exitOnlyChargesPq (config : Config) (preset : Preset) (c W : Nat) : Nat :=
     (W - 1 - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat - preset.MAX_SEED_LOOKAHEAD.toNat) *
       pinExitChurn config preset)
 
-/-- **At c = 3 the unwithdrawn share falls below 23.33% at both reference states.**
+/-- **At c = 3 the lower bound on the unwithdrawn share falls below 23.33% at both states.**
 
 At a capped ring, 860 window epochs leave at least 22.01% of the core's 14,680,064 ETH.
 
-With a 32 ETH orbit, 967 epochs leave at least 20.45%. Both are below 7/30.
+With a 32 ETH orbit, 967 epochs leave at least 20.45%. Both bounds are below 7/30.
+
+The rows evaluate the bound's expression, not the accountable stake of any run.
 
 The exits there are at most 464,128 ETH and 546,304 ETH.
 
@@ -706,9 +712,11 @@ theorem unwithdrawnShare_mainnet :
           Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) = 546304 * 10 ^ 9 := by
   decide
 
-/-- **At c = 1 the capped ring would stay above 23.33%, and the 32 ETH orbit would not.**
+/-- **At a hypothetical c = 1, the capped ring's bound would stay above 23.33%.**
 
-At a capped ring the share would be at least 24.11%; with a 32 ETH orbit, at least 22.93%. -/
+The 32 ETH orbit's would not. Whether c = 1 holds is unproved (pq-orbit-swarm task 490).
+
+The bound would be 24.11% at a capped ring and 22.93% with a 32 ETH orbit. -/
 theorem unwithdrawnShare_c1_mainnet :
     2411 * (3 * capCoreMainnet) ≤
         10000 * (capCoreMainnet - unwithdrawnChargesPq Config.mainnet Preset.mainnet 1
