@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### A cap rise gains a key no more than its credits
+
+pq-orbit-swarm task 500. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/CapRise.lean`:
+  - `capAt_eq_min_of_rise`, `capAt_eq_of_max`: from Electra a cap that rises starts at the activation balance, and one at the compounding cap stays.
+  - `effectiveAt_le_of_capRise`: from PQ a position whose cap rises ends within its cap at `x`, its credits, a window term and its conversion excess.
+  - `headroomRiseAt`, `riseCapRiseAt`, `riseCapRiseAt_le`, `key_rise_capRise`: the rise charge by headroom at the cap at `x`.
+  - `sum_conversionExcess_le_nat`, `headroomRiseOf`, `capRose`, `capRiseChargesOf`, `capRiseChargesOf_le`, `capRiseChargesOf_eq_zero`, `riseChargesCapRise`, `balanceChargesCapRise`, `balanceChargesCapRise_le` and `Run.balanceChargesCapRise_le_priced`: the sibling of task 494's headline.
+
 ### The Beacon API names PQ validators and builders by their 40-byte key
 
 pq-orbit-swarm task 498, decided by the design lead.

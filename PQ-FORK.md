@@ -9,6 +9,44 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## A cap rise gains a key no more than its credits (pq-orbit-swarm task 500)
+
+**Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 494's headline, which is unchanged; not witnessed.**
+Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
+`Proofs/AccountableSafetyPq/CapRise.lean` (new) reads the headroom of a key present at `x` at its cap at `x`, so the headroom term needs no cap-rise allowance.
+
+### A cap rises only from the activation balance, and the excess returns as a deposit
+
+From Electra a position's cap is `MIN_ACTIVATION_BALANCE` or `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capAt_cases`), and along a run it only rises (`StakeFall.capAt_mono`): a compounding credential stays compounding.
+So a cap that rises starts at the activation balance (`capAt_eq_min_of_rise`), and a cap at the compounding cap stays there (`capAt_eq_of_max`).
+
+`switch_to_compounding_validator` sets the balance to `MIN_ACTIVATION_BALANCE` and queues the excess as a pending deposit at `GENESIS_SLOT`.
+That deposit names the validator's own key: from PQ every validator holds its key in request form (`Run.validators_keysAt`), so `compute_validator_deposit_pubkey` reads the key back whatever the new credentials, and `depositTargetPosition` reaches the same position.
+The epoch replay records the pending-deposit pass as a `.deposits` event, so the excess is in that position's `credits` when it arrives.
+
+`effectiveAt_le_of_capRise`: if the cap of a position present at `x` rises over a tail to `u`, then
+
+```text
+effectiveAt u i ≤ capAt x i + credits i + windowTerm + conversionExcess i tail
+```
+
+with no opening surplus at `x` and no cap-rise allowance. The proof splits at the entry to `u`'s epoch, where the bands hold; task 457's `actualBalanceAt_le_of_converted` bounds the balance there once the cap has changed.
+
+### The sibling headline
+
+- `headroomRiseAt` reads a present key's headroom at its cap at `x`, and adds its credits, a window term and its conversion excess only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
+- `balanceChargesCapRise` is `balanceChargesCap` with `riseCapRiseAt`; `balanceChargesCapRise_le` compares it with the landed charge.
+- `Run.balanceChargesCapRise_le_priced` is task 494's headline with `headroomRiseOf` (the headroom at `x`) and `capRiseChargesOf` in place of `headroomOf`. Its other terms are task 494's.
+- `capRiseChargesOf_le`: the cap-risers' charges are their credits and a window term each, plus task 457's `blockCredits` once for all their conversion excesses (`sum_conversionExcess_le`), since a block leaves an excess only at its proposer. `blockCredits` is the `flagCredit` sum plus the whistleblower part, priced today only at task 459's union price (`flagCreditsWithin_of_orbit`). pq-orbit-swarm task 504 restates it over the actual proposer credits; the term is kept as `blockCredits` so that restatement applies here unchanged.
+
+### At the capped reference state
+
+**The cap-risers' charges are proved 0 there, not labelled.** Every key present at `x` sits at the compounding cap, so no cap among them rises (`capRiseChargesOf_eq_zero`). Their headroom at `x` is `capAt x − effectiveAt x`, 0 for a key at its cap.
+Keys absent at `x` still pay `capAt u` in full, as in task 494; this entry does not change that.
+Pricing the cap-risers' credits for keys that start below the cap, through `Run.depositCredits_le` and the reward price, belongs to the 32 ETH row, pq-orbit-swarm task 502.
+
+No arithmetic row changes. Old → new: no existing statement changes.
+
 ## The Beacon API names PQ validators and builders by their 40-byte key (pq-orbit-swarm task 498)
 
 **Breaking change, decided by the design lead: from PQ the Beacon API names a validator or a builder by its 40-byte XMSS key.**
@@ -104,7 +142,7 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 - The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
 - A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
-- The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here (pq-orbit-swarm task 500); the rows set the headroom to 0 for the capped reference state.
+- The headroom after a switch to compounding: proved by pq-orbit-swarm task 500 ([entry](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500)). Its sibling headline reads a present key's headroom at its cap at `x` and proves the cap-risers' charges 0 at the capped reference state. Keys absent at `x` still pay their cap at `u`, and the rows set that headroom to 0.
 
 ### Changed statement
 
@@ -1828,6 +1866,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
+| [Cap rise by credits](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500) (pq-orbit-swarm task 500) | `effectiveAt_le_of_capRise`, `key_rise_capRise`, `Run.balanceChargesCapRise_le_priced`, `capRiseChargesOf_eq_zero` | not yet witnessed; no new premise beyond task 494's headline |
 | [Honest core quorum, movement along the run](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) (pq-orbit-swarm task 497) | `quorum_of_genesis_band_sums`, `quorum_next_epoch_charged`, `quorum_two_epochs_charged` | not yet witnessed; `CreditsWithin` and `PartialsWithin` are open premises, not produced by pq-orbit-swarm task 494; `sources`, `table` and `table_492` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
