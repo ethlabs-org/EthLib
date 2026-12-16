@@ -730,6 +730,17 @@ theorem passConsolidations_ge {f : Fork} {next : Epoch} :
     dsimp only at later ⊢
     split at up <;> omega
 
+/-- The builder payments of an epoch keep the balances and the registry. -/
+theorem paymentsEdge_balances_validators {f : Fork} {s t : BeaconState preset f}
+    (edge : EpochStage.Edge config checks .payments s t) :
+    t.balances = s.balances ∧ t.validators = s.validators := by
+  simp only [EpochStage.Edge] at edge
+  split at edge
+  · rw [processBuilderPendingPayments_eq edge]
+    exact ⟨rfl, rfl⟩
+  · subst edge
+    exact ⟨rfl, rfl⟩
+
 /-- The slashings of an epoch never raise a balance. -/
 private theorem slashings_lower {f : Fork} {s t : BeaconState preset f}
     (ok : processSlashings s = .ok t) (i : ℕ) :
