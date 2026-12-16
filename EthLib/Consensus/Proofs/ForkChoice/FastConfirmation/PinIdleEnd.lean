@@ -846,4 +846,63 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := by simp only [inflowDef]; omega
 
+/-- **From PQ, a validator that a pending deposit appends is not withdrawn at the next epoch.**
+
+A new key gets a validator with no withdrawable epoch, `FAR_FUTURE_EPOCH`.
+
+A legacy key's refund record withdraws the delay after the current epoch, which is later. -/
+theorem applyPendingDeposit_appended_not_withdrawn {f : Fork} {s t : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks s deposit = .ok t) {i : ℕ}
+    (beyond : s.validators.data.size ≤ i) {v : Validator} (found : t.validators.data[i]? = some v) :
+    ¬ v.withdrawableEpoch < getCurrentEpoch s + 1 := by
+  have none_s : s.validators.data[i]? = none := Array.getElem?_eq_none_iff.mpr beyond
+  have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+  cases hf : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials with
+  | some j =>
+    rw [(applyPendingDeposit_known hf computed).2, none_s] at found
+    cases found
+  | none =>
+    rcases applyPendingDeposit_new_cases hf computed with rfl | ⟨-, added, addedOk, outcome⟩
+    · rw [none_s] at found; cases found
+    have pushed := addValidatorToRegistry_validators_eq_push addedOk
+    have slotA := addValidatorToRegistry_slot addedOk
+    rcases outcome with rfl | ⟨index, validator, withdrawable, -, position, -, summed, written⟩
+    · -- A new validator, at the end, with no withdrawable epoch.
+      rw [pushed, Array.getElem?_push] at found
+      split at found
+      · rw [Option.some.injEq] at found
+        subst found
+        simp only [getValidatorFromDeposit]
+        intro early
+        have := UInt64.lt_iff_toNat_lt.mp early
+        have bounded := (getCurrentEpoch s + 1).toNat_lt
+        rw [farNat] at this
+        change _ < 2 ^ 64 at bounded
+        omega
+      · rw [none_s] at found; cases found
+    · -- A legacy refund record, withdrawing the delay after the current epoch.
+      obtain ⟨room, rfl⟩ := setValidator_ok written
+      simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at found
+      rw [Array.getElem?_set] at found
+      split at found
+      · rw [Option.some.injEq] at found
+        subst found
+        have epochEq : getCurrentEpoch added = getCurrentEpoch s := by
+          unfold getCurrentEpoch; rw [slotA]
+        rw [epochEq] at summed
+        obtain ⟨-, sumNat⟩ := addChecked_ok_iff.mp summed
+        intro early
+        have earlyNat := UInt64.lt_iff_toNat_lt.mp early
+        rw [UInt64.toNat_add, UInt64.toNat_one] at earlyNat
+        change withdrawable.toNat < ((getCurrentEpoch s).toNat + 1) % 2 ^ 64 at earlyNat
+        have := Nat.mod_le ((getCurrentEpoch s).toNat + 1) (2 ^ 64)
+        omega
+      · rename_i other
+        rw [pushed, Array.getElem?_push] at found
+        split at found
+        · rename_i atEnd
+          exact absurd (by omega) other
+        · rw [none_s] at found; cases found
+
 end EthLib.Consensus.Models.Network
