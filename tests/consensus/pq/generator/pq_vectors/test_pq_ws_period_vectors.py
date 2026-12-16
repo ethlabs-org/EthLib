@@ -6,6 +6,8 @@
 # It also holds the core and active totals and the four churn limits that the period reads.
 #
 # The capped ring holds every member at 2,048 ETH. The second case holds the orbit at 32 ETH.
+# The nine `core_*` cases hold the core at 1,024, 512 or 128 ETH a member (pq-orbit-swarm task 489).
+# Their orbit is capped at 2,048 ETH, at the core's balance, or at 32 ETH.
 
 import os
 from pathlib import Path
@@ -20,8 +22,9 @@ OUT = Path(os.environ["PQ_VECTORS_OUT"])
 WS = OUT / "mainnet/pq/weak_subjectivity/period"
 
 
-def write_ring(spec, state, name, orbit_balance):
-    """Fill the current attesting set with a full core at 2,048 ETH and a full orbit."""
+def write_ring(spec, state, name, orbit_balance, core_balance=None):
+    """Fill the current attesting set with a full core and a full orbit, 2,048 ETH a core member
+    unless `core_balance` is given."""
     core_size = int(spec.config.CORE_SIZE)
     orbit_size = int(spec.config.ORBIT_SIZE)
     cap = int(spec.MAX_EFFECTIVE_BALANCE_ELECTRA)
@@ -35,7 +38,8 @@ def write_ring(spec, state, name, orbit_balance):
     balances = []
     for index in range(core_size + orbit_size):
         validator = template.copy()
-        amount = cap if index < core_size else orbit_balance
+        core_amount = cap if core_balance is None else core_balance
+        amount = core_amount if index < core_size else orbit_balance
         validator.effective_balance = amount
         # Distinct keys, though the period reads none.
         key = bytes(template.pubkey)
@@ -87,3 +91,44 @@ def test_ws_period_orbit_32_eth(spec, state):
     data = write_ring(spec, state, "orbit_32_eth", 32 * 10**9)
     assert data["total_core_balance"] == 14_680_064 * 10**9
     assert data["total_active_balance"] == (14_680_064 + 1024 * 32) * 10**9
+
+
+ETH = 10**9
+
+# Each row: core and orbit balance in ETH, the exit, activation and consolidation churn limits in
+# ETH (or None where they are not pinned in advance), and the period in epochs.
+CORE_ROWS = [
+    ("core_1024_capped_orbit", 1024, 2048, (288, 256, 144), 965),
+    ("core_1024_uniform_ring", 1024, 1024, (256, 256, 128), 1037),
+    ("core_1024_orbit_32_eth", 1024, 32, None, 1146),
+    ("core_512_capped_orbit", 512, 2048, (176, 176, 88), 824),
+    ("core_512_uniform_ring", 512, 512, (128, 128, 64), 1037),
+    ("core_512_orbit_32_eth", 512, 32, None, 1065),
+    ("core_128_capped_orbit", 128, 2048, (128, 128, 46), 467),
+    ("core_128_uniform_ring", 128, 128, (128, 128, 16), 501),
+    ("core_128_orbit_32_eth", 128, 32, None, 504),
+]
+
+
+def check_core_row(spec, state, row):
+    name, core, orbit, churns, period = row
+    data = write_ring(spec, state, name, orbit * ETH, core * ETH)
+    core_size = int(spec.config.CORE_SIZE)
+    orbit_size = int(spec.config.ORBIT_SIZE)
+    assert data["total_core_balance"] == core_size * core * ETH
+    assert data["total_active_balance"] == (core_size * core + orbit_size * orbit) * ETH
+    if churns is not None:
+        exit_churn, activation_churn, consolidation_churn = churns
+        assert data["exit_churn_limit"] == exit_churn * ETH
+        assert data["activation_churn_limit"] == activation_churn * ETH
+        assert data["consolidation_churn_limit"] == consolidation_churn * ETH
+    assert data["period"] == period
+
+
+@with_phases([PQ])
+@with_presets([MAINNET], reason="the reference states have mainnet's core and orbit sizes")
+@spec_state_test
+def test_ws_period_core_rows(spec, state):
+    """Nine rings: a core at 1,024, 512 or 128 ETH, and a capped, uniform or 32 ETH orbit."""
+    for row in CORE_ROWS:
+        check_core_row(spec, state.copy(), row)

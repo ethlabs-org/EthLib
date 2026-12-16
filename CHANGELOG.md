@@ -7,6 +7,24 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The certified window on the net budget at a ceiling, with queued exits bounded from the run
+
+pq-orbit-swarm task 489. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/QueueBound.lean`:
+  - `upgradeToPq_heldCores_unexited`, `Step.crossing_heldCores_unexited`, `Run.heldCores_unexited_at` and `Run.heldCore_exit_gt`: a core member had no exit at a PQ state of the run, and exits after its core's epoch.
+  - `positionWeight`, `queuedCorePositions`, `windowQueuedCoreExitStake_le_positions`, `DepartureQueueTrace.epoch_le_last` and `Run.departureCharge_epoch_le_queues`.
+  - `UpgradeQueuesCarry`, `UpgradeQueuesCarry.of_drained`, `Run.windowQueuedCoreExitStake_le` with its `_ceiling` and `_pin` forms, `queueBoundAt` and `Run.windowQueuedCoreExitStake_le_queueBoundAt`.
+- New in `AccountableBound.lean`:
+  - `derivedDrift_le_of_splits`, `CoreMembershipLawPqAtWith`, `AccountableDriftBoundPqAtWith`, `derivedDrift_le_coreDriftAtWith` and `accountableDriftBoundPqAtWith_of_laws`.
+  - The bridges `coreMembershipLawPqAt_atWith` and `accountableDriftBoundPqAt_atWith`.
+  - `coreMembershipBudgetPqNetAt`, `coreMembershipDrift_le_of_later_netAt`, `coreMembershipLawPqNetAt`, `coreMembershipLawPqNet_of_atWith` and `accountableDriftBoundPqNetAt`.
+- New in `WindowExits.lean`: `Run.windowBookings_le_carry`, the window bound with each queue's carry as an argument.
+- New: `directChargesPqNetAt` and `accountable_share_direct_netAt` (`WsPeriod.lean`); `xTermsPqNetAt`, `accountable_of_certifiedWindowPqNetAt`, `certifiedNetRowCharges`, `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` (`WsCertified.lean`).
+- `upgradeToPq_exitEpoch_of_active_from` and `upgradeToPq_exit_far_of_active_from` (`UpgradeActiveExit.lean`) read activity at any epoch from the upgrade epoch on. The existing lemmas are their instances.
+- Task 484's `derivedDrift_le_coreDriftAt` and `accountableDriftBoundPqAt` now follow from the `AtWith` layer, with unchanged statements.
+- Nine `pq-ws-period` known answers, `core_*`, generated at pq-orbit ca2ef0242.
+
 ### The tail balance charges priced a priori, in part
 
 pq-orbit-swarm task 459. No existing public statement changes.
