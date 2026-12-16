@@ -9,6 +9,60 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
+
+**`accountable_of_certifiedWindowPqNetAt` ([WsCertified](EthLib/Consensus/Proofs/AccountableSafetyPq/WsCertified.lean)) certifies a window on task 483's net budget, at task 484's ceiling `A`. The core exits queued at `x` enter as a bound proved from the run (`queueBoundAt`), not as an observed term. On mainnet the windows are 862, 651 and 188 epochs for core members at 1,024, 512 and 128 ETH. They are shorter than the gross windows (870, 663 and 206), which take the observed queued exits at zero.**
+
+### The queued core exits are bounded from the run
+
+`Run.windowQueuedCoreExitStake_le` ([QueueBound](EthLib/Consensus/Proofs/AccountableSafetyPq/QueueBound.lean)):
+
+```text
+windowQueuedCoreExitStake x high ≤ 2 · MAX_EFFECTIVE_BALANCE_ELECTRA
+    + (max(earliestExitEpoch x, earliestConsolidationEpoch x) − epoch(x)) · (exitCap + consolidationCap)
+    + (XE + XC) + Σ r
+```
+
+- **A seat needs an unset exit, and a member keeps its seat only while active.** So every exit that `x`'s current or next core has queued was booked from the first PQ state on (`Run.heldCores_unexited_at`, through `Step.crossing_heldCores_unexited` and task 472's ledger). It lands after `x`'s epoch (`Run.heldCore_exit_gt`), and by `x`'s later queue epoch (`Run.departureCharge_epoch_le_queues`).
+- **The churns** bound each step's reads from PQ on. `Run.windowQueuedCoreExitStake_le_ceiling` reads them at a ceiling `A`, and `_pin` at `pinCoreTotal` with no premise.
+- **The held epochs are counted once, to the later of the two queues.** A queued core exit may have gone through either queue, so both churns pay for them.
+- **The pre-fork carry `XE + XC` is the one part of the queue accounting not proved from the run.** It is what the first PQ state's queues carry above the churns, from Heze. `UpgradeQueuesCarry` constrains only the run's step into PQ, and `UpgradeQueuesCarry.of_drained` proves the carry zero once those queues have drained by `x`'s epoch.
+- **The rise `r` is a separate premise, also unproved: task 459's per-key rise.** It is a position's effective balance at `x` against any booking of its exit, and it is zero in the rows. A key at 2,048 ETH is at the cap and cannot rise. As an illustration, not a bound: at 34,000,000 ETH of active stake the base reward is 347 Gwei per increment, so a key at 2,048 ETH earns about 0.71 mETH an epoch of base reward, about 3.6 mETH over 5 epochs. That figure covers neither other balance credits nor the time between a booking and `x`, so it does not bound `r`.
+
+**The bound against task 483's credit.**
+- It does not recover `queueCredit_mainnet`'s assumed 14 · 512 ETH. The run gives two maximal balances and both churns over the held epochs, 768 ETH an epoch on mainnet.
+- It makes `queueOverfill_mainnet`'s case, 2 · 512 ETH an epoch, unreachable for core members, up to those constants, `XE + XC` and `Σ r`.
+
+### The net law at a ceiling, through one layer
+
+- `CoreMembershipLawPqAtWith` and `AccountableDriftBoundPqAtWith` ([AccountableBound](EthLib/Consensus/Proofs/AccountableSafetyPq/AccountableBound.lean)) read a membership budget at `A`, with the carry at the churns at `A` and `WindowCeiling` on both tails. `CoreMembershipLawPqWith` and `AccountableDriftBoundPqWith` are unchanged.
+- Task 484's gross forms are instances: `coreMembershipLawPqAt_atWith` and `accountableDriftBoundPqAt_atWith`.
+- `coreMembershipLawPqNetAt` holds at `coreMembershipBudgetPqNetAt`, task 483's net budget at `A`. Its booked departures go through task 490's `leavingBooked_le_open_with` at the churns at `A`. `coreMembershipLawPqNet_of_atWith` gives back task 483's net law at `pinCoreTotal`.
+- The readers are `accountableDriftBoundPqNetAt`, `accountable_share_direct_netAt` and `accountable_of_certifiedWindowPqNetAt`. `A` bounds the totals from PQ to `x` and each tail's window; it stays a premise.
+
+### The windows against the specification's period
+
+The rows (`certifiedAtMainnet_rows`, `certifiedNetAtMainnet_rows`) take a core of 7,168 members at one balance, at `ceilingMainnet`. The net rows open both queues at the first landing epoch and take `XE = XC = R = B = 0`, with the other terms that `x` determines zero.
+
+`certifiedWindowAt_vs_period_mainnet` decides every cell. Each period `P` is a `pq-ws-period` known answer from the executable specification at pq-orbit ca2ef0242 (`core_*` cases).
+
+| Core members at | Orbit | P − 256 | P | Gross window | Net window |
+| --- | --- | --- | --- | --- | --- |
+| 1,024 ETH | capped | 709 | 965 | 870, covered | 862, covered |
+| 1,024 ETH | uniform | 781 | 1,037 | 870, covered | 862, covered |
+| 1,024 ETH | 32 ETH | 890 | 1,146 | short by 20 | short by 28 |
+| 512 ETH | capped | 568 | 824 | 663, covered | 651, covered |
+| 512 ETH | uniform | 781 | 1,037 | short by 118 | short by 130 |
+| 512 ETH | 32 ETH | 809 | 1,065 | short by 146 | short by 158 |
+| 128 ETH | capped | 211 | 467 | short by 5 | short by 23 |
+| 128 ETH | uniform | 245 | 501 | short by 39 | short by 57 |
+| 128 ETH | 32 ETH | 248 | 504 | short by 42 | short by 60 |
+
+**The bound gives no certificate through `P − 256` in six cells, and none through `P` in any cell.** No run that breaks the property is exhibited; these are gaps in what is proved.
+- The cause is the ceiling, not the rate. A light orbit lengthens the specification's period, while `A` must allow a capped orbit and 1,200 epochs of entries.
+- At 128 ETH the fixed 71,681 ETH alone is 72 epochs at the cell's rate.
+- The net window is shorter than the gross one because `queueBoundAt` charges the held epochs in advance, 5 epochs of both churns and two maximal balances, four times. Counting from the openings saves 4 epochs of both churns, four times.
+
 ## The penalties of validators unslashed at the tail's end are priced a priori (pq-orbit-swarm task 459)
 
 **Status: the penalty sum for unslashed positions, the proposer credits and the whistleblower credits are proved.** pq-orbit-swarm task 494 owns the rest: the slashed positions' penalties, the remaining credit sum, the run-tied partial withdrawals, and the combined `maxTailBalanceCharges` headline.
@@ -1490,6 +1544,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Queue opening credit](#the-departure-churns-count-from-each-queues-opening-epoch-pq-orbit-swarm-task-483) (pq-orbit-swarm task 483) | `coreMembershipLawPqNet`, `accountableDriftBoundPqNet`, `accountable_share_direct_net` | not yet witnessed; the premises are those of `accountableDriftBoundPq`. `queueCredit_mainnet` and `queueOverfill_mainnet` check arithmetic only |
 | [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Certified window at a ceiling](#the-window-at-a-ceiling-on-the-attesting-stake-pq-orbit-swarm-task-484) (pq-orbit-swarm task 484) | `coreMembershipLawPqAt`, `accountable_of_certifiedWindowPqAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPq` and `WindowCeiling` on each tail, a premise until task 459; `certifiedAtMainnet_rows` and `certified_32_mainnet` check arithmetic only |
+| [Net window at a ceiling](#the-window-on-the-net-budget-at-a-ceiling-with-queued-exits-bounded-from-the-run-pq-orbit-swarm-task-489) (pq-orbit-swarm task 489) | `Run.windowQueuedCoreExitStake_le`, `coreMembershipLawPqNetAt`, `accountable_of_certifiedWindowPqNetAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPqAt`, `A` on the totals from PQ to `x`, the pre-fork carry `UpgradeQueuesCarry` and the rise `r` (task 459); `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` check arithmetic only |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 
 | [Accountable votes bound withdrawable epochs](#an-accountable-keys-votes-bound-its-positions-withdrawable-epochs-pq-orbit-swarm-task-481) (pq-orbit-swarm task 481) | `accountable_slashable_after_vote` | not yet witnessed; `fullPeriodRoom_mainnet` checks arithmetic only |
