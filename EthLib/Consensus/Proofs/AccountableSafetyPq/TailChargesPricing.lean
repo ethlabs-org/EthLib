@@ -1565,4 +1565,573 @@ theorem coreBalanceLawCap {checks : SignatureChecks} :
 
 end ChargesCap
 
+/-! ## Inactivity at the tail's leak epochs
+
+A score rises by at most the bias in an epoch whose update reads a leak.
+
+Outside a leak the recovery rate, at least the bias, takes at least as much off again.
+
+So along a tail each score is at most its bound at `x` plus the bias per leak epoch. -/
+
+section Leak
+
+open DirectSafety DirectSafety.Apriori.Internal
+
+/-- A slot step counts one leak epoch when it crosses into a new epoch whose update reads a leak.
+-/
+noncomputable def Step.leakEpoch {checks : SignatureChecks} {z y : ForkedBeaconState preset}
+    (step : Step config checks z y) : Nat := by
+  classical
+  exact match step with
+  | .block .. => 0
+  | .slot _ => if ∃ (cached just : BeaconState preset z.fork), processSlot z.state = .ok cached ∧
+      processJustificationAndFinalization cached = .ok just ∧
+      isInInactivityLeak just = .ok true ∧ epochAt y = epochAt z + 1 then 1 else 0
+
+/-- The leak epochs of a run: the epochs it crosses into whose update reads a leak. -/
+noncomputable def Run.leakEpochs {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) : Nat :=
+  Run.stepSum (fun _ _ step => Step.leakEpoch step) run
+
+/-- A run has at most as many leak epochs as epochs it crosses. -/
+theorem Run.leakEpochs_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) : run.leakEpochs ≤ epochAt y - epochAt x := by
+  induction run with
+  | nil => exact Nat.zero_le _
+  | @snoc m z pre step ih =>
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    show pre.leakEpochs + Step.leakEpoch step ≤ _
+    cases step with
+    | block =>
+      simp only [Step.leakEpoch, Nat.add_zero]
+      simp only [epochAt] at ih ⊢
+      dsimp only at ih mz xm ⊢
+      omega
+    | slot ok =>
+      simp only [Step.leakEpoch]
+      split
+      · rename_i leaking
+        obtain ⟨-, -, -, -, -, next⟩ := leaking
+        simp only [epochAt] at ih next ⊢
+        omega
+      · simp only [epochAt] at ih ⊢
+        omega
+
+/-- **Outside a leak the inactivity update raises no score above a bound on the scores.**
+
+A validator that hits the target loses a point, and one that misses gains the bias.
+
+Outside a leak the score then loses the recovery rate, at least the bias. -/
+theorem processInactivityUpdates_noLeak {f : Fork} {state after : BeaconState preset f}
+    {altair : .altair ≤ f}
+    (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    (quiet : isInInactivityLeak state ≠ .ok true)
+    (computed : processInactivityUpdates config state altair = .ok after) {bound : Nat}
+    (scored : ∀ score ∈ (state.inactivityScores altair).data, score.toNat ≤ bound) :
+    ∀ score ∈ (after.inactivityScores altair).data, score.toNat ≤ bound := by
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · rw [processInactivityUpdates_genesis altair genesis, Except.ok.injEq] at computed
+    subst computed
+    exact scored
+  obtain ⟨eligible, -, others, each⟩ := processInactivityUpdates_scores genesis computed
+  intro score member
+  obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
+  by_cases named : ∃ index ∈ eligible, index.toNat = i
+  · obtain ⟨index, listed, rfl⟩ := named
+    obtain ⟨hitters, leak, old, new, -, leakOk, found, found', value⟩ := each index listed
+    have notLeak : leak = false := by
+      cases leak
+      · rfl
+      · exact absurd leakOk quiet
+    subst notLeak
+    rw [Array.getElem?_eq_getElem inside, Option.some.injEq] at found'
+    subst found'
+    have oldLe := scored old (Array.mem_of_getElem? found)
+    simp only [Bool.false_eq_true, ↓reduceIte] at value
+    split at value <;> omega
+  · have kept := others i fun index listed same => named ⟨index, listed, same⟩
+    rw [Array.getElem?_eq_getElem inside] at kept
+    exact scored _ (Array.mem_of_getElem? kept.symm)
+
+/-- **From PQ each inactivity score is at most its start's bound plus the bias per leak epoch.**
+
+The recovery rate is at least the bias, as on mainnet (16 against 4). -/
+theorem Run.scoresAtMost_leak {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (pq : .pq ≤ x.fork)
+    (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    (run : Run config checks x y) {bound : Nat} (scored : ScoresAtMost bound x) :
+    ScoresAtMost (bound + config.INACTIVITY_SCORE_BIAS.toNat * run.leakEpochs) y := by
+  induction run with
+  | nil => simpa [Run.leakEpochs, Run.stepSum] using scored
+  | @snoc middle last pre step ih =>
+    have pqM : .pq ≤ middle.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have sum : (pre.snoc step).leakEpochs = pre.leakEpochs + Step.leakEpoch step := rfl
+    rw [sum]
+    have grow : ∀ c, ScoresAtMost (bound + config.INACTIVITY_SCORE_BIAS.toNat * pre.leakEpochs)
+        ⟨last.fork, last.state⟩ → ScoresAtMost (bound + config.INACTIVITY_SCORE_BIAS.toNat *
+          (pre.leakEpochs + c)) last := fun c held altair score member => by
+      have := held altair score member
+      have : config.INACTIVITY_SCORE_BIAS.toNat * pre.leakEpochs ≤
+          config.INACTIVITY_SCORE_BIAS.toNat * (pre.leakEpochs + c) :=
+        Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+      omega
+    cases step with
+    | @block f s t engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      exact grow _ (ScoresAtMost.of_blockKept (processBlock_blockKept blockRun.processedOk) ih)
+    | slot ok =>
+      obtain ⟨after, afterOk, rfl⟩ := advanceSlotAcross_of_pq pqM ok
+      have most := (Step.slot ok).chainStep.epoch_le_succ
+      obtain ⟨run, rfl⟩ := advanceSlot_steps afterOk
+      obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+      have cached : ScoresAtMost (bound + config.INACTIVITY_SCORE_BIAS.toNat * pre.leakEpochs)
+          ⟨middle.fork, run.cached⟩ := by
+        intro altair
+        rw [cachedEq]
+        exact ih altair
+      obtain ⟨first, epochedOk⟩ | ⟨_, same⟩ := epochIfLast_cases run.epochedOk
+      swap
+      · refine grow _ fun altair score member => cached altair score ?_
+        simpa [AdvanceSlotRun.result, same] using member
+      -- The epoch boundary moves the slot into the next epoch.
+      have succ : epochAt ⟨middle.fork, run.result⟩ = epochAt middle + 1 := by
+        have up : epochAt middle ≤ epochAt ⟨middle.fork, run.result⟩ := by
+          simp only [epochAt, getCurrentEpoch_toNat, advanceSlot_slot afterOk]
+          exact Nat.div_le_div_right (Nat.le_succ _)
+        rcases Nat.lt_or_ge (epochAt middle) (epochAt ⟨middle.fork, run.result⟩) with lt | ge
+        · simp only [epochAt] at lt ⊢
+          dsimp only at most lt ⊢
+          omega
+        exfalso
+        have equal : epochAt ⟨middle.fork, run.result⟩ = epochAt middle := by omega
+        have sum := run.next_toNat
+        have zero : run.next.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
+          simpa only [UInt64.toNat_mod, UInt64.toNat_zero] using congrArg UInt64.toNat first
+        have eq : run.next.toNat / preset.SLOTS_PER_EPOCH.toNat =
+            middle.state.slot.toNat / preset.SLOTS_PER_EPOCH.toNat := by
+          simpa only [epochAt, getCurrentEpoch_toNat] using equal
+        have positive : 0 < preset.SLOTS_PER_EPOCH.toNat := by
+          rcases Nat.eq_zero_or_pos preset.SLOTS_PER_EPOCH.toNat with z | p
+          · rw [z, Nat.mod_zero] at zero
+            omega
+          · exact p
+        have := Nat.mod_add_div run.next.toNat preset.SLOTS_PER_EPOCH.toNat
+        have := Nat.mod_add_div middle.state.slot.toNat preset.SLOTS_PER_EPOCH.toNat
+        have := Nat.mod_lt middle.state.slot.toNat positive
+        rw [eq, zero] at *
+        omega
+      by_cases leaking : ∃ (cached just : BeaconState preset middle.fork),
+          processSlot middle.state = .ok cached ∧
+          processJustificationAndFinalization cached = .ok just ∧
+          isInInactivityLeak just = .ok true ∧
+          epochAt (⟨middle.fork, run.result⟩ : ForkedBeaconState preset) = epochAt middle + 1
+      · have one : Step.leakEpoch (Step.slot ok) = 1 := by
+          simp only [Step.leakEpoch]
+          split
+          · rfl
+          · contradiction
+        rw [one]
+        intro altair score member
+        have raised := processEpoch_scoreBound altair (cached altair) epochedOk score member
+        rw [Nat.mul_add, Nat.mul_one]
+        omega
+      · refine grow _ fun altair score member => ?_
+        refine processEpoch_scoreBound_of_update altair epochedOk
+          (fun just mid justOk updateOk => ?_) score member
+        refine processInactivityUpdates_noLeak recovers (fun leak => leaking
+          ⟨run.cached, just, run.cachedOk, justOk, leak, succ⟩) updateOk fun s inside => ?_
+        rw [processJustificationAndFinalization_inactivityScores justOk] at inside
+        exact cached altair s inside
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **`epochReplay_penaltyDebits_priced` at any cap `c` on the scores at the rewards pass.** -/
+theorem epochReplay_penaltyDebits_priced_cap {f : Fork} {checks : SignatureChecks} (pq : .pq ≤ f)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {u cached : BeaconState preset f} {post : BalanceReplay preset f}
+    (cachedOk : processSlot u = .ok cached)
+    (replayOk : epochBalanceReplay (config := config) (checks := checks) cached = .ok post)
+    (wellFormed : AttestingSetsWellFormed u) (indexable : u.RegistryIndexable)
+    {c : Nat} (passCap : ∀ just pass, EpochStage.Edge config checks .justification cached just →
+      EpochStage.Edge config checks .inactivity just pass → ∀ (j : Nat) (score : UInt64),
+        (pass.inactivityScores (Nat.le_trans (by decide) pq)).data[j]? = some score →
+          score.toNat ≤ c)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < u.validators.data.size)
+    {E O T U : Nat} (weight : ∑ j ∈ S, eligibleWeight u j ≤ E)
+    (orbitLe : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      orbitWeight u set S ≤ O)
+    (floor : ∀ total, getBaseRewardTotal config u = .ok total → T ≤ total.toNat)
+    (positive : 0 < T)
+    (uplift : ∀ set, getAttestingSet u pq (getPreviousEpoch u) = .ok set →
+      set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum ≤
+      ((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * E / (WEIGHT_DENOMINATOR.toNat * T.sqrt) +
+        (U - 1) * (((participationFlagWeight f ⟨0, by decide⟩).toNat +
+          (participationFlagWeight f ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * O / (WEIGHT_DENOMINATOR.toNat * T.sqrt)) +
+        E * c /
+          (config.INACTIVITY_SCORE_BIAS.toNat *
+            (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat) := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  obtain ⟨just, pass, rewarded, later, justified, updated, rewardedOk, split, laterSources,
+    -⟩ := epochReplay_events altair (epochBalanceReplay_trace replayOk)
+  obtain ⟨validators, slot, sets, wellKept, indexKept⟩ :=
+    epochPass_kept lookahead cachedOk justified updated
+  -- The later events record no penalty debit.
+  have laterZero : ∀ j, (later.map (penaltyDebit j)).sum = 0 := fun j =>
+    List.sum_eq_zero fun _ member => by
+      obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+      simp only [penaltyDebit]
+      rcases laterSources e inside with s | s | s | ⟨_, s⟩ <;> simp [s]
+  have total : ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum =
+      ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum := by
+    refine Finset.sum_congr rfl fun j _ => ?_
+    rw [split, List.map_append, List.sum_append, laterZero, Nat.add_zero]
+  rw [total]
+  -- The pass reads the previous epoch's set, or records no debit.
+  have passInside : ∀ j ∈ S, j < pass.validators.data.size := fun j member => by
+    rw [validators]
+    exact inside j member
+  rcases replayRewards_read_pq pq rewardedOk with quiet | ⟨set, read⟩
+  · rw [Finset.sum_eq_zero fun j _ => quiet j]
+    exact Nat.zero_le _
+  rcases replayRewards_penalty_scalar_cases altair (indexKept indexable) rewardedOk S passInside
+    with ⟨totalGwei, -, totalOk, -⟩ | quiet
+  swap
+  · rw [quiet]
+    exact Nat.zero_le _
+  -- The pass reads the validators and the slot of `u`, so its reads are those at `u`.
+  have previous : getPreviousEpoch pass = getPreviousEpoch u := by
+    simp only [getPreviousEpoch, getCurrentEpoch, slot]
+  have totalAtU : getBaseRewardTotal config u = .ok totalGwei := by
+    rw [← totalOk]
+    unfold getBaseRewardTotal getTotalActiveStake getTotalBalance getCurrentEpoch
+    simp only [pq, ↓reduceIte]
+    rw [validators, slot]
+  have readAtU : getAttestingSet u pq (getPreviousEpoch u) = .ok set := by
+    rw [← previous, ← sets.getAttestingSet_eq pq]
+    exact read
+  have weightAtPass : ∑ j ∈ S, eligibleWeight pass j ≤ E := by
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) weight
+    simp only [eligibleWeight, previous, validators]
+  have orbitAtPass : orbitWeight pass set S ≤ O := by
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j _ => ?_) (orbitLe set readAtU)
+    simp only [eligibleWeight, previous, validators]
+  exact passPenalties_le_priced pq (indexKept indexable) (wellKept wellFormed) read rewardedOk
+    totalOk S passInside
+    (fun j _ score found => passCap just pass justified updated j score found)
+    weightAtPass orbitAtPass (floor totalGwei totalAtU) positive (uplift set readAtU)
+
+/-- The inactivity quotient from PQ: the score bias times the inactivity penalty quotient. -/
+def inactivityQuotient (preset : Preset) (config : Config) : Nat :=
+  config.INACTIVITY_SCORE_BIAS.toNat * (parameters preset .pq).INACTIVITY_PENALTY_QUOTIENT.toNat
+
+/-- A slot step counts one when it crosses into a new epoch. -/
+def Step.epochCross {checks : SignatureChecks} {z y : ForkedBeaconState preset}
+    (step : Step config checks z y) : Nat :=
+  match step with
+  | .block .. => 0
+  | .slot _ => if epochAt y = epochAt z + 1 then 1 else 0
+
+/-- **The penalty price of a run at its leak epochs.**
+
+Each epoch it crosses is charged the flag price `F`, and the inactivity of weight `E`.
+
+The inactivity reads the score bound through that epoch: `bound` plus the bias per leak epoch. -/
+noncomputable def Run.leakPenaltyPrice {checks : SignatureChecks} {x : ForkedBeaconState preset}
+    (F E bound : Nat) : {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => 0
+  | _, .snoc pre step => Run.leakPenaltyPrice F E bound pre + Step.epochCross step *
+      (F + E * (bound + config.INACTIVITY_SCORE_BIAS.toNat * (pre.snoc step).leakEpochs) /
+        inactivityQuotient preset config)
+
+/-- From PQ, the weights of the flag penalties and the inactivity quotient are those of PQ. -/
+theorem pq_penalty_constants {f : Fork} (pq : .pq ≤ f) :
+    (∀ flag, participationFlagWeight f flag = participationFlagWeight .pq flag) ∧
+      config.INACTIVITY_SCORE_BIAS.toNat * (parameters preset f).INACTIVITY_PENALTY_QUOTIENT.toNat =
+        inactivityQuotient preset config := by
+  obtain rfl := fork_eq_pq_of_le pq
+  exact ⟨fun _ => rfl, rfl⟩
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **From PQ, a run's penalty and inactivity debits over `S`, at its leak epochs.**
+
+The premises are those of `Run.penaltyDebits_priced`, with a recovery rate of at least the bias.
+
+Each epoch is priced at the score bound through it (`Run.scoresAtMost_leak`), not at the run's end.
+-/
+theorem Run.penaltyDebits_leak {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : run.balanceEvents high = .ok events)
+    (S : Finset Nat) (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    (wellFormed : AttestingSetsWellFormed x.state) {bound : Nat} (scored : ScoresAtMost bound x)
+    {E O T U : Nat} (positive : 0 < T)
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      ∑ j ∈ S, eligibleWeight m.state j ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set S ≤ O)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ j ∈ S, (events.map (penaltyDebit j)).sum ≤
+      run.leakPenaltyPrice (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T)
+        E bound := by
+  induction run generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc m z pre step ih =>
+    have forkM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨earlier, earlierOk, last⟩ := replayed
+    have prior := ih earlierOk (fun pre' rest' same => indexable pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => weight pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => orbitLe pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => floor pre' (rest'.snoc step)
+      (by rw [same]; rfl)) (fun pre' rest' same => uplift pre' (rest'.snoc step)
+      (by rw [same]; rfl))
+    simp only [Run.leakPenaltyPrice]
+    split at last
+    swap
+    · simp only [pure, Except.pure, Except.ok.injEq] at last
+      subst last
+      omega
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at last
+    obtain ⟨added, addedOk, rfl⟩ := last
+    simp only [List.map_append, List.sum_append, Finset.sum_add_distrib]
+    cases step with
+    | block engine signed due ok =>
+      have free := Step.block_balanceEvents_no_penalties addedOk
+      have zero : ∀ j, (added.map (penaltyDebit j)).sum = 0 := fun j =>
+        List.sum_eq_zero fun _ member => by
+          obtain ⟨e, inside, rfl⟩ := List.mem_map.mp member
+          simp [penaltyDebit, (free e inside).1, (free e inside).2]
+      simp only [zero, Finset.sum_const_zero, Nat.add_zero]
+      omega
+    | slot ok =>
+      rcases slot_events_pq ok forkM addedOk with
+        rfl | ⟨cached, post, cachedOk, replayOk, rfl, next⟩
+      · simp only [List.map_nil, List.sum_nil, Finset.sum_const_zero, Nat.add_zero]
+        omega
+      have cross : Step.epochCross (Step.slot ok) = 1 := by
+        simp only [Step.epochCross, ← next, ↓reduceIte]
+      rw [cross, Nat.one_mul]
+      have split : pre.snoc (Step.slot ok) = pre.append (Run.nil.snoc (Step.slot ok)) := rfl
+      have altair : .altair ≤ m.fork := Nat.le_trans (by decide) forkM
+      have scoredM := pre.scoresAtMost_leak pq recovers scored
+      have sum : (pre.snoc (Step.slot ok)).leakEpochs =
+          pre.leakEpochs + Step.leakEpoch (Step.slot ok) := rfl
+      -- The pass reads each score at most at the bound through this epoch.
+      have passCap : ∀ just pass, EpochStage.Edge config checks .justification cached just →
+          EpochStage.Edge config checks .inactivity just pass → ∀ (j : Nat) (score : UInt64),
+            (pass.inactivityScores (Nat.le_trans (by decide) forkM)).data[j]? = some score →
+              score.toNat ≤ bound + config.INACTIVITY_SCORE_BIAS.toNat *
+                (pre.snoc (Step.slot ok)).leakEpochs := by
+        intro just pass justified updated j score found
+        have justOk : processJustificationAndFinalization cached = .ok just := justified
+        rw [sum]
+        by_cases leaking : isInInactivityLeak just = .ok true
+        · have one : Step.leakEpoch (Step.slot ok) = 1 := by
+            simp only [Step.leakEpoch]
+            split
+            · rfl
+            · rename_i no
+              exact absurd ⟨cached, just, cachedOk, justOk, leaking, next.symm⟩ no
+          rw [one, Nat.mul_add, Nat.mul_one, ← Nat.add_assoc]
+          exact ScoresAtMost.pass altair scoredM cachedOk justified updated j score found
+        · have updateOk : processInactivityUpdates config just altair = .ok pass := by
+            simpa only [EpochStage.Edge, altair, ↓reduceDIte] using updated
+          have capped := processInactivityUpdates_noLeak recovers leaking updateOk
+            (bound := bound + config.INACTIVITY_SCORE_BIAS.toNat * pre.leakEpochs)
+            fun s member => by
+              rw [processJustificationAndFinalization_inactivityScores justOk] at member
+              obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+              exact scoredM altair s member
+          have := capped score (Array.mem_of_getElem? found)
+          have : config.INACTIVITY_SCORE_BIAS.toNat * pre.leakEpochs ≤
+              config.INACTIVITY_SCORE_BIAS.toNat *
+                (pre.leakEpochs + Step.leakEpoch (Step.slot ok)) :=
+            Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
+          omega
+      have sizes := registryGrows_of_chainSteps pre.chainSteps
+      have wellM := pre.attestingSetsWellFormed lookahead wellFormed
+      have priced := epochReplay_penaltyDebits_priced_cap (checks := checks) forkM lookahead
+        cachedOk replayOk wellM (indexable pre _ split) passCap S
+        (fun j member => Nat.lt_of_lt_of_le (inside j member) sizes)
+        (weight pre _ split) (orbitLe pre _ split forkM) (floor pre _ split) positive
+        (uplift pre _ split forkM)
+      obtain ⟨weights, quotient⟩ := pq_penalty_constants (preset := preset) (config := config) forkM
+      simp only [weights, quotient] at priced
+      have key : ∑ j ∈ S, (post.2.map (penaltyDebit j)).sum ≤
+          flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T +
+            E * (bound + config.INACTIVITY_SCORE_BIAS.toNat *
+              (pre.snoc (Step.slot ok)).leakEpochs) / inactivityQuotient preset config := priced
+      omega
+
+/-- **The penalty price of `n` epochs with at most `L` leak epochs, the leak first.**
+
+Epoch `e` is charged at the score bound `bound` plus the bias for `min (e + 1) L` leak epochs. -/
+def leakPenaltySum (preset : Preset) (config : Config) (F E bound n L : Nat) : Nat :=
+  ∑ e ∈ Finset.range n, (F + E * (bound + config.INACTIVITY_SCORE_BIAS.toNat * min (e + 1) L) /
+    inactivityQuotient preset config)
+
+/-- **A run with at most `L` leak epochs is priced at most `leakPenaltySum` over its epochs.**
+
+`L = 0` is a tail with no leak, and `L` the epochs crossed is the worst case. -/
+theorem Run.leakPenaltyPrice_le {checks : SignatureChecks} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (F E bound : Nat) {L : Nat} (few : run.leakEpochs ≤ L) :
+    run.leakPenaltyPrice F E bound ≤
+      leakPenaltySum preset config F E bound (epochAt y - epochAt x) L := by
+  induction run with
+  | nil => exact Nat.zero_le _
+  | @snoc m z pre step ih =>
+    have xm := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have mz := UInt64.le_iff_toNat_le.mp step.chainStep.currentEpoch_le
+    have sum : (pre.snoc step).leakEpochs = pre.leakEpochs + Step.leakEpoch step := rfl
+    have prior := ih (by omega)
+    have within := (pre.snoc step).leakEpochs_le
+    simp only [Run.leakPenaltyPrice]
+    have grows : leakPenaltySum preset config F E bound (epochAt m - epochAt x) L ≤
+        leakPenaltySum preset config F E bound (epochAt z - epochAt x) L :=
+      Finset.sum_le_sum_of_subset (Finset.range_mono (by simp only [epochAt] at xm mz ⊢; omega))
+    have cases : Step.epochCross step = 0 ∨
+        Step.epochCross step = 1 ∧ epochAt z = epochAt m + 1 := by
+      cases step with
+      | block => exact .inl rfl
+      | slot ok =>
+        simp only [Step.epochCross]
+        split
+        · exact .inr ⟨rfl, by assumption⟩
+        · exact .inl rfl
+    rcases cases with zero | ⟨one, next⟩
+    · rw [zero, Nat.zero_mul, Nat.add_zero]
+      exact prior.trans grows
+    rw [one, Nat.one_mul]
+    have count : epochAt z - epochAt x = (epochAt m - epochAt x) + 1 := by
+      simp only [epochAt] at xm next ⊢
+      omega
+    rw [count, leakPenaltySum, Finset.sum_range_succ]
+    refine Nat.add_le_add prior (Nat.add_le_add_left (Nat.div_le_div_right
+      (Nat.mul_le_mul_left _ (Nat.add_le_add_left (Nat.mul_le_mul_left _ ?_) _))) _)
+    rw [count] at within
+    omega
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **`Run.penalties_sum_le_slashed` at the tail's leak epochs.**
+
+The debits are priced by `Run.penaltyDebits_leak`; the slashing charges are as there. -/
+theorem Run.penalties_sum_le_slashed_leak {checks : SignatureChecks}
+    {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    (short : (getCurrentEpoch y.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
+      (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v.toNat < x.state.validators.data.size)
+    (unslashed : ∀ v ∈ S, slashedFlagAt x.state v.toNat ≠ some true)
+    {bound : Nat} (scored : ScoresAtMost bound x)
+    {E O T U : Nat} (positive : 0 < T)
+    (indexable : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → m.state.RegistryIndexable)
+    (weight : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∑ v ∈ S, eligibleWeight m.state v.toNat ≤ E)
+    (orbitLe : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        orbitWeight m.state set (S.image UInt64.toNat) ≤ O)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
+      tail.leakPenaltyPrice (flagPenaltyPrice preset E T + (U - 1) * flagPenaltyPrice preset O T)
+          E bound +
+        (S.image UInt64.toNat ∩ newlySlashed x y).card *
+          (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) := by
+  set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+    preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat
+  have wellFormed : AttestingSetsWellFormed x.state :=
+    history.attestingSetsWellFormed lookahead
+      (.of_lt (by rw [genesis.phase0]; decide) _)
+  simp only [penalties_eq_debits_add_slashingFalls, Finset.sum_add_distrib]
+  apply Nat.add_le_add
+  · rw [sum_toNat_image S (fun j => (events.map (penaltyDebit j)).sum)]
+    refine tail.penaltyDebits_leak pq lookahead recovers replayed (S.image UInt64.toNat) ?_
+      wellFormed scored positive indexable ?_ orbitLe floor uplift
+    · intro j member
+      obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
+      exact inside v chosen
+    · intro m toM rest same
+      rw [← sum_toNat_image S (eligibleWeight m.state)]
+      exact weight toM rest same
+  · rw [sum_toNat_image S (fun j => slashingFalls j events)]
+    obtain ⟨-, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+    -- Each position pays at most one charge, and only if the tail newly slashes it.
+    have each : ∀ j ∈ S.image UInt64.toNat,
+        slashingFalls j events ≤ if j ∈ newlySlashed x y then c else 0 := by
+      intro j member
+      obtain ⟨v, chosen, rfl⟩ := Finset.mem_image.mp member
+      obtain ⟨w, found⟩ : ∃ w, x.state.validators.data[v.toNat]? = some w :=
+        ⟨_, Array.getElem?_eq_getElem (inside v chosen)⟩
+      have open' : w.slashed = false := by
+        have := unslashed v chosen
+        simp only [slashedFlagAt, found, Option.map_some, ne_eq, Option.some.injEq] at this
+        simpa using this
+      have falls := Run.slashingFalls_le_countP genesis history tail pq caps delay short replayed
+        found open' v.toNat_lt
+      have counted : events.countP (newlySlashedBy v.toNat) ≤
+          if v.toNat ∈ newlySlashed x y then 1 else 0 := by
+        have one := once v.toNat
+        split
+        · rename_i fresh
+          exact one.trans (by split <;> omega)
+        · rename_i old
+          have unmarked : (!(x.state.validators.data[v.toNat]?.map (·.slashed)).getD false &&
+              (y.state.validators.data[v.toNat]?.map (·.slashed)).getD false) = false := by
+            cases marked : (!(x.state.validators.data[v.toNat]?.map (·.slashed)).getD false &&
+                (y.state.validators.data[v.toNat]?.map (·.slashed)).getD false)
+            · rfl
+            · exfalso
+              apply old
+              refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr ?_, marked⟩
+              by_contra outside
+              simp [Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at marked
+          simp only [unmarked, Bool.false_eq_true, ↓reduceIte] at one
+          exact one
+      refine falls.trans ?_
+      split
+      · rename_i fresh
+        simp only [fresh, ↓reduceIte] at counted
+        simpa using Nat.mul_le_mul_right c counted
+      · rename_i old
+        simp only [old, ↓reduceIte, Nat.le_zero] at counted
+        rw [counted, Nat.zero_mul]
+    refine (Finset.sum_le_sum each).trans (le_of_eq ?_)
+    rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul, Finset.filter_mem_eq_inter]
+
+end Leak
+
 end EthLib.Consensus
