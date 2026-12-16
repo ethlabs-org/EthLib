@@ -1387,4 +1387,37 @@ theorem dueAmount_eq_pinPartialDueAmount (pulled fin : BeaconState preset .pq)
   simp only [show Fork.pectra ≤ Fork.pq from by decide, ↓reduceDIte, List.filter_filter]
   congr 2
 
+/-- **From PQ, a key's gated idle falls from `fin` fit its due amount and a band per epoch.**
+
+Within the withdrawal delay the run pays it at most its due amount at `fin`.
+
+A key with no due amount is never paid, so it falls by nothing. -/
+theorem finIdleFall_crossSum_le_due {g : ForkedBeaconState preset}
+    {pulled fin last : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g ⟨.pq, fin⟩) (W : Run config checks ⟨.pq, fin⟩ ⟨.pq, last⟩)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (v : ValidatorIndex) :
+    W.crossSum (finIdleFall fin v) ≤
+      if pinPartialDueAmount pulled fin v.toNat = 0 then 0 else
+        pinPartialDueAmount pulled fin v.toNat +
+          (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+            ((getCurrentEpoch last).toNat - (getCurrentEpoch fin).toNat) := by
+  have total := finIdleFall_crossSum_le genesis history W bands caps activation withdrawDelay
+    delays lookahead v
+  have paid := W.pinPartialPaid_le_due_of_pq (Nat.le_refl _) _ short endpoint v
+  rw [dueAmount_eq_pinPartialDueAmount] at paid
+  have count := W.crossSum_one_le
+  have scaled := Nat.mul_le_mul_left
+    (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) count
+  dsimp only at count scaled paid
+  split <;> split at total <;> omega
+
 end EthLib.Consensus.Models.Network
