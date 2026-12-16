@@ -71,8 +71,8 @@ A capped core needs 5,042, 5,043 and 5,044 (70.34%, 70.35%, 70.37%). -/
 theorem table :
     let e := 10 ^ 9
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-    let B := 1883317993472
-    let Pen := 975289095954
+    let B := (2 + 2) * proposerListMainnet 4 / 448
+    let Pen := HonestCoreQuorumRiseFallControl.penHeadline
     cap = 2048 * e ∧
       meets B Pen (32 * e) 0 5489 = true ∧ meets B Pen (32 * e) 0 5488 = false ∧
       meets B Pen (32 * e) (512 * e) 5500 = true ∧ meets B Pen (32 * e) (512 * e) 5499 = false ∧
@@ -81,6 +81,8 @@ theorem table :
       meets B Pen cap 0 5042 = true ∧ meets B Pen cap 0 5041 = false ∧
       meets B Pen cap (512 * e) 5043 = true ∧ meets B Pen cap (512 * e) 5042 = false ∧
       meets B Pen cap (6144 * e) 5044 = true ∧ meets B Pen cap (6144 * e) 5043 = false := by
+  obtain ⟨hB, -, hPen⟩ := sources
+  rw [hB, hPen]
   decide +kernel
 
 /-- **A sensitivity assuming `BlockCreditWithin x 379501674496`: a 32 ETH core needs 75.93%.**
@@ -105,8 +107,8 @@ A capped core needs 5,042, 5,042 and 5,044 (70.34%, 70.34%, 70.37%). -/
 theorem table_492 :
     let e := 10 ^ 9
     let cap := Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
-    let B := 379501674496
-    let Pen := 975289095954
+    let B := 4 * proposerAttestingList (2048 * 10 ^ 9) (2048 * 10 ^ 9) 1036 / 448
+    let Pen := HonestCoreQuorumRiseFallControl.penHeadline
     meets B Pen (32 * e) 0 5443 = true ∧ meets B Pen (32 * e) 0 5442 = false ∧
       meets B Pen (32 * e) (512 * e) 5453 = true ∧ meets B Pen (32 * e) (512 * e) 5452 = false ∧
       meets B Pen (32 * e) (6144 * e) 5569 = true ∧
@@ -114,6 +116,8 @@ theorem table_492 :
       meets B Pen cap 0 5042 = true ∧ meets B Pen cap 0 5041 = false ∧
       meets B Pen cap (512 * e) 5042 = true ∧ meets B Pen cap (512 * e) 5041 = false ∧
       meets B Pen cap (6144 * e) 5044 = true ∧ meets B Pen cap (6144 * e) 5043 = false := by
+  obtain ⟨-, hB492, hPen⟩ := sources
+  rw [hB492, hPen]
   decide +kernel
 
 #print axioms sources
