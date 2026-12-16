@@ -684,6 +684,52 @@ theorem passConsolidations_gain {f : Fork} {next : Epoch} :
     simp only [List.map_cons, List.sum_cons, head]
     split at up <;> split <;> omega
 
+/-- **A consolidation pass lowers no balance at a position that is no source of the list.** -/
+theorem passConsolidations_ge {f : Fork} {next : Epoch} :
+    ∀ {list : List PendingConsolidation} {s : BeaconState preset f} {result},
+      passPendingConsolidations next s list = .ok result →
+      ∀ i, (∀ c ∈ list, c.sourceIndex.toNat ≠ i) →
+        actualBalanceAt ⟨f, s⟩ i ≤ actualBalanceAt ⟨f, result.1⟩ i
+  | [], _, _, computed, _, _ => by
+    simp only [passPendingConsolidations, pure, Except.pure, Except.ok.injEq] at computed
+    subst computed
+    exact Nat.le_refl _
+  | consolidation :: rest, s, result, computed, i, apart => by
+    have restApart : ∀ c ∈ rest, c.sourceIndex.toNat ≠ i :=
+      fun c member => apart c (List.mem_cons_of_mem _ member)
+    have headApart := apart consolidation List.mem_cons_self
+    unfold passPendingConsolidations at computed
+    simp only [bind, Except.bind, pure, Except.pure] at computed
+    split at computed
+    · cases computed
+    split at computed
+    · split at computed
+      · cases computed
+      rename_i recur
+      cases computed
+      exact passConsolidations_ge recur i restApart
+    split at computed
+    · cases computed
+      exact Nat.le_refl _
+    split at computed
+    · cases computed
+    split at computed
+    · cases computed
+    rename_i loweredState loweredOk
+    split at computed
+    · cases computed
+    rename_i raisedState raisedOk
+    split at computed
+    · cases computed
+    rename_i recur
+    cases computed
+    have down := actualBalanceAt_decreaseBalance (liftAccessor_ok.mp loweredOk) i
+    have up := actualBalanceAt_increaseBalance (liftAccessor_ok.mp raisedOk) i
+    have later := passConsolidations_ge recur i restApart
+    simp only [headApart, ↓reduceIte, Nat.sub_zero] at down
+    dsimp only at later ⊢
+    split at up <;> omega
+
 /-- The slashings of an epoch never raise a balance. -/
 private theorem slashings_lower {f : Fork} {s t : BeaconState preset f}
     (ok : processSlashings s = .ok t) (i : ℕ) :
