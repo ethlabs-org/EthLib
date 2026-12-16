@@ -21,7 +21,7 @@ From Electra a position's cap is `MIN_ACTIVATION_BALANCE` or `MAX_EFFECTIVE_BALA
 So a cap that rises starts at the activation balance (`capAt_eq_min_of_rise`), and a cap at the compounding cap stays there (`capAt_eq_of_max`).
 
 `switch_to_compounding_validator` sets the balance to `MIN_ACTIVATION_BALANCE` and queues the excess as a pending deposit at `GENESIS_SLOT`.
-That deposit names the validator's own key: from PQ every validator holds its key in request form (`Run.validators_keysAt`), so `compute_validator_deposit_pubkey` reads the key back whatever the new credentials, and `depositTargetPosition` reaches the same position.
+That deposit names the validator's own key: from PQ every validator holds its key in request form (`Run.validators_keysAt`), so `compute_validator_deposit_pubkey` reads the key back whatever the new credentials, so the deposit's record key is the validator's own key. `depositTargetPosition` credits the first position whose record key matches, so the position also needs `PubkeysDistinct`, the headline's assumption: when processed under the headline's `PubkeysDistinct` assumption, the queued excess credits the same position in the `.deposits` pass. `effectiveAt_le_of_capRise` needs neither, since it bounds a position by the credits that position actually receives.
 The epoch replay records the pending-deposit pass as a `.deposits` event, so the excess is in that position's `credits` when it arrives.
 
 `effectiveAt_le_of_capRise`: if the cap of a position present at `x` rises over a tail to `u`, then
@@ -42,7 +42,7 @@ with no opening surplus at `x` and no cap-rise allowance. The proof splits at th
 ### At the capped reference state
 
 **The cap-risers' charges are proved 0 there, not labelled.** Every key present at `x` sits at the compounding cap, so no cap among them rises (`capRiseChargesOf_eq_zero`). Their headroom at `x` is `capAt x − effectiveAt x`, 0 for a key at its cap.
-Keys absent at `x` still pay `capAt u` in full, as in task 494; this entry does not change that.
+Keys absent at `x` still pay `capAt u` in full, as in task 494; this entry does not change that (pq-orbit-swarm task 505).
 Pricing the cap-risers' credits for keys that start below the cap, through `Run.depositCredits_le` and the reward price, belongs to the 32 ETH row, pq-orbit-swarm task 502.
 
 No arithmetic row changes. Old → new: no existing statement changes.
@@ -142,7 +142,7 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 - The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
 - A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
-- The headroom after a switch to compounding: proved by pq-orbit-swarm task 500 ([entry](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500)). Its sibling headline reads a present key's headroom at its cap at `x` and proves the cap-risers' charges 0 at the capped reference state. Keys absent at `x` still pay their cap at `u`, and the rows set that headroom to 0.
+- The headroom after a switch to compounding: proved by pq-orbit-swarm task 500 ([entry](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500)). Its sibling headline reads a present key's headroom at its cap at `x` and proves the cap-risers' charges 0 at the capped reference state. Keys absent at `x` still pay their cap at `u`, and the rows set that headroom to 0 (pq-orbit-swarm task 505).
 
 ### Changed statement
 

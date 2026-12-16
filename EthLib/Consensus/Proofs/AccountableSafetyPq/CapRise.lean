@@ -67,7 +67,11 @@ It adds the window term and its conversion excess, and no opening surplus at `x`
 
 The switch sets the balance to the activation balance, which is the cap at `x`, and queues the rest.
 
-The rest returns only as a deposit credit to the same position, inside `credits`.
+The rest is a deposit to the validator's own key in request form (`Run.validators_keysAt`).
+
+When processed under the headline's `PubkeysDistinct` assumption, it credits the same position.
+
+That is the `.deposits` pass, inside `credits`; this bound needs no such premise.
 
 The tail enters the epoch of `u` at `Ru`, where the bands hold.
 
