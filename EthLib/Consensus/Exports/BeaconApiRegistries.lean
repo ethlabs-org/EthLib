@@ -44,7 +44,7 @@ def registryQuery {preset : Preset} {fork : Fork} (state : BeaconState preset fo
     Result BeaconApi.ApiEnvelope := do
   match query with
   | "validators" =>
-    let ids ← toResult none (BeaconApi.readValidatorIds inQuery ids)
+    let ids ← toResult none (BeaconApi.readValidatorIds fork inQuery ids)
     let filter ← toResult none (BeaconApi.readStatusFilter statuses)
     toResult none (BeaconApi.validatorsResponse state ids filter)
   | "validator" =>
@@ -52,7 +52,7 @@ def registryQuery {preset : Preset} {fork : Fork} (state : BeaconState preset fo
     else if inQuery then refuseArgument query "query string"
     else
       let [text] := ids | rejectArgument none "the query validator takes exactly one identifier"
-      let id ← toResult none (BeaconApi.parseValidatorId text)
+      let id ← toResult none (BeaconApi.parseValidatorId fork text)
       let entry ← toResult none (BeaconApi.stateValidator state id)
       let data ← toResult none (entry.toJson.mapError fun fault =>
         BeaconApi.internalError (reprStr fault))
@@ -60,19 +60,19 @@ def registryQuery {preset : Preset} {fork : Fork} (state : BeaconState preset fo
   | "validator_balances" =>
     if !statuses.isEmpty then refuseArgument query "statuses"
     else
-      let ids ← toResult none (BeaconApi.readValidatorIds inQuery ids)
+      let ids ← toResult none (BeaconApi.readValidatorIds fork inQuery ids)
       toResult none (BeaconApi.balancesResponse state ids)
   | "validator_identities" =>
     if !statuses.isEmpty then refuseArgument query "statuses"
     else if inQuery then refuseArgument query "query string"
     else
-      let ids ← toResult none (BeaconApi.readValidatorIds false ids)
+      let ids ← toResult none (BeaconApi.readValidatorIds fork false ids)
       toResult none (BeaconApi.identitiesResponse state ids)
   | "builders" =>
     if inQuery then refuseArgument query "query string"
     -- A state before Gloas gets its error before the identifiers and statuses are read.
     else if .glamsterdam ≤ fork then
-      let ids ← toResult none (BeaconApi.readBuilderIds ids)
+      let ids ← toResult none (BeaconApi.readBuilderIds fork ids)
       let filter ← toResult none (statuses.mapM BeaconApi.BuilderStatus.parse)
       toResult none (BeaconApi.buildersResponse state ids filter)
     else toResult none (BeaconApi.buildersResponse state [] [])
@@ -104,7 +104,7 @@ def apiValidatorBalancesSszOf
   let (name, fork, state, ids, inQuery) := args
   let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
   let state ← decodeInput (BeaconState preset fork) state
-  let ids ← toResult none (BeaconApi.readValidatorIds inQuery (ids.getD []))
+  let ids ← toResult none (BeaconApi.readValidatorIds fork inQuery (ids.getD []))
   toResult none (BeaconApi.balancesSsz state ids)
 
 /-- The SSZ body of the balances answer, as `bytes`.
@@ -123,7 +123,7 @@ def apiValidatorIdentitiesSszOf
   let (preset, fork) ← transitionPresetAndFork name.toUTF8 fork.toUTF8
   let state ← decodeInput (BeaconState preset fork) state
   -- The identities endpoint takes its identifiers in the body only.
-  let ids ← toResult none (BeaconApi.readValidatorIds false (ids.getD []))
+  let ids ← toResult none (BeaconApi.readValidatorIds fork false (ids.getD []))
   toResult none (BeaconApi.identitiesSsz state ids)
 
 /-- The SSZ body of the identities answer, as `bytes`.

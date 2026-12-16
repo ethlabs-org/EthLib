@@ -14,6 +14,28 @@ pq-orbit-swarm task 495, part 1. No existing public statement changes.
 - New module `Proofs/Transition/DepartureQueue/PqQueues.lean`: `Run.partialQueue_pq`. On a run from PQ, the entries removed from the queue of partial withdrawals, then the queue at the end, are the queue at the start, then the entries of the run's exit calls; the calls trace the exit queue.
 - New module `Proofs/AccountableSafetyPq/PqPartialQueue.lean`: `Run.partialQueue_paid_pq`, the recorded partial payments are at most the removed amounts, and `Run.partials_le_exitChurn_pq`, which prices them by the due entries at `x`, the exit carry and `exitCap` per epoch through the cutoff less the withdrawal delay.
 
+### The Beacon API names PQ validators and builders by their 40-byte key
+
+pq-orbit-swarm task 498, decided by the design lead.
+
+- **BREAKING CHANGE:** from PQ, the Beacon API names a validator or a builder by its 40-byte XMSS key (`xmssPubkey`), the key the state stores, not by the 48-byte request form (8 zero bytes, then the XMSS key). Attester, proposer (both versions) and PTC duties give the 40-byte key; the identities answer gives it, and its SSZ body holds 40 bytes per key; a key in a path or a request names a validator or builder only in that form, so a 48-byte key names none. Before PQ the names do not change, but a 40-byte key now parses and names nothing, where it got code 400. Sync duties keep the 48-byte BLS key, since sync committees end before PQ.
+- New: `ValidatorKey` (`bls` or `xmss`), `ValidatorKey.bytes`, `Validator.apiKey`, `Builder.apiKey`, `ValidatorKey.blsForm`, `ValidatorKey.xmssForm` and the layouts `ValidatorIdentityResponse.sszPhase0`, `sszPq` and `sszAt`.
+- Changed: `ValidatorId.pubkey`, the `pubkey` fields of `AttesterDuty`, `ProposerDuty`, `PtcDuty` and `ValidatorIdentityResponse`, and `pubkeyJson` take a `ValidatorKey` in place of a `BLSPubkey`. `parseValidatorId`, `readValidatorIds` and `readBuilderIds` take the state's fork: a key is 48 bytes before PQ, as at the base, and 40 bytes from PQ, where a 48-byte key still reads and names nothing: the single-validator endpoint returns code 404, and a list filter matches no entry and returns an empty list.
+- Changed statements: `resolveValidatorId_pubkey`, `resolveValidatorId_pubkey_isSome`, `resolveBuilderId_pubkey` and `stateIdentities_mem` read the API key in place of `pubkey`; `epochSyncCommittees_validators` looks a seat up as `.bls`. PQ-FORK gives each old → new.
+- New control: `PqRing.ApiRegistryKeyControl` (`pq_names_by_xmss_key`, `pq_identity_holds_40_bytes`, `widths_follow_the_fork`, `gloas_names_by_bls_key`); new rule `parseValidatorId_xmss_of_lt_pq`.
+- New theorems (`Proofs/BeaconApi/Duties.lean`): `resolveValidatorId_apiKey`, `attesterDuties_lookup`, `proposerDuties_lookup`, `ptcDuties_lookup`, `resolveValidatorId_bls_of_pq`, `resolveValidatorId_xmss_of_lt_pq` and `resolveBuilderId_bls_of_pq`.
+
+### The band form of the honest core quorum with the priced terms
+
+pq-orbit-swarm task 497. No existing statement changes.
+
+- New module `Proofs/HonestCoreQuorumBandSums.lean`:
+  - `upOf`, `downOf`, `honestDownOf`, `honestKept` and `charge_le_dir`: the `e + 2` charges by direction.
+  - `quorum_next_epoch_charged` and `quorum_two_epochs_charged`: the two cases with the charge bounded by `M`.
+  - `upOf_le`, `fallFirst_le`, `downOf_le`, `stake_upOf_le`, `stake_honestDownOf_le`, `sum_riseCharge_le` and `sum_fallCharge_le`: a member's two-hop rise and fall cost one window term each, and the rest sums within the priced terms.
+  - `quorum_of_genesis_band_sums`: the `quorum` premise of `plausible_liveness_pq` from one margin at `x`, with `3·(Cred + B + openingSurplus)` and `Pen + Par + positionsDeficit`. A 32 ETH core needs 76.58% at carry 0, down from 99.2% under `quorum_of_genesis_sums`.
+- New controls (`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`): `sources`, `table`, and `table_492`, an arithmetic sensitivity assuming `BlockCreditWithin x 379501674496`.
+
 ### The tail balance charges priced a priori
 
 pq-orbit-swarm task 494.
@@ -32,7 +54,6 @@ pq-orbit-swarm task 494.
   - Keys: `sum_keyPosition_eq`, `keyPosition_lt`, `present_of_recentRefKeys` and `live_of_recentRefKeys`.
 - New: `Step.balanceEvents_lifecycle_pq`, `Step.block_balanceEvents_no_deposits_gloas`, `Step.block_balanceEvents_no_sync_pq` and `Step.block_balanceEvents_slashingFall_gloas` (`Proofs/DirectSafety/IntervalBounds.lean`), whose private slashing balance lemmas now hold at every fork; `processSlashings_keeps_of_not_due`; `processEpoch_scoreBound_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`); `passRewards_le_pq` and `flagReward_le_full` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
 - Not yet priced: the partial withdrawals the tail books and pays by its end, and the consolidation credits, which stay observed (pq-orbit-swarm task 495); the newly slashed count; the cap rise by credits after a switch to compounding (the headroom term).
-
 
 ### The proposer credits priced per epoch and per attesting set
 
@@ -275,7 +296,7 @@ pq-orbit-swarm task 457.
   `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.
   `penHeadline` is the headline penalty price in Gwei, 975,289,095,954 (`penHeadline_eq`); both margin controls charge it in full.
   `proposer_price_mainnet` decides the margin with task 459's two-epoch proposer price in `R`: a 32 ETH core needs 99.2% at carry 0 and the bound gives no share at the carry bound; a capped core needs 70.7%.
-  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, conditional on task 492: 97.1% at carry 0.
+  `proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, a sensitivity assuming `BlockCreditWithin` at 380 ETH: 97.1% at carry 0.
 
 
 ### A witness for the PQ honest-key premise

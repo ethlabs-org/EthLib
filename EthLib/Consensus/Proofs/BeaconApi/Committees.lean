@@ -289,7 +289,8 @@ theorem epochSyncCommittees_validators {state : BeaconState preset fork}
     (computed : epochSyncCommittees state altair epoch = .ok answer) :
     answer.validators.length = preset.SYNC_COMMITTEE_SIZE.toNat ∧
       ∀ seat (seatLt : seat < preset.SYNC_COMMITTEE_SIZE.toNat),
-        answer.validators[seat]? = resolveValidatorId state (.pubkey committee.pubkeys[seat]) := by
+        answer.validators[seat]? =
+          resolveValidatorId state (.pubkey (.bls committee.pubkeys[seat])) := by
   simp only [epochSyncCommittees, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
   obtain ⟨found, foundOk, validators, validatorsOk, rfl⟩ := computed
   rw [committeeOk, Except.ok.injEq] at foundOk
@@ -379,8 +380,14 @@ theorem epochSyncCommittees_ok_of_keys {state : BeaconState preset fork}
   · rename_i message failed
     -- A failed lookup has a key that names no validator, against the hypothesis.
     obtain ⟨key, member, bad⟩ := exists_mem_of_mapM_error failed
+    -- A sync committee is held only before PQ, where the API key is the BLS key.
+    obtain ⟨before, -⟩ := syncCommitteeOf_ok committeeOk
+    obtain ⟨validator, inside, holds⟩ := held key member
+    have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    have apiKey : validator.apiKey fork = .bls key := by
+      simp [Validator.apiKey, notPq, holds]
     obtain ⟨index, found⟩ :=
-      Option.isSome_iff_exists.mp (resolveValidatorId_pubkey_isSome (held key member))
+      Option.isSome_iff_exists.mp (resolveValidatorId_pubkey_isSome ⟨validator, inside, apiKey⟩)
     simp only [found, reduceCtorEq] at bad
   · exact ⟨_, rfl⟩
 
