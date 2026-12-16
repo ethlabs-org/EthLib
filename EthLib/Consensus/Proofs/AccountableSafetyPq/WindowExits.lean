@@ -3793,7 +3793,9 @@ theorem coreMembershipBudgetPqAt_pinCoreTotal (x : ForkedBeaconState preset) (hi
 
 /-- `A` bounds the total active balance at every state of a tail and at every update input.
 
-An update input follows the epoch stages before the attesting-set update, so no tail state is it.
+An update input follows the epoch stages before the attesting-set update.
+
+So it need not be a tail state.
 -/
 def TailCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) (A : Gwei) :
     Prop :=

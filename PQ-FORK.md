@@ -327,7 +327,7 @@ Rows on mainnet, a core of 7,168 members at one balance (`certifiedAtMainnet_row
 
 At 32 ETH no window and no ceiling is covered (`certified_32_mainnet`): the fixed charges are 71,681 ETH, above 30% of the 229,376 ETH core, and 43,008 ETH of them are four window terms of 7,168 members. That is the hysteresis bands, not the churn.
 
-The spec's period is the right comparison: at equal churn readings it pays `6 · δ(x) = 6e + 2a + 6k` an epoch, against the drift's `6e + 4k`. `churnShortfallAt A churn = 6 · exitCapAt A + 4 · consolidationCapAt A − 6 · churn` is the general shortfall, and `churnShortfall` at `pinCoreTotal`. The period and its formula are unchanged.
+The spec's period is the right comparison: at equal churn readings it pays `6 · δ(x)` an epoch, which is `6e + 2a + 6k` up to integer rounding (`δ = ⌊2e/3⌋ + ⌊a/3⌋ + k + ⌊e/3⌋` in Gwei), against the drift's `6e + 4k`. `churnShortfallAt A churn = 6 · exitCapAt A + 4 · consolidationCapAt A − 6 · churn` is the general shortfall, and `churnShortfall` at `pinCoreTotal`. The period and its formula are unchanged.
 
 ### Mainnet figures
 
