@@ -376,4 +376,55 @@ theorem slashValidator_balance_ge_of_ne {fork : Fork} {s t : BeaconState preset 
   rw [start] at down
   omega
 
+/-- A slashing that leaves position `i` unslashed did not slash it, so it lowered no balance there.
+
+It also leaves the flag at `i` as it was. -/
+theorem slashValidator_of_unslashed_after {fork : Fork} {s t : BeaconState preset fork}
+    {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
+    (ok : slashValidator config s index whistleblower = .ok t) {i : ℕ}
+    (clean : (slashedFlagAt t i).getD false = false) :
+    (slashedFlagAt s i).getD false = false ∧
+      actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i := by
+  obtain ⟨flag, others⟩ := slashValidator_slashedFlag ok
+  have other : index.toNat ≠ i := by
+    rintro rfl
+    cases read : getValidator t index with
+    | error e => simp [slashedFlag, read, Except.map] at flag
+    | ok v =>
+      have marked : v.slashed = true := by
+        simpa [slashedFlag, read, Except.map] using flag
+      rw [slashedFlagAt, getValidator_eq_ok_iff.mp read] at clean
+      simp [marked] at clean
+  exact ⟨by rw [← others i (Ne.symm other)]; exact clean,
+    slashValidator_balance_ge_of_ne ok other⟩
+
+/-- **A fold of slashings that leaves position `i` unslashed lowers no balance there.** -/
+theorem slashIfSlashable_fold_of_unslashed {fork : Fork} {i : ℕ} :
+    ∀ (xs : List ValidatorIndex) (st r : BeaconState preset fork × Bool),
+      xs.foldlM (slashIfSlashable config) st = .ok r →
+      (slashedFlagAt r.1 i).getD false = false →
+      (slashedFlagAt st.1 i).getD false = false ∧
+        actualBalanceAt ⟨fork, st.1⟩ i ≤ actualBalanceAt ⟨fork, r.1⟩ i
+  | [], st, r, ok, clean => by
+    simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq] at ok
+    subst ok
+    exact ⟨clean, Nat.le_refl _⟩
+  | x :: xs, st, r, ok, clean => by
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨mid, step, rest⟩ := ok
+    obtain ⟨cleanMid, upper⟩ := slashIfSlashable_fold_of_unslashed xs mid r rest clean
+    obtain ⟨st0, any⟩ := st
+    simp only [slashIfSlashable, bind_ok_iff, liftAccessor_ok] at step
+    obtain ⟨v, -, step⟩ := step
+    split at step
+    · obtain ⟨t, slashed, done⟩ := bind_ok_iff.mp step
+      simp only [pure, Except.pure, Except.ok.injEq] at done
+      subst done
+      obtain ⟨cleanSt, lower⟩ := slashValidator_of_unslashed_after (liftAccessor_ok.mp slashed)
+        cleanMid
+      exact ⟨cleanSt, Nat.le_trans lower upper⟩
+    · simp only [pure, Except.pure, Except.ok.injEq] at step
+      subst step
+      exact ⟨cleanMid, upper⟩
+
 end EthLib.Consensus.Models.Network
