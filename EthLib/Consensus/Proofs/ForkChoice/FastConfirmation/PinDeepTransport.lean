@@ -234,6 +234,25 @@ theorem dueAmount_eq_zero_of_not_dueMember {pulled fin : BeaconState preset .pq}
   rw [empty]
   rfl
 
+/-- **From `fin`, the queue pays nothing by the call's next epoch to a key that is not due.**
+
+Within the withdrawal delay the run pays at most what `fin`'s queue has due by then.
+
+For such a key that is nothing. -/
+theorem _root_.EthLib.Consensus.Run.pinPartialPaid_eq_zero_of_not_dueMember
+    {pulled fin : BeaconState preset .pq} {y : ForkedBeaconState preset}
+    (run : Run config checks ⟨.pq, fin⟩ y)
+    (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    {v : ValidatorIndex} (notDue : pinDueMember pulled fin v.toNat = false)
+    (outside : pinCohortMember pulled fin v.toNat = false) {w : Validator}
+    (found : fin.validators.data[v.toNat]? = some w) (clean : w.slashed = false)
+    (live : getCurrentEpoch fin < w.exitEpoch) :
+    run.pinPartialPaid v = 0 :=
+  Nat.le_zero.mp ((run.pinPartialPaid_le_due_of_pq (Nat.le_refl _) _ short endpoint v).trans_eq
+    (dueAmount_eq_zero_of_not_dueMember notDue outside found clean live))
+
 /-- **A pass of deltas with no penalty at `i` records no fall at `i`.**
 
 Each step records a reward, which `penaltyFall` ignores, and a penalty at one index.
