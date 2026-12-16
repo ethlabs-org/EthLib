@@ -958,4 +958,44 @@ theorem appliedDeposits_target_beyond {f : Fork} {s mid : BeaconState preset f}
   rw [hit] at miss
   cases miss
 
+/-- **From PQ, the pass reads a deposit to a key that no validator had as not withdrawn.**
+
+It reads the deposit after those applied before it.
+
+No validator then has the key, or only one that they appended, which is not withdrawn. -/
+theorem passStatus_not_withdrawn_of_absent {f : Fork} {s : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {stop : PendingDeposit → Bool} {available processed : Gwei} {count : ℕ}
+    {postponed : Array PendingDeposit} {deposits read applied moved : List PendingDeposit}
+    {pass : PendingDepositsPass preset f} {statuses : List (Bool × Bool)}
+    (facts : PassPendingDepositsFacts config checks stop (getCurrentEpoch s + 1) available s
+      processed count postponed deposits pass read applied moved statuses)
+    {i : ℕ} (h : i < read.length) (hs : i < statuses.length)
+    (absent : depositTargetPosition s read[i].pubkey read[i].withdrawalCredentials = none) :
+    statuses[i].2 = false := by
+  obtain ⟨mid, folded, status⟩ := facts.statusesAt i h hs
+  have value := depositTargetStatus_of_ok status
+  rw [Array.find?_eq_bind_findIdx?_getElem?] at value
+  cases hp : depositTargetPosition mid read[i].pubkey read[i].withdrawalCredentials with
+  | none =>
+    unfold depositTargetPosition at hp
+    rw [hp] at value
+    rw [value]
+    rfl
+  | some j =>
+    have far := appliedDeposits_target_beyond folded absent hp
+    unfold depositTargetPosition at hp
+    rw [hp, Option.bind_some] at value
+    cases atJ : mid.validators.data[j]? with
+    | none =>
+      rw [atJ] at value
+      rw [value]
+    | some v =>
+      rw [atJ] at value
+      rw [value]
+      have kept := appliedDeposits_appended_not_withdrawn delay folded far atJ
+      simp only [decide_eq_false_iff_not]
+      intro early
+      exact kept (UInt64.lt_iff_toNat_lt.mpr early)
+
 end EthLib.Consensus.Models.Network

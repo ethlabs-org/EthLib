@@ -984,6 +984,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `applyPendingDeposit_appended_not_withdrawn` (`PinIdleEnd.lean`): a validator that a pending deposit appends is not withdrawn at the next epoch: a new key has no withdrawable epoch, and a legacy refund record withdraws the delay after the current epoch.
 - New: `appliedDeposits_appended_not_withdrawn` (`PinIdleEnd.lean`): from PQ, a validator that pending deposits applied in turn append is not withdrawn at the epoch after the one of the start.
 - New: `appliedDeposits_target_beyond` (`PinIdleEnd.lean`): a key that no validator had at the start reaches, after pending deposits applied in turn, only a validator appended since.
+- New: `passStatus_not_withdrawn_of_absent` (`PinIdleEnd.lean`): from PQ, the pending deposit pass reads a deposit to a key that no validator had at the start as not withdrawn.
 - New: `not_withdrawn_of_activity_kept` (`PinIdleEnd.lean`): a key that activates by the fixed epoch and has no exit stays active across a step that keeps activity up to that epoch, so an exit set by the step comes after the current epoch and the key is not withdrawn.
 - New: `processEpochAltair_exit_activated` (`ActiveKept.lean`): from Electra, an epoch transition assigns an exit only to a validator activated by its current epoch.
 - New: `epochTrace_exit_activated` (`ActiveKept.lean`): from Electra, a trace of epoch stages gives an exit only to a validator activated by its starting epoch.
