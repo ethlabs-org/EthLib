@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
-**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the charges fit both rooms of `fullPeriodRoom_mainnet`. A window-long leak does not fit; that is a gap in what is proved during such a leak. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
+**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits both rooms of `fullPeriodRoom_mainnet`. At a window-long leak it does not; that is a gap in what is proved during such a leak. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
 
 ### The headroom charge
 
@@ -38,13 +38,13 @@ The bound is scalar and has no recovery: after a leak ends, the bound stays at `
 
 The floor `T`, the candidates a seat `U` and the score bound at `x` are read at the states that split the tail, as in task 459. `derivedBalanceChargesCap` is the largest charge over the in-horizon prefixes, so the headline at each prefix bounds it (`derivedBalanceChargesCap_le_of_prefixes`).
 
-The credit form is proved too, but the headline does not use it. From PQ a tail's credit comes from rewards, slashings, deposits and consolidations (`Run.creditSources_pq`); blocks record no sync event from PQ, since `process_block` runs the sync aggregate only before PQ. The reward credits are task 459's proposer credits plus one price per epoch (`Run.rewardCredits_le`). Deposit credits to live keys, present at `x` or created by the tail, are at most the carry at `x` plus one `depositChurnCap` per epoch (`Run.depositCredits_le`): a deposit to a key new at the pass's start takes churn, given the withdrawability delay. The whistleblower credits are task 459's. The consolidation credits stay observed (`sourceCredits .consolidations`). At mainnet the credit form carries about 660,000 ETH of deposit churn at W = 860, so the headroom form is the one the rows read.
+The credit form is proved too, but the headline does not use it. From PQ a tail's credit comes from rewards, slashings, deposits and consolidations (`Run.creditSources_pq`); blocks record no sync event from PQ, since `process_block` runs the sync aggregate only before PQ. The reward credits are task 459's proposer credits plus one price per epoch (`Run.rewardCredits_le`). Deposit credits to live keys, present at `x` or created by the tail, are at most the carry at `x` plus one `depositChurnCap` per epoch (`Run.depositCredits_le`): a deposit to a key new at the pass's start takes churn, given the withdrawability delay. The whistleblower credits are task 459's. The consolidation credits stay observed (`sourceCredits .consolidations`). At mainnet the credit form carries about 660,000 ETH of deposit churn at W = 860, so the rows read the headroom form, `riseChargesCap`, with the headroom set to 0.
 
 ### Mainnet rows
 
 The rows price a capped ring: floor 34,000,000 ETH, 10 candidates a seat, at most 7,168 reference keys at `x` and 14,336 recent keys at the end. Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0. That is a capped reference state at an epoch's start. `tailChargesRowMainnet n L` is the headline's price there, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`; no single Lean statement instantiates the headline at the reference state.
 
-| row (twice the charges, ETH) | W = 860 | room | W = 967 | room |
+| row (twice the headline's price at the reference state, ETH) | W = 860 | room | W = 967 | room |
 |---|---|---|---|---|
 | no leak epoch (`n_leak = 0`) | 210,031 | 809,778 ✓ | 220,110 | 371,506 ✓ |
 | every epoch a leak epoch | about 5,393,251 | ✗ | about 6,772,502 | ✗ |
@@ -56,6 +56,7 @@ The rows price a capped ring: floor 34,000,000 ETH, 10 candidates a seat, at mos
 
 - The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
+- A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself. Its last `le_trans` step currently hits a kernel deep recursion.
 - The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here; the rows set the headroom to 0 for the capped reference state.
 
 ### Changed statement
