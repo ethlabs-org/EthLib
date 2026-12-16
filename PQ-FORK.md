@@ -9,6 +9,35 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The penalties of any validators over a PQ tail are priced a priori (pq-orbit-swarm task 459)
+
+**Status: in progress; the penalty sum is proved, the credit, proposer and partial sums are not yet.**
+`Run.penalties_sum_le` (`AccountableSafetyPq/CoreBalancePricing.lean`) bounds `∑ v ∈ S, StakeFall.penalties v events` over a tail from `x` on a run from genesis, for any set `S` of validators unslashed at the tail's end, by `n · epochPenaltyPrice E O T U bound n`, where `n` counts the epochs crossed.
+`Run.penalties_sum_le_of_room` reads the registry bound from the anchor's room, and `Run.penalties_sum_le_card` sets `E` and `O` to `K · MAX_EFFECTIVE_BALANCE_ELECTRA` for `K = S.card`.
+
+**Each term of the price follows the spec** (`specs/_features/pq/beacon-chain.md` at pq-orbit eda0e51e7):
+
+- `flagPenaltyPrice E T`: the source and target flag penalties of `get_flag_index_deltas` (line 1921) on eligible weight `E`, with the base reward per increment read at a floor `T` of `get_total_active_stake` (lines 1539–1544). Every position pays it once.
+- `(U − 1) · flagPenaltyPrice O T`: the orbit scaling of the same function (lines 1922–1928) multiplies the flag deltas of the previous epoch's orbit members by `orbit_candidate_count / len(orbit)`. `O` bounds the eligible weight of the members of `S` in that orbit, and `U` its candidates per seat. A core member, or any position outside the orbit, pays the unscaled price only.
+- The inactivity term `E · (bound + INACTIVITY_SCORE_BIAS · n) / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)`: the inactivity penalties, which the orbit scaling does not touch (lines 1884–1886), at the start's score bound plus one bias per epoch (`Run.scoresAtMost`).
+- Slashings charge nothing to `S`: no slashing event lowers a position that is unslashed at the tail's end (`Run.slashings_kept`).
+
+**An earlier draft charged `U` times the flag price to every position.** That overcharged every position outside the orbit by a factor of up to `U`, about 1,000 at mainnet scale. The price now has the unscaled term and the orbit term separately, and the premises `O` and `U` hold at each state that splits the tail.
+
+The `_card` row is loose by construction: it prices any `K` positions at the largest cap and takes all of them as orbit members.
+`Run.penalties_sum_le_card_orbit` keeps `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA` and sets `O = ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the previous epoch's orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`, from `computeAttestingSet`). It adds no premise on the tail's states: `orbitWeight_le_orbitSize` bounds the orbit members of any set.
+
+**A tighter rise charge stands next to task 381's.** `riseChargesTight` (`CoreBalancePricing.lean`) charges each key held at `u`, at its first position `i` there:
+
+- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and `min (capAt u i − capAt x i) (effectiveAt u i)`;
+- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and `min (capAt u i − capAt x i) (effectiveAt u i)` plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
+
+`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. A key at its cap at `x` ends at most at its cap at `u` (`effectiveAt_le_capAt`). It falls from `x` to its least price by at most its charged fall (`key_fall_of_run`). So its credits drop out, as do the deposit and consolidation credits a key at its cap cannot hold.
+
+Below the cap, credits stay in full, and the deposit and consolidation credits add: they come from separate queues with separate churns (`processPendingDeposits` and `processPendingConsolidations`). The gap between balance and effective balance is charged once, through `windowTerm`.
+
+**The charge bounds the net rise from a key's least held price to the end only.** A key that drops below its cap during the window and rises again pays its fall through the alternative's penalty and partial terms, not hop by hop. A caller that charges each hop of a run, such as the per-hop `moves` of pq-orbit-swarm task 471, cannot read it.
+
 ## The accountable stake still unwithdrawable when a conflict appears (pq-orbit-swarm task 488)
 
 **At c = 3, the proved lower bound on the accountable stake still slashed or not yet withdrawable on the left branch at the later finalization falls below 23.33% at both reference states: 22.01% of core stake at a capped ring (W = 860) and 20.45% with a 32 ETH orbit (W = 967).**
@@ -414,35 +443,6 @@ Every other term of `wsChargesPq` reads core keys at `x` or the tails, so at zer
 ### What it supersedes
 
 `safetyMargin_of_entryCarry` stays, marked superseded ([entry](#core-entry-credit-and-the-weak-subjectivity-window)). Its `budget` premise puts both branches' observed departed sums on the left, which the drift bound does not bound, so its free `excess` cannot be discharged. The new theorem prices replacement through the membership law instead.
-
-## The penalties of any validators over a PQ tail are priced a priori (pq-orbit-swarm task 459)
-
-**Status: in progress; the penalty sum is proved, the credit, proposer and partial sums are not yet.**
-`Run.penalties_sum_le` (`AccountableSafetyPq/CoreBalancePricing.lean`) bounds `∑ v ∈ S, StakeFall.penalties v events` over a tail from `x` on a run from genesis, for any set `S` of validators unslashed at the tail's end, by `n · epochPenaltyPrice E O T U bound n`, where `n` counts the epochs crossed.
-`Run.penalties_sum_le_of_room` reads the registry bound from the anchor's room, and `Run.penalties_sum_le_card` sets `E` and `O` to `K · MAX_EFFECTIVE_BALANCE_ELECTRA` for `K = S.card`.
-
-**Each term of the price follows the spec** (`specs/_features/pq/beacon-chain.md` at pq-orbit eda0e51e7):
-
-- `flagPenaltyPrice E T`: the source and target flag penalties of `get_flag_index_deltas` (line 1921) on eligible weight `E`, with the base reward per increment read at a floor `T` of `get_total_active_stake` (lines 1539–1544). Every position pays it once.
-- `(U − 1) · flagPenaltyPrice O T`: the orbit scaling of the same function (lines 1922–1928) multiplies the flag deltas of the previous epoch's orbit members by `orbit_candidate_count / len(orbit)`. `O` bounds the eligible weight of the members of `S` in that orbit, and `U` its candidates per seat. A core member, or any position outside the orbit, pays the unscaled price only.
-- The inactivity term `E · (bound + INACTIVITY_SCORE_BIAS · n) / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)`: the inactivity penalties, which the orbit scaling does not touch (lines 1884–1886), at the start's score bound plus one bias per epoch (`Run.scoresAtMost`).
-- Slashings charge nothing to `S`: no slashing event lowers a position that is unslashed at the tail's end (`Run.slashings_kept`).
-
-**An earlier draft charged `U` times the flag price to every position.** That overcharged every position outside the orbit by a factor of up to `U`, about 1,000 at mainnet scale. The price now has the unscaled term and the orbit term separately, and the premises `O` and `U` hold at each state that splits the tail.
-
-The `_card` row is loose by construction: it prices any `K` positions at the largest cap and takes all of them as orbit members.
-`Run.penalties_sum_le_card_orbit` keeps `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA` and sets `O = ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the previous epoch's orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`, from `computeAttestingSet`). It adds no premise on the tail's states: `orbitWeight_le_orbitSize` bounds the orbit members of any set.
-
-**A tighter rise charge stands next to task 381's.** `riseChargesTight` (`CoreBalancePricing.lean`) charges each key held at `u`, at its first position `i` there:
-
-- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and `min (capAt u i − capAt x i) (effectiveAt u i)`;
-- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and `min (capAt u i − capAt x i) (effectiveAt u i)` plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
-
-`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. A key at its cap at `x` ends at most at its cap at `u` (`effectiveAt_le_capAt`). It falls from `x` to its least price by at most its charged fall (`key_fall_of_run`). So its credits drop out, as do the deposit and consolidation credits a key at its cap cannot hold.
-
-Below the cap, credits stay in full, and the deposit and consolidation credits add: they come from separate queues with separate churns (`processPendingDeposits` and `processPendingConsolidations`). The gap between balance and effective balance is charged once, through `windowTerm`.
-
-**The charge bounds the net rise from a key's least held price to the end only.** A key that drops below its cap during the window and rises again pays its fall through the alternative's penalty and partial terms, not hop by hop. A caller that charges each hop of a run, such as the per-hop `moves` of pq-orbit-swarm task 471, cannot read it.
 
 ## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
 
