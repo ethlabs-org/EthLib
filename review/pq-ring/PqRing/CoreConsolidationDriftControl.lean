@@ -6,14 +6,14 @@ import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInheritedCarries
 
 The a priori bound consumes `stateDrift`, which reads each key at its weights at `x` and at `y`.
 
-A core source that leaves the reference keys counts in `referenceLoss`.
+An unslashed core source outside even the recent reference keys counts in `referenceLoss`.
 
-A core target whose weight rises counts in `referenceGain`.
+A core target that is recent at `y` counts its rise in `referenceGain`.
 
-So a consolidation between two core keys is not free when total core weight stays the same.
+So these two summands give a lower bound on the drift even when total core weight stays the same.
 
-- `stateDrift_ge_of_transfer`: `stateDrift` is at least twice `S`'s weight at `x` plus `T`'s rise.
-- `stateDrift_ge_of_transfer_example`: two 32 ETH keys, `T` at 64 ETH at `y`, give 96 ETH.
+- `stateDrift_ge_of_transfer`: then the drift is at least twice `S`'s weight plus `T`'s rise.
+- `stateDrift_ge_of_transfer_example`: two 32 ETH keys, `T` at 64 ETH at `y`: at least 96 ETH.
 - `consolidationTerm_mainnet`: the term both laws need, `2 · k · n` at 1,575 epochs, is 806,400 ETH.
 
 This is endpoint arithmetic on two states, not a witness on a run from genesis.
@@ -25,7 +25,7 @@ open Base Cryptography.Bls DirectSafety Models.Network
 
 variable {preset : Preset}
 
-/-- A source that leaves the reference keys and a core target that rises both count in the drift.
+/-- If a source leaves the recent reference keys and a target is recent, the drift is at least both.
 
 The source is an unslashed reference key at `x` and is not a recent reference key at `y`.
 
@@ -54,7 +54,9 @@ theorem stateDrift_ge_of_transfer {x y : ForkedBeaconState preset} {S T : BLSPub
 
 /-- The reviewer's endpoint example: two 32 ETH core keys, and the target at 64 ETH at `y`.
 
-Total core weight is 64 ETH at both ends, yet the drift is at least 96 ETH. -/
+The drift is at least 96 ETH.
+
+If only `S` and `T` are current at `x` and only `T` at `y`, core weight is 64 ETH at both ends. -/
 theorem stateDrift_ge_of_transfer_example {x y : ForkedBeaconState preset} {S T : BLSPubkey}
     (sourceRef : S ∈ refKeys x.state) (sourceUnslashed : ¬ SlashedAt y.state S)
     (sourceGone : S ∉ recentRefKeys y.state) (targetRef : T ∈ refKeys x.state)
