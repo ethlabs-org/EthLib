@@ -206,11 +206,11 @@ directChargesPqAt W A = W · (6 · exitCapAt A + 4 · consolidationCapAt A) + 14
 
 - The chain is `coreMembershipLawPqAt` ([WindowExits](EthLib/Consensus/Proofs/AccountableSafetyPq/WindowExits.lean)), then `accountableDriftBoundPqAt`, `accountable_share_directAt` and `accountable_of_certifiedWindowPqAt`.
 - The booked departures go through `leavingBooked_le_caps`, for any churns that bound the tail's reads. It calls task 483's `Run.windowExitsPartials_le_open` and bounds each queue's open epochs by the window after the seed lookahead, so the departure term is task 482's at the churns at `A`. `TailCeiling.rates` supplies the churn bounds, and `Run.CoreLedger.limitSum_le_of_ceiling` the entry limits.
-- The carried excess is read at `A`. Below `pinCoreTotal` both churns are lower, so `queueCarryExcess` at `A` can exceed `pinCarryExcess`; the open window bound gives it in this form.
+- The carried excess is read at `A`, as `queueCarryExcess` at the churns at `A`, and below a full ring it can exceed `pinCarryExcess`, since both churns are lower there.
 - At `A = pinCoreTotal` the budgets, the charges and the carry are the existing ones by definition, and `tailCeiling_pinCoreTotal` and `windowCeiling_pinCoreTotal` discharge the premise on runs from genesis. `coreMembershipLawPq`, `coreMembershipDrift_le_of_later`, `leavingBooked_le` and `accountable_share_direct` now follow from the ceiling forms, with unchanged statements.
 - Which parts of a ceiling are a priori: a full orbit at the cap, `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the orbit is redrawn every epoch, and the core's admissions, at most the entry churn an epoch. The rise of kept core members is not bounded until task 459, so the core part of `A` is assumed.
 
-Rows on mainnet, a core of 7,168 members at one balance, with the observed terms at zero (`certifiedAtMainnet_rows`, two-sided). The ceiling (`ceilingMainnet`) is the core, a capped orbit and 512 ETH an epoch of entries for 1,200 epochs. The rates `6 · exitCapAt A + 4 · consolidationCapAt A` are hand arithmetic; at 128 ETH the exit churn is at its 128 ETH floor.
+Rows on mainnet, a core of 7,168 members at one balance (`certifiedAtMainnet_rows`, two-sided). The rows take the carry at `A` at zero, with the other terms of `xTermsPqAt` and the tail balance charges `B`. The ceiling (`ceilingMainnet`) is the core, a capped orbit and 512 ETH an epoch of entries for 1,200 epochs. The rates `6 · exitCapAt A + 4 · consolidationCapAt A` are hand arithmetic; at 128 ETH the exit churn is at its 128 ETH floor.
 
 | Members at | Rate at `A` | Window at `A` | Window at `pinCoreTotal` (task 482) |
 | --- | --- | --- | --- |
