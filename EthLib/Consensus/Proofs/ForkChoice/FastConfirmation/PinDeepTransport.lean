@@ -1141,35 +1141,65 @@ theorem _root_.EthLib.Consensus.Run.idleDue_le_pinPartialPaid {x y : ForkedBeaco
   unfold idleDue
   split <;> omega
 
-/-- **A run stays in its first epoch, or splits at its last epoch-crossing slot.**
+/-- A key's queue payments since a run's last epoch crossing, or since its start if none. -/
+noncomputable def _root_.EthLib.Consensus.Run.lastEpochPaid {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → ValidatorIndex → ℕ
+  | _, .nil, _ => 0
+  | _, .snoc (middle := m) (last := l) pre step, v =>
+    if getCurrentEpoch m.state < getCurrentEpoch l.state then 0
+    else pre.lastEpochPaid v + (Run.nil.snoc step).pinPartialPaid v
 
-After that slot, the run's last epoch is one segment, and the queue payments add over the split. -/
-theorem _root_.EthLib.Consensus.Run.epochSegment {x y : ForkedBeaconState preset}
+/-- **A run's payments since its last crossing are at most its payments.**
+
+After a crossing slot, they are the payments of the segment from that slot's output. -/
+theorem _root_.EthLib.Consensus.Run.lastEpochPaid_le {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (v : ValidatorIndex) :
+    run.lastEpochPaid v ≤ run.pinPartialPaid v := by
+  induction run with
+  | nil => simp [Run.lastEpochPaid]
+  | @snoc middle last pre step ih =>
+    have split := Run.pinPartialPaid_append pre (Run.nil.snoc step) v
+    simp only [Run.append] at split
+    simp only [Run.lastEpochPaid]
+    split <;> omega
+
+/-- **A run's payments since its last crossing are its last segment's.**
+
+With no crossing they are the run's own payments. -/
+theorem _root_.EthLib.Consensus.Run.lastEpochPaid_segment {x y : ForkedBeaconState preset}
     (run : Run config checks x y) :
-    getCurrentEpoch y.state = getCurrentEpoch x.state ∨
+    (getCurrentEpoch y.state = getCurrentEpoch x.state ∧
+        ∀ v, run.lastEpochPaid v = run.pinPartialPaid v) ∨
       ∃ (m0 m : ForkedBeaconState preset) (r0 : Run config checks x m0)
         (_ : advanceSlotAcross config checks m0 = .ok m) (seg : Run config checks m y),
         getCurrentEpoch m0.state < getCurrentEpoch m.state ∧
           getCurrentEpoch y.state = getCurrentEpoch m.state ∧
-          ∀ v, run.pinPartialPaid v = r0.pinPartialPaid v + seg.pinPartialPaid v := by
+          ∀ v, run.lastEpochPaid v = seg.pinPartialPaid v ∧
+            run.pinPartialPaid v = r0.pinPartialPaid v + seg.pinPartialPaid v := by
   induction run with
-  | nil => exact .inl rfl
+  | nil => exact .inl ⟨rfl, fun v => by simp [Run.lastEpochPaid, Run.pinPartialPaid_nil]⟩
   | @snoc middle last pre step ih =>
     have split : ∀ v, (pre.snoc step).pinPartialPaid v =
-        pre.pinPartialPaid v + (Run.nil.snoc step).pinPartialPaid v := fun v =>
-      Run.pinPartialPaid_append pre (Run.nil.snoc step) v
+        pre.pinPartialPaid v + (Run.nil.snoc step).pinPartialPaid v := fun v => by
+      have := Run.pinPartialPaid_append pre (Run.nil.snoc step) v
+      simpa only [Run.append] using this
     by_cases cross : getCurrentEpoch middle.state < getCurrentEpoch last.state
     · obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing cross
-      refine .inr ⟨middle, last, pre, ok, .nil, cross, rfl, fun v => ?_⟩
-      rw [split v, Run.pinPartialPaid_slot ok v, Run.pinPartialPaid_nil]
+      refine .inr ⟨middle, last, pre, ok, .nil, cross, rfl, fun v => ⟨?_, ?_⟩⟩
+      · simp [Run.lastEpochPaid, cross, Run.pinPartialPaid_nil]
+      · rw [split v, Run.pinPartialPaid_slot ok v, Run.pinPartialPaid_nil]
     · have sameE : getCurrentEpoch last.state = getCurrentEpoch middle.state :=
         UInt64.le_antisymm (UInt64.not_lt.mp cross)
           (currentEpoch_le_of_chainSteps (.single step.chainStep))
-      rcases ih with first | ⟨m0, m, r0, ok, seg, crossed, segE, paid⟩
-      · exact .inl (sameE.trans first)
+      have last' : ∀ v, (pre.snoc step).lastEpochPaid v =
+          pre.lastEpochPaid v + (Run.nil.snoc step).pinPartialPaid v := fun v => by
+        simp [Run.lastEpochPaid, cross]
+      rcases ih with ⟨first, whole⟩ | ⟨m0, m, r0, ok, seg, crossed, segE, paid⟩
+      · exact .inl ⟨sameE.trans first, fun v => by rw [last' v, whole v, split v]⟩
       · refine .inr ⟨m0, m, r0, ok, seg.snoc step, crossed, sameE.trans segE, fun v => ?_⟩
         have segSplit := Run.pinPartialPaid_append seg (Run.nil.snoc step) v
         simp only [Run.append] at segSplit
-        rw [split v, paid v, segSplit, Nat.add_assoc]
+        obtain ⟨lastEq, paidEq⟩ := paid v
+        exact ⟨by rw [last' v, lastEq, segSplit], by rw [split v, paidEq, segSplit, Nat.add_assoc]⟩
 
 end EthLib.Consensus.Models.Network
