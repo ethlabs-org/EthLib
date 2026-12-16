@@ -1473,7 +1473,7 @@ private theorem Run.windowExitsPartials_le_open_carry {g : ForkedBeaconState pre
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
-    (c : ℕ) (start : (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c)
+    (c : ℕ) (start : (getCurrentEpoch x).toNat ≤ c)
     (H : ℕ) (post : Finset ValidatorIndex)
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H)
@@ -1730,8 +1730,8 @@ private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState pres
     simp only [consolidationCarryExcess, electra, ↓reduceDIte, opens, ↓reduceIte]
     omega
   obtain ⟨booked, priced, exits, trace, ineq⟩ := Run.windowExitsPartials_le_open_carry genesis caps
-    pq shared tail exitCap consolidationCap exitRates consolidationRates c start H post charged
-    _ _ exitOpen consolidationOpen
+    pq shared tail exitCap consolidationCap exitRates consolidationRates c (by omega) H post
+    charged _ _ exitOpen consolidationOpen
   exact ⟨booked, priced, exits, trace, ineq⟩
 
 /-- **The exits booked in a window fit each queue's churn from its opening.**
@@ -1837,7 +1837,9 @@ theorem Run.windowBookings_le_from {g : ForkedBeaconState preset} {fork : Fork}
     c < p.call.epoch.toNat && p.call.epoch.toNat ≤ H).map fun p => p.call.amount.toNat)
   omega
 
-/-- **Bookings that land after any epoch `c` and by any epoch `H` fit each queue's churn and carry.**
+/-- **Bookings that land in a window from `c` to `H` fit each queue's churn and its carry.**
+
+`c` is at least `x`'s epoch.
 
 Each queue that opens after `c` carries at most its churn and `XE` or `XC`.
 
@@ -1853,7 +1855,7 @@ theorem Run.windowBookings_le_carry {g : ForkedBeaconState preset} {fork : Fork}
     (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
       tail.Contains step → .pectra ≤ a.fork → ∀ rate : Gwei,
         getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
-    (c : ℕ) (start : (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat ≤ c) (H : ℕ)
+    (c : ℕ) (start : (getCurrentEpoch x).toNat ≤ c) (H : ℕ)
     (post : Finset ValidatorIndex)
     (charged : ∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
       c < charge.epoch ∧ charge.epoch ≤ H)

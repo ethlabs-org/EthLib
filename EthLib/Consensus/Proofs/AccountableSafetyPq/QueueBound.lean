@@ -165,4 +165,128 @@ theorem Run.heldCore_exit_gt {g : ForkedBeaconState preset} {fork : Fork}
     exact UInt64.lt_iff_toNat_lt.mp active.2
   · simp at member
 
+/-! ## The queued core exits, by position -/
+
+/-- The effective balance of a position, and 0 past the registry. -/
+def positionWeight {fork : Fork} (x : BeaconState preset fork) (v : ValidatorIndex) : Nat :=
+  ((x.validators.data[v.toNat]?).map (·.effectiveBalance.toNat)).getD 0
+
+open Classical in
+/-- The positions of `x`'s current and next cores whose exit is set and lands by `high + 1`. -/
+noncomputable def queuedCorePositions {fork : Fork} (pq : .pq ≤ fork) (x : BeaconState preset fork)
+    (high : Nat) : Finset ValidatorIndex :=
+  (heldCore pq x (getCurrentEpoch x) ∪ heldCore pq x (getCurrentEpoch x + 1)).filter fun v =>
+    ∃ w, x.validators.data[v.toNat]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+      w.exitEpoch.toNat ≤ high + 1
+
+/-- A key of the core of an epoch is held by a position of that held core. -/
+theorem mem_heldCore_of_keysAt_voters {fork : Fork} (pq : .pq ≤ fork)
+    {x : BeaconState preset fork} {epoch : Epoch} {k : Cryptography.Bls.BLSPubkey}
+    (member : k ∈ keysAt x (justificationVoters x epoch)) :
+    ∃ i ∈ heldCore pq x epoch, ∃ u, x.validators.data[i.toNat]? = some u ∧ u.pubkey = k := by
+  simp only [keysAt, List.mem_toFinset, List.mem_filterMap] at member
+  obtain ⟨i, inVoters, found⟩ := member
+  cases read : x.validators.data[i.toNat]? with
+  | none => simp [read] at found
+  | some u =>
+    simp only [read, Option.map_some, Option.some.injEq] at found
+    refine ⟨i, ?_, u, read, found⟩
+    unfold justificationVoters at inVoters
+    unfold heldCore
+    simp only [pq, ↓reduceDIte] at inVoters
+    split at inVoters
+    · rename_i attestingSet readOk
+      rw [readOk]
+      exact List.mem_toFinset.mpr inVoters
+    · simp at inVoters
+
+open Classical in
+/-- **With distinct keys, the queued core exits weigh at most their positions' balances.** -/
+theorem windowQueuedCoreExitStake_le_positions {fork : Fork} (pq : .pq ≤ fork)
+    {x : BeaconState preset fork} (unique : PubkeysDistinct x) (high : Nat) :
+    windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
+      ∑ v ∈ queuedCorePositions pq x high, positionWeight x v := by
+  let keyAt : ValidatorIndex → Cryptography.Bls.BLSPubkey := fun v =>
+    ((x.validators.data[v.toNat]?).map (·.pubkey)).getD default
+  -- Each queued key is the key of a queued position.
+  have covered : ((refKeys x ∪ nextRefKeys x).filter fun k =>
+      ∃ v ∈ x.validators.data.toList, v.pubkey = k ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+        v.exitEpoch.toNat ≤ high + 1) ⊆ (queuedCorePositions pq x high).image keyAt := by
+    intro k member
+    obtain ⟨inKeys, w, inList, key, set, landed⟩ := Finset.mem_filter.mp member
+    have voted : ∃ e, k ∈ keysAt x (justificationVoters x e) ∧
+        (e = getCurrentEpoch x ∨ e = getCurrentEpoch x + 1) := by
+      rcases Finset.mem_union.mp inKeys with current | next
+      · exact ⟨_, (Finset.mem_filter.mp current).1, .inl rfl⟩
+      · exact ⟨_, (Finset.mem_filter.mp next).1, .inr rfl⟩
+    obtain ⟨e, voters, which⟩ := voted
+    obtain ⟨i, held, u, read, keyU⟩ := mem_heldCore_of_keysAt_voters pq voters
+    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem inList
+    have atJ : x.validators.data[j]? = some x.validators.data.toList[j] := by simp
+    obtain rfl : i.toNat = j := unique.index_eq read atJ (keyU.trans key.symm)
+    have same : x.validators.data.toList[i.toNat] = u := Option.some.inj (atJ.symm.trans read)
+    rw [same] at set landed
+    refine Finset.mem_image.mpr ⟨i, Finset.mem_filter.mpr ⟨?_, u, read, set, landed⟩, ?_⟩
+    · rcases which with rfl | rfl
+      · exact Finset.mem_union_left _ held
+      · exact Finset.mem_union_right _ held
+    · simp [keyAt, read, keyU]
+  -- A queued position's key weighs its effective balance.
+  have weight : ∀ v ∈ queuedCorePositions pq x high,
+      effectiveWeight x (keyAt v) = positionWeight x v := by
+    intro v member
+    obtain ⟨u, read, -⟩ := (Finset.mem_filter.mp member).2
+    simp only [keyAt, positionWeight, read, Option.map_some, Option.getD_some]
+    exact effectiveWeight_of_member unique (by simpa using Array.mem_of_getElem? read)
+  unfold windowQueuedCoreExitStake Models.stake
+  calc _ ≤ ∑ k ∈ (queuedCorePositions pq x high).image keyAt, effectiveWeight x k :=
+        Finset.sum_le_sum_of_subset covered
+    _ ≤ ∑ v ∈ queuedCorePositions pq x high, effectiveWeight x (keyAt v) :=
+        Finset.sum_image_le_of_nonneg fun _ _ => Nat.zero_le _
+    _ = _ := Finset.sum_congr rfl weight
+
+/-! ## Where a booking lands -/
+
+/-- A call of a queue trace lands no later than the trace's last epoch. -/
+theorem DepartureQueueTrace.epoch_le_last {earliest last : Epoch} {available left : Gwei}
+    {calls : List DepartureQueueCall}
+    (trace : DepartureQueueTrace earliest available calls last left) :
+    ∀ call ∈ calls, call.epoch.toNat ≤ last.toNat := by
+  induction trace with
+  | nil => simp
+  | cons call tail ih =>
+    intro c member
+    rcases List.mem_cons.mp member with rfl | later
+    · exact tail.start_le_end
+    · exact ih c later
+
+/-- **A booking of a run from PQ lands by the later of the end state's two queue epochs.**
+
+Each booking is a call of one of the two queue traces, which end at the end state's queues. -/
+theorem Run.departureCharge_epoch_le_queues {fork : Fork} (pq : .pq ≤ fork)
+    {x y : BeaconState preset fork} (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
+      tail.Contains step → u.state.RegistryIndexable)
+    {charge : DepartureCharge} (member : charge ∈ tail.departureCharges) :
+    charge.epoch ≤ max (max (y.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+      (y.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat)
+      (getCurrentEpoch y).toNat := by
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨before, after, consolidations, matched, exitCases, consolidationTrace, -, -⟩ :=
+    Run.departureCallTraces_seatsLowered tail electra (2 ^ 64) (2 ^ 64) indexable
+      (fun _ _ rate _ => (UInt64.toNat_lt rate).le) (fun _ _ _ rate _ => (UInt64.toNat_lt rate).le)
+  obtain ⟨-, empty, exitTrace⟩ := exitCases.resolve_right fun ⟨early, _⟩ =>
+    absurd (Nat.lt_of_lt_of_le early pq) (Nat.lt_irrefl _)
+  subst empty
+  rcases matched charge member with ⟨called, inCalls, -, epoch, -⟩ | ⟨atEnd, -⟩
+  · rw [← epoch]
+    rcases List.mem_append.mp inCalls with inExits | inConsolidations
+    · have le := exitTrace.epoch_le_last called.call
+        (List.mem_map.mpr ⟨called, by simpa using inExits, rfl⟩)
+      exact le_max_of_le_left (le_max_of_le_left le)
+    · have le := consolidationTrace.epoch_le_last called.call
+        (List.mem_map.mpr ⟨called, inConsolidations, rfl⟩)
+      exact le_max_of_le_left (le_max_of_le_right le)
+  · exact le_max_of_le_right atEnd
+
 end EthLib.Consensus.DirectSafety
