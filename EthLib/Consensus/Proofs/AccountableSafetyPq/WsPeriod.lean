@@ -428,4 +428,78 @@ theorem wsHeavyOrbit_control :
       churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 :=
   ⟨by decide, churnShortfall_mainnet_reference.1⟩
 
+/-! ## The churn at a ceiling on the attesting stake (pq-orbit-swarm task 484)
+
+The drift budget reads its departure churns at a ceiling `A` on the attesting stake.
+
+At `A = pinCoreTotal` each reading is the one above. -/
+
+/-- How far the departure rates at a ceiling `A` exceed a checkpoint's weighted churn, six times. -/
+def churnShortfallAt (config : Config) (preset : Preset) (A : Gwei) (churn : Nat) : Nat :=
+  6 * exitCapAt config preset A + 4 * consolidationCapAt config preset A - 6 * churn
+
+/-- At the ceiling `pinCoreTotal` the shortfall is `churnShortfall`. -/
+theorem churnShortfallAt_pinCoreTotal (churn : Nat) :
+    churnShortfallAt config preset (pinCoreTotal config preset) churn =
+      churnShortfall config preset churn := rfl
+
+/-- The fixed charges of the direct reading over `W` epochs, with the churns at a ceiling `A`. -/
+def directChargesPqAt (config : Config) (preset : Preset) (W : Nat) (A : Gwei) : Nat :=
+  W * (6 * exitCapAt config preset A + 4 * consolidationCapAt config preset A) +
+    14 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    4 * (StakeFall.windowTerm preset * config.CORE_SIZE.toNat) +
+    preset.EFFECTIVE_BALANCE_INCREMENT.toNat
+
+/-- At the ceiling `pinCoreTotal` the charges are `directChargesPq`. -/
+theorem directChargesPqAt_pinCoreTotal (W : Nat) :
+    directChargesPqAt config preset W (pinCoreTotal config preset) =
+      directChargesPq config preset W := rfl
+
+/-- A mainnet core of `CORE_SIZE` members at `m` ETH. -/
+def coreAtMainnet (m : Nat) : Nat := Config.mainnet.CORE_SIZE.toNat * (m * 10 ^ 9)
+
+/-- The rows' ceiling: the core, a capped orbit, and 512 ETH an epoch of entries for 1,200 epochs.
+-/
+def ceilingMainnet (m : Nat) : Gwei :=
+  UInt64.ofNat (coreAtMainnet m +
+    Config.mainnet.ORBIT_SIZE.toNat * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    1200 * pinExitChurn Config.mainnet Preset.mainnet)
+
+/-- Whether the charges at the ceiling over `W` epochs fit the 10% decay target of the core. -/
+def certifiedAtMainnet (m W : Nat) : Prop :=
+  100 * directChargesPqAt Config.mainnet Preset.mainnet W (ceilingMainnet m) ≤
+    3 * SAFETY_DECAY.toNat * coreAtMainnet m
+
+instance (m W : Nat) : Decidable (certifiedAtMainnet m W) := by
+  unfold certifiedAtMainnet; infer_instance
+
+/-- **The rows at the ceiling, with the observed terms at zero.**
+
+For members at 1,024, 512 and 128 ETH, 870, 663 and 206 epochs are the largest windows.
+
+The rates are 2,448, 1,552 and 988 ETH an epoch; at 128 ETH the exit churn is its floor. -/
+theorem certifiedAtMainnet_rows :
+    certifiedAtMainnet 1024 870 ∧ ¬ certifiedAtMainnet 1024 871 ∧
+      certifiedAtMainnet 512 663 ∧ ¬ certifiedAtMainnet 512 664 ∧
+      certifiedAtMainnet 128 206 ∧ ¬ certifiedAtMainnet 128 207 := by
+  decide
+
+/-- **A core of 32 ETH members is not covered over any window, at any ceiling.**
+
+Its fixed charges are 71,681 ETH, above 30% of its 229,376 ETH.
+
+Of them 43,008 ETH are four window terms of 7,168 members: the hysteresis bands, not the churn. -/
+theorem certified_32_mainnet (W : Nat) (A : Gwei) :
+    3 * SAFETY_DECAY.toNat * coreAtMainnet 32 <
+      100 * directChargesPqAt Config.mainnet Preset.mainnet W A ∧
+      4 * (StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat) =
+        43008 * 10 ^ 9 := by
+  have fixed : 3 * SAFETY_DECAY.toNat * coreAtMainnet 32 <
+      100 * (14 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        4 * (StakeFall.windowTerm Preset.mainnet * Config.mainnet.CORE_SIZE.toNat) +
+        Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat) := by decide
+  refine ⟨lt_of_lt_of_le fixed ?_, by decide⟩
+  unfold directChargesPqAt
+  omega
+
 end EthLib.Consensus.DirectSafety

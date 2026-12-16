@@ -3552,6 +3552,49 @@ def CoreMembershipLawPq : Prop := ∀ {g x u : ForkedBeaconState preset}
       coreMembershipBudgetPq (config := config) x high + openingRotation x +
         2 * pinCarryExcess (config := config) x.state
 
+/-- The membership budget with the churns read at a ceiling `A` on the attesting stake.
+
+It reads `exitCapAt A` for each exit churn and `consolidationCapAt A` for the consolidation one.
+-/
+noncomputable def coreMembershipBudgetPqAt (x : ForkedBeaconState preset) (high : Nat)
+    (A : Gwei) : Nat :=
+  coreEntryBankAt x + windowEpochs x high * exitCapAt config preset A +
+    2 * (2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+      windowEpochs x high * (exitCapAt config preset A + consolidationCapAt config preset A)) +
+    2 * windowQueuedCoreExitStake x high
+
+/-- At the ceiling `pinCoreTotal` the budget is `coreMembershipBudgetPq`. -/
+theorem coreMembershipBudgetPqAt_pinCoreTotal (x : ForkedBeaconState preset) (high : Nat) :
+    coreMembershipBudgetPqAt (config := config) x high (pinCoreTotal config preset) =
+      coreMembershipBudgetPq (config := config) x high := rfl
+
+/-- `A` bounds the total active balance at every state of a tail and at every update input.
+
+An update input follows the epoch stages before the attesting-set update, so no tail state is it.
+-/
+def TailCeiling {x u : ForkedBeaconState preset} (tail : Run config checks x u) (A : Gwei) :
+    Prop :=
+  (∀ {m : ForkedBeaconState preset} (pre : Run config checks x m) (post : Run config checks m u),
+    pre.append post = tail →
+      ∀ total, getTotalActiveBalance m.state = .ok total → total.toNat ≤ A.toNat) ∧
+  (∀ {fork : Fork} {mid update : BeaconState preset fork}, Run.UpdateAt tail mid update →
+    ∀ total, getTotalActiveBalance update = .ok total → total.toNat ≤ A.toNat)
+
+/-- **The per-tail core membership law at a ceiling `A` on the attesting stake.**
+
+It is `CoreMembershipLawPq` with the churns read at `A`, for a tail that `TailCeiling` bounds.
+
+At `A = pinCoreTotal` it gives back `CoreMembershipLawPq`. -/
+def CoreMembershipLawPqAt : Prop := ∀ {g x u : ForkedBeaconState preset}
+  (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat) (A : Gwei),
+  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  ExitChurnOrder config → RingStakeFits config preset → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  ¬ LegacyKeyCollision shared.legacyKeys → PqInSharedPrefix x →
+  (getCurrentEpoch u.state).toNat ≤ high + 1 → TailCeiling tail A →
+    coreMembershipDrift tail ≤
+      coreMembershipBudgetPqAt (config := config) x high A + openingRotation x +
+        2 * pinCarryExcess (config := config) x.state
+
 /-- **The last update of a ledger reads the end state's current core.**
 
 The run state after that update's slot is in the end state's epoch.
