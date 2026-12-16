@@ -170,4 +170,25 @@ theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : Ca
   · exact .inr (.inl evidence)
   · exact .inr (.inr evidence)
 
+
+/-- **The room for the tail balance charges over the churn epochs, on mainnet.**
+
+The direct reading keeps 23.33% accountable while its weighted observed terms fit a room.
+
+The room is `3 · C / 10` less the fixed charges, which `2 · maxTailBalanceCharges` must fit.
+
+It is about 809,778 ETH at a capped ring (W = 860), 371,506 ETH with a 32 ETH orbit (W = 967). -/
+theorem fullPeriodRoom_mainnet :
+    10 * (809778 * 10 ^ 9) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1 < 10 * (809779 * 10 ^ 9) ∧
+      10 * (371506 * 10 ^ 9) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.2 < 10 * (371507 * 10 ^ 9) := by
+  decide
+
 end EthLib.Consensus.DirectSafety
