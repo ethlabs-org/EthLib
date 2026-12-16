@@ -11552,7 +11552,7 @@ accountableDriftBoundPq_of_laws, accountableDriftBoundPq_of_membership:
 new: accountableDriftBoundPq : AccountableDriftBoundPq coreBalanceBudget
 ```
 
-- **The carry's weight goes from 10 to 4.** `CoreMembershipLawPq` adds `2 * pinCarryExcess x`, where the old law added 5 at the departure weight before 5f07d0fe8. The bound doubles the drift, so 4.
+- **The carry's weight goes from 10 to 4.** `CoreMembershipLawPq` adds `2 * pinCarryExcess x`, where the old law added 5 at the departure weight before 5f07d0fe8. The bound doubles the drift, so 4. That is the weight the proof gives, not the least weight that holds; no run is known where 3 fails.
 - **The premises do not change.** `CoreMembershipLawPq` adds `2 ≤ SLOTS_PER_EPOCH`, which the bound already took for the balance law.
 - **Removed:** `CoreMembershipLaw`, `coreMembershipBudget`, `coreChurnBudget` and `coreChurnBudget_mainnet`, `coreEntryChurnCapPq`, `consolidationChurnCapPq`, the DirectSafety `slashedCoreStake`, `refillsAt`, `derivedRefills`, `departingKeys`, `slashedDroppedKeys` and `derivedDepartureRise`, with their lemmas. [The ledger entry](#what-the-a-priori-drift-bounds-terms-become) gives the reason for each observed term; the old law, its budget and its churn caps are replaced by `CoreMembershipLawPq` and `coreMembershipBudgetPq`.
 
