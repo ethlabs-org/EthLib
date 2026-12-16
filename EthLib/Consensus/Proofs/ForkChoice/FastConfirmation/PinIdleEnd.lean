@@ -934,4 +934,28 @@ theorem appliedDeposits_appended_not_withdrawn {f : Fork} {s mid : BeaconState p
   · rw [Array.getElem?_eq_none_iff.mpr beyond] at found
     cases found
 
+/-- **A key that no validator had at the start reaches only a validator appended since.**
+
+Pending deposits applied in turn keep each validator at its position, with its key. -/
+theorem appliedDeposits_target_beyond {f : Fork} {s mid : BeaconState preset f}
+    {applied : List PendingDeposit}
+    (applies : applied.foldlM (applyPendingDeposit config checks) s = .ok mid)
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32}
+    (absent : depositTargetPosition s pubkey withdrawalCredentials = none) {j : ℕ}
+    (found : depositTargetPosition mid pubkey withdrawalCredentials = some j) :
+    s.validators.data.size ≤ j := by
+  have kept := foldlM_ok_invariant_of_mem (fun now : BeaconState preset f =>
+      ∀ k (v : Validator), s.validators.data[k]? = some v → now.validators.data[k]? = some v)
+    (fun _ _ _ _ held ok k v atS => applyPendingDeposit_getElem? ok (held k v atS))
+    (fun _ _ atS => atS) applies
+  by_contra inside
+  obtain ⟨there, hit, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
+  have atS := Array.getElem?_eq_getElem (Nat.lt_of_not_le inside)
+  have atMid := kept j _ atS
+  rw [Array.getElem?_eq_getElem there, Option.some.injEq] at atMid
+  have miss := Array.findIdx?_eq_none_iff.mp absent _ (Array.getElem_mem (Nat.lt_of_not_le inside))
+  rw [atMid] at hit
+  rw [hit] at miss
+  cases miss
+
 end EthLib.Consensus.Models.Network
