@@ -4044,6 +4044,33 @@ theorem joinedHeld_le (x : ForkedBeaconState preset) :
         Models.stake (effectiveWeight x.state) (nextRefKeys x.state \ refKeys x.state) := by
   rw [Finset.union_sdiff_distrib]
   exact Models.stake_union_le _ _
+
+open Classical in
+/-- **The membership drift of a tail splits into its leaving keys, opening terms and admissions.**
+
+The leaving keys are the departed reference keys of `x` and the boundary keys of `y`.
+
+They count twice, as one sum, for `leavingAdmitted_sum_le`.
+
+The joins cost `x`'s boundary stake, its next keys off its current core, and the admitted stake. -/
+theorem coreMembershipDrift_le_parts (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long) :
+    coreMembershipDrift tail ≤
+      2 * ∑ k ∈ ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
+          (recentRefKeys y \ refKeys y), (minWeight tail k).getD 0 +
+        boundaryStake ⟨fork, x⟩ + Models.stake (effectiveWeight x) (nextRefKeys x \ refKeys x) +
+        coreAdmittedSum config pq long := by
+  have leave := (leaveDrift_eq tail).1
+  have join := joined_sum_le window twoSlots genesis pq shared tail clear ledgerTail
+  have held := joinedHeld_le ⟨fork, x⟩
+  unfold coreMembershipDrift
+  simp only at leave held ⊢
+  omega
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
