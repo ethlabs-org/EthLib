@@ -685,8 +685,9 @@ These are gaps in what is proved, not runs that break the quorum: no run is name
 
 With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F ≤ 3H`.
 A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 30,208 ETH`.
-The cause is the proposer term `B`: task 459's two-epoch union price, 1,883.32 ETH, charged ten times in `R`.
-Task 492 (plan accepted) reprices it per epoch over attesting-set members, at about 380 ETH over the same window, and prices the capped row at the ring's own `N` and `U`.
+**The dominant charge is the hysteresis band.** `R` and `F` each hold `CORE_SIZE · windowTerm`, 10,752 ETH, so the margin charges it 16 times: 172,032 ETH, 75% of the 32 ETH core.
+The priced terms add the rest: the proposer term `B`, task 459's two-epoch union price of 1,883.32 ETH, charged ten times in `R` (18,833 ETH), and the penalty price six times in `F`. They take the 32 ETH core from 95.7% with the band alone to 99.2%.
+Task 492 (landed at pq-ring bc8ca864d) reprices `B` per epoch over attesting-set members, at about 380 ETH over the same window by its arithmetic, and prices the capped row at the ring's own `N` and `U`.
 `Cred` and `Par` are premises counted as 0, owned by task 494.
 
 | Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | carry bound |
