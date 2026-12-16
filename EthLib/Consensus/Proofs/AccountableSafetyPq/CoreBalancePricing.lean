@@ -1624,8 +1624,11 @@ theorem flagValue_zero_base (fork : Fork) (flags : ParticipationFlags) :
 
 /-- **From Altair, an epoch moves the current flags to the previous list and empties the current.**
 
-So, at any weight zero past the registry, the previous list after the epoch weighs at most the
-current list before it, and the current list after it weighs nothing. -/
+Take any weight zero past the registry.
+
+The previous list after the epoch weighs at most the current list before it.
+
+The current list after it weighs nothing. -/
 theorem processEpoch_flagSum {fork : Fork} {state after : BeaconState preset fork}
     (altair : .altair ≤ fork) (computed : processEpoch config checks state = .ok after)
     (base : Nat → Nat) (count : Nat) (support : ∀ j, after.validators.data.size ≤ j → base j = 0) :
