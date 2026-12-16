@@ -612,4 +612,42 @@ theorem Run.pinPartialPaid_append {x m y : ForkedBeaconState preset}
   | snoc tail step ih =>
     simp only [Run.append, runQueuePaid, ih, Nat.add_assoc]
 
+/-- Each queued partial withdrawal names a validator activated by the state's epoch.
+
+A withdrawal request is accepted only from an active validator, so its entry names one. -/
+def PartialsActivated {fork : Fork} (s : BeaconState preset fork) : Prop :=
+  ∀ electra : .pectra ≤ fork, ∀ entry ∈ (s.pendingPartialWithdrawals electra).data.toList,
+    ∃ v, s.validators.data[entry.validatorIndex.toNat]? = some v ∧
+      v.activationEpoch ≠ FAR_FUTURE_EPOCH ∧ v.activationEpoch ≤ getCurrentEpoch s
+
+/-- **A step whose queue only drops entries keeps `PartialsActivated`.**
+
+The registry keeps each assigned activation, or lowers it to a bound below it.
+
+The epoch does not go back. -/
+theorem PartialsActivated.of_subset {f h : Fork} {s : BeaconState preset f}
+    {t : BeaconState preset h} {bound : Epoch} (held : PartialsActivated s)
+    (queue : ∀ et : .pectra ≤ h, ∃ es : .pectra ≤ f,
+      ∀ entry ∈ (t.pendingPartialWithdrawals et).data.toList,
+        entry ∈ (s.pendingPartialWithdrawals es).data.toList)
+    (life : RegistryLifecycleTo bound s t) (epoch : getCurrentEpoch s ≤ getCurrentEpoch t) :
+    PartialsActivated t := by
+  intro et entry member
+  obtain ⟨es, sub⟩ := queue et
+  obtain ⟨v, found, assigned, early⟩ := held es entry (sub entry member)
+  obtain ⟨later, laterFound, step⟩ := life.validators _ v found
+  refine ⟨later, laterFound, ?_⟩
+  rcases step.activationEpoch assigned with same | ⟨below, lowered⟩
+  · rw [same]
+    exact ⟨assigned, UInt64.le_trans early epoch⟩
+  · rw [lowered]
+    have far := UInt64.lt_iff_toNat_lt.mp below
+    have top : v.activationEpoch.toNat ≤ FAR_FUTURE_EPOCH.toNat := by
+      have := v.activationEpoch.toNat_lt
+      have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      omega
+    refine ⟨fun eq => ?_, UInt64.le_trans (UInt64.le_of_lt below) (UInt64.le_trans early epoch)⟩
+    rw [eq] at far
+    omega
+
 end EthLib.Consensus
