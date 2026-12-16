@@ -326,4 +326,23 @@ theorem replayRewards_penaltyFall_zero_pq {fork : Fork} (pq : .pq ≤ fork)
     exact penalty (.inl tested.symm)
   exact replayDeltas_penaltyFall_zero _ inactivity inactivityZero midHeld lastOk
 
+/-- **From Electra, the slashings keep the balance of a validator that is not slashed.**
+
+Only a slashed validator owes the delayed penalty. -/
+theorem processSlashings_balance_of_unslashed {fork : Fork} {s t : BeaconState preset fork}
+    (electra : .pectra ≤ fork) (indexable : s.RegistryIndexable)
+    (ok : processSlashings s = .ok t) {i : ℕ} {v : Validator}
+    (found : s.validators.data[i]? = some v) (clean : v.slashed = false) :
+    actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, s⟩ i := by
+  obtain ⟨_, _, -, -, each⟩ := processSlashings_balances_of_electra electra indexable ok
+  obtain ⟨w, readW, after⟩ := (each i).1 (Array.getElem?_eq_some_iff.mp found).1
+  rw [found, Option.some.injEq] at readW
+  subst readW
+  have notDue : ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v := fun due => by
+    have flag := due.1
+    rw [clean] at flag
+    exact Bool.false_ne_true flag
+  simp only [notDue, ↓reduceIte, Option.map_id'] at after
+  simp only [actualBalanceAt, after]
+
 end EthLib.Consensus.Models.Network
