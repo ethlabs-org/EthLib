@@ -565,6 +565,73 @@ theorem pendingBalances_split {f : Fork} {reset before : BeaconState preset f}
   have two := creditBound i inside
   omega
 
+/-- **From Electra, the pending balances credit every key, appended or not, within the churn.**
+
+A key in the registry at the start gets its deposit credit; a key appended gets its whole balance.
+
+The credits of a set of keys whose old members are not withdrawn fit the churn cap and its carry.
+
+The consolidation gains are read after the deposits, at the next epoch. -/
+theorem pendingBalances_split_appended {f : Fork} {reset before : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (electra : .pectra ≤ f) (ok : processPendingBalances config checks reset = .ok before)
+    (matched : BalancesMatch reset) :
+    ∃ (deposited : BeaconState preset f) (credit : ℕ → ℕ),
+      processPendingDeposits config checks reset electra = .ok deposited ∧
+      (∀ i, actualBalanceAt ⟨f, before⟩ i ≤ actualBalanceAt ⟨f, reset⟩ i + credit i +
+          ((deposited.pendingConsolidations electra).data.toList.map fun c =>
+            if c.targetIndex.toNat = i then
+              consolidationGain deposited (getCurrentEpoch deposited + 1) c
+            else 0).sum) ∧
+      ∀ U : Finset ℕ, (∀ i ∈ U, i < reset.validators.data.size → ∃ v,
+          reset.validators.data[i]? = some v ∧
+            ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
+        ∑ i ∈ U, credit i ≤
+          (reset.depositBalanceToConsume electra).toNat + depositChurnCap config f := by
+  unfold processPendingBalances at ok
+  simp only [electra, ↓reduceDIte] at ok
+  obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp ok
+  change processPendingDeposits config checks reset electra = .ok deposited at depositedOk
+  obtain ⟨credit, creditBound, creditSum⟩ := rise_pendingDeposits_appended delay depositedOk matched
+  obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass consolidatedOk
+  obtain ⟨-, gainBound⟩ := passConsolidations_gain passed
+  obtain ⟨_, _, _, _, _, _, churned, -⟩ := processPendingDeposits_pass depositedOk
+  have capped := depositChurnLimit_le_cap churned
+  let n := reset.validators.data.size
+  refine ⟨deposited, fun i => if i < n then credit i else actualBalanceAt ⟨f, deposited⟩ i,
+    depositedOk, fun i => ?_, fun U notWithdrawn => ?_⟩
+  · have after : actualBalanceAt ⟨f, before⟩ i = actualBalanceAt ⟨f, result.1⟩ i := by
+      simp only [actualBalanceAt, balances]
+    rw [after]
+    have one := gainBound i
+    by_cases inside : i < n
+    · have two := creditBound i inside
+      simp only [inside, ↓reduceIte]
+      omega
+    · simp only [inside, ↓reduceIte]
+      omega
+  · -- The old keys take their deposit credits; the appended ones, their balances.
+    rw [← Finset.sum_filter_add_sum_filter_not U (· < n)]
+    have old : ∑ i ∈ U.filter (· < n), (if i < n then credit i else
+        actualBalanceAt ⟨f, deposited⟩ i) = ∑ i ∈ U.filter (· < n), credit i :=
+      Finset.sum_congr rfl fun i member => by simp [(Finset.mem_filter.mp member).2]
+    have new : ∑ i ∈ U.filter (¬ · < n), (if i < n then credit i else
+        actualBalanceAt ⟨f, deposited⟩ i) =
+        ∑ i ∈ U.filter (¬ · < n), actualBalanceAt ⟨f, deposited⟩ i :=
+      Finset.sum_congr rfl fun i member => by simp [(Finset.mem_filter.mp member).2]
+    rw [old, new]
+    have within : U.filter (¬ · < n) ⊆
+        (Finset.range (U.sup id + 1)).filter (reset.validators.data.size ≤ ·) := by
+      intro i member
+      obtain ⟨inU, far⟩ := Finset.mem_filter.mp member
+      refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr (Nat.lt_succ_of_le ?_), by omega⟩
+      exact Finset.le_sup (f := id) inU
+    have appended := Finset.sum_le_sum_of_subset (f := fun i => actualBalanceAt ⟨f, deposited⟩ i)
+      within
+    have bound := creditSum (U.filter (· < n)) (U.sup id + 1) _ churned fun i member =>
+      notWithdrawn i (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2
+    omega
+
 /-- **A consolidation's gain read later in the epoch is at most its gain read at its last state.**
 
 The source keeps its effective balance and its slash, and its withdrawable epoch only rises.

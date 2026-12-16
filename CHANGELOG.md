@@ -987,6 +987,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `passStatus_not_withdrawn_of_absent` (`DepositsAppended.lean`): from PQ, the pending deposit pass reads a deposit to a key that no validator had at the start as not withdrawn.
 - New: `applyPendingDeposit_new_balances` (`DepositsAppended.lean`): a pending deposit to a key that no validator has leaves the balances, or appends its amount.
 - New: `rise_pendingDeposits_appended` (`EffectiveRise.lean`): from Electra, the deposit credits to validators that do not withdraw and the balances of the validators that pending deposits append sum to at most the churn available.
+- New: `pendingBalances_split_appended` (`PinIdleEnd.lean`): from Electra, the pending balances credit every key, appended or not, and the credits of a set of keys whose old members are not withdrawn fit the churn cap and its carry.
 - New: `not_withdrawn_of_activity_kept` (`PinIdleEnd.lean`): a key that activates by the fixed epoch and has no exit stays active across a step that keeps activity up to that epoch, so an exit set by the step comes after the current epoch and the key is not withdrawn.
 - New: `processEpochAltair_exit_activated` (`ActiveKept.lean`): from Electra, an epoch transition assigns an exit only to a validator activated by its current epoch.
 - New: `epochTrace_exit_activated` (`ActiveKept.lean`): from Electra, a trace of epoch stages gives an exit only to a validator activated by its starting epoch.
