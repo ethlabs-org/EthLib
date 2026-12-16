@@ -605,11 +605,11 @@ The sweep threshold is the one that the pass returns there, else `MAX_EFFECTIVE_
 theorem upgradeToPq_position {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     {merged : BeaconState preset .hegota}
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {i : Nat} {u : Validator} (found : merged.validators.data[i]? = some u) :
     ∃ w, post.validators.data[i]? = some w ∧
       w.withdrawalCredentials = u.withdrawalCredentials ∧
-      w.sweepThreshold = (registrationThresholds (removeUnfinalizedRegistrations pre)).getD i
+      w.sweepThreshold = (registrationThresholds (removeUnfinalizedPqRegistrations pre)).getD i
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   have computed := upgradeToPq_validators ok merge
   have hi : i < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
@@ -632,13 +632,13 @@ Its sweep threshold is the default, `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
 theorem upgradeToPq_unkeyed {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     {v : Validator} (found : pre.validators.data[i]? = some v)
-    (unkeyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i]? = none) :
+    (unkeyed : (registrationThresholds (removeUnfinalizedPqRegistrations pre))[i]? = none) :
     ∃ w, post.validators.data[i]? = some w ∧
       w.withdrawalCredentials = v.withdrawalCredentials ∧
       w.sweepThreshold = preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   -- The removal of unfinalized registrations keeps the validators.
@@ -658,14 +658,14 @@ The applied pairs are those of the state after the finality filter.
 The upgrade carries the merged balances, and only applied pairs move a balance. -/
 theorem upgradeToPq_balance_of_unrelated {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {x : ValidatorIndex}
-    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre),
       x ≠ e.1 ∧ x ≠ e.2) :
     ((post.balances.data[x.toNat]?).getD 0).toNat = balanceOf pre x := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   rw [upgradeToPq_balances ok merge]
   change balanceOf merged x = _
   rw [balanceOf_mergeConsolidationRegistrations merge, unrelatedBalance outside,
-    balanceOf_removeUnfinalizedRegistrations]
+    balanceOf_removeUnfinalizedPqRegistrations]
 
 /-- **An applied source ends the upgrade with no balance.**
 
@@ -673,14 +673,14 @@ The owners of the registrations are distinct, so no applied target is an applied
 theorem upgradeToPq_balance_of_source {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide)) {e : ValidatorIndex × ValidatorIndex}
-    (applied : e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    (applied : e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre)) :
     ((post.balances.data[e.1.toNat]?).getD 0).toNat = 0 := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   rw [upgradeToPq_balances ok merge]
   change balanceOf merged e.1 = 0
-  have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
+  have sub := appliedConsolidations_sublist (removeUnfinalizedPqRegistrations pre)
   have terminal := getConsolidationTargets_target_not_mem_sources
-    (ownersDistinct_removeUnfinalizedRegistrations owners)
+    (ownersDistinct_removeUnfinalizedPqRegistrations owners)
   rw [balanceOf_mergeConsolidationRegistrations merge,
     foldl_move_apply ((sub.map _).nodup (getConsolidationTargets_sources_nodup _))
       (fun q member named => terminal q (sub.subset member) ((sub.map _).subset named))]
@@ -822,21 +822,21 @@ An applied source ends with no balance (`upgradeToPq_balance_of_source`). -/
 theorem upgradeToPq_excess_unkeyed {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
     {v : Validator} (found : pre.validators.data[i.toNat]? = some v)
-    (unkeyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i.toNat]? = none)
-    (notSource : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre), i ≠ e.1) :
+    (unkeyed : (registrationThresholds (removeUnfinalizedPqRegistrations pre))[i.toNat]? = none)
+    (notSource : ∀ e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre), i ≠ e.1) :
     ∃ w, post.validators.data[i.toNat]? = some w ∧
       excess preset .pq w ((post.balances.data[i.toNat]?).getD 0).toNat =
         excess preset .hegota v (balanceOf pre i) := by
   obtain ⟨w, wFound, credentials, threshold⟩ := upgradeToPq_unkeyed ok found unkeyed
   refine ⟨w, wFound, ?_⟩
   -- An applied target gets a threshold from the pass, and `i` gets none.
-  have outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+  have outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre),
       i ≠ e.1 ∧ i ≠ e.2 := by
     intro e applied
     refine ⟨notSource e applied, fun same => ?_⟩
     obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
     obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
-    have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+    have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
       unfold registrationThresholds
       rw [pass]
     subst same
@@ -886,14 +886,14 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
     (owners : OwnersDistinct pre (by decide))
     (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
     {e : ValidatorIndex × ValidatorIndex}
-    (applied : e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre))
+    (applied : e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre))
     {v : Validator} (found : pre.validators.data[e.2.toNat]? = some v) :
     ∃ w, post.validators.data[e.2.toNat]? = some w ∧
       excess preset .pq w ((post.balances.data[e.2.toNat]?).getD 0).toNat ≤
         preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   obtain ⟨creds, thresholds, first, credsOk, -, firstFold, fold⟩ :=
@@ -912,7 +912,7 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
   rw [Std.TreeMap.contains_eq_isSome_getElem?] at contains
   obtain ⟨t0, recorded⟩ := Option.isSome_iff_exists.mp contains
   have target : e.2.toNat.toUInt64 ∈
-      (appliedConsolidations (removeUnfinalizedRegistrations pre)).map (·.2) := by
+      (appliedConsolidations (removeUnfinalizedPqRegistrations pre)).map (·.2) := by
     simpa using List.mem_map_of_mem (f := Prod.snd) applied
   obtain ⟨bal, firstBal, outRec⟩ :=
     raiseThresholds_target fold (recorded_small credsOk) recorded target
@@ -926,12 +926,12 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
   -- That balance fits the merge limit.
   have fits : bal.toNat ≤ preset.MAX_EFFECTIVE_BALANCE_PQ.toNat +
       preset.EFFECTIVE_BALANCE_INCREMENT.toNat := by
-    have owners' := ownersDistinct_removeUnfinalizedRegistrations owners
-    have sub := appliedConsolidations_sublist (removeUnfinalizedRegistrations pre)
+    have owners' := ownersDistinct_removeUnfinalizedPqRegistrations owners
+    have sub := appliedConsolidations_sublist (removeUnfinalizedPqRegistrations pre)
     have terminal := getConsolidationTargets_target_not_mem_sources owners'
     have sources := (sub.map Prod.fst).nodup (getConsolidationTargets_sources_nodup _)
-    have terminal' : ∀ q ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
-        q.2 ∉ (appliedConsolidations (removeUnfinalizedRegistrations pre)).map Prod.fst :=
+    have terminal' : ∀ q ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre),
+        q.2 ∉ (appliedConsolidations (removeUnfinalizedPqRegistrations pre)).map Prod.fst :=
       fun q member named => terminal q (sub.subset member) ((sub.map _).subset named)
     have read : balanceOf merged e.2 = bal.toNat := by
       simp [balanceOf, kept, firstBal]
@@ -939,11 +939,11 @@ theorem upgradeToPq_excess_target {config : Config} {pre : BeaconState preset .h
       foldl_move_apply sources terminal',
       ite_eq_right_of_eq_false _ _ (eq_false (terminal' e applied))]
     have eq := appliedConsolidations_eq_cappedSelect owners' credsOk merge
-    have bound := cappedSelect_target_le (balanceOf (removeUnfinalizedRegistrations pre))
+    have bound := cappedSelect_target_le (balanceOf (removeUnfinalizedPqRegistrations pre))
       (fun q => thresholds.contains q.2.toNat &&
-        activeAt (removeUnfinalizedRegistrations pre) q.1 &&
-        activeAt (removeUnfinalizedRegistrations pre) q.2) (mergeLimit preset) []
-      (getConsolidationTargets (removeUnfinalizedRegistrations pre)) (by simp) e (eq ▸ applied)
+        activeAt (removeUnfinalizedPqRegistrations pre) q.1 &&
+        activeAt (removeUnfinalizedPqRegistrations pre) q.2) (mergeLimit preset) []
+      (getConsolidationTargets (removeUnfinalizedPqRegistrations pre)) (by simp) e (eq ▸ applied)
     rw [← eq] at bound
     simpa [mergeLimit] using bound
   -- The validator after the upgrade: compounding, with the recorded threshold.
@@ -973,8 +973,8 @@ So its excess is at most `max(excess before, balance − effective balance)`, th
 theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
     {v : Validator} (found : pre.validators.data[i.toNat]? = some v) {t : Gwei}
-    (keyed : (registrationThresholds (removeUnfinalizedRegistrations pre))[i.toNat]? = some t)
-    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedRegistrations pre),
+    (keyed : (registrationThresholds (removeUnfinalizedPqRegistrations pre))[i.toNat]? = some t)
+    (outside : ∀ e ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre),
       i ≠ e.1 ∧ i ≠ e.2) :
     ∃ w, post.validators.data[i.toNat]? = some w ∧
       ((post.balances.data[i.toNat]?).getD 0).toNat = balanceOf pre i ∧
@@ -982,7 +982,7 @@ theorem upgradeToPq_excess_keyed {config : Config} {pre : BeaconState preset .he
       excess preset .pq w (balanceOf pre i) ≤ balanceOf pre i - v.effectiveBalance.toNat := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp merge
-  have named : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
+  have named : registrationThresholds (removeUnfinalizedPqRegistrations pre) = out := by
     unfold registrationThresholds
     rw [pass]
   rw [named] at keyed
