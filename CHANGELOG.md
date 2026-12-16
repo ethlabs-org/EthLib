@@ -7,6 +7,21 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The tail balance charges priced a priori, in part
+
+pq-orbit-swarm task 459. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/CoreBalancePricing.lean`:
+  - Penalties: `ScoresAtMost`, `Run.scoresAtMost`, `orbitWeight`, `flagPenaltyPrice`, `epochPenaltyPrice`, `Run.penaltyDebits_priced`, `Run.penalties_sum_le`, `Run.penalties_sum_le_of_room`, `Run.penalties_sum_le_card` and `Run.penalties_sum_le_card_orbit`: the penalties of positions unslashed at the tail's end, at `n` epoch prices with the orbit uplift only on orbit members.
+  - Slashings: `KeptUnlessSlashed` and its lemmas, `Run.slashings_kept` and `Run.penalties_eq_debits_of_unslashed`.
+  - Whistleblower: `newlySlashed`, `SlashedPersistence.flag`, `Run.whistleblower_sites` and `Run.whistleblowerCredits_le`: a tail's slashing credits are at most one `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA` per position newly slashed.
+  - Rises: `riseTightAt`, `riseChargesTight`, `riseChargesTight_le`, `key_rise_tight` and `heldKeys_rise_le_tight`, a tighter charge next to `riseChargesAt` for keys at their cap.
+  - Proposer credits: `flagsAt`, `previousFlagsAt`, `Run.stepSum`, `Run.stepSum_append`, `Run.stepSum_le_flags`, `StepFlagPaid`, `Step.blockRewardCredits`, `Step.blockRewardCredits_paid`, `Step.blockRewardCredits_flagPaid`, `Run.blockRewardCredits` and `Run.blockRewardCredits_le`, with the boundary lemmas `processEpoch_flagSum`, `processEpoch_flagSum_ge` and `slot_flagSum`.
+  - Window price: `capRewardAt`, `splitWeight`, `reads_split`, `reads_window`, `windowRewardWeight`, `Run.stepSum_le_window`, `Run.stepSum_le_window_orbit`, `Run.stepSum_le_segments` and `Run.proposerCredits_le`, and the mainnet rows `proposerListMainnet` and `proposerWindow_mainnet` (1,883.32 ETH over two epochs; 811,710 ETH and 911,526 ETH over 860 and 967 epochs).
+- New: `Step.balanceEvents_slashings_any_fork` and `Step.balanceEvents_whistleblower_any_fork` (`Proofs/DirectSafety/IntervalBounds.lean`); `Genesis.shaped` and `Run.shaped` (`Proofs/Transition/Totality/ShapeBlock.lean`).
+- Now public, statements unchanged: the flag and kept-state lemmas of `Proofs/Transition/BlockCredits.lean`, with the new `steady_operationsInput` and `operationsInput_kept`, and `rise_pendingDeposits_processed` (`Proofs/Transition/EffectiveRiseCredits.lean`).
+- Not yet priced: the penalties of positions slashed by the tail's end, the credit sum and the partial-withdrawal sum.
+
 ### The exited accountable keys count once in the a priori bound
 
 pq-orbit-swarm task 490. No existing public statement changes.

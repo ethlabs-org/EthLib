@@ -3639,6 +3639,112 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_withdrawals_any_fork
   · exact absurd source epoch.1
   · rw [merge.1] at source; cases source
 
+/-- At every fork, a slashing event of a step is a slashing operation or the epoch slashings pass.
+
+It runs at the step's fork or later, and each slashed flag after it persists to the step's end. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_slashings_any_fork
+    {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source = .slashings →
+      (∃ (fork : Fork) (s t : BeaconState preset fork), x.fork ≤ fork ∧ e.before = ⟨fork, s⟩ ∧
+        e.after = ⟨fork, t⟩ ∧ (processSlashings s = .ok t ∨
+          (∃ sl, processProposerSlashing config checks s sl = .ok t) ∨
+          ∃ sl, processAttesterSlashing config checks s sl = .ok t)) ∧
+      SlashedPersistence e.after.state y.state := by
+  intro e member source
+  obtain ⟨_, _, _, _, _, _, _, _, persists, site, _, _, _, _, _, later, _⟩ :=
+    (intervalLoss_step_sites step holds replayed).1 e member
+  refine ⟨?_, persists⟩
+  rcases e with ⟨tag, before, after, credit, debit⟩
+  cases site source with
+  | delayed ok => exact ⟨_, _, _, later, rfl, rfl, .inl ok⟩
+  | proposer ok _ => exact ⟨_, _, _, later, rfl, rfl, .inr (.inl ⟨_, ok⟩)⟩
+  | attester ok _ => exact ⟨_, _, _, later, rfl, rfl, .inr (.inr ⟨_, ok⟩)⟩
+
+/-- At every fork, a step's slashing events credit at most the whistleblower rewards they pay.
+
+Each slashing event's credit limit is at most the sum of its newly slashed indices' rewards.
+
+Each reward is `effective / WHISTLEBLOWER_REWARD_QUOTIENT`, read at the step's start.
+
+An index is newly slashed by at most one event of the step.
+
+It is so only if it is unslashed at the step's start and slashed at its end. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_whistleblower_any_fork
+    {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    (∀ e ∈ events, e.source = .slashings → e.creditLimit ≤
+      ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+            (e.after.state.validators.data[i]?.map (·.slashed)).getD false then
+          effectiveAt x i /
+            (EthLib.Consensus.parameters preset x.fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
+        else 0) ∧
+    ∀ i : Nat, (events.countP fun e =>
+      !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+        (e.after.state.validators.data[i]?.map (·.slashed)).getD false) ≤
+      if !(x.state.validators.data[i]?.map (·.slashed)).getD false &&
+          (y.state.validators.data[i]?.map (·.slashed)).getD false then 1 else 0 := by
+  have sites := intervalLoss_step_sites step holds replayed
+  refine ⟨fun e member source => ?_, fun i => ?_⟩
+  · obtain ⟨_, _, _, _, _, _, _, _, _, site, _, kind, _⟩ := sites.1 e member
+    have bound := (site source).credit
+    rcases kind with crossing | ⟨s, t, atStart, _, keep, _, _, _, size, _⟩ | epoch | merge
+    · rw [crossing.1] at source; cases source
+    · -- A block's slashing reads the effective balances of the block's start.
+      rw [atStart] at bound ⊢
+      apply bound.trans (Finset.sum_le_sum fun i _ => ?_)
+      split
+      · have same : effectiveAt ⟨x.fork, s⟩ i = effectiveAt x i := by
+          by_cases inside : i < x.state.validators.data.size
+          · exact keep.1 i inside
+          · simp [effectiveAt, (size source).1, Nat.le_of_not_lt inside]
+        rw [same]
+      · exact Nat.le_refl _
+    · -- The epoch's slashings pass slashes nobody, so its limit is zero.
+      obtain ⟨_, a, b, atStart, atEnd, slashOk⟩ := epoch.2.2.1 source
+      have same := EpochStage.Edge.validators_eq (config := config) (checks := checks)
+        (stage := .slashings) slashOk ⟨nofun, nofun, nofun, fun _ => nofun⟩
+      rw [atStart, atEnd, same] at bound
+      have zero (j : Nat) :
+          (!(a.validators.data[j]?.map (·.slashed)).getD true &&
+            (a.validators.data[j]?.map (·.slashed)).getD false) = false := by
+        cases found : a.validators.data[j]? with
+        | none => simp
+        | some v => cases flag : v.slashed <;> simp [flag]
+      simp only [zero, Bool.false_eq_true, ↓reduceIte, Finset.sum_const_zero] at bound
+      omega
+    · rw [merge.1] at source; cases source
+  · by_cases active : (!(x.state.validators.data[i]?.map (·.slashed)).getD false &&
+        (y.state.validators.data[i]?.map (·.slashed)).getD false) = true
+    · rw [ite_eq_left active]
+      exact sites.2 i
+    · rw [ite_eq_right active]
+      apply Nat.le_zero.mpr
+      apply List.countP_eq_zero.mpr
+      intro e member marked
+      obtain ⟨_, _, _, _, _, _, _, _, last, _, _, _, first, _⟩ := sites.1 e member
+      have flags : (!(e.before.state.validators.data[i]?.map (·.slashed)).getD true) = true ∧
+          (e.after.state.validators.data[i]?.map (·.slashed)).getD false = true := by
+        simpa only [Bool.and_eq_true] using marked
+      have final : (y.state.validators.data[i]?.map (·.slashed)).getD false = true := by
+        cases after : e.after.state.validators.data[i]? with
+        | none => simp [after] at flags
+        | some v =>
+          have slashed : v.slashed = true := by simpa [after] using flags.2
+          obtain ⟨w, found, flag⟩ := last i v after slashed
+          simp [found, flag]
+      have start : (x.state.validators.data[i]?.map (·.slashed)).getD false = false := by
+        cases before : x.state.validators.data[i]? with
+        | none => simp
+        | some u =>
+          cases was : u.slashed with
+          | false => simp [was]
+          | true =>
+            obtain ⟨w, found, flag⟩ := first i u before was
+            simp [found, flag] at flags
+      simp [start, final] at active
+
 /-- The balance events of a step, read per key, before Gloas. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (early : y.fork < .glamsterdam) (holds : Invariant x.state)

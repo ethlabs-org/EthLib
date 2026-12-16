@@ -31,7 +31,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-- From Electra, the pending deposits credit at most the limit of validators per epoch.
 
 They credit the validators that do not withdraw at most the churn available. -/
-private theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState preset f}
+theorem rise_pendingDeposits_processed {f : Fork} {s t : BeaconState preset f}
     {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
     (matched : BalancesMatch s) :
     ∃ (credit : ℕ → ℕ) (keys : Finset ℕ),
