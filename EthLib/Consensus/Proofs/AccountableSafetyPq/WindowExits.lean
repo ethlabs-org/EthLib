@@ -2992,6 +2992,53 @@ theorem heldCore_previous_subset {fork : Fork} (pq : .pq ≤ fork) (s : BeaconSt
     rw [same] at member
     exact Finset.mem_union_left _ (Finset.mem_union_left _ member)
 
+/-- **Within `x`'s epoch the boundary keys stay `x`'s boundary keys.**
+
+A boundary key of the end is a key of its previous core, which `x` reads too.
+
+Its position keeps its key along the run, and slashing persists, so the key is recent at `x`.
+
+It is no reference key of `x`, or `refKeys_mem_of_sameEpoch` would keep it one. -/
+theorem boundary_subset_of_sameEpoch {fork : Fork} (pq : .pq ≤ fork)
+    {x y : BeaconState preset fork} (inRange : AttestingSetsInRange x)
+    (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (same : getCurrentEpoch y = getCurrentEpoch x) :
+    recentRefKeys y \ refKeys y ⊆ recentRefKeys x \ refKeys x := by
+  classical
+  intro k mem
+  obtain ⟨recent, notRef⟩ := Finset.mem_sdiff.mp mem
+  have recent' := recent
+  unfold recentRefKeys at recent'
+  obtain ⟨inKeys, unslashed⟩ := Finset.mem_filter.mp recent'
+  have notRefX : k ∉ refKeys x := fun ref =>
+    notRef (refKeys_mem_of_sameEpoch pq tail same ref unslashed)
+  refine Finset.mem_sdiff.mpr ⟨?_, notRefX⟩
+  rcases Finset.mem_union.mp inKeys with current | previous
+  · -- A current key of `y`, unslashed there, is a reference key of `y`.
+    exact absurd (Finset.mem_filter.mpr ⟨current, unslashed⟩ : k ∈ refKeys y) notRef
+  -- `y`'s previous core is `x`'s, since no transition lies between them.
+  obtain ⟨v, held, w, read, key⟩ := mem_keysAt_justificationVoters pq previous
+  obtain ⟨t, eq, kept⟩ := runKept_of_pq (config := config) (checks := checks) pq tail
+  cases eq
+  have apart : RingApart x y (getPreviousEpoch y) := fun c low high => by
+    rw [same] at high
+    exact absurd (UInt64.lt_of_le_of_lt low high) (UInt64.lt_irrefl _)
+  have previousEq : getPreviousEpoch y = getPreviousEpoch x := by
+    unfold getPreviousEpoch
+    rw [same]
+  rw [heldCore_congr (kept.attesting pq _ apart), previousEq] at held
+  obtain ⟨old, found⟩ := heldCores_registered inRange (heldCore_previous_subset pq x held)
+  obtain ⟨current, readY, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1 found
+  rw [read] at readY
+  cases readY
+  have oldKey : old.pubkey = k := sameKey.symm.trans key
+  have unslashedX : ¬ SlashedAt x k := fun slashed =>
+    unslashed (slashedAt_forward tail (.of_pq_le pq) slashed)
+  unfold recentRefKeys
+  exact Finset.mem_filter.mpr
+    ⟨Finset.mem_union_right _ (oldKey ▸ mem_keysAt_of_heldCore pq held found), unslashedX⟩
+
 /-- **A held member's key at a PQ state is one of its recent or next keys, if unslashed.**
 
 At epoch 0 the epoch before wraps far past the ring, which holds no set with members there. -/
