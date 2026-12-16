@@ -173,4 +173,106 @@ theorem accountable_safety_of_wsPeriodPq {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
+
+/-! ## Mainnet figures
+
+The first reference state is a capped ring: a full core and orbit at 2,048 ETH, 16,777,216 ETH.
+
+The second has a full core at 2,048 ETH and an orbit at 32 ETH: 14,712,832 ETH active.
+
+The core total is 14,680,064 ETH in both. -/
+
+/-- At an active total of 16,777,216 ETH the weighted churn is 853.333333332 ETH.
+
+The exit and core entry churn is 512 ETH, activation 256 ETH and consolidation 256 ETH. -/
+theorem gloasWeightedChurn_capped {fork : Fork} (pq : .pq ≤ fork)
+    {s : BeaconState Preset.mainnet fork}
+    (active : getTotalActiveBalance s = .ok (16777216 * 10 ^ 9)) :
+    gloasWeightedChurn Config.mainnet s = .ok 853333333332 := by
+  unfold gloasWeightedChurn getExitChurnLimit getActivationChurnLimit getConsolidationChurnLimit
+    getCoreEntryChurnLimit getExitChurnLimit
+  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  simp only [active, pq, gloas, ↓reduceIte]
+  rfl
+
+/-- At an active total of 14,712,832 ETH the weighted churn is 758.333333332 ETH.
+
+The exit and core entry churn is 449 ETH, activation 256 ETH and consolidation 224 ETH. -/
+theorem gloasWeightedChurn_orbit32 {fork : Fork} (pq : .pq ≤ fork)
+    {s : BeaconState Preset.mainnet fork}
+    (active : getTotalActiveBalance s = .ok (14712832 * 10 ^ 9)) :
+    gloasWeightedChurn Config.mainnet s = .ok 758333333332 := by
+  unfold gloasWeightedChurn getExitChurnLimit getActivationChurnLimit getConsolidationChurnLimit
+    getCoreEntryChurnLimit getExitChurnLimit
+  have gloas : Fork.glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  simp only [active, pq, gloas, ↓reduceIte]
+  rfl
+
+/-- At a core total of 14,680,064 ETH the period is 1,116 epochs, or 1,223 with a 32 ETH orbit.
+
+That is 860 and 967 epochs of churn. -/
+theorem balanceChurnPeriod_mainnet :
+    balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY (14680064 * 10 ^ 9)
+        853333333332 = .ok 1116 ∧
+      balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY (14680064 * 10 ^ 9)
+        758333333332 = .ok 1223 :=
+  ⟨rfl, rfl⟩
+
+/-- On mainnet the churn-variation term vanishes exactly from a churn of 682.666666667 ETH.
+
+There six times the churn reaches 4,096 ETH. -/
+theorem churnShortfall_mainnet_eq_zero (c : Nat) :
+    churnShortfall Config.mainnet Preset.mainnet c = 0 ↔ 682666666667 ≤ c := by
+  unfold churnShortfall
+  rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
+  omega
+
+/-- At both reference states the churn-variation term is zero.
+
+Six times the churn is 5,120 ETH and 4,549.999999992 ETH, against 4,096 ETH. -/
+theorem churnShortfall_mainnet_reference :
+    churnShortfall Config.mainnet Preset.mainnet 853333333332 = 0 ∧
+      churnShortfall Config.mainnet Preset.mainnet 758333333332 = 0 :=
+  ⟨(churnShortfall_mainnet_eq_zero _).mpr (by decide),
+    (churnShortfall_mainnet_eq_zero _).mpr (by decide)⟩
+
+/-- The mainnet charges over `W` window epochs with the observed terms at zero, in ETH.
+
+Twice the membership budget at an empty queue is 2 · (2,048 · W + 8,192) ETH.
+
+That is `coreMembershipBudgetPq_mainnet`.
+
+Twice the entry bank at its bound from genesis, 3 · 2,048 ETH (`Run.coreEntryWithin`).
+
+Twice the balance budget at a zero opening deficit: 4 · 10,752 ETH (`windowTerm_core_mainnet`). -/
+def wsChargesMainnetEth (W : Nat) : Nat :=
+  2 * (2048 * W + 8192) + 2 * (3 * 2048) + 4 * 10752
+
+/-- **The accountable share over the churn epochs.**
+
+At a capped ring, 860 epochs leave at least 25.17% of the 14,680,064 ETH core accountable.
+
+With a 32 ETH orbit, 967 epochs leave at least 24.17%. Both exceed the 23.33% a 10% decay asks. -/
+theorem wsShare_mainnet :
+    2517 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 860) ∧
+      10000 * (14680064 - wsChargesMainnetEth 860) < 2518 * (3 * 14680064) ∧
+      2417 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 967) ∧
+      10000 * (14680064 - wsChargesMainnetEth 967) < 2418 * (3 * 14680064) := by
+  decide
+
+/-- **Over the full period the share falls below 23.33%.**
+
+At a capped ring, 1,116 epochs leave 22.79%. With a 32 ETH orbit, 1,223 epochs leave 21.79%.
+
+The drift bound charges a key when it leaves the core, not when it becomes withdrawable.
+
+So these are gaps in what is proved, not shown failures. -/
+theorem wsShare_fullPeriod_mainnet :
+    2279 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 1116) ∧
+      10000 * (14680064 - wsChargesMainnetEth 1116) < 2280 * (3 * 14680064) ∧
+      2179 * (3 * 14680064) ≤ 10000 * (14680064 - wsChargesMainnetEth 1223) ∧
+      10000 * (14680064 - wsChargesMainnetEth 1223) < 2180 * (3 * 14680064) ∧
+      10000 * (14680064 - wsChargesMainnetEth 1116) < 2333 * (3 * 14680064) := by
+  decide
+
 end EthLib.Consensus.DirectSafety
