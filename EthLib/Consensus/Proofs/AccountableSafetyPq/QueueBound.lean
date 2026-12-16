@@ -289,4 +289,240 @@ theorem Run.departureCharge_epoch_le_queues {fork : Fork} (pq : .pq ≤ fork)
       exact le_max_of_le_left (le_max_of_le_right le)
   · exact le_max_of_le_right atEnd
 
+/-! ## The queue bound -/
+
+/-- What the first PQ state's queues carry into `x`'s window: at most a churn and `XE` or `XC`.
+
+The first PQ state is the end of the run's step into PQ. Its queues are Heze's.
+
+A queue counts only while its epoch is past `x`'s; nothing from PQ bounds it a priori. -/
+def UpgradeQueuesCarry {g : ForkedBeaconState preset} {fork : Fork} {x : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (exitCap consolidationCap XE XC : ℕ) : Prop :=
+  ∀ {m n : ForkedBeaconState preset} (toM : Run config checks g m)
+    (step : Step config checks m n) (rest : Run config checks n ⟨fork, x⟩),
+    (toM.snoc step).append rest = shared → m.fork < .pq → ∀ pn : .pectra ≤ n.fork,
+      ((getCurrentEpoch x).toNat < (n.state.earliestExitEpoch pn).toNat →
+        (n.state.exitBalanceToConsume pn).toNat ≤ exitCap + XE) ∧
+      ((getCurrentEpoch x).toNat < (n.state.earliestConsolidationEpoch pn).toNat →
+        (n.state.consolidationBalanceToConsume pn).toNat ≤ consolidationCap + XC)
+
+/-- **Queues that drained by `x`'s epoch carry nothing into its window.**
+
+If both of the first PQ state's queue epochs are at most `x`'s, the carry is zero. -/
+theorem UpgradeQueuesCarry.of_drained {g : ForkedBeaconState preset} {fork : Fork}
+    {x : BeaconState preset fork} {shared : Run config checks g ⟨fork, x⟩}
+    (exitCap consolidationCap : ℕ)
+    (drained : ∀ {m n : ForkedBeaconState preset} (toM : Run config checks g m)
+      (step : Step config checks m n) (rest : Run config checks n ⟨fork, x⟩),
+      (toM.snoc step).append rest = shared → m.fork < .pq → ∀ pn : .pectra ≤ n.fork,
+        (n.state.earliestExitEpoch pn).toNat ≤ (getCurrentEpoch x).toNat ∧
+          (n.state.earliestConsolidationEpoch pn).toNat ≤ (getCurrentEpoch x).toNat) :
+    UpgradeQueuesCarry shared exitCap consolidationCap 0 0 := by
+  intro m n toM step rest split early pn
+  obtain ⟨exitDrained, consolidationDrained⟩ := drained toM step rest split early pn
+  exact ⟨fun late => absurd late (by omega), fun late => absurd late (by omega)⟩
+
+
+open Classical in
+/-- **The exits that `x`'s cores have queued fit the epochs that its queues hold.**
+
+Each was booked from the first PQ state on, at churn reads within `exitCap` and `consolidationCap`.
+
+It lands after `x`'s epoch and by the later of `x`'s two queue epochs.
+
+The queues add one maximal balance each, and what they carried in from before PQ, `XE` and `XC`.
+
+Each position's effective balance at `x` exceeds its booking by at most `r` (task 459's rise). -/
+theorem Run.windowQueuedCoreExitStake_le {g : ForkedBeaconState preset} {fork : Fork}
+    {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (pq : .pq ≤ fork)
+    (shared : Run config checks g ⟨fork, x⟩) (clear : NoLegacyKeyCollision shared)
+    (exitCap consolidationCap : ℕ)
+    (exitRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      shared.Contains step → .pq ≤ a.fork → ∀ rate : Gwei,
+        exitChurnLimit config a.state = .ok rate → rate.toNat ≤ exitCap)
+    (consolidationRates : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      shared.Contains step → .pq ≤ a.fork → ∀ rate : Gwei,
+        getConsolidationChurnLimit config a.state = .ok rate → rate.toNat ≤ consolidationCap)
+    (XE XC : ℕ)
+    (inherited : UpgradeQueuesCarry shared exitCap consolidationCap XE XC)
+    (high : Nat) (r : ValidatorIndex → ℕ)
+    -- Task 459's rise: a position's balance at `x` above any booking of its exit.
+    (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
+      charge.index = v.toNat → positionWeight x v ≤ charge.amount + r v) :
+    windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
+      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+            (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
+          (getCurrentEpoch x).toNat) * (exitCap + consolidationCap) +
+        (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v := by
+  have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  have unique : PubkeysDistinct x := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis clear
+  have positions := windowQueuedCoreExitStake_le_positions pq unique high
+  -- Split the run at the step into PQ.
+  obtain ⟨m, n, toM, step, rest, split, notPq, nPq⟩ :=
+    Run.split_at_flip shared (fun s => .pq ≤ s.fork) (Nat.not_le_of_lt early) pq
+  obtain ⟨nf, ns⟩ := n
+  change .pq ≤ nf at nPq
+  obtain rfl : nf = fork := (fork_eq_pq nPq).trans (fork_eq_pq pq).symm
+  have mEarly : m.fork < .pq := Nat.lt_of_not_le notPq
+  set post := queuedCorePositions pq x high with postEq
+  set H := max (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+    (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat)
+    (getCurrentEpoch x).toNat with hH
+  have inShared : ∀ {a b : ForkedBeaconState preset} (st : Step config checks a b),
+      rest.Contains st → shared.Contains st := fun st member => by
+    rw [split]
+    exact (Run.contains_append _ _ _).mpr (.inr member)
+  have restPq : ∀ {a b : ForkedBeaconState preset} (st : Step config checks a b),
+      rest.Contains st → .pq ≤ a.fork := fun st member => by
+    obtain ⟨pre, -, -⟩ := rest.contains_split st member
+    exact Nat.le_trans nPq (fork_le_of_chainSteps pre.chainSteps)
+  have indexable : ∀ {u w : ForkedBeaconState preset} (st : Step config checks u w),
+      rest.Contains st → u.state.RegistryIndexable := fun st member => by
+    obtain ⟨pre, -, -⟩ := rest.contains_split st member
+    exact (Run.invariant genesis.invariant ((toM.snoc step).append pre)).registryIndexable
+  obtain ⟨updates, ledger, -⟩ :=
+    Run.coreLedger_of_genesis caps window.lookahead window.three pq genesis (toM.snoc step) rest
+  -- Each queued position has a booking of the run from PQ, after `x`'s epoch and by `H`.
+  have charged : ∀ v ∈ post, ∃ charge ∈ rest.departureCharges, charge.index = v.toNat ∧
+      (getCurrentEpoch x).toNat < charge.epoch ∧ charge.epoch ≤ H := by
+    intro v member
+    obtain ⟨inCores, w, read, set, -⟩ := Finset.mem_filter.mp member
+    have bound := getCurrentEpoch_succ_lt_farFuture twoSlots x
+    have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+    -- The member exits after its core's epoch.
+    have after : (getCurrentEpoch x).toNat < w.exitEpoch.toNat := by
+      rcases Finset.mem_union.mp inCores with current | next
+      · exact Run.heldCore_exit_gt genesis window pq shared current read
+      · have gt := Run.heldCore_exit_gt genesis window pq shared next read
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)] at gt
+        omega
+    have held : v ∈ heldCores pq x := by
+      unfold heldCores
+      rcases Finset.mem_union.mp inCores with current | next
+      · exact Finset.mem_union_left _ (Finset.mem_union_right _ current)
+      · exact Finset.mem_union_right _ next
+    -- Its exit was set on the run from PQ: it had none at the first PQ state or at its entry.
+    obtain ⟨charge, inRest, index⟩ : ∃ charge ∈ rest.departureCharges,
+        charge.index = v.toNat := by
+      rcases coreLedger_joined window.lookahead ledger held with old | ⟨u, inside, -, wu, atU, far⟩
+      · obtain ⟨w0, found0, far0⟩ := Step.crossing_heldCores_unexited genesis twoSlots toM step
+          mEarly nPq old
+        obtain ⟨c, mem, idx, -⟩ := Run.departure_charge_of_assigned rest v.toNat w0 w found0 read
+          far0 set
+        exact ⟨c, mem, idx⟩
+      · obtain ⟨i, h, rfl⟩ := List.getElem_of_mem inside
+        obtain ⟨mid, input, -, -⟩ := ledger.onRun i h
+        obtain ⟨k, validatorsEq, -, -, toK, fromK, splitK⟩ := Run.UpdateAt.post window pq input
+        have atK : k.validators.data[v.toNat]? = some wu := by rw [validatorsEq]; exact atU
+        obtain ⟨c, mem, idx, -⟩ := Run.departure_charge_of_assigned fromK v.toNat wu w atK read
+          far set
+        refine ⟨c, ?_, idx⟩
+        rw [← splitK, Run.departureCharges_append]
+        exact List.mem_append_right _ mem
+    refine ⟨charge, inRest, index, ?_, ?_⟩
+    · -- The booking lands at the exit that `x` stores.
+      obtain ⟨w', read', -, ends⟩ := Run.departureCharge_endpoint rest inRest
+      rw [index] at read'
+      change x.validators.data[v.toNat]? = some w' at read'
+      rw [read] at read'
+      cases read'
+      rcases ends with same | ⟨startEarly, -⟩
+      · omega
+      · exact absurd startEarly (Nat.not_lt_of_le nPq)
+    · exact Run.departureCharge_epoch_le_queues pq rest indexable inRest
+  have startLe : (getCurrentEpoch ns).toNat ≤ (getCurrentEpoch x).toNat :=
+    UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps rest.chainSteps)
+  obtain ⟨openE, openC⟩ := inherited toM step rest split.symm mEarly (Nat.le_trans (by decide) nPq)
+  obtain ⟨booked, priced, bound⟩ := Run.windowBookings_le_carry genesis caps pq (toM.snoc step) rest
+    exitCap consolidationCap
+    (fun st member rate ok => exitRates st (inShared st member) (restPq st member) rate ok)
+    (fun st member _ rate ok => consolidationRates st (inShared st member) (restPq st member)
+      rate ok)
+    (getCurrentEpoch x).toNat startLe H post charged XE XC openE openC
+  -- Each position's balance at `x` is at most its booking and its rise.
+  have risen : ∑ v ∈ post, positionWeight x v ≤ Models.stake booked post + ∑ v ∈ post, r v := by
+    unfold Models.stake
+    rw [← Finset.sum_add_distrib]
+    refine Finset.sum_le_sum fun v member => ?_
+    obtain ⟨charge, inRest, index, amount⟩ := priced v member
+    have inSharedCharges : charge ∈ shared.departureCharges := by
+      rw [split, Run.departureCharges_append]
+      exact List.mem_append_right _ inRest
+    have := rise v member charge inSharedCharges index
+    omega
+  -- The window from `x`'s epoch to `H` holds `H - epoch(x)` epochs of both churns.
+  have exitLe := Nat.mul_le_mul_right exitCap (show H + 1 - max
+      (ns.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat ((getCurrentEpoch x).toNat + 1) ≤
+      H - (getCurrentEpoch x).toNat by omega)
+  have consolidationLe := Nat.mul_le_mul_right consolidationCap (show H + 1 - max
+      (ns.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat
+        ((getCurrentEpoch x).toNat + 1) ≤ H - (getCurrentEpoch x).toNat by omega)
+  have count : H - (getCurrentEpoch x).toNat =
+      max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+        (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
+      (getCurrentEpoch x).toNat := by omega
+  rw [Nat.mul_add, ← count]
+  omega
+
+/-- **The queue bound at a ceiling `A` on the totals from PQ on.**
+
+Each step from PQ reads churns of at most `exitCapAt A` and `consolidationCapAt A`. -/
+theorem Run.windowQueuedCoreExitStake_le_ceiling {g : ForkedBeaconState preset} {fork : Fork}
+    {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (order : ExitChurnOrder config) (pq : .pq ≤ fork)
+    (shared : Run config checks g ⟨fork, x⟩) (clear : NoLegacyKeyCollision shared) (A : Gwei)
+    (totals : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      shared.Contains step → .pq ≤ a.fork →
+        ∀ total, getTotalActiveBalance a.state = .ok total → total.toNat ≤ A.toNat)
+    (XE XC : ℕ)
+    (inherited : UpgradeQueuesCarry shared (exitCapAt config preset A)
+      (consolidationCapAt config preset A) XE XC)
+    (high : Nat) (r : ValidatorIndex → ℕ)
+    (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
+      charge.index = v.toNat → positionWeight x v ≤ charge.amount + r v) :
+    windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
+      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+            (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
+          (getCurrentEpoch x).toNat) *
+          (exitCapAt config preset A + consolidationCapAt config preset A) +
+        (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v :=
+  Run.windowQueuedCoreExitStake_le genesis caps window twoSlots pq shared clear _ _
+    (fun step member late _ computed =>
+      exitChurnLimit_le_exitCapAt order (totals step member late) computed)
+    (fun step member late _ computed =>
+      consolidationChurnLimit_le_capAt order (totals step member late) computed)
+    XE XC inherited high r rise
+
+/-- **At `pinCoreTotal` the totals from PQ on need no premise.**
+
+Every state from PQ reads at most `pinCoreTotal` (`pinCoreTotal_bounds`). -/
+theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {fork : Fork}
+    {x : BeaconState preset fork} (genesis : Genesis config checks g) (caps : CapOrder preset)
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (order : ExitChurnOrder config) (fits : RingStakeFits config preset) (pq : .pq ≤ fork)
+    (shared : Run config checks g ⟨fork, x⟩) (clear : NoLegacyKeyCollision shared)
+    (XE XC : ℕ)
+    (inherited : UpgradeQueuesCarry shared (pinExitChurn config preset)
+      (pinConsolidationChurn config preset) XE XC)
+    (high : Nat) (r : ValidatorIndex → ℕ)
+    (rise : ∀ v ∈ queuedCorePositions pq x high, ∀ charge ∈ shared.departureCharges,
+      charge.index = v.toNat → positionWeight x v ≤ charge.amount + r v) :
+    windowQueuedCoreExitStake ⟨fork, x⟩ high ≤
+      2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+        (max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+            (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
+          (getCurrentEpoch x).toNat) *
+          (pinExitChurn config preset + pinConsolidationChurn config preset) +
+        (XE + XC) + ∑ v ∈ queuedCorePositions pq x high, r v :=
+  Run.windowQueuedCoreExitStake_le_ceiling genesis caps window twoSlots order pq shared clear
+    (pinCoreTotal config preset)
+    (fun step member late => by
+      obtain ⟨pre, -, -⟩ := shared.contains_split step member
+      exact fun _ ok => pinCoreTotal_bounds genesis caps fits late pre ok)
+    XE XC inherited high r rise
+
 end EthLib.Consensus.DirectSafety
