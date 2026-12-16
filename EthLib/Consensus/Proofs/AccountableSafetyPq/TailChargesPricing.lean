@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits
+import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 
 /-!
 # Proofs: the remaining tail balance charges from PQ, priced a priori
@@ -1268,5 +1269,300 @@ theorem Run.creditSources_pq {checks : SignatureChecks} {g x y : ForkedBeaconSta
     · simp only [pure, Except.pure, Except.ok.injEq] at last
       subst last
       exact ih priorOk
+
+/-! ## Keys at their first positions -/
+
+open DirectSafety Cryptography.Bls in
+/-- Keys of a registry sit at distinct first positions, so a sum over them is one over those. -/
+theorem sum_keyPosition_eq {fork : Fork} {s : BeaconState preset fork} (K : Finset BLSPubkey)
+    (present : ∀ k ∈ K, ∃ v ∈ s.validators.data.toList, v.pubkey = k) (f : Nat → Nat) :
+    ∑ k ∈ K, f (keyPosition s k) = ∑ j ∈ K.image (keyPosition s), f j := by
+  refine (Finset.sum_image fun a one b two same => ?_).symm
+  obtain ⟨va, readA, keyA⟩ := keyPosition_spec (present a one)
+  obtain ⟨vb, readB, keyB⟩ := keyPosition_spec (present b two)
+  rw [same, readB, Option.some.injEq] at readA
+  rw [← keyA, ← keyB, readA]
+
+open DirectSafety Cryptography.Bls in
+/-- A key of a registry sits at a position inside it. -/
+theorem keyPosition_lt {fork : Fork} {s : BeaconState preset fork} {k : BLSPubkey}
+    (present : ∃ v ∈ s.validators.data.toList, v.pubkey = k) :
+    keyPosition s k < s.validators.data.size := by
+  obtain ⟨v, read, -⟩ := keyPosition_spec present
+  exact (Array.getElem?_eq_some_iff.mp read).1
+
+open DirectSafety Cryptography.Bls in
+/-- A recent FFG voter key is the key of a validator of the registry. -/
+theorem present_of_recentRefKeys {fork : Fork} {s : BeaconState preset fork} {k : BLSPubkey}
+    (member : k ∈ recentRefKeys s) : ∃ v ∈ s.validators.data.toList, v.pubkey = k := by
+  obtain ⟨j, v, found, key⟩ := present_of_held (recentRefKeys_subset_heldRefKeys s member)
+  exact ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? found), key⟩
+
+open DirectSafety Cryptography.Bls Models.Network in
+/-- **From PQ, a recent FFG voter is unexited at its state, or exits from its epoch on.**
+
+It sits in the core of the current or the previous epoch, and those members are active there. -/
+theorem live_of_recentRefKeys {checks : SignatureChecks} {g y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (run : Run config checks g y) (pq : .pq ≤ y.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct y.state) {k : BLSPubkey} (member : k ∈ recentRefKeys y.state) :
+    ∃ v, y.state.validators.data[keyPosition y.state k]? = some v ∧
+      (v.exitEpoch = FAR_FUTURE_EPOCH ∨
+        (getCurrentEpoch y.state).toNat ≤ v.exitEpoch.toNat) := by
+  classical
+  have wellFormed : AttestingSetsWellFormed y.state :=
+    run.attestingSetsWellFormed lookahead (.of_lt (by rw [genesis.phase0]; decide) _)
+  -- The key is a member of the core of an epoch `e`, the current or the previous one.
+  obtain ⟨e, near, voter⟩ : ∃ e, (e = getCurrentEpoch y.state ∨ e = getPreviousEpoch y.state) ∧
+      k ∈ keysAt y.state (justificationVoters y.state e) := by
+    simp only [recentRefKeys, justificationKeys, Finset.mem_filter, Finset.mem_union] at member
+    rcases member.1 with current | previous
+    · exact ⟨_, .inl rfl, current⟩
+    · exact ⟨_, .inr rfl, previous⟩
+  obtain ⟨index, held, w, read, key⟩ := mem_keysAt_justificationVoters pq voter
+  have position : keyPosition y.state k = index.toNat := by
+    rw [← key]
+    exact keyPosition_eq unique read
+  rw [position]
+  refine ⟨w, read, .inr ?_⟩
+  unfold heldCore at held
+  split at held
+  · rename_i set setOk
+    have inMembers : index ∈ set.members :=
+      Base.mem_mergeSort.mpr (List.mem_append_left _ (List.mem_toFinset.mp held))
+    have active := wellFormed.active pq e set setOk index inMembers w read
+    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at active
+    have exitAfter := UInt64.lt_iff_toNat_lt.mp active.2
+    rcases near with rfl | rfl
+    · omega
+    · rw [getPreviousEpoch_toNat] at exitAfter
+      omega
+  · simp at held
+
+/-! ## The rise charge by headroom
+
+A key present at `x` rises from its least price by at most its headroom and its fall to that price.
+
+Its headroom is its cap at the end less its effective balance at `x`.
+
+A key absent at `x` rises by at most its cap at the end.
+
+So a deposit raises a key by at most its own headroom, whatever the churn. -/
+
+section RiseCap
+
+open DirectSafety Cryptography.Bls
+
+/-- The rise charge of position `i` by headroom, for a key held at `u`.
+
+It is the smaller of the term of `riseChargesAt` and the headroom form. -/
+noncomputable def riseCapAt (x u : ForkedBeaconState preset) (i : Nat)
+    (events : List (BalanceEvent preset)) : Nat :=
+  min (StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
+      min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i))
+    (if i < x.state.validators.data.size then
+      (StakeFall.capAt u i - effectiveAt x i) + StakeFall.penalties i events +
+        StakeFall.partials i events + StakeFall.windowTerm preset + openingDeficitAt x i
+    else StakeFall.capAt u i)
+
+/-- The rise charges by headroom of the keys `S` held at `u`, each at its first position at `u`. -/
+noncomputable def riseChargesCap (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
+    (events : List (BalanceEvent preset)) : Nat :=
+  ∑ k ∈ S, riseCapAt x u (keyPosition u.state k) events
+
+/-- The rise charges by headroom are at most those of `riseChargesAt`. -/
+theorem riseChargesCap_le (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
+    (events : List (BalanceEvent preset)) :
+    riseChargesCap x u S events ≤ riseChargesAt x u S events :=
+  Finset.sum_le_sum fun _ _ => Nat.min_le_left _ _
+
+/-- **From PQ, a key held at `u` rises from its least held price by at most its headroom charge.**
+
+The credit form is `key_rise`.
+
+Its effective balance at `u` is at most its cap there (`effectiveAt_le_capAt`).
+
+A key present at `x` falls from there to its least price by at most its charged fall.
+
+That is `key_fall_of_run`. -/
+theorem key_rise_cap {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
+      riseCapAt x u (keyPosition u.state k) events := by
+  have wide := key_rise genesis history tail pq caps bands unique held cover replayed
+  unfold riseCapAt
+  refine le_min wide ?_
+  set j := keyPosition u.state k
+  -- The key sits at its position at `u`, with its effective balance there at most its cap.
+  have uniqueU :=
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).2 unique
+  obtain ⟨i', v', found', key'⟩ := present_of_held held
+  obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
+    ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
+  have atU := effectiveWeight_eq_effectiveAt_of_run
+    (Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)) (Run.nil : Run config checks u u)
+    uniqueU readK
+  rw [keyK] at atU
+  have capU := StakeFall.effectiveAt_le_capAt genesis (history.append tail) caps j
+  have etaU : effectiveAt (⟨u.fork, u.state⟩ : ForkedBeaconState preset) j = effectiveAt u j := rfl
+  rw [etaU] at atU
+  split
+  swap
+  · rw [atU]
+    omega
+  rename_i inside
+  obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)
+  obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
+  have keyX : vx.pubkey = k := by
+    rw [foundU, Option.some.injEq] at readK
+    rw [← sameKey, readK, keyK]
+  obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
+  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
+    lookahead unique room inHorizon foundX (keyX ▸ least) cover replayed
+    (d := openingDeficitAt x j) (by unfold openingDeficitAt; omega)
+  have atX := effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique
+    foundX
+  rw [keyX] at fall atX
+  rw [least, Option.getD_some, atU]
+  rw [atX] at fall
+  have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
+  rw [eta] at fall
+  omega
+
+/-- **From PQ, keys held at `u` rise from their least held prices by their headroom charges.**
+-/
+theorem heldKeys_rise_le_cap {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
+      riseChargesCap x u S events :=
+  Finset.sum_le_sum fun _ member =>
+    key_rise_cap genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead unique
+      room inHorizon (sub member) cover replayed
+
+end RiseCap
+
+/-! ## The balance charges by headroom, and their law -/
+
+section ChargesCap
+
+open DirectSafety Cryptography.Bls
+
+/-- The balance charges a tail observes, at the weights of `coreBalanceDrift`, by headroom.
+
+It is `balanceChargesAt` with `riseChargesCap` for the rises. -/
+noncomputable def balanceChargesCap {checks : SignatureChecks} {x u : ForkedBeaconState preset}
+    (tail : Run config checks x u) (high : Nat) : Nat :=
+  2 * fallChargesAt x (tailEvents tail high) +
+    riseChargesCap x u (recentRefKeys u.state) (tailEvents tail high) +
+    2 * riseChargesCap x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
+
+/-- The balance charges by headroom are at most those of `balanceChargesAt`. -/
+theorem balanceChargesCap_le {checks : SignatureChecks} {x u : ForkedBeaconState preset}
+    (tail : Run config checks x u) (high : Nat) :
+    balanceChargesCap tail high ≤ balanceChargesAt tail high := by
+  unfold balanceChargesCap balanceChargesAt
+  have one := riseChargesCap_le x u (recentRefKeys u.state) (tailEvents tail high)
+  have two := riseChargesCap_le x u (recentRefKeys u.state \ refKeys u.state) (tailEvents tail high)
+  omega
+
+/-- The largest balance charges by headroom that a tail observes, up to epoch `high + 1`. -/
+noncomputable def derivedBalanceChargesCap {checks : SignatureChecks} {x : ForkedBeaconState preset}
+    (high : Nat) : {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => balanceChargesCap (Run.nil : Run config checks x x) high
+  | y, .snoc pre step =>
+    if (getCurrentEpoch y.state).toNat ≤ high + 1 then
+      max (derivedBalanceChargesCap high pre) (balanceChargesCap (pre.snoc step) high)
+    else derivedBalanceChargesCap high pre
+
+/-- The observed charges by headroom are at most the observed charges of `riseChargesAt`. -/
+theorem derivedBalanceChargesCap_le {checks : SignatureChecks} {x : ForkedBeaconState preset}
+    (high : Nat) : ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      derivedBalanceChargesCap high tail ≤ derivedBalanceCharges high tail
+  | _, .nil => balanceChargesCap_le _ high
+  | _, .snoc pre step => by
+    have prior := derivedBalanceChargesCap_le high pre
+    simp only [derivedBalanceChargesCap, derivedBalanceCharges]
+    split
+    · exact max_le_max prior (balanceChargesCap_le _ high)
+    · exact prior
+
+/-- The law of `CoreBalanceLaw`, with the balance charges by headroom. -/
+def CoreBalanceLawCap (checks : SignatureChecks) (balance : ForkedBeaconState preset → Nat → Nat) :
+    Prop :=
+  ∀ {g x u : ForkedBeaconState preset}
+  (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
+  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
+  1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
+  ¬ LegacyKeyCollision shared.legacyKeys →
+  PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
+    coreBalanceDrift tail ≤ balance x high + balanceChargesCap tail high
+
+/-- **The core balance law by headroom** (pq-orbit-swarm task 494).
+
+It is `coreBalanceLaw` with each rise charged by `riseChargesCap`, through `heldKeys_rise_le_cap`.
+-/
+theorem coreBalanceLawCap {checks : SignatureChecks} :
+    CoreBalanceLawCap (preset := preset) (config := config) checks coreBalanceBudget := by
+  intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
+    inHorizon keys upgraded within
+  classical
+  have pq : .pq ≤ x.fork := upgraded
+  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
+  have tailEv : tailEvents tail high = events := by
+    simp [tailEvents, replayed, Except.toOption]
+  have inH : getCurrentEpoch u.state ≤ horizon := UInt64.le_iff_toNat_le.mpr (by omega)
+  have falls := refKeys_fall_le genesis shared tail pq caps bands delays withdrawDelay twoSlots
+    ring.seedRoom unique room inH within replayed
+  have recent := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
+    twoSlots ring.seedRoom unique room inH (recentRefKeys u.state)
+    (recentRefKeys_subset_heldRefKeys _) within replayed
+  have boundary := heldKeys_rise_le_cap genesis shared tail pq caps bands delays withdrawDelay
+    twoSlots ring.seedRoom unique room inH (recentRefKeys u.state \ refKeys u.state)
+    (Finset.sdiff_subset.trans (recentRefKeys_subset_heldRefKeys _)) within replayed
+  have filtered : ∑ k ∈ (refKeys x.state).filter (¬ SlashedAt u.state ·),
+      (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
+      ∑ k ∈ refKeys x.state, (effectiveWeight x.state k - (minWeight tail k).getD 0) :=
+    Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+  have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
+        StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
+          openingDeficitAt x (keyPosition x.state k)) =
+      fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
+        openingDeficit x := by
+    simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
+      openingDeficit]
+    ring
+  unfold coreBalanceDrift coreBalanceBudget balanceChargesCap
+  rw [tailEv]
+  omega
+
+end ChargesCap
 
 end EthLib.Consensus
