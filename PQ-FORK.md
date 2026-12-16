@@ -11,16 +11,16 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## Accountable keys stay slashable for the withdrawal delay after their votes (pq-orbit-swarm task 481)
 
-**Each accountable key's voting positions cannot withdraw before the target of each of its conflicting votes plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, at the end of the run that accepted the vote.**
-The exception is a position whose exit the PQ upgrade lowered to the fork epoch, kept as a named case in the conclusion, not a premise.
-The other accountable keys already have slashing evidence in a tail.
+**Each accountable key without slashing evidence in a tail has two conflicting votes. For each, the position that cast it under that key cannot withdraw before the vote's target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, at the end of the run that accepted the vote.**
+The exception is a position whose exit is the PQ fork epoch, as the upgrade sets for an unregistered validator. It is a visible disjunct of the conclusion (`VoteHeldToDelay`), not a premise.
+`VoteHeldToDelay` names the voting position through `Run.AcceptedAt`, so it fails for a run that accepted no such vote, as a control `example` in the module checks.
 The full period P is not covered, in either sense below. No figure here is presented as covered until pq-orbit-swarm task 459 prices the tail balance charges.
 
 **Status: proved; premises not yet witnessed (pq-orbit-swarm task 438).**
 
 `accountable_slashable_after_vote` ([WsSlashable](EthLib/Consensus/Proofs/AccountableSafetyPq/WsSlashable.lean)) holds for any two runs from a shared run from genesis, with the ring window, the cap order, `UpgradeDelayFits` and a positive delay. It needs no conflict, so it adds no hash or legacy-key alternative.
 
-- `withdrawable_of_accepted`: the target of an accepted vote is the epoch of its slot and is the previous or current epoch of the state before its block (`processBlock_attestation_checked`). The voting position is active at that target there (`isActiveAt_of_getAttestingIndices`), and the run keeps that activity to its end (`Run.activeKeptTo`), unless the upgrade lowered the exit to the fork epoch.
+- `withdrawable_of_accepted`: the target of an accepted vote is the epoch of its slot and is the previous or current epoch of the state before its block (`processBlock_attestation_checked`). The voting position is active at that target there (`isActiveAt_of_getAttestingIndices`), and the run keeps that activity to its end (`Run.activeKeptTo`), unless the exit is the fork epoch.
 - `withdrawable_of_active`: a validator active in epoch e at the end of a run from genesis has its withdrawable epoch at least e + 1 + the delay, or the far future. The exceptions of the exit order are handled in the proof: an exit with no epoch, an activation at the far future and an exit before entry cannot be active.
 - **The upgrade.** It never raises an exit: it lowers an unregistered validator's exit to `min(exit, fork epoch)` and its withdrawable epoch to `min(withdrawable, fork epoch + UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY)`, which `UpgradeDelayFits` keeps at least the delay past any vote before the fork.
 

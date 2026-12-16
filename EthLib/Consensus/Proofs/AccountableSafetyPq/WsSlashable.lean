@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
 public import EthLib.Consensus.Proofs.Transition.ActivationExitOrder
 public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
+public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 
 /-!
 # How long an accountable key stays slashable at PQ
@@ -27,7 +28,7 @@ Take a run from genesis and a validator of its end that is active in epoch `e` t
 
 Its exit is after `e`, and its withdrawable epoch is the delay after its exit, or the far future.
 
-From PQ an exit that the upgrade lowered to the fork epoch is excluded, by `fell`. -/
+From PQ, `fell` excludes an exit at the fork epoch, as the upgrade sets for an unregistered one. -/
 theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run config checks g y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
@@ -72,9 +73,26 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
       · exact absurd before.1 entered
 
 
+/-- A vote's position cannot withdraw before the delay after its target, at a run's end.
+
+The position cast the run's vote for `d` under `key`.
+
+The exception is an exit at the PQ fork epoch, as the upgrade sets for an unregistered validator. -/
+def VoteHeldToDelay {g y : ForkedBeaconState preset} (run : Run config checks g y)
+    (key : BLSPubkey) (d : AttestationData) : Prop :=
+  ∃ (i : Nat) (w : Validator), run.AcceptedAt i key d ∧ y.state.validators.data[i]? = some w ∧
+    (w.exitEpoch = config.PQ_FORK_EPOCH ∨
+      d.target.epoch.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+        w.withdrawableEpoch.toNat ∨ w.withdrawableEpoch = FAR_FUTURE_EPOCH)
+
+/-- The position in `VoteHeldToDelay` cast the vote: without an accepted vote it fails. -/
+example {g y : ForkedBeaconState preset} (run : Run config checks g y) {key : BLSPubkey}
+    {d : AttestationData} (none : ¬ run.Accepted key d) : ¬ VoteHeldToDelay run key d :=
+  fun ⟨_, _, cast, _⟩ => none (Run.accepted_of_acceptedAt cast)
+
 /-- **A position that cast an accepted vote cannot withdraw until the delay after its target.**
 
-Take a run from genesis and a vote for the data `d` that one of its blocks accepted.
+Take a run from genesis and a vote for the data `d` under `key` that one of its blocks accepted.
 
 The bound is `d.target.epoch + 1 + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or the far future.
 
@@ -85,12 +103,9 @@ theorem withdrawable_of_accepted (window : RingWindow preset) (caps : CapOrder p
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     {g y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
     (run : Run config checks g y) {key : BLSPubkey} {d : AttestationData}
-    (accepted : run.Accepted key d) :
-    ∃ (i : Nat) (w : Validator), y.state.validators.data[i]? = some w ∧
-      (w.exitEpoch ≠ config.PQ_FORK_EPOCH →
-        d.target.epoch.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-          w.withdrawableEpoch.toNat ∨ w.withdrawableEpoch = FAR_FUTURE_EPOCH) := by
-  obtain ⟨x0, y0, step, member, i, v, vote, -, -⟩ := accepted
+    (accepted : run.Accepted key d) : VoteHeldToDelay run key d := by
+  obtain ⟨x0, y0, step, member, i, v, vote, found, keyEq⟩ := accepted
+  have cast : run.AcceptedAt i.toNat key d := ⟨x0, y0, step, member, i, v, rfl, vote, found, keyEq⟩
   obtain ⟨pre, post, -⟩ := run.contains_split step member
   cases step with
   | slot ok => simp [Step.votes] at vote
@@ -118,20 +133,12 @@ theorem withdrawable_of_accepted (window : RingWindow preset) (caps : CapOrder p
     rcases kept d.target.epoch targetLe i.toNat with same | ⟨-, -, later, laterFound, laterExit⟩
     · rw [← same] at activeBefore
       obtain ⟨w, foundY, activeW⟩ := isActiveAt_eq_true_iff.mp activeBefore
-      exact ⟨i.toNat, w, foundY, fun notFell =>
-        withdrawable_of_active run genesis caps fits delay foundY activeW (fun _ => notFell)⟩
-    · exact ⟨i.toNat, later, laterFound, fun notFell => absurd laterExit notFell⟩
-
-
-/-- At a run's end, a vote's position cannot withdraw before the delay after its target.
-
-The exception is a position whose exit the PQ upgrade lowered to the fork epoch. -/
-def VoteHeldToDelay {g y : ForkedBeaconState preset} (_run : Run config checks g y)
-    (d : AttestationData) : Prop :=
-  ∃ (i : Nat) (w : Validator), y.state.validators.data[i]? = some w ∧
-    (w.exitEpoch ≠ config.PQ_FORK_EPOCH →
-      d.target.epoch.toNat + 1 + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-        w.withdrawableEpoch.toNat ∨ w.withdrawableEpoch = FAR_FUTURE_EPOCH)
+      refine ⟨i.toNat, w, cast, foundY, ?_⟩
+      by_cases atFork : w.exitEpoch = config.PQ_FORK_EPOCH
+      · exact .inl atFork
+      · exact .inr (withdrawable_of_active run genesis caps fits delay foundY activeW
+          (fun _ => atFork))
+    · exact ⟨i.toNat, later, cast, laterFound, .inl laterExit⟩
 
 /-- **Each accountable key stays slashable for the delay after its conflicting votes.**
 
@@ -141,7 +148,7 @@ Each vote's position cannot withdraw before its target, one epoch and the withdr
 
 That holds at the end of the run that accepted the vote.
 
-The exception is an exit the PQ upgrade lowered to the fork epoch (`VoteHeldToDelay`). -/
+The exception is an exit at the PQ fork epoch, as the upgrade sets for an unregistered validator. -/
 theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -151,13 +158,15 @@ theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : Ca
     (right : Run config checks x b) :
     ∀ k ∈ accountableKeys shared left right,
       (∃ d₁ d₂, isSlashableAttestationData d₁ d₂ = true ∧
-        (VoteHeldToDelay (shared.append left) d₁ ∨ VoteHeldToDelay (shared.append right) d₁) ∧
-        (VoteHeldToDelay (shared.append left) d₂ ∨ VoteHeldToDelay (shared.append right) d₂)) ∨
+        (VoteHeldToDelay (shared.append left) k d₁ ∨
+          VoteHeldToDelay (shared.append right) k d₁) ∧
+        (VoteHeldToDelay (shared.append left) k d₂ ∨
+          VoteHeldToDelay (shared.append right) k d₂)) ∨
       left.SlashingEvidence k ∨ right.SlashingEvidence k := by
   classical
   intro k member
   have held : ∀ {y : ForkedBeaconState preset} (run : Run config checks g y) {d : AttestationData},
-      run.Accepted k d → VoteHeldToDelay run d := fun run _ accepted =>
+      run.Accepted k d → VoteHeldToDelay run k d := fun run _ accepted =>
     withdrawable_of_accepted window caps fits delay apart genesis run accepted
   rcases (Finset.mem_filter.mp member).2 with ⟨d₁, d₂, one, two, slashable⟩ | evidence | evidence
   · refine .inl ⟨d₁, d₂, slashable, ?_, ?_⟩

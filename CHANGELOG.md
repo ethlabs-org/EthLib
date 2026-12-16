@@ -11,7 +11,7 @@ Not yet released.
 
 pq-orbit-swarm task 481.
 
-- New: `accountable_slashable_after_vote` (`Proofs/AccountableSafetyPq/WsSlashable.lean`): each accountable key has a slashable vote pair whose voting positions cannot withdraw before each vote's target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, at the end of the run that accepted it, or slashing evidence in a tail. The exception is an exit the PQ upgrade lowered to the fork epoch (`VoteHeldToDelay`).
+- New: `accountable_slashable_after_vote` (`Proofs/AccountableSafetyPq/WsSlashable.lean`): each accountable key has slashing evidence in a tail, or a slashable vote pair. For each vote, the position that cast it under the key cannot withdraw before its target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, at the end of the run that accepted it, or its exit is the PQ fork epoch (`VoteHeldToDelay`).
 - New: `withdrawable_of_accepted`, `withdrawable_of_active` and the mainnet room `fullPeriodRoom_mainnet`.
 - No existing statement changes.
 
