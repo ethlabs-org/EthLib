@@ -905,4 +905,24 @@ theorem applyPendingDeposit_appended_not_withdrawn {f : Fork} {s t : BeaconState
           exact absurd (by omega) other
         · rw [none_s] at found; cases found
 
+/-- **A pending deposit keeps each validator already in the registry.**
+
+A known key raises only a balance.
+
+A new key appends one validator, which can then exit at once. -/
+theorem applyPendingDeposit_validator_below {f : Fork} {s t : BeaconState preset f}
+    {deposit : PendingDeposit} (computed : applyPendingDeposit config checks s deposit = .ok t)
+    {i : ℕ} (below : i < s.validators.data.size) :
+    t.validators.data[i]? = s.validators.data[i]? := by
+  cases hf : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials with
+  | some j => rw [(applyPendingDeposit_known hf computed).2]
+  | none =>
+    rcases applyPendingDeposit_new_cases hf computed with rfl | ⟨-, added, addedOk, outcome⟩
+    · rfl
+    rcases outcome with rfl | ⟨index, validator, withdrawable, -, position, read, -, written⟩
+    · rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push_lt below,
+        Array.getElem?_eq_getElem below]
+    · rw [(exitAtOnce_spec addedOk position read written).1, Array.getElem?_push_lt below,
+        Array.getElem?_eq_getElem below]
+
 end EthLib.Consensus.Models.Network
