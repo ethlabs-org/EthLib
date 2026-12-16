@@ -13,7 +13,26 @@ pq-orbit-swarm task 484. No existing statement changes.
 
 - New (`Proofs/AccountableSafetyPq/WindowExits.lean`): `coreEntryLimitAt_le_exitCapAt`, `Run.CoreLedger.limitSum_le_of_ceiling`, `coreMembershipBudgetPqAt`, `TailCeiling`, `TailCeiling.rates`, `CoreMembershipLawPqAt`, `leavingBooked_le_caps`, `Run.CoreLedger.entries_le_budgetAt`, `coreMembershipDrift_le_of_laterAt`, `coreMembershipLawPqAt`, `tailCeiling_pinCoreTotal`, `WindowCeiling` and `windowCeiling_pinCoreTotal`.
 - New: `derivedDrift_le_of_splits`, `derivedDrift_le_coreDriftAt` and `accountableDriftBoundPqAt` (`AccountableBound.lean`); `directChargesPqAt`, `directObservedPqAt`, `accountable_share_directAt` and `churnShortfallAt` (`WsPeriod.lean`); `xTermsPqAt`, `accountable_of_certifiedWindowPqAt` and the mainnet rows `ceilingMainnet`, `certifiedAtMainnet`, `certifiedAtMainnet_rows` and `certified_32_mainnet` (`WsCertified.lean`).
-- `coreMembershipLawPq`, `coreMembershipDrift_le_of_later`, `leavingBooked_le` and `accountable_share_direct` are now proved from the ceiling forms at `pinCoreTotal`.
+- New: `coreMembershipLawPq_of_lawPqAt`, which gives back `CoreMembershipLawPq` from the law at `A = pinCoreTotal`.
+
+### The departure churns count from each queue's opening epoch
+
+pq-orbit-swarm task 483.
+
+- Changed: `DepartureQueueTrace.earliest_le` (`Proofs/Transition/DepartureQueue/Trace.lean`) is public.
+  Its statement does not change.
+- New: `trace_window_selected_open_le` (`Proofs/ForkChoice/FastConfirmation/ExitReserveBound.lean`): a trace's selected calls in a window fit its churn from the queue's opening epoch.
+- New in `Proofs/AccountableSafetyPq/WindowExits.lean`:
+  - `Run.windowBookings_le_open`: the tail's bookings in a window fit each queue's churn from its opening, for any churns that bound the tail's churn reads.
+    `Run.pinChurnRates` gives the PQ churns as such bounds.
+  - `openExitEpoch`, `openConsolidationEpoch`, `coreMembershipBudgetPqNet` and `coreMembershipBudgetPqNet_le` (the net budget is at most `coreMembershipBudgetPq`).
+  - `CoreMembershipLawPqNet` and its proof `coreMembershipLawPqNet`, through `leavingBooked_le_open` and `coreMembershipDrift_le_of_later_net`.
+- New in `Proofs/AccountableSafetyPq/AccountableBound.lean`: `CoreMembershipLawPqWith`, `coreDriftWith`, `AccountableDriftBoundPqWith`, `derivedDrift_le_coreDriftWith`, `accountableDriftBoundPqWith_of_laws` and `accountableDriftBoundPqNet`.
+- New in `Proofs/AccountableSafetyPq/WsPeriod.lean`: `directChargesPqNet`, `directChargesPqNet_le` and `accountable_share_direct_net`.
+- New module `Proofs/AccountableSafetyPq/QueueCredit.lean`: `directChargesPq_eq_net_add_credit`, `queueCredit_mainnet` and `queueOverfill_mainnet`.
+- Changed: `Run.windowExitsPartials_le_of_charges`, `leavingBooked_le`, `coreMembershipDrift_le_of_later`, `coreMembershipLawPq`, `derivedDrift_le_coreDrift`, `accountableDriftBoundPq_of_laws` and `accountable_share_direct` now follow from the new forms.
+  Their statements do not change.
+- Changed: the docstrings of `Run.windowExitsPartials_le_of_charges` and `Run.windowExitsPartials_le_of_two` say that their partial-withdrawal terms read an existential trace, which the statements do not tie to the run.
 
 ### The weak subjectivity window that a PQ state certifies
 
