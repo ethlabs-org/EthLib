@@ -526,4 +526,59 @@ theorem Run.windowQueuedCoreExitStake_le_pin {g : ForkedBeaconState preset} {for
       exact fun _ ok => pinCoreTotal_bounds genesis caps fits late pre ok)
     XE XC inherited high r rise
 
+/-- The bound on the core exits queued at `x`, at a ceiling `A`, a carry `X` and a rise `R`.
+
+The held epochs are read to the later queue opening, which is no earlier than its stored epoch. -/
+def queueBoundAt (x : ForkedBeaconState preset) (A : Gwei) (X R : Nat) : Nat :=
+  2 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
+    (max (openExitEpoch x) (openConsolidationEpoch x) - (getCurrentEpoch x.state).toNat) *
+      (exitCapAt config preset A + consolidationCapAt config preset A) + X + R
+
+/-- **The queue bound at a ceiling `A`, for a PQ state of a run from genesis.**
+
+The rise `r` of all of `x`'s current and next core positions sums to at most `R`. -/
+theorem Run.windowQueuedCoreExitStake_le_queueBoundAt {g x : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (caps : CapOrder preset) (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) (order : ExitChurnOrder config)
+    (upgraded : PqInSharedPrefix x) (shared : Run config checks g x)
+    (clear : NoLegacyKeyCollision shared) (A : Gwei)
+    (totals : ∀ {a b : ForkedBeaconState preset} (step : Step config checks a b),
+      shared.Contains step → .pq ≤ a.fork →
+        ∀ total, getTotalActiveBalance a.state = .ok total → total.toNat ≤ A.toNat)
+    (XE XC : ℕ)
+    (inherited : UpgradeQueuesCarry shared (exitCapAt config preset A)
+      (consolidationCapAt config preset A) XE XC)
+    (r : ValidatorIndex → ℕ) (R : ℕ)
+    (rise : ∀ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
+        heldCore upgraded x.state (getCurrentEpoch x.state + 1),
+      ∀ charge ∈ shared.departureCharges, charge.index = v.toNat →
+        positionWeight x.state v ≤ charge.amount + r v)
+    (riseSum : ∑ v ∈ heldCore upgraded x.state (getCurrentEpoch x.state) ∪
+        heldCore upgraded x.state (getCurrentEpoch x.state + 1), r v ≤ R)
+    (high : Nat) :
+    windowQueuedCoreExitStake x high ≤ queueBoundAt (config := config) x A (XE + XC) R := by
+  classical
+  obtain ⟨fork, x⟩ := x
+  have pq : .pq ≤ fork := upgraded
+  have electra : Fork.pectra ≤ fork := Nat.le_trans (by decide) pq
+  have bound := Run.windowQueuedCoreExitStake_le_ceiling genesis caps window twoSlots order pq
+    shared clear A totals XE XC inherited high r
+    (fun v member => rise v (Finset.mem_filter.mp member).1)
+  -- The queued positions are core positions, and each stored epoch is at most its opening.
+  have subset : ∑ v ∈ queuedCorePositions pq x high, r v ≤ R :=
+    (Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)).trans riseSum
+  have held := Nat.mul_le_mul_right
+    (exitCapAt config preset A + consolidationCapAt config preset A)
+    (show max (x.earliestExitEpoch (Nat.le_trans (by decide) pq)).toNat
+        (x.earliestConsolidationEpoch (Nat.le_trans (by decide) pq)).toNat -
+        (getCurrentEpoch x).toNat ≤
+      max (openExitEpoch ⟨fork, x⟩) (openConsolidationEpoch ⟨fork, x⟩) -
+        (getCurrentEpoch x).toNat by
+      unfold openExitEpoch openConsolidationEpoch
+      simp only [electra, ↓reduceDIte]
+      omega)
+  unfold queueBoundAt
+  dsimp only at riseSum ⊢
+  omega
+
 end EthLib.Consensus.DirectSafety
