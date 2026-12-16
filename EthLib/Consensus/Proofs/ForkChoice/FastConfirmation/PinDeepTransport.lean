@@ -1303,4 +1303,32 @@ theorem _root_.EthLib.Consensus.Run.crossSum_le_pinPartialPaid {x y : ForkedBeac
     · simp only [Run.crossSum, Run.lastEpochPaid, cross, ↓reduceIte, Nat.add_zero, split]
       split at ih <;> split <;> omega
 
+/-- A run's crossing sums add over its two parts. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_append
+    (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    {x m y : ForkedBeaconState preset} (pre : Run config checks x m)
+    (tail : Run config checks m y) :
+    (pre.append tail).crossSum f = pre.crossSum f + tail.crossSum f := by
+  induction tail with
+  | nil => simp [Run.append, Run.crossSum]
+  | snoc tail step ih => simp only [Run.append, Run.crossSum, ih, Nat.add_assoc]
+
+/-- A run crosses at most as many epochs as its epoch rises. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_one_le {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) :
+    run.crossSum (fun _ _ => 1) ≤
+      (getCurrentEpoch y.state).toNat - (getCurrentEpoch x.state).toNat := by
+  induction run with
+  | nil => simp [Run.crossSum]
+  | @snoc middle last pre step ih =>
+    have first := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps pre.chainSteps)
+    have forward := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (.single step.chainStep))
+    simp only [Run.crossSum]
+    split
+    · rename_i cross
+      have := UInt64.lt_iff_toNat_lt.mp cross
+      omega
+    · omega
+
 end EthLib.Consensus.Models.Network
