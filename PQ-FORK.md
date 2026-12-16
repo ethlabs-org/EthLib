@@ -25,7 +25,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 Each epoch's penalty debits are priced at the bound through that epoch, not at the bound at the tail's end (`Run.penaltyDebits_leak`, `Run.leakPenaltyPrice`). **This replaces task 459's price, which charged every epoch at the final score `bound + 4n`.** Over a window-long leak a capped key now pays `∑_{e ≤ W} MAX · 4e / (4 · 2^24)`, 45.19 ETH at W = 860, against 90.28 ETH under task 459's price (`leakPerKey_mainnet`). A tail with at most `L` leak epochs is priced by `leakPenaltySum … n L`, which charges epoch `e` at `bound + 4 · min (e + 1, L)` (`Run.leakPenaltyPrice_le`), the worst placement for this bound.
 
-The bound is scalar and has no recovery: after a leak ends, the bound stays at `4L` although the scores fall. It also charges every reference key, whether or not it missed the target. pq-orbit-swarm task 499 charges only the keys that miss, each at its own leak count, and a recovery-aware bound with the eligibility invariant it needs.
+The bound is scalar and has no recovery: after a leak ends, the bound stays at `4L` although the scores fall. It also charges every reference key, whether or not it missed the target. pq-orbit-swarm task 499 charges only the keys that miss, with a recovery-aware bound ([entry](#inactivity-is-charged-per-key-pq-orbit-swarm-task-499)).
 
 ### The headline
 
@@ -51,7 +51,7 @@ The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at m
 | capped ring (U = 10, W = 860), longest leak within the worst-placement budget (`leakTolerance_mainnet`) | 51 epochs | 809,778 |
 | 32 ETH orbit (U = 1,036, W = 967), no leak epoch (`tailChargesRowOrbit_mainnet`) | about 4,846,563 | 371,506 ✗ |
 
-`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it.
+`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it ([entry](#inactivity-is-charged-per-key-pq-orbit-swarm-task-499)).
 
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Those values come from the reference registry, which does not bound later candidates, so every row is conditional on them. The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10, and at U = 16 it is 49 epochs (`tailChargesRowSeats_mainnet`).
 
@@ -68,6 +68,43 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 
 - `rise_pendingDeposits_processed`: before, it ended with `∀ U, notWithdrawn U → ∑ i ∈ U, credit i ≤ processed`; now it ends with that conjunct and `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY → ∀ U, notWithdrawn U → ∑ i ∈ U, credit i + balancesFrom s.validators.data.size t ≤ processed`. The delay premise enters only the new conjunct.
 
+
+## Inactivity is charged per key (pq-orbit-swarm task 499)
+
+**Status: the headline has a sibling that charges each key its own inactivity penalties, and the capped ring's rows are decided in Lean.** The capped ring is covered with no leak. It tolerates a leak of 253 epochs if every key misses the target. It covers a window-long leak if at most about 11.6% of the keys miss. All of this holds only if T and U hold at each state that splits the tail, and no key is newly slashed. Everything is in `AccountableSafetyPq/InactivityPerKey.lean`; no existing statement changes.
+
+### Each key pays its own entry
+
+A rewards pass's penalty debits over a set of positions are at most the flag price, the orbit's uplift, and each position's entry of `get_inactivity_penalty_deltas` (`passPenalties_le_pq_entries`, `passPenalties_le_priced_entries`). `Step.inactivityPenalty j` reads that entry at the state after the epoch's justification and score update; `Run.inactivityPenalties S` sums it over a run. A run's penalty debits are at most the flag price per epoch crossed (`Run.flagsPrice`) plus `Run.inactivityPenalties S` (`Run.penaltyDebits_inactivity`). This needs no score bound at `x` and no relation between the recovery rate and the bias.
+
+### The score bound recovers
+
+`Run.scoreBound j start` adds `INACTIVITY_SCORE_BIAS` in a leak epoch and takes off `INACTIVITY_SCORE_RECOVERY_RATE − INACTIVITY_SCORE_BIAS` in an epoch without a leak in which `j` is eligible (`Step.recovers`); otherwise it is unchanged (`Run.scoreAt_le_scoreBound`). An ineligible epoch keeps the bound, so no eligibility invariant is needed. A validator added on the run starts at 0: `add_validator_to_registry` sets its score at pq-orbit ca2ef0242 `pq/beacon-chain.md` line 2613.
+
+A key that hits the target in an epoch pays no inactivity penalty for it; one that misses pays at most `MAX_EFFECTIVE_BALANCE_ELECTRA · scoreBound / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)` (`Step.inactivityPenalty_le`). Over a tail whose leak lasts its first `L` epochs, after which the key is eligible, that bound follows `leakScheduleScore` (`Run.scoreBound_le_schedule`, `Run.inactivityPenalty_le_schedule`). **The leak-at-start schedule is assumed, not proved the worst placement.** `Run.inactivityPenalties_le_missing` prices a set of positions at the number that miss times one key's price on the schedule.
+
+### The headline
+
+`Run.balanceChargesCap_le_perKey` is `Run.balanceChargesCap_le_priced` with the inactivity charged per key. It charges the flag price per epoch for `refKeys x` and the recent keys at the end. It adds `Run.inactivityPenalties` over the positions of `refKeys x` and of the recent keys inside `x`. The slashing charges, the window term and the observed terms are as there. The rise side keeps the landed headroom form.
+
+### Mainnet rows
+
+The rows price task 494's capped reference state at W = 860 and U = 10, with the scores 0 at `x`. A key misses the target in every epoch or hits it in every epoch; `fall` of the 7,168 reference keys and `rise` of the 14,336 recent keys miss. `perKeyRowMainnet U n L fall rise` is twice the per-epoch flag price and the missing keys' schedule price on the fall side, plus three times those and the window term on the rise side.
+
+| row | twice the per-key price fits | room (ETH) |
+|---|---|---|
+| no leak epoch | at 210,031 ETH | 809,778 ✓ |
+| every key misses (7,168 and 14,336) | up to a 253-epoch leak, not 254 | 809,778 |
+| half miss (3,584 and 7,168) | up to 358 epochs, not 359 | 809,778 |
+| a quarter miss (1,792 and 3,584) | up to 506 epochs, not 507 | 809,778 |
+| a tenth miss (717 and 1,434) | through a window-long leak of 860 epochs | 809,778 ✓ |
+| 829 and 1,658 miss (11.57%) | through a window-long leak; not with 830 and 1,659 | 809,778 |
+
+`perKeyRow_mainnet` and `perKeyCrossover_mainnet` decide these in Lean. A capped key missing through a window-long leak pays 45.19 ETH, as in `leakPerKey_mainnet`; through a 253-epoch leak at the start it pays 5.21 ETH, since the score recovers afterwards.
+
+These figures are below the 827 epochs that pq-orbit-swarm task 505 aims at. The headline charges each missing key on both sides, twice as a fall and three times as a rise through the rise's headroom form. So the inactivity weighs on 2 · 7,168 + 3 · 14,336 key-weights. The bound gives no tolerance beyond these figures until the rise side is priced per key, in pq-orbit-swarm task 505.
+
+Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, as in task 494, and on no newly slashed key. No Lean statement yet instantiates the headline at the reference state (pq-orbit-swarm task 501).
 
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 

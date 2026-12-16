@@ -1025,16 +1025,6 @@ def Run.flagsPrice {checks : SignatureChecks} {x y : ForkedBeaconState preset}
       (U - 1) * flagPenaltyPrice preset
         (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T)
 
-/-- **`Run.inactivityPenalties` grows with the positions.** -/
-theorem Run.inactivityPenalties_mono {checks : SignatureChecks} {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) {S S' : Finset Nat} (sub : S ⊆ S') :
-    run.inactivityPenalties S ≤ run.inactivityPenalties S' := by
-  induction run with
-  | nil => exact Nat.le_refl _
-  | snoc pre step ih =>
-    simp only [Run.inactivityPenalties, Run.stepSum] at ih ⊢
-    exact Nat.add_le_add ih (Finset.sum_le_sum_of_subset sub)
-
 open DirectSafety.Apriori.Internal in
 /-- **`Run.penalties_positions_le` charging inactivity per key:** the penalties of positions `P`.
 
@@ -1154,25 +1144,9 @@ theorem Run.penalties_keys_le_inactivity {checks : SignatureChecks}
 open DirectSafety.Apriori.Internal Cryptography.Bls in
 /-- **The headline, from PQ, charging inactivity per key: a tail's balance charges by headroom.**
 
-It is `Run.balanceChargesCap_le_priced` with each key's own inactivity penalties.
+It is `Run.balanceChargesCap_le_priced` with the flag price per epoch and each key's own penalties.
 
-The tail runs from `x`, on a run from genesis, to `u` within the horizon `high + 1`.
-
-It ends short of half a slashings vector after `x`.
-
-At each state that splits it the base-reward total is at least `T`.
-
-There a seat has at most `U` candidates.
-
-Then twice the falls and three times the rises are at most:
-
-- the flag price (`Run.flagsPrice`) of `refKeys x` and of the recent keys at `u`;
-- the inactivity penalties (`Run.inactivityPenalties`) of those keys' positions;
-- one slashing charge per newly slashed position, for each;
-- the observed partials of those keys, their headroom (`headroomOf`) and their opening deficit;
-- the window term of each recent key.
-
-No score bound at `x` and no relation between the recovery rate and the bias is assumed. -/
+Those cover `refKeys x` and the recent keys inside `x`, and need no score bound at `x`. -/
 theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
     {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
@@ -1198,7 +1172,9 @@ theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf x (refKeys x.state) events) +
         3 * (tail.flagsPrice (recentRefKeys u.state).card T U +
-          tail.inactivityPenalties ((recentRefKeys u.state).image (keyPosition u.state)) +
+          tail.inactivityPenalties (((recentRefKeys u.state).filter
+            (fun k => keyPosition u.state k < x.state.validators.data.size)).image
+              (keyPosition u.state)) +
           (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
             preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
           partialsOf u (recentRefKeys u.state) events +
@@ -1270,12 +1246,6 @@ theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
         simp only [recentRefKeys, Finset.mem_filter] at inR
         exact inR.2 ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? read), key, marked⟩)
     positive floor uplift
-  have riseIn : tail.inactivityPenalties
-        (((recentRefKeys u.state).filter
-          (fun k => keyPosition u.state k < x.state.validators.data.size)).image
-            (keyPosition u.state)) ≤
-      tail.inactivityPenalties ((recentRefKeys u.state).image (keyPosition u.state)) :=
-    tail.inactivityPenalties_mono (Finset.image_subset_image (Finset.filter_subset _ _))
   have windowSum : ∑ k ∈ (recentRefKeys u.state), StakeFall.windowTerm preset =
       (recentRefKeys u.state).card * StakeFall.windowTerm preset := by
     rw [Finset.sum_const, smul_eq_mul]
@@ -1285,6 +1255,159 @@ theorem Run.balanceChargesCap_le_perKey {checks : SignatureChecks}
   simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
   omega
 
+/-- **From PQ, the inactivity penalties of positions `S` inside `x`, of which those in `M` miss.**
+
+Those in `M` start at most at `start` and follow the leak-at-start schedule.
+
+The others hit the target in every epoch the run crosses.
+
+So the run charges `S` at most `M.card` times one key's price on that schedule. -/
+theorem Run.inactivityPenalties_le_missing {checks : SignatureChecks}
+    {g x y : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (history : Run config checks g x) (caps : CapOrder preset) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (recovers : config.INACTIVITY_SCORE_BIAS.toNat ≤ config.INACTIVITY_SCORE_RECOVERY_RATE.toNat)
+    (run : Run config checks x y) (S M : Finset Nat) (sub : M ⊆ S) (start L : Nat)
+    (inside : ∀ j ∈ S, j < x.state.validators.data.size)
+    (scored : ∀ j ∈ M, ∀ (altair : .altair ≤ x.fork) score,
+      (x.state.inactivityScores altair).data[j]? = some score → score.toNat ≤ start)
+    (leaks : ∀ {m z : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m z) (rest : Run config checks z y),
+      run = (pre.snoc step).append rest → Step.leakEpoch step = 1 → epochAt m - epochAt x < L)
+    (recovering : ∀ j ∈ M, ∀ {m z : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m z) (rest : Run config checks z y),
+      run = (pre.snoc step).append rest → epochAt z = epochAt m + 1 →
+        L ≤ epochAt m - epochAt x → Step.leakEpoch step ≠ 1 → Step.recovers j step)
+    (hits : ∀ j ∈ S \ M, ∀ {m z : ForkedBeaconState preset} (pre : Run config checks x m)
+      (step : Step config checks m z) (rest : Run config checks z y),
+      run = (pre.snoc step).append rest → epochAt z = epochAt m + 1 → Step.hits j step) :
+    run.inactivityPenalties S ≤
+      M.card * ∑ t ∈ Finset.range (epochAt y - epochAt x),
+        preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * leakScheduleScore config start L (t + 1) /
+          inactivityQuotient preset config := by
+  have swap : ∀ {z : ForkedBeaconState preset} (r : Run config checks x z),
+      r.inactivityPenalties S =
+        ∑ j ∈ S, Run.stepSum (fun _ _ step => Step.inactivityPenalty j step) r := by
+    intro z r
+    induction r with
+    | nil => simp [Run.inactivityPenalties, Run.stepSum]
+    | snoc pre step ih =>
+      simp only [Run.inactivityPenalties, Run.stepSum] at ih ⊢
+      rw [ih, Finset.sum_add_distrib]
+  rw [swap, ← Finset.sum_sdiff sub]
+  have paid : ∑ j ∈ S \ M, Run.stepSum (fun _ _ step => Step.inactivityPenalty j step) run = 0 :=
+    Finset.sum_eq_zero fun j member =>
+      Run.inactivityPenalty_eq_zero_of_hits genesis history caps pq lookahead recovers run j
+        (inside j (Finset.mem_sdiff.mp member).1) (hits j member)
+  rw [paid, Nat.zero_add, ← smul_eq_mul, ← Finset.sum_const]
+  exact Finset.sum_le_sum fun j member =>
+    Run.inactivityPenalty_le_schedule genesis history caps pq lookahead recovers run j start L
+      (inside j (sub member)) (scored j member) leaks (recovering j member)
+
 end Penalties
+
+/-! ## The mainnet rows, charging inactivity per key
+
+They price the capped ring of `tailChargesRow_mainnet` at W = 860, charging only missing keys.
+
+Each row is conditional on `floor` and `uplift` at each split state, and on no newly slashed key. -/
+
+section Rows
+
+-- The reference state has 7,168 reference keys, 14,336 recent keys, a floor of 34M ETH and U = 10.
+
+-- Its scores are 0, and it has no partials, headroom or deficit.
+
+-- The leak lasts the tail's first `L` epochs (`leakScheduleScore`); that schedule is assumed.
+
+-- A key that misses the target misses it in every epoch; the others hit it in every epoch.
+
+-- Each missing key pays one key's schedule price (`Run.inactivityPenalties_le_missing`).
+
+-- The rise side keeps the headroom form, so the tolerance stays short of pq-orbit-swarm task 505.
+
+/-- One key's price on the leak-at-start schedule over `n` epochs, from epoch `e` at score `s`.
+
+It is the recursion the kernel evaluates. -/
+def leakScheduleRec (preset : Preset) (config : Config) (L : Nat) : Nat → Nat → Nat → Nat
+  | 0, _, _ => 0
+  | n + 1, e, s =>
+    let next := if e < L then s + config.INACTIVITY_SCORE_BIAS.toNat
+      else s - (config.INACTIVITY_SCORE_RECOVERY_RATE.toNat - config.INACTIVITY_SCORE_BIAS.toNat)
+    preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat * next / inactivityQuotient preset config +
+      leakScheduleRec preset config L n (e + 1) next
+
+theorem leakSchedule_sum_eq_rec (preset : Preset) (config : Config) (start L n e : Nat) :
+    ∑ t ∈ Finset.range n, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+        leakScheduleScore config start L (e + t + 1) / inactivityQuotient preset config =
+      leakScheduleRec preset config L n e (leakScheduleScore config start L e) := by
+  induction n generalizing e with
+  | zero => rfl
+  | succ n ih =>
+    rw [Finset.sum_range_succ', leakScheduleRec]
+    have shift : ∀ t, e + (t + 1) + 1 = (e + 1) + t + 1 := fun t => by omega
+    simp only [shift, Nat.add_zero, ih (e + 1)]
+    rw [Nat.add_comm]
+    rfl
+
+/-- One capped key's price over `n` epochs on mainnet, its leak the first `L`, from score 0. -/
+def leakKeyMainnet (n L : Nat) : Nat :=
+  leakScheduleRec Preset.mainnet Config.mainnet L n 0 0
+
+theorem leakKeyMainnet_eq (n L : Nat) :
+    ∑ t ∈ Finset.range n, Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat *
+        leakScheduleScore Config.mainnet 0 L (t + 1) / inactivityQuotient Preset.mainnet
+          Config.mainnet =
+      leakKeyMainnet n L := by
+  simpa [leakKeyMainnet, leakScheduleScore] using
+    leakSchedule_sum_eq_rec Preset.mainnet Config.mainnet 0 L n 0
+
+/-- **The per-key headline's price on mainnet over `n` epochs.**
+
+Twice the falls of 7,168 keys, `fall` of them missing.
+
+Three times the rises of 14,336 keys, `rise` of them missing, with their window term.
+
+The orbit is priced at the cap with `U` candidates a seat. -/
+def perKeyRowMainnet (U n L fall rise : Nat) : Nat :=
+  2 * (n * flagRowMainnet U 7168 + fall * leakKeyMainnet n L) +
+    3 * (n * flagRowMainnet U 14336 + rise * leakKeyMainnet n L +
+      14336 * StakeFall.windowTerm Preset.mainnet)
+
+/-- **The capped ring's per-key rows: no leak, and the leak each share of missing keys tolerates.**
+
+Twice the price fits the W = 860 room of 809,778 ETH at 210,031 ETH with no leak.
+
+With every key, a half, a quarter or a tenth missing, it fits up to 253, 358, 506 and 860 epochs.
+
+One more epoch exceeds it, except at a tenth, where 860 epochs are the whole window. -/
+theorem perKeyRow_mainnet :
+    2 * perKeyRowMainnet 10 860 0 7168 14336 = 210031294546120 ∧
+      2 * perKeyRowMainnet 10 860 253 7168 14336 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 254 7168 14336 ∧
+      2 * perKeyRowMainnet 10 860 358 3584 7168 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 359 3584 7168 ∧
+      2 * perKeyRowMainnet 10 860 506 1792 3584 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 507 1792 3584 ∧
+      2 * perKeyRowMainnet 10 860 860 717 1434 ≤ 809778 * 10 ^ 9 := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [perKeyRowMainnet, one, two, leakKeyMainnet]
+  decide +kernel
+
+/-- **The share of missing keys a window-long leak tolerates: about 11.6%.**
+
+Let 1,658 of the 14,336 recent keys and 829 of the 7,168 reference keys miss.
+
+Then twice the price fits the room through 860 leak epochs.
+
+With 1,659 and 830 it does not. -/
+theorem perKeyCrossover_mainnet :
+    2 * perKeyRowMainnet 10 860 860 829 1658 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * perKeyRowMainnet 10 860 860 830 1659 := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [perKeyRowMainnet, one, two, leakKeyMainnet]
+  decide +kernel
+
+end Rows
 
 end EthLib.Consensus

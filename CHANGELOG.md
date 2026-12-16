@@ -7,6 +7,18 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Inactivity charged per key
+
+pq-orbit-swarm task 499. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/InactivityPerKey.lean`:
+  - Score bound: `Step.recovers`, `processInactivityUpdates_scoreAt`, `Run.scoreBound`, `epochAt_eq_of_not_last` and `Run.scoreAt_le_scoreBound`: a key's score gains the bias in a leak epoch and loses the recovery rate less the bias in an epoch without a leak in which it is eligible.
+  - Per-key debits: `inactivityEntryAt`, `Step.inactivityPenalty`, `Run.inactivityPenalties`, `passPenalties_le_priced_entries`, `epochReplay_penaltyDebits_entries` and `Run.penaltyDebits_inactivity`: a run's penalty debits are the flag price per epoch plus each key's entry of `get_inactivity_penalty_deltas`.
+  - Bridge and schedule: `Run.passScore_le_scoreBound`, `Step.hits`, `Step.inactivityPenalty_le`, `leakScheduleScore`, `Run.scoreBound_le_schedule`, `Run.inactivityPenalty_le_schedule`, `Run.inactivityPenalty_eq_zero_of_hits` and `Run.inactivityPenalties_le_missing`: a key that hits pays nothing, and one that misses pays at most its price on the leak-at-start schedule, which is assumed.
+  - Headline: `Run.flagsPrice`, `Run.penalties_sum_le_slashed_inactivity`, `Run.penalties_positions_le_inactivity`, `Run.penalties_keys_le_inactivity` and `Run.balanceChargesCap_le_perKey`.
+  - Rows: `leakScheduleRec`, `leakSchedule_sum_eq_rec`, `leakKeyMainnet`, `leakKeyMainnet_eq`, `perKeyRowMainnet`, `perKeyRow_mainnet` and `perKeyCrossover_mainnet`.
+- New: `processEpoch_scoreAt_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`) and `passPenalties_le_pq_entries` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
+
 ### The tail balance charges priced a priori
 
 pq-orbit-swarm task 494.
