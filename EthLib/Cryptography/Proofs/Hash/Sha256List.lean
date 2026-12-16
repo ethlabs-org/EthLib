@@ -97,7 +97,11 @@ It has four parts, in order:
 - The message itself, of `l` bits.
 - The byte `0b10000000`: the bit 1, then seven zero bits, since `l` is a multiple of 8.
 - The fewest zero bits that bring the size to 448 modulo 512.
-- The 64-bit block that holds `l`, big-endian, which completes the last 512-bit block.
+- The low 64 bits of `l`, big-endian, which complete the last 512-bit block.
+
+FIPS 180-4 §6.2 specifies messages shorter than 2^64 bits.
+
+Equality with the library hash holds for every `ByteArray`.
 -/
 def padList (message : List UInt8) : List UInt8 :=
   message ++ 0x80 :: (List.replicate (Padding.paddingZeros BLOCK_SIZE_BYTES 8 message.length) 0 ++
