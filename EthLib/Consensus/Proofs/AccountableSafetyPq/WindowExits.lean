@@ -3795,4 +3795,102 @@ theorem disjoint_of_keys {post one : Finset ValidatorIndex} {keys keys' : Finset
   Finset.disjoint_left.mpr fun v inPost inOne =>
     Finset.disjoint_left.mp apart (inKeys v inPost) (inKeys' v inOne)
 
+open Classical in
+/-- **Leaving keys split into `x`'s next keys, `x`'s other recent keys, and admitted keys.**
+
+Take keys outside `y`'s reference keys, each a next or recent key of `x` or a boundary key of `y`.
+
+Those in `x`'s next core stay as a sum, for `departedNext_sum_le`.
+
+Other recent keys of `x` cost at most their stake at `x`.
+
+The rest are boundary keys that `x` did not hold.
+
+Each is booked in the window or popped, by `boundaryAdmitted_cases`. -/
+theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    {churn : ℕ} {long : List (BeaconState preset fork)}
+    (ledgerTail : Run.CoreLedger pq tail y churn long) (leaving : Finset BLSPubkey)
+    (kinds : ∀ k ∈ leaving, k ∈ nextRefKeys x ∨ k ∈ recentRefKeys x ∨
+      k ∈ recentRefKeys y \ refKeys y) :
+    ∑ k ∈ leaving, (minWeight tail k).getD 0 ≤
+      ∑ k ∈ leaving.filter (· ∈ nextRefKeys x), (minWeight tail k).getD 0 +
+      Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) +
+      ∑ k ∈ leaving.filter (fun k => ∃ v i, ∃ hi : i < long.length,
+          v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH →
+              (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
+      ∑ k ∈ leaving.filter (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+          ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
+        (minWeight tail k).getD 0 := by
+  classical
+  set f := fun k => (minWeight tail k).getD 0
+  let N := leaving.filter (· ∈ nextRefKeys x)
+  let R := leaving.filter fun k => k ∉ nextRefKeys x ∧ k ∈ recentRefKeys x
+  let B := leaving.filter (fun k => ∃ v i, ∃ hi : i < long.length,
+          v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+          ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+          (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+            (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+            charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+          ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+            (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+            pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+              w'.exitEpoch = FAR_FUTURE_EPOCH →
+              (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                wy.pubkey ∈ heldRefKeys ms)
+  let P := leaving.filter (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+          ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
+  have cover : leaving ⊆ N ∪ R ∪ B ∪ P := by
+    intro k inL
+    by_cases next : k ∈ nextRefKeys x
+    · exact Finset.mem_union_left _ (Finset.mem_union_left _ (Finset.mem_union_left _
+        (Finset.mem_filter.mpr ⟨inL, next⟩)))
+    by_cases recent : k ∈ recentRefKeys x
+    · exact Finset.mem_union_left _ (Finset.mem_union_left _ (Finset.mem_union_right _
+        (Finset.mem_filter.mpr ⟨inL, next, recent⟩)))
+    have boundary : k ∈ recentRefKeys y \ refKeys y :=
+      ((kinds k inL).resolve_left next).resolve_left recent
+    have fresh : k ∉ recentRefKeys x ∪ nextRefKeys x := fun member =>
+      (Finset.mem_union.mp member).elim recent next
+    rcases boundaryAdmitted_cases window caps twoSlots genesis pq shared tail ledgerTail
+        boundary fresh with booked | popped
+    · exact Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_filter.mpr
+        ⟨inL, booked⟩))
+    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inL, popped⟩)
+  have recentPart : ∑ k ∈ R, f k ≤
+      Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) := by
+    unfold Models.stake
+    refine (Finset.sum_le_sum fun k member => ?_).trans
+      (Finset.sum_le_sum_of_subset fun k member => ?_)
+    · obtain ⟨w, eq, le⟩ := minWeight_le_start tail
+        (Finset.mem_union_left _ (Finset.mem_filter.mp member).2.2)
+      simp only [f]
+      rw [eq, Option.getD_some]
+      exact le
+    · obtain ⟨-, notNext, recent⟩ := Finset.mem_filter.mp member
+      exact Finset.mem_sdiff.mpr ⟨recent, notNext⟩
+  have split := (Finset.sum_le_sum_of_subset (f := f) cover).trans
+    ((Models.stake_union_le (w := f) _ P).trans (Nat.add_le_add_right
+      ((Models.stake_union_le (w := f) _ B).trans (Nat.add_le_add_right
+        (Models.stake_union_le (w := f) N R) _)) _))
+  unfold Models.stake at split
+  simp only [f] at split recentPart
+  show ∑ k ∈ leaving, (minWeight tail k).getD 0 ≤
+    ∑ k ∈ N, (minWeight tail k).getD 0 +
+      Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) +
+      ∑ k ∈ B, (minWeight tail k).getD 0 + ∑ k ∈ P, (minWeight tail k).getD 0
+  omega
+
 end EthLib.Consensus.DirectSafety
