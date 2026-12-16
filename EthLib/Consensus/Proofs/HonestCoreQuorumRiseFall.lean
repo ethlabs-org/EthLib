@@ -906,6 +906,38 @@ theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconSta
     omega
   exact sum.trans (Nat.mul_le_mul epochs (epochPenaltyPrice_monotone E T U bound epochs))
 
+/-- **From PQ, `PenaltiesWithin` with `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA`, unpremised.**
+
+On a run from genesis each eligible weight is at most the cap.
+
+That is task 459's `eligibleWeight_le_max`. -/
+theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : (getCurrentEpoch x).toNat + 2 ≤ horizon.toNat)
+    {K bound T U : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
+    (positive : 0 < T) (atLeastOne : 1 ≤ U)
+    (floor : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m →
+      ∀ (late : .pq ≤ m.fork) set,
+        getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+          set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    PenaltiesWithin config checks x K
+      (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U
+        bound 2) := by
+  refine penaltiesWithin_of_genesis genesis history lookahead room inHorizon scored positive
+    atLeastOne (fun {m} run S card => ?_) floor uplift
+  have pqM : .pq ≤ m.fork := fork_le_of_chainSteps run.chainSteps
+  calc ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat
+      ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        Finset.sum_le_sum fun v _ => eligibleWeight_le_max genesis (history.append run) caps pqM _
+    _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        rw [Finset.sum_const, smul_eq_mul]
+    _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := Nat.mul_le_mul_right _ card
+
 /-- `BlockCreditWithin` from window bounds on the flag credits and on the whistleblower rewards.
 
 Task 459's `Run.proposerCredits_le` gives the first, and `Run.blockWhistleblower_le` the second. -/

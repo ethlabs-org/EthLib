@@ -165,7 +165,7 @@ Assumptions:
 
 `U = 1,036` is about 1.06 million candidates on 1,024 orbit seats.
 The price multiplies every position's flag penalties by `U`, though only an orbit member's are scaled, so the last row is the price's own slack, not a penalty a core member pays.
-`E` must bound any `K` positions, so task 459's planned `_card` form, `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA`, lands in that row.
+`E` must bound any `K` positions, so the `_card` form, `penaltiesWithin_card` at `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA`, lands in that row.
 
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 12.9 million ETH of slack at full honesty.
@@ -175,7 +175,7 @@ The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it fee
 
 ### Premises
 
-- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, and `AnchorRegistryRoom` at a horizon two epochs past `x`; task 459's `_card` form discharges `E`.
+- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA` through task 459's `eligibleWeight_le_max`.
 - `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes task 459's lemmas in their stated shapes.
 - `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
