@@ -7,6 +7,15 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The tail balance charges priced a priori
+
+pq-orbit-swarm task 494.
+
+- Changed: `rise_pendingDeposits_processed` (`Proofs/Transition/EffectiveRiseCredits.lean`) is strengthened, adds a conjunct.
+  Given `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, the credits to `U` plus `balancesFrom s.validators.data.size t`, the balances at the positions the pass adds, are at most `processed`.
+  The earlier conjuncts are unchanged; a caller that destructures the result adds one `-` at the end.
+- New: `balancesFrom` (`Proofs/Transition/EffectiveRiseCredits.lean`).
+
 ### The tail balance charges priced a priori, in part
 
 pq-orbit-swarm task 459. No existing public statement changes.

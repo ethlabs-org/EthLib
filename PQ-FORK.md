@@ -9,6 +9,12 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
+
+### Changed statement
+
+- `rise_pendingDeposits_processed`: before, it ended with `∀ U, notWithdrawn U → ∑ i ∈ U, credit i ≤ processed`; now it ends with that conjunct and `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY → ∀ U, notWithdrawn U → ∑ i ∈ U, credit i + balancesFrom s.validators.data.size t ≤ processed`. The delay premise enters only the new conjunct.
+
 ## The penalties of validators unslashed at the tail's end are priced a priori (pq-orbit-swarm task 459)
 
 **Status: the penalty sum for unslashed positions, the proposer credits and the whistleblower credits are proved.** pq-orbit-swarm task 494 owns the rest: the slashed positions' penalties, the remaining credit sum, the run-tied partial withdrawals, and the combined `maxTailBalanceCharges` headline.
