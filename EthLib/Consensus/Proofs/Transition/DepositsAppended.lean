@@ -172,4 +172,23 @@ theorem passStatus_not_withdrawn_of_absent {f : Fork} {s : BeaconState preset f}
       intro early
       exact kept (UInt64.lt_iff_toNat_lt.mpr early)
 
+/-- **A pending deposit to a key that no validator has appends its amount, or changes nothing.**
+
+The balances are those of the start, or those with the amount at the end.
+
+A legacy refund record changes the validator appended, not its balance. -/
+theorem applyPendingDeposit_new_balances {f : Fork} {s t : BeaconState preset f}
+    {deposit : PendingDeposit}
+    (new : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials = none)
+    (computed : applyPendingDeposit config checks s deposit = .ok t) (holds : BalancesMatch s) :
+    t.balances.data = s.balances.data ∨
+      t.balances.data = s.balances.data.push deposit.amount := by
+  rcases applyPendingDeposit_new_cases new computed with rfl | ⟨-, added, addedOk, outcome⟩
+  · exact .inl rfl
+  have pushed := (addValidatorToRegistry_push addedOk holds).2
+  rcases outcome with rfl | ⟨index, validator, withdrawable, -, position, read, -, written⟩
+  · exact .inr pushed
+  · rw [(exitAtOnce_spec addedOk position read written).2.1]
+    exact .inr pushed
+
 end EthLib.Consensus
