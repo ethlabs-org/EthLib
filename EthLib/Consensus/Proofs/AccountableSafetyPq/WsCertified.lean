@@ -180,13 +180,13 @@ theorem gloasWeightedChurn_ring {fork : Fork} (pq : .pq ≤ fork)
 Their churn epochs are 781, 781, 245 and 65. -/
 theorem balanceChurnPeriod_ring_mainnet :
     balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (7340032 * 10 ^ 9) 469333333332 = .ok 1037 ∧
+        (.ofNat (coreMainnetAt 1024)) 469333333332 = .ok 1037 ∧
       balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (3670016 * 10 ^ 9) 234666666665 = .ok 1037 ∧
+        (.ofNat (coreMainnetAt 512)) 234666666665 = .ok 1037 ∧
       balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (917504 * 10 ^ 9) 186666666665 = .ok 501 ∧
+        (.ofNat (coreMainnetAt 128)) 186666666665 = .ok 501 ∧
       balanceChurnPeriod Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY
-        (229376 * 10 ^ 9) 174666666665 = .ok 321 :=
+        (.ofNat (coreMainnetAt 32)) 174666666665 = .ok 321 :=
   ⟨rfl, rfl, rfl, rfl⟩
 
 /-- **The certified window against the period's churn epochs and the period.**
@@ -197,14 +197,18 @@ They do not reach `P` (1,116 and 1,223).
 
 Members at 1,024, 512 and 128 ETH certify 520, 251 and 49 epochs.
 
-They miss `P − 256`, which is 781, 781 and 245 at their rings.
+They miss `P − 256`, which is 781, 781 and 245 at their rings, and so `P` as well.
+
+Members at 32 ETH certify none, so they miss 65 and 321.
 
 Each miss is a gap in what is proved, not a shown failure. -/
 theorem certifiedWindow_vs_period_mainnet :
     (certifiesMainnet 2048 (1116 - 256) ∧ certifiesMainnet 2048 (1223 - 256) ∧
         ¬ certifiesMainnet 2048 1116 ∧ ¬ certifiesMainnet 2048 1223) ∧
       ¬ certifiesMainnet 1024 (1037 - 256) ∧ ¬ certifiesMainnet 512 (1037 - 256) ∧
-      ¬ certifiesMainnet 128 (501 - 256) ∧ ¬ certifiesMainnet 32 (321 - 256) := by
+      ¬ certifiesMainnet 128 (501 - 256) ∧ ¬ certifiesMainnet 32 (321 - 256) ∧
+      ¬ certifiesMainnet 1024 1037 ∧ ¬ certifiesMainnet 512 1037 ∧
+      ¬ certifiesMainnet 128 501 ∧ ¬ certifiesMainnet 32 321 := by
   decide
 
 end EthLib.Consensus.DirectSafety
