@@ -488,11 +488,11 @@ Take the calls and the branches of `BridgeFits`, with any runs of both branches.
 
 At a slot step of either run that ends an epoch, read the pin-only reserve at the step's input.
 
-Its falls are at most the call's (`pinCallParts`), and so is its kept rise from the call's epoch on.
+Read at the end's own fixed epoch, its kept rise and falls are at most the call's (`pinCallParts`).
 
-Before the call's epoch its kept rise without the due stake, `dueFreeRise`, is at most the call's.
+These are the parts that the deep end bounds charge (`endsCovered_deep`).
 
-It reads the same ends as `PinEndsTransport`, for the depths from 5 to `pinDeepLimit`.
+It reads the ends of `PinEndsTransport`, for the depths from 5 to `pinDeepLimit`.
 
 Part 2 of pq-orbit-swarm task 350 proves `PinDeepBalanceDriftWithin` from it. -/
 def PinDeepEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -527,14 +527,9 @@ def PinDeepEndsTransport (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
       (computed : advanceSlotAcross config checks ⟨fork, z⟩ = .ok y),
     (toPulled.Contains (Step.slot computed) ∨ toCounted.Contains (Step.slot computed)) →
     getCurrentEpoch z < getCurrentEpoch y.state →
-    -- Before the call's epoch the inflow charge pays the due stake, so the kept rise drops it.
-    (getCurrentEpoch z < getCurrentEpoch pulled →
-        dueFreeRise config z fin (getCurrentEpoch pulled + 1) ≤
-          (pinCallParts config pulled fin).keptRise) ∧
-      (getCurrentEpoch pulled ≤ getCurrentEpoch z →
-        (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).keptRise ≤
-          (pinCallParts config pulled fin).keptRise) ∧
-      (pinEndGainLoss config z fin (getCurrentEpoch pulled + 1)).falls ≤
+    (pinEndGainLoss config z fin (activityFixedEpoch z)).keptRise ≤
+        (pinCallParts config pulled fin).keptRise ∧
+      (pinEndGainLoss config z fin (activityFixedEpoch z)).falls ≤
         (pinCallParts config pulled fin).falls
 
 end Execution
