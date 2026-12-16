@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Accountable safety over the PQ weak subjectivity period
+
+pq-orbit-swarm task 415.
+
+- New: `accountable_safety_of_wsPeriodPq` (`Proofs/AccountableSafetyPq/WsPeriod.lean`): from the premises of `accountableDriftBoundPq` and the period computed at `x`, a conflict finalized within the period's churn epochs leaves `(100 − 3 · SAFETY_DECAY) · T ≤ 300 · stake(accountableKeys) + 100 · wsChargesPq`.
+  `T` is the core total at `x`, and `wsChargesPq` names every charge, including the churn-variation term `churnShortfall` and the slashed core stake `slashedRefStake`.
+- New: `totalCore_le_refKeys`, the core total against the unslashed reference stake.
+- New: the mainnet figures `gloasWeightedChurn_capped`, `gloasWeightedChurn_orbit32`, `balanceChurnPeriod_mainnet`, `churnShortfall_mainnet_eq_zero`, `churnShortfall_mainnet_reference`, `wsShare_mainnet`, `wsShare_fullPeriod_mainnet` and the control `wsHeavyOrbit_control`.
+- New: the known-answers family `pq-ws-period`, with two mainnet states from pq-orbit eda0e51e7.
+- No existing statement changes. `safetyMargin_of_entryCarry` stays, marked superseded in PQ-FORK.
+
 ### The PQ accountable bound reads the drift-weighted membership law
 
 pq-orbit-swarm task 374 restates the bound on task 380's per-tail law.
