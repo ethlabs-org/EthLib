@@ -905,24 +905,33 @@ theorem applyPendingDeposit_appended_not_withdrawn {f : Fork} {s t : BeaconState
           exact absurd (by omega) other
         · rw [none_s] at found; cases found
 
-/-- **A pending deposit keeps each validator already in the registry.**
+/-- **From PQ, a validator that the applied deposits of an epoch append is not withdrawn.**
 
-A known key raises only a balance.
+Each deposit keeps the validators before it and leaves the slot.
 
-A new key appends one validator, which can then exit at once. -/
-theorem applyPendingDeposit_validator_below {f : Fork} {s t : BeaconState preset f}
-    {deposit : PendingDeposit} (computed : applyPendingDeposit config checks s deposit = .ok t)
-    {i : ℕ} (below : i < s.validators.data.size) :
-    t.validators.data[i]? = s.validators.data[i]? := by
-  cases hf : depositTargetPosition s deposit.pubkey deposit.withdrawalCredentials with
-  | some j => rw [(applyPendingDeposit_known hf computed).2]
-  | none =>
-    rcases applyPendingDeposit_new_cases hf computed with rfl | ⟨-, added, addedOk, outcome⟩
-    · rfl
-    rcases outcome with rfl | ⟨index, validator, withdrawable, -, position, read, -, written⟩
-    · rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push_lt below,
-        Array.getElem?_eq_getElem below]
-    · rw [(exitAtOnce_spec addedOk position read written).1, Array.getElem?_push_lt below,
-        Array.getElem?_eq_getElem below]
+So each validator it appends is not withdrawn at the epoch after the one of the start. -/
+theorem pendingDepositsRun_appended_not_withdrawn {f : Fork} {s : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) {electra : .pectra ≤ f}
+    (run : PendingDepositsRun config checks s electra) {i : ℕ}
+    (beyond : s.validators.data.size ≤ i) {v : Validator}
+    (found : run.next.validators.data[i]? = some v) :
+    ¬ v.withdrawableEpoch < getCurrentEpoch s + 1 := by
+  refine foldlM_ok_invariant_of_mem (fun now : BeaconState preset f => now.slot = s.slot ∧
+      ∀ i, s.validators.data.size ≤ i → ∀ v : Validator, now.validators.data[i]? = some v →
+        ¬ v.withdrawableEpoch < getCurrentEpoch s + 1)
+    (fun now _ t _ held ok => ⟨(frame_applyPendingDeposit ok).slot.trans held.1, ?_⟩)
+    ⟨rfl, fun i beyond v found => ?_⟩ run.applies |>.2 i beyond v found
+  · intro j far w atT
+    by_cases inside : j < now.validators.data.size
+    · have before := Array.getElem?_eq_getElem inside
+      rw [applyPendingDeposit_getElem? ok before, Option.some.injEq] at atT
+      subst atT
+      exact held.2 j far _ before
+    · have epochEq : getCurrentEpoch now = getCurrentEpoch s := by
+        unfold getCurrentEpoch; rw [held.1]
+      rw [← epochEq]
+      exact applyPendingDeposit_appended_not_withdrawn delay ok (Nat.le_of_not_lt inside) atT
+  · rw [Array.getElem?_eq_none_iff.mpr beyond] at found
+    cases found
 
 end EthLib.Consensus.Models.Network
