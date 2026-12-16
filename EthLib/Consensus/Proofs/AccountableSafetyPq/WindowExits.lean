@@ -4307,6 +4307,43 @@ theorem coreMembershipDrift_le_of_sameEpoch (window : RingWindow preset)
   simp only at held boundary ⊢
   rw [empty, Finset.sum_empty]
   omega
+
+open Classical in
+/-- **The popped leaving keys, in `x`'s next core or not, cost at most the unslashed pops.**
+
+Both popped parts read the tail's own ledger, and they split by `x`'s next keys.
+
+Leaving keys are unslashed at the end, so `popped_sum_le_unslashed` prices both parts at once. -/
+theorem leavingPopped_le (window : RingWindow preset)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    (leaving : Finset BLSPubkey)
+    (hl : leaving = ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
+      (recentRefKeys y \ refKeys y)) :
+    ∑ k ∈ (leaving.filter (· ∈ nextRefKeys x)).filter (fun k => ∃ u ∈ long,
+        ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
+      (minWeight tail k).getD 0 +
+    ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ u ∈ long,
+        ∃ v ∈ updatePopped config pq u, ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
+      (minWeight tail k).getD 0 ≤
+      (long.map fun u => Models.stake (effectiveBalanceNat u)
+        ((updatePopped config pq u).filter fun v => slashedIn u v = false)).sum := by
+  rw [← Finset.sum_union (Finset.disjoint_left.mpr fun k inN inP =>
+    (Finset.mem_filter.mp inP).2.1 (Finset.mem_filter.mp (Finset.mem_filter.mp inN).1).2)]
+  refine popped_sum_le_unslashed window genesis pq shared tail clear tail .nil rfl ledgerTail _
+    (fun k mem => ?_) (fun k mem => ?_)
+  · rcases Finset.mem_union.mp mem with inN | inP
+    · exact (Finset.mem_filter.mp inN).2
+    · exact (Finset.mem_filter.mp inP).2.2
+  · have inL : k ∈ leaving := by
+      rcases Finset.mem_union.mp mem with inN | inP
+      · exact (Finset.mem_filter.mp (Finset.mem_filter.mp inN).1).1
+      · exact (Finset.mem_filter.mp inP).1
+    subst hl
+    exact (leaving_left (x := ⟨_, x⟩) (y := ⟨_, y⟩) k inL).2
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
