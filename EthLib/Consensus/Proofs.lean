@@ -248,6 +248,7 @@ public import EthLib.Consensus.Proofs.HonestContributionSignatures
 public import EthLib.Consensus.Proofs.HonestCoreQuorum
 public import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 public import EthLib.Consensus.Proofs.HonestCoreQuorumBand
+public import EthLib.Consensus.Proofs.HonestCoreQuorumBandSums
 public import EthLib.Consensus.Proofs.HonestCoreQuorumRiseFall
 public import EthLib.Consensus.Proofs.HonestSlotAggregate
 public import EthLib.Consensus.Proofs.HonestValidator

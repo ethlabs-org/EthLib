@@ -12,6 +12,8 @@ public import EthLib.Serialization.Proofs.Ssz.Codec.JsonLaws
 
 Each identifier reads back from its text, and a text that is no identifier gives code 400.
 
+A validator index or a 48-byte key reads back at every fork, and a 40-byte key only from PQ.
+
 The head that the API names is the head of the fork choice.
 
 A slot names the block at that slot on the chain of the head.
@@ -127,13 +129,38 @@ theorem parseBlockId_print (id : BlockId) : parseBlockId (printBlockId id) = .ok
     simp [printBlockId, parseBlockId, h1, h2, h3,
       parseUInt64_toHex, parseHexBytes_toHex]
 
-/-- A validator identifier reads back from its text. -/
-theorem parseValidatorId_print (id : ValidatorId) :
-    parseValidatorId (printValidatorId id) = .ok id := by
+/-- A validator identifier reads back from its text, at a fork whose width its key has.
+
+A 48-byte key reads back at every fork; a 40-byte key from PQ. -/
+theorem parseValidatorId_print {fork : Base.Fork} (id : ValidatorId)
+    (width : ∀ key, id = .pubkey (.xmss key) → .pq ≤ fork) :
+    parseValidatorId fork (printValidatorId id) = .ok id := by
   cases id with
   | index index => simp only [printValidatorId, parseValidatorId, parseUInt64_print]
   | pubkey pubkey =>
-    simp only [printValidatorId, parseValidatorId, parseUInt64_toHex, parseHexBytes_toHex]
+    cases pubkey with
+    | bls key =>
+      simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex,
+        parseHexBytes_toHex]
+    | xmss key =>
+      -- Forty bytes are not a BLS key, so from PQ the text reads back as the XMSS key.
+      have notBls : parseHexBytes 48 (toHex ⟨key.toArray⟩) = none := by
+        simp only [parseHexBytes, ofHex_toHex]
+        exact Base.exactBytes?_of_size_ne (by simp)
+      simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex,
+        notBls, width key rfl, ↓reduceIte, parseHexBytes_toHex]
+
+/-- Before PQ, the text of a 40-byte key is no validator identifier: code 400. -/
+theorem parseValidatorId_xmss_of_lt_pq {fork : Base.Fork} (before : fork < .pq)
+    (key : XMSSPubkey) :
+    parseValidatorId fork (printValidatorId (.pubkey (.xmss key))) =
+      .error (invalidId "validator" (printValidatorId (.pubkey (.xmss key)))) := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  have notBls : parseHexBytes 48 (toHex ⟨key.toArray⟩) = none := by
+    simp only [parseHexBytes, ofHex_toHex]
+    exact Base.exactBytes?_of_size_ne (by simp)
+  simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex, notBls,
+    notPq, ↓reduceIte]
 
 /-- A text that names no state gives an error with code 400. -/
 theorem parseStateId_error_code {text : String} {error : ErrorMessage}
@@ -150,8 +177,8 @@ theorem parseBlockId_error_code {text : String} {error : ErrorMessage}
   all_goals (cases refused; try rfl)
 
 /-- A text that names no validator gives an error with code 400. -/
-theorem parseValidatorId_error_code {text : String} {error : ErrorMessage}
-    (refused : parseValidatorId text = .error error) : error.code = 400 := by
+theorem parseValidatorId_error_code {fork : Base.Fork} {text : String} {error : ErrorMessage}
+    (refused : parseValidatorId fork text = .error error) : error.code = 400 := by
   unfold parseValidatorId at refused
   repeat' split at refused
   all_goals (cases refused; try rfl)

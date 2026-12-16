@@ -2,6 +2,8 @@ module
 
 public import EthLib.Consensus.BeaconApi.Duties
 public import EthLib.Consensus.Proofs.HonestValidator
+public import EthLib.Consensus.Proofs.BeaconApi.Registries
+public import EthLib.Consensus.Proofs.Transition.RegistryKeysAt
 public import EthLib.Consensus.Proofs.Transition.StateTransition
 public import EthLib.Consensus.Proofs.Transition.Totality.ProposerLookahead
 
@@ -1988,5 +1990,114 @@ theorem dutiesResponse_ptc_error_code {config : Config} {state : BeaconState pre
     error.code = 400 := by
   rcases dutiesResponse_ptc_error fits windowFits slotsFit room failed with
     rfl | rfl | rfl | rfl | ⟨_, -, rfl⟩ <;> rfl
+
+/-! ## The key of a duty names its validator (pq-orbit-swarm task 498)
+
+From PQ the API names a validator by its 40-byte XMSS key, and before PQ by its BLS key. -/
+
+/-- **With distinct keys, a validator's API key looks it up.**
+
+From PQ two equal XMSS keys give equal 48-byte keys, as `ValidatorsKeysAt` ties them. -/
+theorem resolveValidatorId_apiKey {state : BeaconState preset fork}
+    (unique : PubkeysDistinct state) (keys : ValidatorsKeysAt state) {index : ValidatorIndex}
+    {validator : Validator} (found : state.validators.data[index.toNat]? = some validator) :
+    resolveValidatorId state (.pubkey (validator.apiKey fork)) = some index := by
+  refine resolveValidatorId_pubkey.mpr ⟨index.toNat, validator, found, rfl, ?_, by simp⟩
+  intro j before other otherFound same
+  -- Equal API keys are equal 48-byte keys, so the two positions are one.
+  have inside := Array.mem_of_getElem? otherFound
+  have inside' := Array.mem_of_getElem? found
+  have pubkeys : other.pubkey = validator.pubkey := by
+    by_cases pq : .pq ≤ fork
+    · have otherKeys := keys other inside
+      have ownKeys := keys validator inside'
+      simp only [Validator.KeysAt, pq, ↓reduceIte] at otherKeys ownKeys
+      simp only [Validator.apiKey, pq, ↓reduceIte, ValidatorKey.xmss.injEq] at same
+      rw [otherKeys, ownKeys, same]
+    · simpa [Validator.apiKey, pq] using same
+  have := unique.index_eq otherFound found pubkeys
+  omega
+
+/-- From PQ, a 48-byte key names no validator: each validator has one name. -/
+theorem resolveValidatorId_bls_of_pq {state : BeaconState preset fork} (pq : .pq ≤ fork)
+    (key : BLSPubkey) : resolveValidatorId state (.pubkey (.bls key)) = none := by
+  simp [resolveValidatorId, Validator.apiKey, pq]
+
+/-- Before PQ, a 40-byte key names no validator. -/
+theorem resolveValidatorId_xmss_of_lt_pq {state : BeaconState preset fork} (before : fork < .pq)
+    (key : XMSSPubkey) : resolveValidatorId state (.pubkey (.xmss key)) = none := by
+  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  simp [resolveValidatorId, Validator.apiKey, notPq]
+
+/-- From PQ, a 48-byte key names no builder. -/
+theorem resolveBuilderId_bls_of_pq {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    (pq : .pq ≤ fork) (key : BLSPubkey) :
+    resolveBuilderId state gloas (.pubkey (.bls key)) = none := by
+  simp [resolveBuilderId, Builder.apiKey, pq]
+
+/-- **The key of an attester duty looks its validator up**, with distinct keys. -/
+theorem attesterDuties_lookup {state : BeaconState preset fork} {epoch : Epoch}
+    {indices : List ValidatorIndex} {duties : List AttesterDuty}
+    (computed : attesterDuties state epoch indices = .ok duties) {duty : AttesterDuty}
+    (mem : duty ∈ duties) (unique : PubkeysDistinct state) (keys : ValidatorsKeysAt state) :
+    resolveValidatorId state (.pubkey duty.pubkey) = some duty.validatorIndex := by
+  obtain ⟨index, -, made⟩ := attesterDuties_mem computed mem
+  unfold attesterDuty at made
+  obtain ⟨validator, requested, made⟩ := bind_ok_iff.mp made
+  rw [requestedValidator, mapError_ok_iff, getValidator_eq_ok_iff] at requested
+  obtain ⟨assignment, -, made⟩ := bind_ok_iff.mp made
+  match assignment, made with
+  | some (committee, committeeIndex, slot), made =>
+    obtain ⟨count, -, made⟩ := bind_ok_iff.mp made
+    simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at made
+    subst made
+    exact resolveValidatorId_apiKey unique keys requested
+
+/-- **The key of a proposer duty looks its validator up**, with distinct keys.
+
+Both versions of the proposer duties endpoint answer with these duties. -/
+theorem proposerDuties_lookup {state : BeaconState preset fork} {epoch : Epoch}
+    {duties : List ProposerDuty} (computed : proposerDuties state epoch = .ok duties)
+    {duty : ProposerDuty} (mem : duty ∈ duties) (unique : PubkeysDistinct state)
+    (keys : ValidatorsKeysAt state) :
+    resolveValidatorId state (.pubkey duty.pubkey) = some duty.validatorIndex := by
+  unfold proposerDuties at computed
+  obtain ⟨proposers, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨start, -, computed⟩ := bind_ok_iff.mp computed
+  obtain ⟨⟨proposer, offset⟩, -, made⟩ := mapM_ok_mem computed _ mem
+  obtain ⟨slot, -, made⟩ := bind_ok_iff.mp made
+  obtain ⟨validator, found, made⟩ := bind_ok_iff.mp made
+  rw [mapError_ok_iff, getValidator_eq_ok_iff] at found
+  simp only [pure, Except.pure, Except.ok.injEq] at made
+  subst made
+  exact resolveValidatorId_apiKey unique keys found
+
+/-- **The key of a PTC duty looks its validator up**, with distinct keys. -/
+theorem ptcDuties_lookup {config : Config} {state : BeaconState preset fork}
+    {gloas : .glamsterdam ≤ fork} {epoch : Epoch} {indices : List ValidatorIndex}
+    {duties : List PtcDuty} (computed : ptcDuties config state gloas epoch indices = .ok duties)
+    {duty : PtcDuty} (mem : duty ∈ duties) (unique : PubkeysDistinct state)
+    (keys : ValidatorsKeysAt state) :
+    resolveValidatorId state (.pubkey duty.pubkey) = some duty.validatorIndex := by
+  rw [ptcDuties_eq] at computed
+  repeat' split at computed
+  all_goals try cases computed
+  simp only [Functor.map, Except.map] at computed
+  split at computed
+  · cases computed
+  rename_i found mapped
+  simp only [Except.ok.injEq] at computed
+  subst computed
+  obtain ⟨_, member, rfl⟩ := List.mem_filterMap.mp mem
+  obtain ⟨index, -, made⟩ := mapM_ok_mem mapped _ member
+  unfold ptcDuty at made
+  obtain ⟨validator, requested, made⟩ := bind_ok_iff.mp made
+  rw [requestedValidator, mapError_ok_iff, getValidator_eq_ok_iff] at requested
+  obtain ⟨assignment, -, made⟩ := bind_ok_iff.mp made
+  match assignment, made with
+  | some slot, made =>
+    simp only [pure, Except.pure, Except.ok.injEq, Option.some.injEq] at made
+    subst made
+    exact resolveValidatorId_apiKey unique keys requested
 
 end EthLib.Consensus.BeaconApi
