@@ -1603,4 +1603,23 @@ theorem endsCovered_deep_gated {g : ForkedBeaconState preset}
       simp only [balanceAt, effectiveAt] at *
       omega
 
+/-- A run's end amounts of a natural amount are its crossing sum. -/
+theorem _root_.EthLib.Consensus.Run.endAmount_eq_crossSum {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) :
+    run.endAmount (fun z w => (f z w : ℤ)) = (run.crossSum f : ℤ) := by
+  induction run with
+  | nil => simp [Run.endAmount, Run.crossSum]
+  | @snoc middle last pre step ih =>
+    simp only [Run.endAmount, Run.crossSum, ih, Nat.cast_add]
+    congr 1
+    cases step with
+    | slot ok => simp only [Step.endAmount]; split <;> simp
+    | block engine signed due ok =>
+      simp only [Step.endAmount]
+      split
+      · rename_i cross
+        obtain ⟨_, eq⟩ := (Step.block engine signed due ok).eq_slot_of_crossing cross
+        cases eq
+      · simp
+
 end EthLib.Consensus.Models.Network
