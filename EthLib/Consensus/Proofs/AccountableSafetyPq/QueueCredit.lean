@@ -62,23 +62,19 @@ theorem directChargesPq_eq_net_add_credit (x : ForkedBeaconState preset) (high :
   rw [rates]
   ring
 
-/-- **A queue held for `q` epochs at the PQ churn: the credit covers its queued exits on mainnet.**
+/-- **A queue held at the PQ churn: on mainnet the credit covers its queued exits exactly.**
 
-At `q = 10`, the stored exit epoch is ten epochs past the first landing epoch.
+At `q = 10` the queue holds the four lookahead epochs and ten more, each at most 512 ETH of exits.
 
-The queued core exits are at most ten epochs of the PQ exit churn, 5,120 ETH.
-
-The direct reading charges them four times, 20,480 ETH, and the credit is 4 · 14 · 512 ETH.
-
-So the net reading with the queued exits is 8,192 ETH below the direct charges without them. -/
+The direct reading charges them four times, at most 28,672 ETH: the credit 4 · 14 · 512 ETH. -/
 theorem queueCredit_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
     (stored : openExitEpoch x = (getCurrentEpoch x.state).toNat + 1 + 4 + 10)
     (exitLate : openExitEpoch x ≤ high + 2)
     (consolidationLate : openConsolidationEpoch x ≤ high + 2)
+    -- The queued core exits fill at most the queue's 14 held epochs at the PQ exit churn.
     (queued : windowQueuedCoreExitStake x high ≤
-      10 * pinExitChurn Config.mainnet Preset.mainnet) :
-    4 * windowQueuedCoreExitStake x high + directChargesPqNet Config.mainnet x high +
-        8192 * 10 ^ 9 ≤
+      14 * pinExitChurn Config.mainnet Preset.mainnet) :
+    4 * windowQueuedCoreExitStake x high + directChargesPqNet Config.mainnet x high ≤
       directChargesPq Config.mainnet Preset.mainnet (windowEpochs x high) := by
   rw [directChargesPq_eq_net_add_credit x high exitLate consolidationLate, stored]
   rw [pinExitChurn_mainnet] at queued ⊢
@@ -89,21 +85,17 @@ theorem queueCredit_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
 
 /-- **A queue overfilled before the upgrade: the credit counts only PQ churn epochs.**
 
-Take the same ten held epochs, filled at twice the PQ exit churn before the upgrade.
+The same 14 held epochs, filled at twice the PQ exit churn, hold up to 14,336 ETH of exits.
 
-The queued core exits are then at most 10,240 ETH, charged four times: 40,960 ETH.
-
-The credit is still 4 · 14 · 512 ETH, so 12,288 ETH of the queued charge stays uncovered.
-
-What the open epoch carries above the PQ churn stays in `pinCarryExcess`, read as before. -/
+The direct reading charges 57,344 ETH, and the credit 4 · 14 · 512 ETH leaves 28,672 ETH. -/
 theorem queueOverfill_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat)
     (stored : openExitEpoch x = (getCurrentEpoch x.state).toNat + 1 + 4 + 10)
     (exitLate : openExitEpoch x ≤ high + 2)
     (consolidationLate : openConsolidationEpoch x ≤ high + 2)
     (queued : windowQueuedCoreExitStake x high ≤
-      10 * (2 * pinExitChurn Config.mainnet Preset.mainnet)) :
+      14 * (2 * pinExitChurn Config.mainnet Preset.mainnet)) :
     4 * windowQueuedCoreExitStake x high + directChargesPqNet Config.mainnet x high ≤
-      directChargesPq Config.mainnet Preset.mainnet (windowEpochs x high) + 12288 * 10 ^ 9 := by
+      directChargesPq Config.mainnet Preset.mainnet (windowEpochs x high) + 28672 * 10 ^ 9 := by
   rw [directChargesPq_eq_net_add_credit x high exitLate consolidationLate, stored]
   rw [pinExitChurn_mainnet] at queued ⊢
   have held : (getCurrentEpoch x.state).toNat + 1 + 4 + 10 -

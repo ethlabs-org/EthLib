@@ -1658,7 +1658,7 @@ private theorem Run.windowExitsPartials_le_open_post {g : ForkedBeaconState pres
 
 /-- **The exits and the partial withdrawals booked in a window fit each queue's open epochs.**
 
-Each queue counts its churn from its opening: its stored epoch at `x`, or the first landing epoch.
+Each queue counts its churn from its stored epoch at `x` or the first landing epoch, if later.
 
 The churns are any values that bound each step's churn reads on the tail.
 
