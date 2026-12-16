@@ -9,6 +9,24 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The penalties of any validators over a PQ tail are priced a priori (pq-orbit-swarm task 459)
+
+**Status: in progress; the penalty sum is proved, the credit, proposer and partial sums are not yet.**
+`Run.penalties_sum_le` (`AccountableSafetyPq/CoreBalancePricing.lean`) bounds `∑ v ∈ S, StakeFall.penalties v events` over a tail from `x` on a run from genesis, for any set `S` of validators unslashed at the tail's end, by `n · epochPenaltyPrice E O T U bound n`, where `n` counts the epochs crossed.
+`Run.penalties_sum_le_of_room` reads the registry bound from the anchor's room, and `Run.penalties_sum_le_card` sets `E` and `O` to `K · MAX_EFFECTIVE_BALANCE_ELECTRA` for `K = S.card`.
+
+**Each term of the price follows the spec** (`specs/_features/pq/beacon-chain.md` at pq-orbit eda0e51e7):
+
+- `flagPenaltyPrice E T`: the source and target flag penalties of `get_flag_index_deltas` (line 1921) on eligible weight `E`, with the base reward per increment read at a floor `T` of `get_total_active_stake` (lines 1539–1544). Every position pays it once.
+- `(U − 1) · flagPenaltyPrice O T`: the orbit scaling of the same function (lines 1922–1928) multiplies the flag deltas of the previous epoch's orbit members by `orbit_candidate_count / len(orbit)`. `O` bounds the eligible weight of the members of `S` in that orbit, and `U` its candidates per seat. A core member, or any position outside the orbit, pays the unscaled price only.
+- The inactivity term `E · (bound + INACTIVITY_SCORE_BIAS · n) / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)`: the inactivity penalties, which the orbit scaling does not touch (lines 1884–1886), at the start's score bound plus one bias per epoch (`Run.scoresAtMost`).
+- Slashings charge nothing to `S`: no slashing event lowers a position that is unslashed at the tail's end (`Run.slashings_kept`).
+
+**An earlier draft charged `U` times the flag price to every position.** That overcharged every position outside the orbit by a factor of up to `U`, about 1,000 at mainnet scale. The price now has the unscaled term and the orbit term separately, and the premises `O` and `U` hold at each state that splits the tail.
+
+The `_card` row is loose by construction: it prices any `K` positions at the largest cap and takes all of them as orbit members.
+`Run.penalties_sum_le_card_orbit` keeps `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA` and sets `O = ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the previous epoch's orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`, from `computeAttestingSet`). It adds no premise on the tail's states: `orbitWeight_le_orbitSize` bounds the orbit members of any set.
+
 ## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
 
 **Status: proved; two statement changes, one field each.**
