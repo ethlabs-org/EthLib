@@ -369,6 +369,69 @@ theorem stake_le_accountable_add_change_credited [DecidableEq ν]
   dsimp only at *
   omega
 
+/-- A quorum bounds the stake of the reference keys that stay in the denominator and do not vote.
+
+`Q` holds two thirds of the current set `cur`, by the weights `w`.
+
+The non-voters `(reference ∩ cur) \ Q` then hold at most a third of the reference stake by `old`.
+
+Their falls count twice, gains once, and voters outside `cur` three times. -/
+theorem three_mul_nonvoters_le [DecidableEq ν] (reference cur Q : Finset ν) (old w : ν → ℕ)
+    (quorum : 2 * stake w cur ≤ 3 * stake w Q) :
+    3 * stake old ((reference ∩ cur) \ Q) ≤
+      stake old reference + 2 * (∑ k ∈ (reference ∩ cur) \ Q, (old k - w k)) +
+        (∑ k ∈ Q ∩ cur, (w k - supported reference old k)) + 3 * stake w (Q \ cur) := by
+  -- The quorum splits into its part inside `cur` and its part outside.
+  have split (s t : Finset ν) : stake w s = stake w (s ∩ t) + stake w (s \ t) := by
+    unfold stake
+    rw [← Finset.sum_sdiff (Finset.inter_subset_left (s₁ := s) (s₂ := t)),
+      Finset.sdiff_inter_self_left, Nat.add_comm]
+  have splitQ := split Q cur
+  have splitCur := split cur Q
+  have comm : stake w (cur ∩ Q) = stake w (Q ∩ cur) := by rw [Finset.inter_comm]
+  -- A non-voter weighs at `x` at most its weight now and its fall.
+  have nonvoters : stake old ((reference ∩ cur) \ Q) ≤
+      stake w (cur \ Q) + ∑ k ∈ (reference ∩ cur) \ Q, (old k - w k) := by
+    have sub : (reference ∩ cur) \ Q ⊆ cur \ Q :=
+      Finset.sdiff_subset_sdiff Finset.inter_subset_right (Finset.Subset.refl _)
+    have mono : stake w ((reference ∩ cur) \ Q) ≤ stake w (cur \ Q) := stake_mono sub
+    have each : stake old ((reference ∩ cur) \ Q) ≤
+        stake w ((reference ∩ cur) \ Q) + ∑ k ∈ (reference ∩ cur) \ Q, (old k - w k) := by
+      unfold stake
+      rw [← Finset.sum_add_distrib]
+      exact Finset.sum_le_sum fun k _ => by omega
+    omega
+  -- A voter in `cur` weighs now at most its reference weight at `x` and its gain.
+  have voters : stake w (Q ∩ cur) ≤
+      stake old (reference ∩ Q) + ∑ k ∈ Q ∩ cur, (w k - supported reference old k) := by
+    have each : stake w (Q ∩ cur) ≤ (∑ k ∈ Q ∩ cur, supported reference old k) +
+        ∑ k ∈ Q ∩ cur, (w k - supported reference old k) := by
+      unfold stake
+      rw [← Finset.sum_add_distrib]
+      exact Finset.sum_le_sum fun k _ => by omega
+    have inside : (∑ k ∈ Q ∩ cur, supported reference old k) ≤ stake old (reference ∩ Q) := by
+      have restrict : (∑ k ∈ Q ∩ cur, supported reference old k) =
+          ∑ k ∈ (Q ∩ cur) ∩ reference, old k := by
+        rw [← Finset.filter_mem_eq_inter (s := Q ∩ cur) (t := reference), Finset.sum_filter]
+        rfl
+      rw [restrict]
+      exact stake_mono (fun k member => by
+        simp only [Finset.mem_inter] at member ⊢
+        exact ⟨member.2, member.1.1⟩)
+    omega
+  -- The voters and the non-voters among the reference keys are disjoint.
+  have disjoint : stake old (reference ∩ Q) + stake old ((reference ∩ cur) \ Q) ≤
+      stake old reference := by
+    have union : stake old ((reference ∩ Q) ∪ ((reference ∩ cur) \ Q)) =
+        stake old (reference ∩ Q) + stake old ((reference ∩ cur) \ Q) := by
+      unfold stake
+      refine Finset.sum_union (Finset.disjoint_left.mpr fun k one two => ?_)
+      exact (Finset.mem_sdiff.mp two).2 (Finset.mem_inter.mp one).2
+    rw [← union]
+    exact stake_mono (Finset.union_subset Finset.inter_subset_left
+      (Finset.sdiff_subset.trans Finset.inter_subset_left))
+  omega
+
 /-- The Byzantine validators of `V` hold at most the fraction `num / den` of its stake.
 
 The bound is not strict, as in Assumption 2 of the fast confirmation paper.
