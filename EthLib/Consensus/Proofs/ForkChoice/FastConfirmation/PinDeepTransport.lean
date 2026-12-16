@@ -608,4 +608,22 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_block_noPenaltyFall {fork : F
   gloasBlockBalanceReplay_noPenaltyFallWhileClean pq
     (Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) replayed) i clean
 
+/-- **A slot inside an epoch records no penalty-type event.**
+
+Its only events are those of the fork upgrades. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_slot_inside_noPenaltyFall
+    {x y : ForkedBeaconState preset} (ok : advanceSlotAcross config checks x = .ok y)
+    (inside : (x.state.slot.toNat + 1) % preset.SLOTS_PER_EPOCH.toNat ≠ 0)
+    {events : List (BalanceEvent preset)} (replayed : (Step.slot ok).balanceEvents = .ok events)
+    (i : ℕ) : ∀ e ∈ events, StakeFall.penaltyFall i e = 0 := by
+  obtain ⟨_, _, crossings, -, -, -, crossingOk, kept | boundary⟩ :=
+    Step.balanceEvents_slot_any_fork ok replayed
+  · intro e member
+    have crossed := DirectSafety.upgradeBalanceReplay_crossing crossingOk e (kept.2 ▸ member)
+    simp [StakeFall.penaltyFall, crossed]
+  · obtain ⟨_, _, _, _, -, -, -, -, -, -, -, -, -, next, sum, -, last, -⟩ := boundary
+    have atNat := congrArg UInt64.toNat last
+    rw [UInt64.toNat_mod, sum] at atNat
+    exact absurd atNat inside
+
 end EthLib.Consensus.Models.Network
