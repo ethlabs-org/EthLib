@@ -49,6 +49,13 @@ directories = [
 commit = "eda0e51e7ff0411b57e2947a285225c4f5ad059a"
 directories = ["tests/consensus/pq"]
 
+# The XMSS verify cases of tests/consensus/pq/general/pq/xmss/verify, regenerated at pq-orbit
+# ca2ef0242, which carries pq-orbit PR 30's fifteen cases (pq-orbit-swarm task 397).
+# The twelve earlier cases are byte-identical there.
+[repositories."ethlabs-org/consensus-specs (PQ XMSS verify, leaf width, target sum, trailing bytes)"]
+commit = "ca2ef0242a08c50e0cca85571d652130858fdae7"
+directories = ["tests/consensus/pq"]
+
 # The PQ fork of the consensus specification, whose PQ known answers EthLib wrote.
 [repositories."ethlabs-org/consensus-specs"]
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"

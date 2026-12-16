@@ -59,6 +59,12 @@ version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus
 source = "tests/consensus/pq/README.md"
 imports = ["eth_consensus_specs"]
 
+[generators."pq pyspec xmss verify"]
+computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged: its own test/pq/xmss/test_verify.py with --reftests (the xmss_verify_* cases) and EthLib's test_xmss_verify_any_leaf (the verify_leaf_* cases), with XMSS in py-lean-pq"
+version = "ethlabs-org/consensus-specs pq-orbit ca2ef0242, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
+source = "tests/consensus/pq/README.md"
+imports = ["eth_consensus_specs"]
+
 [generators."pq pyspec block attestations"]
 computes = "the PQ Python specification of ethlabs-org/consensus-specs, unchanged, run by pytest; each case records one call to its compute_block_attestations, made by its own unit tests in test/pq/unittests/test_block_attestations.py or by scenarios that EthLib wrote, with XMSS in py-lean-pq"
 version = "ethlabs-org/consensus-specs pq-orbit eda0e51e7, package eth-consensus-specs 1.7.0-beta.6, py-lean-pq 0.24.0b1, with the libraries of its uv.lock"
@@ -344,8 +350,12 @@ cases = ["minimal/**"]
 generator = "pyspec v1.7.0-beta.5, EthLib scenarios"
 
 [[directories."tests/consensus/pq"]]
-cases = ["general/pq/xmss/verify/**", "minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
+cases = ["minimal/pq/operations/withdrawals/builder_*/**", "minimal/pq/signatures/**"]
 generator = "pq pyspec, EthLib scenarios"
+
+[[directories."tests/consensus/pq"]]
+cases = ["general/pq/xmss/verify/**"]
+generator = "pq pyspec xmss verify"
 
 [[directories."tests/consensus/pq"]]
 cases = ["minimal/pq/validator/block_attestations/**"]

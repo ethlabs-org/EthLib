@@ -1,0 +1,6 @@
+preset: general
+fork: pq
+runner: xmss
+handler: verify
+suite: xmss
+case: xmss_verify_valid_zero_leaf_of_ranged_key
