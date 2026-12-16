@@ -834,6 +834,20 @@ private theorem pendingConsolidations_validators {f : Fork} {s t : BeaconState p
   cases ok
   exact (passConsolidations_gain passed).1
 
+/-- **From Electra, the pending consolidations lower no balance at a position no queued source.** -/
+theorem processPendingConsolidations_ge {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f} (ok : processPendingConsolidations s electra = .ok t) (i : ℕ)
+    (apart : ∀ c ∈ (s.pendingConsolidations electra).data.toList, c.sourceIndex.toNat ≠ i) :
+    actualBalanceAt ⟨f, s⟩ i ≤ actualBalanceAt ⟨f, t⟩ i := by
+  simp only [processPendingConsolidations, bind, Except.bind, pure, Except.pure] at ok
+  split at ok
+  · cases ok
+  split at ok
+  · cases ok
+  rename_i passed
+  cases ok
+  exact passConsolidations_ge passed i apart
+
 /-- The pending balances keep every existing validator. -/
 private theorem pendingBalances_validators {f : Fork} {s t : BeaconState preset f}
     (ok : processPendingBalances config checks s = .ok t) (i : ℕ)
