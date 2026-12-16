@@ -295,4 +295,16 @@ theorem appliedDeposits_appended_effective_le {f : Fork} {s mid : BeaconState pr
   · rw [Array.getElem?_eq_none_iff.mpr far] at found
     cases found
 
+/-- **From Electra, the validators that the pending deposits append keep effective below balance.**
+
+The deposits of the epoch are applied in turn; the new queue and churn change no validator. -/
+theorem processPendingDeposits_appended_effective_le {f : Fork} {s t : BeaconState preset f}
+    {electra : .pectra ≤ f} (computed : processPendingDeposits config checks s electra = .ok t)
+    (holds : BalancesMatch s) {i : Nat} (beyond : s.validators.data.size ≤ i) {v : Validator}
+    (found : t.validators.data[i]? = some v) :
+    ∃ balance, t.balances.data[i]? = some balance ∧
+      v.effectiveBalance.toNat ≤ balance.toNat := by
+  obtain ⟨run, rfl⟩ := processPendingDeposits_applied computed
+  exact appliedDeposits_appended_effective_le run.applies holds beyond found
+
 end EthLib.Consensus
