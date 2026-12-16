@@ -181,6 +181,7 @@ pq-orbit-swarm task 457.
 - New: `quorum_of_genesis_sums` (`Proofs/HonestCoreQuorumRiseFall.lean`): `quorum_of_genesis_top` with `subsetRises` and `F` read from window sums. `subsetRises_of_sums` and `falls_of_sums` give the two premises.
 - New: `processBlock_capChanged_le` (same file): from PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch to compounding, by at most its `flagCredit` and its whistleblower share.
 - New premises (same file): `PenaltiesWithin`, `PartialsWithin`, `CreditsWithin` and `BlockCreditWithin`, pending task 459, and `HonestUnslashed`, the honesty model.
+- New: `FlagPaid`, `flagCredit_paid`, `blockFlagCredits_eq_stepSum` and `Run.blockFlagCredits_le` (same file): `flagCredit` is the largest credit a block's flags pay, and its run sum telescopes through task 459's `Run.stepSum_le_flags`.
 - New: `penaltiesWithin_of_genesis` and its `_card` form `penaltiesWithin_card` (same file) give `PenaltiesWithin` from task 459's `Run.penalties_sum_le_of_room`, and `blockCreditWithin_of_window` takes its block-credit lemmas in their stated shapes.
 - New control: `HonestCoreQuorumRiseFallControl` (`review/pq-ring/PqRing/HonestCoreQuorumRiseFallControl.lean`) decides the mainnet margins with the band in `R` and `F`. A 32 ETH core needs 95.7% honest stake with no carry and fails at the carry bound.
   `penalty_price_mainnet` decides task 459's window penalty price at four mainnet inputs.

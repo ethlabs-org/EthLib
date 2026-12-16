@@ -3,6 +3,7 @@ module
 public import EthLib.Consensus.Proofs.HonestCoreQuorumLight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import Mathlib.Order.Lattice.Nat
 import EthLib.Consensus.Proofs.Transition.RunAttestingSets
 
 /-!
@@ -120,61 +121,47 @@ noncomputable def newlySlashedStake (m y : ForkedBeaconState preset) : Nat :=
 
 /-! ## The flag credit of a block -/
 
-/-- The weight of position `i` in a block's flag credit: its larger attester reward at `s`.
+/-- The credits `c` that a block from `s` to `t` pays from its flags.
 
-Only a validator active at `s`'s previous or current epoch weighs. -/
-noncomputable def flagWeight (config : Config) {fork : Fork} (s : BeaconState preset fork)
-    (i : Nat) : Nat :=
-  let total := (getBaseRewardTotal config s).toOption.getD 0
-  if (isActiveAt s (getPreviousEpoch s) i || isActiveAt s (getCurrentEpoch s) i) = true then
-    max ((attesterRewardAt s total (UInt64.ofNat i) (getPreviousEpoch s)).toOption.getD 0).toNat
-      ((attesterRewardAt s total (UInt64.ofNat i) (getCurrentEpoch s)).toOption.getD 0).toNat
-  else 0
+Take every weight `base` that bounds the attester rewards `s` reads, zero off its registry.
 
-/-- The flag credit of a block from `s` to `t`: the growth of the recent flag sum.
+At each, `c · 448` is within the growth of the recent flag sum. -/
+def FlagPaid {fork : Fork} (s t : BeaconState preset fork) (c : Nat) : Prop :=
+  ∀ (altair : .altair ≤ fork) (base : Nat → Nat) (count : Nat), 2 ^ 64 ≤ count →
+    BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
+      c * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
+        recentFlagSum t altair base count
 
-The flags weigh `flagWeight` at `s`, and the growth is over the proposer denominator.
+/-- The flag credit of a block from `s` to `t`: the largest credit its flags pay (`FlagPaid`).
 
 It bounds the attestation credit of the block to its proposer (`credit_le_flagCredit`). -/
-noncomputable def flagCredit (config : Config) {fork : Fork} (s t : BeaconState preset fork) :
-    Nat :=
-  if altair : .altair ≤ fork then
-    (recentFlagSum t altair (flagWeight config s) (2 ^ 64) -
-      recentFlagSum s altair (flagWeight config s) (2 ^ 64)) / BlockCredits.proposerDenominator
-  else 0
+noncomputable def flagCredit {fork : Fork} (s t : BeaconState preset fork) : Nat :=
+  sSup {c | FlagPaid s t c}
 
-/-- `flagWeight` bounds the attester rewards that `s` reads, and is zero off its registry. -/
-theorem flagWeight_reads {fork : Fork} (s : BeaconState preset fork) :
-    BlockCredits.Reads s (flagWeight config s) ∧
-      ∀ i, s.validators.data.size ≤ i → flagWeight config s i = 0 := by
-  refine ⟨fun index total reward target recentT isActive ⟨_, totalOk⟩ rewardOk => ?_,
-    fun i outside => ?_⟩
-  · -- The base reward total reads no configuration.
-    have totalEq : getBaseRewardTotal config s = .ok total := totalOk
-    have isRecent : (isActiveAt s (getPreviousEpoch s) index.toNat ||
-        isActiveAt s (getCurrentEpoch s) index.toNat) = true := by
-      rcases recentT with rfl | rfl <;> simp [isActive]
-    rcases recentT with rfl | rfl <;>
-    · simp only [flagWeight, isRecent, ↓reduceIte, totalEq, Except.toOption, Option.getD_some,
-        UInt64.ofNat_toNat, rewardOk]
-      omega
-  · have notRecent : (isActiveAt s (getPreviousEpoch s) i ||
-        isActiveAt s (getCurrentEpoch s) i) = false := by
-      simp [isActiveAt, Array.getElem?_eq_none outside]
-    simp only [flagWeight, notRecent, Bool.false_eq_true, ↓reduceIte]
+/-- The credits that the flags of a block pay are bounded: by the growth at weight `2 ^ 64`. -/
+theorem flagPaid_bddAbove {fork : Fork} (altair : .altair ≤ fork) (s t : BeaconState preset fork) :
+    BddAbove {c | FlagPaid s t c} := by
+  let base (i : Nat) : Nat := if i < s.validators.data.size then 2 ^ 64 else 0
+  have reads : BlockCredits.Reads s base := by
+    intro index total reward target _ active _ _
+    -- An active validator is in the registry.
+    have inside : index.toNat < s.validators.data.size := by
+      by_contra outside
+      simp [isActiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at active
+    simp only [base, inside, ↓reduceIte]
+    exact Nat.le_of_lt reward.toNat_lt
+  have support : ∀ i, s.validators.data.size ≤ i → base i = 0 := fun i outside => by
+    simp [base, Nat.not_lt.mpr outside]
+  refine ⟨recentFlagSum t altair base (2 ^ 64), fun c paid => ?_⟩
+  have grown := paid altair base _ (Nat.le_refl _) reads support
+  have : c ≤ c * BlockCredits.proposerDenominator := Nat.le_mul_of_pos_right _ (by decide)
+  change c ≤ recentFlagSum t altair base (2 ^ 64)
+  omega
 
 /-- A block credit that the growth of the recent flag sum weighs is at most its `flagCredit`. -/
 theorem credit_le_flagCredit {fork : Fork} {s t : BeaconState preset fork} {credit : Nat}
-    (altair : .altair ≤ fork)
-    (flagged : ∀ (altair : .altair ≤ fork) (base : Nat → Nat) (count : Nat), 2 ^ 64 ≤ count →
-      BlockCredits.Reads s base → (∀ i, s.validators.data.size ≤ i → base i = 0) →
-      credit * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
-        recentFlagSum t altair base count) :
-    credit ≤ flagCredit config s t := by
-  obtain ⟨reads, support⟩ := flagWeight_reads (config := config) s
-  have grown := flagged altair _ _ (Nat.le_refl _) reads support
-  simp only [flagCredit, altair, ↓reduceDIte]
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr (by omega)
+    (altair : .altair ≤ fork) (flagged : FlagPaid s t credit) : credit ≤ flagCredit s t :=
+  le_csSup (flagPaid_bddAbove altair s t) flagged
 
 /-- A sum of quotients is at most the quotient of the sum. -/
 private theorem sum_div_le_div_sum {ι : Type} (S : Finset ι) (f : ι → Nat) (q : Nat) :
@@ -199,7 +186,7 @@ theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
     ∃ proposer : ValidatorIndex, ∀ v : ValidatorIndex, v.toNat < s.validators.data.size →
       StakeFall.capAt ⟨fork, t⟩ v.toNat ≠ StakeFall.capAt ⟨fork, s⟩ v.toNat →
       actualBalanceAt ⟨fork, t⟩ v.toNat ≤ preset.MIN_ACTIVATION_BALANCE.toNat +
-        if v = proposer then flagCredit config s t +
+        if v = proposer then flagCredit s t +
           newlySlashedStake ⟨fork, s⟩ ⟨fork, t⟩ /
             (parameters preset fork).WHISTLEBLOWER_REWARD_QUOTIENT.toNat
         else 0 := by
@@ -208,7 +195,7 @@ theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
   obtain ⟨paid, conv, slashed, keys, sync, other, slash, deposit, proposer, credit, share,
     ledger, -, -, credited, undeposited, keysCount, -, -, newly, syncs, -, noShare, -,
     flagged, -, -, -⟩ := BlockCredits.block_balances sets matched ok
-  have creditLe := credit_le_flagCredit (config := config) altair flagged
+  have creditLe := credit_le_flagCredit altair flagged
   refine ⟨proposer, fun v inside changed => ?_⟩
   obtain ⟨w, found⟩ : ∃ w, s.validators.data[v.toNat]? = some w :=
     ⟨_, Array.getElem?_eq_getElem inside⟩
@@ -263,7 +250,7 @@ theorem processBlock_capChanged_le {fork : Fork} (pq : .pq ≤ fork)
 noncomputable def stepFlagCredit (config : Config) {m n : ForkedBeaconState preset} :
     Step config checks m n → Nat
   | .slot _ => 0
-  | .block (before := b) (after := a) .. => flagCredit config b a
+  | .block (before := b) (after := a) .. => flagCredit b a
 
 /-- The whistleblower part of a step's block credit: nothing for a slot. -/
 noncomputable def stepWhistleblower {m n : ForkedBeaconState preset} :
@@ -305,6 +292,117 @@ theorem blockCredits_eq {x : ForkedBeaconState preset} :
     simp only [blockCredits, blockFlagCredits, blockWhistleblower, stepBlockCredit,
       blockCredits_eq pre]
     omega
+
+/-- A heavier weight weighs a list of flags at least as much. -/
+private theorem flagSumOf_base_mono {fork : Fork} {low high : Nat → Nat}
+    (le : ∀ j, low j ≤ high j) (count : Nat) (participation : EpochParticipation preset fork) :
+    flagSumOf low count participation ≤ flagSumOf high count participation := by
+  unfold flagSumOf
+  refine List.sum_le_sum fun j _ => ?_
+  rw [BlockCredits.flagTerm, BlockCredits.flagTerm]
+  unfold flagValue
+  refine List.sum_le_sum fun flag _ => ?_
+  split
+  · exact Nat.mul_le_mul_right _ (le j)
+  · exact Nat.le_refl _
+
+/-- A list of at most `n` flags weighs the same at a weight cut to zero from `n` on. -/
+private theorem flagSumOf_cut {fork : Fork} (base : Nat → Nat) (count n : Nat)
+    (participation : EpochParticipation preset fork) (sized : participation.data.size ≤ n) :
+    flagSumOf (fun j => if j < n then base j else 0) count participation =
+      flagSumOf base count participation := by
+  unfold flagSumOf
+  congr 1
+  refine List.map_congr_left fun j _ => ?_
+  by_cases inside : j < n
+  · simp only [inside, ↓reduceIte]
+  · rw [Array.getElem?_eq_none (by omega)]
+    rfl
+
+/-- **From PQ, a block's flags pay its flag credit at any weight that `s` reads.**
+
+`flagCredit` is the largest credit its flags pay at the weights zero off `s`'s registry.
+
+`s` has one flag entry per validator, so past its registry the weight reads nothing at `s`.
+
+When no credit is paid, the credit is zero, and the flags still grow (`block_rewards_le_flags`). -/
+theorem flagCredit_paid {f : Fork} {s t : BeaconState preset f} {engine : ExecutionEngine preset f}
+    {signed : SignedBeaconBlock preset f}
+    (ok : applySignedBlock config checks engine s signed true = .ok t) (pq : .pq ≤ f)
+    (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count) (reads : BlockCredits.Reads s base)
+    (members : BlockCredits.MembersActive s) (sized : ParticipationMatches s)
+    {due : upgradeDue config ⟨f, s⟩ = false} :
+    stepFlagCredit config (Step.block engine signed due ok) * 448 +
+        recentFlagSum s (Nat.le_trans (by decide) pq) base count ≤
+      recentFlagSum t (Nat.le_trans (by decide) pq) base count := by
+  have altair : .altair ≤ f := Nat.le_trans (by decide) pq
+  change flagCredit s t * BlockCredits.proposerDenominator + recentFlagSum s altair base count ≤
+    recentFlagSum t altair base count
+  by_cases paidSome : {c | FlagPaid s t c}.Nonempty
+  · have paid : FlagPaid s t (flagCredit s t) :=
+      Nat.sSup_mem paidSome (flagPaid_bddAbove altair s t)
+    set n := s.validators.data.size
+    let cut (j : Nat) : Nat := if j < n then base j else 0
+    have readsCut : BlockCredits.Reads s cut := by
+      intro index total reward target recent active found rewardOk
+      -- An active validator is in the registry.
+      have inside : index.toNat < n := by
+        by_contra outside
+        simp [isActiveAt, Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at active
+      simp only [cut, inside, ↓reduceIte]
+      exact reads index total reward target recent active found rewardOk
+    have support : ∀ i, n ≤ i → cut i = 0 := fun i outside => by
+      simp [cut, Nat.not_lt.mpr outside]
+    have grown := paid altair cut count big readsCut support
+    have atS : recentFlagSum s altair cut count = recentFlagSum s altair base count := by
+      unfold recentFlagSum
+      rw [flagSumOf_cut base count n _ (sized altair).1.le,
+        flagSumOf_cut base count n _ (sized altair).2.le]
+    have atT : recentFlagSum t altair cut count ≤ recentFlagSum t altair base count := by
+      have le : ∀ j, cut j ≤ base j := fun j => by
+        simp only [cut]
+        split <;> omega
+      unfold recentFlagSum
+      exact Nat.add_le_add (flagSumOf_base_mono le count _) (flagSumOf_base_mono le count _)
+    omega
+  · have empty : {c | FlagPaid s t c} = ∅ := Set.not_nonempty_iff_eq_empty.mp paidSome
+    have zero : flagCredit s t = 0 := by
+      simp only [flagCredit, empty, csSup_empty, Nat.bot_eq_zero]
+    rw [zero, Nat.zero_mul, Nat.zero_add]
+    have gloas : .glamsterdam ≤ f := Nat.le_trans (by decide) pq
+    obtain ⟨events, replayed⟩ := (Step.block engine signed due ok).balanceEvents_ok_any_fork
+    have replay := Step.balanceEvents_block_gloas gloas replayed
+    have grows := block_rewards_le_flags pq gloas engine signed.message replay ∅
+      (fun _ none => absurd none (Finset.notMem_empty _)) base big reads members sized
+    dsimp only at grows
+    omega
+
+/-- A run's block flag credits are `stepFlagCredit` summed by `Run.stepSum`. -/
+theorem blockFlagCredits_eq_stepSum {x : ForkedBeaconState preset} :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      blockFlagCredits config tail =
+        Run.stepSum (fun _ _ step => stepFlagCredit config step) tail
+  | _, .nil => rfl
+  | _, .snoc pre step => by
+    simp only [blockFlagCredits, Run.stepSum, blockFlagCredits_eq_stepSum pre]
+
+/-- **From PQ, a run's block flag credits, times 448, are paid by the flags they set.**
+
+It is task 459's `Run.stepSum_le_flags` for `stepFlagCredit`, paid by `flagCredit_paid`.
+
+Its premises are those of task 459's `Run.blockRewardCredits_le`. -/
+theorem Run.blockFlagCredits_le {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (pq : .pq ≤ x.fork) (base : Nat → Nat) {count : Nat} (big : 2 ^ 64 ≤ count) {L : Nat}
+    (held : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), run = pre.append rest →
+      BlockCredits.Reads m.state base ∧ BlockCredits.MembersActive m.state ∧
+        ParticipationMatches m.state ∧ previousFlagsAt m base count ≤ L) :
+    blockFlagCredits config run * 448 + flagsAt x base count ≤
+      flagsAt y base count + (epochAt y - epochAt x) * L := by
+  rw [blockFlagCredits_eq_stepSum]
+  refine run.stepSum_le_flags pq _ base count (fun _ => rfl) ?_ held
+  intro f s t engine signed due ok pqF reads members sized
+  exact flagCredit_paid ok pqF base big reads members sized
 
 /-- From PQ, a step leaves at most one position whose cap it changes above the activation balance.
 

@@ -571,7 +571,8 @@ X_R = Cred + B,  X_F = Pen + Par
 - `windowTerm` is the downward band plus the upward band, 1.5 ETH on mainnet. A member's effective balance can move by both bands while its balance does not, so every member of the core is charged it.
 - `Cred`, `Pen` and `Par` are the credits, penalties and partial withdrawals of the core members over the window (task 459's (1), (2) and (3)).
 - `B` charges the switches to compounding. From PQ a block leaves at most its proposer above `MIN_ACTIVATION_BALANCE` after a switch, by at most its flag credit and the whistleblower share of the validators it slashes (`processBlock_capChanged_le`). So `B` is charged once per block, not once per member.
-- `flagCredit` is the proposer's share of the growth of the recent flags, which task 459's `Run.proposerCredits_le` prices once per window.
+- `flagCredit` is the largest credit `c` that a block's flags pay: `c · 448 + recentFlagSum s ≤ recentFlagSum t` at every weight that `s` reads, zero off its registry. It bounds the block's attestation credit to its proposer (`credit_le_flagCredit`, from `BlockCredits.block_balances`).
+- `Run.blockFlagCredits_le` telescopes the flag credits over a run through task 459's `Run.stepSum_le_flags`, with the premises of task 459's `Run.blockRewardCredits_le`; `flagCredit_paid` is its block step. The window price of `B` waits on task 459's split proposer weight, so `BlockCreditWithin` stays a premise.
 - The opening surplus and deficit are 0 at the first state of an epoch.
 
 ### Mainnet figures
@@ -614,7 +615,7 @@ The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it fee
 ### Premises
 
 - `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA` and the orbit weight `O` at `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, through task 459's `eligibleWeight_le_max` and `orbitWeight_le_orbitSize`.
-- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes task 459's lemmas in their stated shapes.
+- `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes the flag and whistleblower window bounds, which come from `Run.blockFlagCredits_le` and task 459's whistleblower bound once task 459's split weight lands.
 - `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.
 
