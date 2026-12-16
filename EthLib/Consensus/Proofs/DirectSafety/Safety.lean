@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.DirectSafety.Drift
+public import Mathlib.Data.Finset.Powerset
 
 /-!
 # Direct accountable safety of two executions
@@ -90,6 +91,53 @@ def AccountableOrHashEvidence {g x a b : ForkedBeaconState preset}
     HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)
 
 open Classical in
+/-- What a quorum `Q` at `y` credits against the drift from `x`.
+
+It is three times the fall of its reference keys outside `excluded`, and once of those inside. -/
+noncomputable def voterCredit (excluded Q : Finset BLSPubkey) (x y : ForkedBeaconState preset) :
+    Nat :=
+  3 * (∑ k ∈ (refKeys x.state ∩ Q).filter (· ∉ excluded),
+      (effectiveWeight x.state k - effectiveWeight y.state k)) +
+    ∑ k ∈ (refKeys x.state ∩ Q).filter (· ∈ excluded),
+      (effectiveWeight x.state k - effectiveWeight y.state k)
+
+/-- The sets of recent keys at `y` that hold two thirds of its FFG voter stake. -/
+noncomputable def quorumsAt (y : ForkedBeaconState preset) : Finset (Finset BLSPubkey) := by
+  classical
+  exact (recentRefKeys y.state).powerset.filter fun Q =>
+    2 * Models.stake (effectiveWeight y.state) (refKeys y.state) ≤
+      3 * Models.stake (effectiveWeight y.state) Q
+
+/-- The drift from `x` at `y`, less the credit of the quorum at `y` that credits least.
+
+A quorum test at `y` counts one such quorum, so its own credited drift is at most this. -/
+noncomputable def creditedStateDrift (excluded : Finset BLSPubkey)
+    (x y : ForkedBeaconState preset) : Nat :=
+  (quorumsAt y).sup fun Q => stateDrift x y - voterCredit excluded Q x y
+
+/-- The largest credited drift over the states of a tail, up to epoch `high + 1`. -/
+noncomputable def derivedCreditedDrift (excluded : Finset BLSPubkey)
+    {x : ForkedBeaconState preset} (high : Nat) :
+    {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => creditedStateDrift excluded x x
+  | y, .snoc pre _ =>
+    if (getCurrentEpoch y.state).toNat ≤ high + 1 then
+      max (derivedCreditedDrift excluded high pre) (creditedStateDrift excluded x y)
+    else derivedCreditedDrift excluded high pre
+
+/-- `AccountableOrHashEvidence`, with each tail's drift credited by its quorums' own voters.
+
+The credit excludes the accountable keys, which take credit once, not three times. -/
+def CreditedAccountableOrHashEvidence {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a)
+    (right : Run config checks x b) (epoch : Nat) : Prop :=
+  Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
+      3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+      2 * max (derivedCreditedDrift (accountableKeys shared left right) epoch left)
+        (derivedCreditedDrift (accountableKeys shared left right) epoch right) ∨
+    HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)
+
+open Classical in
 /-- Loss, gain and boundary drift measured against an unslashed reference subset. -/
 noncomputable def stateDriftOn (reference : Finset BLSPubkey)
     (x y : ForkedBeaconState preset) : Nat :=
@@ -100,12 +148,12 @@ noncomputable def stateDriftOn (reference : Finset BLSPubkey)
       Models.supported reference (effectiveWeight x.state) k)) + 2 * boundaryStake y
 
 open Classical in
-/-- Two quorums with slashable common voters bound a subset of the unslashed FFG voters at `x`.
+/-- `view_pair_reference_bound`, crediting the fall of each quorum's own voters in the reference.
 
-The bound is three times the accountable stake, plus the drift at the state of each quorum.
+Each quorum's voters are recent keys at its state, and hold two thirds of its FFG voter stake.
 
-A key slashed at a quorum and unslashed at `x` has slashing evidence in the tail of the quorum. -/
-private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
+A non-accountable voter takes three times its fall, and an accountable voter once. -/
+private theorem view_pair_reference_bound_credited {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis config checks g)
     {low high : Nat} (starts : x.state.slot.toNat ≤ low * preset.SLOTS_PER_EPOCH.toNat)
@@ -126,7 +174,21 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
     (withinA : PqUncrossed x.fork a.fork) (withinB : PqUncrossed x.fork b.fork)
     (keys : NoLegacyKeyCollision shared)
     (reference : Finset BLSPubkey) (referenceSubset : reference ⊆ refKeys x.state) :
-    Models.stake (effectiveWeight x.state) reference ≤
+    one.voters ⊆ recentRefKeys one.state.state ∧
+    2 * Models.stake (effectiveWeight one.state.state) (refKeys one.state.state) ≤
+      3 * Models.stake (effectiveWeight one.state.state) one.voters ∧
+    two.voters ⊆ recentRefKeys two.state.state ∧
+    2 * Models.stake (effectiveWeight two.state.state) (refKeys two.state.state) ≤
+      3 * Models.stake (effectiveWeight two.state.state) two.voters ∧
+    Models.stake (effectiveWeight x.state) reference +
+        3 * ((∑ k ∈ (reference ∩ one.voters).filter (¬ Accountable shared left right ·),
+            (effectiveWeight x.state k - effectiveWeight one.state.state k)) +
+          ∑ k ∈ (reference ∩ two.voters).filter (¬ Accountable shared left right ·),
+            (effectiveWeight x.state k - effectiveWeight two.state.state k)) +
+        ((∑ k ∈ (reference ∩ one.voters).filter (Accountable shared left right),
+            (effectiveWeight x.state k - effectiveWeight one.state.state k)) +
+          ∑ k ∈ (reference ∩ two.voters).filter (Accountable shared left right),
+            (effectiveWeight x.state k - effectiveWeight two.state.state k)) ≤
       3 * Models.stake (effectiveWeight x.state)
           (reference.filter (Accountable shared left right)) +
       stateDriftOn reference x one.state + stateDriftOn reference x two.state := by
@@ -218,7 +280,7 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
       Models.stake (effectiveWeight y.state) (recentRefKeys y.state \ refKeys y.state) ≤
         boundaryStake y :=
     Nat.le_refl _
-  have bound := Models.stake_le_accountable_add_change reference
+  have bound := Models.stake_le_accountable_add_change_credited reference
     (refKeys one.state.state) (refKeys two.state.state)
     (recentRefKeys one.state.state) (recentRefKeys two.state.state) one.voters two.voters
     accountable (effectiveWeight x.state) (effectiveWeight one.state.state)
@@ -238,8 +300,64 @@ private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
     Finset.subset_union_right (outsideLoss one.state lossOne) (outsideLoss two.state lossTwo)
     (Nat.le_refl _) (Nat.le_refl _) (outside one.state) (outside two.state)
   rw [same] at bound
+  -- A common voter of the two quorums is accountable, so it takes the accountable credit.
+  have plain (q : Finset BLSPubkey) :
+      (reference ∩ q) \ accountable = (reference ∩ q).filter (¬ Accountable shared left right ·)
+    := by
+    ext k
+    simp only [accountable, bad, Finset.mem_sdiff, Finset.mem_union, Finset.mem_filter,
+      Finset.mem_inter]
+    constructor
+    · rintro ⟨⟨fresh, inQ⟩, outside⟩
+      exact ⟨⟨fresh, inQ⟩, fun h => outside (.inl ⟨fresh, h⟩)⟩
+    · rintro ⟨⟨fresh, inQ⟩, notAcc⟩
+      exact ⟨⟨fresh, inQ⟩, fun h => h.elim (fun h => notAcc h.2)
+        (fun h => notAcc (.inl (overlap k (Finset.mem_inter.mpr h))))⟩
+  have charged (q : Finset BLSPubkey) :
+      reference ∩ q ∩ accountable = (reference ∩ q).filter (Accountable shared left right) := by
+    ext k
+    simp only [accountable, bad, Finset.mem_union, Finset.mem_filter, Finset.mem_inter]
+    constructor
+    · rintro ⟨⟨fresh, inQ⟩, h | h⟩
+      · exact ⟨⟨fresh, inQ⟩, h.2⟩
+      · exact ⟨⟨fresh, inQ⟩, .inl (overlap k (Finset.mem_inter.mpr h))⟩
+    · rintro ⟨⟨fresh, inQ⟩, acc⟩
+      exact ⟨⟨fresh, inQ⟩, .inl ⟨fresh, acc⟩⟩
+  rw [plain one.voters, plain two.voters, charged, charged] at bound
   dsimp only [bad] at bound
+  refine ⟨recentOne, quorumOne, recentTwo, quorumTwo, ?_⟩
   unfold stateDriftOn
+  omega
+
+open Classical in
+/-- Two quorums with slashable common voters bound a subset of the unslashed FFG voters at `x`.
+
+The bound is three times the accountable stake, plus the drift at the state of each quorum.
+
+A key slashed at a quorum and unslashed at `x` has slashing evidence in the tail of the quorum. -/
+private theorem view_pair_reference_bound {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis config checks g)
+    {low high : Nat} (starts : x.state.slot.toNat ≤ low * preset.SLOTS_PER_EPOCH.toNat)
+    (enoughA : EnoughStake (shared.append left) high)
+    (enoughB : EnoughStake (shared.append right) high)
+    {va : TerminalView a} {vb : TerminalView b} (terminalA : va.enough high)
+    (terminalB : vb.enough high)
+    (one : ViewQuorum (shared.append left) va) (two : ViewQuorum (shared.append right) vb)
+    (lowerOne : low ≤ one.target.epoch.toNat) (lowerTwo : low ≤ two.target.epoch.toNat)
+    (withinOne : one.target.epoch.toNat ≤ high) (withinTwo : two.target.epoch.toNat ≤ high)
+    (overlap : ∀ key ∈ one.voters ∩ two.voters,
+      Slashable (shared.append left) (shared.append right) key)
+    (withinA : PqUncrossed x.fork a.fork) (withinB : PqUncrossed x.fork b.fork)
+    (keys : NoLegacyKeyCollision shared)
+    (reference : Finset BLSPubkey) (referenceSubset : reference ⊆ refKeys x.state) :
+    Models.stake (effectiveWeight x.state) reference ≤
+      3 * Models.stake (effectiveWeight x.state)
+          (reference.filter (Accountable shared left right)) +
+      stateDriftOn reference x one.state + stateDriftOn reference x two.state := by
+  have bound := (view_pair_reference_bound_credited shared left right parameters genesis starts
+    enoughA enoughB terminalA terminalB one two lowerOne lowerTwo withinOne withinTwo overlap
+    withinA withinB keys reference referenceSubset).2.2.2.2
   omega
 
 /-- The original reference set is one instance of the shared quorum transfer. -/
@@ -495,6 +613,263 @@ theorem accountable_safety {g x a b : ForkedBeaconState preset}
     have start := conflict_starts shared left right _ _ ordered conflict
     have first := either_call_drift_le shared left right parameters _ _ start one lowerOne upperOne
     have second := either_call_drift_le shared left right parameters _ _ start two lowerTwo upperTwo
+    exact .inl (.inl (by omega))
+  · exact .inl (.inr hashes)
+
+/-- A credited drift is at most the drift. -/
+theorem creditedStateDrift_le (excluded : Finset BLSPubkey) (x y : ForkedBeaconState preset) :
+    creditedStateDrift excluded x y ≤ stateDrift x y :=
+  Finset.sup_le fun _ _ => Nat.sub_le _ _
+
+/-- A tail's credited drift is at most its drift. -/
+theorem derivedCreditedDrift_le (excluded : Finset BLSPubkey) {x y : ForkedBeaconState preset}
+    (high : Nat) (tail : Run config checks x y) :
+    derivedCreditedDrift excluded high tail ≤ derivedDrift high tail := by
+  induction tail with
+  | nil => exact creditedStateDrift_le excluded x x
+  | snoc pre step ih =>
+    simp only [derivedCreditedDrift, derivedDrift]
+    split
+    · exact max_le_max ih (creditedStateDrift_le excluded _ _)
+    · exact ih
+
+/-- The credited evidence implies the uncredited evidence. -/
+theorem CreditedAccountableOrHashEvidence.accountableOrHashEvidence
+    {g x a b : ForkedBeaconState preset} {shared : Run config checks g x}
+    {left : Run config checks x a} {right : Run config checks x b} {epoch : Nat}
+    (credited : CreditedAccountableOrHashEvidence shared left right epoch) :
+    AccountableOrHashEvidence shared left right epoch := by
+  rcases credited with bound | hashes
+  · have l := derivedCreditedDrift_le (accountableKeys shared left right) epoch left
+    have r := derivedCreditedDrift_le (accountableKeys shared left right) epoch right
+    exact .inl (bound.trans (by have := max_le_max l r; omega))
+  · exact .inr hashes
+
+/-- The credited drift of a tail observes its last state when that state is within the horizon. -/
+private theorem creditedStateDrift_le_derived (excluded : Finset BLSPubkey)
+    {x z : ForkedBeaconState preset} {high : Nat}
+    (run : Run config checks x z) (bounded : (getCurrentEpoch z.state).toNat ≤ high + 1) :
+    creditedStateDrift excluded x z ≤ derivedCreditedDrift excluded high run := by
+  cases run with
+  | nil => exact Nat.le_refl _
+  | snoc pre step =>
+    simp only [derivedCreditedDrift, ite_eq_left bounded]; exact Nat.le_max_right _ _
+
+/-- Caching the slot keeps the credited drift. -/
+private theorem QuorumCall.cached_credited {g y : ForkedBeaconState preset}
+    {run : Run config checks g y} (call : QuorumCall run) (excluded : Finset BLSPubkey)
+    (x : ForkedBeaconState preset) :
+    creditedStateDrift excluded x ⟨call.before.fork, call.cached⟩ =
+      creditedStateDrift excluded x call.before := by
+  obtain ⟨_, _, _, frame, validators, _⟩ := call.toEpochCall.selected_prefix
+  have frameFacts := call.cached_frame x
+  have sameEpoch : getCurrentEpoch call.cached = getCurrentEpoch call.before.state :=
+    frameFacts.1
+  have weight : effectiveWeight call.cached = effectiveWeight call.before.state := by
+    funext k
+    simp only [effectiveWeight, validators]
+  have keys : keysAt call.cached = keysAt call.before.state := by
+    funext indices
+    unfold keysAt
+    rw [validators]
+  have voters : justificationVoters call.cached = justificationVoters call.before.state := by
+    obtain ⟨_, cachedEq⟩ := processSlot_ok call.cachedOk
+    funext epoch
+    rw [cachedEq]
+    rfl
+  have current : refKeys call.cached = refKeys call.before.state := by
+    unfold refKeys justificationKeys
+    rw [frameFacts.2.1, keys, voters, sameEpoch]
+  unfold creditedStateDrift quorumsAt voterCredit
+  change ((recentRefKeys call.cached).powerset.filter fun Q =>
+      2 * Models.stake (effectiveWeight call.cached) (refKeys call.cached) ≤
+        3 * Models.stake (effectiveWeight call.cached) Q).sup (fun Q =>
+      stateDrift x ⟨call.before.fork, call.cached⟩ -
+        (3 * (∑ k ∈ (refKeys x.state ∩ Q).filter (· ∉ excluded),
+          (effectiveWeight x.state k - effectiveWeight call.cached k)) +
+        ∑ k ∈ (refKeys x.state ∩ Q).filter (· ∈ excluded),
+          (effectiveWeight x.state k - effectiveWeight call.cached k))) = _
+  rw [frameFacts.2.2.1, frameFacts.2.2.2, weight, current]
+
+private theorem selected_call_credited_le {g x y : ForkedBeaconState preset}
+    (excluded : Finset BLSPubkey)
+    (shared : Run config checks g x) (tail : Run config checks x y)
+    (parameters : Parameters preset) (low high : Nat)
+    (starts : x.state.slot.toNat ≤ low * preset.SLOTS_PER_EPOCH.toNat)
+    (call : QuorumCall (shared.append tail))
+    (lower : low ≤ call.target.epoch.toNat) (upper : call.target.epoch.toNat ≤ high) :
+    creditedStateDrift excluded x ⟨call.before.fork, call.cached⟩ ≤
+      derivedCreditedDrift excluded high tail := by
+  have member := call_after_reference shared tail parameters low starts call lower
+  obtain ⟨pre, post, split⟩ := tail.contains_split (.slot call.advanced) member
+  have cached := call.cached_frame x
+  have epoch : (getCurrentEpoch call.before.state).toNat ≤ high + 1 := by
+    have target := call.currentEpoch_le
+    rw [cached.1] at target
+    omega
+  have mono {u v : ForkedBeaconState preset} (pre : Run config checks x u)
+      (post : Run config checks u v) :
+      derivedCreditedDrift excluded high pre ≤
+        derivedCreditedDrift excluded high (pre.append post) := by
+    induction post with
+    | nil => exact Nat.le_refl _
+    | snoc post step ih =>
+      simp only [Run.append, derivedCreditedDrift]
+      split
+      · exact ih.trans (Nat.le_max_left _ _)
+      · exact ih
+  have last := creditedStateDrift_le_derived excluded pre epoch
+  have next : derivedCreditedDrift excluded high pre ≤
+      derivedCreditedDrift excluded high (pre.snoc (.slot call.advanced)) := by
+    simp only [derivedCreditedDrift]
+    split
+    · exact Nat.le_max_left _ _
+    · exact Nat.le_refl _
+  rw [call.cached_credited excluded x]
+  have result := last.trans (next.trans (mono _ post))
+  simpa only [← split] using result
+
+/-- The credited drift at the state of a call of either run is at most the larger of the tails'. -/
+private theorem either_call_credited_le {g x a b : ForkedBeaconState preset}
+    (excluded : Finset BLSPubkey)
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (low high : Nat)
+    (starts : x.state.slot.toNat ≤ low * preset.SLOTS_PER_EPOCH.toNat)
+    (c : EitherCall (shared.append left) (shared.append right))
+    (lower : low ≤ c.targetEpoch) (upper : c.targetEpoch ≤ high) :
+    creditedStateDrift excluded x c.state ≤
+      max (derivedCreditedDrift excluded high left) (derivedCreditedDrift excluded high right) := by
+  cases c with
+  | inl c => exact (selected_call_credited_le excluded shared left parameters low high starts c
+      lower upper).trans (Nat.le_max_left _ _)
+  | inr c => exact (selected_call_credited_le excluded shared right parameters low high starts c
+      lower upper).trans (Nat.le_max_right _ _)
+
+open Classical in
+/-- The credited bound at two calls between the conflicting epochs, or hash evidence. -/
+private theorem accountable_safety_at_calls_credited {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (j : Checkpoint)
+    (enoughA : EnoughStake (shared.append left) j.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) j.epoch.toNat)
+    (field : j = b.state.previousJustifiedCheckpoint ∨ j = b.state.currentJustifiedCheckpoint ∨
+      j = b.state.finalizedCheckpoint)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ j.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right) a.state.finalizedCheckpoint j)
+    (withinA : PqUncrossed x.fork a.fork) (withinB : PqUncrossed x.fork b.fork)
+    (keys : NoLegacyKeyCollision shared) :
+    (∃ one two : EitherCall (shared.append left) (shared.append right),
+      a.state.finalizedCheckpoint.epoch.toNat ≤ one.targetEpoch ∧ one.targetEpoch ≤ j.epoch.toNat ∧
+      a.state.finalizedCheckpoint.epoch.toNat ≤ two.targetEpoch ∧ two.targetEpoch ≤ j.epoch.toNat ∧
+      Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+        creditedStateDrift (accountableKeys shared left right) x one.state +
+        creditedStateDrift (accountableKeys shared left right) x two.state) ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects) := by
+  have starts := conflict_starts shared left right _ j ordered conflict
+  rcases view_conflicting_fields_quorums (shared.append left) (shared.append right)
+      parameters genesis .realized .realized j field ordered conflict
+      (PqSettledFrom.of_append shared left withinA starts)
+      (PqSettledFrom.of_append shared right withinB starts) with
+    ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, overlap⟩ | hashes
+  · obtain ⟨recentOne, quorumOne, recentTwo, quorumTwo, bound⟩ :=
+      view_pair_reference_bound_credited shared left right parameters genesis
+        starts enoughA enoughB (va := .realized) (vb := .realized) trivial trivial one two
+        lowerOne lowerTwo upperOne upperTwo overlap withinA withinB keys
+        (refKeys x.state) (Finset.Subset.refl _)
+    -- For a reference key, being outside the accountable keys is not being accountable.
+    have outside (q : Finset BLSPubkey) :
+        (refKeys x.state ∩ q).filter (¬ Accountable shared left right ·) =
+          (refKeys x.state ∩ q).filter (· ∉ accountableKeys shared left right) := by
+      ext k
+      simp only [accountableKeys, Finset.mem_filter, Finset.mem_inter]
+      constructor
+      · rintro ⟨⟨fresh, inQ⟩, notAcc⟩
+        exact ⟨⟨fresh, inQ⟩, fun h => notAcc h.2⟩
+      · rintro ⟨⟨fresh, inQ⟩, notAcc⟩
+        exact ⟨⟨fresh, inQ⟩, fun h => notAcc ⟨fresh, h⟩⟩
+    have inside (q : Finset BLSPubkey) :
+        (refKeys x.state ∩ q).filter (Accountable shared left right) =
+          (refKeys x.state ∩ q).filter (· ∈ accountableKeys shared left right) := by
+      ext k
+      simp only [accountableKeys, Finset.mem_filter, Finset.mem_inter]
+      constructor
+      · rintro ⟨⟨fresh, inQ⟩, acc⟩
+        exact ⟨⟨fresh, inQ⟩, fresh, acc⟩
+      · rintro ⟨⟨fresh, inQ⟩, -, acc⟩
+        exact ⟨⟨fresh, inQ⟩, acc⟩
+    rw [outside one.voters, outside two.voters, inside one.voters, inside two.voters] at bound
+    -- Each call's voters are one of the quorums that its credited drift ranges over.
+    have credited {z : ForkedBeaconState preset} {view : TerminalView z}
+        {run : Run config checks g z} (q : ViewQuorum run view)
+        (recent : q.voters ⊆ recentRefKeys q.state.state)
+        (quorum : 2 * Models.stake (effectiveWeight q.state.state) (refKeys q.state.state) ≤
+          3 * Models.stake (effectiveWeight q.state.state) q.voters) :
+        stateDrift x q.state - voterCredit (accountableKeys shared left right) q.voters x q.state ≤
+          creditedStateDrift (accountableKeys shared left right) x q.state := by
+      unfold creditedStateDrift
+      refine Finset.le_sup (f := fun Q => stateDrift x q.state -
+        voterCredit (accountableKeys shared left right) Q x q.state) ?_
+      unfold quorumsAt
+      exact Finset.mem_filter.mpr ⟨Finset.mem_powerset.mpr recent, quorum⟩
+    have c₁ := credited one recentOne quorumOne
+    have c₂ := credited two recentTwo quorumTwo
+    -- The reference is `x`'s FFG voters, so the drift on it is the drift.
+    have drift (y : ForkedBeaconState preset) :
+        stateDriftOn (refKeys x.state) x y = stateDrift x y := rfl
+    rw [drift, drift] at bound
+    have credits : Models.stake (effectiveWeight x.state) (refKeys x.state) +
+        voterCredit (accountableKeys shared left right) one.voters x one.state +
+        voterCredit (accountableKeys shared left right) two.voters x two.state ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+        stateDrift x one.state + stateDrift x two.state := by
+      have accountable :
+          Models.stake (effectiveWeight x.state) (accountableKeys shared left right) =
+          Models.stake (effectiveWeight x.state)
+            ((refKeys x.state).filter (Accountable shared left right)) := rfl
+      rw [accountable]
+      unfold voterCredit
+      omega
+    have total : Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+        creditedStateDrift (accountableKeys shared left right) x one.state +
+        creditedStateDrift (accountableKeys shared left right) x two.state := by
+      omega
+    obtain ⟨one, rfl⟩ := one.eq_inl_of_realized
+    obtain ⟨two, rfl⟩ := two.eq_inl_of_realized
+    exact .inl ⟨.inl one, .inr two, lowerOne, upperOne, lowerTwo, upperTwo, total⟩
+  · exact .inr hashes
+
+/-- `accountable_safety`, with each tail's drift credited by its quorums' own voters.
+
+A key that votes in its branch's quorum takes credit for its fall, three times if not accountable.
+
+It implies `accountable_safety` (`CreditedAccountableOrHashEvidence.accountableOrHashEvidence`). -/
+theorem accountable_safety_credited {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis config checks g)
+    (upgraded : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint) :
+    CreditedAccountableOrHashEvidence shared left right b.state.finalizedCheckpoint.epoch.toNat ∨
+      LegacyKeyCollision shared.legacyKeys := by
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
+  rcases accountable_safety_at_calls_credited shared left right parameters genesis
+    b.state.finalizedCheckpoint enoughA enoughB (.inr (.inr rfl)) ordered conflict
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inl late))
+    (PqInSharedPrefix.pqUncrossed fun late => upgraded (.inr late)) keys with
+    witnesses | hashes
+  · obtain ⟨one, two, lowerOne, upperOne, lowerTwo, upperTwo, bound⟩ := witnesses
+    have start := conflict_starts shared left right _ _ ordered conflict
+    have first := either_call_credited_le (accountableKeys shared left right) shared left right
+      parameters _ _ start one lowerOne upperOne
+    have second := either_call_credited_le (accountableKeys shared left right) shared left right
+      parameters _ _ start two lowerTwo upperTwo
     exact .inl (.inl (by omega))
   · exact .inl (.inr hashes)
 
