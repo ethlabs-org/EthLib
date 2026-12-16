@@ -1723,6 +1723,170 @@ private theorem replayRewards_credits_le_pq_of_altair (altair : .altair ≤ fork
   omega
 
 
+/-- **A rewards pass's penalty debits over `S`: flags, the orbit's uplift, and inactivity entries.**
+
+It is `passPenalties_le_pq_of_altair` with each key's inactivity penalty left as its entry.
+
+The entry is that of `getInactivityPenaltyDeltas`, in place of a bound on the scores. -/
+private theorem passPenalties_le_pq_entries_of_altair (altair : .altair ≤ fork) (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {rewarded : BalanceReplay preset fork}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : Array Gwei × Array Gwei}
+    (inactive : getInactivityPenaltyDeltas config state = .ok deltas) :
+    ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+          (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
+          (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
+        ∑ j ∈ S, (deltas.2.getD j 0).toNat +
+        (set.orbitCandidateCount.toNat - set.orbit.data.size) *
+          (((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+              (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
+            preset.BASE_REWARD_FACTOR.toNat *
+            (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+              eligibleWeight state j else 0) /
+            (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size := by
+  rcases replayRewards_penalty_entries_orbit altair replayed with quiet |
+    ⟨_, source, target, head, inactivity, _, sourceOk, targetOk, headOk,
+      inactivityOk, entries⟩
+  · simp only [quiet, Finset.sum_const_zero]
+    exact Nat.zero_le _
+  have sameDeltas : inactivity = deltas := Except.ok.inj (inactivityOk.symm.trans inactive)
+  subst sameDeltas
+  have nodup := (wellFormed.orbit pq read).1
+  -- Short names for the constants of the bound.
+  generalize hweights : (participationFlagWeight fork ⟨0, by decide⟩).toNat +
+      (participationFlagWeight fork ⟨1, by decide⟩).toNat = weights
+  generalize hdenominator : WEIGHT_DENOMINATOR.toNat = denominator
+  generalize hincrement : preset.EFFECTIVE_BALANCE_INCREMENT.toNat = increment
+  generalize hfactor : preset.BASE_REWARD_FACTOR.toNat = factor
+  generalize hroot : total.toNat.sqrt = root
+  generalize hcount : set.orbitCandidateCount.toNat = C
+  generalize hsize : set.orbit.data.size = K
+  let O := set.orbit.data.toList.map (·.toNat)
+  let weight := eligibleWeight state
+  let orbitWeight : Nat → Nat := fun j => if j ∈ O then weight j else 0
+  let F : Nat → Nat := fun j => weight j / increment * (increment * factor / root) * weights /
+    denominator
+  -- A key eligible at its position is active or slashed, so `isEligibleValidator` passes it.
+  have heligible : ∀ j (inside : j < state.validators.data.size),
+      eligibleAtPosition state state.validators.data[j] j = true →
+        weight j = state.validators.data[j].effectiveBalance.toNat := fun j inside eligible => by
+    have passes : isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] =
+        .ok true := by
+      rw [isEligibleValidator_getPreviousEpoch]
+      rcases eligibleAtPosition_active_or_slashed wellFormed.active
+        (Array.getElem?_eq_getElem inside) eligible with active | ⟨slashed, late⟩
+      · simp [isActiveValidatorAtFork, active]
+      · simp [slashed, late]
+    simp only [weight, eligibleWeight, Array.getElem?_eq_getElem inside, passes]
+  -- Each key's debits: its flag part, its inactivity part, and on the orbit its scaled flag part.
+  have point : ∀ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      F j + (inactivity.2.getD j 0).toNat + (if j ∈ O then F j * (C - K) / K else 0) := by
+    intro j member
+    have position := inside j member
+    have bound := entries j
+    rcases penaltyEntries_le_split altair indexable active sourceOk targetOk headOk inactivityOk
+      position with zero | ⟨base, eligible, baseOk, flagLe, inactivityLe⟩
+    · have s0 : (source.2.getD j 0).toNat = 0 := by omega
+      have t0 : (target.2.getD j 0).toNat = 0 := by omega
+      have h0 : (head.2.getD j 0).toNat = 0 := by omega
+      have i0 : (inactivity.2.getD j 0).toNat = 0 := by omega
+      rw [s0, t0, h0, i0, orbitScaleAt_zero] at bound
+      exact bound.trans (Nat.zero_le _)
+    have baseLe := toNat_getBaseReward_le altair baseOk
+      (by
+        rw [toNat_toUInt64_of_indexable indexable position]
+        exact Array.getElem?_eq_getElem position)
+    rw [hweights, hdenominator] at flagLe
+    rw [hincrement, hfactor, hroot] at baseLe
+    have weightIs := heligible j position eligible
+    -- The flag part of the key is at most `F j`, and the inactivity part at most its score's.
+    have flagF : (source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
+        (head.2.getD j 0).toNat ≤ F j := by
+      refine flagLe.trans ?_
+      simp only [F, weightIs]
+      exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
+    by_cases orbit : j ∈ O
+    · -- On the orbit each flag entry is scaled once: `x * C / K`.
+      rw [orbitScaleAt_of_mem read nodup orbit, orbitScaleAt_of_mem read nodup orbit,
+        orbitScaleAt_of_mem read nodup orbit, hcount, hsize] at bound
+      -- Each scaled entry is the entry plus its uplift.
+      have s1 := mul_div_le_add_uplift (source.2.getD j 0).toNat C K
+      have t1 := mul_div_le_add_uplift (target.2.getD j 0).toNat C K
+      have h1 := mul_div_le_add_uplift (head.2.getD j 0).toNat C K
+      have one := Nat.div_add_div_le_add_div (x := (source.2.getD j 0).toNat * (C - K))
+        (y := (target.2.getD j 0).toNat * (C - K)) (z := K)
+      have two := Nat.div_add_div_le_add_div
+        (x := (source.2.getD j 0).toNat * (C - K) + (target.2.getD j 0).toNat * (C - K))
+        (y := (head.2.getD j 0).toNat * (C - K)) (z := K)
+      have uplift : ((source.2.getD j 0).toNat + (target.2.getD j 0).toNat +
+          (head.2.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
+        Nat.div_le_div_right (Nat.mul_le_mul_right _ flagF)
+      simp only [orbit, ↓reduceIte]
+      rw [Nat.add_mul, Nat.add_mul] at uplift
+      omega
+    · -- Off the orbit nothing is scaled.
+      have absent : ∀ index ∈ set.orbit.data, index.toNat ≠ j := fun index listed same =>
+        orbit (List.mem_map.mpr ⟨index, Array.mem_toList_iff.mpr listed, same⟩)
+      rw [orbitScaleAt_of_not_mem read absent, orbitScaleAt_of_not_mem read absent,
+        orbitScaleAt_of_not_mem read absent] at bound
+      simp only [orbit, ↓reduceIte, Nat.add_zero]
+      omega
+  -- The three parts sum separately.
+  have flagSum := flagPart_le S weight increment factor root weights denominator
+  have orbitPart : ∑ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) ≤
+      (C - K) * (weights * factor * (∑ j ∈ S, orbitWeight j) / (denominator * root)) / K := by
+    -- On the orbit `F j` is the flag part of `orbitWeight j`, and off it nothing is added.
+    have pointwise : ∀ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) ≤
+        (orbitWeight j / increment * (increment * factor / root) * weights / denominator) *
+          (C - K) / K := by
+      intro j _
+      by_cases orbit : j ∈ O
+      · simp [orbit, orbitWeight, F]
+      · simp [orbit]
+    refine (Finset.sum_le_sum pointwise).trans ((sum_div_le _ _ _).trans ?_)
+    rw [← Finset.sum_mul, Nat.mul_comm (C - K)]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _
+      (flagPart_le S orbitWeight increment factor root weights denominator))
+  calc ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum
+      ≤ ∑ j ∈ S, (F j + (inactivity.2.getD j 0).toNat + (if j ∈ O then F j * (C - K) / K else 0)) :=
+        Finset.sum_le_sum point
+    _ = ∑ j ∈ S, F j + ∑ j ∈ S, (inactivity.2.getD j 0).toNat +
+          ∑ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) := by
+        rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
+    _ ≤ _ := Nat.add_le_add (Nat.add_le_add flagSum (Nat.le_refl _)) orbitPart
+
+/-- From PQ, `passPenalties_le_pq_entries_of_altair` with Altair read from PQ. -/
+theorem passPenalties_le_pq_entries (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {rewarded : BalanceReplay preset fork}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    (inside : ∀ j ∈ S, j < state.validators.data.size) {deltas : Array Gwei × Array Gwei}
+    (inactive : getInactivityPenaltyDeltas config state = .ok deltas) :
+    ∑ j ∈ S, (rewarded.2.map (penaltyDebit j)).sum ≤
+      ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+          (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
+          (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
+        ∑ j ∈ S, (deltas.2.getD j 0).toNat +
+        (set.orbitCandidateCount.toNat - set.orbit.data.size) *
+          (((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+              (participationFlagWeight fork ⟨1, by decide⟩).toNat) *
+            preset.BASE_REWARD_FACTOR.toNat *
+            (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+              eligibleWeight state j else 0) /
+            (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size :=
+  passPenalties_le_pq_entries_of_altair (Nat.le_trans (by decide) pq) pq indexable wellFormed read
+    replayed active S inside inactive
+
 /-- From PQ, the penalty debits of one rewards pass over a set `S` of keys, with the orbit's uplift:
 
 `passPenalties_le_pq_of_altair` with Altair read from PQ. -/

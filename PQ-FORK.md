@@ -9,9 +9,95 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## A cap rise gains a key no more than its credits (pq-orbit-swarm task 500)
+
+**Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 494's headline, which is unchanged; not witnessed.**
+Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
+`Proofs/AccountableSafetyPq/CapRise.lean` (new) reads the headroom of a key present at `x` at its cap at `x`, so the headroom term needs no cap-rise allowance.
+
+### A cap rises only from the activation balance, and the excess returns as a deposit
+
+From Electra a position's cap is `MIN_ACTIVATION_BALANCE` or `MAX_EFFECTIVE_BALANCE_ELECTRA` (`capAt_cases`), and along a run it only rises (`StakeFall.capAt_mono`): a compounding credential stays compounding.
+So a cap that rises starts at the activation balance (`capAt_eq_min_of_rise`), and a cap at the compounding cap stays there (`capAt_eq_of_max`).
+
+`switch_to_compounding_validator` sets the balance to `MIN_ACTIVATION_BALANCE` and queues the excess as a pending deposit at `GENESIS_SLOT`.
+That deposit names the validator's own key: from PQ every validator holds its key in request form (`Run.validators_keysAt`), so `compute_validator_deposit_pubkey` reads the key back whatever the new credentials, so the deposit's record key is the validator's own key. `depositTargetPosition` credits the first position whose record key matches, so the position also needs `PubkeysDistinct`, the headline's assumption: when processed under the headline's `PubkeysDistinct` assumption, the queued excess credits the same position in the `.deposits` pass. `effectiveAt_le_of_capRise` needs neither, since it bounds a position by the credits that position actually receives.
+The epoch replay records the pending-deposit pass as a `.deposits` event, so the excess is in that position's `credits` when it arrives.
+
+`effectiveAt_le_of_capRise`: if the cap of a position present at `x` rises over a tail to `u`, then
+
+```text
+effectiveAt u i ≤ capAt x i + credits i + windowTerm + conversionExcess i tail
+```
+
+with no opening surplus at `x` and no cap-rise allowance. The proof splits at the entry to `u`'s epoch, where the bands hold; task 457's `actualBalanceAt_le_of_converted` bounds the balance there once the cap has changed.
+
+### The sibling headline
+
+- `headroomRiseAt` reads a present key's headroom at its cap at `x`, and adds its credits, a window term and its conversion excess only if its cap rises. `riseCapRiseAt` is the smaller of it and task 494's `riseCapAt`, so it is at most `riseCapAt` (`riseCapRiseAt_le`), and `key_rise_capRise` proves it bounds the key's rise from its least held price.
+- `balanceChargesCapRise` is `balanceChargesCap` with `riseCapRiseAt`; `balanceChargesCapRise_le` compares it with the landed charge.
+- `Run.balanceChargesCapRise_le_priced` is task 494's headline with `headroomRiseOf` (the headroom at `x`) and `capRiseChargesOf` in place of `headroomOf`. Its other terms are task 494's.
+- `capRiseChargesOf_le`: the cap-risers' charges are their credits and a window term each, plus task 457's `blockCredits` once for all their conversion excesses (`sum_conversionExcess_le`), since a block leaves an excess only at its proposer. `blockCredits` is the `flagCredit` sum plus the whistleblower part, priced today only at task 459's union price (`flagCreditsWithin_of_orbit`). pq-orbit-swarm task 504 restates it over the actual proposer credits; the term is kept as `blockCredits` so that restatement applies here unchanged.
+
+### At the capped reference state
+
+**The cap-risers' charges are proved 0 there, not labelled.** Every key present at `x` sits at the compounding cap, so no cap among them rises (`capRiseChargesOf_eq_zero`). Their headroom at `x` is `capAt x − effectiveAt x`, 0 for a key at its cap.
+Keys absent at `x` still pay `capAt u` in full, as in task 494; this entry does not change that (pq-orbit-swarm task 505).
+Pricing the cap-risers' credits for keys that start below the cap, through `Run.depositCredits_le` and the reward price, belongs to the 32 ETH row, pq-orbit-swarm task 502.
+
+No arithmetic row changes. Old → new: no existing statement changes.
+
+## The Beacon API names PQ validators and builders by their 40-byte key (pq-orbit-swarm task 498)
+
+**Breaking change, decided by the design lead: from PQ the Beacon API names a validator or a builder by its 40-byte XMSS key.**
+At pq-orbit ca2ef0242 the state's `Validator.pubkey` and `Builder.pubkey` are `XMSSPubkey`, so that is what the validators endpoint returns and what a client looks a validator up by.
+The draft Beacon API for PQ (ethereum/beacon-APIs PR 684) also names a PQ validator by the bare XMSS key; it still says bytes32, from older parameters.
+The 48-byte form, 8 zero bytes then the XMSS key, exists only so that execution-layer requests can tell an XMSS key from a BLS key in one 48-byte field (`is_legacy_pubkey`). The API has no such field, so it needs no prefix.
+EthLib keeps the 48-byte `pubkey` field where requests are decoded; `Validator.apiKey` and `Builder.apiKey` give the name the API uses.
+
+```text
+ValidatorId.pubkey:
+  old: pubkey (key : BLSPubkey), 48 bytes at every fork
+  new: pubkey (key : ValidatorKey), .bls (48 bytes) or .xmss (40 bytes)
+parseValidatorId, readValidatorIds, readBuilderIds
+  old: a key is 48 bytes; any other width gets code 400
+  new: they take the state's fork; before PQ as old; from PQ a 40-byte or a 48-byte key reads
+resolveValidatorId, resolveBuilderId (.pubkey key):
+  old: the first validator (builder) whose 48-byte pubkey is key
+  new: the first validator (builder) whose apiKey fork is key: the XMSS key from PQ, the BLS key before;
+       from PQ a 48-byte key names none (resolveValidatorId_bls_of_pq, resolveBuilderId_bls_of_pq)
+AttesterDuty, ProposerDuty (both versions), PtcDuty .pubkey:
+  old: validator.pubkey (48 bytes)
+  new: validator.apiKey fork (40 bytes from PQ)
+ValidatorResponse.toJson, BuilderResponse.toJson (the validators, single-validator and builders answers):
+  old: the record in the Phase 0 (Gloas) layout at every fork, so a 48-byte pubkey
+  new: they take the fork and use Validator.sszAt fork (Builder.sszAt fork): the 40-byte pubkey from PQ
+ValidatorIdentityResponse.pubkey, and its SSZ body:
+  old: validator.pubkey, 48 bytes
+  new: validator.apiKey fork; from PQ the SSZ entry is index 8 | key 40 | activation epoch 8
+resolveValidatorId_pubkey, resolveValidatorId_pubkey_isSome:
+  old: … validator.pubkey = pubkey …   (pubkey : BLSPubkey)
+  new: … validator.apiKey fork = pubkey …   (pubkey : ValidatorKey)
+resolveBuilderId_pubkey:
+  old: … builder.pubkey = pubkey …   (pubkey : BLSPubkey)
+  new: … builder.apiKey fork = pubkey …   (pubkey : ValidatorKey)
+stateIdentities_mem:
+  old: … entry.pubkey = validator.pubkey …
+  new: … entry.pubkey = validator.apiKey fork …
+epochSyncCommittees_validators:
+  old: answer.validators[seat]? = resolveValidatorId state (.pubkey committee.pubkeys[seat])
+  new: answer.validators[seat]? = resolveValidatorId state (.pubkey (.bls committee.pubkeys[seat]))
+```
+
+- **`SyncDuty` stays at 48 bytes.** Sync committees are held only from Altair to before PQ (`During .altair .pq`), so no sync duty exists at PQ, and its key is always the BLS key.
+- **A duty's key looks up its own validator, at PQ and before.** `attesterDuties_lookup`, `proposerDuties_lookup` and `ptcDuties_lookup` take `PubkeysDistinct` and `ValidatorsKeysAt`, both proved on runs. From PQ, `KeysAt` makes the 48-byte key the request form of the XMSS key, so equal XMSS keys are equal 48-byte keys (`resolveValidatorId_apiKey`). No new premise.
+- Before PQ nothing changes: there `apiKey` is the 48-byte BLS key, and a 40-byte key gets code 400, as any width other than 48 bytes does.
+- **From PQ the two widths are not symmetric, as the design lead ruled.** A 40-byte key names a validator. A 48-byte key still reads and names nothing, not code 400, so a client sees that the name is gone, not that it is malformed: the single-validator endpoint returns code 404, and a list filter (`readValidatorIds`, `readBuilderIds`) matches no entry and returns an empty list, not an error. `parseValidatorId_xmss_of_lt_pq` proves the code 400 before PQ.
+- The Python bindings do not serve PQ yet (`forkUpTo`), so `PqRing.ApiRegistryKeyControl` checks the PQ behaviour in Lean: a validator's 40-byte key names it, its 48-byte form reads and names none, a 40-byte key is malformed at Gloas, an identity entry holds 8 + 40 + 8 bytes, and the validators and builders answers carry a 40-byte `pubkey` from PQ and a 48-byte one at Gloas (`registry_json_key_widths`).
+
 ## The tail balance charges are priced a priori (pq-orbit-swarm task 494)
 
-**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is not covered at its own 1,036 candidates a seat. Everything is in `AccountableSafetyPq/TailChargesPricing.lean`.
+**Status: a headline bounds a tail's balance charges, by headroom, from run quantities.** With no leak epoch on the tail, twice the headline's price at the capped reference state fits the capped ring's room of `fullPeriodRoom_mainnet` (W = 860). At a window-long leak it does not; that is a gap in what is proved during such a leak. The 32 ETH orbit row (W = 967) is covered at its own 1,036 candidates a seat only under the labelled orbit balance scenario; priced at the cap it stays a gap. Everything is in `AccountableSafetyPq/TailChargesPricing.lean` and `AccountableSafetyPq/OrbitBalanceScenario.lean`.
 
 ### The headroom charge
 
@@ -25,7 +111,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 Each epoch's penalty debits are priced at the bound through that epoch, not at the bound at the tail's end (`Run.penaltyDebits_leak`, `Run.leakPenaltyPrice`). **This replaces task 459's price, which charged every epoch at the final score `bound + 4n`.** Over a window-long leak a capped key now pays `∑_{e ≤ W} MAX · 4e / (4 · 2^24)`, 45.19 ETH at W = 860, against 90.28 ETH under task 459's price (`leakPerKey_mainnet`). A tail with at most `L` leak epochs is priced by `leakPenaltySum … n L`, which charges epoch `e` at `bound + 4 · min (e + 1, L)` (`Run.leakPenaltyPrice_le`), the worst placement for this bound.
 
-The bound is scalar and has no recovery: after a leak ends, the bound stays at `4L` although the scores fall. It also charges every reference key, whether or not it missed the target. pq-orbit-swarm task 499 charges only the keys that miss, each at its own leak count, and a recovery-aware bound with the eligibility invariant it needs.
+The bound is scalar and has no recovery: after a leak ends, the bound stays at `4L` although the scores fall. It also charges every reference key, whether or not it missed the target. pq-orbit-swarm task 499 charges only the keys that miss, with a recovery-aware bound ([entry](#inactivity-is-charged-per-key-pq-orbit-swarm-task-499)).
 
 ### The headline
 
@@ -42,7 +128,13 @@ The credit form is proved too, but the headline does not use it. From PQ a tail'
 
 ### Mainnet rows
 
-The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end, every key and the orbit at the cap. Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0. `tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`. No Lean statement yet instantiates the headline at the reference state; pq-orbit-swarm task 501 proves that corollary.
+The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at most 7,168 reference keys at `x` and 14,336 recent keys at the end.
+The corollary prices the keys and the orbit at the cap but takes `headroomOf … = 0` as a hypothesis, to be proved at the capped reference state by [pq-orbit-swarm task 500](https://github.com/ethlabs-org/pq-orbit-swarm/issues/500), rather than assuming the keys are at the cap.
+Scores are 0 at `x`, none is newly slashed, and the observed partials, headroom and deficit are 0.
+`tailChargesRowMainnet U n L` is the headline's price there with `U` candidates a seat, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`.
+`Run.balanceChargesCap_le_mainnet` proves `balanceChargesCap tail high ≤ tailChargesRowMainnet 10 n L` under these hypotheses, with T = 34,000,000 ETH, U = 10, at most `n` crossed epochs and at most `L` leak epochs ([pq-orbit-swarm task 501](https://github.com/ethlabs-org/pq-orbit-swarm/issues/501)).
+It also requires the headline's run from genesis, PQ start, successful balance replay and tail shorter than half a slashings vector.
+The floor and uplift hold at every state that splits the tail; this is a conditional reference-state corollary, not a bound for every run.
 
 | row (twice the headline's price at the reference state, ETH) | price | room |
 |---|---|---|
@@ -51,23 +143,75 @@ The rows price a reference state at an epoch's start: floor 34,000,000 ETH, at m
 | capped ring (U = 10, W = 860), longest leak within the worst-placement budget (`leakTolerance_mainnet`) | 51 epochs | 809,778 |
 | 32 ETH orbit (U = 1,036, W = 967), no leak epoch (`tailChargesRowOrbit_mainnet`) | about 4,846,563 | 371,506 ✗ |
 
-`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it.
+`tailChargesRow_mainnet`, `leakTolerance_mainnet` and `tailChargesRowOrbit_mainnet` decide these in Lean. At W = 860 the headline's price at the reference state covers a tail whose leak lasts at most 51 epochs. Beyond that, the worst-placement scalar price exceeds the room; a run's own price, read at its actual leak epochs, can be smaller. The excess is a gap in what is proved, part of which is Gasper's known behaviour in a long leak, which drains non-participating stake. The tolerance is that of the scalar bound with no recovery; pq-orbit-swarm task 499 raises it ([entry](#inactivity-is-charged-per-key-pq-orbit-swarm-task-499)).
 
 Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Those values come from the reference registry, which does not bound later candidates, so every row is conditional on them. The capped ring's no-leak row still fits for U up to 159; its 51-epoch tolerance is at U = 10, and at U = 16 it is 49 epochs (`tailChargesRowSeats_mainnet`).
 
-**The 32 ETH orbit row is not covered.** At its own 1,036 candidates a seat, the orbit priced at the cap makes the zero-leak price about 4,846,563 ETH against its room of 371,506 ETH. That is a gap in what is proved, caused by pricing the orbit at the cap with U = 1,036. The Lean statements also decide the capped ring's price at W = 967, 220,110 ETH with no leak and a tolerance of 11 epochs. Those are a cross-state comparison, the capped ring's price against the 32 ETH orbit's room, and cover no row.
+**The 32 ETH orbit row is not covered at the cap.** At its own 1,036 candidates a seat, the orbit priced at the cap makes the zero-leak price about 4,846,563 ETH against its room of 371,506 ETH. That is a gap in what is proved, caused by pricing the orbit at the cap with U = 1,036. The Lean statements also decide the capped ring's price at W = 967, 220,110 ETH with no leak and a tolerance of 11 epochs. Those are a cross-state comparison, the capped ring's price against the 32 ETH orbit's room, and cover no row.
+
+### The orbit at its own balance (pq-orbit-swarm task 502)
+
+`OrbitBalanceScenario` (`AccountableSafetyPq/OrbitBalanceScenario.lean`) is the labelled scenario that prices the orbit at its own balance. Along the tail, at every state and for every attesting set it holds, every validator active at the set's epoch and outside its core has effective balance at most `b`. The orbit is drawn from the active validators outside the core, so this bounds the candidate pool of every draw. It is stated on active validators rather than on the candidate list because a member drawn into an orbit can be slashed after the draw and before its rewards are read: it stays in the set and remains reward-eligible, but it is no longer a candidate. **The scenario fails as soon as any active validator outside the core holds more than `b` during the tail, for example after a switch to compounding and a consolidation.** It is a scenario premise, not a protocol fact.
+
+`orbitWeight_le_orbitSize_of_scenario` bounds the previous epoch's orbit weight by `ORBIT_SIZE * b`. `Run.penalties_positions_le`, `Run.penalties_keys_le` and `Run.balanceChargesCap_le_priced` are the `O = ORBIT_SIZE * MAX_EFFECTIVE_BALANCE_ELECTRA` corollaries of `_of_orbit` forms with an orbit weight `O`, with their statements unchanged. `Run.balanceChargesCap_le_priced_scenario` is the headline at `O = ORBIT_SIZE * b`.
+
+The rows are the headline's price at the reference state with the orbit at `b`, through `Run.leakPenaltyPrice_le` and `Run.leakPenaltyPrice_mono`, with the observed terms 0 (pq-orbit-swarm task 495 owns them). Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U = 1,036) at each state that splits the tail. `tailChargesRowMainnetAt U n L b` is `tailChargesRowMainnet` with the orbit balance as a parameter; the landed rows are its cap case (`tailChargesRowMainnet_eq_at`).
+
+| row (twice the headline's price at the reference state, ETH) | price | room |
+|---|---|---|
+| 32 ETH orbit, `b` = 32 ETH, U = 1,036, W = 967, no leak (`tailChargesRowOrbitBalance_mainnet`) | 252,449.62 | 371,506 ✓ |
+| largest `b` that fits, same row (`tailChargesRowOrbitBalance_bounds_mainnet`) | `b` = 84.244610732 ETH fits, one Gwei more does not | 371,506 |
+| longest leak at `b` = 32 ETH, same row (`leakToleranceOrbitBalance_mainnet`) | 8 epochs fit, 9 do not | 371,506 |
+
+The cap-priced 32 ETH orbit row stays a gap: at the cap the zero-leak price is about 4,846,563 ETH, so the bound gives no share of the 371,506 ETH room. The capped ring's row is unchanged.
 
 ### Not yet priced
 
 - The partial withdrawals the tail books and pays by its end, and the consolidation credits: observed, priced by pq-orbit-swarm task 495. As arithmetic estimates, not proved: partials are booked through `compute_exit_epoch_and_update_churn`, so they are at most about `(W − MIN_VALIDATOR_WITHDRAWABILITY_DELAY) · exit churn` plus a carry. At 34,000,000 ETH the exit churn is about 1,037 ETH an epoch, so that is about 626,000 ETH at W = 860 and 737,000 ETH at W = 967. Consolidations move at most the consolidation churn, about 518 ETH an epoch: about 445,000 and 501,000 ETH. These are totals over all keys; the reference keys' share is not bounded here. Charged in full, either would use most of a room. The rows set both to 0.
 - The newly slashed count: observed, as for task 459's whistleblower credits.
-- A corollary that instantiates the headline at the reference state, so the rows read as statements about `balanceChargesCap` itself: pq-orbit-swarm task 501. Its last `le_trans` step currently hits a kernel deep recursion.
-- The headroom after a switch to compounding: `switch_to_compounding_validator` queues the excess as a pending deposit, so the key's effective rise is at most its credits. That is not proved here (pq-orbit-swarm task 500); the rows set the headroom to 0 for the capped reference state.
+- The headroom after a switch to compounding: proved by pq-orbit-swarm task 500 ([entry](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500)). Its sibling headline reads a present key's headroom at its cap at `x` and proves the cap-risers' charges 0 at the capped reference state. Keys absent at `x` still pay their cap at `u`, and the rows set that headroom to 0 (pq-orbit-swarm task 505).
 
 ### Changed statement
 
 - `rise_pendingDeposits_processed`: before, it ended with `∀ U, notWithdrawn U → ∑ i ∈ U, credit i ≤ processed`; now it ends with that conjunct and `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY → ∀ U, notWithdrawn U → ∑ i ∈ U, credit i + balancesFrom s.validators.data.size t ≤ processed`. The delay premise enters only the new conjunct.
 
+
+## Inactivity is charged per key (pq-orbit-swarm task 499)
+
+**Status: the headline has a sibling that charges each key its own inactivity penalties, and the capped ring's rows are decided in Lean.** The capped ring is covered with no leak. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. Then it tolerates a leak of 253 epochs if every key misses the target. It covers a window-long leak if at most about 11.6% of the keys miss. All of this holds only if T and U hold at each state that splits the tail, and no key is newly slashed. Everything is in `AccountableSafetyPq/InactivityPerKey.lean`; no existing statement changes.
+
+### Each key pays its own entry
+
+A rewards pass's penalty debits over a set of positions are at most the flag price, the orbit's uplift, and each position's entry of `get_inactivity_penalty_deltas` (`passPenalties_le_pq_entries`, `passPenalties_le_priced_entries`). `Step.inactivityPenalty j` reads that entry at the state after the epoch's justification and score update; `Run.inactivityPenalties S` sums it over a run. A run's penalty debits are at most the flag price per epoch crossed (`Run.flagsPrice`) plus `Run.inactivityPenalties S` (`Run.penaltyDebits_inactivity`). This needs no score bound at `x` and no relation between the recovery rate and the bias.
+
+### The score bound recovers
+
+`Run.scoreBound j start` adds `INACTIVITY_SCORE_BIAS` in a leak epoch and takes off `INACTIVITY_SCORE_RECOVERY_RATE − INACTIVITY_SCORE_BIAS` in an epoch without a leak in which `j` is eligible (`Step.recovers`); otherwise it is unchanged (`Run.scoreAt_le_scoreBound`). In an epoch without a leak, an ineligible key keeps the bound, so no eligibility invariant is needed. A leak epoch adds the bias whether or not the key is eligible, which overestimates the score of an ineligible key. A validator added on the run starts at 0: `add_validator_to_registry` sets its score at pq-orbit ca2ef0242 `pq/beacon-chain.md` line 2613.
+
+A key that hits the target in an epoch pays no inactivity penalty for it; one that misses pays at most `MAX_EFFECTIVE_BALANCE_ELECTRA · scoreBound / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)` (`Step.inactivityPenalty_le`). Over a tail whose leak lasts its first `L` epochs, after which the key is eligible, that bound follows `leakScheduleScore` (`Run.scoreBound_le_schedule`, `Run.inactivityPenalty_le_schedule`). **The leak-at-start schedule is assumed, not proved the worst placement.** `Run.inactivityPenalties_le_missing` prices a set of positions at the number that miss times one key's price on the schedule.
+
+### The headline
+
+`Run.balanceChargesCap_le_perKey` is `Run.balanceChargesCap_le_priced` with the inactivity charged per key. It charges the flag price per epoch for `refKeys x` and the recent keys at the end. It adds `Run.inactivityPenalties` over the positions of `refKeys x` and of the recent keys inside `x`. The slashing charges, the window term and the observed terms are as there. The rise side keeps the landed headroom form.
+
+### Mainnet rows
+
+The rows price task 494's capped reference state at W = 860 and U = 10, with the scores 0 at `x`. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. These are the `leaks` and `recovering` premises of `Run.inactivityPenalty_le_schedule`, so the thresholds hold for that placement, not for every placement of the leak epochs. A key misses the target in every epoch or hits it in every epoch; `fall` of the 7,168 reference keys and `rise` of the 14,336 recent keys miss. `perKeyRowMainnet U n L fall rise` is twice the per-epoch flag price and the missing keys' schedule price on the fall side, plus three times those and the window term on the rise side.
+
+| row | twice the per-key price fits | room (ETH) |
+|---|---|---|
+| no leak epoch | at 210,031 ETH | 809,778 ✓ |
+| every key misses (7,168 and 14,336) | up to a 253-epoch leak, not 254 | 809,778 |
+| half miss (3,584 and 7,168) | up to 358 epochs, not 359 | 809,778 |
+| a quarter miss (1,792 and 3,584) | up to 506 epochs, not 507 | 809,778 |
+| a tenth miss (717 and 1,434) | through a window-long leak of 860 epochs | 809,778 ✓ |
+| 829 and 1,658 miss (11.57%) | through a window-long leak; not with 830 and 1,659 | 809,778 |
+
+`perKeyRow_mainnet` and `perKeyCrossover_mainnet` decide these in Lean. A capped key missing through a window-long leak pays 45.19 ETH, as in `leakPerKey_mainnet`; through a 253-epoch leak at the start it pays 5.21 ETH, since the score recovers afterwards.
+
+These figures are below the 827 epochs that pq-orbit-swarm task 505 aims at. The headline charges each missing key on both sides, twice as a fall and three times as a rise through the rise's headroom form. So the inactivity weighs on 2 · 7,168 + 3 · 14,336 key-weights. The bound gives no tolerance beyond these figures until the rise side is priced per key, in pq-orbit-swarm task 505.
+
+Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, as in task 494, and on no newly slashed key. No Lean statement yet instantiates the headline at the reference state (pq-orbit-swarm task 501).
 
 ## The window on the net budget at a ceiling, with queued exits bounded from the run (pq-orbit-swarm task 489)
 
@@ -177,11 +321,12 @@ Below the cap, credits stay in full, and the deposit and consolidation credits a
 - `BlockCredits.attestation_credit_members` weighs only the members of the target epoch's attesting set. At PQ `processAttestation` writes flags only for `get_attesting_indices`, which are cut from the target epoch's attesting set (`getAttestingSet_of_getAttestingIndices`; `specs/_features/pq/beacon-chain.md` at ca2ef0242, `process_attestation` lines 2433–2490 and `get_attesting_set` lines 1293–1315).
 - `Run.stepSum_le_flags_of` generalizes the flag telescope to a weight that may read the state and the target epoch. The landed `Run.stepSum_le_flags` is its constant-weight corollary, with its statement unchanged. `Run.stepSum_le_attesting` prices a step quantity per epoch, `Step.blockRewardCredits_paid_attesting` instantiates it for block reward credits, and `Run.proposerCredits_le_attesting` bounds a run's proposer credits by `(2 + n)` lists of `(CORE_SIZE · w0 + ORBIT_SIZE · max U 1 · balanceRewardAt orbitCap) · flagWeightTotal`. `Run.proposerCredits_le_attesting_cap` is its headline at `orbitCap = MAX_EFFECTIVE_BALANCE_ELECTRA`, with the orbit-balance premise discharged by the effective-balance cap.
 - `slot_flagSum_attesting` drops at most the previous epoch's attesting-weighted list at a boundary, and nothing inside an epoch. `reads_attesting` prices core members at the cap and orbit members at `U` times the balance reward of `orbitCap`.
-- Mainnet figures (`proposerTight_mainnet`, Gwei): at the common reference pair the per-epoch form is 243,544.38 ETH at W = 860 and 273,775.53 ETH at W = 967. The capped ring row, with its own `N = 16,600` and `U = 10`, goes 2,682.51, 2,038.68, 1,332.99 ETH as the three tightenings apply. The 32 ETH orbit row, with `N = 1,060,864` and `U = 1,036`, goes 3,469.30 ETH and then 2,043.84 ETH conditional on an orbit-balance premise nobody discharges yet; the headline prices it at the cap, 91,934.28 ETH. Two epochs at the reference pair go 1,883.32, 1,130.14, 756.09, 379.50 ETH.
+- Mainnet figures (`proposerTight_mainnet`, Gwei): at the common reference pair the per-epoch form is 243,544.38 ETH at W = 860 and 273,775.53 ETH at W = 967. The capped ring row, with its own `N = 16,600` and `U = 10`, goes 2,682.51, 2,038.68, 1,332.99 ETH as the three tightenings apply. The 32 ETH orbit row, with `N = 1,060,864` and `U = 1,036`, goes 3,469.30 ETH and then 2,043.84 ETH. pq-orbit-swarm task 502's `Run.proposerCredits_le_attesting_scenario` discharges the orbit-balance premise from `OrbitBalanceScenario` at `b` = 32 ETH, and `proposerTightScenario_mainnet` decides the row. The headline prices it at the cap, 91,934.28 ETH, with no scenario. Two epochs at the reference pair go 1,883.32, 1,130.14, 756.09, 379.50 ETH.
 
-Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Their values come from the row's reference registry, which does not bound later candidates, so the rows are conditional on them. Only the orbit-balance premise is removed by the `_cap` form. At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
+Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that splits the tail. Their values come from the row's reference registry, which does not bound later candidates, so the rows are conditional on them. At the row's own balance the scenario form derives `orbitBounded` from the assumed `OrbitBalanceScenario tail b`. Only the cap form needs no extra balance scenario. At `U = 1,036`, the capped ring's cap row is 81,782.61 ETH, 10.10% of its room, so it still fits.
 
 - Against task 481's rooms, the capped ring's proposer credits take 0.16% of 809,778 ETH and the 32 ETH orbit row's 24.75% of 371,506 ETH. Only this term is measured against those rooms; the other tail charges are pq-orbit-swarm task 494's.
+- The 32 ETH orbit row under the scenario is 2,043.84 ETH, 0.55% of its room, at its own `N = 1,060,864` and `U = 1,036` (`proposerTightScenario_mainnet`). The scenario fails as soon as any active validator outside the core holds more than 32 ETH during the tail. The proposer row assumes nothing about `BlockCreditWithin`, because it is task 492's bound on the credits blocks actually pay, not on task 457's `flagCredit`.
 
 ## The exited accountable keys count once in the a priori bound (pq-orbit-swarm task 490)
 
@@ -730,6 +875,71 @@ No control witnesses that the premises hold together on a run; the entry is in t
 
 Old → new: no existing statement changes; `quorum_of_genesis_top` keeps its statement.
 
+## The band form of the honest core quorum reads its movement along the run (pq-orbit-swarm task 497)
+
+**Status: proved with open premises; a sibling of `quorum_of_genesis_band` and `quorum_of_genesis_top`, which are unchanged; `CreditsWithin` and `PartialsWithin` are premises: task 494 (landed at pq-ring 44502c802) produces neither, and leaves the partial withdrawals and consolidation credits to task 495; `PenaltiesWithin` and `BlockCreditWithin` have task 459's producers under their pricing inputs, and task 492's price is not yet a producer of `BlockCreditWithin`; `AnchorRegistryRoom` is a premise, shared with task 381; `HonestUnslashed` is the honesty model; `active`, that the honest members of `x`'s core of `e + 1` are active at `e + 2`, is a premise; the margin is a premise checked at `x`; not witnessed.**
+Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
+`Proofs/HonestCoreQuorumBandSums.lean` (new) adds `quorum_of_genesis_band_sums`, which discharges the movement premise of the band form with the priced terms of task 457, read along the run.
+
+### What the bound gives
+
+**A 32 ETH core needs 76.58% honest stake at carry 0, down from 99.2% under `quorum_of_genesis_sums`, and the bound gives a share at the carry bound (78.33%).**
+**A capped core needs 70.34%.** Both rows take `B` priced at the 32 ETH registry's `N` = 1,060,864 and `U` = 1,036.
+These are gaps in what is proved, not runs that break the quorum.
+
+| Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | 512 ETH | carry bound |
+|---|---|---|---|---|---|---|---|
+| **headline** (`table`) | 1,883.32 ETH | **5,489, 76.58%** | 5,500, 76.73% | 5,615, 78.33% | **5,042, 70.34%** | 5,043, 70.35% | 5,044, 70.37% |
+| sensitivity assuming `BlockCreditWithin x 379501674496` (`table_492`) | 379.50 ETH | 5,443, 75.93% | 5,453, 76.07% | 5,569, 77.69% | 5,042, 70.34% | 5,042, 70.34% | 5,044, 70.37% |
+
+Both rows charge task 459's headline penalty price `Pen` = 975,289,095,954 Gwei once and take `Cred`, `Par`, `openingSurplus` and `positionsDeficit` at 0.
+Both rows take `B` as a proposer price alone, so they need the whistleblower part of `BlockCreditWithin` at 0: nothing is newly slashed on any qualifying tail.
+The headline row also needs task 459's four-orbit coverage: `Orb` covers the tail's orbits with `4 · ORBIT_SIZE` positions, an input of `flagCreditsWithin_of_orbit`. The task 492 row assumes `BlockCreditWithin` directly, so it does not use `Orb`.
+The headline `B` is task 459's four-orbit price (`proposerWindow_mainnet`), and `flagCreditsWithin_of_orbit` produces `BlockCreditWithin` at it under those conditions.
+**The task 492 row is an arithmetic sensitivity assuming `BlockCreditWithin x 379501674496`.**
+That figure is `proposerTight_mainnet`'s two-epoch attesting price at the cap with one orbit uplift.
+Task 492 bounds the reward events a run's blocks actually pay (`Run.proposerCredits_le_attesting_cap`), under its `floor` and `uplift` premises.
+`BlockCreditWithin` bounds task 457's `flagCredit`, the largest credit paid at every valid constant weight, and the proved comparison runs `credit ≤ flagCredit`, the wrong way to carry task 492's bound over.
+So `floor` and `uplift` alone do not give the premise at 379.50 ETH; a bound of `flagCredit` by task 492's price is task 504's.
+
+### The margin
+
+```text
+2·S(C₁) + 2(E + cc) + 3·Top + w·(2·(|C₁ \ H| + CORE_SIZE) + |H| + 3N)
+  + 3·(Cred + B + openingSurplus x) + (Pen + Par + positionsDeficit x) ≤ 3·S(H)
+```
+
+Here `C₁` is `x`'s core of `e + 1`, `H` its honest members, `N` = 256 the members of a slot's committees and `w` = `StakeFall.windowTerm`, 1.5 ETH on mainnet.
+A member outside `H` pays twice its rise, a member of `H` once its fall, and a member of `H` in the last slot's committees three times its rise besides (`charge_le_dir`).
+The `CORE_SIZE` term counts the members the update at `e` may admit, whose identity `x` cannot know.
+
+**The window term is `w` per member and direction, not `2w`.** `upOf_le` bounds the rise over the two hops `x → s → t` by three bounds of `position_rise_converted`, each a rise to the end of a run with one window term: from `x`, from `s`, and from `x` to `s`.
+Whatever signs the hops have, the sum of their rises is one of those three or 0: a rise in both hops telescopes to the rise from `x`, and a rise in one hop is that hop's rise.
+`downOf_le` does the same for the fall with `position_fall_between`.
+Task 471's `d = 2w` bounds `natDist` per hop, which charges a member that rises in one hop and falls in the other for both; the directional form charges each member only the direction the quorum reads.
+
+**The coefficient on the aggregate rise terms is 3, on the fall terms 1.** `Cred`, `B` and the opening surplus bound the whole tail's credits, so they bound the rises of any set of members at once (`sum_riseCharge_le`).
+The quorum reads the rises with coefficient 2 outside `H` and 3 for the honest members in the committees, on disjoint sets, so the aggregate is charged at the larger coefficient, 3.
+3 comes from the first hop of an honest committee member, which `quorum_of_genesis_band` also charges three times (its `charge_le`); a tighter split would need that hop's favorable movement carried.
+The falls are read only on `H`, once, so `Pen + Par + positionsDeficit` is charged once (`sum_fallCharge_le`).
+
+### Why task 457's aggregate bound and task 471's fixed-`d` form charge more
+
+Task 457's 99.2% comes from `quorum_of_genesis_sums`, which bounds `R` and `F` in aggregate over subsets and charges the band of the whole core 16 times in `quorum_of_genesis_top`'s margin: 16 × 10,752 ETH = 172,032 ETH.
+
+Task 471's `quorum_of_genesis_band` charges each member's band once but bounds each member's movement by `d v`, fixed before the run, so `d v` must cover that member's worst run and the margin adds every member's worst case. Two causes keep the fixed-`d` form from the priced terms:
+- Terms bounded only in aggregate over a tail, the proposer credits `B`, the whistleblower shares, the orbit uplift and `Cred`, have no per-member bound, so each member's `d v` takes them in full: 7,168 times where this form charges them three times.
+- `natDist` charges the falls of the members outside `H` as well as their rises, which the quorum does not need.
+
+This form takes the aggregate terms as task 457 does and charges each member's band once, at its coefficient, as task 471 does.
+
+### Controls
+
+`review/pq-ring/PqRing/HonestCoreQuorumBandSumsControl.lean`: `sources` reads `B` and `Pen` from their theorems; `table` and `table_492` decide each cell's smallest honest count and the count below it, by `decide +kernel`.
+They check arithmetic only. No control witnesses that the premises hold together on a run.
+
+Old → new: no existing statement changes.
+
 ## With drift, the honest core quorum bound needs 99.2% of a 32 ETH core and gives no share at the carry bound (pq-orbit-swarm task 457)
 
 **Status: proved with open premises; `PenaltiesWithin` follows from task 459's `Run.penalties_sum_le_of_room` (`penaltiesWithin_of_genesis`) under its pricing inputs; `PartialsWithin` and `CreditsWithin` are premises, owned by task 494; the flag part of `BlockCreditWithin` follows from task 459's `Run.stepSum_le_window_orbit` (`flagCreditsWithin_of_orbit`), and its whistleblower part from `blockWhistleblower_le` at the window's count of newly slashed; `AnchorRegistryRoom` is a premise, shared with task 381, discharged when task 448 lands; `HonestUnslashed` is the honesty model, not a protocol fact; the margin is a premise checked at `x`; not witnessed.**
@@ -745,16 +955,17 @@ These are gaps in what is proved, not runs that break the quorum: no run is name
 
 With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F ≤ 3H`.
 A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 30,208 ETH`.
-The cause is the proposer term `B`: task 459's two-epoch union price, 1,883.32 ETH, charged ten times in `R`.
-Task 492 (plan accepted) reprices it per epoch over attesting-set members, at about 380 ETH over the same window, and prices the capped row at the ring's own `N` and `U`.
+**The dominant charge is the hysteresis band.** `R` and `F` each hold `CORE_SIZE · windowTerm`, 10,752 ETH, so the margin charges it 16 times: 172,032 ETH, 75% of the 32 ETH core.
+The priced terms add the rest: the proposer term `B`, task 459's two-epoch union price of 1,883.32 ETH, charged ten times in `R` (18,833 ETH), and the penalty price six times in `F`. They take the 32 ETH core from 95.7% with the band alone to 99.2%.
+Task 492 (landed at pq-ring bc8ca864d) reprices `B` per epoch over attesting-set members, at about 380 ETH over the same window by its arithmetic, and prices the capped row at the ring's own `N` and `U`.
 `Cred` and `Par` are premises counted as 0, owned by task 494.
 
 | Figures | `B` | 32 ETH core: carry 0 | `E = 512 ETH` | `E = 6,144 ETH` (the carry bound) | Capped core: carry 0 | carry bound |
 |---|---|---|---|---|---|---|
 | **headline** (`proposer_price_mainnet`) | 1,883.32 ETH | **99.2%** | 99.6% | the bound gives no share (103.7%) | **70.7%** | 70.8% |
-| conditional on task 492 (`proposer_price_492`) | 380 ETH | 97.1% | 97.4% | the bound gives no share (101.5%) | 70.7% | 70.8% |
+| a sensitivity assuming `BlockCreditWithin` at 380 ETH (`proposer_price_492`) | 380 ETH | 97.1% | 97.4% | the bound gives no share (101.5%) | 70.7% | 70.8% |
 
-Both rows charge task 459's headline penalty price, `Pen` = 975,289,095,954 Gwei (about 975.29 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. Both take `B` at task 459's four-orbit size, which is conditional on orbit coverage for the tails priced (below).
+Both rows charge task 459's headline penalty price, `Pen` = 975,289,095,954 Gwei (about 975.29 ETH, `penHeadline_eq`), in full six times in `F`, and take no slashing in the window. The headline takes `B` at task 459's four-orbit size, which is conditional on orbit coverage for the tails priced (below); the sensitivity row assumes `BlockCreditWithin` at 380 ETH directly.
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -820,13 +1031,13 @@ At the same inputs, with 1,060,864 positions, that is task 459's two-epoch price
 The row takes no slashing in the window, so `B` has no whistleblower part, and `Cred` and `Par` count as 0.
 The 32 ETH core keeps about 5,523 ETH of slack at full honesty and carry 0.
 The capped-core figures use the 32 ETH registry's `N` and `U`. Task 492 reprices them at the ring's own `N` and `U`.
-`proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, as a sensitivity row conditional on task 492.
+`proposer_price_492` decides the same margins with `B` at task 492's two-epoch figure of 380 ETH, as a sensitivity assuming `BlockCreditWithin` at 380 ETH; the bound of `flagCredit` by task 492's price is task 504's.
 
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
 The capped core keeps about 12.9 million ETH of slack at full honesty.
 The figures are arithmetic witnesses on these constants, not reached states.
 The sibling `quorum_of_genesis_band` charges each member's movement once, and a 32 ETH core needs about 81% to 82% there ([task 471](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471)). This entry leaves `quorum_of_genesis_top` unchanged.
-The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it feeds `quorum_of_genesis_band`'s `moves` from the same window ledger, with no new premise.
+With the priced terms read along the run, `quorum_of_genesis_band_sums` needs 76.58% at carry 0 ([task 497](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497)).
 
 ### Premises
 
@@ -1721,6 +1932,8 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum](#the-honest-core-quorum-of-plausible-liveness-follows-from-one-margin-at-x-pq-orbit-swarm-task-429) (pq-orbit-swarm task 429) | `quorum_of_x`, `quorum_of_genesis` | not yet witnessed; `R` and `F` are open premises (pq-orbit-swarm task 457); light cores are covered by `quorum_of_genesis_top` (pq-orbit-swarm task 458); `last_slot_term_needed` and `honestCoreMargin_mainnet` check arithmetic only; on minimal `genesis_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
+| [Cap rise by credits](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500) (pq-orbit-swarm task 500) | `effectiveAt_le_of_capRise`, `key_rise_capRise`, `Run.balanceChargesCapRise_le_priced`, `capRiseChargesOf_eq_zero` | not yet witnessed; no new premise beyond task 494's headline |
+| [Honest core quorum, movement along the run](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) (pq-orbit-swarm task 497) | `quorum_of_genesis_band_sums`, `quorum_next_epoch_charged`, `quorum_two_epochs_charged` | not yet witnessed; `CreditsWithin` and `PartialsWithin` are open premises, not produced by pq-orbit-swarm task 494; `sources`, `table` and `table_492` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
 | [Queue opening credit](#the-departure-churns-count-from-each-queues-opening-epoch-pq-orbit-swarm-task-483) (pq-orbit-swarm task 483) | `coreMembershipLawPqNet`, `accountableDriftBoundPqNet`, `accountable_share_direct_net` | not yet witnessed; the premises are those of `accountableDriftBoundPq`. `queueCredit_mainnet` and `queueOverfill_mainnet` check arithmetic only |

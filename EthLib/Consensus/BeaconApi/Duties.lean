@@ -37,8 +37,8 @@ variable {preset : Preset} {fork : Fork}
 
 /-- The duty of a validator to attest: its committee, its place in it, and its slot. -/
 structure AttesterDuty where
-  /-- The public key of the validator. -/
-  pubkey : BLSPubkey
+  /-- The key that the API names the validator by: from PQ its 40-byte XMSS key. -/
+  pubkey : ValidatorKey
   /-- The index of the validator in the registry. -/
   validatorIndex : ValidatorIndex
   /-- The index of the committee among those of its slot. -/
@@ -55,17 +55,19 @@ structure AttesterDuty where
 
 /-- The duty of a validator to propose the block of a slot. -/
 structure ProposerDuty where
-  /-- The public key of the validator. -/
-  pubkey : BLSPubkey
+  /-- The key that the API names the validator by: from PQ its 40-byte XMSS key. -/
+  pubkey : ValidatorKey
   /-- The index of the validator in the registry. -/
   validatorIndex : ValidatorIndex
   /-- The slot of the block. -/
   slot : Slot
   deriving DecidableEq, Repr
 
-/-- The duty of a validator to sign in a sync committee: its seats in the committee. -/
+/-- The duty of a validator to sign in a sync committee: its seats in the committee.
+
+Sync committees end before PQ, so its key is always the 48-byte BLS key. -/
 structure SyncDuty where
-  /-- The public key of the validator. -/
+  /-- The BLS public key of the validator. -/
   pubkey : BLSPubkey
   /-- The index of the validator in the registry. -/
   validatorIndex : ValidatorIndex
@@ -75,17 +77,17 @@ structure SyncDuty where
 
 /-- The duty of a validator to vote in the payload timeliness committee of a slot. -/
 structure PtcDuty where
-  /-- The public key of the validator. -/
-  pubkey : BLSPubkey
+  /-- The key that the API names the validator by: from PQ its 40-byte XMSS key. -/
+  pubkey : ValidatorKey
   /-- The index of the validator in the registry. -/
   validatorIndex : ValidatorIndex
   /-- The slot of the committee. -/
   slot : Slot
   deriving DecidableEq, Repr
 
-/-- The JSON of a public key: its hex text. -/
-def pubkeyJson (pubkey : BLSPubkey) : Json :=
-  .str (toHex ⟨pubkey.bytes.toArray⟩)
+/-- The JSON of a key: the hex text of its 48 or 40 bytes. -/
+def pubkeyJson (pubkey : ValidatorKey) : Json :=
+  .str (toHex pubkey.bytes)
 
 /-- The JSON of an attester duty, as the API writes it. -/
 def AttesterDuty.toJson (duty : AttesterDuty) : Json :=
@@ -103,7 +105,8 @@ def ProposerDuty.toJson (duty : ProposerDuty) : Json :=
 
 /-- The JSON of a sync duty, as the API writes it. -/
 def SyncDuty.toJson (duty : SyncDuty) : Json :=
-  .mkObj [("pubkey", pubkeyJson duty.pubkey), ("validator_index", uintJson duty.validatorIndex),
+  .mkObj [("pubkey", pubkeyJson (.bls duty.pubkey)),
+    ("validator_index", uintJson duty.validatorIndex),
     ("validator_sync_committee_indices",
       .arr (duty.validatorSyncCommitteeIndices.map uintJson).toArray)]
 
@@ -169,7 +172,7 @@ def attesterDuty (state : BeaconState preset fork) (epoch : Epoch) (index : Vali
   | some (committee, committeeIndex, slot) =>
     -- The fields of the attester duty, as the source defines it.
     return some {
-      pubkey := validator.pubkey
+      pubkey := validator.apiKey fork
       validatorIndex := index
       committeeIndex
       committeeLength := committee.size.toUInt64
@@ -227,7 +230,7 @@ def proposerDuties (state : BeaconState preset fork) (epoch : Epoch) :
     -- The key of the proposer, from the registry.
     let validator ← (getValidator state proposer).mapError fun _ =>
       internalError "no proposer"
-    return { pubkey := validator.pubkey, validatorIndex := proposer, slot }
+    return { pubkey := validator.apiKey fork, validatorIndex := proposer, slot }
 
 /-! ## Sync duties -/
 
@@ -275,7 +278,7 @@ def ptcDuty (config : Config) (state : BeaconState preset fork) (gloas : .glamst
   -- The fields of the PTC duty, as the source defines it.
   --
   -- Its slot is the first one whose committee holds the validator.
-  | some slot => return some { pubkey := validator.pubkey, validatorIndex := index, slot }
+  | some slot => return some { pubkey := validator.apiKey fork, validatorIndex := index, slot }
 
 /-- From Gloas: the PTC duties of the requested validators in an epoch, in request order. -/
 def ptcDuties (config : Config) (state : BeaconState preset fork) (gloas : .glamsterdam ≤ fork)

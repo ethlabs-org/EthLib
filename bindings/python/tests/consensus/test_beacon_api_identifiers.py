@@ -144,6 +144,12 @@ def test_names_of_nothing():
             "Invalid validator ID: 0x" + "00" * 32,
             id="validator-root",
         ),
+        # A 40-byte key is a validator's name only from PQ; before, it is malformed.
+        pytest.param(
+            ("validator", "head", "0x" + "00" * 40),
+            "Invalid validator ID: 0x" + "00" * 40,
+            id="validator-xmss-before-pq",
+        ),
         pytest.param(("validator", "now", "0"), "Invalid state ID: now", id="validator-state"),
     ],
 )

@@ -151,6 +151,8 @@ def test_status_filter_with_ids() -> None:
     [
         (["foo"], None, "Invalid validator ID: foo"),
         (["0x" + "11" * 47], None, "Invalid validator ID: 0x" + "11" * 47),
+        # A 40-byte key is a validator's name only from PQ; before, it is malformed.
+        (["0x" + "01" * 40], None, "Invalid validator ID: 0x" + "01" * 40),
         (None, ["Active"], "Invalid validator status: Active"),
     ],
 )
