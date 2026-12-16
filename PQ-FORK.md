@@ -136,6 +136,7 @@ With `R` and `F` discharged, the margin is `2C + 5E + 5·cc + 3·Top + 10R + 6F 
 A 32 ETH core (7,168 × 32 ETH) meets it only while `5E + 10·X_R + 6·X_F ≤ 30,208 ETH`.
 That needs more than a 95.6% honest share at carry 0 (95.61%, so 95.7% at per mille steps), and it **fails at every honest share at the carry bound of 6,144 ETH**.
 A capped core needs 70.7% at no carry and 70.8% at the carry bound.
+With task 459's penalty price at its headline row (below), a 32 ETH core needs 96.5% at carry 0 and a capped core 70.7%.
 
 Here `C` is the core stake at `x`, `H` its honest part, `E` the carry `coreEntryBalance`, `cc` the churn cap `coreEntryChurnCap` and `Top` the largest 256 stakes of the core.
 `X_R` and `X_F` are the parts of `R` and `F` that task 459 prices.
@@ -180,10 +181,11 @@ Task 459's price is `flagPenaltyPrice E + (U − 1) · flagPenaltyPrice O` plus 
 |---|---|---|---|
 | 0 | 10 ETH | 95.6% | 70.6% |
 | the orbit at 32 ETH, 1,024 × 32 ETH | 25 ETH | 95.6% | 70.6% |
-| the orbit at the cap, `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA` | 975 ETH | 96.5% | 70.7% |
+| **headline:** the orbit at the cap, `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA` | 975 ETH | **96.5%** | **70.7%** |
 | `K · MAX_EFFECTIVE_BALANCE_ELECTRA`, the `_card` form | 6,766 ETH | fails at every share (101.5%) | 70.7% |
 
-`penaltiesWithin_card` takes the last row: it counts every one of the `K` positions as an orbit member.
+**The headline is the third row.** `penaltiesWithin_card` takes it with no observed premise: `E` comes from the caps through `eligibleWeight_le_max`, and `O` from the orbit's size through task 459's `orbitWeight_le_orbitSize`, which rests on `Run.attestingSetsSized_of_lt`.
+The first two rows need a premise on the orbit's actual weight. The last row is task 459's plain `_card` form, `Run.penalties_sum_le_card`: it counts every one of the `K` positions as an orbit member, so it is loose by construction and breaks the 32 ETH core.
 `penaltiesWithin_of_genesis` takes `O` as a premise, and any bound on the previous orbit's eligible weight discharges it, so the third row needs no new premise of the protocol.
 
 The band alone, `16 × 7,168 × 1.5 ETH = 172,032 ETH`, is 75% of the 32 ETH core.
@@ -194,7 +196,7 @@ The band wrapper, `quorum_of_genesis_band_sums`, follows as its own task: it fee
 
 ### Premises
 
-- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` and the orbit weight `O` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA` through task 459's `eligibleWeight_le_max`.
+- `PenaltiesWithin` bounds the penalties of any `K` registry positions unslashed at the end. `penaltiesWithin_of_genesis` gives it from task 459's `Run.penalties_sum_le_of_room` at `Pen = 2 · epochPenaltyPrice E O T U bound 2`. Its inputs are the scores at `x`, the base-reward floor `T`, the orbit uplift `U`, the eligible weight `E` of any `K` positions, their weight `O` in the previous orbit, and `AnchorRegistryRoom` at a horizon two epochs past `x`. `penaltiesWithin_card` discharges `E` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA` and the orbit weight `O` at `ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, through task 459's `eligibleWeight_le_max` and `orbitWeight_le_orbitSize`.
 - `PartialsWithin` and `CreditsWithin` bound the window sums over any `K` core members, and `BlockCreditWithin` bounds the window's block credits. They are premises pending task 459. `blockCreditWithin_of_window` takes task 459's lemmas in their stated shapes.
 - `AnchorRegistryRoom`: premise, shared with task 381; discharged when task 448 lands.
 - `HonestUnslashed`: honesty model: honest validators are never slashed; not a protocol fact. It covers only the honest set. `quorum_of_x` and `quorum_of_genesis_top` do not imply it, since their `active` premise allows a slashed validator.

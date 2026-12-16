@@ -85,7 +85,9 @@ The base-reward total is 34 million ETH and the scores start at zero.
 
 The orbit uplift `U` is 1,036, about 1.06 million candidates on 1,024 seats.
 
-At `O = E`, the `_card` form, `6 · Pen` is above the 32 ETH core's slack of 30,208 ETH. -/
+At the orbit's size, the headline, `6 · Pen` is within the 32 ETH core's slack of 30,208 ETH.
+
+At `O = E`, the plain `_card` form, it is above it. -/
 theorem penalty_price_mainnet :
     let pen (E O : Nat) := 2 * epochPenaltyPrice Preset.mainnet Config.mainnet E O
       (34000000 * 10 ^ 9) 1036 0 2 / 10 ^ 9

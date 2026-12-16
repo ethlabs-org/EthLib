@@ -909,9 +909,11 @@ theorem penaltiesWithin_of_genesis {g : ForkedBeaconState preset} {x : BeaconSta
     omega
   exact sum.trans (Nat.mul_le_mul epochs (epochPenaltyPrice_monotone E O T U bound epochs))
 
-/-- **From PQ, `PenaltiesWithin` with `E` and `O` at `K · MAX_EFFECTIVE_BALANCE_ELECTRA`.**
+/-- **From PQ, `PenaltiesWithin` with `E` from the caps and `O` from the orbit's size.**
 
-On a run from genesis each eligible weight is at most the cap, and so is each orbit weight.
+On a run from genesis each eligible weight is at most the cap, so `E` is `K` caps.
+
+The previous orbit has at most `ORBIT_SIZE` members, so `O` is `ORBIT_SIZE` caps.
 
 That is task 459's `eligibleWeight_le_max`. -/
 theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState preset .pq}
@@ -929,7 +931,7 @@ theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState pre
           set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
     PenaltiesWithin config checks x K
       (2 * epochPenaltyPrice preset config (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-        (K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound 2) := by
+        (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound 2) := by
   -- Each eligible weight of a state from `x` is at most the cap.
   have capped : ∀ {m : ForkedBeaconState preset}, Run config checks ⟨.pq, x⟩ m → ∀ j,
       Apriori.Internal.eligibleWeight m.state j ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
@@ -937,22 +939,16 @@ theorem penaltiesWithin_card {g : ForkedBeaconState preset} {x : BeaconState pre
       (fork_le_of_chainSteps run.chainSteps) j
   intro t tail
   refine penaltiesWithin_of_genesis (K := K) (E := K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
-    (O := K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) genesis history lookahead room inHorizon
-    scored positive (fun {m} run S card => ?_) (fun {m} run S card late set _ => ?_) floor uplift
-    tail
+    (O := config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) genesis history
+    lookahead room inHorizon scored positive (fun {m} run S card => ?_)
+    (fun {m} run S _ late set read => orbitWeight_le_orbitSize genesis (history.append run) caps
+      late read _) floor uplift tail
   · calc ∑ v ∈ S, Apriori.Internal.eligibleWeight m.state v.toNat
         ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
           Finset.sum_le_sum fun v _ => capped run _
       _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
           rw [Finset.sum_const, smul_eq_mul]
       _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := Nat.mul_le_mul_right _ card
-  · calc orbitWeight m.state set (S.image UInt64.toNat)
-        ≤ ∑ _j ∈ S.image UInt64.toNat, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-          Finset.sum_le_sum fun j _ => by split <;> simp [capped run j]
-      _ = (S.image UInt64.toNat).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
-          rw [Finset.sum_const, smul_eq_mul]
-      _ ≤ K * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
-          Nat.mul_le_mul_right _ (Finset.card_image_le.trans card)
 
 /-- `BlockCreditWithin` from window bounds on the flag credits and on the whistleblower rewards.
 
