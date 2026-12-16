@@ -8,7 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 public import EthLib.Consensus.Proofs.Transition.BlockCredits
-import EthLib.Consensus.Proofs.StakeFall.Ledger
+public import EthLib.Consensus.Proofs.StakeFall.Ledger
 import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 
 /-!
@@ -1232,5 +1232,100 @@ theorem attestation_rises_le_flags {f : Fork} (altair : .altair ≤ f)
       ≤ credit * 448 + recentFlagSum s altair base count :=
         Nat.add_le_add_right (Nat.mul_le_mul_right 448 total) _
     _ ≤ recentFlagSum t altair base count := paid
+
+/-- From PQ, two states with the same validators, slot and attesting sets read the same rewards.
+
+So a weight of the attester rewards read at one bounds those read at the other. -/
+theorem reads_of_same {f : Fork} (pq : .pq ≤ f) {s t : BeaconState preset f}
+    (validators : t.validators = s.validators) (slot : t.slot = s.slot) (sets : SetsKept s t)
+    {base : Nat → Nat} (reads : BlockCredits.Reads s base) : BlockCredits.Reads t base := by
+  intro index total reward target recent active totalOk rewardOk
+  have current : getCurrentEpoch t = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, slot]
+  have previous : getPreviousEpoch t = getPreviousEpoch s := by
+    simp only [getPreviousEpoch, current]
+  rw [previous, current] at recent
+  have activeS : isActiveAt s target index.toNat = true := by
+    simpa only [isActiveAt, validators] using active
+  have totalS : ∃ config : Config, getBaseRewardTotal config s = .ok total := by
+    obtain ⟨config, ok⟩ := totalOk
+    refine ⟨config, ?_⟩
+    rw [← ok]
+    unfold getBaseRewardTotal getTotalActiveStake getTotalBalance getCurrentEpoch
+    simp only [pq, ↓reduceIte]
+    rw [validators, slot]
+  have base' : getBaseReward t total index = getBaseReward s total index := by
+    unfold getBaseReward getValidator
+    rw [validators]
+  rw [BlockCredits.attesterRewardAt_congr sets base'] at rewardOk
+  exact reads index total reward target recent activeS totalS rewardOk
+
+/-- From PQ, two states with the same validators, slot and attesting sets keep members active. -/
+theorem membersActive_of_same {f : Fork} {s t : BeaconState preset f}
+    (validators : t.validators = s.validators) (slot : t.slot = s.slot) (sets : SetsKept s t)
+    (held : BlockCredits.MembersActive s) : BlockCredits.MembersActive t := by
+  intro pq epoch set le read member listed
+  have current : getCurrentEpoch t = getCurrentEpoch s := by
+    simp only [getCurrentEpoch, slot]
+  rw [current] at le
+  rw [sets.getAttestingSet_eq] at read
+  simpa only [isActiveAt, validators] using held pq epoch set le read member listed
+
+open DirectSafety in
+/-- **From PQ, a block's attestation events credit `S` at most the flag growth over 448.**
+
+The events are those of the fold of `recordBalance .rewards` over the block's attestations.
+
+It keeps the validators, the slot and the attesting sets, so the weights read at its start hold.
+-/
+theorem attestations_rises_le_flags {f : Fork} (pq : .pq ≤ f) {checks : SignatureChecks}
+    (parent : Slot)
+    (limits : Attestation preset f → BeaconState preset f → Except TransitionError (Nat × Nat))
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) (base : Nat → Nat) {count : Nat}
+    (big : 2 ^ 64 ≤ count) :
+    ∀ (atts : List (Attestation preset f)) {pre post : BalanceReplay preset f},
+      atts.foldlM (fun pre att => recordBalance .rewards (limits att)
+        (processAttestation config checks · parent att) pre) pre = .ok post →
+      BlockCredits.MembersActive pre.1 → BlockCredits.Reads pre.1 base →
+      ∃ added, post.2 = pre.2 ++ added ∧
+        (added.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum * 448 +
+            recentFlagSum pre.1 (Nat.le_trans (by decide) pq) base count ≤
+          recentFlagSum post.1 (Nat.le_trans (by decide) pq) base count ∧
+        post.1.validators = pre.1.validators ∧ post.1.slot = pre.1.slot ∧ SetsKept pre.1 post.1
+  | [], pre, post, ok, _, _ => by
+    cases ok
+    exact ⟨[], by simp, by simp, rfl, rfl, SetsKept.refl _⟩
+  | att :: rest, pre, post, ok, members, reads => by
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, first, tail⟩ := ok
+    simp only [recordBalance, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at first
+    obtain ⟨⟨credit, debit⟩, -, after, computed, rfl⟩ := first
+    have validators := (processAttestation_registry computed).1
+    have slot := (frame_processAttestation computed).slot
+    have sets := setsKept_processAttestation computed
+    have step := attestation_rises_le_flags (Nat.le_trans (by decide) pq) computed S fits base big
+      members reads
+    obtain ⟨added, split, flags, validators', slot', sets'⟩ :=
+      attestations_rises_le_flags pq parent limits S fits base big rest tail
+        (membersActive_of_same validators slot sets members)
+        (reads_of_same pq validators slot sets reads)
+    refine ⟨⟨.rewards, ⟨f, pre.1⟩, ⟨f, after⟩, credit, debit⟩ :: added, ?_, ?_,
+      validators'.trans validators, slot'.trans slot, sets.trans sets'⟩
+    · rw [split]
+      simp
+    · have head : (∑ i ∈ S, StakeFall.creditAt i
+          (⟨.rewards, ⟨f, pre.1⟩, ⟨f, after⟩, credit, debit⟩ : BalanceEvent preset)) =
+          ∑ i ∈ S, (actualBalanceAt ⟨f, after⟩ i - actualBalanceAt ⟨f, pre.1⟩ i) := rfl
+      simp only [List.map_cons, List.sum_cons]
+      rw [head, Nat.add_mul]
+      generalize ∑ i ∈ S, (actualBalanceAt ⟨f, after⟩ i - actualBalanceAt ⟨f, pre.1⟩ i) = A
+        at step ⊢
+      generalize (added.map fun e => ∑ i ∈ S, StakeFall.creditAt i e).sum = B at flags ⊢
+      generalize recentFlagSum pre.1 (Nat.le_trans (by decide) pq) base count = R0 at step ⊢
+      generalize recentFlagSum after (Nat.le_trans (by decide) pq) base count = R1 at step flags
+      generalize recentFlagSum post.1 (Nat.le_trans (by decide) pq) base count = R2 at flags ⊢
+      calc A * 448 + B * 448 + R0 = B * 448 + (A * 448 + R0) := by ring
+        _ ≤ B * 448 + R1 := Nat.add_le_add_left step _
+        _ ≤ R2 := flags
 
 end EthLib.Consensus
