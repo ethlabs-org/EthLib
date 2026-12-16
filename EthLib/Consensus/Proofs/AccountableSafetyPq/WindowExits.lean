@@ -3514,6 +3514,21 @@ noncomputable def coreMembershipBudgetPq (x : ForkedBeaconState preset) (high : 
       windowEpochs x high * (pinExitChurn config preset + pinConsolidationChurn config preset)) +
     2 * windowQueuedCoreExitStake x high
 
+/-- **On mainnet the budget adds 2,048 ETH per window epoch and 8,192 ETH once.**
+
+Per epoch it is one exit churn for entries and twice both churns: 512 + 2 · (512 + 256) ETH.
+
+The one-time term is twice two maximal balances of 2,048 ETH. -/
+theorem coreMembershipBudgetPq_mainnet (x : ForkedBeaconState Preset.mainnet) (high : Nat) :
+    coreMembershipBudgetPq (config := Config.mainnet) x high =
+      coreEntryBankAt x + windowEpochs x high * (2048 * 10 ^ 9) + 8192 * 10 ^ 9 +
+        2 * windowQueuedCoreExitStake x high := by
+  unfold coreMembershipBudgetPq
+  rw [pinExitChurn_mainnet, pinConsolidationChurn_mainnet]
+  have : Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat = 2048 * 10 ^ 9 := by decide
+  rw [this]
+  ring
+
 /-- **The per-tail core membership law, drift-weighted.**
 
 Take every prefix of a tail from a PQ state `x`, up to epoch `high + 1`.
