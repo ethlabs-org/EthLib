@@ -6321,8 +6321,7 @@ new: … + pinConsolidationInflow (3 + 6) state finalizedState
        + (12 + 5) * pinFinIdleFalls state finalizedState
 
 pinFinIdleMember state fin i :=
-  !pinCohortMember state fin i &&
-    !isActiveAt fin (getPreviousEpoch fin) i &&
+  !isActiveAt fin (getPreviousEpoch fin) i &&
     (fin.validators.data[i]?).any (fun v => !v.slashed && getCurrentEpoch fin < v.exitEpoch)
 pinFinIdleFalls state fin :=
   ∑ i ∈ range fin.validators.data.size with pinFinIdleMember state fin i, balanceAt fin i
@@ -6346,11 +6345,10 @@ new: 12 * (pinDueAmounts state finalizedState
            * pinDueCount state finalizedState)
      + 5 * pinDueCaps state finalizedState
 
-pinDueAmounts state fin :=
-  ∑ i ∈ range state.validators.data.size with pinDueMember state fin i,
-    pinPartialDueAmount state fin i
-pinDueCount state fin := ((range state.validators.data.size).filter (pinDueMember state fin ·)).card
-pinFinIdleMember: drops its `!pinDueMember state fin i` conjunct
+pinDueAmounts state fin := ∑ i ∈ range state.validators.data.size, pinPartialDueAmount state fin i
+pinDueCount state fin :=
+  ((range state.validators.data.size).filter (pinPartialDueAmount state fin · ≠ 0)).card
+pinFinIdleMember: drops its `!pinDueMember state fin i` and `!pinCohortMember state fin i` conjuncts
 
 deepDelay (the deep headlines' premise, with the headline swap)
 old: pinDeepLimit preset - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
@@ -6358,6 +6356,21 @@ new: pinDeepLimit preset ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
 ```
 
 The `5 * pinDueCaps` repricing part is unchanged. `Run.pinPartialPaid_le_due_of_pq` needs the call's next epoch strictly inside `fin`'s withdrawal delay, so `deepDelay` is now strict; mainnet and minimal still discharge it by `decide`, 40 ≤ 256.
+
+The cohort is covered too, by the integrator's ruling on task 350:
+
+```text
+-- as first accepted
+pinDueAmounts state fin := ∑ i ∈ range state.size with pinDueMember state fin i, pinPartialDueAmount state fin i
+pinDueCount state fin := ((range state.size).filter (pinDueMember state fin ·)).card
+pinFinIdleMember state fin i := !pinCohortMember state fin i && !isActiveAt fin (prev fin) i && unslashed, live
+-- now
+pinDueAmounts state fin := ∑ i ∈ range state.size, pinPartialDueAmount state fin i
+pinDueCount state fin := ((range state.size).filter (pinPartialDueAmount state fin · ≠ 0)).card
+pinFinIdleMember state fin i := !isActiveAt fin (prev fin) i && unslashed, live
+```
+
+Without task 496, a newly active cohort key can carry a queued partial and fall at an end; task 496 is expected to remove this. A key whose due amount at `fin` is 0 is never paid on the run from `fin` (`Run.pinPartialPaid_le_due_of_pq`), so the sum over every key adds nothing for it. The cohort may now be charged twice, in `11 * pinCohort` and in the idle falls, which is sound; `pinDeepAllowance`'s docstring says so. `5 * pinDueCaps` keeps `pinDueMember`, since the cap repricing applies only outside the cohort.
 
 - **Why the caps did not price it.** The deep joint bound charges each end's idle falls, `idleFall deepUp`, at `7` on the call's branch and `5` on the counted one, summed over every end each branch crosses. `uplift_le` prices a due key once, from the split to the call, so it does not bound falls repeated across ends. A due key that is pending, which no base invariant rules out, can be charged at several ends.
 - **The class it prices.** At each end a missed key's `idleFall` is at most its `idleDue`: the epoch's charge, plus `downwardBand` and one increment when the charge is not 0 (`idleFall_le_idleDue_on_branch`). An unslashed key takes no penalty-type fall in an epoch (`Run.balanceEvents_noPenaltyFall_of_same_epoch`), so the charge is the queue payments (`Run.partialPaid_le_pinPartialPaid_of_same_epoch`). From `fin`'s next epoch on, those sum along a branch to at most the key's due amount at `fin` (`Run.pinPartialPaid_le_due_of_pq`, `Run.pinPartialPaid_append`). A branch crosses at most `d - 1` ends (`counted_sub_split_le_depth`). The end of `fin`'s own epoch is paid by `(12 + 5) * pinFinIdleFalls`, which now covers idle due keys too.

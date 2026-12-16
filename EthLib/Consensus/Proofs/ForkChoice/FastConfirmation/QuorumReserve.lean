@@ -1821,23 +1821,24 @@ def pinDueMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bo
     (finalizedState.validators.data[i]?).any fun v =>
       !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
 
-/-- The caps of the validators with a partial due in the window, outside the cohort. -/
+/-- The caps of the validators with a partial due in the window, outside the cohort.
+
+It prices the repricing of post-split bookings, which applies only outside the cohort. -/
 def pinDueCaps (state finalizedState : BeaconState preset fork) : ℕ :=
   ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
     PinTerms.capAt ⟨fork, state⟩ i
 
-/-- Whether a validator of the finalized state is idle there, outside the cohort.
+/-- Whether a validator of the finalized state is idle there.
 
 It was not active in the finalized state's previous epoch, and it is unslashed and exits later.
 
 Such a key can still be paid a queued partial earlier in that epoch, before the finalized state. -/
-def pinFinIdleMember (state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
-  !pinCohortMember state finalizedState i &&
-    !isActiveAt finalizedState (getPreviousEpoch finalizedState) i &&
+def pinFinIdleMember (_state finalizedState : BeaconState preset fork) (i : ℕ) : Bool :=
+  !isActiveAt finalizedState (getPreviousEpoch finalizedState) i &&
     (finalizedState.validators.data[i]?).any fun v =>
       !v.slashed && decide (getCurrentEpoch finalizedState < v.exitEpoch)
 
-/-- The effective balances at the finalized state of its idle keys outside the cohort.
+/-- The effective balances at the finalized state of its idle keys.
 
 It bounds their falls at the end of the finalized state's own epoch. -/
 def pinFinIdleFalls (state finalizedState : BeaconState preset fork) : ℕ :=
@@ -1845,15 +1846,16 @@ def pinFinIdleFalls (state finalizedState : BeaconState preset fork) : ℕ :=
       pinFinIdleMember state finalizedState i,
     balanceAt finalizedState i
 
-/-- The partials due in the window of the validators with one, outside the cohort. -/
-def pinDueAmounts (state finalizedState : BeaconState preset fork) : ℕ :=
-  ∑ i ∈ Finset.range state.validators.data.size with pinDueMember state finalizedState i,
-    pinPartialDueAmount state finalizedState i
+/-- The partials due in the window, over every validator of the call's state.
 
-/-- The number of validators with a partial due in the window, outside the cohort. -/
+The cohort is included: a cohort key that just activated can carry a queued partial. -/
+def pinDueAmounts (state finalizedState : BeaconState preset fork) : ℕ :=
+  ∑ i ∈ Finset.range state.validators.data.size, pinPartialDueAmount state finalizedState i
+
+/-- The number of validators of the call's state with a partial due in the window. -/
 def pinDueCount (state finalizedState : BeaconState preset fork) : ℕ :=
   ((Finset.range state.validators.data.size).filter
-    fun i => pinDueMember state finalizedState i).card
+    fun i => pinPartialDueAmount state finalizedState i ≠ 0).card
 
 /-- A validator is in at most one of the two uplift classes. -/
 theorem pinDueMember_disjoint {state finalizedState : BeaconState preset fork} {i : ℕ}
@@ -2150,9 +2152,17 @@ def pinDepartedRise (config : Config) (preset : Preset) (depth : ℕ) : ℕ :=
 
 It has the shape of `pinCallAllowance`, with the deep weights `pinDeepWeightedEnds` on its parts.
 
-It adds the bridge's exposure, the cohort's caps at 11, the due keys' caps at 12 and the separator.
+It adds the bridge's exposure, the cohort's caps at 11 and the separator.
 
-Those are the uplift bounds at every depth (`PinDeepGeneric.uplift_le`).
+The cohort's 11 is its uplift bound at every depth (`PinDeepGeneric.uplift_le`).
+
+It adds the idle falls of keys with a partial due, at 7 and 5 per end: due amounts, and bands.
+
+Each charged end adds the downward band and one increment per key, at most `d - 1` ends.
+
+The cohort may be charged twice, in `11 * pinCohort` and in these idle falls.
+
+Both charges are needed until task 496's queue invariant, so neither is dropped without proof.
 
 It adds the rise of keys funded past the fixed epochs, `pinDepartedRise`.
 
@@ -2160,7 +2170,13 @@ It adds the counted branch's repricing of its bookings: five times the falls of 
 
 A booked key that joined after the split can be pending at an end, where only its due bounds it.
 
-That repricing is five times the due keys' caps, so the due keys' caps weigh `12 + 5`.
+That repricing is five times the due keys' caps, `5 * pinDueCaps`.
+
+`pinDueMember` is enough there: the repricing applies only outside the cohort.
+
+A key idle at the end of `fin`'s own epoch can be paid before `fin`.
+
+Its fall there weighs `12 + 5`, `pinFinIdleFalls`.
 
 It adds the deposit carry at the finalized state, at the largest rise coefficients `3 + 6`.
 
