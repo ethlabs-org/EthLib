@@ -29,6 +29,7 @@ public import EthLib.Consensus.Proofs.Transition.SlashedExit
 public import EthLib.Consensus.Proofs.Transition.Totality.Inactivity
 public import EthLib.Consensus.Proofs.Transition.Totality.OrbitRewards
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingDeposits
+public import EthLib.Consensus.Proofs.Transition.Totality.PqFlagBalance
 public import EthLib.Consensus.Proofs.Transition.Totality.SupplyBeforeAltair
 public import EthLib.Consensus.Proofs.Transition.ValidatorCaps
 public import Mathlib.Algebra.BigOperators.Fin
@@ -1337,6 +1338,256 @@ private theorem passPenalties_le_pq_of_altair (altair : .altair ≤ fork) (pq : 
           ∑ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) := by
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := Nat.add_le_add (Nat.add_le_add flagSum scorePart) orbitPart
+
+/-- A flag reward at a participating share is at most the share at full participation.
+
+`a * w * (p / I) / (q / I * D) ≤ a * w / D` when the participating stake `p` is at most `q`. -/
+theorem flagReward_le_full (a w p q I D : Nat) (le : p ≤ q) :
+    a * w * (p / I) / (q / I * D) ≤ a * w / D := by
+  rcases Nat.eq_zero_or_pos (q / I) with zero | positive
+  · simp [zero]
+  calc a * w * (p / I) / (q / I * D)
+      ≤ a * w * (q / I) / (q / I * D) :=
+        Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.div_le_div_right le))
+    _ = a * w / D := by rw [Nat.mul_comm (q / I) D, Nat.mul_div_mul_right _ _ positive]
+
+/-- From PQ, a flag's reward to an eligible position is at most its base reward times the weight.
+
+An ineligible position earns nothing. -/
+private theorem flagReward_le (altair : .altair ≤ fork) (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (based : getBaseRewardTotal config state = .ok total)
+    {flag : Fin PARTICIPATION_FLAG_WEIGHTS.length} {rewards penalties : Array Gwei}
+    (ok : getFlagIndexDeltas config state altair flag = .ok (rewards, penalties))
+    {j : Nat} (inside : j < state.validators.data.size) :
+    (eligibleAtPosition state state.validators.data[j] j = false ∧
+        (rewards.getD j 0).toNat = 0) ∨
+      ∃ base, eligibleAtPosition state state.validators.data[j] j = true ∧
+        getBaseReward state total j.toUInt64 = .ok base ∧
+        (rewards.getD j 0).toNat ≤
+          base.toNat * (participationFlagWeight fork flag).toNat / WEIGHT_DENOMINATOR.toNat := by
+  obtain ⟨participating, participatingBalance, flagTotal, baseTotal, participatingOk, balanceOk,
+    flagTotalOk, baseTotalOk, facts⟩ := getFlagIndexDeltas_getD (by exact indexable) ok
+  obtain rfl : baseTotal = total := Except.ok.inj (baseTotalOk.symm.trans based)
+  obtain ⟨eligible, eligibleOk, no, yes⟩ := facts j inside
+  cases eligible with
+  | false => exact .inl ⟨eligibleOk, by rw [(no rfl).1]; rfl⟩
+  | true =>
+    obtain ⟨base, baseOk, member, other⟩ := yes rfl
+    refine .inr ⟨base, eligibleOk, baseOk, ?_⟩
+    by_cases participates : j.toUInt64 ∈ participating
+    · obtain ⟨leak, -, reward, -⟩ := member participates
+      rw [reward]
+      split
+      · exact Nat.zero_le _
+      · have le := UInt64.le_iff_toNat_le.mp
+          (participating_le_flagRewardBalance pq participatingOk balanceOk flagTotalOk)
+        exact flagReward_le_full _ _ _ _ _ _ le
+    · rw [(other participates).1]
+      exact Nat.zero_le _
+
+/-- At every fork, a rewards pass credits nothing at genesis.
+
+Otherwise it credits each position at most its raw flag rewards, each scaled for the orbit. -/
+private theorem replayRewards_reward_entries_orbit (altair : .altair ≤ fork)
+    {rewarded : BalanceReplay preset fork}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded) :
+    (∀ j, (rewarded.2.map (rewardCredit j)).sum = 0) ∨
+      ∃ (total : Gwei) (source target head : Array Gwei × Array Gwei),
+        getBaseRewardTotal config state = .ok total ∧
+        getFlagIndexDeltas config state altair ⟨0, by decide⟩ = .ok source ∧
+        getFlagIndexDeltas config state altair ⟨1, by decide⟩ = .ok target ∧
+        getFlagIndexDeltas config state altair ⟨2, by decide⟩ = .ok head ∧
+        ∀ j, (rewarded.2.map (rewardCredit j)).sum ≤
+          orbitScaleAt state j (source.1.getD j 0).toNat +
+          orbitScaleAt state j (target.1.getD j 0).toNat +
+          orbitScaleAt state j (head.1.getD j 0).toNat := by
+  by_cases genesis : getCurrentEpoch state = GENESIS_EPOCH
+  · simp only [replayRewards, genesis, ↓reduceIte, pure, Except.pure, Except.ok.injEq]
+      at replayed
+    subst replayed
+    exact .inl (by intro j; rfl)
+  obtain ⟨rawSource, rawTarget, rawHead, source, target, head, inactivity, first, second, third,
+    sourceOk, targetOk, headOk, sourceScaled, targetScaled, headScaled, inactivityOk, firstOk,
+    secondOk, thirdOk, last⟩ := replayRewards_passes_orbit altair genesis replayed
+  obtain ⟨total, totalOk⟩ : ∃ total, getBaseRewardTotal config state = .ok total := by
+    have read := sourceOk
+    simp only [getFlagIndexDeltas, bind_ok_iff] at read
+    obtain ⟨_, _, _, _, _, _, total, totalOk, _⟩ := read
+    exact ⟨total, liftAccessor_ok.mp totalOk⟩
+  refine .inr ⟨total, rawSource, rawTarget, rawHead, totalOk, sourceOk, targetOk, headOk, ?_⟩
+  intro j
+  have one := (replayDeltas_flows _ _ firstOk j).2
+  have two := (replayDeltas_flows _ _ secondOk j).2
+  have three := (replayDeltas_flows _ _ thirdOk j).2
+  have four := (replayDeltas_flows _ _ last j).2
+  rw [(sourceScaled.getD j).1] at one
+  rw [(targetScaled.getD j).1] at two
+  rw [(headScaled.getD j).1] at three
+  obtain ⟨inactivityRewards, inactivityPenalties⟩ := inactivity
+  rw [getInactivityPenaltyDeltas_rewards inactivityOk j] at four
+  simp only [List.map_nil, List.sum_nil, Nat.zero_add] at one
+  simp only [UInt64.toNat_zero, Nat.add_zero] at four
+  omega
+
+/-- From PQ, the reward credits of one rewards pass over a set `S` of keys, with the orbit's uplift.
+
+`E` is the eligible stake of `S`, and `E_orbit` that of its keys in the previous orbit.
+
+The pass scales the flag rewards of an orbit key by `C / K`:
+
+```text
+credits of S <= (W_source + W_target + W_head) * BASE_REWARD_FACTOR * E
+                  / (WEIGHT_DENOMINATOR * isqrt T)
+               + (C - K) * ((W_source + W_target + W_head) * BASE_REWARD_FACTOR * E_orbit
+                      / (WEIGHT_DENOMINATOR * isqrt T)) / K
+```
+-/
+theorem passRewards_le_pq (pq : .pq ≤ fork)
+    (indexable : state.RegistryIndexable) (wellFormed : AttestingSetsWellFormed state)
+    {set : AttestingSet preset}
+    (read : getAttestingSet state pq (getPreviousEpoch state) = .ok set)
+    {rewarded : BalanceReplay preset fork}
+    (replayed : replayRewards (config := config) (state, []) = .ok rewarded)
+    (active : getBaseRewardTotal config state = .ok total) (S : Finset Nat)
+    (inside : ∀ j ∈ S, j < state.validators.data.size) :
+    ∑ j ∈ S, (rewarded.2.map (rewardCredit j)).sum ≤
+      ((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+          (participationFlagWeight fork ⟨1, by decide⟩).toNat +
+          (participationFlagWeight fork ⟨2, by decide⟩).toNat) *
+          preset.BASE_REWARD_FACTOR.toNat * (∑ j ∈ S, eligibleWeight state j) /
+          (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt) +
+        (set.orbitCandidateCount.toNat - set.orbit.data.size) *
+          (((participationFlagWeight fork ⟨0, by decide⟩).toNat +
+              (participationFlagWeight fork ⟨1, by decide⟩).toNat +
+              (participationFlagWeight fork ⟨2, by decide⟩).toNat) *
+            preset.BASE_REWARD_FACTOR.toNat *
+            (∑ j ∈ S, if j ∈ set.orbit.data.toList.map (·.toNat) then
+              eligibleWeight state j else 0) /
+            (WEIGHT_DENOMINATOR.toNat * total.toNat.sqrt)) / set.orbit.data.size := by
+  have altair : .altair ≤ fork := Nat.le_trans (by decide) pq
+  rcases replayRewards_reward_entries_orbit altair replayed with quiet |
+    ⟨_, source, target, head, -, sourceOk, targetOk, headOk, entries⟩
+  · simp only [quiet, Finset.sum_const_zero]
+    exact Nat.zero_le _
+  have nodup := (wellFormed.orbit pq read).1
+  generalize hweights : (participationFlagWeight fork ⟨0, by decide⟩).toNat +
+      (participationFlagWeight fork ⟨1, by decide⟩).toNat +
+      (participationFlagWeight fork ⟨2, by decide⟩).toNat = weights
+  generalize hdenominator : WEIGHT_DENOMINATOR.toNat = denominator
+  generalize hincrement : preset.EFFECTIVE_BALANCE_INCREMENT.toNat = increment
+  generalize hfactor : preset.BASE_REWARD_FACTOR.toNat = factor
+  generalize hroot : total.toNat.sqrt = root
+  generalize hcount : set.orbitCandidateCount.toNat = C
+  generalize hsize : set.orbit.data.size = K
+  let O := set.orbit.data.toList.map (·.toNat)
+  let weight := eligibleWeight state
+  let orbitWeight : Nat → Nat := fun j => if j ∈ O then weight j else 0
+  let F : Nat → Nat := fun j => weight j / increment * (increment * factor / root) * weights /
+    denominator
+  have heligible : ∀ j (inside : j < state.validators.data.size),
+      eligibleAtPosition state state.validators.data[j] j = true →
+        weight j = state.validators.data[j].effectiveBalance.toNat := fun j inside eligible => by
+    have passes : isEligibleValidator fork (getPreviousEpoch state) state.validators.data[j] =
+        .ok true := by
+      rw [isEligibleValidator_getPreviousEpoch]
+      rcases eligibleAtPosition_active_or_slashed wellFormed.active
+        (Array.getElem?_eq_getElem inside) eligible with active | ⟨slashed, late⟩
+      · simp [isActiveValidatorAtFork, active]
+      · simp [slashed, late]
+    simp only [weight, eligibleWeight, Array.getElem?_eq_getElem inside, passes]
+  -- Each key's credits: its flag part, and on the orbit its scaled flag part.
+  have point : ∀ j ∈ S, (rewarded.2.map (rewardCredit j)).sum ≤
+      F j + (if j ∈ O then F j * (C - K) / K else 0) := by
+    intro j member
+    have position := inside j member
+    have bound := entries j
+    rcases flagReward_le altair pq indexable active sourceOk position with
+      ⟨ineligible, s0⟩ | ⟨base, eligible, baseOk, sourceLe⟩
+    · -- An ineligible key earns no flag reward.
+      have t0 := flagReward_le altair pq indexable active targetOk position
+      have h0 := flagReward_le altair pq indexable active headOk position
+      rcases t0 with ⟨-, t0⟩ | ⟨_, yes, _⟩
+      · rcases h0 with ⟨-, h0⟩ | ⟨_, yes, _⟩
+        · rw [s0, t0, h0, orbitScaleAt_zero] at bound
+          exact bound.trans (Nat.zero_le _)
+        · rw [ineligible] at yes; cases yes
+      · rw [ineligible] at yes; cases yes
+    rcases flagReward_le altair pq indexable active targetOk position with
+      ⟨no, -⟩ | ⟨base₂, -, baseOk₂, targetLe⟩
+    · rw [eligible] at no; cases no
+    rcases flagReward_le altair pq indexable active headOk position with
+      ⟨no, -⟩ | ⟨base₃, -, baseOk₃, headLe⟩
+    · rw [eligible] at no; cases no
+    obtain rfl : base₂ = base := Except.ok.inj (baseOk₂.symm.trans baseOk)
+    obtain rfl : base₃ = base₂ := Except.ok.inj (baseOk₃.symm.trans baseOk₂)
+    have one := Nat.div_add_div_le_add_div
+      (x := base₃.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat)
+      (y := base₃.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat)
+      (z := WEIGHT_DENOMINATOR.toNat)
+    have two := Nat.div_add_div_le_add_div
+      (x := base₃.toNat * (participationFlagWeight fork ⟨0, by decide⟩).toNat +
+        base₃.toNat * (participationFlagWeight fork ⟨1, by decide⟩).toNat)
+      (y := base₃.toNat * (participationFlagWeight fork ⟨2, by decide⟩).toNat)
+      (z := WEIGHT_DENOMINATOR.toNat)
+    rw [← Nat.mul_add, ← Nat.mul_add, hweights, hdenominator] at two
+    rw [← Nat.mul_add, hdenominator] at one
+    rw [hdenominator] at sourceLe targetLe headLe
+    have flagLe : (source.1.getD j 0).toNat + (target.1.getD j 0).toNat +
+        (head.1.getD j 0).toNat ≤ base₃.toNat * weights / denominator := by
+      omega
+    have baseLe := toNat_getBaseReward_le altair baseOk
+      (by
+        rw [toNat_toUInt64_of_indexable indexable position]
+        exact Array.getElem?_eq_getElem position)
+    rw [hincrement, hfactor, hroot] at baseLe
+    have weightIs := heligible j position eligible
+    have flagF : (source.1.getD j 0).toNat + (target.1.getD j 0).toNat +
+        (head.1.getD j 0).toNat ≤ F j := by
+      refine flagLe.trans ?_
+      simp only [F, weightIs]
+      exact Nat.div_le_div_right (Nat.mul_le_mul_right _ baseLe)
+    by_cases orbit : j ∈ O
+    · rw [orbitScaleAt_of_mem read nodup orbit, orbitScaleAt_of_mem read nodup orbit,
+        orbitScaleAt_of_mem read nodup orbit, hcount, hsize] at bound
+      have s1 := mul_div_le_add_uplift (source.1.getD j 0).toNat C K
+      have t1 := mul_div_le_add_uplift (target.1.getD j 0).toNat C K
+      have h1 := mul_div_le_add_uplift (head.1.getD j 0).toNat C K
+      have one := Nat.div_add_div_le_add_div (x := (source.1.getD j 0).toNat * (C - K))
+        (y := (target.1.getD j 0).toNat * (C - K)) (z := K)
+      have two := Nat.div_add_div_le_add_div
+        (x := (source.1.getD j 0).toNat * (C - K) + (target.1.getD j 0).toNat * (C - K))
+        (y := (head.1.getD j 0).toNat * (C - K)) (z := K)
+      have uplift : ((source.1.getD j 0).toNat + (target.1.getD j 0).toNat +
+          (head.1.getD j 0).toNat) * (C - K) / K ≤ F j * (C - K) / K :=
+        Nat.div_le_div_right (Nat.mul_le_mul_right _ flagF)
+      simp only [orbit, ↓reduceIte]
+      rw [Nat.add_mul, Nat.add_mul] at uplift
+      omega
+    · have absent : ∀ index ∈ set.orbit.data, index.toNat ≠ j := fun index listed same =>
+        orbit (List.mem_map.mpr ⟨index, Array.mem_toList_iff.mpr listed, same⟩)
+      rw [orbitScaleAt_of_not_mem read absent, orbitScaleAt_of_not_mem read absent,
+        orbitScaleAt_of_not_mem read absent] at bound
+      simp only [orbit, ↓reduceIte, Nat.add_zero]
+      omega
+  have flagSum := flagPart_le S weight increment factor root weights denominator
+  have orbitPart : ∑ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) ≤
+      (C - K) * (weights * factor * (∑ j ∈ S, orbitWeight j) / (denominator * root)) / K := by
+    have pointwise : ∀ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) ≤
+        (orbitWeight j / increment * (increment * factor / root) * weights / denominator) *
+          (C - K) / K := by
+      intro j _
+      by_cases orbit : j ∈ O
+      · simp [orbit, orbitWeight, F]
+      · simp [orbit]
+    refine (Finset.sum_le_sum pointwise).trans ((sum_div_le _ _ _).trans ?_)
+    rw [← Finset.sum_mul, Nat.mul_comm (C - K)]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_right _
+      (flagPart_le S orbitWeight increment factor root weights denominator))
+  calc ∑ j ∈ S, (rewarded.2.map (rewardCredit j)).sum
+      ≤ ∑ j ∈ S, (F j + (if j ∈ O then F j * (C - K) / K else 0)) := Finset.sum_le_sum point
+    _ = ∑ j ∈ S, F j + ∑ j ∈ S, (if j ∈ O then F j * (C - K) / K else 0) :=
+        Finset.sum_add_distrib
+    _ ≤ _ := Nat.add_le_add flagSum orbitPart
 
 /-- From PQ, the credits of the rewards pass, with the orbit's scaled rewards (count-form route).
 

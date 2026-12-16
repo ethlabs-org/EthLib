@@ -7,6 +7,26 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The tail balance charges priced a priori
+
+pq-orbit-swarm task 494.
+
+- Changed: `rise_pendingDeposits_processed` (`Proofs/Transition/EffectiveRiseCredits.lean`) is strengthened, adds a conjunct.
+  Given `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, the credits to `U` plus `balancesFrom s.validators.data.size t`, the balances at the positions the pass adds, are at most `processed`.
+  The earlier conjuncts are unchanged; a caller that destructures the result adds one `-` at the end.
+- New: `balancesFrom` (`Proofs/Transition/EffectiveRiseCredits.lean`).
+- New module `Proofs/AccountableSafetyPq/TailChargesPricing.lean`:
+  - Slashed penalties: `slashingFalls`, `penalties_eq_debits_add_slashingFalls`, `Run.slashingFalls_le_countP` and `Run.penalties_sum_le_slashed`: the penalties of positions unslashed at `x` are task 459's debits plus one `MAX_EFFECTIVE_BALANCE_ELECTRA / MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA` per position the tail newly slashes, over a tail shorter than half a slashings vector.
+  - Credits by source: `Run.creditSources_pq`, `sourceCredits`, `credits_sum_le_sources`, `Run.rewardCredits_le` (with `flagRewardPrice` and `epochRewardPrice`), `depositCredits`, `slot_deposits_pq`, `slot_depositCredits_le` and `Run.depositCredits_le`: from PQ a tail's credit comes from rewards, slashings, deposits and consolidations; reward credits are task 459's proposer credits plus one price per epoch, and deposit credits to live keys, present at `x` or created by the tail, stay within the carry at `x` and one `depositChurnCap` per epoch.
+  - The headroom charge: `riseCapAt`, `riseChargesCap`, `riseChargesCap_le`, `key_rise_cap`, `heldKeys_rise_le_cap`, `balanceChargesCap`, `balanceChargesCap_le`, `derivedBalanceChargesCap`, `derivedBalanceChargesCap_le`, `CoreBalanceLawCap` and `coreBalanceLawCap`. A key's rise is charged the smaller of its credit form and its headroom form, its cap at the end less its effective balance at `x` plus its charged fall; `riseChargesAt` and `coreBalanceLaw` are unchanged.
+  - Leak epochs: `Step.leakEpoch`, `Run.leakEpochs`, `Run.leakEpochs_le`, `processInactivityUpdates_noLeak`, `Run.scoresAtMost_leak`, `epochReplay_penaltyDebits_priced_cap`, `inactivityQuotient`, `Step.epochCross`, `Run.leakPenaltyPrice`, `Run.penaltyDebits_leak`, `leakPenaltySum`, `Run.leakPenaltyPrice_le`, `Run.penalties_sum_le_slashed_leak` and `Run.penalties_positions_le`: each score is at most its bound at `x` plus `INACTIVITY_SCORE_BIAS` per leak epoch read from the run, and each epoch is priced at the bound through it.
+  - Headline: `partialsOf`, `headroomOf`, `deficitOf`, `keysPenaltyPrice`, `Run.penalties_keys_le`, `Run.balanceChargesCap_le_priced` and `derivedBalanceChargesCap_le_of_prefixes`.
+  - Rows: `leakPenaltyRec`, `flagRowMainnet`, `tailChargesRowMainnet`, `tailChargesRow_mainnet`, `tailChargesRowOrbit_mainnet`, `tailChargesRowSeats_mainnet`, `leakTolerance_mainnet` and `leakPerKey_mainnet`.
+  - Keys: `sum_keyPosition_eq`, `keyPosition_lt`, `present_of_recentRefKeys` and `live_of_recentRefKeys`.
+- New: `Step.balanceEvents_lifecycle_pq`, `Step.block_balanceEvents_no_deposits_gloas`, `Step.block_balanceEvents_no_sync_pq` and `Step.block_balanceEvents_slashingFall_gloas` (`Proofs/DirectSafety/IntervalBounds.lean`), whose private slashing balance lemmas now hold at every fork; `processSlashings_keeps_of_not_due`; `processEpoch_scoreBound_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`); `passRewards_le_pq` and `flagReward_le_full` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
+- Not yet priced: the partial withdrawals the tail books and pays by its end, and the consolidation credits, which stay observed (pq-orbit-swarm task 495); the newly slashed count; the cap rise by credits after a switch to compounding (the headroom term).
+
+
 ### The proposer credits priced per epoch and per attesting set
 
 pq-orbit-swarm task 492. No existing public statement changes.
