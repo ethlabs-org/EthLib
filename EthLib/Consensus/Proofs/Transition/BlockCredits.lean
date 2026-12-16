@@ -210,7 +210,7 @@ From PQ that reward scales the base reward of an orbit member.
 From PQ the signers come from the attesting sets.
 
 From PQ the bound needs the members of those sets active up to the current epoch. -/
-private theorem attestation_credit {attestation : Attestation preset fork}
+theorem attestation_credit {attestation : Attestation preset fork}
     {parent : Slot} (altair : .altair ≤ fork)
     (computed : processAttestation config checks s parent attestation = .ok t) :
     ∃ (proposer : ValidatorIndex) (credit : ℕ), getBeaconProposerIndex s = .ok proposer ∧
