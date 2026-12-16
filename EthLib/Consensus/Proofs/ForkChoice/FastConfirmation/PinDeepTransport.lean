@@ -1533,4 +1533,74 @@ theorem idle_exits_of_missed {z : BeaconState preset .pq} {X : ForkedBeaconState
     rw [deepUp_pq] at missed
     simp [up, slashedFlagAt, found, unslashed] at missed
 
+open Classical in
+/-- A missed key's fall at an end, where it was idle, is unslashed and exits later.
+
+The registry there must be within its limit; elsewhere it is `0`. -/
+noncomputable def gatedIdleFall (v : ValidatorIndex) (z w : ForkedBeaconState preset) : ℕ :=
+  if deepUp z v = false ∧ z.state.RegistryWithinLimit ∧
+      isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false ∧
+      ∃ old, z.state.validators.data[v.toNat]? = some old ∧
+        getCurrentEpoch z.state < old.exitEpoch ∧ old.slashed = false
+  then effectiveAt z v.toNat - effectiveAt w v.toNat else 0
+
+open PinDeepJoint in
+/-- **The deep producer's choice covers every end of a branch run, with the gated due.**
+
+A selected key is active at the branch's last state later, and unslashed there.
+
+So a selected key that `deepUp` misses was idle, exits later and is unslashed at the end.
+
+Its gated due is then its own fall. -/
+theorem endsCovered_deep_gated {g : ForkedBeaconState preset}
+    {b split last fin : BeaconState preset .pq} {fixedEnd : Epoch}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (caps : CapOrder preset) (activation : ActivationWithinMaxEffective preset)
+    (window : RingWindow preset) (delays : config.UpgradeDelayFits)
+    (toB : Run config checks g ⟨.pq, b⟩) (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
+    (hysteresis : Hysteresis b)
+    (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
+    (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
+    (fixed : fixedEnd ≤ activityFixedEpoch b)
+    (within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
+      z.RegistryWithinLimit)
+    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (windowEnd : Epoch)
+    (U : Finset ValidatorIndex) (sel : ValidatorIndex → ℕ → Bool)
+    (selFacts : ∀ v ∈ U, ∀ E, sel v E = true →
+      (∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt last t v.toNat = true) ∧
+        (slashedFlagAt last v.toNat).getD false = false) :
+    EndsCovered config checks fin windowEnd U deepUp (deepRestPart config fin)
+      (deepFallPart config fin) (fun _ _ _ => 0) gatedIdleFall sel full := by
+  intro z w computed member cross
+  obtain ⟨rise, fall, -⟩ := endsCovered_deep (fixedEnd := fixedEnd) genesis bands withdrawDelay
+    caps activation window delays toB toSplit hysteresis startSlot splitEpoch fixed within full
+    windowEnd U sel z w computed member cross
+  refine ⟨rise, fun C sub covered => (Finset.sum_le_sum fun v inC => ?_).trans
+    (fall C sub covered), fun v inU selected out => ?_⟩
+  · have zero : idleFall deepUp v ⟨.pq, z⟩ w = 0 := by simp [idleFall, covered v inC]
+    omega
+  · obtain ⟨pre, post, -⟩ := Run.contains_split full (Step.slot computed) member
+    cases found : z.validators.data[v.toNat]? with
+    | none => simp [balanceAt, found]
+    | some old =>
+      obtain ⟨⟨t, from_, later⟩, cleanLast⟩ := selFacts v inU _ selected
+      have runZ : Run config checks ⟨.pq, z⟩ ⟨.pq, last⟩ :=
+        (Run.nil.snoc (Step.slot computed)).append post
+      have cleanZ := runZ.slashedPersistence.clean_before cleanLast
+      have unslashed : old.slashed = false := by
+        simpa [slashedFlagAt, found] using cleanZ
+      have holds : Invariant z := Run.invariant genesis.invariant ((toB.append toSplit).append pre)
+      obtain ⟨idle, exits⟩ := idle_exits_of_missed holds runZ found unslashed out later
+        (UInt64.le_iff_toNat_le.mpr from_)
+      have gate : gatedIdleFall v ⟨.pq, z⟩ w =
+          effectiveAt ⟨.pq, z⟩ v.toNat - effectiveAt w v.toNat := by
+        unfold gatedIdleFall
+        exact ite_eq_left_of_eq_true _ _ (eq_true ⟨out, within z ⟨pre⟩, idle, old, found, exits,
+          unslashed⟩)
+      rw [gate]
+      simp only [balanceAt, effectiveAt] at *
+      omega
+
 end EthLib.Consensus.Models.Network
