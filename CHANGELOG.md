@@ -25,6 +25,14 @@ pq-orbit-swarm task 483.
 - Changed: `Run.windowExitsPartials_le_of_charges`, `leavingBooked_le`, `coreMembershipDrift_le_of_later`, `coreMembershipLawPq`, `derivedDrift_le_coreDrift`, `accountableDriftBoundPq_of_laws` and `accountable_share_direct` now follow from the new forms.
   Their statements do not change.
 
+### The weak subjectivity safety theorem at PQ, with the core as the trusted set
+
+pq-orbit-swarm task 485.
+
+- New: `accountable_safety_of_weakSubjectivityPeriod_pq` (`Proofs/Transition/WeakSubjectivitySafety.lean`): from PQ, with the current core as the trusted set and its stake as the total, under an assumed `change` premise as before PQ.
+  It is a model-level statement, weaker than task 415's run theorems; its premises are not witnessed.
+- No existing statement changes.
+
 ### A quorum's own voters are credited in the drift of accountable safety
 
 pq-orbit-swarm task 479. No existing statement changes.

@@ -38,6 +38,8 @@ The allowance is at most 15% of `max(increment, core stake)`.
 So that fails once the orbit holds over 7.5% of it.
 
 `weakSubjectivityChange_not_of_heavyOrbit` states that failure, with mainnet controls.
+
+`accountable_safety_of_weakSubjectivityPeriod_pq` states the PQ form, with the core as trusted set.
 -/
 
 @[expose] public section
@@ -252,6 +254,75 @@ theorem accountable_safety_of_weakSubjectivityPeriod_of_windows {config : Config
           3 * ((period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) * churn.toNat) :=
         Nat.mul_left_comm _ 3 _
       omega
+
+/-! ## From PQ, with the core as the trusted set -/
+
+open scoped Classical in
+/-- From PQ: with the current core as the trusted set, a slow change keeps a slashable fraction.
+
+The trusted set is the core of the attesting set of the current epoch, weighed by the balances.
+
+It is the one read of the core that the period also makes, so its stake is the period's total.
+
+The `change` premise is assumed, as in the form before PQ; the state transition does not give it.
+
+`large` asks the core's stake to be at least one increment: 1 ETH on mainnet.
+
+A full mainnet core of 7,168 members at 32 ETH holds 229,376 ETH.
+
+Then two justified checkpoints in the range have slashable validators of both sets.
+
+They hold at least `1/3 - SAFETY_DECAY/100` of the core's stake. -/
+theorem accountable_safety_of_weakSubjectivityPeriod_pq {config : Config} (pq : .pq ≤ fork)
+    {state : BeaconState preset fork} {period churn : UInt64}
+    (periodOk : computeWeakSubjectivityPeriod config state = .ok period)
+    (churnOk : gloasWeightedChurn config state = .ok churn)
+    {attestingSet : AttestingSet preset}
+    (held : getAttestingSet state pq (getCurrentEpoch state) = .ok attestingSet)
+    -- The core's stake is at least one increment, so it is the period's total.
+    (large : preset.EFFECTIVE_BALANCE_INCREMENT.toNat ≤
+      stake (fun index => balanceAt state index.toNat) attestingSet.core.data.toList.toFinset)
+    {V : Models.Ffg.Checkpoint β → Finset ValidatorIndex} {genesis : β}
+    {votes : Set (Vote ValidatorIndex β)} {c₁ c₂ : Models.Ffg.Checkpoint β}
+    (h₁ : Finalized V (fun index => balanceAt state index.toNat) genesis votes c₁)
+    (h₂ : Finalized V (fun index => balanceAt state index.toNat) genesis votes c₂)
+    (hc : Conflicting c₁.block c₂.block)
+    -- Each justified set in the range changes since the core by at most `3 c` per epoch of churn.
+    (change : ∀ c : Models.Ffg.Checkpoint β, min c₁.epoch c₂.epoch ≤ c.epoch →
+      c.epoch ≤ max c₁.epoch c₂.epoch →
+      Justified V (fun index => balanceAt state index.toNat) genesis votes c →
+      stake (fun index => balanceAt state index.toNat)
+          (V c \ attestingSet.core.data.toList.toFinset) +
+        2 * stake (fun index => balanceAt state index.toNat)
+          (attestingSet.core.data.toList.toFinset \ V c) ≤
+        (period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) * (3 * churn.toNat)) :
+    ∃ l r : Models.Ffg.Checkpoint β,
+      min c₁.epoch c₂.epoch ≤ l.epoch ∧ l.epoch ≤ max c₁.epoch c₂.epoch ∧
+      min c₁.epoch c₂.epoch ≤ r.epoch ∧ r.epoch ≤ max c₁.epoch c₂.epoch ∧
+      Justified V (fun index => balanceAt state index.toNat) genesis votes l ∧
+      Justified V (fun index => balanceAt state index.toNat) genesis votes r ∧
+      (100 - 3 * SAFETY_DECAY.toNat) *
+          stake (fun index => balanceAt state index.toNat)
+            attestingSet.core.data.toList.toFinset ≤
+        300 * stake (fun index => balanceAt state index.toNat)
+          {v ∈ V l ∩ V r | Slashable votes v} := by
+  obtain ⟨l, r, lo₁, hi₁, lo₂, hi₂, hl, hr, bound⟩ :=
+    accountable_safety_of_change h₁ h₂ hc _ _ change
+  refine ⟨l, r, lo₁, hi₁, lo₂, hi₂, hl, hr, ?_⟩
+  have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
+  obtain ⟨total, totalOk, periodOk⟩ :=
+    balanceChurnPeriod_of_computeWeakSubjectivityPeriod_eq_ok (Nat.le_trans (by decide) pq)
+      periodOk (by simpa [gloas] using churnOk)
+  -- From PQ the period's total is the core's stake, read from the same attesting set.
+  have coreTotal : total.toNat = stake (fun index => balanceAt state index.toNat)
+      attestingSet.core.data.toList.toFinset := by
+    simp only [wsBalance, pq, ↓reduceDIte, getTotalCoreBalance, held, bind, Except.bind] at totalOk
+    rw [(getTotalBalance_ok_iff_stake.mp totalOk).2.2, Nat.max_eq_right large]
+  have spent := churn_le_of_balanceChurnPeriod_eq_ok periodOk
+  rw [show SAFETY_DECAY.toNat = 10 from rfl, coreTotal] at spent
+  rw [show SAFETY_DECAY.toNat = 10 from rfl]
+  rw [Nat.mul_left_comm (period.toNat - config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)] at bound
+  omega
 
 /-! ## From PQ the change premise fails with a heavy orbit -/
 
