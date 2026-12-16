@@ -3214,10 +3214,10 @@ private theorem intervalLoss_delayed_slashing {fork : Fork} {s t : BeaconState p
 
 /-- A slashing debits only the slashed key, by at most its effective balance over the quotient.
 
-Every other key keeps its balance or gains, before Gloas. -/
+Every other key keeps its balance or gains, at every fork. -/
 private theorem slashValidator_balance_le {fork : Fork} {s t : BeaconState preset fork}
     {index : ValidatorIndex} {whistleblower : Option ValidatorIndex}
-    (early : fork < .glamsterdam) (ok : slashValidator config s index whistleblower = .ok t)
+    (ok : slashValidator config s index whistleblower = .ok t)
     (i : Nat) :
     actualBalanceAt ⟨fork, s⟩ i ≤ actualBalanceAt ⟨fork, t⟩ i +
       if index.toNat = i then effectiveAt ⟨fork, s⟩ i /
@@ -3250,17 +3250,19 @@ private theorem slashValidator_balance_le {fork : Fork} {s t : BeaconState prese
     simp [lowered, actualBalanceAt, BeaconState.putBalance, different, first]
   have one := intervalLoss_increase run.raisedOk i
   have two := intervalLoss_increase run.lastOk i
-  rw [run.result_eq_last_of_lt_gloas early] at final
-  subst t
+  -- From Gloas the cancelled builder payments keep the balances.
+  have last : actualBalanceAt ⟨fork, t⟩ i = actualBalanceAt ⟨fork, run.last⟩ i := by
+    rw [final]
+    simp only [actualBalanceAt, run.balances_result]
   omega
 
 /-- A fold of slashings debits a key only if it slashes that key, by at most its share.
 
-The share is its effective balance at the start over the quotient, before Gloas.
+The share is its effective balance at the start over the quotient, at every fork.
 
 The key must be unslashed at the start and slashed at the end. -/
 private theorem slashIfSlashable_balance_le {fork : Fork} {s t : BeaconState preset fork}
-    (early : fork < .glamsterdam) (i : ValidatorIndex)
+    (i : ValidatorIndex)
     (indices : List ValidatorIndex) (flag finalFlag : Bool)
     (ok : indices.foldlM (slashIfSlashable config) (s, flag) = .ok (t, finalFlag)) :
     actualBalanceAt ⟨fork, s⟩ i.toNat ≤ actualBalanceAt ⟨fork, t⟩ i.toNat +
@@ -3276,7 +3278,7 @@ private theorem slashIfSlashable_balance_le {fork : Fork} {s t : BeaconState pre
     have persists := (foldlM_slashIfSlashable rest tail).2.1 i
     obtain ⟨run, ⟨slashable, slashed, -⟩ | ⟨-, rfl, -⟩⟩ := slashIfSlashable_cases first
     · have found := run.validatorOk
-      have step := slashValidator_balance_le early slashed i.toNat
+      have step := slashValidator_balance_le slashed i.toNat
       by_cases same : index = i
       · subst same
         have marked := (slashValidator_slashedFlag slashed).1
@@ -3306,7 +3308,7 @@ private theorem intervalLoss_initial_slashing_balance {fork : Fork}
     {s t : BeaconState preset fork}
     (site : (∃ sl, processProposerSlashing config checks s sl = .ok t) ∨
       ∃ sl, processAttesterSlashing config checks s sl = .ok t)
-    (early : fork < .glamsterdam) (i : ValidatorIndex) (v : Validator)
+    (i : ValidatorIndex) (v : Validator)
     (found : s.validators.data[i.toNat]? = some v) :
     actualBalanceAt ⟨fork, s⟩ i.toNat ≤ actualBalanceAt ⟨fork, t⟩ i.toNat +
       if v.slashed = false ∧ slashedFlag t i = .ok true then effectiveAt ⟨fork, s⟩ i.toNat /
@@ -3318,7 +3320,7 @@ private theorem intervalLoss_initial_slashing_balance {fork : Fork}
     have read := run.proposerOk
     have slashable := run.slashable
     generalize run.proposer = named at read slashable
-    have bound := slashValidator_balance_le early slashed i.toNat
+    have bound := slashValidator_balance_le slashed i.toNat
     split at bound
     · rename_i same
       rw [UInt64.toNat_inj.mp same] at slashed read
@@ -3331,7 +3333,7 @@ private theorem intervalLoss_initial_slashing_balance {fork : Fork}
   · have folded := foldlM_slashIfSlashable_of_processAttesterSlashing ok
     have read : slashedFlag s i = .ok v.slashed := by
       simp [slashedFlag, getValidator, found, Except.map]
-    have bound := slashIfSlashable_balance_le early i _ false true folded
+    have bound := slashIfSlashable_balance_le i _ false true folded
     rw [read] at bound
     cases slashedV : v.slashed <;> simpa [slashedV] using bound
 
@@ -3364,8 +3366,8 @@ private theorem intervalLoss_SlashingSite.balance_le {a b : ForkedBeaconState pr
     have kept := intervalLoss_delayed_slashing indexable ok i.toNat v found notDue
     dsimp only at kept ⊢
     omega
-  | proposer ok _ => exact intervalLoss_initial_slashing_balance (.inl ⟨_, ok⟩) early i v found
-  | attester ok _ => exact intervalLoss_initial_slashing_balance (.inr ⟨_, ok⟩) early i v found
+  | proposer ok _ => exact intervalLoss_initial_slashing_balance (.inl ⟨_, ok⟩) i v found
+  | attester ok _ => exact intervalLoss_initial_slashing_balance (.inr ⟨_, ok⟩) i v found
 
 /-- A slashing site lowers a key unslashed at its start only if it slashes that key.
 
@@ -3403,7 +3405,7 @@ theorem _root_.EthLib.Consensus.Step.block_balanceEvents_slashed_nondebit {fork 
   dsimp only at before after
   subst start
   subst finish
-  have bound := intervalLoss_initial_slashing_balance (operation source).2 early i v found
+  have bound := intervalLoss_initial_slashing_balance (operation source).2 i v found
   simpa [slashed] using bound
 
 /-- The Gloas replay of a block records no penalty or inactivity event. -/
@@ -3463,6 +3465,137 @@ private theorem gloasBlockBalanceReplay_no_penalties {fork : Fork}
   have four := intervalLoss_carry_event P (intervalLoss_carry_event P attestedFree exitedOk)
     changedOk
   exact record (by decide) (intervalLoss_carry_event P four payloadsOk) syncOk
+
+/-- The Gloas replay of a block records no deposit event. -/
+private theorem gloasBlockBalanceReplay_no_deposits {fork : Fork}
+    {s : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {post : BalanceReplay preset fork}
+    (replayed : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine
+      s block = .ok post) :
+    ∀ e ∈ post.2, e.source ≠ .deposits := by
+  let P : BalanceEvent preset → Prop := fun e => e.source ≠ .deposits
+  simp only [gloasBlockBalanceReplay, bind_ok_iff] at replayed
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, revealed, revealedOk, voted,
+    votedOk, proposed, proposedOk, slashed, slashedOk, attested, attestedOk, rest⟩ := replayed
+  -- Each recorded source is neither a penalty nor an inactivity source.
+  have record {source : BalanceSource}
+      {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {pre post : BalanceReplay preset fork} (kept : source ≠ .deposits)
+      (prior : ∀ e ∈ pre.2, P e) (ok : recordBalance source limits action pre = .ok post) :
+      ∀ e ∈ post.2, P e :=
+    intervalLoss_record_event P prior (fun _ _ _ _ _ => kept) ok
+  have fold {α : Type} {source : BalanceSource} (kept : source ≠ .deposits)
+      {limits : α → BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : α → BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {xs : List α} {pre post : BalanceReplay preset fork} (prior : ∀ e ∈ pre.2, P e)
+      (ok : xs.foldlM (fun pre x => recordBalance source (limits x) (action x) pre) pre =
+        .ok post) : ∀ e ∈ post.2, P e :=
+    foldlM_ok_invariant (fun pre => ∀ e ∈ pre.2, P e)
+      (fun _ _ _ prior ok => record kept prior ok) prior ok
+  have start : ∀ e ∈ (s, ([] : List (BalanceEvent preset))).2, P e := by simp
+  -- The passes run in the order of the replay.
+  --
+  -- The payload of the parent records only events of the excess source.
+  have paidFree : ∀ e ∈ paid.2, P e := fun e member =>
+    (parentBalanceReplay_sources paidOk e member).elim (by simp) fun excess => by
+      simp only [P, excess]
+      decide
+  have one := intervalLoss_carry_event P paidFree headedOk
+  have two := intervalLoss_carry_event P (record (by decide) one executedOk) revealedOk
+  -- The vote runs only before Heze.
+  have votedFree : ∀ e ∈ voted.2, P e := by
+    split at votedOk
+    · exact intervalLoss_carry_event P two votedOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at votedOk
+      exact votedOk ▸ two
+  have three := fold (by decide) (fold (by decide) votedFree proposedOk) slashedOk
+  have attestedFree := fold (by decide) three attestedOk
+  -- From PQ the block ends with its attestations.
+  split at rest
+  case isFalse =>
+    simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ attestedFree
+  simp only [bind_ok_iff] at rest
+  obtain ⟨exited, exitedOk, changed, changedOk, payloads, payloadsOk, syncOk⟩ := rest
+  have four := intervalLoss_carry_event P (intervalLoss_carry_event P attestedFree exitedOk)
+    changedOk
+  exact record (by decide) (intervalLoss_carry_event P four payloadsOk) syncOk
+
+private theorem gloasBlockBalanceReplay_no_sync_pq {fork : Fork}
+    {s : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {post : BalanceReplay preset fork} (pq : .pq ≤ fork)
+    (replayed : gloasBlockBalanceReplay (config := config) (checks := checks) gloas engine
+      s block = .ok post) :
+    ∀ e ∈ post.2, e.source ≠ .sync ∧ e.source ≠ .crossing := by
+  let P : BalanceEvent preset → Prop := fun e => e.source ≠ .sync ∧ e.source ≠ .crossing
+  simp only [gloasBlockBalanceReplay, bind_ok_iff] at replayed
+  obtain ⟨paid, paidOk, headed, headedOk, executed, executedOk, revealed, revealedOk, voted,
+    votedOk, proposed, proposedOk, slashed, slashedOk, attested, attestedOk, rest⟩ := replayed
+  -- No recorded source is the sync or the crossing source.
+  have record {source : BalanceSource}
+      {limits : BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {pre post : BalanceReplay preset fork} (kept : source ≠ .sync ∧ source ≠ .crossing)
+      (prior : ∀ e ∈ pre.2, P e) (ok : recordBalance source limits action pre = .ok post) :
+      ∀ e ∈ post.2, P e :=
+    intervalLoss_record_event P prior (fun _ _ _ _ _ => kept) ok
+  have fold {α : Type} {source : BalanceSource} (kept : source ≠ .sync ∧ source ≠ .crossing)
+      {limits : α → BeaconState preset fork → Except TransitionError (Nat × Nat)}
+      {action : α → BeaconState preset fork → Except TransitionError (BeaconState preset fork)}
+      {xs : List α} {pre post : BalanceReplay preset fork} (prior : ∀ e ∈ pre.2, P e)
+      (ok : xs.foldlM (fun pre x => recordBalance source (limits x) (action x) pre) pre =
+        .ok post) : ∀ e ∈ post.2, P e :=
+    foldlM_ok_invariant (fun pre => ∀ e ∈ pre.2, P e)
+      (fun _ _ _ prior ok => record kept prior ok) prior ok
+  have start : ∀ e ∈ (s, ([] : List (BalanceEvent preset))).2, P e := by simp
+  -- The passes run in the order of the replay.
+  --
+  -- The payload of the parent records only events of the excess source.
+  have paidFree : ∀ e ∈ paid.2, P e := fun e member =>
+    (parentBalanceReplay_sources paidOk e member).elim (by simp) fun excess => by
+      simp only [P, excess]
+      decide
+  have one := intervalLoss_carry_event P paidFree headedOk
+  have two := intervalLoss_carry_event P (record (by decide) one executedOk) revealedOk
+  -- The vote runs only before Heze.
+  have votedFree : ∀ e ∈ voted.2, P e := by
+    split at votedOk
+    · exact intervalLoss_carry_event P two votedOk
+    · simp only [pure, Except.pure, Except.ok.injEq] at votedOk
+      exact votedOk ▸ two
+  have three := fold (by decide) (fold (by decide) votedFree proposedOk) slashedOk
+  have attestedFree := fold (by decide) three attestedOk
+  -- From PQ the block ends with its attestations.
+  split at rest
+  case isFalse =>
+    simp only [pure, Except.pure, Except.ok.injEq] at rest
+    exact rest ▸ attestedFree
+  rename_i before
+  exact absurd pq (Nat.not_le_of_lt before)
+
+/-- From PQ, a successfully replayed block records no sync or crossing event. -/
+theorem _root_.EthLib.Consensus.Step.block_balanceEvents_no_sync_pq {fork : Fork}
+    {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    (pq : .pq ≤ fork) {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source ≠ .sync ∧ e.source ≠ .crossing :=
+  gloasBlockBalanceReplay_no_sync_pq pq
+    (Step.balanceEvents_block_gloas (Nat.le_trans (by decide) pq) replayed)
+
+/-- From Gloas, a successfully replayed block records no deposit event. -/
+theorem _root_.EthLib.Consensus.Step.block_balanceEvents_no_deposits_gloas {fork : Fork}
+    {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    (gloas : .glamsterdam ≤ fork) {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source ≠ .deposits :=
+  gloasBlockBalanceReplay_no_deposits (Step.balanceEvents_block_gloas gloas replayed)
 
 /-- A successfully replayed block records no penalty or inactivity event. -/
 theorem _root_.EthLib.Consensus.Step.block_balanceEvents_no_penalties {fork : Fork}
@@ -3744,6 +3877,140 @@ theorem _root_.EthLib.Consensus.Step.balanceEvents_whistleblower_any_fork
             obtain ⟨w, found, flag⟩ := first i u before was
             simp [found, flag] at flags
       simp [start, final] at active
+
+/-- One Electra slashing penalty keeps the registry, the slot, and a position not yet due. -/
+private theorem applySlashingPenaltyElectra_keeps_notDue {f : Fork} {s t : BeaconState preset f}
+    {perIncrement : Gwei} {k : Nat} (ok : applySlashingPenaltyElectra s perIncrement k = .ok t)
+    (i : Nat) (notDue : ∀ v, s.validators.data[i]? = some v →
+      ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v) :
+    t.validators = s.validators ∧ t.slot = s.slot ∧
+      actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, s⟩ i := by
+  unfold applySlashingPenaltyElectra at ok
+  obtain ⟨v, found, rest⟩ := bind_ok_iff.mp ok
+  split at rest
+  · rename_i slashed
+    obtain ⟨due, dueOk, rest⟩ := bind_ok_iff.mp rest
+    split at rest
+    · rename_i equal
+      obtain ⟨penalty, -, rest⟩ := bind_ok_iff.mp rest
+      obtain ⟨index, indexOk, rest⟩ := bind_ok_iff.mp rest
+      have converted := Uint64.ofNatChecked_ok_iff.mp
+        (mapError_ok_iff.mp (liftAccessor_ok.mp indexOk))
+      obtain ⟨inside, rfl⟩ := decreaseBalance_eq_ok_iff.mp (liftAccessor_ok.mp rest)
+      refine ⟨rfl, rfl, ?_⟩
+      -- The penalty writes position `k`, whose penalty is due.
+      have readK : s.validators.data[k]? = some v := by
+        have read := liftAccessor_ok.mp found
+        unfold getValidatorAt at read
+        split at read
+        · rename_i w located
+          cases read
+          exact located
+        · simp only [bind_ok_iff] at read
+          obtain ⟨_, _, read⟩ := read
+          cases read
+      have other : index.toNat ≠ i := by
+        intro same
+        apply notDue v (by rw [← same, converted.2]; exact readK)
+        obtain ⟨fits, value⟩ := Uint64.addChecked_ok_iff.mp
+          (mapError_ok_iff.mp (liftAccessor_ok.mp dueOk))
+        refine ⟨slashed, ?_⟩
+        rw [← equal]
+        apply UInt64.toNat_inj.mp
+        rw [value, UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+      simp [actualBalanceAt, BeaconState.putBalance, other]
+    · cases rest
+      exact ⟨rfl, rfl, rfl⟩
+  · cases rest
+    exact ⟨rfl, rfl, rfl⟩
+
+/-- A fold of Electra slashing penalties keeps a position whose penalty is not due. -/
+private theorem foldlM_applySlashingPenaltyElectra_keeps_notDue {f : Fork} {perIncrement : Gwei}
+    (i : Nat) :
+    ∀ {indices : List Nat} {s t : BeaconState preset f},
+      indices.foldlM (applySlashingPenaltyElectra · perIncrement ·) s = .ok t →
+      (∀ v, s.validators.data[i]? = some v → ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v) →
+      actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, s⟩ i
+  | [], _, _, ok, _ => by
+    cases ok
+    rfl
+  | k :: rest, s, t, ok, notDue => by
+    simp only [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨middle, first, tail⟩ := ok
+    obtain ⟨validators, slot, keep⟩ := applySlashingPenaltyElectra_keeps_notDue first i notDue
+    have notDue' : ∀ v, middle.validators.data[i]? = some v →
+        ¬ SlashingPenaltyDue preset (getCurrentEpoch middle) v := by
+      intro v found
+      have epoch : getCurrentEpoch middle = getCurrentEpoch s := by
+        simp only [getCurrentEpoch, slot]
+      rw [epoch]
+      exact notDue v (by rwa [validators] at found)
+    rw [foldlM_applySlashingPenaltyElectra_keeps_notDue i tail notDue', keep]
+
+/-- From Electra, the epoch slashings pass keeps a position whose penalty is not due. -/
+theorem processSlashings_keeps_of_not_due {f : Fork} (electra : .pectra ≤ f)
+    {s t : BeaconState preset f} (ok : processSlashings s = .ok t) (i : Nat)
+    (notDue : ∀ v, s.validators.data[i]? = some v →
+      ¬ SlashingPenaltyDue preset (getCurrentEpoch s) v) :
+    actualBalanceAt ⟨f, t⟩ i = actualBalanceAt ⟨f, s⟩ i := by
+  simp only [processSlashings, electra, ↓reduceIte, bind_ok_iff] at ok
+  obtain ⟨_, _, _, _, _, _, _, _, fold⟩ := ok
+  exact foldlM_applySlashingPenaltyElectra_keeps_notDue i fold notDue
+
+/-- From Gloas, a block's slashing events lower a position only if they newly slash it.
+
+They lower it by at most its effective balance at the block's start over the slashing quotient. -/
+theorem _root_.EthLib.Consensus.Step.block_balanceEvents_slashingFall_gloas {fork : Fork}
+    {s t : BeaconState preset fork} {engine : ExecutionEngine preset fork}
+    {signed : SignedBeaconBlock preset fork} {due : upgradeDue config ⟨fork, s⟩ = false}
+    {ok : applySignedBlock config checks engine s signed true = .ok t}
+    (gloas : .glamsterdam ≤ fork) {events : List (BalanceEvent preset)}
+    (replayed : (Step.block engine signed due ok).balanceEvents = .ok events) :
+    ∀ e ∈ events, e.source = .slashings → ∀ (i : ValidatorIndex) (v : Validator),
+      e.before.state.validators.data[i.toNat]? = some v →
+      actualBalanceAt e.before i.toNat ≤ actualBalanceAt e.after i.toNat +
+        if v.slashed = false ∧ slashedFlag e.after.state i = .ok true then
+          effectiveAt ⟨fork, s⟩ i.toNat /
+            (EthLib.Consensus.parameters preset fork).MIN_SLASHING_PENALTY_QUOTIENT.toNat
+        else 0 := by
+  have sites := intervalLoss_sites_block_gloas gloas engine signed.message
+    (Step.balanceEvents_block_gloas gloas replayed)
+  intro e member source i v found
+  obtain ⟨a, b, before, after, keep, _, _, _, operation, _⟩ := sites.2.2 e member
+  rcases e with ⟨tag, start, finish, credit, debit⟩
+  dsimp only at before after source found ⊢
+  subst start
+  subst finish
+  have bound := intervalLoss_initial_slashing_balance (operation source).2 i v found
+  refine bound.trans (Nat.add_le_add_left ?_ _)
+  split
+  · have same : effectiveAt ⟨fork, a⟩ i.toNat = effectiveAt ⟨fork, s⟩ i.toNat := by
+      by_cases inside : i.toNat < s.validators.data.size
+      · exact keep.1 i.toNat inside
+      · simp [effectiveAt, (operation source).1, Nat.le_of_not_lt inside]
+    rw [same]
+  · exact Nat.zero_le _
+
+/-- From PQ, each event of a step starts with its exits ordered and ends with its balances matched.
+
+An exit assigned at the step's start is kept to the event's start, or lowered to the fork epoch.
+
+From the event's start it is kept to the step's end, or lowered to the fork epoch.
+
+The fork epoch is `PQ_FORK_EPOCH`. -/
+theorem _root_.EthLib.Consensus.Step.balanceEvents_lifecycle_pq
+    {x y : ForkedBeaconState preset} (step : Step config checks x y) (holds : Invariant x.state)
+    (pq : .pq ≤ x.fork)
+    {events : List (BalanceEvent preset)} (replayed : step.balanceEvents = .ok events) :
+    ∀ e ∈ events, ExitsOrdered e.before.state ∧ BalancesMatch e.after.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH x.state e.before.state ∧
+      RegistryLifecycleTo config.PQ_FORK_EPOCH e.before.state y.state := by
+  intro e member
+  obtain ⟨_, _, _, ordered, matched, _, _, _, _, _, _, _, _, _, _, _, _, first, during, last⟩ :=
+    (intervalLoss_step_sites step holds replayed).1 e member
+  have registered : intervalLoss_Registered x y := fun _ heze before =>
+    absurd (Nat.lt_of_lt_of_le before pq) (Nat.lt_irrefl _)
+  exact ⟨ordered, matched, first registered, (during registered).trans (last registered)⟩
 
 /-- The balance events of a step, read per key, before Gloas. -/
 theorem _root_.EthLib.Consensus.Step.balanceEvents_sites {x y : ForkedBeaconState preset}

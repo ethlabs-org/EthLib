@@ -165,6 +165,33 @@ theorem processEpoch_scoreBound {config : Config} {checks : SignatureChecks}
     carried.of_eq (by rw [processEffectiveBalanceUpdates_frame (action_cases.mp readyOk)])
   exact ScoresAtMost.of_eq (sameBalancesRegistryScores_tail altair last).2.2 settledScores
 
+/-- From Altair, an epoch keeps any bound that holds after its inactivity update.
+
+The steps after the update keep the scores, and a validator that a deposit adds starts at zero. -/
+theorem processEpoch_scoreBound_of_update {config : Config} {checks : SignatureChecks}
+    (altair : .altair ≤ fork) {bound : Nat}
+    (computed : processEpoch config checks state = .ok after)
+    (update : ∀ just middle, processJustificationAndFinalization state = .ok just →
+      processInactivityUpdates config just altair = .ok middle →
+        ∀ score ∈ (middle.inactivityScores altair).data, score.toNat ≤ bound) :
+    ∀ score ∈ (after.inactivityScores altair).data, score.toNat ≤ bound := by
+  obtain ⟨justified, middle, head, updated, rest⟩ := processEpoch_cut .inactivity computed
+  change EpochTrace _ [.justification] _ _ at head
+  rcases head with _ | ⟨justifiedOk, _ | _⟩
+  obtain ⟨ready, settled, middleTrace, readyOk, last⟩ :=
+    rest.cut_after (last := .effectiveBalances) (by decide)
+  have edge := action_cases.mp updated
+  simp only [Edge, altair, ↓reduceDIte] at edge
+  have bounded : ScoresAtMost altair bound middle :=
+    update _ _ (action_cases.mp justifiedOk) edge
+  have carried := middleTrace.transport
+    (fun first second => ScoresAtMost altair bound first → ScoresAtMost altair bound second)
+    (fun _ => id) (fun one two held => two (one held))
+    (fun _ member _ _ ok held => held.of_action member ok) bounded
+  have settledScores : ScoresAtMost altair bound settled :=
+    carried.of_eq (by rw [processEffectiveBalanceUpdates_frame (action_cases.mp readyOk)])
+  exact ScoresAtMost.of_eq (sameBalancesRegistryScores_tail altair last).2.2 settledScores
+
 /-- Writing a zero into a list never raises the sum of its entries. -/
 private theorem sum_set_zero_le (values : List Nat) (position : Nat) :
     (values.set position 0).sum ≤ values.sum := by
