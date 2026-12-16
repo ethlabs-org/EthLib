@@ -920,6 +920,184 @@ theorem Run.penalties_eq_debits_of_unslashed {checks : SignatureChecks}
     omega
   · simp only [StakeFall.penaltyFall, penaltyDebit, slashing, or_false]
 
+/-- The positions unslashed at `x` and slashed at `y`. -/
+def newlySlashed (x y : ForkedBeaconState preset) : Finset Nat :=
+  (Finset.range y.state.validators.data.size).filter fun i =>
+    (!(x.state.validators.data[i]?.map (·.slashed)).getD false &&
+      (y.state.validators.data[i]?.map (·.slashed)).getD false) = true
+
+/-- A slashed flag that persists stays set at the later state. -/
+theorem SlashedPersistence.flag {f h : Fork} {s : BeaconState preset f} {t : BeaconState preset h}
+    (kept : SlashedPersistence s t) (i : Nat)
+    (flag : (s.validators.data[i]?.map (·.slashed)).getD false = true) :
+    (t.validators.data[i]?.map (·.slashed)).getD false = true := by
+  cases read : s.validators.data[i]? with
+  | none => simp [read] at flag
+  | some v =>
+    obtain ⟨w, found, marked⟩ := kept i v read (by simpa [read] using flag)
+    simp [found, marked]
+
+/-- Counts of newly slashed events along two pieces of a run add to at most one, as flags persist.
+-/
+theorem slashCount_append (a b c : Bool) {p q : Nat} (mono : a = true → b = true)
+    (next : b = true → c = true) (first : p ≤ if (!a && b) = true then 1 else 0)
+    (second : q ≤ if (!b && c) = true then 1 else 0) :
+    p + q ≤ if (!a && c) = true then 1 else 0 := by
+  cases a <;> cases b <;> cases c <;> simp_all
+
+open DirectSafety in
+/-- From PQ, a run's slashing events pay one whistleblower reward per position they newly slash.
+
+A slashing event's credit limit is at most `c` per position it newly slashes.
+
+Here `c` is `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
+
+Each position is newly slashed by at most one event of the run.
+
+It is so only if it is unslashed at `x` and slashed at `y`. -/
+theorem Run.whistleblower_sites {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    (∀ e ∈ events, e.source = .slashings → e.creditLimit ≤
+      ∑ i ∈ Finset.range e.before.state.validators.data.size,
+        if !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+            (e.after.state.validators.data[i]?.map (·.slashed)).getD false then
+          preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
+        else 0) ∧
+    ∀ i : Nat, (events.countP fun e =>
+      !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+        (e.after.state.validators.data[i]?.map (·.slashed)).getD false) ≤
+      if !(x.state.validators.data[i]?.map (·.slashed)).getD false &&
+          (y.state.validators.data[i]?.map (·.slashed)).getD false then 1 else 0 := by
+  induction tail generalizing events with
+  | nil =>
+    cases replayed
+    simp
+  | @snoc middle last pre step ih =>
+    simp only [Run.balanceEvents, bind_ok_iff] at replayed
+    obtain ⟨prior, priorOk, rest⟩ := replayed
+    obtain ⟨support, counted⟩ := ih priorOk
+    have early := (pre.slashedPersistence).flag
+    have late := (step.slashedPersistence).flag
+    split at rest
+    · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at rest
+      obtain ⟨added, addedOk, rfl⟩ := rest
+      have reach := history.append pre
+      obtain ⟨credit, once⟩ :=
+        step.balanceEvents_whistleblower_any_fork (reach.invariant genesis.invariant) addedOk
+      have pqM : .pq ≤ middle.fork :=
+        Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      have quotient :
+          (EthLib.Consensus.parameters preset middle.fork).WHISTLEBLOWER_REWARD_QUOTIENT =
+            preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA := by
+        have electra : Fork.pectra ≤ middle.fork := Nat.le_trans (by decide) pqM
+        simp [EthLib.Consensus.parameters, electra]
+      have capped (i : Nat) :
+          effectiveAt middle i ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        unfold effectiveAt
+        cases found : middle.state.validators.data[i]? with
+        | none => simp
+        | some v =>
+          have le := reach.effectiveBalance_capped genesis caps v (Array.mem_of_getElem? found)
+          rw [capMaxAt_of_pq pqM] at le
+          simpa using UInt64.le_iff_toNat_le.mp le
+      refine ⟨fun e member source => ?_, fun i => ?_⟩
+      · rcases List.mem_append.mp member with old | new
+        · exact support e old source
+        · refine (credit e new source).trans (Finset.sum_le_sum fun i _ => ?_)
+          split
+          · rw [quotient]
+            exact Nat.div_le_div_right (capped i)
+          · exact Nat.le_refl _
+      · rw [List.countP_append]
+        exact slashCount_append _ _ _ (early i) (late i) (counted i) (once i)
+    · simp only [pure, Except.pure, Except.ok.injEq] at rest
+      subst rest
+      exact ⟨support, fun i => by
+        simpa using slashCount_append _ _ _ (early i) (late i) (counted i) (q := 0) (Nat.zero_le _)⟩
+
+open DirectSafety in
+/-- **From PQ, the slashing events of a tail pay one whistleblower reward per newly slashed.**
+
+Their credits over the tail's replay are at most `newlySlashed x y` counted, times one reward `c`.
+
+Here `c` is `MAX_EFFECTIVE_BALANCE_ELECTRA / WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA`.
+
+The credits are those of the reporter and the proposer, both paid from the slashing operation. -/
+theorem Run.whistleblowerCredits_le {checks : SignatureChecks} {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset) {high : Nat}
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    (events.map fun e => if e.source = .slashings then e.credits else 0).sum ≤
+      (newlySlashed x y).card *
+        (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+          preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat) := by
+  obtain ⟨support, once⟩ := history.whistleblower_sites genesis tail pq caps replayed
+  obtain ⟨found, foundOk, bounded⟩ := history.balanceEvents_bounded tail genesis high
+  rw [replayed, Except.ok.injEq] at foundOk
+  subst foundOk
+  set c := preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+    preset.WHISTLEBLOWER_REWARD_QUOTIENT_ELECTRA.toNat
+  let newly (e : BalanceEvent preset) (i : Nat) : Bool :=
+    !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+      (e.after.state.validators.data[i]?.map (·.slashed)).getD false
+  -- Every event's registry fits one range.
+  set B := (events.map fun e => e.before.state.validators.data.size).sum
+  have each : ∀ e ∈ events, (if e.source = .slashings then e.credits else 0) ≤
+      ∑ i ∈ Finset.range B, if newly e i then c else 0 := by
+    intro e member
+    split
+    · rename_i source
+      refine (bounded e member).1.trans ((support e member source).trans ?_)
+      apply Finset.sum_le_sum_of_subset
+      exact Finset.range_mono (List.le_sum_of_mem (List.mem_map_of_mem member))
+    · exact Nat.zero_le _
+  clear_value B
+  -- Exchange the sums, then count each position once.
+  have exchange (l : List (BalanceEvent preset)) :
+      (l.map fun e => ∑ i ∈ Finset.range B, if newly e i then c else 0).sum =
+        ∑ i ∈ Finset.range B, (l.countP fun e => newly e i) * c := by
+    induction l with
+    | nil => simp
+    | cons e rest ih =>
+      simp only [List.map_cons, List.sum_cons, List.countP_cons, Nat.add_mul,
+        Finset.sum_add_distrib]
+      rw [ih, Nat.add_comm]
+      congr 1
+      apply Finset.sum_congr rfl
+      intro i _
+      cases newly e i <;> simp
+  calc (events.map fun e => if e.source = .slashings then e.credits else 0).sum
+      ≤ (events.map fun e => ∑ i ∈ Finset.range B, if newly e i then c else 0).sum :=
+        List.sum_le_sum each
+    _ = ∑ i ∈ Finset.range B, (events.countP fun e => newly e i) * c := exchange events
+    _ ≤ ∑ i ∈ Finset.range B,
+        if !(x.state.validators.data[i]?.map (·.slashed)).getD false &&
+          (y.state.validators.data[i]?.map (·.slashed)).getD false then c else 0 :=
+        Finset.sum_le_sum fun i _ => by
+          have one : (events.countP fun e => newly e i) ≤ _ := once i
+          split
+          · rename_i fresh
+            simp only [fresh, ↓reduceIte] at one
+            simpa using Nat.mul_le_mul_right c one
+          · rename_i old
+            simp only [old] at one
+            rw [Nat.le_zero.mp one, Nat.zero_mul]
+    _ = ((Finset.range B).filter fun i =>
+          (!(x.state.validators.data[i]?.map (·.slashed)).getD false &&
+            (y.state.validators.data[i]?.map (·.slashed)).getD false) = true).card * c := by
+        rw [← Finset.sum_filter, Finset.sum_const, smul_eq_mul]
+    _ ≤ (newlySlashed x y).card * c := by
+        apply Nat.mul_le_mul_right
+        apply Finset.card_le_card
+        intro i member
+        obtain ⟨-, flags⟩ := Finset.mem_filter.mp member
+        refine Finset.mem_filter.mpr ⟨Finset.mem_range.mpr ?_, flags⟩
+        by_contra outside
+        simp [Array.getElem?_eq_none (Nat.le_of_not_lt outside)] at flags
+
 /-- A sum over validator indices is the sum over their positions. -/
 theorem sum_toNat_image (S : Finset ValidatorIndex) (g : Nat → Nat) :
     ∑ v ∈ S, g v.toNat = ∑ j ∈ S.image UInt64.toNat, g j :=
