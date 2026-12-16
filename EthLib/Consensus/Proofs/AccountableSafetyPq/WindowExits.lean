@@ -3930,7 +3930,7 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
     ∑ k ∈ leaving, (minWeight tail k).getD 0 ≤
       ∑ k ∈ leaving.filter (· ∈ nextRefKeys x), (minWeight tail k).getD 0 +
       Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) +
-      ∑ k ∈ leaving.filter (fun k => ∃ v i, ∃ hi : i < long.length,
+      ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
           v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
           ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
@@ -3942,14 +3942,14 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
                 wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
-      ∑ k ∈ leaving.filter (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+      ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
           ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
         (minWeight tail k).getD 0 := by
   classical
   set f := fun k => (minWeight tail k).getD 0
   let N := leaving.filter (· ∈ nextRefKeys x)
   let R := leaving.filter fun k => k ∉ nextRefKeys x ∧ k ∈ recentRefKeys x
-  let B := leaving.filter (fun k => ∃ v i, ∃ hi : i < long.length,
+  let B := leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
           v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
           ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
           (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
@@ -3961,7 +3961,7 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
               w'.exitEpoch = FAR_FUTURE_EPOCH →
               (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
                 wy.pubkey ∈ heldRefKeys ms)
-  let P := leaving.filter (fun k => ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
+  let P := leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ u ∈ long, ∃ v ∈ updatePopped config pq u,
           ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k)
   have cover : leaving ⊆ N ∪ R ∪ B ∪ P := by
     intro k inL
@@ -3978,8 +3978,8 @@ theorem leavingAdmitted_sum_le (window : RingWindow preset) (caps : CapOrder pre
     rcases boundaryAdmitted_cases window caps twoSlots genesis pq shared tail ledgerTail
         boundary fresh with booked | popped
     · exact Finset.mem_union_left _ (Finset.mem_union_right _ (Finset.mem_filter.mpr
-        ⟨inL, booked⟩))
-    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inL, popped⟩)
+        ⟨inL, next, booked⟩))
+    · exact Finset.mem_union_right _ (Finset.mem_filter.mpr ⟨inL, next, popped⟩)
   have recentPart : ∑ k ∈ R, f k ≤
       Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) := by
     unfold Models.stake
