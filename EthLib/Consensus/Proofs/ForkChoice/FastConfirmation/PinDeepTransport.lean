@@ -769,4 +769,26 @@ theorem _root_.EthLib.Consensus.Step.keyEndFall_slot_eq_zero_of_le {z z' : Forke
   simp only [Step.keyEndFall]
   split <;> omega
 
+/-- **A key that exits later and is not upcoming at the fixed epoch was idle the epoch before.**
+
+Active then, it would be active now, since it exits later, and so upcoming. -/
+theorem isActiveAt_previous_eq_false_of_not_upcoming {fork : Fork} (z : BeaconState preset fork)
+    {i : ℕ} {v : Validator} (found : z.validators.data[i]? = some v)
+    (live : getCurrentEpoch z < v.exitEpoch)
+    (notUp : pinUpcomingAt z (activityFixedEpoch z) i = false) :
+    isActiveAt z (getPreviousEpoch z) i = false := by
+  cases prev : isActiveAt z (getPreviousEpoch z) i with
+  | false => rfl
+  | true =>
+    simp only [isActiveAt, found, Option.map_some, Option.getD_some, isActiveValidator,
+      Bool.and_eq_true, decide_eq_true_eq] at prev
+    have now : isActiveAt z (getCurrentEpoch z) i = true := by
+      simp only [isActiveAt, found, Option.map_some, Option.getD_some, isActiveValidator,
+        Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨UInt64.le_trans prev.1 (getPreviousEpoch_le z), live⟩
+    have up : pinUpcomingAt z (activityFixedEpoch z) i = true := by
+      simp [pinUpcomingAt, getCurrentEpoch_le_activityFixedEpoch, now]
+    rw [notUp] at up
+    cases up
+
 end EthLib.Consensus.Models.Network
