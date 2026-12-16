@@ -163,6 +163,34 @@ The drift bound charges a key when it leaves the core, not when it becomes withd
 
 **A property that breaks: the full period is not covered by these statements.** At W = P the period theorem does not apply. The direct theorem still applies, but its reference lower bounds before observed deductions are about 22.79% and 21.80%, below 23.33%; this does not show a safety failure (`directShare_fullPeriod_mainnet`). Crediting the delay needs a statement about slashability rather than core membership, which pq-orbit-swarm task 415 leaves to a follow-up.
 
+### The window a state certifies (pq-orbit-swarm task 482)
+
+**`accountable_of_certifiedWindowPq` ([WsCertified](EthLib/Consensus/Proofs/AccountableSafetyPq/WsCertified.lean)) gives, at a PQ state `x`, a window `W` over which conflicting finality leaves at least `(1 − 3 · SAFETY_DECAY / 100) / 3` of `x`'s core stake accountable at `x`'s weights, on runs that meet `accountableDriftBoundPq`'s premises, with each tail's balance charges bounded by a premise `B` until pq-orbit-swarm task 459 prices them; it bounds accountable stake at `x`'s weights over a window, while pq-orbit-swarm task 481 bounds how long that stake stays slashable after each vote, and its premises are not witnessed.**
+
+```text
+windowEpochs x fin(b) ≤ W,  derivedBalanceCharges fin(b) (left, right) ≤ B,
+100 · (directChargesPq W + xTermsPq x W + 2·B) ≤ 3 · SAFETY_DECAY · T
+  → (100 − 3 · SAFETY_DECAY) · T ≤ 300 · stake(accountableKeys) ∨ HashEvidence ∨ LegacyKeyCollision
+xTermsPq x W = 4 · windowQueuedCoreExitStake x (epoch(x) + W − 1) + 2 · openingRotation x
+             + 4 · pinCarryExcess x + 4 · openingDeficit x + slashedRefStake x
+```
+
+- `T` and the reference set come from one `getAttestingSet` read at `x`'s current epoch, as `totalCore_le_refKeys` ties them.
+- The queued exits are read at the window's last epoch. They only grow with it (`windowQueuedCoreExitStake_mono`), so a shorter conflict window is covered too.
+- `certified_of_charges` is the arithmetic step, which other readings of the drift bound reuse.
+
+Rows on mainnet, a core of 7,168 members at one balance, with `xTermsPq = 0` and `B = 0` (`certifiedWindow_mainnet`, two-sided: `W` meets the inequality and `W + 1` does not). Each period is that of a ring whose 1,024 orbit members hold the core's balance (`gloasWeightedChurn_ring`, `balanceChurnPeriod_ring_mainnet`, and task 415's pinned states for 2,048 ETH). The comparison is `certifiedWindow_vs_period_mainnet`.
+
+| Members at | Certified `W` | P − 256 | P | Reaches P − 256 | Reaches P |
+| --- | --- | --- | --- | --- | --- |
+| 2,048 ETH | 1,057 | 860 (967 with a 32 ETH orbit) | 1,116 (1,223) | yes | no |
+| 1,024 ETH | 520 | 781 | 1,037 | no | no |
+| 512 ETH | 251 | 781 | 1,037 | no | no |
+| 128 ETH | 49 | 245 | 501 | no | no |
+| 32 ETH | none | 65 | 321 | no | no |
+
+Each "no" is a gap in what is proved, not a shown failure. The period and its formula are unchanged. At 32 ETH the fixed 71,681 ETH of charges exceed 30% of the 229,376 ETH core; the threshold is a core of about 238,937 ETH.
+
 ### Mainnet figures
 
 Each is decided in Lean in [WsPeriod](EthLib/Consensus/Proofs/AccountableSafetyPq/WsPeriod.lean), from `Config.mainnet` and `Preset.mainnet`.
@@ -1167,6 +1195,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
+| [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
 
 A new PQ headline lands with a witness, or with "premises not yet witnessed" here and a sub-task for its witness.
