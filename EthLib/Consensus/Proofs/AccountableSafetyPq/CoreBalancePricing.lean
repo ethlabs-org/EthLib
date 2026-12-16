@@ -8,6 +8,7 @@ public import EthLib.Consensus.Proofs.Transition.Totality.ShapeBlock
 public import EthLib.Consensus.Proofs.Transition.Totality.PendingBalancesPq
 public import EthLib.Consensus.Proofs.StakeFall.Attribution
 import EthLib.Consensus.Proofs.StakeFall.Ledger
+import EthLib.Consensus.Proofs.Transition.AttestingSetsSized
 
 /-!
 # Proofs: the a priori price of the core balance charges from PQ
@@ -1098,5 +1099,82 @@ theorem Run.penalties_sum_le_card {checks : SignatureChecks} {g : ForkedBeaconSt
     refine le_trans ?_ (capped pre)
     rw [sum_toNat_image S (eligibleWeight m.state)]
     exact Finset.sum_le_sum fun j _ => by split <;> omega
+
+/-- From PQ, on a run from genesis, the members of `S` in an orbit weigh at most `ORBIT_SIZE` caps.
+
+The orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`).
+
+Each has an eligible weight of at most `MAX_EFFECTIVE_BALANCE_ELECTRA`. -/
+theorem orbitWeight_le_orbitSize {checks : SignatureChecks} {g m : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (run : Run config checks g m) (caps : CapOrder preset)
+    (late : .pq ≤ m.fork) {epoch : Epoch} {set : AttestingSet preset}
+    (read : getAttestingSet m.state late epoch = .ok set) (S : Finset Nat) :
+    orbitWeight m.state set S ≤
+      config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+  have sized := (run.attestingSetsSized_of_lt (config := config)
+    (by rw [genesis.phase0]; decide)) late epoch set read
+  let O := set.orbit.data.toList.map (·.toNat)
+  unfold orbitWeight
+  rw [← Finset.sum_filter]
+  have sub : S.filter (· ∈ O) ⊆ O.toFinset := fun j member =>
+    List.mem_toFinset.mpr (Finset.mem_filter.mp member).2
+  have card : (S.filter (· ∈ O)).card ≤ config.ORBIT_SIZE.toNat :=
+    (Finset.card_le_card sub).trans ((List.toFinset_card_le O).trans
+      (by simpa [O] using sized.2))
+  calc ∑ j ∈ S.filter (· ∈ O), DirectSafety.Apriori.Internal.eligibleWeight m.state j
+      ≤ (S.filter (· ∈ O)).card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        rw [← smul_eq_mul]
+        exact Finset.sum_le_card_nsmul _ _ _ fun j _ =>
+          eligibleWeight_le_max genesis run caps late j
+    _ ≤ config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+        Nat.mul_le_mul_right _ card
+
+open DirectSafety DirectSafety.Apriori.Internal in
+/-- **(2), unslashed `_card` form with the orbit's size: `O` is `ORBIT_SIZE` caps.**
+
+`E` is `S.card · MAX_EFFECTIVE_BALANCE_ELECTRA`, and `O` is `ORBIT_SIZE` of the same caps.
+
+At most `ORBIT_SIZE` members of `S` sit in the previous epoch's orbit.
+
+It adds no premise on the tail's states beyond `floor` and `uplift`. -/
+theorem Run.penalties_sum_le_card_orbit {checks : SignatureChecks} {g : ForkedBeaconState preset}
+    {x y : BeaconState preset .pq}
+    (genesis : Genesis config checks g) (history : Run config checks g ⟨.pq, x⟩)
+    (tail : Run config checks ⟨.pq, x⟩ ⟨.pq, y⟩) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    {horizon : Epoch} (room : AnchorRegistryRoom preset x horizon)
+    (inHorizon : getCurrentEpoch y ≤ horizon)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events) (S : Finset ValidatorIndex)
+    (inside : ∀ v ∈ S, v.toNat < x.validators.data.size)
+    (unslashed : ∀ v ∈ S, slashedFlagAt y v.toNat ≠ some true)
+    {bound : Nat} (scored : ScoresAtMost bound ⟨.pq, x⟩)
+    {T U : Nat} (positive : 0 < T)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks ⟨.pq, x⟩ m)
+      (rest : Run config checks m ⟨.pq, y⟩), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size) :
+    ∑ v ∈ S, StakeFall.penalties v.toNat events ≤
+      (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+          epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) *
+        epochPenaltyPrice preset config (S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat)
+          (config.ORBIT_SIZE.toNat * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) T U bound
+          (epochAt (⟨.pq, y⟩ : ForkedBeaconState preset) -
+            epochAt (⟨.pq, x⟩ : ForkedBeaconState preset)) := by
+  refine Run.penalties_sum_le_of_room genesis history tail lookahead room inHorizon replayed S
+    inside unslashed scored positive ?_ ?_ floor uplift
+  · intro m pre _ _
+    have late : .pq ≤ m.fork := fork_le_of_chainSteps pre.chainSteps
+    calc ∑ v ∈ S, eligibleWeight m.state v.toNat
+        ≤ ∑ _v ∈ S, preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat :=
+          Finset.sum_le_sum fun v _ =>
+            eligibleWeight_le_max genesis (history.append pre) caps late v.toNat
+      _ = S.card * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+          rw [Finset.sum_const, smul_eq_mul]
+  · intro m pre _ _ late set read
+    exact orbitWeight_le_orbitSize genesis (history.append pre) caps late read _
 
 end EthLib.Consensus

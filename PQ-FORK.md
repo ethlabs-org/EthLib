@@ -25,6 +25,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 **An earlier draft charged `U` times the flag price to every position.** That overcharged every position outside the orbit by a factor of up to `U`, about 1,000 at mainnet scale. The price now has the unscaled term and the orbit term separately, and the premises `O` and `U` hold at each state that splits the tail.
 
 The `_card` row is loose by construction: it prices any `K` positions at the largest cap and takes all of them as orbit members.
+`Run.penalties_sum_le_card_orbit` keeps `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA` and sets `O = ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the previous epoch's orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`, from `computeAttestingSet`). It adds no premise on the tail's states: `orbitWeight_le_orbitSize` bounds the orbit members of any set.
 
 ## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
 
