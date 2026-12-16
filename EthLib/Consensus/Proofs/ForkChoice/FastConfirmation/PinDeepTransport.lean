@@ -1513,4 +1513,24 @@ theorem activeLater_of_fallWeightB_pos (window : RingWindow preset)
   · exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf core⟩
   · exact active_later_of_follows window twoSlots genesis pre branch wf moved
 
+open PinDeepJoint in
+/-- **From PQ, a present, unslashed key that `deepUp` misses and that is active later was idle.**
+
+Active the epoch before, it would be active now, so upcoming, and `deepUp` would cover it.
+
+Active later, it exits after the end's epoch. -/
+theorem idle_exits_of_missed {z : BeaconState preset .pq} {X : ForkedBeaconState preset}
+    (holds : Invariant z) (run : Run config checks ⟨.pq, z⟩ X) {v : ValidatorIndex}
+    {old : Validator} (found : z.validators.data[v.toNat]? = some old)
+    (unslashed : old.slashed = false) (missed : deepUp ⟨.pq, z⟩ v = false)
+    {t : Epoch} (later : isActiveAt X.state t v.toNat = true) (from_ : getCurrentEpoch z ≤ t) :
+    isActiveAt z (getPreviousEpoch z) v.toNat = false ∧ getCurrentEpoch z < old.exitEpoch := by
+  refine ⟨?_, exits_after_of_active_later holds run (Nat.le_refl _) found later from_⟩
+  cases prev : isActiveAt z (getPreviousEpoch z) v.toNat
+  · rfl
+  · have now := active_now_of_prev_of_later holds run (Nat.le_refl _) prev later from_
+    have up := pinUpcomingAt_of_active_now (getCurrentEpoch_le_activityFixedEpoch z) now
+    rw [deepUp_pq] at missed
+    simp [up, slashedFlagAt, found, unslashed] at missed
+
 end EthLib.Consensus.Models.Network
