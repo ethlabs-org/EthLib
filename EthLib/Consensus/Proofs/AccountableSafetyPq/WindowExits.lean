@@ -4030,6 +4030,21 @@ theorem leaveDrift_eq {x y : ForkedBeaconState preset} (tail : Run config checks
     · exact .inl (refKeys_subset_recentRefKeys _
         (Finset.mem_filter.mp (Finset.mem_filter.mp dep).1).1)
     · exact .inr bnd
+
+open Classical in
+/-- **The held joins of a tail fit `x`'s boundary stake and its next keys outside its current core.**
+
+The keys that `joined_sum_le` prices at `x` are boundary keys of `x` or next keys outside its
+reference keys.
+
+Both stakes are parts of `openingRotation x`. -/
+theorem joinedHeld_le (x : ForkedBeaconState preset) :
+    Models.stake (effectiveWeight x.state)
+        ((recentRefKeys x.state ∪ nextRefKeys x.state) \ refKeys x.state) ≤
+      boundaryStake x +
+        Models.stake (effectiveWeight x.state) (nextRefKeys x.state \ refKeys x.state) := by
+  rw [Finset.union_sdiff_distrib]
+  exact Models.stake_union_le _ _
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
