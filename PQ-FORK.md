@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The departure churns count from each queue's opening epoch (pq-orbit-swarm task 483)
 
-**Status: proved. No existing statement changes; the readers take the premises of `accountableDriftBoundPq`.**
+**Status: proved. No existing statement changes, and the readers take the premises of `accountableDriftBoundPq`.**
 The membership budget charges every window epoch both departure churns.
 But a booking made at or after `x` cannot land before its queue opens.
 So the epochs that a queue already holds at `x` carry queued exits, not new bookings.
@@ -46,7 +46,7 @@ The direct reading counts that credit four times (`directChargesPq_eq_net_add_cr
 The lookahead part holds even for empty queues: the old budget counted `windowEpochs` epochs, while no booking lands within the lookahead.
 
 - **A queue held at the PQ churn.** At q = 10 on mainnet the queue holds 14 epochs, at most 7,168 ETH of core exits.
-  The direct reading charges them at most 28,672 ETH, and the credit is 4 · 14 · 512 = 28,672 ETH, so the two cancel (`queueCredit_mainnet`).
+  The direct reading charges them at most 28,672 ETH, and the credit of 4 · 14 · 512 = 28,672 ETH covers them (`queueCredit_mainnet`).
 - **A queue overfilled before the upgrade.** At twice the PQ churn the same 14 epochs hold up to 14,336 ETH, charged 57,344 ETH.
   Against the same credit, 28,672 ETH stays uncovered (`queueOverfill_mainnet`), since the credit counts epochs at the PQ churn only.
   What the open epoch carries above the PQ churn stays in `pinCarryExcess`, at weight 4.
@@ -56,7 +56,8 @@ The lookahead part holds even for empty queues: the old budget counted `windowEp
 
 A booking lands from the opening through `high + 1`, which is `high + 2 − open` epochs.
 The task proposed `high + 1 − open`.
-That count would need an extra argument, such as each churn at most `MAX_EFFECTIVE_BALANCE_ELECTRA`; this is a remark, not proved here.
+That count would need an extra argument, such as each churn at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+This is a remark and is not proved here.
 The integrator ruled for `high + 2 − open` with no premise.
 The extra epoch costs 4 · (512 + 256) = 3,072 ETH in the direct reading on mainnet.
 

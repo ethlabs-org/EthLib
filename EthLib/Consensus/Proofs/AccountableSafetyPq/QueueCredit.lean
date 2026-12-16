@@ -62,7 +62,7 @@ theorem directChargesPq_eq_net_add_credit (x : ForkedBeaconState preset) (high :
   rw [rates]
   ring
 
-/-- **A queue held at the PQ churn: on mainnet the credit covers its queued exits exactly.**
+/-- **A queue held at the PQ churn: on mainnet the credit covers its queued exits.**
 
 At `q = 10` the queue holds the four lookahead epochs and ten more, each at most 512 ETH of exits.
 
