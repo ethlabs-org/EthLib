@@ -244,6 +244,7 @@ theorem gatedOutsideRise_le {g : ForkedBeaconState preset} {z : BeaconState pres
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g ⟨.pq, z⟩)
     (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (next : (getCurrentEpoch w.state).toNat = (getCurrentEpoch z).toNat + 1)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (sources : ∀ (electra : .pectra ≤ Fork.pq),
@@ -279,7 +280,7 @@ theorem gatedOutsideRise_le {g : ForkedBeaconState preset} {z : BeaconState pres
     · simp [outsideRise, missed]
     · exact Nat.zero_le _
   refine Nat.le_trans (Finset.sum_le_sum each) ?_
-  have bound := crossing_rise_sum_of_missed genesis history ok (Nat.le_refl _) next lookahead
+  have bound := crossing_rise_sum_of_missed genesis history ok (Nat.le_refl _) delay next lookahead
     sources M (fun v member => by
       obtain ⟨inU, pos⟩ := Finset.mem_filter.mp member
       obtain ⟨-, status⟩ := slashed_or_idle_of_gated z w (activeOrIdle v inU) pos

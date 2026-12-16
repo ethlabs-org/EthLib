@@ -685,6 +685,7 @@ A missed key's effective balance after it is at most its old one, or its balance
 theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (sources : ∀ (electra : .pectra ≤ z.fork),
@@ -701,8 +702,9 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
       (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
         reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
         w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
-      (∀ U : Finset ℕ, (∀ i ∈ U, ∃ v, reset.validators.data[i]? = some v ∧
-          ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
+      (∀ U : Finset ℕ, (∀ i ∈ U, i < reset.validators.data.size → ∃ v,
+          reset.validators.data[i]? = some v ∧
+            ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
         ∑ i ∈ U, credit i ≤
           (reset.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) ∧
       ∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
@@ -718,7 +720,7 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
     exitAct, queue, carry, perKey⟩ :=
     crossing_reset_le_of_missed genesis history ok pq next lookahead
   obtain ⟨deposited, credit, depositedOk, split, creditSum⟩ :=
-    pendingBalances_split electra pendingOk matched
+    pendingBalances_split_appended delay electra pendingOk matched
   refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
     fun v old found missed => ?_⟩
   obtain ⟨resetLe, rise⟩ := perKey v old found missed
@@ -754,7 +756,7 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
       exact consolidationGain_le_of_kept keptR wd persist depositedEpoch c same
         ⟨w, readZ, exitSet⟩
     · exact Nat.le_refl _
-  have one := split v.toNat insideR
+  have one := split v.toNat
   omega
 
 /-- **Under ordered exits, a validator with no exit is not withdrawn at any epoch.**
@@ -840,6 +842,7 @@ It also adds their summed consolidation inflow, read at the end's input. -/
 theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (sources : ∀ (electra : .pectra ≤ z.fork),
@@ -863,7 +866,7 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
           else 0).sum := by
   intro electra
   obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey⟩ :=
-    crossing_rise_of_missed genesis history ok pq next lookahead sources
+    crossing_rise_of_missed genesis history ok pq delay next lookahead sources
   set inflow := fun v : ValidatorIndex =>
     ((z.state.pendingConsolidations electra).data.toList.map fun c =>
       if c.targetIndex.toNat = v.toNat then
@@ -887,7 +890,7 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
     rw [← Finset.sum_image (f := credit) (g := fun v : ValidatorIndex => v.toNat)
       (fun a _ b _ same => UInt64.toNat_inj.mp same)]
     have bound := creditSum (M.image fun v => v.toNat) (by
-      intro i member
+      intro i member _
       obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
       obtain ⟨old, found, -, status⟩ := missed v inM
       obtain ⟨later, readR, -⟩ := life.validators _ old found
