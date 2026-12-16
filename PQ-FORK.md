@@ -27,6 +27,17 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 The `_card` row is loose by construction: it prices any `K` positions at the largest cap and takes all of them as orbit members.
 `Run.penalties_sum_le_card_orbit` keeps `E = K · MAX_EFFECTIVE_BALANCE_ELECTRA` and sets `O = ORBIT_SIZE · MAX_EFFECTIVE_BALANCE_ELECTRA`, since the previous epoch's orbit holds at most `ORBIT_SIZE` positions (`Run.attestingSetsSized_of_lt`, from `computeAttestingSet`). It adds no premise on the tail's states: `orbitWeight_le_orbitSize` bounds the orbit members of any set.
 
+**A tighter rise charge stands next to task 381's.** `riseChargesTight` (`CoreBalancePricing.lean`) charges each key held at `u`, at its first position `i` there:
+
+- below its cap at `x`, or absent at `x`: the term of `riseChargesAt`, that is its credits, `windowTerm`, its opening surplus at `x` and `min (capAt u i − capAt x i) (effectiveAt u i)`;
+- at its cap at `x` (`capAt x i ≤ effectiveAt x i`): the smaller of that term and `min (capAt u i − capAt x i) (effectiveAt u i)` plus its penalties, its partials, `windowTerm` and its opening deficit at `x`.
+
+`riseChargesTight_le` proves it is at most `riseChargesAt`, and `heldKeys_rise_le_tight` proves it bounds each key's rise from its least held price, as `heldKeys_rise_le` does for 381's charge. A key at its cap at `x` ends at most at its cap at `u` (`effectiveAt_le_capAt`). It falls from `x` to its least price by at most its charged fall (`key_fall_of_run`). So its credits drop out, as do the deposit and consolidation credits a key at its cap cannot hold.
+
+Below the cap, credits stay in full, and the deposit and consolidation credits add: they come from separate queues with separate churns (`processPendingDeposits` and `processPendingConsolidations`). The gap between balance and effective balance is charged once, through `windowTerm`.
+
+**The charge bounds the net rise from a key's least held price to the end only.** A key that drops below its cap during the window and rises again pays its fall through the alternative's penalty and partial terms, not hop by hop. A caller that charges each hop of a run, such as the per-hop `moves` of pq-orbit-swarm task 471, cannot read it.
+
 ## The epoch transition and blocks keep the state roots (pq-orbit-swarm task 470)
 
 **Status: proved; two statement changes, one field each.**

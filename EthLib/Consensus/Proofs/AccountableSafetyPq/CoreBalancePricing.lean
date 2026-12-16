@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.CoreEntryProgress
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.DirectSafety.Apriori.Branch
 public import EthLib.Consensus.Proofs.ForkChoice.BlockRuns
 public import EthLib.Consensus.Proofs.Transition.Totality.EpochBounds
@@ -1327,5 +1328,148 @@ theorem attestations_rises_le_flags {f : Fork} (pq : .pq ≤ f) {checks : Signat
       calc A * 448 + B * 448 + R0 = B * 448 + (A * 448 + R0) := by ring
         _ ≤ B * 448 + R1 := Nat.add_le_add_left step _
         _ ≤ R2 := flags
+
+/-! ## The rise charge, at the cap or below it
+
+`DirectSafety.riseChargesAt` (task 381) charges every key four terms.
+
+They are its credits, the window term, its opening surplus and its cap's rise.
+
+A key of `x` at its cap there need not pay its credits.
+
+Its effective balance at the end is at most its cap there.
+
+So it rises from its least price by at most its cap's rise and its fall to that price.
+
+The fall's charges bound that fall.
+
+This bounds the net rise between the least price and the end only.
+
+A caller that charges each hop of a run, such as a per-hop `moves`, cannot read it. -/
+
+section RiseTight
+
+open DirectSafety Cryptography.Bls
+
+/-- The rise charge of position `i`, for a key held at `u`.
+
+Below its cap at `x`, or absent at `x`, it is the term of `riseChargesAt`.
+
+At its cap at `x`, it is the smaller of that term and its cap's rise plus its charged fall.
+
+The charged fall is its penalties, its partials, the window term and its opening deficit at `x`. -/
+noncomputable def riseTightAt (x u : ForkedBeaconState preset) (i : Nat)
+    (events : List (BalanceEvent preset)) : Nat :=
+  if i < x.state.validators.data.size ∧ StakeFall.capAt x i ≤ effectiveAt x i then
+    min (StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
+        min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i))
+      (min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i) +
+        StakeFall.penalties i events + StakeFall.partials i events + StakeFall.windowTerm preset +
+          openingDeficitAt x i)
+  else
+    StakeFall.credits i events + StakeFall.windowTerm preset + openingSurplusAt x i +
+      min (StakeFall.capAt u i - StakeFall.capAt x i) (effectiveAt u i)
+
+/-- The rise charges of the keys `S` held at `u`, each at its first position at `u`. -/
+noncomputable def riseChargesTight (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
+    (events : List (BalanceEvent preset)) : Nat :=
+  ∑ k ∈ S, riseTightAt x u (keyPosition u.state k) events
+
+/-- The tight rise charges are at most those of `riseChargesAt`. -/
+theorem riseChargesTight_le (x u : ForkedBeaconState preset) (S : Finset BLSPubkey)
+    (events : List (BalanceEvent preset)) :
+    riseChargesTight x u S events ≤ riseChargesAt x u S events := by
+  unfold riseChargesTight riseChargesAt
+  refine Finset.sum_le_sum fun k _ => ?_
+  unfold riseTightAt
+  split
+  · exact Nat.min_le_left _ _
+  · exact Nat.le_refl _
+
+/-- **From PQ, a key held at `u` rises from its least held price by at most its tight charge.**
+
+Below its cap at `x` this is `key_rise`.
+
+At its cap at `x`, its effective balance at `u` is at most its cap there.
+
+That cap exceeds its cap at `x` by the cap's rise.
+
+Its cap at `x` is at most its effective balance there.
+
+That falls to its least price by at most its charged fall (`key_fall_of_run`). -/
+theorem key_rise_tight {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon) {k : BLSPubkey} (held : k ∈ heldRefKeys u.state)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    effectiveWeight u.state k - (minWeight tail k).getD 0 ≤
+      riseTightAt x u (keyPosition u.state k) events := by
+  have wide := key_rise genesis history tail pq caps bands unique held cover replayed
+  unfold riseTightAt
+  split
+  swap
+  · exact wide
+  rename_i atCap
+  obtain ⟨inside, capped⟩ := atCap
+  refine le_min wide ?_
+  -- The key sits at its position at `x`.
+  set j := keyPosition u.state k
+  obtain ⟨vx, foundX⟩ : ∃ vx, x.state.validators.data[j]? = some vx :=
+    ⟨_, Array.getElem?_eq_getElem inside⟩
+  obtain ⟨kept, -⟩ := validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)
+  obtain ⟨vu, foundU, sameKey⟩ := validators_getElem?_of_validatorKeys_prefix kept foundX
+  obtain ⟨i', v', found', key'⟩ := present_of_held held
+  obtain ⟨vk, readK, keyK⟩ := keyPosition_spec (s := u.state) (k := k)
+    ⟨v', by simpa using Array.mem_of_getElem? found', key'⟩
+  have keyX : vx.pubkey = k := by
+    rw [foundU, Option.some.injEq] at readK
+    rw [← sameKey, readK, keyK]
+  obtain ⟨w, least⟩ := minWeight_isSome_of_held_end tail held
+  have fall := key_fall_of_run genesis history tail pq caps bands fits withdrawDelay twoSlots
+    lookahead unique room inHorizon foundX (keyX ▸ least) cover replayed
+    (d := openingDeficitAt x j) (by unfold openingDeficitAt; omega)
+  have atX := effectiveWeight_eq_effectiveAt_of_run pq (Run.nil : Run config checks x x) unique
+    foundX
+  have atU := effectiveWeight_eq_effectiveAt_of_run pq tail unique foundX
+  rw [keyX] at fall atX atU
+  rw [least, Option.getD_some, atU]
+  rw [atX] at fall
+  have capU := StakeFall.effectiveAt_le_capAt genesis (history.append tail) caps j
+  have eta : effectiveAt (⟨x.fork, x.state⟩ : ForkedBeaconState preset) j = effectiveAt x j := rfl
+  rw [eta] at fall
+  omega
+
+/-- **From PQ, keys held at `u` rise from their least held prices by at most their tight charges.**
+
+It is `heldKeys_rise_le` with `riseChargesTight`, which is at most `riseChargesAt`. -/
+theorem heldKeys_rise_le_tight {checks : SignatureChecks} {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g)
+    (history : Run config checks g x) (tail : Run config checks x u) (pq : .pq ≤ x.fork)
+    (caps : CapOrder preset) (bands : preset.IncrementWithinUpwardBand)
+    (fits : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon)
+    (inHorizon : getCurrentEpoch u.state ≤ horizon)
+    (S : Finset BLSPubkey) (sub : S ⊆ heldRefKeys u.state)
+    {high : Nat} (cover : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events) :
+    ∑ k ∈ S, (effectiveWeight u.state k - (minWeight tail k).getD 0) ≤
+      riseChargesTight x u S events :=
+  Finset.sum_le_sum fun _ member =>
+    key_rise_tight genesis history tail pq caps bands fits withdrawDelay twoSlots lookahead unique
+      room inHorizon (sub member) cover replayed
+
+end RiseTight
 
 end EthLib.Consensus
