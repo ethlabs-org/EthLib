@@ -248,6 +248,92 @@ private theorem applyPendingDeposit_single_balance {f : Fork} {u u1 : BeaconStat
         simp only [actualBalanceAt, pushed, Array.getElem?_push, other, ↓reduceIte]
       · simp [actualBalanceAt, pushed, small]
 
+/-- A sum moves by at most what one term gains, and only when that term is in the sum. -/
+private theorem sum_le_add_single (I : Finset ℕ) {g h : ℕ → ℕ} {p a : ℕ}
+    (others : ∀ i, i ≠ p → g i = h i) (atP : g p ≤ h p + a) :
+    ∑ i ∈ I, g i ≤ ∑ i ∈ I, h i + (if p ∈ I then a else 0) := by
+  calc ∑ i ∈ I, g i ≤ ∑ i ∈ I, (h i + if p = i then a else 0) := by
+        refine Finset.sum_le_sum fun i _ => ?_
+        by_cases e : p = i
+        · subst e
+          simpa using atP
+        · simp [e, others i (Ne.symm e)]
+    _ = _ := by rw [Finset.sum_add_distrib, Finset.sum_ite_eq]
+
+/-- A key that first sits at `j` at the start still first sits there while that prefix stays. -/
+private theorem depositTarget_of_prefix {f : Fork} {s u : BeaconState preset f}
+    (same : ∀ j < s.validators.data.size, u.validators.data[j]? = s.validators.data[j]?)
+    {pubkey : Cryptography.Bls.BLSPubkey} {withdrawalCredentials : Bytes32} {j : ℕ}
+    (atS : depositTargetPosition s pubkey withdrawalCredentials = some j) :
+    depositTargetPosition u pubkey withdrawalCredentials = some j := by
+  unfold depositTargetPosition at atS ⊢
+  obtain ⟨inside, hit, before⟩ := Array.findIdx?_eq_some_iff_getElem.mp atS
+  have atU := same j inside
+  rw [Array.getElem?_eq_getElem inside, Array.getElem?_eq_some_iff] at atU
+  obtain ⟨insideU, eq⟩ := atU
+  refine Array.findIdx?_eq_some_iff_getElem.mpr ⟨insideU, by rw [eq]; exact hit, fun k lt => ?_⟩
+  have atK := same k (Nat.lt_trans lt inside)
+  rw [Array.getElem?_eq_getElem (Nat.lt_trans lt inside), Array.getElem?_eq_some_iff] at atK
+  obtain ⟨_, eqK⟩ := atK
+  rw [eqK]
+  exact before k lt
+
+/-- Applied deposits raise the balances from position `n` on by at most the deposits to new keys.
+
+A new key is one that no validator had at the start. -/
+private theorem appliedDeposits_appended_sum {f : Fork} {s : BeaconState preset f} (N : ℕ) :
+    ∀ (A : List PendingDeposit) (u w : BeaconState preset f), BalancesMatch u →
+      (∀ j < s.validators.data.size, u.validators.data[j]? = s.validators.data[j]?) →
+      A.foldlM (applyPendingDeposit config checks) u = .ok w →
+      ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, w⟩ i ≤
+        ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, u⟩ i +
+          pendingAmount (A.filter fun d =>
+            depositTargetPosition s d.pubkey d.withdrawalCredentials == none)
+  | [], u, w, _, _, ok => by
+    cases ok
+    simp [pendingAmount]
+  | d :: rest, u, w, matched, same, ok => by
+    rw [List.foldlM_cons, bind_ok_iff] at ok
+    obtain ⟨u1, step, ok⟩ := ok
+    have matched1 := (applyPendingDeposit_kept step).1 matched
+    have same1 : ∀ j < s.validators.data.size,
+        u1.validators.data[j]? = s.validators.data[j]? := fun j lt => by
+      have atU := same j lt
+      rw [Array.getElem?_eq_getElem lt] at atU ⊢
+      exact applyPendingDeposit_getElem? step atU
+    obtain ⟨p, others, atP, place⟩ := applyPendingDeposit_single_balance step matched
+    have one := sum_le_add_single ((Finset.range N).filter (s.validators.data.size ≤ ·)) others atP
+    have later := appliedDeposits_appended_sum N rest u1 w matched1 same1 ok
+    -- A deposit to a key that some validator had at the start raises a balance before `n`.
+    have charged : (if p ∈ (Finset.range N).filter (s.validators.data.size ≤ ·) then d.amount.toNat else 0) ≤
+        (if (depositTargetPosition s d.pubkey d.withdrawalCredentials == none) = true then
+          d.amount.toNat else 0) := by
+      cases atS : depositTargetPosition s d.pubkey d.withdrawalCredentials with
+      | none => simp only [beq_self_eq_true, ↓reduceIte]; split <;> omega
+      | some j =>
+        have atU := depositTarget_of_prefix same atS
+        have inside : j < s.validators.data.size := by
+          unfold depositTargetPosition at atS
+          exact (Array.findIdx?_eq_some_iff_getElem.mp atS).1
+        have pj : p = j := by
+          rcases place with known | ⟨none_u, -⟩
+          · rw [atU, Option.some.injEq] at known
+            exact known.symm
+          · rw [atU] at none_u
+            cases none_u
+        subst pj
+        simp only [Finset.mem_filter, Finset.mem_range, reduceCtorEq, beq_iff_eq, ↓reduceIte]
+        split <;> omega
+    simp only [List.filter_cons]
+    split
+    · rename_i hit
+      simp only [hit, ↓reduceIte] at charged
+      simp only [pendingAmount, List.map_cons, List.sum_cons] at later ⊢
+      omega
+    · rename_i miss
+      simp only [miss, Bool.false_eq_true, ↓reduceIte] at charged
+      omega
+
 /-- Pending amounts grow with the filter. -/
 private theorem pendingAmount_filter_le (l : List PendingDeposit) {p q : PendingDeposit → Bool}
     (le : ∀ d ∈ l, p d = true → q d = true) :
