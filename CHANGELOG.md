@@ -7,11 +7,11 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
-### Accountable keys stay slashable for the withdrawal delay after their votes
+### An accountable key's votes bound its positions' withdrawable epochs
 
 pq-orbit-swarm task 481.
 
-- New: `accountable_slashable_after_vote` (`Proofs/AccountableSafetyPq/WsSlashable.lean`): each accountable key has slashing evidence in a tail, or a slashable vote pair. For each vote, the position that cast it under the key cannot withdraw before its target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, at the end of the run that accepted it, or its exit is the PQ fork epoch (`VoteHeldToDelay`).
+- New: `accountable_slashable_after_vote` (`Proofs/AccountableSafetyPq/WsSlashable.lean`): each accountable key has slashing evidence in a tail, or a slashable vote pair. For each vote, the position that cast it under the key has its withdrawable epoch at least its target plus one plus `MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, or the far future, at the end of the run that accepted it, or its exit epoch is the PQ fork epoch by value (`VoteHeldToDelay`). This bounds the withdrawable epoch; it does not guarantee that a slashing is included.
 - New: `withdrawable_of_accepted`, `withdrawable_of_active` and the mainnet room `fullPeriodRoom_mainnet`.
 - No existing statement changes.
 

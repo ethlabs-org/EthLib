@@ -7,11 +7,15 @@ public import EthLib.Consensus.Proofs.Transition.ActiveKeptPq
 public import EthLib.Consensus.Proofs.DirectSafety.KeySplit
 
 /-!
-# How long an accountable key stays slashable at PQ
+# A lower bound on an accountable key's withdrawable epoch at PQ
 
 A validator cannot withdraw for `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` epochs after an active epoch.
 
-So an accountable key stays slashable that long after its vote (pq-orbit-swarm task 481).
+So each accountable vote bounds its position's withdrawable epoch (pq-orbit-swarm task 481).
+
+That is a bound on the withdrawable epoch, not a guarantee that a slashing is included.
+
+A slashing also needs the validator unslashed, at an epoch strictly before its withdrawable epoch.
 -/
 
 @[expose] public section
@@ -28,7 +32,7 @@ Take a run from genesis and a validator of its end that is active in epoch `e` t
 
 Its exit is after `e`, and its withdrawable epoch is the delay after its exit, or the far future.
 
-From PQ, `fell` excludes an exit at the fork epoch, as the upgrade sets for an unregistered one. -/
+From PQ, `fell` excludes an exit at the fork epoch, by its value alone. -/
 theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run config checks g y)
     (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
@@ -77,7 +81,7 @@ theorem withdrawable_of_active {g y : ForkedBeaconState preset} (run : Run confi
 
 The position cast the run's vote for `d` under `key`.
 
-The exception is an exit at the PQ fork epoch, as the upgrade sets for an unregistered validator. -/
+The exception is an exit at the PQ fork epoch, by its value, whatever set it. -/
 def VoteHeldToDelay {g y : ForkedBeaconState preset} (run : Run config checks g y)
     (key : BLSPubkey) (d : AttestationData) : Prop :=
   ∃ (i : Nat) (w : Validator), run.AcceptedAt i key d ∧ y.state.validators.data[i]? = some w ∧
@@ -140,7 +144,7 @@ theorem withdrawable_of_accepted (window : RingWindow preset) (caps : CapOrder p
           (fun _ => atFork))
     · exact ⟨i.toNat, later, cast, laterFound, .inl laterExit⟩
 
-/-- **Each accountable key stays slashable for the delay after its conflicting votes.**
+/-- **Each accountable key's votes bound their positions' withdrawable epochs.**
 
 An accountable key has two accepted votes that a slashing punishes, or slashing evidence in a tail.
 
@@ -148,7 +152,7 @@ Each vote's position cannot withdraw before its target, one epoch and the withdr
 
 That holds at the end of the run that accepted the vote.
 
-The exception is an exit at the PQ fork epoch, as the upgrade sets for an unregistered validator. -/
+The exception is an exit at the PQ fork epoch, by its value: the upgrade's exit, or a queued one. -/
 theorem accountable_slashable_after_vote (window : RingWindow preset) (caps : CapOrder preset)
     (fits : config.UpgradeDelayFits)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
