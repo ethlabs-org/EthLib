@@ -186,4 +186,85 @@ theorem tailQueuesJointRow_mainnet :
     leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet]
   decide +kernel
 
+/-! ## The consolidation credits on mainnet -/
+
+/-- **The consolidation credits' price on mainnet over `W` epochs, by the entries' cap.**
+
+Each entry moves at most `MAX_EFFECTIVE_BALANCE_ELECTRA` (`consolidationPass_le_entries_cap`).
+
+The entries are the churn over `p` (`Run.consolidationEntries_le_pq`).
+
+`p` is `EJECTION_BALANCE − EFFECTIVE_BALANCE_INCREMENT`, the floor of QuorumReserve's `exitFloor`.
+
+The span is the partial price's: `W` less the withdrawability delay and the seed lookahead.
+
+The reference state queues no consolidation and carries no churn.
+
+The run's bookings below `p` are set to 0: an observed term this entry owns, not a property. -/
+def consolidationCreditsPriceMainnet (W : Nat) : Nat :=
+  (W - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
+      Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) *
+    Models.Network.pinConsolidationChurn Config.mainnet Preset.mainnet /
+      (Config.mainnet.EJECTION_BALANCE.toNat - Preset.mainnet.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+    Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat
+
+/-- The headline's price on mainnet with the partials and the consolidation credits priced.
+
+The credit form charges the consolidation credits to the rises, three times. -/
+def tailCreditsRowMainnet (W : Nat) : Nat :=
+  tailQueuesJointRowMainnet W + 3 * consolidationCreditsPriceMainnet W
+
+/-- The same row if a source could not be the target of a pending consolidation.
+
+Each entry would then move at most what it booked, so the credits are the churn itself. -/
+def tailCreditsRowBookedMainnet (W : Nat) : Nat :=
+  tailQueuesJointRowMainnet W +
+    3 * ((W - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
+      Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) *
+        Models.Network.pinConsolidationChurn Config.mainnet Preset.mainnet)
+
+open DirectSafety in
+/-- **With the consolidation credits priced by the entries' cap, W = 860 gives no share.**
+
+Twice the price is 127,267,951 ETH, against the room of 809,778 ETH.
+
+At W = 274 it is 3,108,049 ETH, within the room of 3,210,034 ETH.
+
+At W = 275 it is 3,331,375 ETH, above the room of 3,205,938 ETH.
+
+The factor is 2,048 ETH over `p` = 15 ETH, about 137. -/
+theorem tailCreditsRow_mainnet :
+    3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+        10 * (2 * tailCreditsRowMainnet 860) ∧
+      10 * (2 * tailCreditsRowMainnet 274) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 274 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 275 <
+        10 * (2 * tailCreditsRowMainnet 275) := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [tailCreditsRowMainnet, consolidationCreditsPriceMainnet, tailQueuesJointRowMainnet,
+    tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet,
+    Models.Network.pinConsolidationChurn_mainnet]
+  decide +kernel
+
+open DirectSafety in
+/-- **Factor 1 alone does not close the gap at W = 860.**
+
+With each entry moving only what it booked, twice the price is 2,360,431 ETH at W = 860.
+
+At W = 660 it is 1,624,792 ETH, within the room of 1,628,978 ETH.
+
+At W = 661 it is 1,628,470 ETH, above the room of 1,624,882 ETH. -/
+theorem tailCreditsRowBooked_mainnet :
+    3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+        10 * (2 * tailCreditsRowBookedMainnet 860) ∧
+      10 * (2 * tailCreditsRowBookedMainnet 660) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 660 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 661 <
+        10 * (2 * tailCreditsRowBookedMainnet 661) := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [tailCreditsRowBookedMainnet, tailQueuesJointRowMainnet, tailChargesRowMainnet, one,
+    two, leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet,
+    Models.Network.pinConsolidationChurn_mainnet]
+  decide +kernel
+
 end EthLib.Consensus
