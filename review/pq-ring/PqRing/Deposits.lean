@@ -181,7 +181,7 @@ abbrev registrationsOf (_b : BeaconState preset .pq) : Array ValidatorPQRegistra
 
 /-- A new validator keeps the registrations. -/
 theorem addValidatorToRegistry_registrations {b b' : BeaconState preset .pq} {pubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (h : addValidatorToRegistry b pubkey credentials amount xmssPubkey vrfRoot = .ok b') :
     registrationsOf b' = registrationsOf b := by

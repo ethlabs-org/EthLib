@@ -144,7 +144,7 @@ theorem verify_sign {seed : Seed} {leaves : KeyLeaves} {e : UInt32} {message : M
   rw [Id.run_bind, tested]
   simp only [Id.run_bind]
   -- Completing each revealed chain reaches the end of the full chain.
-  have ends : (HashSig.ofFnInOrder (m := Id) 72 fun i =>
+  have ends : (HashSig.ofFnInOrder (m := Id) 80 fun i =>
       walk (publicKey seed leaves).publicParam e i x[i] (3 - x[i].val)
         (by have := x[i].isLt; omega) (Vector.ofFn fun j =>
           (walk (publicKey seed leaves).publicParam e j 0 x[j].val
@@ -179,7 +179,7 @@ theorem sign_leafIndex {seed : Seed} {leaves : KeyLeaves} {e : UInt32} {message 
     rfl
   · simp at signed
 
-@[simp] theorem size_encodeSignature (sig : Signature) : (encodeSignature sig).size = 1894 := by
+@[simp] theorem size_encodeSignature (sig : Signature) : (encodeSignature sig).size = 2264 := by
   simp [encodeSignature]
 
 /-- The wire bytes of a signature, as a vector, are its encoding. -/
@@ -209,7 +209,7 @@ theorem decodePublicKey_encodePublicKey (key : PublicKey) :
     intro i hi
     simp only [readBytes, Vector.getElem_ofFn, encodePublicKey]
     rw [ByteArray.getElem_append_right (by simp)]
-    simp [packBytes, Nat.add_comm 18 i]
+    simp [packBytes, Nat.add_comm 20 i]
 
 /-- Reading a signature returns the signature that was written. -/
 theorem decodeSignature_encodeSignature (sig : Signature) :
@@ -245,11 +245,11 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
     rw [ByteArray.getElem_append_left (by simp; omega),
       ByteArray.getElem_append_right (by simp; omega)]
     simp only [ByteArray.size_append, size_packBytes]
-    change sig.chainValues.flatten[22 + 18 * i + j - (4 + 18)]'(by omega) =
+    change sig.chainValues.flatten[24 + 20 * i + j - (4 + 20)]'(by omega) =
       sig.chainValues[i][j]
     rw [Vector.getElem_flatten]
-    have row : (22 + 18 * i + j - (4 + 18)) / 18 = i := by omega
-    have col : (22 + 18 * i + j - (4 + 18)) % 18 = j := by omega
+    have row : (24 + 20 * i + j - (4 + 20)) / 20 = i := by omega
+    have col : (24 + 20 * i + j - (4 + 20)) % 20 = j := by omega
     simp only [row, col]
   · apply Vector.ext
     intro i hi
@@ -258,11 +258,11 @@ theorem decodeSignature_encodeSignature (sig : Signature) :
     simp only [readBytes, Vector.getElem_ofFn, encodeSignature]
     rw [ByteArray.getElem_append_right (by simp; omega)]
     simp only [ByteArray.size_append, size_packBytes]
-    change sig.path.flatten[1318 + 18 * i + j - (4 + 18 + 72 * 18)]'(by omega) =
+    change sig.path.flatten[1624 + 20 * i + j - (4 + 20 + 80 * 20)]'(by omega) =
       sig.path[i][j]
     rw [Vector.getElem_flatten]
-    have row : (1318 + 18 * i + j - (4 + 18 + 72 * 18)) / 18 = i := by omega
-    have col : (1318 + 18 * i + j - (4 + 18 + 72 * 18)) % 18 = j := by omega
+    have row : (1624 + 20 * i + j - (4 + 20 + 80 * 20)) / 20 = i := by omega
+    have col : (1624 + 20 * i + j - (4 + 20 + 80 * 20)) % 20 = j := by omega
     simp only [row, col]
 
 end EthLib.Cryptography.Xmss.SingleTree

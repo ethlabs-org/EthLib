@@ -1028,7 +1028,7 @@ theorem potentialRise_eth1 {epoch : Nat} {s t : BeaconState preset fork}
 
 Its effective balance is at most that amount, so the potential rises by at most the amount. -/
 theorem addValidatorToRegistry_potential {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (matched : BalancesMatch s) (ok : addValidatorToRegistry s key credentials amount xmssPubkey
       vrfRoot = .ok t)

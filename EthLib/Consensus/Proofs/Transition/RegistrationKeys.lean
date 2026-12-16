@@ -44,9 +44,9 @@ def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork �
 /-- The filter of the upgrade to PQ keeps the keys and the owners of the registrations distinct.
 
 It keeps a sublist of them. -/
-theorem PqKeysDistinct.removeUnfinalizedRegistrations {pre : BeaconState preset .hegota}
+theorem PqKeysDistinct.removeUnfinalizedPqRegistrations {pre : BeaconState preset .hegota}
     (held : PqKeysDistinct pre (by decide)) :
-    PqKeysDistinct (removeUnfinalizedRegistrations pre) (by decide) := by
+    PqKeysDistinct (removeUnfinalizedPqRegistrations pre) (by decide) := by
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys at *
   simp only [Array.toList_filter]
   exact ⟨held.1.sublist (((List.filter_sublist).filter _).map _),

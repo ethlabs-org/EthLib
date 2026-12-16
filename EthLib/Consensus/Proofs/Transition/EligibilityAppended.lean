@@ -88,14 +88,14 @@ theorem ActivatedEligible.of_kept {post : Base.Fork} {s : BeaconState preset for
 
 /-- A validator built from a deposit has no activation epoch, so it meets Q. -/
 theorem assignedEligible_getValidatorFromDeposit {pubkey : Cryptography.Bls.BLSPubkey}
-    {credentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36} :
+    {credentials : Bytes32} {amount : Gwei} {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot} :
     AssignedEligible
       (getValidatorFromDeposit preset fork pubkey credentials amount xmssPubkey vrfRoot) :=
   fun activated => absurd rfl activated
 
 /-- Adding a validator from a deposit keeps Q at old indices and meets it at the new one. -/
 theorem appendedEligible_addValidatorToRegistry {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t) :
     EligibleKept s t ∧ AppendedEligible s t := by
@@ -110,7 +110,7 @@ theorem appendedEligible_addValidatorToRegistry {s t : BeaconState preset fork}
 
 /-- Adding a validator from a deposit keeps Q. -/
 theorem activatedEligible_addValidatorToRegistry {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot = .ok t)
     (held : ActivatedEligible s) : ActivatedEligible t :=

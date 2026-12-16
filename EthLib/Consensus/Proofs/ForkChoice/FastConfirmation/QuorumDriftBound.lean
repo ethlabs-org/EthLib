@@ -321,10 +321,9 @@ theorem quorumDrift_le_quorumReserve
           -- Before PQ the ledger's seats are the sync committee's seats.
           simp only [altair, early, and_self, syncSeats, ↓reduceDIte]
           rw [Nat.add_assoc]))
-      -- Before PQ the base rewards read the total active balance, and no cap is exceeded.
+      -- Before PQ the base rewards read the total active balance.
       simp only [getBaseRewardTotal_of_lt_pq early, tailS.mergeLoss_eq_zero early,
-        show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, false_and, ↓reduceIte,
-        Nat.add_zero] at fallLe
+        show ¬ Fork.pq ≤ fork from Nat.not_le_of_lt early, ↓reduceIte, Nat.add_zero] at fallLe
       exact fallLe
   -- Each voter loses at most its computed fall, and a band and its share if it was credited.
   have each : ∀ v ∈ voters, balanceAt pulled v.toNat ≤ balanceAt state v.toNat + fall v.toNat +
@@ -559,8 +558,6 @@ theorem quorumDrift_le_quorumReserve_of_pq
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (caps : CapOrder preset) (maxLookahead : 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    -- The preset's caps are whole numbers of increments, so a live validator keeps its own cap.
-    (capsAligned : MaxEffectiveBalancesAligned preset)
     -- The preset has the ring window, an epoch has two slots, and a full set fits 64 bits.
     (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (fits : preset.ATTESTING_SET_LIMIT.toNat * preset.MAX_EFFECTIVE_BALANCE_PQ.toNat < 2 ^ 64)
@@ -815,29 +812,6 @@ theorem quorumDrift_le_quorumReserve_of_pq
       · have absent : prev.orbit.data.contains v = false := by simpa using member
         simp only [absent, Bool.false_eq_true, ↓reduceIte]
         exact one_le_orbitScaleAt pulled _
-  -- Each voter is active at the boundary state, so it is within its own cap there.
-  have keptB : EffectiveKept boundary pulled :=
-    (edge.append tailP).effectiveKept_of_same_epoch callEpoch
-  have notAbove : ∀ v ∈ voters, ¬ ((boundary.validators.data[v.toNat]?).map fun w =>
-      (withdrawalMaxEffectiveBalance preset fork w).toNat).getD 0 < balanceAt pulled v.toNat := by
-    intro v voter
-    -- The voter is active at the boundary state, so it is a position there.
-    have active := voterActive v voter
-    rw [callEpoch] at active
-    have activeB := (activeKept_of_chainSteps_of_pq (edge.append tailP).chainSteps pq) _
-      (getCurrentEpoch_le_activityFixedEpoch boundary) v.toNat
-    rw [activeB] at active
-    obtain ⟨w, found, isActive⟩ := isActiveAt_eq_true_iff.mp active
-    simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at isActive
-    have inside := (Array.getElem?_eq_some_iff.mp found).1
-    have kept := keptB v.toNat inside
-    have capped : w.effectiveBalance.toNat ≤ (withdrawalMaxEffectiveBalance preset fork w).toNat :=
-      UInt64.le_iff_toNat_le.mp
-        (effectiveWithinOwnCap capsAligned history genesis caps pq w (Array.mem_of_getElem? found)
-            (.inr isActive.2))
-    simp only [effectiveAt, found, Option.map_some, Option.getD_some] at kept ⊢
-    change balanceAt pulled v.toNat = _ at kept
-    omega
   -- Across it the voters' stake falls by at most the reserve's loss.
   obtain ⟨below, owed, belowOff, belowSum, falls⟩ := effectiveFall_le_of_scales (scale := sc)
     genesis history edge tailP tailS caps bands withdrawDelay (fun _ => delays)
@@ -858,9 +832,7 @@ theorem quorumDrift_le_quorumReserve_of_pq
     intro v voter
     have active : current v.toNat = true := voterActive v voter
     have bound := falls v active (voting v voter).2
-    have above := notAbove v voter
-    simp only [tailS.mergeLoss_eq_zero_of_pq pq, Nat.add_zero, pq, true_and] at bound
-    simp only [above, ↓reduceIte, Nat.add_zero] at bound
+    simp only [tailS.mergeLoss_eq_zero_of_pq pq, Nat.add_zero, pq] at bound
     have fallen : balanceAt pulled v.toNat - balanceAt state v.toNat ≤ fall v.toNat +
         (if pc v + deposit v = 0 then 0
          else inc + 2 * preset.downwardBand + syncP v.toNat +

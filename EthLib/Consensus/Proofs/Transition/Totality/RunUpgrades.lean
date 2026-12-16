@@ -34,7 +34,7 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
 /-- At the upgrade to PQ, each effective balance and each balance is that of the merged state. -/
 private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged) :
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged) :
     post.validators.data.size = merged.validators.data.size ∧
       (∀ i : Nat, ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
         ((merged.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0) ∧
@@ -422,6 +422,40 @@ private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e 
     simp only [UInt64.toNat_zero, credit] at sum1 sum2
     omega
 
+/-- A merge of one source into a distinct target keeps the sum of the balances.
+
+The target gains the source's balance, and the source keeps none. -/
+private theorem mergeSource_sum {b b1 b2 b3 : BeaconState preset .hegota} {e : Epoch}
+    {target source : ValidatorIndex} {d : Gwei} {sv : Validator}
+    (balance : getBalance b source = .ok d)
+    (inc : increaseBalance b target d = .ok b1) (zero : b1.setBalance source 0 = .ok b2)
+    (set : b2.setValidator source
+      { sv with effectiveBalance := 0, exitEpoch := e, withdrawableEpoch := e } = .ok b3)
+    (apart : target.toNat ≠ source.toNat) :
+    balanceSum b3 = balanceSum b := by
+  have readBalance := getBalance_eq_ok_iff.mp balance
+  obtain ⟨insideT, fits, h1⟩ := increaseBalance_eq_ok_iff.mp inc
+  obtain ⟨insideS, h2⟩ := setBalance_ok zero
+  obtain ⟨insideV, h3⟩ := setValidator_ok set
+  have sum1 := balanceSum_putBalance insideT (b.balances.data[target.toNat] + d)
+  have sum2 := balanceSum_putBalance insideS (0 : Gwei)
+  rw [← h2] at sum2
+  rw [← h1] at sum1
+  have sum3 : balanceSum b3 = balanceSum b2 := by rw [h3]; rfl
+  have bal1 : b1.balances.data = b.balances.data.set target.toNat
+      (b.balances.data[target.toNat] + d) insideT := by rw [h1]; rfl
+  have credit : (b.balances.data[target.toNat] + d).toNat =
+      b.balances.data[target.toNat].toNat + d.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+  -- The source still holds `d` after the target's credit.
+  have key : b1.balances.data[source.toNat]? = some d := by
+    rw [bal1, Array.getElem?_set_ne insideT apart]
+    exact readBalance
+  rw [Array.getElem?_eq_getElem insideS, Option.some.injEq] at key
+  rw [key] at sum2
+  simp only [UInt64.toNat_zero, credit] at sum1 sum2
+  omega
+
 /-- A target's effective balance from its balance is at most that balance. -/
 private theorem mergedEffective_le_balance (balance m : Gwei) :
     (min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) m).toNat ≤ balance.toNat := by
@@ -520,6 +554,26 @@ theorem mergeConsolidationRegistrations_within {pre merged : BeaconState preset 
       have moved := mergeSource_within balance inc zero set
       ⟨moved.1 ∘ held.1, moved.2.trans held.2⟩)
     ⟨id, Nat.le_refl _⟩ ok).1
+
+/-- The merge keeps the sum of the balances.
+
+Each applied pair moves its source's whole balance to a distinct target. -/
+theorem mergeConsolidationRegistrations_balanceSum {pre merged : BeaconState preset .hegota}
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    balanceSum merged = balanceSum pre := by
+  exact (mergeConsolidationRegistrations_invariant (fun b => balanceSum b = balanceSum pre)
+    (fun _ _ _ _ _ _ summed vOk set written =>
+      let kept := registrationStep_within vOk set written
+      by unfold balanceSum at summed ⊢; rw [kept.2.1]; exact summed)
+    (fun _ source target _ _ _ _ _ member _ held balance inc zero _ set => by
+      -- An applied pair comes from a consolidation entry, whose target is another validator.
+      obtain ⟨r, -, entry, rSource, rTarget, -⟩ :=
+        getConsolidationTargets_mem rfl _ ((appliedConsolidations_sublist _).subset member)
+      have apart : target.toNat ≠ source.toNat := fun same => by
+        simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
+        exact entry (by rw [rTarget, rSource]; exact (UInt64.toNat_inj.mp same))
+      exact (mergeSource_sum balance inc zero set apart).trans held)
+    rfl ok).1
 
 /-- What each step of the queueing at Electra keeps, and the supply it never raises. -/
 private structure ElectraStep {fork : Fork} (state after : BeaconState preset fork) : Prop where
@@ -1117,9 +1171,9 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     RunBounded config start budget elapsed post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   -- The filter of the upgrade keeps every field but the registrations.
-  have epochEq : (getCurrentEpoch (removeUnfinalizedRegistrations pre)).toNat =
+  have epochEq : (getCurrentEpoch (removeUnfinalizedPqRegistrations pre)).toNat =
       (getCurrentEpoch pre).toNat := rfl
-  have balanceEq : balanceSum (removeUnfinalizedRegistrations pre) = balanceSum pre := rfl
+  have balanceEq : balanceSum (removeUnfinalizedPqRegistrations pre) = balanceSum pre := rfl
   obtain ⟨size, reads, balances⟩ := upgradeToPq_reads ok merge
   obtain ⟨pending, scores, roots, summaries, deposit, consolidationChurn, consolidations,
     queueSize, slashings⟩ := upgradeToPq_carried ok
@@ -1139,7 +1193,7 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
             (preset.HYSTERESIS_QUOTIENT.toNat - preset.HYSTERESIS_DOWNWARD_MULTIPLIER.toNat) ≤
           (start.supply + elapsed * preset.epochIssuanceBeforeAltair budget) *
             preset.HYSTERESIS_QUOTIENT.toNat) := by
-    by_cases entry : ∃ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+    by_cases entry : ∃ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations
         (by decide)).data, isConsolidationEntry r = true
     · obtain ⟨r, member, flag⟩ := entry
       obtain ⟨within, matched⟩ := ratio pre rfl ⟨r, (Array.mem_filter.mp member).1, flag⟩
@@ -1156,7 +1210,7 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
       rw [postBalances]
       omega
     · -- Without a consolidation entry the pass moves no balance and raises no effective balance.
-      have keys : ∀ r ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
+      have keys : ∀ r ∈ ((removeUnfinalizedPqRegistrations pre).validatorPqRegistrations
           (by decide)).data, isConsolidationEntry r = false := fun r member => by
         cases flag : isConsolidationEntry r
         · rfl
@@ -1419,7 +1473,7 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     obtain ⟨pending, -, -, -, -, -, -, -, slashings⟩ := upgradeToPq_carried upgraded
     have lowered := (mergeConsolidationRegistrations_within merge).2
     -- The filter of the upgrade keeps the balances.
-    have balanceEq : balanceSum (removeUnfinalizedRegistrations state) = balanceSum state := rfl
+    have balanceEq : balanceSum (removeUnfinalizedPqRegistrations state) = balanceSum state := rfl
     refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),

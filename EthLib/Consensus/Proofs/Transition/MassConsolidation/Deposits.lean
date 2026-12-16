@@ -46,7 +46,7 @@ def depositAfter (before after : Array Validator) (deposit : PendingDeposit) :
 
 /-- The merge keeps the first holder of each key. -/
 private theorem findIdx?_merged {pre merged : BeaconState preset .hegota}
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     (key : BLSPubkey) :
     merged.validators.data.findIdx? (·.pubkey == key) =
       pre.validators.data.findIdx? (·.pubkey == key) := by
@@ -58,7 +58,7 @@ private theorem findIdx?_merged {pre merged : BeaconState preset .hegota}
 
 /-- The merge keeps the key at each index. -/
 private theorem pubkey_merged {pre merged : BeaconState preset .hegota}
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     (i : Nat) :
     (merged.validators.data[i]?).map (·.pubkey) = (pre.validators.data[i]?).map (·.pubkey) := by
   have keys := congrArg (·[i]?) (mergeConsolidationRegistrations_pubkeys merge)
@@ -66,7 +66,7 @@ private theorem pubkey_merged {pre merged : BeaconState preset .hegota}
 
 /-- The merge keeps the key at each index, read inside both registries. -/
 private theorem getElem_pubkey_merged {pre merged : BeaconState preset .hegota}
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {i : Nat} (inMerged : i < merged.validators.data.size) (inPre : i < pre.validators.data.size) :
     merged.validators.data[i].pubkey = pre.validators.data[i].pubkey := by
   have kept := pubkey_merged merge i
@@ -250,7 +250,7 @@ private theorem upgradePqKeys_none_pubkey (v : Validator) :
   rfl
 
 /-- A registered validator's 48-byte key after the upgrade is the request form of its key. -/
-private theorem upgradePqKeys_some_pubkey (data : Vector UInt8 72) (v : Validator) :
+private theorem upgradePqKeys_some_pubkey (data : PQData) (v : Validator) :
     (upgradePqKeys (some data) v).pubkey = requestPubkey (pqKey data) :=
   rfl
 
@@ -276,9 +276,9 @@ private theorem eq_of_owner {s : BeaconState preset .hegota}
 /-- With distinct owners, a selected source has no PQ data after the merge. -/
 private theorem upgradePqData_source {pre merged : BeaconState preset .hegota}
     (owners : OwnersDistinct pre (by decide))
-    (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+    (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre)) :
+    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre)) :
     upgradePqData merged source.toNat = none := by
   obtain ⟨r, rIn, entry, rSource, -⟩ := getConsolidationTargets_mem rfl _ selected
   cases found : upgradePqData merged source.toNat with
@@ -295,7 +295,7 @@ private theorem upgradePqData_source {pre merged : BeaconState preset .hegota}
     obtain ⟨stored, keep⟩ := tIn
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at keep
     -- The source owns its consolidation entry, so that entry is `t`, which is no entry.
-    have same := eq_of_owner (ownersDistinct_removeUnfinalizedRegistrations owners) rIn stored
+    have same := eq_of_owner (ownersDistinct_removeUnfinalizedPqRegistrations owners) rIn stored
       (rSource.trans (UInt64.toNat_inj.mp named).symm)
     subst same
     rw [entry] at keep
@@ -319,7 +319,7 @@ An applied source holds it too, since moving its balance writes no key.
 theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide)) {source target : ValidatorIndex}
-    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre))
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some source.toNat) :
     depositAfter pre.validators.data post.validators.data deposit = some { deposit with
@@ -405,7 +405,7 @@ private theorem unique_of_moved {config : Config} {pre : BeaconState preset .heg
     (owners : OwnersDistinct pre (by decide))
     (noCollision : ¬ LegacyKeyCollision (pre.validators.data.toList.map (·.pubkey)))
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre))
     {key : BLSPubkey}
     (first : pre.validators.data.findIdx? (·.pubkey == key) = some source.toNat) :
     ∀ j < source.toNat, ∀ v w, post.validators.data[j]? = some v →
@@ -480,7 +480,7 @@ theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : S
     (ok : upgradeToPq config pre = .ok post) (owners : OwnersDistinct pre (by decide))
     (noCollision : ¬ LegacyKeyCollision (pre.validators.data.toList.map (·.pubkey)))
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
+    (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedPqRegistrations pre))
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some source.toNat) :
     source ≠ target ∧

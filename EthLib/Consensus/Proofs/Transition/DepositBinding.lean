@@ -21,9 +21,9 @@ variable {preset : Preset} {fork : Base.Fork} {config : Config} {checks : Signat
 
 /-! ## The binding -/
 
-/-- Two different inputs to which SHAKE256 gives one 36-byte output. -/
+/-- Two different inputs to which SHAKE256 gives one 40-byte output. -/
 def Shake256Collision (one other : ByteArray) : Prop :=
-  one ≠ other ∧ shake256Bytes36 one = shake256Bytes36 other
+  one ≠ other ∧ shake256Bytes40 one = shake256Bytes40 other
 
 /-- **A legacy deposit key binds the BLS key and the credentials.**
 
@@ -76,7 +76,7 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : 
 private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     ∃ merged,
-      upgradeToPqMerged config (registrationThresholds (removeUnfinalizedRegistrations pre))
+      upgradeToPqMerged config (registrationThresholds (removeUnfinalizedPqRegistrations pre))
         merged = .ok post ∧
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by

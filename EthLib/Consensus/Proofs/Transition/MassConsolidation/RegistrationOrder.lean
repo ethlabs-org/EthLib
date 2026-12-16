@@ -75,10 +75,10 @@ theorem store_eq_set_of_nodup (distinct : (entries.toList.map (·.validatorIndex
   exact Nat.ne_of_lt below ((List.Nodup.getElem_inj_iff distinct).mp key)
 
 /-- A rejected request keeps every position. -/
-theorem step_rejected {pending : Bool} {source target : ValidatorIndex}
-    {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
-    (rejected : admits entries pending source target pqData threshold = false) :
-    step entries pending source target pqData threshold slot = entries := by
+theorem step_rejected {source target : ValidatorIndex}
+    {pqData : PQData} {threshold : UInt16} {slot : Slot}
+    (rejected : admits entries source target pqData threshold = false) :
+    step entries source target pqData threshold slot = entries := by
   simp [step, rejected]
 
 /-! ## A request -/
@@ -91,8 +91,7 @@ variable {preset : Preset} {fork : Fork}
 
 Every earlier entry keeps its position. -/
 theorem request_appends (checked : SourceChecked state request source target)
-    (accepted : admits (state.validatorPqRegistrations heze).data
-      (pendingTarget state heze source) source target request.pqData
+    (accepted : admits (state.validatorPqRegistrations heze).data source target request.pqData
       request.sweepThreshold = true)
     (fresh : ∀ r ∈ (state.validatorPqRegistrations heze).data, r.validatorIndex ≠ source) :
     ∃ after, processValidatorPqRegistrationRequest state heze request = .ok after ∧
@@ -108,8 +107,7 @@ theorem request_appends (checked : SourceChecked state request source target)
 The entry keeps position `i`, its slot becomes `state.slot`, and every other position stays. -/
 theorem request_overwrites (checked : SourceChecked state request source target)
     (distinct : ((state.validatorPqRegistrations heze).data.toList.map (·.validatorIndex)).Nodup)
-    (accepted : admits (state.validatorPqRegistrations heze).data
-      (pendingTarget state heze source) source target request.pqData
+    (accepted : admits (state.validatorPqRegistrations heze).data source target request.pqData
       request.sweepThreshold = true)
     {i : Nat} (inside : i < (state.validatorPqRegistrations heze).data.size)
     (owner : (state.validatorPqRegistrations heze).data[i].validatorIndex = source) :
@@ -129,7 +127,7 @@ So a rejected request keeps every position of the list. -/
 theorem request_ok_cases {after : BeaconState preset fork}
     (ok : processValidatorPqRegistrationRequest state heze request = .ok after) :
     after = state ∨ ∃ s t, SourceChecked state request s t ∧
-      admits (state.validatorPqRegistrations heze).data (pendingTarget state heze s) s t
+      admits (state.validatorPqRegistrations heze).data s t
         request.pqData request.sweepThreshold = true ∧
       after = admitted state heze request s t := by
   by_cases checked : ∃ s t, SourceChecked state request s t
@@ -137,7 +135,7 @@ theorem request_ok_cases {after : BeaconState preset fork}
     rw [request_eq checked] at ok
     cases ok
     by_cases accepted : admits (state.validatorPqRegistrations heze).data
-        (pendingTarget state heze s) s t request.pqData request.sweepThreshold = true
+        s t request.pqData request.sweepThreshold = true
     · exact .inr ⟨s, t, checked, accepted, rfl⟩
     · exact .inl (by simp [admitted, accepted])
   · left
@@ -237,17 +235,17 @@ theorem size_cancel {i : Nat} (inside : i < entries.size)
 /-! ## A removal reorders the sources of one target -/
 
 /-- The PQ data of the target in `cancel_reorders`: zeroed, so its consolidations send it too. -/
-def reorderTargetData : Vector UInt8 72 := Vector.replicate 72 0
+def reorderTargetData : PQData := Vector.replicate 80 0
 
 /-- The PQ data of the third party in `cancel_reorders`. -/
-def reorderThirdData : Vector UInt8 72 := Vector.replicate 72 1
+def reorderThirdData : PQData := Vector.replicate 80 1
 
 /-- The registrations after four accepted requests, from empty registrations, in slot 5.
 
 Target 0 and third party 1 self-register, then sources 2 and 3 consolidate into 0. -/
 def reorderEntries : Array ValidatorPQRegistration :=
-  step (step (step (step #[] false 0 0 reorderTargetData 0 5) false 1 1 reorderThirdData 0 5)
-    false 2 0 reorderTargetData 0 5) false 3 0 reorderTargetData 0 5
+  step (step (step (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData 0 5)
+    2 0 reorderTargetData 0 5) 3 0 reorderTargetData 0 5
 
 /-- Removing the entry of an unrelated third party can swap two sources of one target.
 
@@ -261,12 +259,12 @@ Removing its entry moves the last entry, that of 3, into its position, ahead of 
 
 So a removal unrelated to the target changes the order in which its sources stand. -/
 theorem cancel_reorders :
-    admits #[] false 0 0 reorderTargetData 0 = true ∧
-      admits (step #[] false 0 0 reorderTargetData 0 5) false 1 1 reorderThirdData 0 = true ∧
-      admits (step (step #[] false 0 0 reorderTargetData 0 5) false 1 1 reorderThirdData 0 5)
-        false 2 0 reorderTargetData 0 = true ∧
-      admits (step (step (step #[] false 0 0 reorderTargetData 0 5) false 1 1 reorderThirdData
-        0 5) false 2 0 reorderTargetData 0 5) false 3 0 reorderTargetData 0 = true ∧
+    admits #[] 0 0 reorderTargetData 0 = true ∧
+      admits (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData 0 = true ∧
+      admits (step (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData 0 5)
+        2 0 reorderTargetData 0 = true ∧
+      admits (step (step (step #[] 0 0 reorderTargetData 0 5) 1 1 reorderThirdData
+        0 5) 2 0 reorderTargetData 0 5) 3 0 reorderTargetData 0 = true ∧
       reorderEntries.map (·.validatorIndex) = #[0, 1, 2, 3] ∧
       reorderEntries.map (·.targetIndex) = #[0, 1, 0, 0] ∧
       reorderEntries.findIdx? (·.validatorIndex == 2) = some 2 ∧
@@ -279,30 +277,30 @@ theorem cancel_reorders :
     intro same
     have first := congrArg (·[0]) same
     simp [pqKey, reorderTargetData, reorderThirdData] at first
-  have a0 : admits #[] false 0 0 reorderTargetData 0 = true := by simp [admits]
-  have s0 : step #[] false 0 0 reorderTargetData 0 5 = #[⟨0, 0, reorderTargetData, 0, 5⟩] := by
+  have a0 : admits #[] 0 0 reorderTargetData 0 = true := by simp [admits]
+  have s0 : step #[] 0 0 reorderTargetData 0 5 = #[⟨0, 0, reorderTargetData, 0, 5⟩] := by
     simp [step, admits, store]
-  have a1 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩] false 1 1 reorderThirdData 0 = true := by
+  have a1 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩] 1 1 reorderThirdData 0 = true := by
     simp [admits, isConsolidationEntry, key]
-  have s1 : step #[⟨0, 0, reorderTargetData, 0, 5⟩] false 1 1 reorderThirdData 0 5 =
+  have s1 : step #[⟨0, 0, reorderTargetData, 0, 5⟩] 1 1 reorderThirdData 0 5 =
       #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] := by
     simp only [step, a1, ↓reduceIte]
     rw [store_eq_push (by simp)]
     rfl
-  have a2 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] false 2 0
+  have a2 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] 2 0
       reorderTargetData 0 = true := by
     simp [admits, reorderTargetData]
-  have s2 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] false 2 0
+  have s2 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩] 2 0
       reorderTargetData 0 5 = #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
         ⟨2, 0, reorderTargetData, 0, 5⟩] := by
     simp only [step, a2, ↓reduceIte]
     rw [store_eq_push (by simp)]
     rfl
   have a3 : admits #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-      ⟨2, 0, reorderTargetData, 0, 5⟩] false 3 0 reorderTargetData 0 = true := by
+      ⟨2, 0, reorderTargetData, 0, 5⟩] 3 0 reorderTargetData 0 = true := by
     simp [admits, reorderTargetData]
   have s3 : step #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
-      ⟨2, 0, reorderTargetData, 0, 5⟩] false 3 0 reorderTargetData 0 5 =
+      ⟨2, 0, reorderTargetData, 0, 5⟩] 3 0 reorderTargetData 0 5 =
       #[⟨0, 0, reorderTargetData, 0, 5⟩, ⟨1, 1, reorderThirdData, 0, 5⟩,
         ⟨2, 0, reorderTargetData, 0, 5⟩, ⟨3, 0, reorderTargetData, 0, 5⟩] := by
     simp only [step, a3, ↓reduceIte]

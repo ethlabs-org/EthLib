@@ -135,7 +135,7 @@ def test_unknown_container():
 
 @pytest.mark.parametrize(
     "container, size",
-    [("ValidatorPQRegistrationRequest", 190), ("BuilderPQRegistrationRequest", 104)],
+    [("ValidatorPQRegistrationRequest", 198), ("BuilderPQRegistrationRequest", 108)],
 )
 def test_pq_registration_request_size(container, size):
     # The pinned Heze spec gives each request the size of its predeploy contract record.
@@ -149,14 +149,16 @@ def test_pq_registration_request_size(container, size):
 # The two predeploy records of the Heze unit test of the validator PQ registration request.
 # Each holds the source address, the source key, the PQ data, the target key and the threshold.
 # The first is a self-registration, and the second a consolidation into it, with zeroed data.
-# Their roots come from the Heze specification at 60f972c2b8e665803bb1b94b4a350044bfcbf7d2.
+# The roots come from the Heze spec at upstream-ready 3cfe84014b5f785fea3c65697a07b7ad7394751e.
+# There the PQ data is 80 bytes and the record is 198 bytes.
+# Zero data of 72 or 80 bytes fills the same three chunks, so the second root is that of 60f972c2b.
 PREDEPLOY_RECORDS = [
     (
-        b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 72 + b"\x22" * 48 + b"\x34\x12",
-        "6e454cf5bf928c574b3b3ace898e576e006a7e684479d65ed06af25d0c2c5086",
+        b"\x11" * 20 + b"\x22" * 48 + b"\x33" * 80 + b"\x22" * 48 + b"\x34\x12",
+        "862ccb00b4ec8e9466b423356203f78fa9cb68041306d03b66d17262003d307e",
     ),
     (
-        b"\x55" * 20 + b"\x44" * 48 + b"\x00" * 72 + b"\x22" * 48 + b"\x78\x56",
+        b"\x55" * 20 + b"\x44" * 48 + b"\x00" * 80 + b"\x22" * 48 + b"\x78\x56",
         "fad42f1c30b0fdd011844d8553dcc1f5d6dc3ff12346f3e29113226f0513a63a",
     ),
 ]

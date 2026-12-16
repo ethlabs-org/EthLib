@@ -11,7 +11,9 @@ The old form had the key of every validator registration distinct, consolidation
 
 The current form reads the keys through `validatorPqKeys`, which skips consolidation entries.
 
-The key of a registration is `pqKey`, the first 36 bytes of its 72 bytes of PQ data.
+The key of a registration is `pqKey`, the first 40 bytes of its 80 bytes of PQ data.
+
+That is the width at upstream-ready 3cfe84014; at 89dee62f9 it was the first 36 of 72.
 
 The state `heze` is a constructed minimal Heze state at slot 80, not a run from genesis.
 
@@ -69,7 +71,7 @@ def sourceA : Validator := validatorWith 8 1 32000000000
 def sourceB : Validator := validatorWith 7 1 32000000000
 
 /-- The PQ data of `target`'s self-registration. -/
-def keyData : Vector UInt8 72 := Vector.replicate 72 3
+def keyData : PQData := Vector.replicate 80 3
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def anyBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -149,7 +151,7 @@ def heze : BeaconState Preset.minimal .hegota where
 
 Its PQ data and sweep threshold are zero, as a consolidation's must be. -/
 def requestOf (source : Validator) : ValidatorPQRegistrationRequest :=
-  ⟨address, source.pubkey, Vector.replicate 72 0, target.pubkey, 0⟩
+  ⟨address, source.pubkey, Vector.replicate 80 0, target.pubkey, 0⟩
 
 /-- Both requests, in turn. -/
 def both : Except TransitionError (BeaconState Preset.minimal .hegota) := do
@@ -159,7 +161,7 @@ def both : Except TransitionError (BeaconState Preset.minimal .hegota) := do
 /-- The keys of every registration, consolidation entries included.
 
 The old form of `PqRegistrationsDistinct` had these distinct. -/
-def allKeys (state : BeaconState Preset.minimal .hegota) : List (Vector UInt8 36) :=
+def allKeys (state : BeaconState Preset.minimal .hegota) : List (XMSSPubkey) :=
   (state.validatorPqRegistrations (by decide)).data.toList.map (pqKey ·.pqData)
 
 /-- The owners of the registrations. -/

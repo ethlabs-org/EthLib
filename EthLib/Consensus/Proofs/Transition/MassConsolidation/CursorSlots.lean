@@ -85,7 +85,7 @@ theorem cursorKept_initiateValidatorExit {index : ValidatorIndex}
     exact ⟨rfl, rfl⟩
 
 theorem cursorKept_addValidatorToRegistry {pubkey : Cryptography.Bls.BLSPubkey}
-    {withdrawalCredentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : Vector UInt8 36}
+    {withdrawalCredentials : Bytes32} {amount : Gwei} {xmssPubkey vrfRoot : XMSSPubkey}
     (computed : addValidatorToRegistry s pubkey withdrawalCredentials amount xmssPubkey vrfRoot =
       .ok t) :
     CursorKept s t := by

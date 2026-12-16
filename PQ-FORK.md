@@ -1,6 +1,7 @@
 # Minimal PQ fork
 
-**Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`.
+**Spec pin:** `pq-orbit` at [abe21137e](https://github.com/ethlabs-org/consensus-specs/tree/abe21137e300f38074265edb84af44565c0785f8/specs/_features/pq), which merges `621f48f1c` and the deposit binding of `9b46ad6ce`; the finality filter at the top of `upgrade_to_pq` follows [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) ([entry](#the-upgrade-to-pq-drops-unfinalized-builder-registrations-pq-orbit-ab9d310cc-pq-orbit-swarm-task-403)).
+The core update and the weak subjectivity churn follow [5f07d0fe8](https://github.com/ethlabs-org/consensus-specs/commit/5f07d0fe810852a439a70c73069e56220b63ff34) at head 8474b4377 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)); this line keeps the merge and the 8,192 ETH cap, so it ports neither dcf80de99 nor c49bb00df.
 The [store crossing](#fork-choice-rules-across-the-upgrade) is separate from the specification of a store of one fork.
 Entries about seats, the reserve, the freeze or the handover describe `b002504af`.
 The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
@@ -9,6 +10,738 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 **Consolidation pin:** the upgrade merge, the registrations and the caps follow `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/tree/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/_features/pq), on `pq-orbit` abe21137e. It contains the [two `pq-orbit` changes and the capped merge](#the-consolidation-pin-moves-to-60f972c2b-pq-orbit-swarm-task-382) that this branch had ported ahead of the earlier pin d6491af02.
 The Heze validator registration request follows `work/pq-orbit-upstream-ready` at [60f972c2b](https://github.com/ethlabs-org/consensus-specs/blob/60f972c2b8e665803bb1b94b4a350044bfcbf7d2/specs/heze/beacon-chain.md): the PQ data comes before the target key, and a consolidation carries zero data and a zero threshold and needs only a target self-registration ([pq-orbit-swarm task 388](#the-validator-registration-request-follows-the-predeploy-record-order-pq-orbit-swarm-task-388)).
+## The consolidation line syncs pq-ring through 0cc049051 (pq-orbit-swarm task 405)
+
+**Status: merged and built; review pending.**
+pq-ring is synced through 0cc049051; 468953003 (PR 201) is deferred to a fixture sync, since its state fixtures use the layout without `sweep_threshold`.
+c2524660c, part 1 of pq-orbit-swarm task 434, landed on pq-ring after the pin; its XMSS change belongs to a later sync.
+The consolidation rules follow `work/pq-orbit-upstream-ready` at a38bf7c07, and the PQ known answers were regenerated there.
+a38bf7c07 is the target of this sync.
+Its two activity checks in the selection of consolidations, and the removal of the queue guards, come separately from pq-orbit-swarm task 401; this sync does not duplicate them.
+`appliedConsolidations_finalized` reads only the applied sublist, so it takes no activity assumption.
+When this line and task 401 meet, the combined selector keeps both activity checks, both sets of known answers stay, and the combined controls are checked again.
+This line builds only with EthLib PR 200 (pq-orbit-swarm task 398): the own-cap reads below use its `effectiveWithinThreshold`, and the line merges it when it lands.
+
+### Where pq-ring and the consolidation specification meet
+
+Where they differ, the consolidation specification wins; each resolution names the side it takes.
+
+- **Merges kept only as records.** The merges of 20e2ced5d (EthLib PR 179), b9460af8d (PR 184) and ee2348ddc (PR 189) keep this line's tree, each after a normal merge of its first parent.
+  They port pq-orbit-swarm tasks 391, 392 and 393, which this line does not take: it keeps the merge, the 8,192 ETH cap and `sweep_threshold` as the last `Validator` field (consolidation side).
+- **The getter.** `getValidatorPqRegistrations` follows a38bf7c07's `get_validator_pq_registrations`: it keeps every registration whose key is not a derived key (consolidation side).
+  `upgradeValidatorRegistrations` is its self-registrations, which `compute_validators` and the threshold loop read.
+  `getConsolidationTargets` folds over the getter: a source's entry key must not be a derived key, the new test, and the target's self-registration must hold none, the existing test.
+- **The finality filter.** `removeUnfinalizedPqRegistrations` runs first, then the registration pass (both sides agree); the ring's upgrade and its statements read the filtered state, as pq-ring's do.
+- **The builder reads.** BuilderQueue's `upgradeClears`, `upgradeAppended` and `isRegisteredBuilder` read the state after the filter (pq-ring side, which the consolidation specification shares).
+- **The own cap.** pq-ring's StakeFall and PinInflow readers read `capBoundAt` as the own cap, which is false here; they read the own cap from `effectiveWithinThreshold` instead (consolidation side).
+- **`BuilderFinalityControl`.** pq-ring's 2181ce210 reads the upgrade from a module this line does not have; the control reads it from `ReservedCrossingControl.upgrade_ok` instead, and evaluates the merge through its `passWith`.
+- **The deposit ledger.** `upgradeToPq_depositLedger` keeps pq-ring's equality `balanceSum post = balanceSum pre`: the registration pass moves each applied source's balance to a distinct target (`mergeConsolidationRegistrations_balanceSum`).
+
+### Proof-only changes and statement changes
+
+The CHANGELOG entry of pq-orbit-swarm task 405 lists each statement change.
+These read through the registration pass with unchanged statements: `upgradeToPq_coreEntryWithin`, `upgradeToPq_eq_finalized`, `upgradeToPq_keyOf`, `upgradeToPqRing_agrees`, `window_rise_at_cap` and `run_floor`.
+`upgradeToPq_exited` concludes that a merged state exists, with the upgrade's success its only premise.
+
+### Which consolidations the upgrade applies, and their finality
+
+`appliedConsolidations_finalized` and `appliedConsolidations_unfinalized` (`Proofs/Transition/MassConsolidation/Selection.lean`) read the pairs that the registration pass applies after the finality filter.
+`appliedConsolidations_finalized` takes `member`, a pair that the pass applies to the filtered state; it needs no premise that the upgrade succeeds.
+`appliedConsolidations_unfinalized` takes `late`: every registration of `source` in `pre` was last written after the finalized slot.
+The claim is about pairs; it says nothing about balances.
+Under `late`, `source` is not the target of an applied pair either: that pair would need a finalized self-registration of `source`, by the second conjunct of `appliedConsolidations_finalized`.
+
+### A cap can fall across the upgrade
+
+`StakeFall.capAt_mono` holds on a run that starts at PQ with every threshold floored, and `window_fall_at_cap` on a window that starts at PQ.
+Across the upgrade a compounding validator's cap falls from `MAX_EFFECTIVE_BALANCE_ELECTRA` to its stored threshold, which a self-registration can set from 32 ETH up.
+`PqRing.CapFallControl` checks the cap expressions: 2,048 ETH at Heze, 100 ETH at PQ for a validator with 60 ETH that registers 100 ETH.
+It checks two validator records, not an upgrade step, and witnesses no crossing on a run from genesis.
+An illustration, not checked: a window from Heze, with 1,000 ETH effective that falls to 500 ETH before the upgrade and a registered threshold of 100 ETH, ends at its PQ cap of 500 ETH below where it started.
+From PQ the cap only rises: nothing writes a threshold after the upgrade, and a credential change only switches to compounding (`Run.withdrawalMax_mono_of_pq`).
+
+### Witnesses of the premises (pq-orbit-swarm task 438)
+
+Each new or changed headline has a checked witness of its premises, or is marked not yet witnessed.
+The checked witnesses are on constructed Heze states, not runs from genesis, and this line gives no reachability argument for them.
+So they show that the premises hold together on some state, not on a reachable one; reachability is not yet witnessed, and [pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441) tracks it.
+
+- **Checked on a constructed state:**
+  - `appliedConsolidations_finalized`: `AppliedFinalityControl.applied_heze`, the pass applies the pair (8, 0) to the filtered `ReservedCrossingControl.heze`.
+  - `appliedConsolidations_unfinalized`: `late_hezeLate`, an entry of source 8 at slot 40, after the finalized slot 0; `applied_hezeLate_unfiltered` shows the pass would apply it without the filter.
+  - These check the raw registration pass.
+    The entry of source 8 repeats the nonzero PQ data of its target's registration, and the Heze handler of registration requests rejects such an entry, which must carry zero data.
+    So no Heze run writes these registrations: a witness from requests the handler accepts is missing, and [pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441) tracks it.
+  - `OwnersDistinct`, a premise of `mem_getConsolidationTargets_iff`, `mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff` and `getConsolidationTargets_eq_filter`: `AppliedFinalityControl.owners_heze` checks it on `heze`.
+    On a run it follows from `RegisteredValidatorsEligible.ownersDistinct`.
+  - The headlines whose premise is a successful upgrade: `upgradeToPq_depositLedger`, `mergeConsolidationRegistrations_balanceSum`, `upgradeToPq_keyOf`, `upgradeToPq_exited`, and BuilderQueue's `upgradeClears`, `upgradeAppended` and `isRegisteredBuilder`.
+    `ReservedCrossingControl.upgradeToPq_heze_ok`, `BoundaryControl.upgradeToPq_heze_ok` and `BuilderFinalityControl.unfinalized_builder_exited_exists` give such upgrades.
+    Their builder payment vectors are empty, so they show the upgrade's success only.
+    The branches of `upgradeClears` and `upgradeAppended` with a nonzero or appended payment are not yet witnessed (pq-orbit-swarm task 441).
+- **Premises not yet witnessed** ([pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441)): the readers discharge these from a run, but no control constructs a PQ state where they hold.
+  - `StakeFall.boundary_fall`, with its new `caps`, `floored` and `own`; it derives the cap bound from `own`.
+  - `StakeFall.block_floor` and `processParentExecutionPayload_floor`, with `floored`.
+  - `StakeFall.capAt_mono`, with `pq` and `floored`, and `StakeFall.window_fall_at_cap`, with `pq`.
+  - `processAttestingSetUpdate_coreEntry_lt`, `CoreEntryWithin.of_processEpoch` and `CoreEntryWithin.of_advanceSlot`, with `thresholds : SweepThresholdsBounded`.
+  - `upgradeToPqRing_keyOf`: no control shows a successful ring upgrade.
+- The unconditional getter lemmas about `getValidatorPqRegistrations` and the `ConsolidationSourcesUnslashed` rename have no premise to witness; `pinEndFall_le_falls` only loses one.
+  The membership forms of `getConsolidationTargets` take `OwnersDistinct`, accounted for above.
+
+### Coverage caveat: a BLS key at a PQ proposal
+
+At this line's head `ProposalConditions.registered` still asks for a BLS key at PQ.
+So `plausible_liveness_pq` and `exists_honestBlock_gathersVotesPq` do not count as reachable coverage for a nonempty honest set.
+Part 1 of pq-orbit-swarm task 434 (pq-ring c2524660c) changes this to the XMSS key, after this sync's pin.
+
+### Coverage caveat: the stock fork schedules
+
+This sync's pin predates pq-orbit-swarm task 436 (pq-ring b6ba3b8fe, `Config.ScheduledFrom`).
+So at this line's head the four preset corollaries of `confirmedWalk_end_on_honest_heads_pq` and `voterLossIn_le_capacity_mainnet` still use the stock schedules, where the PQ fork epoch is never reached, and they do not count as reachable PQ coverage.
+A later sync brings in `Config.ScheduledFrom` together with the consolidation-specific proof changes it needs.
+Witnesses for pq-orbit-swarm tasks 439-441 need concrete ordered fork epochs whose slots fit: a finite fork epoch alone need not be reachable.
+
+### Premises not yet witnessed: `PinUpgradeCarries` (pq-orbit-swarm task 437)
+
+These results still take `carries : PinUpgradeCarries config .bls g` ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)), directly or through their premises.
+Its premises are not yet witnessed on this line; pq-orbit-swarm task 437 tracks it.
+
+- The six `confirmedWalk_end_on_honest_heads_pq*` forms in `FastConfirmationSafety.lean`.
+- `CoreMembershipLaw` in `Proofs/AccountableSafetyPq/DriftBoundPq.lean`.
+- `AccountableDriftBoundPq` in the same file.
+
+On this line the departure queue's arithmetic leaves 2,050 ETH where the premise allows 2,048 ETH (pq-orbit-swarm task 437, issue comment 7726942406).
+That figure is queue arithmetic, not a replay from genesis.
+Until task 437 lands, these results are conditional on `PinUpgradeCarries`, and this file does not count them as unconditional coverage.
+
+## From PQ a deposit is credited, or lost in one of four cases (pq-orbit-swarm task 420)
+
+**Status: proved; cross-family review done, findings addressed.**
+Spec lines are `pq-orbit` at b4a00e5ab, except the note at `compute_pending_deposits`, cited at 59201b2e6.
+The theorems are in `Proofs/Transition/DepositLedger.lean` and `Proofs/Transition/RefundInactive.lean`.
+
+The list below is exhaustive for validator deposits and deposit requests that a successful step discards.
+On a successful step from PQ a deposit amount is credited to the balance of the first validator that holds its key, or creates a validator whose balance is that amount, or stays in the queue, or is discarded.
+It is discarded in exactly four cases, and a staker loses the amount in each.
+The ledger does not claim that a queued deposit is ever processed, nor that a credited balance is ever paid out.
+
+- **(a) A deposit request names a BLS key.**
+  The request changes nothing (pq/beacon-chain.md:2532 at b4a00e5ab).
+  A BLS key is any key field whose first 12 bytes are not all zero.
+  This includes the requests of the last payload before the upgrade, which the first PQ block applies.
+- **(b) A preregistration of the request's key has other credentials or another VRF root.**
+  The request changes nothing (pq/beacon-chain.md:2539–2544 at b4a00e5ab).
+  Anyone who preregisters the key first, with other credentials or another VRF root, turns a later deposit request for that key into a loss.
+  On a match the preregistration is removed and the deposit joins the queue.
+- **(c) The pass applies a deposit with BLS credentials (prefix 0x00) whose key no validator holds.**
+  `apply_pending_deposit` returns without creating a validator, and the pass drops the deposit (pq/beacon-chain.md:1972–1974 at b4a00e5ab).
+  The key is judged when the pass applies the deposit, not at the start of the pass: a deposit earlier in the same pass may create the holder.
+- **(d) At the upgrade, a pending deposit names an XMSS key that no validator holds as its BLS key.**
+  `compute_pending_deposits` removes it (pq/fork.md:215–218 at b4a00e5ab).
+  Such a deposit was never valid before the upgrade, since its key field is no BLS key.
+
+One more case is credited but never paid: a newly created refund record whose credentials have a prefix from 0x03 to 0xff.
+Such a record gets the deposit's amount as its balance, but the sweep pays only execution credentials, 0x01 and 0x02 (`is_fully_withdrawable_validator`, electra/beacon-chain.md:679–688 at b4a00e5ab, which checks the record's own credentials).
+From PQ nothing can change such credentials: BLS-to-execution changes are removed (pq/beacon-chain.md:594, 2383 at b4a00e5ab), and withdrawal and consolidation requests need execution credentials (pq/beacon-chain.md:2751, 2876).
+Such validators have been locked since Electra.
+This is not every deposit with those credentials: an XMSS-named top-up with 0x03 credentials credits an existing holder, whose own credentials decide its payout (pq/beacon-chain.md:1139–1149, 1993–1996 at b4a00e5ab).
+The spec note at `compute_pending_deposits` agrees: at 59201b2e6 it says the deposit "is refunded if its withdrawal credentials are ones the sweep pays" (pq/fork.md:185–189 at 59201b2e6).
+
+What Lean proves:
+
+1. `processDepositRequest_pq_cases` and `processDepositRequest_pq_unchanged_iff`: from PQ a request either changes nothing, exactly in cases (a) and (b) (`DepositRequestRejected`), or appends exactly its deposit, with its amount, removes the preregistration of its key, and keeps the registry and the balances.
+   A full queue is an error, so it gives no state.
+2. `applyPendingDeposit_pq_outcome` and `processPendingDeposits_pq_ledger`: from PQ each deposit that the pass applies is credited (`PqDepositCredited`: a top-up of the first holder of its key, or a new validator with its amount, credentials and key), or it is in case (c) at the state the pass applies it to (`PqDepositLost`).
+   The sum of the balances plus the pending amounts falls by exactly the amounts of the case (c) deposits (`PqDepositsTrace`).
+   The queue after is the deposits not read, in order, then the postponed ones, in order.
+   The premise is `BalancesMatch`: one balance for each validator.
+   `applyPendingDeposit_lost_judgedWhenApplied` is the control for the timing of (c): two deposits name one XMSS key that no validator holds, the first with 0x01 credentials and the second with 0x00; at the start the second is in case (c), yet the first creates the holder and the second tops it up.
+   The control assumes the two applies succeed; it builds no successful pass that applies both.
+3. `upgradeToPq_depositLedger`: the upgrade keeps the balances, and the pending amounts after it plus those it removes are those before it; it removes exactly case (d) (`keptAtPqUpgrade_eq_false_iff`).
+   `computePendingDepositsWith_kept` (`UpgradePq.lean`) keeps the other deposits in order, with their credentials, amounts, signatures and slots.
+4. `legacyRefund_neverActive`: the validator that a BLS-named pending deposit creates after the upgrade has no activation epoch, exits at the current epoch `e` and is withdrawable at `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`.
+   At every state that a run reaches from the end of that slot, it keeps the exit epoch `e`, is active at no epoch and is in no list of attesting candidates, and its withdrawable epoch is still the one written at creation unless it is slashed.
+   `isFullyWithdrawableValidator_of_execution` takes the premise of execution credentials (`hasExecutionWithdrawalCredential`) and makes a positive balance fully withdrawable from the withdrawable epoch on; `isFullyWithdrawableValidator_of_not_execution` is the control for the case credited but never paid.
+   Both give eligibility for a full withdrawal at a fixed record, not an executed sweep.
+   `legacyRefund_followOn`: at a state that a run reaches after the slot, a later deposit that reaches the record is postponed while the current epoch is below `e + MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, and from then on is withdrawn and tops up the record outside the churn.
+   Its premise `notSlashed` is that the record is not slashed at that state; `Run.registryKept_of_sides` carries the withdrawable epoch from the creation to that state.
+   `refund_followOn_status` stays as the pointwise step, with its premise `unmoved` on a fixed record.
+5. The progress of postponed deposits: see the open entry below.
+
+## OPEN: postponed deposits hold the queue (inherited from Electra, pq-orbit-swarm task 420)
+
+**Status: open finding, passed to the spec owners; inherited, not introduced by PQ.**
+`process_pending_deposits` postpones a deposit whose validator has exited and is not yet withdrawable, moves it to the end of the queue, and counts it towards `MAX_PENDING_DEPOSITS_PER_EPOCH` (pq/beacon-chain.md:2017, 2029–2035, 2044–2046 at b4a00e5ab).
+Electra's `process_pending_deposits` already does all three, and a top-up to any existing key is already permissionless, so the same queue calculation applies on mainnet today.
+XMSS-named deposits add no new lever.
+
+What Lean proves, for the Electra pass and every later one (`.pectra ≤ fork`):
+
+- `processPendingDeposits_postponedFront`: if the first `M = MAX_PENDING_DEPOSITS_PER_EPOCH` deposits of the queue are finalized and reach validators that have exited and are not yet withdrawable (`ReachesExitedValidator`), the epoch credits nothing, keeps the registry and the balances, and moves those `M` deposits behind the rest, in order.
+- `processPendingDeposits_postponedDelay`: after `n` successful passes, with `n · M ≤ q`, a deposit behind `q` such deposits is at position `q - n · M`, provided the first `M` deposits stay finalized and postponed at each pass and the queue only grows at its end between passes (`appended`).
+  With `n = ⌊q / M⌋` and `M > 0` it is within the next pass's read limit.
+  That is a position, not processing in a given epoch: if the remaining prefix is still postponed, `passPendingDeposits_skipPostponed` reduces the pass to the target and its tail; processing still depends on the applicable stop checks (finality, bridge, churn).
+  At Electra even a finalized request can wait for the bridge deposits (`depositWaits`).
+  The premise `appended` is supplied for PQ blocks and the PQ epoch stages other than the pass (`DepositsKept`, `BoundKeySteps.lean`), and it is not composed across the slot steps between passes, nor across the upgrade to PQ.
+- `depositTargetStatus_xmss_credentials` and `processDepositRequest_pq_xmss_appended`: from PQ the status of a deposit that names an XMSS key does not read its credentials, amount or signature, and a request to a key with no preregistration joins the queue whoever sends it.
+  So a deposit naming any validator that has exited and is not yet withdrawable is postponed, whoever sends it.
+  The premise `unregistered` is that no preregistration has the key.
+
+A conditional queue calculation on mainnet (`M = 16`, `MIN_VALIDATOR_WITHDRAWABILITY_DELAY = 256`): about 4,096 deposits of 1 ETH each to validators that have exited and are not yet withdrawable put every later deposit about 4,096 / 16 = 256 epochs back, 256 × 32 × 12 s = 27 h 18 min, if they stay postponed and no other stop intervenes.
+It is not a guaranteed delay or cost.
+Each of those deposits is credited to its target validator after that validator becomes withdrawable, not necessarily to the depositor.
+Getting the principal back needs control of that validator's payout address, and then its processing and the sweep.
+The 1 ETH minimum is taken from the deposit contract, not from the consensus specification.
+
+## Plausible liveness from PQ: two thirds of the core justify and finalize (pq-orbit-swarm task 414)
+
+- **Declaration:** `plausible_liveness_pq` (`Proofs/PlausibleLivenessPq.lean`), the PQ form of `plausible_liveness_beacon`, which keeps `beforeGloas` and states nothing from PQ.
+- **Statement:** a run from a genesis state reaches a PQ state `x` in an epoch `e` past the first. Then an honest run from `x` reaches a state that finalizes `e + 1`, above the justified epoch at `x`. Its votes are honest, and no honest validator becomes slashable. Or an honest run from `x` reaches a state where the honest vote data of two slots collide under `hash_tree_root`, as in `exists_honestBlock_gathersVotesPq`.
+- **Premises:**
+  - The preset premises of `exists_honestBlock_gathersVotesPq`, and the old-vote premises `safe` and `fresh` of `plausible_liveness_beacon`; the honest validators are unslashed at `x`.
+  - Each slot of `e + 1` and `e + 2` but the last of its epoch has a proposal after it in the same epoch, within the gap (`covered`).
+  - Each PQ state of an honest run from `x` up to `e + 2` meets `ContinuationConditionsPq`:
+    - its slot step succeeds, and its committees fit and have values;
+    - at a proposal, `PqProposalConditions`: the proposer is honest and meets the conditions of `exists_honestBlock_gathersVotesPq`, honest XMSS signatures verify (`xmssSigns`, `xmssVotes`), and the honest voters of the gap outside the orbit fit the signature cap (`coreFits`).
+  - The honest core quorum (`quorum`), at the last slots of `e + 1` and `e + 2` only: without the committees of that slot, the honest core members hold two thirds of the core's stake. The proof uses only slot success in `e`; the continuation premise still applies there, but no honest-core quorum is required.
+  - A target vote counts when it is included by the last slot of its epoch.
+- **Added conclusion:** honest runs from `x` reach the last slots of `e + 1` and `e + 2`. At each, the read of the epoch's target indices succeeds, and the core's unslashed timely-target stake is at least two thirds of the core's stake (`CoreTargetQuorum`). The honest-core quorum gives it, with no premise of its own; the read succeeds because the slot step out of that slot does.
+- **The no-vote pass (pq-orbit-swarm task 412):** the statement has no premise on the core's stake. With `B` the raw stake of the current core and `I` one increment, the justification test passes with no votes exactly when `2 * B ≤ 3 * I` (`stepJustifies_iff_of_coreTargetStake_eq_zero`; [the test of justification](#the-test-of-justification)). So in that case finalization alone says nothing about the votes, and the added conclusion is what gives the statement content. The exception is a core of no stake, `B = 0`: there the added conclusion reads `0 ≤ 0` and asks for no vote either. The statement keeps no premise on the core's size.
+- **Assembled from:**
+  - `exists_honestBlock_gathersVotesPq` and `GathersVotesPq` (`LivenessBlock`, `LivenessContinuation`), through `exists_honestBlock_gathersCoreVotes`;
+  - `exists_epochContinuation`, through the PQ stage `exists_epochStagePq`;
+  - `targetIndices_of_votesGathered` and the core read of justification, through `exists_counted_quorumPq`;
+  - `advanceSlotAcross_finalizesTwoEpochs` and the tail of `plausible_liveness_beacon`.
+- **Statement changes on the way:**
+  - `GathersVotesPq` adds a second conjunct: when the honest voters of the gap outside the orbit fit the signature cap, each of them holds the timely target flag. `exists_honestBlock_gathersVotesPq` proves it from its core-first block, with its statement text unchanged.
+  - `exists_epochContinuation` takes an implicit set `voters`, apart from `honest`: the honest run is by `honest`, and `GathersVotes`, `VotesGathered` read `voters`. Callers that pass one set unify both.
+  - `runKept_of_pq` (`PlausibleLivenessSteps`) and `advanceSlotAcross_justification` (`FfgSlotSteps`) are no longer private.
+- **Next step, out of scope here:** derive the honest core quorum at each epoch end from the state `x`, through the core entry churn bound of `compute_core_indices_and_update_churn`. Until then the quorum is a premise at each checked epoch.
+- **Out of scope:** the leak; the upgrade epochs, since `x` is a PQ state; fork choice; target votes included in the next epoch (beacon-chain.md:2427); that the epoch ends of the added conclusion lie on the finalizing run.
+
+### Mainnet: missed slots tolerated
+
+These figures are conditional on `coreFits`, which tests the actual count of honest voters outside the orbit in the gap. They are not unconditional mainnet tolerances.
+PQ shuffles core and orbit together, so 192 (`CORE_SIZE / SLOTS_PER_EPOCH` = 6,144 / 32) is the core's average a slot, not its maximum. For the whole attesting set of 8,192, 256 members a slot gives conservative gaps of 4 and 3 for budgets of 1,024 and 896.
+The honest block takes the core votes first, so the orbit cap of 256 takes no room from them.
+Each of the 31 non-last slots needs a proposal at most `g` slots after it in its epoch, so an epoch needs `⌈31 / g⌉` proposals, slot 31 among them.
+The longest run of misses is `g`, slots 0 to `g - 1` after a proposal at slot 31 of the epoch before; inside an epoch it is `g - 1`.
+
+| Block | Signature budget `B` | Largest gap `g` | Proposals needed an epoch | Missed slots tolerated an epoch | Longest run of consecutive misses |
+|---|---|---|---|---|---|
+| No attester slashings, 192 core votes a slot | 1,024 | 5 (960 ≤ 1,024) | 7 | 25 | 5 |
+| Reduced budget, for illustration: attester slashings use 128, 192 core votes a slot | 896 | 4 (768 ≤ 896) | 8 | 24 | 4 |
+| Guide order, with orbit votes slot by slot (holds only under the guide's fourth rule, accepted below, with at most 16 waiting slots; or under the current ordering when `(k - 1) * d + 1 ≤ 16` for `k` waiting slots and at most `d` distinct data a slot, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`) | 896 | 3 (3 × 256 = 768) | 11 | 21 | 3 |
+
+### Spec finding, accepted with a fix: the guide's ordering let single attestations crowd out honest core votes
+
+This finding is against validator.md, not a property of `plausible_liveness_pq`, which holds for some honest block whatever order the guide gives.
+The design lead accepted it with the fix proposed here. A text-only draft, consensus-specs `work/fradamt/pq-attestation-slot-order` at e3f1fbb4a, adds a fourth ordering rule to pq/validator.md and lands with the next `pq-orbit` batch.
+
+- **Rule before the fix:** validator.md:453-457 orders single attestations by reward. Rule 2 puts all of the previous slot's data first, and rule 3 orders data by attesters only within one slot. `group_single_attestations` (validator.md:349-383) skips new data once `MAX_ATTESTATIONS_PQ` = 16 groups exist.
+- **Counterexample under that ordering:** slot `s + 1` is missed, and the block is at `s + 2`.
+  - 15 Byzantine members of slot `s + 1`'s committees each sign one single attestation with distinct data, each naming a different known block as head, with a correct source.
+  - Each earns a source flag at delay 1, so rule 1 keeps it, and rule 2 places it before slot `s`.
+  - With slot `s + 1`'s honest data, that fills 16 groups. Slot `s`'s honest data, with 192 core votes, gets none, while 256 + 15 of the 896 signatures are used.
+  - Nothing is slashable.
+- **Bound under that ordering:** with `k` slots of votes waiting and at most `d` distinct data a slot, `(k - 1) * d + 1 ≤ 16`, that is `d ≤ ⌊15 / (k - 1)⌋` for `k > 1`, guarantees every slot's honest data a group in the worst case. It is a group-capacity guarantee, not a condition every input needs. Neither the spec nor gossip bounds `d`.
+- **Rating against the accepted baseline, for the ordering before the fix only:** before PQ, an honest aggregate of an older slot outweighs single-attester data, so stalling justification needs more than a third of the stake.
+  - Here an attacker with stake fraction `p` withholds its proposals and keeps 15 attesters a slot, about 480 validators an epoch.
+  - It strands the honest votes of the slot before each withheld block, so core target participation is about `(1 - p)²`. That falls below 2/3 for `p > 1 - √(2/3) ≈ 18.4%`.
+  - Its cost is forgone rewards. It can start at any epoch, works chain-wide, and stops when the attacker stops. The leak losses it causes for honest validators are not reversed.
+  - Ranked high.
+- **The fix (rule 4, e3f1fbb4a):** each waiting slot's first data, in tier order, comes before any slot's second data.
+  - With at most 16 waiting slots, every waiting slot's largest data gets a group, so the 18.4% threshold no longer applies.
+  - After a long run of missed slots more than 16 slots can wait. The `MAX_ATTESTATIONS_PQ` data limit then bounds the worst case, which the fix does not remove: only 16 slots' data fit in one block.
+- **Not stated here:** a corollary for a proposer that follows the guide, which is a separate task after the draft lands.
+
+## Justification and fork-choice weights read only their core's votes (pq-orbit ff59f2288, pq-orbit-swarm task 412)
+
+**Status: OPEN for review.**
+Each justification test and each fork-choice weight reads vote data only through one core, which differs from function to function.
+No single theorem says "votes outside the current core change nothing", and such a theorem would be false.
+Take a previous core of A, B and C at 32 ETH each, and a current core of B and C after A exits.
+With only B's previous-epoch flag, the previous test reads 3 · 32 < 2 · 64 and fails; adding A's flag gives 3 · 64 ≥ 2 · 64, and it passes.
+A is outside the current core, yet its flag decides the previous test.
+So each theorem below holds every other input fixed, asks for equal vote data on the indices that its function reads, and concludes an equal result of the EthLib function, errors included.
+Where the spec raises on a state with an attesting-set member outside the registry, its errors can differ from EthLib's; the [divergences](#known-divergences-members-outside-the-registry) say where.
+Spec lines are cited at `pq-orbit` ff59f2288, since b4a00e5ab moved the line numbers of pq/beacon-chain.md.
+
+### The reads and their theorems
+
+The justification theorems are in `Proofs/Transition/JustificationCoreReads.lean`, and the fork-choice theorems in `Proofs/ForkChoice/CoreVoteReads.lean`.
+The vote data of justification is the timely target flag; balances and slashed flags come from the evaluated state and stay fixed.
+The vote data of fork choice is the latest messages and the equivocating indices; `Store.withVotes` changes only those, and keeps the blocks, the states, the clock and the payload committee's votes.
+
+| Spec, at ff59f2288 | Read | Theorem |
+|---|---|---|
+| `process_justification_and_finalization`, pq/beacon-chain.md:1862-1870 | the previous test reads the previous epoch's core, the current test the current epoch's core; both divide by the current core's stake | `processJustificationAndFinalization_withParticipation`, `stepJustifies_withParticipation_iff` |
+| `get_core_target_balance`, pq/beacon-chain.md:1384-1391 | the target flags of the epoch's core | `getCoreTargetBalance_withParticipation` |
+| `get_total_core_balance`, pq/beacon-chain.md:1372-1376 | no flag | `getTotalCoreBalance_withParticipation` |
+| `get_attestation_score`, pq/fork-choice.md:345-365 | the unslashed current core of the state it is given | `Store.getAttestationScore_withVotes` |
+| `calculate_committee_fraction`, pq/fork-choice.md:375-384 | no vote: `calculateCommitteeFraction` takes a state and no store | none needed |
+| `is_head_weak`, pq/fork-choice.md:391-416 | the score reads the unslashed justified core; the extra weight reads the justified core's members in the head's committees, which come from the state after the head | `Store.isHeadWeak_withVotes` |
+| `compute_committee_weight_between_slots`, pq/fork-choice.md:499-529 | no vote | `Store.computeCommitteeWeightBetweenSlots_withVotes` |
+| `get_node_support_between_slots`, pq/fork-choice.md:452-488 | the unslashed members of the balance source's core in the committees | `Store.getNodeSupportBetweenSlots_withVotes` |
+| `get_equivocation_score`, pq/fork-choice.md:536-565 | the members of the balance source's core in the committees | `Store.getEquivocationScore_withVotes`, `Store.getEquivocationScoreOf_withVotes` |
+| `get_current_target_score`, pq/fork-choice.md:575-604 | the unslashed members of the pulled-up head state's core, with the same target | `Store.getCurrentTargetScore_withVotes` |
+
+The justification theorems ask for two things of the two flag lists, through `TargetFlagsAgree`.
+Each attesting-set member, core or orbit, has an entry in both or in neither, because EthLib indexes the flags of every member before it keeps the core (altair/beacon-chain.md:408-412 at ff59f2288 does the same).
+The timely target flag agrees at each core member that is registered and unslashed, since a slashed or missing member reads the same in both.
+Equal lengths plus target-bit agreement on the whole core imply the new premise (`TargetFlagsAgree.of_size`); equal lengths are not needed.
+`Store.getAncestor_congr_blocks` shows that a walk to an ancestor reads only the blocks, with the error equal too.
+
+### No theorem at the head
+
+These theorems are not composed into a theorem about the head.
+`get_slot_committee` calls `get_head` (pq/fork-choice.md:433 at ff59f2288), and the pulled-up head state and the current target also follow the head.
+EthLib takes the head as an argument, and `Store.onFastConfirmation` computes it once with `getHead`, which reads the votes of the justified state's core.
+Votes can move the head, and with it the committees and the states that these functions read.
+So the fast-confirmation theorems above fix the head, and a theorem that the derived inputs stay the same is a separate step.
+
+### The test of justification
+
+Let `I` be one effective balance increment, `B` the raw stake of the current core with its slashed members, and `V` the raw stake of the tested epoch's core members that are unslashed and have the timely target flag.
+After the genesis skip, with its reads successful, the test is `3 * max(I, V) ≥ 2 * max(I, B)` (`stepJustifies_iff_stake`).
+It is stated about the test, `StepJustifies`, and not about a justification bit that may have shifted into place.
+
+```text
+stepJustifies_iff_stake : StepJustifies state recent ↔ GENESIS_EPOCH + 1 < getCurrentEpoch state ∧
+  2 * max I (coreStake state now) ≤ 3 * max I (coreTargetStake state pq tested_epoch tested)
+stepJustifies_iff_of_two_increments_le (2 * I ≤ B) : … ↔ late ∧ 2 * B ≤ 3 * V
+stepJustifies_iff_of_coreTargetStake_eq_zero (V = 0) : … ↔ late ∧ 2 * B ≤ 3 * I
+stepJustifies_iff_of_coreTargetStake_eq_zero_of_aligned (V = 0) (EffectiveBalancesAligned state) (0 < I) :
+  … ↔ late ∧ B < 2 * I
+```
+
+With no target stake, the test passes exactly when `2B ≤ 3I`.
+The form `B < 2I` needs effective balances that are whole increments: with `I` = 1 ETH and one core member at 1.6 ETH, `B < 2I` holds but the test fails, since 3.2 ETH > 3 ETH.
+`process_effective_balance_updates` writes whole increments, and the aligned form takes `EffectiveBalancesAligned` as a premise.
+
+### Known divergences: members outside the registry
+
+`get_attestation_score` and `calculate_committee_fraction` read `state.validators[index].slashed` for each core member (pq/fork-choice.md:350 and 379 at ff59f2288), which raises for an index outside the registry.
+`unslashedBalancesOf` leaves such an index out instead.
+The two agree when every attesting set is in the registry: `mem_unslashedBalancesOf_core_iff` shows that then each core member names a validator, and that the list holds exactly the unslashed core members.
+
+`get_unslashed_participating_indices` reads the slashed flag only of the members whose flag is set (altair/beacon-chain.md:408-414 at ff59f2288).
+EthLib's step reads the validator of every member, whatever its flag.
+Take a constructed state with core {0}, orbit {1}, a registry that holds only validator 0, and flag lists of length 2.
+Flipping only the orbit member's timely target flag makes the spec succeed with the flag unset and raise with it set, while EthLib raises in both cases.
+So the justification theorems state an equality of the EthLib reads, which holds there too.
+With every attesting-set member in the registry (`AttestingSetsInRange`), neither reads a missing validator, and this difference does not arise.
+The construction claims no run reaches such a state.
+
+### Statement changes after review
+
+```text
+TargetFlagsAgree
+  old: first.size = second.size ∧ ∀ index ∈ core, target flag of first = of second
+  new: (∀ index ∈ attestingSet.members, first[index]?.isSome = second[index]?.isSome) ∧
+       ∀ index ∈ core, registered and unslashed in state → target flag of first = of second
+Store.isHeadWeak_withVotes, its equivocation premise
+  old: EquivocatorsAgreeOn equivocators (InCurrentCore justified pq)
+  new: EquivocatorsAgreeOn equivocators (InCurrentCore justified pq ∧ InHeadCommittees headRoot)
+```
+
+Both premises are weaker, so each theorem that takes them is stronger.
+The first takes the state whose registry it reads; equal lengths plus target-bit agreement on the whole core imply it (`TargetFlagsAgree.of_size`).
+
+### What reads the orbit
+
+These reads include the orbit by design, and no theorem above covers them.
+
+- **Committees.** `get_beacon_committee` (phase0/beacon-chain.md:1527-1540 at ff59f2288) shuffles `get_active_validator_indices`, the core and the orbit (pq/beacon-chain.md:1303-1309).
+  `get_slot_committee` (pq/fork-choice.md:427-442) returns those committees, and the weights above keep only the core's members.
+- **The payload timeliness committee.** `compute_ptc` (pq/beacon-chain.md:1045-1066) draws from those committees.
+  `on_payload_attestation_message` (pq/fork-choice.md:120-167) records the vote of each member, and `should_extend_payload` (pq/fork-choice.md:302-322) reads them through `has_payload_vote_margin` (pq/fork-choice.md:277-291).
+  The payload votes of orbit members choose the payload by design, so no claim about the LMD weights covers them.
+- **The builder payment weight and its quorum.** `process_attestation` adds the effective balance of a same-slot attester, core or orbit, that sets a new flag, had no participation before, and votes on a payment with a nonzero withdrawal (pq/beacon-chain.md:2487-2493).
+  The quorum, `get_builder_payment_quorum_threshold` (gloas/beacon-chain.md:1474-1480), reads `get_total_active_balance` (phase0/beacon-chain.md:1576), which from PQ is the attesting set's stake.
+  `process_builder_pending_payments` (gloas/beacon-chain.md:1760) applies it, from `process_epoch` (pq/beacon-chain.md:1837).
+- **Rewards.** `get_flag_index_deltas` (pq/beacon-chain.md:1883-1922) rewards orbit flags, divides by the previous attesting set's stake (1903-1905) and scales the orbit (1916-1921).
+  `get_eligible_validator_indices` (pq/beacon-chain.md:1317-1327) includes the orbit, and `get_attester_base_reward` (pq/beacon-chain.md:1550-1559) scales the proposer reward of an orbit attestation (pq/beacon-chain.md:2480).
+  The base reward per increment (pq/beacon-chain.md:1533-1538) divides by the integer square root of `get_total_active_stake` (pq/beacon-chain.md:1351-1364), which counts every active validator, inside the attesting set or not.
+  That total differs from the attesting-set stake that `get_flag_index_deltas` divides by.
+- **The churn limits.** `get_balance_churn_limit` (electra/beacon-chain.md:764), `get_activation_churn_limit` (gloas/beacon-chain.md:1493), `get_exit_churn_limit` (gloas/beacon-chain.md:1509) and `get_consolidation_churn_limit` (gloas/beacon-chain.md:1526) read `get_total_active_balance`.
+  `get_core_entry_churn_limit` (pq/beacon-chain.md:1421-1425) is the exit churn limit.
+- **The slashing total.** `process_slashings` (electra/beacon-chain.md:1105-1107) takes `get_total_active_balance` as its total, from `process_epoch` (pq/beacon-chain.md:1834).
+
+## The upgrade to PQ drops unfinalized builder registrations (pq-orbit ab9d310cc, pq-orbit-swarm task 403)
+
+**Status: OPEN for review.**
+At `pq-orbit` [ab9d310cc](https://github.com/ethlabs-org/consensus-specs/commit/ab9d310cc46eaeaf88d643bf84853e96185a856a) the first step of `upgrade_to_pq` drops each validator and each builder registration last written after the finalized slot.
+`get_validator_pq_registrations` keeps only its derived-key test.
+`67c2e66c5` had moved the validator filter into that getter; `ab9d310cc` replaces it, so this port follows `ab9d310cc` and the filter stays one step at the top of the upgrade, as at `dcf80de99`.
+The three listed documentation commits between them (`5e6d4d8fd`, `3aa8c09c6`, `456516592`) change notes and citations only, and no EthLib citation reads the text they change.
+
+| Registration | Before ab9d310cc | From ab9d310cc |
+|---|---|---|
+| Validator, last written after the finalized slot | Unregistered: derived key, exited at the upgrade epoch | Unchanged |
+| Builder, otherwise eligible, last written after the finalized slot | Registered: its XMSS key, keeps its epochs and payments | Unregistered: derived key, withdrawable by the upgrade epoch, payments settled or cleared |
+
+### What the library mirrors
+
+- `removeUnfinalizedPqRegistrations` filters both lists; `upgradeToPq` runs its checks, then `upgradeToPqMerged config (removeUnfinalizedPqRegistrations pre)`, as before.
+- `upgradeValidatorRegistrations` is renamed `getValidatorPqRegistrations`, the name of the specification.
+- The builder readers at the upgrade keep their text and now read only finalized builder registrations; the CHANGELOG lists each with its old and new meaning.
+- **Bridge:** `upgradeToPq_eq_finalized` proves that, when every builder registration of `pre` is finalized (`BuilderRegistrationsFinalized`), the upgrade equals that of task 391, which filtered only the validator registrations.
+
+### Control
+
+`review/pq-ring/PqRing/BuilderFinalityControl.lean`, built by `lake build PqRing`: on BoundaryControl's Heze state, finalized at slot 0, builder 0 registers at slot 0 and builder 1 at slot 1.
+`unfinalized_builder_exited`: after any successful upgrade builder 0 has no withdrawable epoch and builder 1 is withdrawable at the upgrade epoch, 10; `unfinalized_builder_exited_exists` shows such an upgrade.
+Before this change the filter kept builder 1's registration, so builder 1 kept `FAR_FUTURE_EPOCH` and the statement was false.
+The state is constructed, not a run from genesis.
+
+### Known answers
+
+At ab9d310cc the pyspec tests of the eleven kept fork cases, the three Heze `builder_pq_registration_request` cases and the new `fork_drops_unfinalized_builder_registrations` pass.
+The fork cases there also carry later rules of the line that EthLib does not mirror yet.
+So `ab9d310cc` is the new case's test and patch pin, and `dcf80de99` its generation base: its bytes come from `dcf80de99` with the change of `ab9d310cc` applied, where the eleven kept cases regenerate byte for byte (`tests/consensus/pq/README.md`, `tests/sources.toml`).
+`lake exe known-answers` agrees on all 54 reference cases, the new one included.
+
+### The ring model reads the filtered state (pq-orbit-swarm task 421)
+
+**Status: OPEN for review.**
+When this port landed, `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) read the Heze state's validator and builder registrations with no finality filter, as it did before for validators.
+A late write of an otherwise eligible registration could change the specification's output and not the model's.
+pq-orbit-swarm task 421 closes that gap.
+
+**What changes in the model.**
+`upgradeToPqRing` now runs the checks of `upgradeToPq`, the epoch and then the finalized slot (`compute_start_slot_at_epoch`, fork.md:353 at ab9d310cc).
+Then it binds `removeUnfinalizedPqRegistrations pre`, the library's filter, not a copy, and every reader reads that state.
+Those readers are `computeValidators`, `computeBuilders`, the two builder payment functions and the base `upgradeToPqMerged`.
+The ring's `computeBuilderPendingPayments` and `computeBuilderPendingWithdrawals` now delegate to the library's through `transition`, which maps the library's errors to the ring's.
+So the two payment functions test `isRegisteredBuilder`, which reads `get_builder_pq_registrations` (fork.md:76–87).
+All three builder readers now delegate to the library; the ring's `computeBuilders` already returned the library's pure `Builders` value.
+The ring's `paymentBuilder` is gone.
+
+**What the review found.**
+- The gap above: the validator, builder and payment readers read the unfiltered state.
+- Found by task 421: the ring's base `upgradeToPqMerged config pre` read the unfiltered state too.
+  So the model's pending deposits, its carried registration lists, the library's attesting sets and the redrawn PTC window came from unfiltered registrations.
+  A deposit for a validator with a late registration took that registration's key in the model and the derived key in the library.
+- Found by task 421: the ring did not compute the finalized slot, so it succeeded where `upgradeToPq` fails on a 64-bit overflow of that slot.
+  That needs a finalized epoch of at least `2^59` on mainnet; `PqFinalizedNotAhead` rules it out on runs.
+- The payment readers tested raw builder registration keys, not `get_builder_pq_registrations`.
+  So a builder whose only registration named its derived key was exited by the model's `computeBuilders` while its payments were kept and never settled.
+
+**Statements that change.**
+Write `F pre` for `removeUnfinalizedPqRegistrations pre`.
+Each statement keeps its hypotheses, with `pre` replaced by `F pre`; no premise is added.
+The build checks each one.
+
+```text
+upgradeToPqRing (Model.lean), a definition:
+  old: reads pre; fails only where the epoch, the ring steps or upgradeToPqMerged config pre fail
+  new: also fails on a 64-bit overflow of the finalized slot, as upgradeToPq does; then reads F pre everywhere
+computeBuilderPendingPayments, computeBuilderPendingWithdrawals (Model.lean), definitions:
+  old: a builder is registered when any raw builder registration names its key
+  new: transition of the library's functions, so a builder is registered when isRegisteredBuilder holds
+upgradeToPqRing_cases:
+  old: Ring.computeValidators config pre = .ok r.beacon.validators.data ∧ …
+  new: Ring.computeValidators config (F pre) = .ok r.beacon.validators.data ∧ …
+upgradeToPqRing_keyOf (U4.2):
+  old: keyOf r.beacon i = hezeKeyOf pre i
+  new: keyOf r.beacon i = hezeKeyOf (F pre) i
+carried_keys_agree_ring (U4.5):
+  old: … ↔ hezeKeyOf pre₁ i = hezeKeyOf pre₂ i
+  new: … ↔ hezeKeyOf (F pre₁) i = hezeKeyOf (F pre₂) i
+cohortKey_kept (K1):
+  old: keyOf s i = hezeKeyOf pre i
+  new: keyOf s i = hezeKeyOf (F pre) i
+upgradeLegacy_registeredKey:
+  old: (notLegacy : ¬ upgradeLegacy pre i) : ∃ reg ∈ getValidatorPqRegistrations pre, …
+  new: (notLegacy : ¬ upgradeLegacy (F pre) i) : ∃ reg ∈ getValidatorPqRegistrations (F pre), …
+upgradeToPqRing_exited (the base of K0):
+  old: LegacyExited (upgradeLegacy pre) (getCurrentEpoch pre) r.beacon
+  new: LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) r.beacon
+upgrade_legacy_not_active:
+  old: (segment : KChain r.beacon s (upgradeLegacy pre) L)
+  new: (segment : KChain r.beacon s (upgradeLegacy (F pre)) L)
+accountable_safety_from_upgrade (AccountableSafety.lean):
+  old: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy pre) Lᵢ)
+  new: (branchᵢ : KChain r.beacon sᵢ.beacon (upgradeLegacy (F pre)) Lᵢ)
+```
+
+`upgradeToPqRing_eligibilityOf`, `upgradeToPqRing_finalized`, `upgradeToPqRing_epoch` and `upgrade_depositKey` keep their text; they now take the filtered upgrade's output, and their conclusions read no registration.
+U4.5 still compares the two tips' keys; both upgrades now drop the late writes.
+That tips which agree on finality give each index the same key, or the derived key on one of them, is not claimed here: it is the first step of the `PqInSharedPrefix` follow-up.
+
+**Agreement with `upgradeToPq` on the crossing** (`review/pq-ring/PqRing/Upgrade.lean`).
+- `upgradeToPqRing_agrees (ok : upgradeToPqRing config rc pre = .ok r) : ∃ post lookahead, upgradeToPq config pre = .ok post ∧ r.beacon = { post with proposerLookahead := fun _ => lookahead }`.
+  The ring's beacon state is the library's post-state in every field but the proposer lookahead, which the ring draws itself.
+  It rests on `computeValidators_ring_eq`: the ring's `compute_validators` and the library's give the same validators when both succeed.
+- `upgradeToPq_keyOf (ok : upgradeToPq config pre = .ok post) (i) : keyOf post i = hezeKeyOf (F pre) i`, U4.2 on `upgradeToPq` with no ring premise.
+- `upgradeToPq_exited (ok : upgradeToPq config pre = .ok post) : LegacyExited (upgradeLegacy (F pre)) (getCurrentEpoch pre) post`, the base of K0 on `upgradeToPq`.
+- `hezeKeyOf_removeUnfinalized_processParentPqRegistrations` (`HezeKeys.lean`) is the payload step of U4.5 on the filtered states.
+  The old `hezeKeyOf_processParentPqRegistrations` stays, on the unfiltered states.
+
+**Control.** `review/pq-ring/PqRing/RingFinalityControl.lean`, built by `lake build PqRing`: `ring_unfinalized_builder_exited` says that after any successful ring upgrade of BuilderFinalityControl's `hezeBuilders`, builder 0 has no withdrawable epoch and builder 1, registered one slot after the finalized slot, is withdrawable at 10, the upgrade epoch.
+It follows from `upgradeToPqRing_agrees` and `unfinalized_builder_exited`; on the ring model before task 421 builder 1 kept `FAR_FUTURE_EPOCH`, so the statement was false.
+The kernel does not reduce the ring upgrade (`decide +kernel` gets stuck), so the control has no kernel-checked witness that the upgrade succeeds.
+An executable check in the same file stands in: a `#guard_msgs` around a compiled `#eval` fails `lake build PqRing` unless the ring upgrade of `hezeBuilders` succeeds with withdrawable epochs `FAR_FUTURE_EPOCH` and 10.
+It is a regression test of compiled code, not a kernel witness.
+
+## The drift-weighted core churn raises the pin's core charge (pq-orbit 5f07d0fe8, pq-orbit-swarm task 396)
+
+**Status: ported and landed (EthLib PR 185); cross-family review clean.**
+At `pq-orbit` 5f07d0fe8 (head 8474b4377) a core member stays while it is active, and a departure no longer funds entry.
+Entry is charged by quorum drift against `get_core_entry_churn_limit`, which is now the exit churn.
+The port is exact, and it costs fast confirmation: the pin's core charge grows, and on the Threshold row the deep pin stops confirming at depth 37, not 40.
+The sections below give the rule, what Lean proves of it, the readers it changes, and the pin rows old → new.
+
+### The rule
+
+`compute_core_indices_and_update_churn` (`computeCoreIndicesFrom`):
+
+- keeps each previous core member that is active at the epoch (`is_active_validator`);
+- during a leak with a non-empty core, admits no one and leaves `core_entry_balance` unchanged;
+- otherwise takes the budget `core_entry_balance + get_core_entry_churn_limit` and walks the target's entrants in rank order (`walkCoreEntrants`);
+- charges a free seat the entrant's effective balance, and a displacement that plus twice the effective balance of the last-ranked staying member, which leaves (`coreEntrantCost`);
+- stops at the first entrant whose cost exceeds the budget left, keeps the leftover only while an entrant waits, and does not cut the core to `CORE_SIZE`.
+
+**Slashed stake can count in the core until it exits.**
+A slashed core member is no longer a candidate (`get_attesting_candidates` drops it), but it stays in the core until its exit epoch, as an active validator stays in Gloas.
+So the core's total stake, the denominator of the FFG test (`get_total_core_balance`), can include slashed stake for up to the exit delay that `slash_validator` books.
+The target votes, the numerator, do not: `get_core_target_balance` (`getCoreTargetBalance`) counts only unslashed participants in the core.
+So until it exits, a slashed member raises the stake a checkpoint needs without being able to supply it.
+An active slashed member can also leave before its exit epoch, when an entrant displaces it at the bottom of the rank, at the usual price.
+The reference case `slashed_core_validator_stays_until_exit_epoch` pins this.
+Before 5f07d0fe8 the slashed member left at the next update, and its balance funded the entry budget.
+
+`get_core_entry_churn_limit` returns `get_exit_churn_limit`.
+The weak subjectivity churn counts exits at 2/3, activations at 1/3, consolidations at 1 and core entry at 1/3 (`gloasWeightedChurn`).
+At 33.7M ETH of active stake the PQ period is 1,291 epochs with an empty orbit and 775 epochs with a full orbit, against 1,150 and 705 before (`EntryCredit.mainnet_period`).
+
+### What Lean proves
+
+- **The walk's spend is exact** (`walkCoreEntrants_spec`): `budget = left + Σ EB(admitted) + 2 · Σ EB(displaced)`, with no more displacements than admissions.
+- **The spend inequality** (`computeCoreIndicesFrom_leaves`), which pq-orbit-swarm tasks 374 and 380 read:
+
+  ```text
+  Σ EB(admitted) + 2 · Σ EB(displaced) + core_entry_balance(after) ≤ core_entry_balance(before) + get_core_entry_churn_limit
+  ```
+  In a leak with a non-empty core, nothing is admitted or displaced and the state is unchanged.
+- **Members leave only at their exit epoch or by a priced displacement** (`computeCoreIndicesFrom_leaves`): a previous member that the new core lacks is no longer active at the epoch, or the walk displaced it.
+  Each displaced member weighs at most an entrant admitted in the same update (`computeCoreIndicesFrom_cut`).
+- **An entrant displaces only while a member stays** (`walkCoreEntrants_ne_emptyCore`): with the entrants within `CORE_SIZE`, the walk never reads the last member of an empty list.
+- **The core stays within its seats** (`computeCoreIndicesFrom_bounds`): `|core| ≤ max CORE_SIZE |previous core|`, so `Run.attestingSetsSized` keeps `|core| ≤ CORE_SIZE` on every run.
+- **The carry stays below three caps** (`computeCoreIndicesFrom_bounds`): if every effective balance that the update reads is at most `B`, then `carry < 3 · B ∨ carry = 0` is kept.
+  Along a run, `CoreEntryWithin` takes `B = MAX_EFFECTIVE_BALANCE_PQ`.
+  Since pq-orbit c49bb00df every effective balance is at most `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+  Whichever of tasks 392 and 396 lands second instantiates `B` there, giving `3 · MAX_EFFECTIVE_BALANCE_ELECTRA`, and deletes the old leak cap.
+  The bound reads `B` only through `effectiveBalanceAt`, so the cap read in `getCoreRank` stays with task 392.
+
+The old entry loop `updateCore` stays as the rule before 5f07d0fe8, since the `review/pq-ring` model reads it; `computeCoreIndicesFrom_eq_updateCore` goes, because the two rules no longer agree.
+The reference cases of 8474b4377 replace EthLib's seven cases of the old rule; each control in CHANGELOG fails on the old rule.
+
+### A ranked core update is ordered (pq-orbit-swarm task 410)
+
+**Status: new lemmas, no statement change; cross-family review pending.**
+A *ranked* update passes the early return of an inactivity leak with a non-empty retained core.
+For one successful ranked update (`CoreDisplacementOrder.lean`, on `computeCoreIndicesFrom_ranked`, shared with task 411):
+
+- **No target incumbent is displaced** (`coreUpdate_displaced_not_mem_target`): a retained member that leaves the core is outside the target, `coreTarget`.
+- **Rank order** (`coreUpdate_admitted_rankLt`): each admitted entrant ranks before each displaced member at the epoch, so it weighs at least as much in the update's input state.
+- **Stake in the selection state** (`coreUpdate_stake_retained_le`): the new core's effective-balance stake is at least the retained core's, both read in the update's input state.
+  **This is not a bound across epochs.** Exits and balance changes can still lower core stake from one epoch to the next.
+- **Between and fixpoint** (`coreUpdate_core_between`, `coreUpdate_retained_mem_target_of_short`, `coreUpdate_core_eq_target`): the new core holds the target's retained members and lies in the retained core and the target.
+  A target shorter than `CORE_SIZE` holds every retained member.
+  When every entrant is admitted, the new core is the target as a set. That equality reads `|retained| ≤ CORE_SIZE`, which `Run.attestingSetsSized_of_lt` gives on a run from before PQ.
+- **Entrants** (`coreUpdate_admitted_facts`): each admitted entrant is active at the epoch, not slashed and not exiting in the input state.
+
+The leak's early return keeps the previous order without ranking or admitting, and is excluded. The upgrade's copy of one core into two epochs is a separate algorithm.
+Controls (`review/pq-ring/PqRing/CoreDisplacementOrderControl.lean`): an executable check of the real update on a constructed state, which displaces exactly its last-ranked member for an entrant that outranks it. A list model of the walk where popping the best-ranked member breaks the first three properties, never displacing breaks the fixpoint, and admitting exiting candidates breaks the last.
+
+### The readers of "a core member is a candidate"
+
+`computeCoreIndicesFrom_spec` now says a core member is a candidate, or a member of the previous core, read by `getAttestingSet` at the epoch before, that is in the registry and active at the epoch.
+`computeAttestingSet_spec` says that a set member is a core member or a candidate.
+Each reader was checked for a use of "core members are unslashed":
+
+| Reader | Uses | Unslashed used? | Now |
+|---|---|---|---|
+| `processAttestingSetUpdate_spec` (AttestingSetUpdate) | members active and in the registry | no | statement kept; the active-member branch supplies it |
+| `computeUpgradeAttestingSet_spec` (UpgradeAttestingSets) | members are candidates | no | statement kept; the upgrade core is filtered by the candidates |
+| `written_live` (PinBridgeBound, private) | written members active and unslashed | **yes** | restated to written members outside the core read, which are entrants and so candidates; its only reader, `event_mem_envelope`, applies it to admitted keys, so no public statement changes |
+| `PinBridge.native_credits_le_removed` (PinBridgeBound) | a key is credited once per branch, through `written_live` | **yes** | the bound becomes twice the removed stake: a slashed member stays and both updates of a branch can credit it. Example: a member of the split's next core (epoch c + 1), already slashed, with its exit at c + 3 and no displacement; both reads see it slashed, the c + 2 write keeps it, and each update credits its unchanged positive effective balance |
+| AttestingKept (2), RingHolds, CandidateDraws, AttestingSetsSized, AttestingSetsCounted, OrbitSizes, CoreChain, CoreWindow (2), AttestingSetUpdateTotal, UpgradeAttestingSets (`AttestingSetsTagged`) | the state frame and the written epoch only | no | unchanged |
+| Invariants, Frames, ValidatorStep, BalanceNotRaised (2), ActiveKept, RegistryLifecycle (2), SyncCommitteeProvenance, EpochExits | the state frame only | no | unchanged |
+
+### The pin's core charge grows
+
+**This is a real cost to fast confirmation, not to safety.**
+The pin's core term is `b = o + d · c`, with `o` the opening bank and `c` the core entry churn per epoch.
+Both grow under 5f07d0fe8: the bank is below three caps, and the churn is the exit churn.
+The charge is sound; a larger charge means fewer calls confirm.
+
+| Term on mainnet, PQ cap 8,192 ETH | Before 5f07d0fe8 | From 5f07d0fe8 |
+|---|---:|---:|
+| `o`, opening bank | 8,192 ETH | 3 · 8,192 = 24,576 ETH |
+| `c`, `pinCoreChurn_mainnet` | 512 ETH | 2,048 ETH |
+| `pinCoreCharge` depth 4, empty cohort | 251,904 ETH | 364,544 ETH |
+| `pinCoreCharge` depth 2, empty cohort | 203,776 ETH | 301,056 ETH |
+| `pinCoreCharge` depth 4, 32 × 2,048 ETH cohort | 710,656 ETH | 823,296 ETH |
+| `pinDeepCoreCharge` `6 · b` at depth 40 | 172,032 ETH | 638,976 ETH |
+
+**The rows below are interim, superseded by the Electra-cap rows when task 392 lands.**
+They price the 8,192 ETH cap, which pq-orbit dropped at c49bb00df; the 34.8M ETH rows cannot be reached under the Electra cap.
+`pin_allowance.py`, `joint.py` and `deep_pin2.py` read `OPENING` and `CORE_CHURN` from `pin_allowance.py`; `PIN_OPENING` and `PIN_CORE_CHURN` in the environment reprice them.
+
+**The Threshold rows keep their sign.**
+
+| Threshold row, 80% | Before | From 5f07d0fe8 |
+|---|---:|---:|
+| Depth 4 (EthLib PR 69 table) | +4,662,412.853 ETH | +4,549,772.853 ETH |
+| Depth 2 (EthLib PR 69 table) | +4,805,619.211 ETH | +4,708,339.211 ETH |
+| Smallest threshold margin at 34.8M ETH | +4,449,547 ETH | **+4,336,907 ETH** |
+| The same, less the measured depth-4 state-read terms (21,120 ETH) | +4,428,427 ETH | **+4,315,787 ETH** |
+
+The smallest margin moves by the depth-4 growth of the core charge, 112,640 ETH; the depth-2 growth is 97,280 ETH.
+
+**Four modelled rows change sign, at depth 4 and 80%:**
+
+| Row | Before | From 5f07d0fe8 |
+|---|---:|---:|
+| Free seat (EthLib PR 69 table) | +38,782.148 ETH | −73,857.852 ETH |
+| Light-orbit free seat, `+ 5·F + 6·R` (`joint.py`) | +3,506.951 ETH | −109,133.049 ETH |
+| 34.8M ETH, whistleblower reward 0, `+ 5·F + 6·R`; assumes the rejected improvement 17 | +8,215.254 ETH | −104,424.746 ETH |
+| 34.8M ETH, reward 0, 128 ETH per epoch of activations, `+ 5·F + 6·R`; assumes the rejected improvement 17 | +6,551.254 ETH | −106,088.746 ETH |
+
+At depth 2, and at 90% participation, these rows keep their sign; the quiet, 512-compounding and both-orbits rows were already negative.
+
+**These sign changes are expected, not a regression.**
+With Electra's whistleblower reward kept, the free seat already failed on pq-orbit before this port: −153,184.847 ETH at 34.8M ETH, depth 4 and 80%, with a crossover near 4.39M ETH of attesting-set stake.
+The two zero-whistleblower rows assume the rejected improvement 17.
+So nothing that confirmed on pq-orbit stops confirming at depth 4.
+
+**The only new cost on this instance is the Threshold row's deep limit.**
+Past depth 4, on the Threshold row at 80%, the last confirming depth goes from 40 to **37**: depth 40 uses 107.41% of the margin, against 98.13% before (`deep_pin2.md`).
+The free seat's deep limit goes from 5 to 4.
+`pinDeepLimit` stays 40, so depths 38 to 40 confirm nothing on the Threshold row today.
+The constant is not lowered: the charge stays sound there, no other modelled row confirms past depth 4, so lowering it would change a stated constant without confirming more, and the Electra-cap rows decide the limit again once task 392 lands.
+
+**The pq-orbit line after task 392, a projection.**
+Under the Electra cap the largest attesting set is 16,777,216 ETH and a full core is 12,582,912 ETH, so `o = 3 · 2,048 = 6,144` ETH and `c = 16,777,216 / 32,768 = 512` ETH.
+
+| Projection, Electra cap 2,048 ETH | Depth 4 core term `5 · (o + 4c)` |
+|---|---:|
+| Before 5f07d0fe8 at that cap (`o = 2,048`, `c = 128`, half the consolidation churn) | 12,800 ETH |
+| From 5f07d0fe8 (`o = 6,144`, `c = 512`) | **40,960 ETH** |
+
+The envelope and cohort terms also change under task 392, so this row is the core term only, not a slack.
+Whichever of tasks 392 and 396 lands second replaces it with the recomputed rows, headlined with a full core.
+If a Threshold row goes negative there, that task stops and reports before landing.
+
+**Recovery.** The pin's ledger still charges admissions and displacements separately, each against `b`, five times in all.
+The walk spends `Σ EB(admitted) + 2 · Σ EB(displaced)` jointly against one budget (`walkCoreEntrants_spec`), so charging that joint spend instead recovers most of the growth.
+pq-orbit-swarm task 409, after tasks 374 and 396, owns that tightening.
+
+### What the a priori drift bound's terms become
+
+`AccountableDriftBoundPq` and `CoreMembershipLaw` keep their statements here; pq-orbit-swarm task 374 restates them on the ledger above.
+Their terms over-charge under 5f07d0fe8, so the statements stay true; the reasons each one is no longer needed are:
+
+- `refillsAt` and `derivedRefills`: a slashed member no longer leaves at the next update or funds a refill; it stays until its exit epoch, which `slash_validator` books through the exit churn.
+- `slashedCoreStake`: no seat is refilled by slashed stake, so the slashed core stake at `x` funds nothing.
+- `openingRotation`: the two updates before `x` are priced by the ledger above, two more epochs of churn and the carry, below three caps.
+- `derivedDepartureRise` and `slashedDroppedKeys`: a departure's balance funds no entry, so its rise after booking moves no budget.
+- EthLib PR 160's four bypass routes (exits and consolidation sources funding displacements at weight 5, slashed members refilling their seats, the opening rotation, and late credit on departing or slashed members) all ran through `departed_balance`, which 5f07d0fe8 removes.
+
+## The consolidation line takes 160-bit leanXMSS, 40-byte keys and the 7,168 / 1,024 sizes (pq-orbit-swarm task 454)
+
+**Status: ported; cross-family review done (integrator review of fbda6780b); premises not yet witnessed, as for the statements of tasks 450, 451 and 453 that it imports.**
+
+**Premises:** not yet witnessed. The witness follow-up was requested on [pq-orbit-swarm task 438](https://github.com/ethlabs-org/pq-orbit-swarm/issues/438#issuecomment-7755117708) and is routed as follows.
+- **Closed arithmetic, no premises:** `epochConsolidationChargeCapped_mainnet`, `pinCoreCharge_mainnet_stress` and the review `mainnet_core_headroom` are evaluations decided on fixed numbers.
+- **Conditional, premises not yet witnessed:** `ChainHolds.scoredHead_pqMainnet` (`Totality/ChainRun.lean:928–939`) is not premise-free.
+  It takes `early`, `spentLe`, `holds` at `Config.mainnet`, `within` and `pq`, and its conclusion quantifies over a scored trace; only its scale, 20,512, is numeric.
+  Its application is tracked under the honest-chain group of [pq-orbit-swarm task 438](https://github.com/ethlabs-org/pq-orbit-swarm/issues/438#issuecomment-7755190673), with the stock-config caveat of pq-orbit-swarm task 436.
+- **Width controls, not yet witnessed:** the width statements keep their premises apart from widths, and their controls (`QueueOverlapControl`, `RegistrationKeysControl` and the Heze width vectors) run on constructed Heze states, not on runs from genesis.
+  Their witness on a reachable Heze state with a registration is one shared item on [pq-orbit-swarm task 440](https://github.com/ethlabs-org/pq-orbit-swarm/issues/440#issuecomment-7755199217) and [pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441#issuecomment-7755199789), taken by whichever first builds that state.
+The own-cap reads of this line keep the caveat of [pq-orbit-swarm task 439](https://github.com/ethlabs-org/pq-orbit-swarm/issues/439).
+`effectiveWithinThreshold`, from EthLib PR 200, takes `Genesis` and a `Run` to PQ as hypotheses, and those are assumed, not witnessed.
+The mechanism controls of `WithinThresholdControl` do not witness them, and `compounding_within_threshold` assumes that run.
+`Config.mainnet` and `Config.minimal` still set `PQ_FORK_EPOCH` to `FAR_FUTURE_EPOCH`, so no run under them reaches PQ.
+This port adds no proof and changes no assumption.
+Spec: `work/pq-orbit-upstream-ready` at [3cfe84014](https://github.com/ethlabs-org/consensus-specs/tree/3cfe84014b5f785fea3c65697a07b7ad7394751e/specs), which carries pq-orbit e956b70f8 (widths), fb56b74f1 (sizes) and eda0e51e7 (orbit cap).
+The width, crypto and size commits of pq-orbit-swarm tasks 450, 451 and 453 come from `work/fradamt/pq-ring` 9adabedaa as cherry-picks, each naming its source; the pq-ring branch is not merged.
+Their pq-ring PQ-FORK sections describe the same changes; this section restates them for this line.
+
+**Wire layout.** This line keeps `target_pubkey` and `sweep_threshold`, so its validator request is 198 bytes, not pq-ring's 148:
+
+```text
+old: ValidatorPQRegistrationRequest = source_address (20) | source_pubkey (48) | pq_data (72) | target_pubkey (48) | sweep_threshold (2)   190 bytes
+new: ValidatorPQRegistrationRequest = source_address (20) | source_pubkey (48) | pq_data (80) | target_pubkey (48) | sweep_threshold (2)   198 bytes
+old: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48) | pq_data (36)                                               104 bytes
+new: BuilderPQRegistrationRequest   = source_address (20) | builder_pubkey (48) | pq_data (40)                                               108 bytes
+```
+
+Self-registrations are unique in their first 40 bytes (`pqKey`), a consolidation must send all 80 bytes zeroed (`PQData`'s zero), and the upgrade splits the data at byte 40.
+Requests read an XMSS key as `pubkey[8:]`, and a deposit's VRF root is `signature[:40]`.
+This line's own sites read the named widths `PQData`, `XMSSPubkey` and `VRFRoot`: the MassConsolidation modules (Admission, Cancellation, Queue, RegistrationOrder, Deposits, CursorSlots), SweepThresholds, Invariants, ExitedRequests, the upgrade merge's legacy set and `RegistrationKeysControl`.
+
+**Restated statements, old → new.** Each keeps its logical shape; only binder widths, prefix lengths and extract offsets change.
+
+| Statement | Old | New |
+|---|---|---|
+| `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` (`ValidatorKeysPq`) | 36-byte keys; request form 12 zero bytes then the key | 40-byte keys; 8 zero bytes then the key |
+| `isLegacyPubkey_requestPubkey` (`ValidatorKeysPq`) | the first 12 bytes are the prefix | the first 8 bytes are |
+| `upgradePqKeys_xmssPubkey`, `upgradePqData_eq_some` (`ValidatorKeysPq`) | 72-byte data, key bytes 0 to 35 | 80-byte data, key bytes 0 to 39 |
+| `requestPubkey_requestXmssPubkey`, `Validator.not_legacy_of_keysAt`, `Validator.pubkey_beq_of_keysAt` (`LegacyRequests`), `Run.pubkey_beq_of_keysAt` (`RunKeysAt`) | request form of `pubkey[12:]`, the last 36 bytes | of `pubkey[8:]`, the last 40 bytes |
+| `Shake256Collision` (`DepositBinding`) and its readers | 36 SHAKE256 output bytes agree | 40 output bytes agree (`shake256Bytes40`) |
+| `validatorPqKeys`, `processValidatorPqRegistrationRequest_keys_nodup` (`PqRegistrations`) | distinct 36-byte keys among self-registrations | distinct 40-byte keys |
+| `size_encodeSignature` (`SingleTreeSigner`) | 1,894 bytes | 2,264 bytes |
+| `addValidatorPq_notLegacy` (`review/pq-ring/PqRing/Keys.lean`) | VRF root `signature.extract 0 36` | `extract 0 40` |
+| `upgradeLegacy_registeredKey` (`review/pq-ring/PqRing/Upgrade.lean`) | key `pqKey ++ pqData.extract 36 72` | `++ pqData.extract 40 80` |
+| MassConsolidation `admits`, `step` and their lemmas, `upgradePqKeys_some_pubkey` | `pqData : Vector UInt8 72`, zero `replicate 72 0` | `pqData : PQData`, zero `replicate 80 0` |
+
+**Full signature inventory, old → new.** Every public declaration whose signature text changes between 2897d2252 and the width-only head c801c8942 is listed here, 134 in all, grouped by identical change.
+The table above gives the statement-level reading of some of them.
+The same comparison against task 405 (75f5eb4f5), EthLib PR 212 (74a693798) and PR 200 (e632a04b4) adds three:
+- `enqueue_step_orders_differ`, from PR 212's side;
+- `requestVrfRoot`, from 405's side;
+- `pinCoreChurn_mainnet`, 512 → 2,048 ETH. That one is 405's own change, already at 75f5eb4f5, not this port's.
+
+| Change | Declarations |
+|---|---|
+| Types | `XMSSPubkey` and `VRFRoot`: `Vector UInt8 36` → `Vector UInt8 40`; `PQData := Vector UInt8 80` is new; `XMSS_DEPOSIT_PREFIX`: `Vector UInt8 12` → `Vector UInt8 8`; `XMSS_SIGNATURE_SIZE` 1,894 → 2,264; `VRFProof` elements 36 → 40 bytes |
+| Container fields | `Validator.xmssPubkey`, `Builder.xmssPubkey`, `VoluntaryExitRequest.pubkey`, `ValidatorPreregistrationRequest.pubkey`, `BuilderPreregistrationRequest.pubkey`, `BuilderPQRegistrationRequest.pqData`, `BuilderPQRegistration.pqData`: `Vector UInt8 36` → `XMSSPubkey`; `Validator.vrfRoot`: → `VRFRoot`; `ValidatorPQRegistrationRequest.pqData`, `ValidatorPQRegistration.pqData`: `Vector UInt8 72` → `PQData` |
+| Key derivations, `Vector UInt8 36` → `XMSSPubkey` or `VRFRoot` | `computeDepositPubkey`, `computeLegacyXmssPubkey`, `computeValidatorDepositPubkey`, `requestXmssPubkey` (now `extract 8 48`), `requestPubkey` (argument), `computeDepositVrfRoot` (now `signature.extract 0 40`), `computeLegacyVrfRoot`, `requestVrfRoot`, `Validator.zeroKey`, `findValidatorByXmssPubkey`, `findValidatorByPubkey_requestPubkey`, `validatorPqKeys`, `depositRecordKeys`, `validatorKeyFields`, `Validator.keyFields`; `pqKey`: `Vector UInt8 72 → Vector UInt8 36` → `PQData → XMSSPubkey` |
+| Signed messages, `Vector UInt8 36` → `Vector UInt8 40` | `pqSigningMessage`, `leanXmssVerify`, `xmssSign`, `computeVrfSecret` (stride 40), `computeVrfLeaf`, `leanXmssVerify_eq_verify`, `leanXmssVerify_xmssSign` |
+| leanXMSS single tree, 72 → 80 chains, 1,894 → 2,264 bytes | `Message`, `ChainIndex`, `codeword?`, `digits`, `leafHash`, `oneTimeSign`, `wotsSecrets`, `signatureBytes`, `size_encodeSignature` |
+| Registry adders, explicit binders `xmssPubkey`, `vrfRoot` → `XMSSPubkey`, `VRFRoot` | `addValidatorToRegistry`, `addValidatorToRegistryAltair`, `getValidatorFromDeposit`, `addBuilderToRegistry` |
+| Their readers, implicit `{xmssPubkey vrfRoot}` → `XMSSPubkey`, `VRFRoot` (42) | `funding_registration`, `addValidatorToRegistry_keeps`, `_kept`, `_balance`, `builderFrame_addValidatorToRegistry`, `activeStep_addValidatorToRegistry`, `isActiveValidator_getValidatorFromDeposit`, `activatedEligible_addValidatorToRegistry`, `appendedEligible_addValidatorToRegistry`, `assignedEligible_getValidatorFromDeposit`, `EligibleKept.of_exitAtOnce`, `earliestLe_addValidator`, `addValidatorToRegistry_history`, `_pendingConsolidations`, `frame_addValidatorToRegistry`, `addValidatorToRegistryAltair_eth1`, `addValidatorToRegistry_eth1`, `_pendingDeposits`, `_push`, `_size_lt`, `_slot`, `_validator`, `_validators_eq_push`, `applyPendingDeposit_of`, `balanceSum_addValidatorToRegistry_le`, `balancesMatch_addValidatorToRegistry`, `balancesMatch_addValidatorToRegistryAltair`, `exitAtOnce_spec`, `addValidator_departureQueues`, `payloadInputs_addValidatorToRegistry`, `writesRegistry_addValidatorToRegistry`, `setsKept_addValidatorToRegistry`, `addValidatorToRegistry_exists_ok`, `_matches`, `getValidatorFromDeposit_effectiveBalance_le`, `addValidatorToRegistry_potential`, `activeTotal_addValidator_le_input`, `effectiveBalanceSum_addValidatorToRegistry_le`, `flagsBelow_add`; review `Ring.addValidatorToRegistry_registrations`, `Ring.addValidatorToRegistry_regsOf`, `CreatedExitedControl.createdExited_written` |
+| The same, both binders typed `XMSSPubkey` (40 bytes, as `VRFRoot`) | `getValidatorFromDeposit_thresholdAligned`, `getValidatorFromDeposit_sweepThreshold`, `Ranked.cursorKept_addValidatorToRegistry` |
+| Builder adder readers, `xmssPubkey : Vector UInt8 36` → `XMSSPubkey` | `addBuilderToRegistry_error_of_le`, `builderBalanceSum_addBuilderToRegistry`, `listsRise_addBuilderToRegistry` |
+| Upgrade data, `Option (Vector UInt8 72)` → `Option PQData` | `upgradePqData`, `upgradePqKeys` (key `pqKey`, the first 40 bytes; root `extract 40 80`), `upgradePqKeys_pubkey`, `_withdrawalCredentials`, `_effectiveBalance`, `_slashed`, `_activationEligibilityEpoch`, `_activationEpoch`, `_exitEpoch`, `_withdrawableEpoch`, `_xmssPubkey`, `upgradePqValidator_upgradePqKeys`, `upgradePqData_eq_some` (argument `PQData`); review `Ring.keyOf`, `Ring.hezeKeyOf`, `Ring.hezePqData`, `Ring.upgradePqKeys_keys_of_pubkey` |
+| Upgrade data maps, `Std.TreeMap Nat (Vector UInt8 72)` → `Std.TreeMap Nat PQData` | `upgradePqDataMap`, `computePendingDepositsWith`, `computeValidatorsWith`, `computePendingDepositsWith_eq_scan`, `computePendingDepositsWith_kept` |
+| Key lemmas, `Vector UInt8 36` → `XMSSPubkey` | `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `isLegacyPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` |
+| MassConsolidation, `Vector UInt8 72` → `PQData`, zero `replicate 72 0` → `replicate 80 0` | Admission `admits`, `admits_of_threshold_ne_zero`, `admits_slots`, `order`, `rankedRegistrations_step`, `step`, `store_refresh`; Cancellation `admits_eq_matched`, `stale_then_restore`, `step_restore`, `store_restore`, `store_stale`; Queue `enqueue_orders`, `queueExcluded_step`, `enqueue_step_orders_differ`; RegistrationOrder `reorderTargetData`, `reorderThirdData`, `step_rejected` |
+| Review controls | `RegistrationKeysControl.allKeys` (`List XMSSPubkey`), `keyData` (`PQData`); `CapCrossingControl.pqData` (`PQData`); `QueueOverlapControl.request` (`replicate 80 0`); `Ring.addValidatorPq_notLegacy` (`extract 0 40`); `Ring.upgradeLegacy_registeredKey` (`extract 40 80`); `RingConfig.mainnet` and `RingConfig.minimal` ⟨6144, 2^11⟩ → ⟨7168, 2^10⟩ |
+| Closed arithmetic | `epochConsolidationChargeCapped_mainnet`, `pinCoreCharge_mainnet_stress`, review `mainnet_core_headroom`, as in the sizes table below |
+| Conditional, scale only | `ChainHolds.scoredHead_pqMainnet`: `OrbitScaleFit` scale 10,256 → 20,512; its premises are unchanged and not yet witnessed |
+
+**Widened without a text change.** 33 public declarations already named `XMSSPubkey`, `VRFRoot`, `XMSSSignature`, `VRFProof` or `PQData` and change width with the abbreviation alone.
+They are the XMSS key and root getters (`getValidatorXmssPubkey`, `getValidatorVrfRoot`, `getBuilderXmssPubkey`, `upgradeBuilderPqData`), the honest signers of `HonestValidator` and `HonestBuilder`, the VRF tree (`vrfLeaves`, `vrfNodeHash`, `computeVrfNode`, `computeVrfRoot`, `computeVrfProof`, `hashVrfChildren`, `isValidVrfProof`, `computeVrfNode_succ`), the gossip and slashing signature checks, and `pqBlockSignature_ignores_bls`.
+None of them changes form.
+
+**Sizes and cap.** `Config.mainnet` sets `CORE_SIZE` 7,168 and `ORBIT_SIZE` 1,024, and `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` is 128 on mainnet and 16 on minimal.
+This line's charge definitions differ from pq-ring's, so its figures are re-decided here, not copied:
+
+| Declaration | Old | New |
+|---|---|---|
+| `epochConsolidationChargeCapped_mainnet` (`ConsolidationMono`) | 1,576,960 epochs (32 blocks: 1,593,344; horizon about 1.75e13 epochs) | 1,839,104 epochs (32 blocks: 1,855,488; horizon about 9.9e12 epochs, 121 million years) |
+| `pinCoreCharge_mainnet_stress` (`PinJustifiedPq`) | stress core 6,144 × 32 ETH, margin 78,643.2 ETH, below this line's charge of 155,648 ETH at depth 0 | stress core 7,168 × 32 ETH, margin 91,750.4 ETH, still below the charge at depth 0 (237,568 ETH with the task 405 charge; 155,648 ETH before it); same form, not weakened |
+| `mainnet_core_headroom` (review `PqRing.RetainedGain`) | 6,144 seats × 6,144 ETH of PQ-cap headroom = 37,748,736 ETH | 7,168 seats × 6,144 ETH = 44,040,192 ETH; same form, not weakened (pq-ring states 0 under the Electra cap, which this line does not port) |
+| `ChainHolds.scoredHead_pqMainnet` (`Totality/ChainRun`) | `OrbitScaleFit` at scale 10,256 over a 2,048-seat orbit | at 20,512 over a 1,024-seat orbit |
+
+On this line the stress core still confirms nothing at any depth.
+The tables that quote archived review scripts stay priced at 6,144 / 2,048, as their notes say.
+
+**Not here.** The overlap and activity rules are EthLib PR 212's; the core-entry drift rule, the PQ flag weights and the finality filter come with the task 405 sync. Neither the Electra cap nor the removal of the mass consolidation is ported.
 
 ## The consolidation pin moves to 60f972c2b (pq-orbit-swarm task 382)
 
@@ -51,6 +784,68 @@ The three regenerated slashing-limit block cases run separately, under `pq-slash
 - `fork_consolidation_merges_into_matching_target`, `fork_consolidation_needs_matching_pq_data_and_threshold` and `fork_merge_above_cap` have no test at 60f972c2b, so they keep their bytes from d6491af02.
 - The 19 fork cases that waited for the PTC redraw or for the consolidation design's Heze state now run, and agree.
 - Every other family runs in full, and no case is regenerated from the code.
+
+## Registrations and pending consolidations may overlap (pq-orbit-swarm task 401)
+
+**Status: two commits, which follow `work/pq-orbit-upstream-ready` 233021b4f and fe6624861.**
+
+233021b4f removes both cross-queue checks of Heze:
+- `process_validator_pq_registration_request` no longer ignores a consolidation whose source is the target of a pending consolidation;
+- `process_consolidation_request` no longer ignores a request whose target registered a consolidation into another validator, so Heze's version is Electra's again.
+
+Nothing is minted, and nothing moves to the target early. The pending source X was charged to consolidation churn when it was queued, and it holds no registration, so the upgrade gives it the withdrawable epoch `W = min(W_X, F + delay)`, or keeps `W_X` if slashed. `process_pending_consolidations` (electra/beacon-chain.md:1231–1253) reads the queue in order and reads no exit of the target:
+- a slashed X is dropped from the queue without a transfer;
+- an unslashed X stops the loop while `W > next_epoch`; once `next_epoch` reaches `W` and X's turn comes in queue order, only `min(balance, effective_balance)` of X moves to the target, and the rest stays on X.
+
+So when the target is a consolidated source S, withdrawable at F, a transfer lands on S no earlier than the epoch before `W`. S is then eligible for the sweep, which withdraws its balance in its turn, as it does a pending deposit for S; eligibility does not promise an immediate payout. `upgradeToPq_carry`, `upgradeToPq_ordered` and the source half of the queue invariant stay, which is all that task 399 reads.
+
+### Statements that change
+
+| Statement | Old → new | Why |
+| --- | --- | --- |
+| `QueueExcluded`, `QueueHolds.excluded` | a pending source holds no entry, and each entry of a pending target is a self-registration → a pending source holds no entry | The target half is lost: a pending target may now hold a consolidation entry |
+| `admits`, `step`, `admitted_registrations`, `request_rejected`, `request_accepted`, `admits_slots`, `admits_of_threshold_ne_zero`, `order`, `rankedRegistrations_step`, `step_rejected`, `request_appends`, `request_overwrites`, `request_ok_cases`, `admits_eq_matched`, `step_restore`, `registered_of_live_source` | take the queue's answer `pending` (or `pendingTarget state heze source`) → take no queue argument | The request reads no queue |
+| `enqueue` | refuses a target with a consolidation entry → never reads the target's registrations | Check B is gone |
+| `queueExcluded_step` | reads `pending.any (·.targetIndex == source)` → reads no queue | Check A is gone |
+| `ConsolidationAccepted` | has the field `free : registeredConsolidation state targetIndex = false` → has not | Check B is gone |
+
+Removed: `pendingTarget` and `registeredConsolidation`, which named the checks. They had readers in `Admission.lean`, `RegistrationOrder.lean` and `Requests.lean`, which this change rewrites. Also removed: `QueueHolds.target_self`, the target half; `registrationRequest_refused_of_queued` and `consolidation_refused_of_registered`, which stated the checks; and `enqueue_orders`, which stated that in each order of an EL request and a PQ request of its target the second request was lost. A search of EthLib, PqRing, the scripts and the bindings finds no reader of the four removed theorems outside `Queue.lean`.
+
+The new orders need not commute. `enqueue_step_orders_differ` is the control: with self-registrations of 1 and 2, the EL request `1 → 2` and the PQ consolidation `2 → 1` both queue `1 → 2`, but they end with the entry `2 → 1` in one order and without it in the other. The EL request first cancels the self-registration of 1, which the PQ consolidation `2 → 1` needs as its target's. This rules out commutation in general, not a form restricted to requests that cannot interact this way; none is stated here.
+
+No preservation lemma needed the target half: `queueExcluded_enqueue` and `queueExcluded_step` keep the source half from `cancel` and from `SourcesExiting` with the source's live exit, and `QueueRun`, `QueueOrigin`, `QueueBlock` and `QueueSlot` keep their statements.
+
+The Heze cases `process_consolidation_request__target_registered_pq_consolidation`, `process_consolidation_request__target_pq_consolidation_any_preset` and `process_validator_pq_registration_request__consolidation_pending_consolidation_target` pinned the two checks; they are regenerated from their tests at fe6624861, where they pass, and the fork case `fork_pending_consolidation_into_consolidated_source` pins task 399's case at the upgrade.
+
+**Premises:** not yet witnessed. `QueueOverlapControl` runs one request on a constructed Heze state, not a reachable one; the reachable Heze pre-states are [pq-orbit-swarm task 440](https://github.com/ethlabs-org/pq-orbit-swarm/issues/440). The constructed overlap queues `X → S` with a `0x01` target S. The EL request cannot enqueue that pair, since it requires a compounding target, so a reachable form needs S compounding; the control stays as it is until that task.
+
+### The upgrade merges a consolidation only between active validators (fe6624861)
+
+fe6624861 adds two skips to the merge loop of `process_validator_pq_registrations` (fork.md :187–195), after the threshold check and before the cap check.
+A pair now applies only when its source and its target are both active at the upgrade epoch, as EIP-7251 requires of a consolidation.
+A skipped source is unregistered, as for any consolidation that is not applied.
+
+Before, an active source could merge into a self-registered compounding target that is not yet active, which removed active stake at the upgrade without churn or the withdrawal delay.
+A pending source could also move its stake onto an active target without activation churn.
+Now pending stake cannot reach an active validator at the upgrade without activation churn, and active stake cannot leave the active set through it.
+
+`applyCappedConsolidation` reads `isActiveValidator` of both from the pass's state at `getCurrentEpoch`.
+That read equals the Heze state's: the credential switch writes only credentials and effective balances and keeps the slot (`activeAt_upgradeCredentials`), and a move rewrites only its source (`activeAt_applyUpgradeConsolidation`), which under distinct owners is no later source or target.
+
+| Statement | Old → new | Why |
+| --- | --- | --- |
+| `cappedSelect` | applies a pair when `recorded` holds for its target and the balances fit → when `eligible` holds for the pair and the balances fit | The filter reads both ends |
+| `foldlM_applyCappedConsolidation_eq_cappedSelect` | gives `cappedSelect` with `recorded t := thresholds.contains t` → with `eligible q := thresholds.contains q.2 && active q.1 && active q.2`, given that each validator not yet applied as a source reads as `active` | The two skips |
+| `appliedConsolidations_eq_cappedSelect`, `mem_appliedConsolidations_iff` | the target is recorded and the balances fit → also `activeAt pre source` and `activeAt pre target` | The two skips |
+| `applyCappedConsolidation_ok` | the applied case gives the threshold → also both validators read active | The two skips |
+
+`cappedSelect_eq_append`, `cappedSelect_append`, `cappedSelect_filter`, `cappedSelect_perm_of_filter`, `mem_cappedSelect_iff` and `foldlM_applyCappedConsolidation_interleave` keep their form, with `eligible` in place of `recorded`.
+
+The control is `PqRing.ActiveMergeControl`, on a constructed minimal Heze state at epoch 10.
+`pending_skipped` checks that the pass skips a source whose activation epoch is 20 into an active compounding target, and it fails without the two skips.
+`active_applied` checks that an active source applies.
+
+**Premises:** not yet witnessed. The control runs one pass of the merge loop on a constructed Heze state, not a reachable one; the reachable Heze pre-states are [pq-orbit-swarm task 440](https://github.com/ethlabs-org/pq-orbit-swarm/issues/440).
 
 ## The validator registration request follows the predeploy record order (pq-orbit-swarm task 388)
 
@@ -214,7 +1009,7 @@ The library mirrors the loops as `upgradeCredentials`, `applyCappedConsolidation
 
 `processValidatorPqRegistrations_sweepThresholdsWithin` proves each returned threshold in range on a Heze state whose effective balances are whole increments at most `MAX_EFFECTIVE_BALANCE_PQ`. Along a run, `Run.sweepThresholdsWithin` reads that from the invariant and from the cap law `Run.effectiveBalance_le_capBoundAt`, on the Heze state before the upgrade only.
 This is the premise of `computeValidators_sweepThresholdsWithin` that stage 1 of task 395 leaves to this part, so `Run.sweepThresholdsWithin` keeps its statement and takes no new premise.
-The readers that stage 1 specializes to the empty map read `registrationThresholds (removeUnfinalizedRegistrations pre)` instead; CHANGELOG lists each one.
+The readers that stage 1 specializes to the empty map read `registrationThresholds (removeUnfinalizedPqRegistrations pre)` instead; CHANGELOG lists each one.
 
 `Ranked.mergeConsolidationRegistrations_credentials` now states that byte 0 stays or turns `0x01` into `0x02`, and that bytes 3 to 31 stay: a registered `0x01` validator at the minimum threshold keeps `0x01`, so the old conclusion that every registered validator ends compounding is false. `Ranked.mergeConsolidationRegistrations_ownCap` is removed; `Ranked.processValidatorPqRegistrations_thresholds` proves each returned threshold at least its validator's effective balance, and the own cap reads the field in task 395, stage 2.
 
@@ -324,6 +1119,48 @@ A switch to compounding credentials raises a cap from `MIN_ACTIVATION_BALANCE` t
 - `capped_upgradeToPq`, `upgradeNext_capped`, `upgradeNext_shaped`, `processUpgrades_shaped` and `stateTransitionAcross_shaped` drop `registered`: the upgrade's cap proof no longer reads the registrations.
 - `PqRing.ReservedCrossingControl` is restated against the field: see [the reserved replay entry](#the-reserved-replay-of-a-slots-upgrades-stops-at-the-pq-crossing).
 
+## From PQ every effective balance is within its own cap, and no threshold falls (pq-orbit-swarm task 398)
+
+**Status: proved, along a run from genesis, on every preset with `CapOrder`.** It supersedes the liveness filter and the alignment premise of the next section.
+
+At 60f972c2b (spec text of 88a61e5f2) `get_max_effective_balance` returns `sweep_threshold` for compounding credentials (pq/beacon-chain.md:1265–1273), and effective-balance updates clamp to it.
+The upgrade sets each registered threshold to `max(threshold, effective_balance)` after a merge target takes its rounded balance (fork.md :194–203), and every other validator takes the default threshold, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+Nothing after the upgrade writes a threshold.
+
+### What the base already gave
+
+- `SweepThresholdsFloored` and `SweepThresholdsBounded` (pq-orbit-swarm task 395): every threshold lies in `[MIN_ACTIVATION_BALANCE, MAX_EFFECTIVE_BALANCE_PQ]`.
+- `CapStep.capped`: `effective_balance ≤ capBoundAt`, which for a compounding validator from PQ is `max(sweep_threshold, MAX_EFFECTIVE_BALANCE_ELECTRA)`, so not the threshold alone.
+- `CapStep.live`: the own-cap bound for validators that had not exited, on aligned presets. Its upgrade case already covered every validator, and no step case read the alignment premise or used liveness except to pass the premise on.
+
+### What changes
+
+| Statement | Old → new | Why |
+| --- | --- | --- |
+| `LiveCapped` → `OwnCapped` | from PQ, every validator that has not exited is within its own cap → every validator is | At 60f972c2b the upgrade leaves no validator above its cap, exited or not; d6491af02's unregistered `0x02` case (next section) no longer arises |
+| `CapStep.live` → `CapStep.own` | takes `MaxEffectiveBalancesAligned preset` and carries `LiveCapped` → takes no alignment premise and carries `OwnCapped` | No case read alignment; the cap is the stored field, not a decoded count |
+| `effectiveFall_le_of_scales_risers`, `effectiveFall_le_of_scales`, `effectiveFall_le` | the bound adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0` → no such term | `effectiveWithinThreshold` at `R` rules the case out |
+| `quorumDrift_le_quorumReserve_of_pq`, `Execution.quorumDriftWithin_of_pq` | take `capsAligned` → do not | They read it only to discharge that term |
+
+New:
+- `EffectiveWithinThreshold` and `effectiveWithinThreshold`: the own-cap bound above, with only `CapOrder`.
+- `Run.keyFields_prefix_of_pq` (`SweepThresholds.lean`): from a PQ state, a run keeps the registry's key fields as a prefix. They are the BLS key, the XMSS key, the VRF root and the sweep threshold, so a new validator only appends.
+- `Run.sweepThreshold_eq_of_pq`: its corollary at one position, which keeps a validator with the same key fields and so the same threshold.
+- `ThresholdRises` and `thresholdRises`: the inequality "no step lowers a threshold", a corollary of the equality.
+The switch to compounding credentials keeps the bound: the effective balance was at most `MIN_ACTIVATION_BALANCE`, and the threshold is at least that (`floored`).
+
+### Controls
+
+`PqRing.WithinThresholdControl` holds two mechanism controls, by `decide +kernel`. They check the mechanisms the proofs rest on; they are not counterexamples to the old statements, and both also hold on the base.
+- `raise_reaches_effective`: in this fixture, a registered compounding validator with 64 ETH and a recorded threshold of 32 ETH leaves the registration pass with threshold 64 ETH. Without the raise, its threshold here would stay below its 64 ETH.
+- `fall_above_threshold`: the scalar clamp `updatedEffectiveBalance` at threshold 32 ETH takes an effective balance of 2,048 ETH to 32 ETH when the balance is 2,047 ETH, a loss of 2,016 ETH in this input. The run invariant rules out such an input at `R`.
+
+Neither establishes a failure on a run from genesis, or that the removed EffectiveFall term was necessary; they check only the mechanisms in these fixtures.
+
+It also holds a typed example of the strengthened statements. `compounding_within_threshold` reads `effectiveWithinThreshold` for an arbitrary registry member of a PQ state reached from genesis, from `CapOrder` alone. It concludes `effective_balance ≤ sweep_threshold` for a compounding member. It does not compile on the base, where the bound needs `MaxEffectiveBalancesAligned` and a validator that has not exited.
+
+The liveness filter was needed at d6491af02, where an unregistered `0x02` validator kept 2,048 ETH above a stored 100 ETH cap (next section, checked in pyspec there).
+
 ## Validators that have not exited stay within their own cap (pq-orbit-swarm task 370 part 2)
 
 **Status: proved (pq-orbit-swarm task 370 part 2), on presets whose caps are whole numbers of increments. It was an open premise in the merge of pq-ring, EthLib PR 162.**
@@ -395,7 +1232,7 @@ These are pyspec cases at d6491af02 (minimal, one `upgrade_to_pq`); the library 
 ## A block's attestations carry at most a cap of orbit signatures (pq-orbit f48ccf95a, pq-orbit-swarm task 365)
 
 **Status: OPEN for review; same-family (Claude) reading and cross-family review pending.**
-At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`).
+At `pq-orbit` [f48ccf95a](https://github.com/ethlabs-org/consensus-specs/commit/f48ccf95a960324edc3b5986b9bd690e4cebeca0), a merge of upstream consensus-specs PR 5997, a block's attestations carry at most `MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK` signatures of orbit validators: 256 on mainnet, 32 on minimal (`beacon-chain.md:496`); from pq-orbit eda0e51e7 the cap is 128 on mainnet and 16 on minimal ([entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 `get_orbit_attestation_signature_count` (`:1565–1574`) counts, for each attestation, its attesters in the orbit of the attesting set of its target epoch.
 `process_operations` asserts the count within the cap right after the attestations, on the state they leave (`:2441–2443`).
 A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOCK`; the stateless count check and gossip do not change.
@@ -422,7 +1259,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
          ≤ |flagged gap voters|
   ```
 
-  The old statement is false under the skip, by the collector's packing: on mainnet, for a gap with 100 core and 300 orbit voters, the block admits at most 100 + 256 = 356 of them, not 400.
+  The old statement is false under the skip, by the collector's packing: on mainnet, for a gap with 100 core and 300 orbit voters, the block admits at most 100 + 128 = 228 of them, not 400 (100 + 256 = 356 at the cap before eda0e51e7).
   That is the admission ceiling when none of them already holds the target flag and nothing else credits one; `GathersVotesPq` also counts flags already present. It separates the two bounds by packing and is not a checked counterexample from a reached state.
   The orbit is read at the attesting set of the current epoch (`InCurrentOrbit`). The honest proposer takes the core voters of the gap first, so the bound keeps both the core and the orbit guarantee.
 - `collect_loop` and `computeBlockAttestations_covers`, which cover every eligible single of a prefix, take a third limit: at most the orbit cap of the prefix's singles are orbit singles.
@@ -446,7 +1283,7 @@ A block over the cap is invalid even within `MAX_ATTESTATION_SIGNATURES_PER_BLOC
 ### Evidence
 
 - The spec's two new tests are unit tests and write no vectors. The collector calls of both, `stop_at_orbit_limit_0` and `invalid_block_over_orbit_limit_0`, are known answers under `tests/consensus/pq/minimal/pq/validator/block_attestations/`, written at `f48ccf95a` by the EthLib generator. The eleven earlier collector cases keep their bytes there.
-- The family `pq-orbit-cap` runs the attestations of both cases as a block's operations, one slot later. `stop_at_orbit_limit_0` passes at an orbit limit of 2. `invalid_block_over_orbit_limit_0` passes at 32 and fails with `tooManyOperations 3 2` at 2, so it fails without the rule.
+- The family `pq-orbit-cap` runs the attestations of both cases as a block's operations, one slot later. `stop_at_orbit_limit_0` passes at an orbit limit of 2. `invalid_block_over_orbit_limit_0` passes at the minimal cap, 16 from eda0e51e7 and 32 before, and fails with `tooManyOperations 3 2` at 2, so it fails without the rule.
 
 ## A Heze builder PQ registration records the slot of its last write (pq-orbit-swarm task 377)
 
@@ -471,7 +1308,7 @@ The published spec pin above does not move.
 The rule, as EthLib now states it from PQ:
 
 - A validator deposit reaches `computeValidatorDepositPubkey key credentials` (`compute_validator_deposit_pubkey`).
-  A BLS-named key gives SHAKE256 of the 48 key bytes, the 32 credential bytes and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02`; an XMSS-named key gives `key[12:]`, whatever the credentials.
+  A BLS-named key gives SHAKE256 of the 48 key bytes, the 32 credential bytes and `LEGACY_DEPOSIT_PUBKEY_DOMAIN = 0x02`; an XMSS-named key gives `key[8:]`, whatever the credentials.
 - `applyPendingDeposit`, the pass of `processPendingDeposits`, `processDepositRequest` and the pending-deposit lookup of `processValidatorPreregistrationRequest` use that key.
   Builder deposits keep `compute_deposit_pubkey`.
 - At the upgrade, `computePendingDeposits` renames a deposit for an existing validator to that validator's XMSS key, keeps a BLS-named deposit for an unknown key, and removes an XMSS-named deposit for an unknown key.
@@ -495,7 +1332,7 @@ The five properties, proved on this port (`Proofs/Transition/DepositBinding.lean
 3. `applyPendingDeposit_zeroFilled_lost`: from PQ a deposit with all-zero credentials whose bound key no validator holds changes nothing, so the pass drops it and its amount is lost.
    Its scope is exactly that: a zero-filled follow-on (all 32 credential bytes zero) to a validator not yet created under its own bound key.
    The carried follow-on in this example is BLS-named; the theorem also applies to an XMSS-named pending deposit satisfying the same premises.
-   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 12 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
+   "Zero-filled" is read as all-zero withdrawal credentials, as top-ups are usually sent; the other reading, a key field with the 8 zero bytes of the XMSS prefix, is the removal at the upgrade that `keptAtPqUpgrade_eq_false_iff` names.
    `validatorDepositRecordPubkey_legacy_eq` shows why it does not join the validator of a deposit with other credentials: two legacy deposits with one bound key have one BLS key and one set of credentials, or SHAKE256 collides (`Shake256Collision`).
 4. `Run.pubkeysDistinct_of_keys`, `Run.pubkeysDistinct_or_legacyKeyCollision` and their callers keep their statements: a deposit still creates a validator only under the key it searched and found absent.
 5. `upgradeToPq_pendingAmount`: the pending amounts after the upgrade plus those of the removed deposits are the amounts before; `keptAtPqUpgrade_eq_false_iff` names the removed ones (XMSS-named, no validator), which the upstream note calls not valid before the upgrade.
@@ -544,7 +1381,7 @@ Only an applied deposit adds a validator, at the end of the registry, under the 
 
 A holder from the upgrade holds a derived key or a registered key (`upgradePqKeys`).
 A derived key is SHAKE256 of 49 bytes and the bound key SHAKE256 of 81, so that arm is a proved collision (`BoundKeyHolder.credentialsFrom`).
-The registered arm is the one premise, `RegisteredKeysSeparated pre d`: no registration of `removeUnfinalizedRegistrations pre` that registers a key, rather than a consolidation target, registers the bound key of `d`.
+The registered arm is the one premise, `RegisteredKeysSeparated pre d`: no registration of `removeUnfinalizedPqRegistrations pre` that registers a key, rather than a consolidation target, registers the bound key of `d`.
 Why it matters: a registration's `pqKey` is chosen by its registrant, while the bound key is SHAKE256 of public inputs, the BLS key, the credentials and the domain byte.
 A registrant that could register the bound key of someone else's legacy deposit would have that deposit top up the registrant's validator.
 The Heze predeploy checks a proof of possession of a registered key, so a registrant cannot register it by copying the public bytes alone ([heze/beacon-chain.md:613–618 at `9b46ad6ce`](https://github.com/ethlabs-org/consensus-specs/blob/9b46ad6cea26339e9f2b6a1c9ba3e758bda861b8/specs/heze/beacon-chain.md#L613-L618)).
@@ -985,7 +1822,7 @@ The finding is traced through the definitions and kernel-checked below; it is no
 From Altair, the `keys` arm of `EpochDrawsEnd`, `EpochDraws` (`Transition/Totality/RunHypotheses.lean`) and `EpochDrawsEndOfCandidates` (`Transition/Totality/CandidateDraws.lean`) asked that every validator's 48-byte key pass BLS `KeyValidate` at each sync-period end.
 A sync period is 256 epochs on mainnet, about 27 hours, and 8 epochs on minimal.
 From PQ the keys that the fork writes never pass that check:
-- the upgrade writes `requestPubkey key`, 12 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
+- the upgrade writes `requestPubkey key`, 8 zero bytes followed by the XMSS key, into every key field (`upgradePqKeys`, `Transition/UpgradePq.lean`);
 - a PQ deposit writes the same form (`depositRecordPubkey`, through `applyPendingDeposit`);
 - a first byte of `0x00` has no compression bit, so `G1.uncompress` rejects it (BLS signature draft, Appendix C.2, step 2).
 
@@ -1111,7 +1948,7 @@ At f66bfa8c9, `attester_slashings_of_one_validator_at_count_limit` agrees, and E
 The two invalid cases fail on the slashing-signature count before the state root is read, so they agree with either type.
 The generator's cases, among them the block attestation cases, have the same bytes at f66bfa8c9 and at its parent `585ec6e07`.
 
-`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) is 1,894, and a signature is that many bytes, as `pq-orbit` declares at f66bfa8c9 and at `21ca930a0`.
+`XMSS_SIGNATURE_SIZE` (`Consensus/Containers/Misc.lean`) was 1,894 at f66bfa8c9 and `21ca930a0`, and a signature is that many bytes; from pq-orbit-swarm task 450 it is 2,264.
 The test signatures come from `py-lean-pq` 0.23.0b3, the version that both commits lock.
 
 The spec sites read the list:
@@ -1189,6 +2026,7 @@ Until then the upgrade still classifies entries by the prefix, which the Heze si
 - `isConsolidationEntry` classifies an entry by `target_index != validator_index` (heze/beacon-chain.md:160–162).
 - `processConsolidationRequest` (`Transition/Requests.lean`, heze/beacon-chain.md:680–687) ignores, from Heze until PQ, a request into a target that registered a consolidation into another validator.
   `registeredConsolidation` states that condition; other forks hold no registrations, so it is `false` there and the rule is unchanged.
+  [pq-orbit-swarm task 401](#registrations-and-pending-consolidations-may-overlap-pq-orbit-swarm-task-401) removes this check and `registeredConsolidation`, at 233021b4f.
 - A self-registration's threshold is stored without a check, and a consolidation sends zero PQ data and a zero threshold, as the pin at 60f972c2b says (heze/beacon-chain.md:138–157). The threshold policy belongs to the fork side.
 
 ### Statements that change
@@ -1287,7 +2125,7 @@ Pyspec cases are minimal, at `d6491af02`. "Arbitrary state" marks a case that a 
 | `Run.compounding_of_exit_assigned` | → takes `.pq ≤ y.fork → RegisteredValidatorsEligible` at the start | Arbitrary state: a registered `0x01` validator with exit epoch 10 leaves the upgrade `0x02`. Its three callers end before PQ and discharge it by that |
 | `mergeConsolidationRegistrations_exit_of_keyOnly` | `keyOnly`: no entry of `i` with prefix data → no consolidation entry of `i` (`isConsolidationEntry`) | Forced by the classification: only a matching consolidation entry exits its source; excluding all consolidation entries suffices |
 | `PqUpgradeReady.of_keyOnly` | witness with a prefix-free registration → a self-registration and no consolidation entry, active and unslashed at each epoch the upgrade draws | See the readiness premise below |
-| `RegisteredUnslashed`, `MergeRatio`, `mergeSources` | entries with the prefix → consolidation entries | Forced by the classification; their statements otherwise stay |
+| `ConsolidationSourcesUnslashed` (then `RegisteredUnslashed`), `MergeRatio`, `mergeSources` | entries with the prefix → consolidation entries | Forced by the classification; their statements otherwise stay |
 | `RunBounded.of_upgradeNext`, `RunBounded.of_processUpgrades` | `slots : preset.SLOTS_PER_EPOCH ≠ 0` → no `slots` premise | The PQ merge carries the exit queue and bounds source exits by the current epoch. The one-upgrade proof needs no division bound; the repeated-upgrade proof uses the preserved slot to identify the epochs. |
 
 `ValidatorCaps.CapsRise` drops its compounding clause, which the threshold pass breaks; it is private.
@@ -1302,7 +2140,7 @@ An unregistered validator can keep its 2,048 ETH effective balance while its cre
 The bound is 2,048 ETH, and the stale-cap excess is 1,984 ETH.
 The pinned `stored_cap_below_effective_balance` case checks the later update to 64 ETH when hysteresis triggers.
 
-`effectiveFall_le` holds unchanged because it charges the whole effective balance for a PQ voter above its cap at `R`.
+`effectiveFall_le` charged the whole effective balance for a PQ voter above its cap at `R`; since pq-orbit-swarm task 398 no voter is above its cap, and the term is gone.
 The 2,048 ETH charge covers a 1,984 ETH clamp without an own-cap premise.
 The unregistered validator illustrates the cap arithmetic; the fall theorem applies only to active voters.
 This is a proof obligation: neither bound changes a balance, a withdrawal destination or a payout time.
@@ -1316,7 +2154,7 @@ fork.md:48 says "at least one validator whose registration is finalized", which 
 
 ### The upgrade selects stars (mass consolidation: Selection)
 
-The port of [pq-orbit-swarm#284](https://github.com/ethlabs-org/pq-orbit-swarm/issues/284) reads `getConsolidationTargets` (fork.md:88–109) on the output of `removeUnfinalizedRegistrations` (fork.md:178–189) at `d6491af02`.
+The port of [pq-orbit-swarm#284](https://github.com/ethlabs-org/pq-orbit-swarm/issues/284) reads `getConsolidationTargets` (fork.md:88–109) on the output of `removeUnfinalizedPqRegistrations` (fork.md:178–189) at `d6491af02`.
 The new module `MassConsolidation/Selection.lean` adds statements only; no existing statement changes.
 All except source uniqueness and the `valid` corollaries take `OwnersDistinct` of the Heze state, which `Run.validatorPqOwnersDistinct` gives for a run from genesis (heze/beacon-chain.md:86–88).
 Without it, `get_consolidation_targets` reads the last eligible self-registration of a target by validator index, and keeps the last successful write per source, so the characterization below would depend on list order.
@@ -1326,14 +2164,14 @@ They neither assume nor prove that this checkpoint is final, or that the product
 | New public statement | What it says |
 | --- | --- |
 | `mem_getConsolidationTargets_iff` | A pair `(s, t)` is selected exactly when `s ≠ t`, an entry of `s` names `t`, and `t` holds a self-registration with the same data and threshold whose key no validator's derived key equals |
-| `mem_getConsolidationTargets_removeUnfinalizedRegistrations_iff` | The same on the filtered state, stated on the Heze state: both entries last written at or before the finalized slot |
-| `getConsolidationTargets_removeUnfinalizedRegistrations_ne_of_late` | A validator whose entry was last written after the finalized slot is neither a source nor a target; no earlier version of its entry counts |
-| `ownersDistinct_removeUnfinalizedRegistrations` | The filter keeps the owners distinct |
+| `mem_getConsolidationTargets_removeUnfinalizedPqRegistrations_iff` | The same on the filtered state, stated on the Heze state: both entries last written at or before the finalized slot |
+| `getConsolidationTargets_removeUnfinalizedPqRegistrations_ne_of_late` | A validator whose entry was last written after the finalized slot is neither a source nor a target; no earlier version of its entry counts |
+| `ownersDistinct_removeUnfinalizedPqRegistrations` | The filter keeps the owners distinct |
 | `getConsolidationTargets_sources_nodup` | Each source appears once, with no premise |
 | `getConsolidationTargets_target_not_mem_sources`, `getConsolidationTargets_target_ne_source` | No selected target is a selected source, so no two pairs form a path |
 | `ranked_getConsolidationTargets` | The selected pairs satisfy `MassConsolidation.Ranked`, with sources at rank 0 and targets at rank 1 |
 | `destination_getConsolidationTargets` | Discharges `oneHop`'s two premises: each selected source's balance reaches its own target |
-| `getConsolidationTargets_valid`, `getConsolidationTargets_removeUnfinalizedRegistrations_valid` | Given every registration owner in `xs`, each selected pair has distinct endpoints, both in `xs`: the `valid` premise of `weighted`, `conserved`, `credit` and `orderIndependent`. Distinct owners alone do not give it: an empty registry with finalized entries 1 → 2 and 2 → 2 of equal data and threshold selects (1, 2) |
+| `getConsolidationTargets_valid`, `getConsolidationTargets_removeUnfinalizedPqRegistrations_valid` | Given every registration owner in `xs`, each selected pair has distinct endpoints, both in `xs`: the `valid` premise of `weighted`, `conserved`, `credit` and `orderIndependent`. Distinct owners alone do not give it: an empty registry with finalized entries 1 → 2 and 2 → 2 of equal data and threshold selects (1, 2) |
 
 Checked cases, minimal, at `d6491af02`, already in `pq-reftests`:
 
@@ -1349,16 +2187,16 @@ The port of [pq-orbit-swarm#287](https://github.com/ethlabs-org/pq-orbit-swarm/i
 The new module `MassConsolidation/Bridge.lean` adds statements only; no existing statement changes.
 `balanceOf` reads a balance as a natural number, and zero past the balances.
 The transfer and merge results assume success; none proves that a call succeeds, so the totality theorems of the upgrade are unchanged.
-`balanceOf_removeUnfinalizedRegistrations` holds unconditionally.
+`balanceOf_removeUnfinalizedPqRegistrations` holds unconditionally.
 
 | New public statement | What it says |
 | --- | --- |
 | `balanceOf_applyUpgradeConsolidation` | A successful transfer is `move` on the balances. The checked addition succeeded, so no sum wraps. It takes no premise on the endpoints: when they are equal, both give that balance zero |
 | `balanceOf_foldlM_applyUpgradeConsolidation` | A successful fold of transfers is the fold of `move`, in the same order |
 | `foldlM_credit`, `foldlM_conserved`, `foldlM_orderIndependent` | Accounting's `credit`, `conserved` and `orderIndependent` for successful folds, under their premises |
-| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for a successful registration pass, over `appliedConsolidations` after the finality filter (pq-orbit-swarm task 372). `getConsolidationTargets_removeUnfinalizedRegistrations_valid` with `appliedConsolidations_sublist` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
+| `upgradeTransfers_credit`, `upgradeTransfers_conserved`, `upgradeTransfers_perm` | The same for a successful registration pass, over `appliedConsolidations` after the finality filter (pq-orbit-swarm task 372). `getConsolidationTargets_removeUnfinalizedPqRegistrations_valid` with `appliedConsolidations_sublist` discharges `valid` from every registration owner in `xs`. The permutation form also takes `OwnersDistinct`, which only its terminal-targets premise needs; source uniqueness takes no premise |
 | `balanceOf_mergeConsolidationRegistrations` | After a successful `process_validator_pq_registrations`, the balances are the fold of `move` over `appliedConsolidations`, since its threshold pass writes only validators |
-| `balanceOf_removeUnfinalizedRegistrations` | The finality filter keeps every balance |
+| `balanceOf_removeUnfinalizedPqRegistrations` | The finality filter keeps every balance |
 
 The checked cases of the Selection subsection also exercise these transfers: in `fork_consolidation_into_consolidating_validator_not_applied` validator 0 ends with its balance plus 1's, and 1 with zero.
 
@@ -1856,57 +2694,57 @@ Consolidation entries pass the same filter before the merge reads them.
 
 - `ValidatorPQRegistration` (`Containers/Requests.lean`) gains the field `slot`, the third SSZ field, so the Heze state root changes.
   `processValidatorPqRegistrationRequest` writes `state.slot` there, for a new entry and for a rewrite.
-- `removeUnfinalizedRegistrations` (`Transition/UpgradeMerge.lean`) keeps the registrations with `slot ≤ e · SLOTS_PER_EPOCH`, for the finalized epoch `e`.
+- `removeUnfinalizedPqRegistrations` (`Transition/UpgradeMerge.lean`) keeps the registrations with `slot ≤ e · SLOTS_PER_EPOCH`, for the finalized epoch `e`.
   It compares in `Nat`, so it cannot fail.
   It is an `abbrev`: a field read of the filtered state other than the registrations reduces to the read of `pre`, and proofs pass from one to the other by `rfl`.
-- `upgradeToPq` (`Transition/UpgradePq.lean`) merges `removeUnfinalizedRegistrations pre` in place of `pre`.
+- `upgradeToPq` (`Transition/UpgradePq.lean`) merges `removeUnfinalizedPqRegistrations pre` in place of `pre`.
   Its first check now also computes the finalized slot with `computeStartSlotAtEpoch`, so the upgrade fails where the specification raises on a 64-bit overflow of that product.
   The check sits in the same bind as the epoch of the upgrade, so the shape of the upgrade, and every proof that unfolds it, keeps its steps.
 
 ### Statements that change
 
-Each change replaces the merge of `pre` by the merge of `removeUnfinalizedRegistrations pre`, the state that the upgrade now merges, or adds the open premise `PqFinalizedNotAhead`.
+Each change replaces the merge of `pre` by the merge of `removeUnfinalizedPqRegistrations pre`, the state that the upgrade now merges, or adds the open premise `PqFinalizedNotAhead`.
 The filter forces each one: without it the statement no longer describes `upgradeToPq`.
 Each is proved; the build checks it.
 
 ```text
 upgradeToPq_merged (Proofs/Transition/UpgradePq.lean):
   old: ∃ merged mid, mergeConsolidationRegistrations pre = .ok merged ∧ …
-  new: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged ∧ …
+  new: ∃ merged mid, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged ∧ …
 
 upgradeToPq_validators, upgradeToPq_balances, upgradeToPq_builderFields,
 upgradeToPq_validator_bounds (Proofs/Transition/UpgradePq.lean),
 effectiveBalanceSum_merged_le, mergedDraws
 (Proofs/Transition/Totality/UpgradePqRun.lean):
   old: (merge : mergeConsolidationRegistrations pre = .ok merged)
-  new: (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
+  new: (merge : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged)
 
 upgradeToPq_ne_ok_of_no_candidate (Proofs/Transition/Totality/UpgradePqRun.lean):
   old: (none : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
-  new: (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+  new: (none : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …)
 
 upgradeNext_validators_of_pq (Proofs/Transition/ActiveKept.lean):
   old: ∃ state merged, … ∧ mergeConsolidationRegistrations state = .ok merged ∧ …
-  new: ∃ state merged, … ∧ mergeConsolidationRegistrations (removeUnfinalizedRegistrations state) = .ok merged ∧ …
+  new: ∃ state merged, … ∧ mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations state) = .ok merged ∧ …
 
 MergeKeepsAt (Proofs/Transition/UpgradeMergeFacts.lean), a definition:
   old: ∀ merged, mergeConsolidationRegistrations pre = .ok merged → …
-  new: ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged → …
+  new: ∀ merged, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok merged → …
 
 upgradeToPq_exists_ok, upgradeToPq_exists_ok_of_lookahead (Proofs/Transition/Totality/UpgradeNext.lean):
   old: (merged : ∀ m, mergeConsolidationRegistrations pre = .ok m → …)
-  new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …)
+  new: (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …)
        (finalized : PqFinalizedNotAhead pre)
 
 PqUpgradeTotal (Totality/UpgradeNext.lean), PqUpgradeObligations (Totality/RunStep.lean), definitions:
   old: … ∧ (∀ m, mergeConsolidationRegistrations pre = .ok m → …)
-  new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+  new: … ∧ (∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …) ∧
        PqFinalizedNotAhead pre
 
 PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
   old: ∀ m, mergeConsolidationRegistrations pre = .ok m → …
   new: PqFinalizedNotAhead pre ∧
-       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
 ```
 
 ### OPEN: `PqFinalizedNotAhead` is a premise of the upgrade's success
@@ -1938,8 +2776,8 @@ Each change is proved; the build checks it.
 ```text
 PqUpgradeDrawsEnd (Totality/UpgradePqRun.lean), a definition:
   old: PqFinalizedNotAhead pre ∧
-       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
-  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+       ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
 
 PqUpgradesDrawEnd (Totality/ChainHolds.lean), a definition; its text is unchanged:
   old: … → PqUpgradeDrawsEnd pre, with the finalized conjunct
@@ -1959,9 +2797,9 @@ mergedDraws (Totality/UpgradePqRun.lean); its text is unchanged:
   new: (draws : PqUpgradeDrawsEnd pre), the draws alone → … ProposersDrawable post …, the same conclusion
 
 PqUpgradeObligations (Totality/RunStep.lean), a definition:
-  old: (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …) ∧
+  old: (∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …) ∧
        PqFinalizedNotAhead pre
-  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m → …
+  new: ∀ m, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations pre) = .ok m → …
 
 PqUpgradeTotal.obligations (Totality/RunStep.lean); its text is unchanged:
   old: (total : PqUpgradeTotal config pre) : PqUpgradeObligations pre, the obligations with the bound
@@ -2023,12 +2861,12 @@ No statement of `upgradeToPq_exists_ok`, `upgradeToPq_exists_ok_of_lookahead`, `
 ### Lemmas and edits
 
 **New lemmas.**
-`RegisteredValidatorsEligible.Eligible.removeUnfinalizedRegistrations` and `PqKeysDistinct.removeUnfinalizedRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
+`RegisteredValidatorsEligible.Eligible.removeUnfinalizedPqRegistrations` and `PqKeysDistinct.removeUnfinalizedPqRegistrations` carry the two registration invariants to the filtered state, since it keeps a sublist of the registrations.
 
 **Proof-only edits outside the statements above** pass the filtered state to the merge lemmas, in `ForkBoundary`, `Upgrade`, `ValidatorKeysPq`, `RegistryLifecycle`, `ReachedExitKept`, `PendingConsolidations`, `ValidatorStep`, `ForkVersions`, `PotentialUpgrades`, `RunUpgrades`, `DepartureQueue/Seats`, `IntervalFunding`, `FundingSlot` and `Totality/ChainHolds`.
 `Apriori/Ownership` (`upgradeNext_exitsFall`), `ExitReserveBound` (`Step.appended_exits`) and `PinDriftBound/ExitCharges` (`processUpgrades_credentials`) instead derive their bounds from the shared upgrade laws `registryLifecycleTo_upgradeToPq`, `upgradeToPq_exit_of_far` and `processUpgrades_validators_of_electra`; their statements are unchanged.
 Their public statements are unchanged.
-The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedRegistrations pre` in place of the merge of `pre`.
+The private `funding_upgradeMerged` in `FundingSlot` takes the merge of `removeUnfinalizedPqRegistrations pre` in place of the merge of `pre`.
 
 ### The key model
 
@@ -2040,13 +2878,14 @@ The filter bears on the shared-prefix premise `PqInSharedPrefix` of the six dire
 Validator 1 registered key A on one branch and key B on the other, each at slot 80.
 Under the filter both entries have `80 > 40`, so both upgrades drop them: validator 1 takes its derived key on both branches, which no one can sign with, and exits at the upgrade.
 Its conclusions `keyOf postA 1 = some keyA` and `keyOf postB 1 = some keyB` are therefore false.
-This is a reading of the removed proof's data against `removeUnfinalizedRegistrations`, not a kernel check.
+This is a reading of the removed proof's data against `removeUnfinalizedPqRegistrations`, not a kernel check.
 The statement that does hold under the filter, that branches agreeing on finality give each index the same key or the derived key on one of them, is the first step of the `PqInSharedPrefix` follow-up task.
 
 **Correction.** Heze also removes a validator's registration when its exit starts and when it becomes a consolidation source (`remove_validator_pq_registration`).
 On one branch such a removal gives that index the derived key at the upgrade, which no one can sign with, so it gives no second usable key.
 
-**Mirror gap.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merges the unfiltered state; it does not apply the filter.
+**Mirror gap, closed.** The ring model's `upgradeToPqRing` (`review/pq-ring/PqRing/Model.lean`) merged the unfiltered state; it did not apply the filter.
+pq-orbit-swarm task 421 applies it ([entry](#the-ring-model-reads-the-filtered-state-pq-orbit-swarm-task-421)).
 
 ### Known answers
 
@@ -2373,10 +3212,12 @@ The premises that were gated on a fork are stated without the gate.
 | ~~`drift : QuorumDriftWithin (e := e) horizon limit`~~ | the stake of each call's voters drifts by at most the call's reserve | no longer a premise: [proved](#quorumdriftwithin-has-a-producer-from-pq) by `Execution.quorumDriftWithin_of_pq` | L11 |
 | `upgraded : config.PQ_FORK_EPOCH < getCurrentEpoch anchorState` | the anchor's epoch is after the PQ fork epoch | new, [why strict](#quorumdriftwithin-has-a-producer-from-pq) | L11 |
 | `delays : config.UpgradeDelayFits` | the withdrawability delays fit the upgrade to PQ | new; `Config.upgradeDelayFits_mainnet` and `…_minimal` discharge it | L11 |
+| `withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat` | a charged consolidation source is inactive through the window at depth 4 | generic headlines only, [strengthened from `1 ≤`](#from-pq-within-depth-4-the-generic-headlines-take-a-withdrawal-delay-of-at-least-3); `decide` discharges it on mainnet and minimal | P-balance 4a (task 349) |
 | ~~`ledger : PinCoreLedgerLaw (fork := fork) config .bls g`~~ | each branch's core updates since the split admit and displace at most the bank, the churn and the departure credits, at the prices of each update's input | no longer a premise: [restated and proved](#pincoreledgerlaw-holds-at-update-input-prices-and-the-balance-premise-carries-the-ledger-bridge) by `pinCoreLedgerLaw_of_genesis` | L8(i′) |
 | ~~`exits : PinExitEnvelopeLaw (fork := fork) config .bls g`~~ | each branch's unslashed core departures since the split are within the exit envelope and the near-exit cohort | [proved](#the-split-cores-scheduled-exits) by `pinExitEnvelopeLaw_of_run` | L8(iii) |
 | ~~`balance : PinBalanceDriftWithin (e := e) g limit`~~ | the pin's sets keep their stake from the split state to the pulled-up and counted states, and the ledger bridge `pinLedgerBridge` is paid, within the call's allowance `pinCallAllowance` | no longer a premise: [derived from the run and `BridgeFits`](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4c (task 324) |
-| `bridge : BridgeFits (e := e) g limit` | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | open; [new](#from-pq-within-depth-4-the-run-gives-pinbranchdriftwithin-and-the-headlines-take-bridgefits) | P-balance 4a (tasks 319, 322) |
+| ~~`bridge : BridgeFits (e := e) g limit`~~ | the bridge from each branch's core ledger to the pin's prices fits in the call's allowance | no longer a premise: [replaced by the transport](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow), with `PinJointRun.pinBalanceDriftWithin_of_transport` | P-balance 4a (tasks 319, 322) |
+| `transport : PinEndsTransport (e := e) g limit` | each branch end's kept rise, without the due stake before the call's epoch, and its falls are at most the call's | open; [new](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow) | P-balance 4a (task 349) |
 | `deepBalance : PinDeepBalanceDriftWithin (e := e) g limit` | the same past depth 4 up to `pinDeepLimit` (40), with credits and absence of slashing supported along the run, the deep bridge `pinDeepLedgerBridge`, the deep allowance `pinDeepAllowance` and five times the repricing of the counted branch's bookings after the split | open; owned by the task 324 family, which must also cover the repricing term ([entry](#past-depth-4-the-pq-pin-covers-depth-5-under-the-open-deep-balance-premise), [repricing](#the-deep-pin-reaches-depth-40-under-the-queue-law)) | L8(v) (tasks 198, 338) |
 | `order : ExitChurnOrder config` | the churn quotients and floors are ordered as the exit reserve bound reads them | generic headlines only; `ExitChurnOrder.mainnet` and `.minimal` discharge it | L8(v) (task 338) |
 | `carries : PinUpgradeCarries config .bls g` | at the first PQ state each departure queue that a booking there would read carries at most one churn at `pinCoreTotal` | open; narrowed from `PinInheritedCarries` at every split, which the queues' drain law derives from it ([entry](#open-pinupgradecarries-the-departure-queues-carries-at-the-first-pq-state)) | L8(v) (tasks 338, 339) |
@@ -2468,7 +3309,7 @@ The proof has three steps:
   A run from genesis keeps each effective balance at most `capMaxAt`, which is `MAX_EFFECTIVE_BALANCE_PQ` from PQ (`Run.effectiveBalance_capped`).
   It reads `caps : CapOrder preset`, which the headline already takes.
 
-On mainnet and minimal the bound is `(6,144 + 2,048) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`.
+On mainnet and minimal the bound is `(7,168 + 1,024) · 8,192` ETH, that is `6.7108864 · 10^16` Gwei, below `2 * 10^17`.
 The SSZ limit of a set does not give the ceiling: two lists of `ATTESTING_SET_LIMIT` = `2^14` members at 8,192 ETH hold about `2.68 · 10^17` Gwei.
 
 `stakeFits` is a fact of the preset and the configuration, not an assumption on the run.
@@ -2506,6 +3347,8 @@ Their conclusions are unchanged. The headline proof builds `ceiling` from the ru
   `Store.headWeightAtMost_of_activeStake_le` gives the predicate from the active stake by `stake_mono`, and `CheckpointStakeCeiling` bounds that stake at the justified checkpoint.
 
 ### `QuorumDriftWithin` has a producer from PQ
+
+*Priced at `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, before pq-orbit fb56b74f1; the [task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453) lists the repricing as a follow-up.*
 
 **Status: leaf L11, the assembly (pq-orbit-swarm task 165); cross-family review pending.**
 **The PQ support rule is the current one: `pq-orbit` c9f305954's, the same at `21ca930a0`, ported by pq-orbit-swarm task 311 in `work/fradamt/pq-ring` d185be9db.**
@@ -2786,6 +3629,7 @@ At `p = 0.8` and today's 12.3M ETH of credentials it is 4,920,000 ETH.
 | 32 × 8,192 ETH cohort | 2,086,912 ETH | 42.42% | 933,888 ETH | 18.98% |
 
 `pinCoreChurn_mainnet` (512 ETH), `pinExitEnvelope_mainnet_four` (28,672 ETH), `pinCoreCharge_mainnet_four` and `pinCoreCharge_mainnet_control` check the first two rows of this term by `decide`.
+These figures price the core entry rule before pq-orbit 5f07d0fe8; from it the charge is 364,544 and 823,296 ETH, and `pinCoreChurn_mainnet` is 2,048 ETH ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)).
 `pinCoreCharge_mainnet_control_lt_margin` checks that the control row is below the 4.92M ETH margin.
 The cohort rows are illustrations, not maxima: an adversarial cohort can make the charge exceed any margin.
 No live PQ core exists, so no mainnet cohort or turnover was read; today's near-exit validators are few.
@@ -2798,7 +3642,7 @@ It adds the nonnegative queue envelope to recover the stated law without changin
 Below the depth guard a call meets its count only if `C0 > charge / 0.4` at 80% participation.
 At depth 4 that is 629,760 ETH with an empty cohort, 1,776,640 ETH with the 32 × 2,048 cohort and 5,217,280 ETH with the 32 × 8,192 cohort, plus `pinTurnover / 0.4`.
 The depth-0 part is `5 * 8,192 + 7 * 16,384 = 155,648` ETH, the opening and the two overshoots, and it does not shrink with a smaller core.
-So for the stress core of 6,144 × 32 ETH, a margin of 78,643.2 ETH, the theorem confirms nothing at any depth (`pinCoreCharge_mainnet_stress`).
+So for the stress core of 6,144 × 32 ETH, a margin of 78,643.2 ETH, the theorem confirms nothing at any depth (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the core charge alone is below the stress core's margin through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 That is sound: such a call never meets its count.
 
 #### The assembly
@@ -3006,7 +3850,8 @@ old: pinDeepGuard := 5;  pinDeepLimit preset := min pinDeepGuard (MAX_SEED_LOOKA
 new: pinDeepGuard := 40; pinDeepLimit _ := pinDeepGuard
 ```
 
-40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.01% of the margin on [the parts allowance](#the-deep-allowance-reads-the-pins-reserve-parts), and 98.56% on the former interim form; depth 41 uses 100.54% on parts and 100.86% on the former interim form.
+Under the core entry rule before pq-orbit 5f07d0fe8, 40 is the last depth at which the steady Threshold row, with no deposit carry at the split, confirms at 80% under the open balance premise (`review/pq-ring-fcr-l8-depth2/deep_pin2.md`): 98.01% of the margin on [the parts allowance](#the-deep-allowance-reads-the-pins-reserve-parts), and 98.56% on the former interim form; depth 41 uses 100.54% on parts and 100.86% on the former interim form.
+From 5f07d0fe8 it is 37 ([entry](#the-drift-weighted-core-churn-raises-the-pins-core-charge-pq-orbit-5f07d0fe8-pq-orbit-swarm-task-396)); `pinDeepLimit` stays 40.
 It is not derived from a uniform bound on the split's deposit carry, which no lemma caps (see the obligations above). Charged once per branch at the rise weights, a carry `C` at the split costs `9 · C` once, not per end:
 
 | Carry `C` at the split | `9 · C` | d40 parts | d40, former interim form |
@@ -3465,6 +4310,8 @@ Route 1 keeps every balance fall, partial withdrawals included, in one place, th
 
 ### From PQ the pin's allowance is one quorum reserve per epoch end, and `BridgeFits` names the bridge's fit
 
+*Priced at `CORE_SIZE` 6,144 and `ORBIT_SIZE` 2,048, before pq-orbit fb56b74f1; the [task 453 entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453) lists the repricing as a follow-up.*
+
 **Superseded in part: [the allowance is restated](#from-pq-the-pins-allowance-reads-a-full-epoch-and-the-partials-due-at-the-finalized-state) with a full epoch and the bridge, uplift and separator terms.**
 
 **Status: statement step of pq-orbit-swarm task 319 (P-balance 4a), route (b) of the integrator's ruling on that task, accepted as a conditional statement only (GPT cross-family review, then the integrator's ruling on EthLib PR 72).**
@@ -3590,7 +4437,7 @@ An integer model of `quorumReserve`, written apart from the code, gives these fi
 | Slack at 90% | 8,580,492.811 | −84,888.080 | −134,045.844 | −122,627.980 | 457,193.230 |
 
 **The three rows of a 6,144 × 32 ETH core are non-confirming because of the core charge.**
-The core charge alone exceeds their margins, 78,643.2 ETH at 80% and 137,625.6 ETH at 90%, at every depth (`pinCoreCharge_mainnet_stress`).
+The core charge alone exceeds their margins, 78,643.2 ETH at 80% and 137,625.6 ETH at 90%, at every depth (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the core charge alone is below the stress core's margin through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 So route (b) costs no row that confirmed before in the slack of `pinReserve` against the margin; the threshold and free-seat rows keep slack at both depths and both shares.
 That is not coverage: with `BridgeFits` as the premise, a call before its epoch's last slot fails it in every row (the finding above).
 **Route (b) adds a second obstruction.**
@@ -3793,7 +4640,7 @@ A well-formed orbit(E−1) is disjoint from core(E−1), so that row cannot have
 
 - **Confirming, steady:** the threshold row at both depths and shares; the free-seat row at both depths and shares (at depth 4 and 80%, +38,782.148 ETH).
 - **With the trace queued:** the threshold row still confirms; the free-seat row confirms only at 90%.
-- **Not confirming:** the three rows of a 6,144 × 32 ETH core everywhere, because of the core charge (`pinCoreCharge_mainnet_stress`).
+- **Not confirming:** the three rows of a 6,144 × 32 ETH core everywhere, because of the core charge (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the core charge alone is below the stress core's margin through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)).
 - The overlay is a stress overlay, not a reachable witness.
 - No run is known in which the partials due in the depth-4 window exceed the trace's; the 12.5M ETH order of magnitude stays an estimate.
 
@@ -4116,7 +4963,7 @@ These figures equal EthLib PR 77's landed `pin_allowance.md` in every row, depth
 | Free seat | 4 | 38,782.148 | 333,646.148 | **−114,817.852** | 180,046.148 | n/a | n/a |
 | Free seat | 2 | 162,329.230 | 457,193.230 | **−32,742.770** | 262,121.230 | n/a | n/a |
 
-**Non-confirming rows:** quiet, 512 compounding and both orbits of 8,192 ETH at every depth and share, because of the core charge (`pinCoreCharge_mainnet_stress`); and the free-seat row at 80% with the trace queued, at both depths.
+**Non-confirming rows:** quiet, 512 compounding and both orbits of 8,192 ETH at every depth and share, because of the core charge (`pinCoreCharge_mainnet_stress` as stated at 6,144; at 7,168 the core charge alone is below the stress core's margin through depth 4, [entry](#core_size-7168-and-orbit_size-1024-pq-orbit-fb56b74f1-and-eda0e51e7-pq-orbit-swarm-task-453)); and the free-seat row at 80% with the trace queued, at both depths.
 **Steady rows confirm:** the threshold row at both depths and shares, with and without the trace, and the free-seat row at both depths and shares as stated and at 90% with the trace.
 So this computation does not show that no steady row confirms.
 
@@ -4271,6 +5118,199 @@ pinCallAllowance, pinWeightedEnds, pinCohortCoeff: unchanged
 - **The route after this change is (J).** The integrator ruled on task 349 that the headline takes a transport premise in place of `BridgeFits`, and that `PinBalanceDriftWithin` is proved jointly, drift and bridge per key and per end, through the `PinJoint` coefficients; `BridgeFits` stays an alternative certificate.
   The bridge's own coefficients exceed the extras at some ends (`7·F + 8·R` against `5·F + 6·R` at d4, `2·F + 3·R` against `F + 3·R` at d3). That is a formal gap in the end weights, not a checked lower bound on `pinCallAllowance`.
   A separated certificate, if it were ever used, would add `2·F + 2·R` at d4 and `F` at d3: 2,352.621708344 ETH on the light-orbit free seat at d4 (R = 1,176.310854172 ETH, F = 0). That is the cost of that certificate, not a necessary price.
+
+### From PQ within depth 4 the generic headlines take a withdrawal delay of at least 3
+
+**Status: pq-orbit-swarm task 349, part d, option (a) of the integrator's ruling on task 349.
+`PinJointRun.pinBalanceDriftWithin_of_transport` reads the condition ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).**
+
+**The inflow bound needs a charged source to be inactive through the window.**
+`Run.pinInflow_le_share` charges each source that `pinConsolidationInflow` counts at its measure read at `fin`, plus what other charged sources move into it.
+A charged source is unslashed and withdrawable by the call's epoch, `epoch(fin) + d − 2` at depth `d`, and an unslashed queued source has withdrawable = exit + delay (`Run.withdrawable_eq_exit_delay`).
+So it exits by `epoch(fin) + d − 2 − delay`.
+**`d − 1 ≤ delay` is sufficient for every charged source:** then it exits by `epoch(fin) − 1`, so it is active in no epoch from `epoch(fin) − 1` on.
+It earns no flag reward at any epoch step of the window, since each step from `fin` rewards an epoch from `epoch(fin) − 1` on, and it proposes no block there (`pinInflowCharged_exited` proves the exit bound).
+The producer takes that condition inline, as `pinDepth − 1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`; it does not reuse `Setting.shallow` (`pinDepth ≤ delay`), which is one stronger.
+
+**With delay 1 or 2 at depth 4, a charged source can earn in the window.**
+With delay 2 a source can exit at `epoch(fin)`: it is no longer active there, but it was active in `epoch(fin) − 1`, so the step that ends `fin`'s epoch can reward it.
+With delay 1 it can still be active in `fin`'s epoch, earn and propose.
+Either way its effective balance can rise by an increment of its own past its measure at `fin`, and it moves more than its measure plus its inflow.
+This was traced by hand through the definitions, not checked as a kernel control.
+No shipped preset is affected: mainnet and minimal set the delay to 2^8.
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq and _pq_of_windowsRead
+old: (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+new: (withdrawDelay : 3 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+     -- the depth condition at depth 4; the readers that take 1 ≤ delay get it by omega
+
+Execution.confirmedWalk_end_on_honest_heads_pq_mainnet and _minimal, and their _of_windowsRead forms
+old: (withdrawDelay : 1 ≤ Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)   -- or .minimal
+new: no such premise; decide discharges 3 ≤ 2^8
+```
+
+- **The generic headlines get weaker; the preset headlines get stronger.** The generic forms ask more of the configuration; the mainnet and minimal forms drop a premise that `decide` proves.
+- **The pre-PQ headline is unchanged.** `Execution.confirmedWalk_end_on_honest_heads` keeps `1 ≤ delay`, and the PQ headlines pass it `1 ≤ delay` from their `3 ≤ delay`.
+- **The ordering facts need no new premise.** `Run.pendingConsolidationsOrdered` reads `0 < delay` and `UpgradeDelayFits`, and an entry queued after `fin` is never due in the window, by `exitWindow`.
+- **The deep pin needs the same condition at its depth.** pq-orbit-swarm task 350 shares the inflow term, so at `pinDeepLimit` 40 it needs `39 ≤ delay`, which holds on mainnet and minimal.
+
+**Measured inflow term, conditional on the producer's lemmas.**
+The spec design lead measured the depth 4 term from the mainnet beacon state at slot 15,862,059 (epoch 495,689), reading balances and the pending-consolidation queue directly (integrator's comment on task 349).
+The queue held 23,957 unslashed sources with 803,146 ETH of effective balance, withdrawable at epochs 495,690 to 497,602; none sat at a cap.
+The term, 6 times two epochs of the due measure, is 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest.
+The threshold rows keep margins of millions of ETH after the charge, and the free seat at depth 4 and 80% already did not confirm at mainnet scale before it ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).
+The illustrative 34.8M ETH row at zero whistleblower reward, which assumes the rejected improvement 17, keeps +3,222 and +3,030 ETH in the median and 90th-percentile windows and goes to −7,167 ETH in the lumpiest.
+The accepted measure, `min(max(effective, balance), cap)` at `fin`, bounds the excess above a cap from PQ on; it equals the uncapped one below the cap, so the figures stand.
+
+**Still open.**
+- **`PinEndsTransport` is assumed, not proved.** The headlines take it in place of `BridgeFits` ([entry](#from-pq-within-depth-4-the-headlines-take-the-transport-in-place-of-bridgefits-and-the-allowance-charges-the-consolidation-inflow)).
+- **Port follow-ups to pq-ring-consolidations.** There, a queued exited source needs effective balance at most its own cap: `EffectiveWithinOwnCap` covers only validators that have not exited, and `capBoundAt` equals the cap only on pq-ring.
+
+### From PQ within depth 4 the headlines take the transport in place of `BridgeFits`, and the allowance charges the consolidation inflow
+
+**Status: pq-orbit-swarm task 349, part d, cleared by the lead on task 349; cross-family review pending.
+Confirmation needs more reserve: the call's allowance gains the inflow charge `pinConsolidationInflow (pinInflowCoeff d)`.**
+
+**The headlines no longer take `BridgeFits`.**
+`PinJointRun.pinBalanceDriftWithin_of_transport` (`PinJointInflow.lean`) proves `PinBalanceDriftWithin` from `PinEndsTransport` and headline premises.
+It composes the joint bound of pq-orbit-swarm task 390 (`PinJointRun.jointDrift_le_ends`) with the inflow split of task 349 (`PinJointRun.jointDrift_le_inflowEnds`).
+So the whole `bridge : BridgeFits` premise leaves the PQ headlines and their mainnet and minimal forms; `BridgeFits` stays a definition, an alternative certificate.
+
+```text
+Execution.confirmedWalk_end_on_honest_heads_pq (and _of_windowsRead, _mainnet, _minimal and their
+  _of_windowsRead forms)
+old: (bridge : BridgeFits (e := e) g limit)
+new: (transport : PinEndsTransport (e := e) g limit)
+
+PinEndsTransport, at each epoch end z of either branch run
+old: keptRise(z) ≤ keptRise(call) ∧ falls(z) ≤ falls(call)
+new: (epoch z < epoch pulled → dueFreeRise(z) ≤ keptRise(call)) ∧
+     (epoch pulled ≤ epoch z → keptRise(z) ≤ keptRise(call)) ∧ falls(z) ≤ falls(call)
+
+pinCallAllowance config state ancestor fin
+old: max (quorumReserve …) (pinWeightedEnds (pinCallParts …) d) + pinBridgeBound + pinCohortCoeff d · pinCohort
+       + pinSeparatorTerm
+new: the same + pinConsolidationInflow (pinInflowCoeff d) state fin,
+     pinInflowCoeff d = if d ≤ 2 then 0 else 6
+```
+
+- **The inflow pays exactly for the due stake that the exact transport could not carry.** An end's kept rise pays the due stake of the consolidation sources it processes, while the call's parts count only the sources still queued at the call (the integrator's ruling on `pinConsolidationInflow`).
+  At each end before the call's epoch, the transport now reads `dueFreeRise`, the kept rise with `dueStake` taken out of its transfers; the due sources stay among the band recipients.
+  `dueFreeRise_bounds` proves `rewardRise ≤ dueFreeRise ≤ keptRise ≤ dueFreeRise + pinDueStake`, so the new transport is implied by the old one (`dueFreeRise_le_of_keptRise_le`) and drops nothing else.
+- **What replaces the due stake.** At those ends each riser's rise less its consolidation read at the end's input fits `dueFreeRise` (`pinEndRise_sub_inflow_le_dueFreeRise`, through `effectiveRise_le_pq_risers_split`).
+  The reads go to the allowance's inflow charge.
+- **Each key's reads on both branches are bounded by the same terminal share.** `PinJointRun.endAmount_pinInflowRead_le_share` bounds each branch run's reads for a key `v` by `pinInflowShare pulled fin v`, the same share for both branches, on any run from the split.
+  `PinJointRun.inflowTerm_le` takes the larger of the two branches' reads, bounds it by that share, and only then sums the shares with `pinInflowShare_sum_le`.
+  So the same positive amount cannot be charged on two keys: the stage 2 parameter `a` carries no source, and this per-terminal bound is what ties it to the queue.
+- **The weighted ends fit `pinWeightedEnds`.** `PinJointRun.jointEnds_le_weightedEnds` bounds each end's rest and falls by the call's parts under the transport, and `PinJointRun.jointWeights_le` checks the joint weights against the allowance's per-depth weights for every count of ends.
+- **The cohort's uplift fits its caps**, `pinUplift_le_pinCohort`.
+
+**The coefficients count the ends that can read a due source.**
+At depth `d` the call is in epoch `epoch(fin) + d − 2`, and the split is at or after `fin`.
+The inflow read is split off only at ends whose input epoch is before the call's, so each branch has at most `d − 2` such ends: 2 at depth 4, 1 at depth 3 and none at depth 2.
+A due source's stake moves once, into the terminal key of its chain, and that key's reads on one branch are at most its share whatever end reads them.
+So each key carries at most its largest joint weight on A's ends before the call's epoch plus its largest on B's.
+- **c(4) = 6.** On the two ends before the call's epoch, A's largest plus B's largest is at most 6 over every admissible core membership: `inflow_depth4` (counted after the call) and `inflow_depth4_same` (counted in the call's epoch), decided by enumeration.
+- **c(3) = 6.** On the one end before the call's epoch, the same sum is at most 6: `inflow_depth3`.
+- **c(2) = 0.** No end of a run from the split is before the call's epoch, since `epoch(pulled) = epoch(fin) ≤ epoch(split)`, so every read is 0 (the first case of `PinJointRun.inflowTerm_le`).
+
+**Confirmation needs more reserve, by the inflow charge.**
+The charge is 6 times the measure of the consolidation sources in `fin`'s queue that are due by the call, at depths 3 and 4.
+At mainnet slot 15,862,059 (epoch 495,689) the design lead measured it at 4,993 ETH in the median window, 5,185 ETH at the 90th percentile and 15,382 ETH in the lumpiest (integrator's comment on task 349); no source sat at a cap.
+The charge flips no modelled row (the design lead's ruling on task 349).
+The threshold rows' smallest margin, at 34.8M ETH, is +4,449,547 ETH before the charge (per the design lead on task 349) and at least 4,449,547 − 15,382 = +4,434,165 ETH after it; no row changes sign.
+**The free seat does not confirm**, which was already true on pq-orbit before this charge.
+With Electra's whistleblower reward it is at −153,185 ETH at 34.8M ETH before any inflow charge, with a crossover near 4.39M ETH of attesting-set stake, and the same holds on the 2,048 ETH capped ring.
+In the lumpiest window at slot 15,862,059 the charge (15,382 ETH) takes the modelled margin to −7,167 ETH, which is the same "does not confirm"; that row, at zero whistleblower reward, assumed the rejected improvement 17.
+The charges carry over unchanged to the 2,048 ETH basis, since mainnet's queue already runs under Electra's cap.
+The safety theorem is unaffected: a larger allowance only means that fewer states confirm.
+**The state-read terms at slot 15,862,059, measured.**
+The slot state, root `0x0da88899de1bf1a4618c3ead1fe451dd10c2550b47596e8bdf1f5b14b1a942f8`, was checked against its hash_tree_root under the Fulu mainnet pyspec (consensus-specs `603d04afa`).
+With it as `fin` (epoch 495,689), the terms of `pinCallAllowance` that read the state are:
+
+| Row | Call epoch | Inflow sources | `pinConsolidationInflow (c d)` | `pinCohortCoeff d · pinCohort` | `pinBridgeBound` | `pinSeparatorTerm` | Total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| measured, slot 15,862,059, depth 2 | 495,689 | 0 | 0 (c = 0) | 5 · 672 = 3,360 ETH | 0 | 0 | 3,360 ETH |
+| measured, slot 15,862,059, depth 3 | 495,690 | 13 | 6 · 416 = 2,496 ETH | 6 · 1,344 = 8,064 ETH | 0 | 0 | 10,560 ETH |
+| measured, slot 15,862,059, depth 4 | 495,691 | 26 | 6 · 832 = 4,992 ETH | 8 · 2,016 = 16,128 ETH | 0 | 0 | 21,120 ETH |
+
+- The depth-4 inflow charge, 4,992 ETH, independently matches the design lead's 4,993 ETH in the median window.
+- No partial withdrawal is due in the window, so the bridge bound and the separator are 0, as at task 322's slot.
+- **The measured rows charge the cohort; the steady rows do not.** A steady row has no queued exits, so its cohort term is 0 by construction, and the steady rows above stay as they are. The real state has an exit queue, so a measured row charges it. This is the first measured cohort term; it was already in the allowance, and this task's charge is the inflow term.
+- **The rest of the allowance and the vote margin are not in the state.** A Fulu state has no PQ core, orbit or attesting set, so `quorumReserve`, `pinWeightedEnds (pinCallParts …)` and the margin stay modelled, as in task 322.
+- **The threshold rows keep their sign.** The smallest recorded threshold margin at 34.8M ETH is +4,449,547 ETH (two full 32 ETH orbits, across all 16 cells), per the design lead on task 349. Less the depth-4 total it is 4,449,547 − 21,120 = +4,428,427 ETH, and the depth-3 (10,560 ETH) and depth-2 (3,360 ETH) totals leave more.
+  This is arithmetic on the recorded margin, assuming the measured terms add one for one to the allowance, as they do in `pinCallAllowance`. It is conservative: it charges the depth-4 total against the smallest cell whatever that cell's depth.
+- **The free seat does not confirm, as already ruled; the measured terms widen that failure.** Task 322's method charges the depth-4 total against the free seat at depth 4 and 80% on the 34.8M ETH row at zero whistleblower reward, which assumes the rejected improvement 17: +13,743.358 ETH, and +8,215.254 ETH after the joint extras `5·F + 6·R` (the steady row table above).
+  That gives 13,743.358 − 21,120 = −7,376.642 ETH, and 8,215.254 − 21,120 = −12,904.746 ETH after the extras. The 16,128 ETH cohort term widens a failure that was already there; it is not a new finding.
+- Task 396 does not change these terms.
+- These figures price the current core churn rule.
+
+**Still open.** `PinEndsTransport` is assumed, not proved.
+
+### From PQ within depth 4, the drift and the ledger bridge are bounded jointly at the branches' ends
+
+**Status: pq-orbit-swarm task 390, stage 2, part (b) of the route of task 349; cross-family review pending.
+No headline premise changes: `BridgeFits` stays the headline's premise until task 349's transport lands.**
+
+**Each key's drift and bridge events are its moves at the two branches' epoch ends.**
+`PinJointRun.jointDrift_le_ends` (`FastConfirmation/PinJointRun.lean`) weighs every key of the call by the `PinJoint` coefficients, per branch and per end.
+A key's weight at an end is its drift weight before the branch's last epoch, plus the event weight of each core update up to that update's own end (`branchCoef`).
+`Run.UpdateAt.balanceAt_sub_eq_endAmount` (stage 1) reads each event's price as the split's balance moved by the key's ends, so the bridge's events and the drift are the weighted moves less `(w + Σ ev) · u`, the key's drift and event weights times its uplift (`branch_witness`, `branchKey_eq`).
+The bridge is at most the sum of these per-key events (`pinLedgerBridge_le`).
+The rises and falls at each end are then summed into that end's kept rise and falls (`PinBranchDrift.end_bounds`).
+
+```text
+jointDrift_le_keptEnds (PQ, depth ≤ 4, clean cores, the branches' core updates and credit classes) ⊢
+  ∃ runA runB,
+    drift side + pinLedgerBridge ≤ turnover side
+      + Σ_ends jointRiseA · keptRise + jointFallA · falls      (branch A)
+      + Σ_ends jointRiseB · keptRise + jointFallB · falls      (branch B)
+      + pinCohortCoeff d · pinUplift
+pinJointWithin_of_run: the same for every honest call, as `PinJointWithin`, from the headline's inputs
+```
+
+- **Three of the four membership facts are proved for reached runs.** Task 331's coefficients assumed all four; now a counted quorum voter outside the voters is in B's counted current or previous core (`quorumVoters_subset_pq`), a key credited at an update is in its read core and in no later written core (`shapeA`, `shapeB`), and a key with an uplift exits before A's next core.
+  That a voter is in the call's current core comes from the call's voters, as in `PinBranchDriftWithin`.
+- **The weights depend on the end's offset from the split.** With one update on A and up to two on B, `branchCoef` takes the coefficient tables of `PinJoint` at each end; `uplift_depth4`, `uplift_depth3` and `uplift_no_update` bound the cohort at `pinCohortCoeff d`.
+- **An inflow can be split off the rise.** The general form takes a part `restPart` of each end's reserve and an inflow `a` into each key before the call's epoch; each key's two branches charge the inflow at most `6 · max` of its two runs' amounts (`inflowWeights_le`, per key at most `6` over the two branches' first two ends).
+  `jointDrift_le_keptEnds` is the form with no inflow; task 349 supplies the inflow and must supply the per-terminal share bound that pays `6 · max`.
+- **Still open.** Moving the branches' weighted ends to the call's parts in `pinCallAllowance` is task 349's transport, and the deep form for task 350 is stage 3 of task 390.
+  The joint weights at some ends exceed the extras that `pinCallAllowance` charges ([the task 349 entry](#from-pq-the-branch-side-of-bridgefits-charges-the-drifts-weights-only)); this entry proves the left side, not that it fits.
+
+### Past depth 4, the drift and the deep ledger bridge are bounded jointly at the branches' ends
+
+**Status: pq-orbit-swarm task 390, stage 3, for the producer of `PinDeepBalanceDriftWithin` (pq-orbit-swarm task 350); cross-family review pending.
+No headline premise changes: `PinDeepBalanceDriftWithin` stays open until task 350's producer lands.**
+
+**Each key's drift and deep bridge terms are its moves at the two branches' epoch ends.**
+`PinDeepKeyPath.pinDeepLedgerBridge_le_setTerms` bounds the deep bridge by per-key set terms: each set prices a key once.
+`PinDeepKeyPath.keyBranch_le` bounds one key's drift and terms on one branch, at any number of updates, by its weighted rises and falls at the ends.
+A rise weighs the drift weight and the credit weight, and a fall the drift weight and the admission and displacement weights, each event's weight only while that event is still to come.
+`PinDeepJoint.jointDrift_le_ends` sums them over the keys and ends through stage 1's `Run.endAmount_keys_le`.
+
+```text
+jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' core updates and
+  credit classes, EndsCovered on every branch run) ⊢
+  ∃ runA runB,
+    drift side + pinDeepLedgerBridge ≤ turnover side
+      + Σ_ends (2 + riseExtraA d e) · restPart + (4 + fallLastA d e) · fallPart      (branch A)
+      + Σ_ends (3 + riseExtraB d e) · restPart + (2 + fallLastB d e) · fallPart      (branch B)
+      + 11 · pinUplift
+      + 3 · (A's inflow and uncovered rises) + 6 · (B's)
+      + 7 · (A's due) + 5 · (B's due)
+```
+
+- **The memberships are proved for reached runs.** A key credited at an update is in its read core and in no later core, and a branch credits it at most once (`credited_once`).
+  A key credited at A's last update is in the call's previous core (`creditedA_facts`), and a cohort key is outside A's next core.
+  The voter fact comes from the call's voters, as in `PinBranchDriftWithin`.
+- **The last-update bound permits `1` above the drift, not `3`, at the latest possible offset of that update's end.** That update writes the current core of the branch's last state, so a key it admits is in that core and a key it displaces is outside it (`fallA_last`, `fallB_last`).
+  The tables are indexed by the depth: `fallLastA d` charges `1` at offset `d − 4` and `fallLastB d` at `d − 3`, and `3` before; a shorter branch has no event there, so its last update's end falls under the `3`.
+  For `d ≥ 5` the full tables sum to `6 · d − 19` (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, where B's table is `[3, 3, 1, 0]`, and 4 less than `6 · d − 15` from depth 6.
+  The rises extras are `PinDeepGeneric.risesExtra_eq`'s `4 · d − 10`.
+- **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` does not fall there.
+  Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
+- **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
 
 ### A held head advances through an epoch that no block ran, given a candidate floor
 
@@ -4709,7 +5749,7 @@ No deposit writes a registration any more.
 
 - `depositRecordPubkey fork key` (`Transition/Operations.lean`) is the 48-byte key by which a deposit names its validator: the key itself before PQ, and `requestPubkey (computeDepositPubkey key)` from PQ.
   `depositTargetPosition` is the first validator with that 48-byte key.
-  EthLib compares the 48-byte request form, not the 36-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
+  EthLib compares the 48-byte request form, not the 40-byte XMSS key: every PQ record holds the request form of its XMSS key there (`upgradePqKeys`, and the deposit below), so the two comparisons agree on every record EthLib writes or decodes (`Validator.KeysAt`).
   The new validator's own key is `depositRecordPubkey`, so a deposit that reaches no validator adds a key that no validator has (`depositRecordPubkey_not_mem`), which the frame laws read.
 - `getValidatorFromDeposit`, `addValidatorToRegistryAltair` and `addValidatorToRegistry` take the XMSS key and VRF root of the new validator, by default `Validator.zeroKey`, which no layout before PQ reads.
   Every lemma about `addValidatorToRegistry` is stated for any keys (`{xmssPubkey vrfRoot}`); its other premises and conclusions are unchanged.
@@ -4755,7 +5795,7 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
   A new builder needs no signature, holds the XMSS key, and a legacy deposit starts its exit at once.
   Before, an XMSS-prefixed deposit pushed a `BuilderPQRegistration` and other new builders exited by the `bda788d40` rule.
   `addBuilderToRegistry` takes the XMSS key of the new builder, by default `Validator.zeroKey`; the PQ layout stores it, so a new PQ builder with the zero key gave a wrong state root.
-- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[12:]`, legacy or not.
+- **Builder exits** (`process_builder_exit_request`, `:2833–2852`) name the builder by `builderExitRecordPubkey`, the request form of `pubkey[8:]` (`pubkey[12:]` at the pin), legacy or not.
 - **Validator preregistrations** (`:3043–3068`) refuse the key of a validator and a key that a pending deposit names through `compute_deposit_pubkey` (`is_pending_validator`, `:1285`).
   Before, EthLib compared the raw 48-byte key of each pending deposit, so a pending legacy deposit of the derived key did not block the request, and it also refused keys that Heze registrations named.
 - **Builder preregistrations** (`:3078–3099`) refuse only a preregistered key and the key of a builder.
@@ -4767,10 +5807,10 @@ A PQ record holds the request form of its XMSS key in its 48-byte key (`Validato
 - **Withdrawal and consolidation requests** (`:2862`, `:2971`) return at once on a legacy key, as the pin's first lines do (`:2864–2865`, `:2976–2979`).
   The guards come before the switch check and the consolidation churn, so EthLib no longer fails where the pin returns.
   Past the guards, EthLib keeps the Electra lookup, which compares the whole 48-byte key.
-  `LegacyRequests` proves that it agrees with the pin's `pubkey[12:]` lookup on a registry in request form:
+  `LegacyRequests` proves that it agrees with the spec's `pubkey[8:]` lookup (`pubkey[12:]` at the pin) on a registry in request form:
   - `processWithdrawalRequest_legacy` and `processConsolidationRequest_legacy`: a request with a legacy key returns `.ok state`, with no premise on the registry;
   - `findValidatorByPubkey_legacy`: a legacy key names no validator in request form;
-  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 36 bytes.
+  - `Validator.pubkey_beq_of_keysAt`: a key that is not legacy compares as its last 40 bytes.
   `ConsolidationAccepted` gains the field `current`: from PQ neither key is legacy.
 - Statements that change:
   - `builderBalanceSum_processBuilderDepositRequest_pq` takes `useBuilderPreregistration state request = some checked`.
@@ -4931,9 +5971,9 @@ So at mainnet scale the key-split alternative can be vacuous: the other terms of
 Take a state `y` of a tail, from PQ and inside the drift window, with distinct keys.
 Let `R` be the unslashed reference stake at `x`, `C` the reference stake that the cores read at `y` can hold, and `S` the reference stake outside those cores that `y` holds slashed.
 `positionLoss` skips the slashed positions, so the drift is at least 4 · max(0, R − C − S), and those positions count 3 · S through `SlashedOnTail` instead.
-The upgrade core has at most `CORE_SIZE` = 6144 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so one core holds C ≤ 12,582,912 ETH, and the current and the previous core at a later state hold at most twice that.
-- With S = 0 the drift alone reaches `R` once R ≥ 4C/3: 16,777,216 ETH (2^24) for an upgrade inside the window, and 33,554,432 ETH (2^25) at a later state with two cores.
-- For any `S` the drift and the slashed positions together reach `R` once R ≥ 3C/2: 18,874,368 ETH for an upgrade inside the window, and 37,748,736 ETH with two cores.
+The upgrade core has at most `CORE_SIZE` = 7168 positions (`computeUpgradeCore_spec`), each of at most 2048 ETH at a Heze `x`, so one core holds C ≤ 14,680,064 ETH, and the current and the previous core at a later state hold at most twice that.
+- With S = 0 the drift alone reaches `R` once R ≥ 4C/3: 19,573,418.67 ETH for an upgrade inside the window, and 39,146,837.33 ETH at a later state with two cores.
+- For any `S` the drift and the slashed positions together reach `R` once R ≥ 3C/2: 22,020,096 ETH for an upgrade inside the window, and 44,040,192 ETH with two cores.
 
 The key-split alternative carries content only below these sizes, as in the small-registry example below.
 The bound needs such a state `y` inside the window, and `KeySplitAt` alone does not give one.
@@ -5304,7 +6344,7 @@ The checks below all failed on that head.
   L0 owns the follow-up to route the affected protocols and test the spec's fork contexts.
 
 The assembly's only failure absent from the baseline used old Heze registration widths.
-The proposer test uses the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
+The proposer test used the 72-byte validator and 36-byte builder PQ fields from `6a1619b43`.
 
 ## PQ flag rewards use the previous attesting set
 
@@ -5642,12 +6682,12 @@ For scale, pq-cl's realistic range is about 0.2–0.7% of attesting stake at 100
 The near exit bound of `ReceiverExits` charges the source stake that a window epoch omits. From PQ the orbit is redrawn every epoch, so a source attester can leave a later set with no exit.
 
 - **Control (constructed state, not a run from genesis):** `review/pq-ring/PqRing/OrbitRedrawControl.lean` and `OrbitRedrawDraws.lean`, built by `lake build PqRing`, standard axioms only (pq-orbit-swarm task 355).
-  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 6,144, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
+  The state is a minimal-preset PQ state at the first slot of epoch 11, with three validators of 32 ETH and equal RANDAO mixes. Its configuration is the minimal one with `ORBIT_SIZE = 1`; `CORE_SIZE` stays 7,168, and the candidates are `[0, 1, 2]`. Validator 1 has no exit; validators 0 and 2 exit at epoch 1000.
   The core stays empty, because validator 1, the only candidate with no exit, needs 32 ETH and the entry budget is 0.5 ETH (`entrant_unfunded`).
   Each set of the ring is tagged with its epoch and is the set the orbit draw gives for it (`drawn_10`, `drawn_11`, `drawn_12`). The PQ attesting-set update succeeds and writes the set of epoch 13, with an empty core (`redrawn_ok`, `redrawn_ring`, `redrawn_core`).
   Validator 1 is the set of epoch 11 and is in neither set of epochs 12 and 13 (`redraw_drops`). So epoch 13 omits 32 ETH of source stake, while the near exit reserve over two epochs is 0 (`omitted_exceeds_reserve`).
   `dropped_voter_unreserved` holds at every fork, configuration and core size: a source voter that a later read omits, and that has no exit, adds its whole stake to the omitted stake and nothing to the near exit reserve. The control is its instance (`redraw_instance`).
-- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 2,048. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 2,048 nothing drops; on mainnet the candidates outside the core of 6,144 far exceed 2,048.
+- **Not shown:** that a run from genesis reaches such a state; that a run state at epoch 13 holds the set that the update wrote; and the same redraw at the minimal and mainnet orbit size of 1,024. A redraw can drop an orbit member only when the candidates outside the core outnumber `ORBIT_SIZE`. With three candidates and an orbit of 1,024 nothing drops; on mainnet the candidates outside the core of 7,168 far exceed 1,024.
 
 The source-read proofs, `ExitReserveBound`, `ConfirmedCalls` and `ReceiverExits` elaborate in the library build.
 `ConfirmedCallStep` was unbuilt on pq-ring ed90bb356 behind `PinDriftBound.Setting:781`; it is now imported and built (`EthLib/Consensus/Proofs/ForkChoice/FastConfirmation.lean:10`).
@@ -5660,7 +6700,7 @@ The rest are four named run reserves, read at the update inputs (`UpdateInputWit
 For a source that a run from genesis reaches, `FastConfirmation/CoreReserves.lean` produces three of them (FCR leaf L9), with `CapOrder` as the only other premise:
 - `runCoreOpeningWithin_of_run` gives `RunCoreOpeningWithin` at `MAX_EFFECTIVE_BALANCE_PQ` (8,192 ETH on mainnet), through `Run.coreEntryWithin`: the update keeps less than a waiting entrant's effective balance, or at most the cap in a leak, and the upgrade writes 0;
 - `runCoreChurnWithin_of_run` gives `RunCoreChurnWithin` at `coreEntryChurnCap`, from PQ: the churn reads the current attesting set of at most `CORE_SIZE + ORBIT_SIZE` members at the cap, so on mainnet 8,192 · 8,192 ETH / 65,536 / 2 = 512 ETH;
-- `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (50,331,648 ETH on mainnet).
+- `runCoreDepartedWithin_of_run` gives `RunCoreDepartedWithin` at `CORE_SIZE · MAX_EFFECTIVE_BALANCE_PQ`, a full core (58,720,256 ETH on mainnet at 7,168 seats).
 
 No churn limits the core stake that leaves the candidates in one update, since one block can slash many core validators, so a tighter departed bound needs a premise on the run.
 Each is a proof, not a changed statement.
@@ -6020,7 +7060,7 @@ A registry index alone guarantees neither read succeeds.
 - Upgrade totality (`Totality.UpgradeNext`, R1; accepted with changes by a cross-family review, record not public; corrected by item 6 of the cross-family verdicts on pq-orbit-swarm task 367):
   - The records step is gone, and three steps can fail where it could not. `upgradeToPqMerged_exists_ok` drops the records' registry premise and takes the conditions of the new steps: every nonzero pending payment names a builder (`named`), the payment quorum is computed (`quorum`), and the conditions of the attesting sets below. The two builder steps are proved: `computeBuilderPendingPayments_exists_ok`, `computeBuilderPendingWithdrawals_exists_ok`. Without `named` the upgrade fails: a nonzero payment whose builder index is past the registry stops `computeBuilderPendingPayments` with `builderIndexOutOfRange`, while every old premise holds.
   - The attesting sets are proved, not assumed (`upgradeAttestingSets_exists_ok`, `Transition.UpgradeAttestingSetsTotal`; the F−1 write that runs first, `writeUpgradePreviousSet_exists_ok`, needs only the positive ring length), historically from four facts, as listed here; the current `upgradeAttestingSets_exists_ok` also takes `lookahead : MIN_SEED_LOOKAHEAD < EPOCHS_PER_HISTORICAL_VECTOR` and `cap`, every effective balance at most `MAX_EFFECTIVE_BALANCE_PQ` (item 6 of the cross-family verdicts on pq-orbit-swarm task 367). The four: room for the seed of the epoch after the upgrade, `epoch + 1 + EPOCHS_PER_HISTORICAL_VECTOR < 2^64`, which the generic lookahead premises do not give when `MIN_SEED_LOOKAHEAD = 0` (with a lookahead of one epoch or more, as on mainnet and minimal, `nextSeedRoom_of_lookahead` derives it and `upgradeToPq_exists_ok_of_lookahead` drops it); the registry fits the shuffle, `≤ 2^40`, read from the drawable proposers of the upgrade epoch (`ProposersDrawable.few`); `AttestingSetFits` (proved for both presets); and `ATTESTING_SET_EPOCHS ≠ 0`, which `writeCircular` needs and no other premise gives. The orbit is a bounded shuffle, so no search can fail.
-  - Historical: `upgradeToPq_exists_ok` read `named`, `quorum` and the drawable proposers on the merged state, and `PqUpgradeTotal` collected what `UpgradeReady` does not give, including the restart. Today `upgradeToPq_exists_ok` (`Proofs/Transition/Totality/UpgradeNext.lean`) reads the filtered registrations (`removeUnfinalizedRegistrations`), the merged state's named payments and quorum, proposer and PTC drawability on each output epoch, and `PqFinalizedNotAhead pre`, with no queue restart premise (item 6 of the cross-family verdicts on pq-orbit-swarm task 367). `upgradeNext_exists_ok` takes it as `pqTotal` beside `delayRoom`, and takes the registrations in range, the payload committee bound and the three epoch bounds from `UpgradeReady`.
+  - Historical: `upgradeToPq_exists_ok` read `named`, `quorum` and the drawable proposers on the merged state, and `PqUpgradeTotal` collected what `UpgradeReady` does not give, including the restart. Today `upgradeToPq_exists_ok` (`Proofs/Transition/Totality/UpgradeNext.lean`) reads the filtered registrations (`removeUnfinalizedPqRegistrations`), the merged state's named payments and quorum, proposer and PTC drawability on each output epoch, and `PqFinalizedNotAhead pre`, with no queue restart premise (item 6 of the cross-family verdicts on pq-orbit-swarm task 367). `upgradeNext_exists_ok` takes it as `pqTotal` beside `delayRoom`, and takes the registrations in range, the payload committee bound and the three epoch bounds from `UpgradeReady`.
   - **Open:** `UpgradeReady.of_run` (Totality/RunStep) neither gives `pqTotal` nor needs changing to compile, but its Heze witness is stale. `UpgradeDrawsEnd` reads `PqUpgradeReady`, which names a registered validator active after the upgrade through `computeRegisteredValidator`. On the ring that is the identity, so a registered validator whose activation is still ahead no longer counts as active at the upgrade, as it did when eligibility was finalized (spec 488ade24c). The witness must now be registered and already active. **Superseded:** a run gives every part of `PqUpgradeTotal` except `PqUpgradeObligations`. `upgradeToPq_exists_ok_of_run` (Totality/RunStep) derives the slots, the increment, `BalancesMatch`, the registry size, the balance sum, the epoch room, the payload committee bound and the ring size from the run's conditions, bounds and shape, and reads the stored cap and `AttestingSetFits` as preset facts. What remains open is `PqUpgradeObligations`: the builder indices of the merged payments, the quorum, drawability on the merged registry and the restart. **Closed:** `PqUpgradeObligations.of_run` (Totality/UpgradePqRun) proves the payments, the quorum and the restart from the run and the builder debt invariant, and the draw from `PqUpgradeDrawsEnd`, the one premise that stays open ([entry](#the-upgrade-to-pq-needs-a-registered-validator-a-named-premise)).
 - Fork choice: `getSlotCommittee` reads a slot's committees from the head's ancestor at the slot, processed to the start of the slot's epoch.
 - Static validators (`ForkChoice.StaticValidators`, R1): from PQ a node's supporters are the unslashed voters of `getForkChoiceIndices`, which depend on the store's epoch: on time the attesting sets of the state's epoch and the next, and when delayed the core of its epoch. Attesting at the state's epoch characterizes them in neither direction: a validator only in the next epoch's set supports without attesting, and when delayed an orbit validator attests without supporting. So `StaticPair`, `StaticStore` and `Execution.Static` count by `Store.VoteCounted store config state v validator`: active in the state's epoch before PQ, a member of `getForkChoiceIndices` from PQ. They take the store and config, and the two stake theorems keep their conclusions. The section "The static validator set counts the active stake" below records the pre-ring rule.
@@ -6065,7 +7105,7 @@ Both weigh exit churn 1, activation churn 1/3, consolidation churn 1 and core en
 Each total is a `getTotalBalance`, which returns `max(EFFECTIVE_BALANCE_INCREMENT, summed stake)`, even for an empty set.
 So for the same positive churn, the model's churn term before the floor is the pin's times the ratio of the two returned totals; `MIN_VALIDATOR_WITHDRAWABILITY_DELAY` does not scale.
 For the disjoint core and orbit, that ratio is (core + orbit) / core, by stake, when the core's stake is at least one positive increment.
-On mainnet, with `CORE_SIZE` = 6,144 and `ORBIT_SIZE` = 2,048 seats full and every member at one effective balance, the ratio is 4/3.
+On mainnet, with `CORE_SIZE` = 7,168 and `ORBIT_SIZE` = 1,024 seats full and every member at one effective balance, the ratio is 8/7 (4/3 at the sizes before pq-orbit fb56b74f1).
 The ratio moves with balances, and exceeds 4/3 when orbit members hold more than core members.
 Do not quote the model's period as pq-orbit's: at the pin it would overstate the churn epochs by that ratio, up to rounding.
 The library already follows the pin: from PQ `computeWeakSubjectivityPeriodGloas` (`WeakSubjectivity.lean`) takes `getTotalCoreBalance` as its total, which the proofs name `wsBalance`.
@@ -6093,14 +7133,14 @@ Whether to port the model's total to the core balance is a separate decision.
   - **One scaling per key.** The entry `delta * C / K` assumes an orbit without duplicates.
     The exact equalities read `orbitScaleAt` (`Proofs/Transition/InactivityLeak.lean`:123–130), which scales once per occurrence of the key in the orbit.
     The PQ bounds take `AttestingSetsWellFormed`, whose sets repeat no member.
-  - **Mainnet factor.** `K = min(ORBIT_SIZE, C) = min(2048, C)`, and `C` is the count of active, unslashed validators outside the core of `CORE_SIZE = 6144`. With `A` such validators and a full core, `C = A - 6144` and `C / K = (A - 6144) / 2048` once `A ≥ 8192`. At about 1.06 million 32 ETH validators (34M ETH), `C / K ≈ 516`. In the scenario where every stake sits at 2048 ETH, about 16,600 validators give `C ≈ 10,458` and `C / K ≈ 5.106`. At the PQ maximum `MAX_EFFECTIVE_BALANCE_PQ = 8192` ETH, 34M ETH is about 4,150 validators, fewer than a full core of 6,144, so the full-core formula `C = A - 6144` does not apply. No protocol fact bounds `C` at this pin, so the uplift terms keep the factor on the orbit's own stake or rewards only.
-  In the 34M ETH scenario with 1,062,500 active 32 ETH validators, `C = 1,056,356` and `K = 2048`.
+  - **Mainnet factor.** `K = min(ORBIT_SIZE, C) = min(1024, C)`, and `C` is the count of active, unslashed validators outside the core of `CORE_SIZE = 7168`. With `A` such validators and a full core, `C = A - 7168` and `C / K = (A - 7168) / 1024` once `A ≥ 8192`. At about 1.06 million 32 ETH validators (34M ETH), `C / K ≈ 1,031`. In the scenario where every stake sits at 2048 ETH, about 16,600 validators give `C ≈ 9,434` and `C / K ≈ 9.213`. At the PQ maximum `MAX_EFFECTIVE_BALANCE_PQ = 8192` ETH, 34M ETH is about 4,150 validators, fewer than a full core of 7,168, so the full-core formula `C = A - 7168` does not apply. No protocol fact bounds `C` at this pin, so the uplift terms keep the factor on the orbit's own stake or rewards only.
+  In the 34M ETH scenario with 1,062,500 active 32 ETH validators, `C = 1,055,332` and `K = 1024`.
   The current and previous attesting sets are full and hold equal stake: each totals 262,144 ETH, while all active stake is 34M ETH.
   So `perIncrement`, at the current attesting total, is `10^9 * 64 / isqrt(262,144 * 10^9)` = 3,952 Gwei, while the base rewards pay `10^9 * 64 / isqrt(34 * 10^15)` = 347 Gwei per increment.
   From PQ the flags weigh 15, 26 and 15 (`participationFlagWeight`, `Constants.lean`:135–137): 56 for credits, and 15 + 26 = 41 for penalties.
   With full flags the raw flag rewards of a 32 ETH key are `32 * 347 * w / 64`, rounded down: 2,602, 4,511 and 2,602 Gwei.
   Full flags outside a leak give a credit ceiling of 11,149,096,172 Gwei (11.15 ETH): `56 * 3,952 * 262,144^2 / (262,144 * 64)` = 906,493,952 Gwei, plus 10,242,602,220 Gwei of uplift, `(C - K) * (2,602 + 4,511 + 2,602)`.
-  Separately, one eligible orbit key missing all flags at inactivity score zero costs at most 3,669,908 Gwei: `41 * 64 * 32 * 10^9 / (64 * isqrt(34 * 10^15))` = 7,115 Gwei, plus 3,662,793 Gwei of uplift, `(C - K) * 7,115 / K`, rounded down.
+  Separately, one eligible orbit key missing all flags at inactivity score zero costs at most 7,332,702 Gwei: `41 * 64 * 32 * 10^9 / (64 * isqrt(34 * 10^15))` = 7,115 Gwei, plus 7,325,587 Gwei of uplift, `(C - K) * 7,115 / K`, rounded down.
   Old → new: the earlier figures, 10,751,930,820 Gwei of credits and 3,580,159 Gwei of penalties, used the weights 54 and 40 from before PQ.
   These are sufficient bounds, not replayed states.
   They are arithmetic instances of `passPenalties_le_pq` and `replayRewards_credits_le_pq`, not machine-checked full states.
@@ -6791,8 +7831,8 @@ Integrator ruling and cross-family review pending.
 
 - **Declaration:** `effectiveFall_le` (`Proofs/Transition/EffectiveFall`).
 - **Orbit scaling:** a new `{scale}` and `orbit : ∀ (pq : .pq ≤ P.fork) set, getAttestingSet P.state pq (getPreviousEpoch P.state) = .ok set → C ≤ max 1 scale * K`. From PQ the base penalty in `penalty` is `base i * max 1 scale`, matching the scaled down bound of EpochReads :463.
-- **Cap:** from PQ the conclusion adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0`, with `capR` the voter's own cap read at `R`, and `maskCap` reads `MAX_EFFECTIVE_BALANCE_PQ`. From PQ an effective balance can exceed the voter's own cap (the run law is `capBoundAt`), and the update then clamps it to that cap. The control is a 0x02 voter with credential bytes `0x40 0x00`, cap 64 ETH, effective balance 2048 ETH: `updatedEffectiveBalance` gives 64 ETH (kernel-checked, arbitrary state).
-- **Loose by design:** a voter above its cap at `R` is charged its whole effective balance rather than `effective − cap`. A 0x01 voter's cap is `MIN_ACTIVATION_BALANCE`, and bytes 1–2 are never read for it. Only 0x02 credentials decode bytes 1–2 as the cap; zero there, or a value out of range, gives the Electra cap. So only nonstandard 0x02 credentials sit above their cap. The tight charge would restate the block floors on `min(effective, cap)`; it is a follow-up if a PQ reader needs it.
+- **Cap (superseded by pq-orbit-swarm task 398, which removes this term):** from PQ the conclusion adds `if .pq ≤ P.fork ∧ capR v < effective v then effective v else 0`, with `capR` the voter's own cap read at `R`, and `maskCap` reads `MAX_EFFECTIVE_BALANCE_PQ`. From PQ an effective balance can exceed the voter's own cap (the run law is `capBoundAt`), and the update then clamps it to that cap. The control is a 0x02 voter with credential bytes `0x40 0x00`, cap 64 ETH, effective balance 2048 ETH: `updatedEffectiveBalance` gives 64 ETH (kernel-checked, arbitrary state).
+- **Loose by design (superseded by pq-orbit-swarm task 398):** a voter above its cap at `R` is charged its whole effective balance rather than `effective − cap`. A 0x01 voter's cap is `MIN_ACTIVATION_BALANCE`, and bytes 1–2 are never read for it. Only 0x02 credentials decode bytes 1–2 as the cap; zero there, or a value out of range, gives the Electra cap. So only nonstandard 0x02 credentials sit above their cap. The tight charge would restate the block floors on `min(effective, cap)`; it is a follow-up if a PQ reader needs it.
 - **Proof:** a voter within its cap at `R` stays within it through the epoch, since no block, slot or parent payload lowers a cap (`Internal.withdrawalMaxEffectiveBalance_processBlock`, `_advanceSlot`, `_processParentExecutionPayload`, through `CapStepR.capRises`).
 - **Before PQ:** the statement is unchanged up to `if False`. The one reader, `QuorumDriftBound`, discharges both vacuously.
 
@@ -6888,10 +7928,10 @@ This summary repeats, in short, what the entries below record; each item links t
 | **PQ run supply bound: both halves proved on chains from open inputs** (`pqSupply`/`pqRewards`, and `PqEpochSupplyOpen` on chains) | from PQ an epoch raises the supply and the potential by at most `epochIssuanceBeforeAltair budget + epochOrbit`; `processEpoch_supply_le_pq` and `sharedPotential_le_of_head_pq` prove them from `PqEpochSupplyInputs` ([entry](#the-pq-run-supply-bound-is-open)) | the inputs open | cross-family review ACCEPT-WITH-CHANGE (record not public; upheld by item 23 of the cross-family verdicts on pq-orbit-swarm task 367); the supply half on chains is reviewed at `c64d57ac7`; one finding (pq-orbit-swarm task 127), fixed in its entry |
 | ~~`reserveFree`~~ | superseded by the PQ run supply bound: the ring retires the reserve and `reserveIssuanceAt` ([entry](#the-pq-run-supply-bound-is-open)) | retired | record not public; upheld by item 24 of the cross-family verdicts on pq-orbit-swarm task 367, historical only |
 | ghost total of `unexitedStake` rises (`RunConditions`) | about 1.74M ETH a year on mainnet, with a constant 5 read from the source ([entry](#run-bounds-across-pq)) | open until the amortisation lemma | a plain bound by deposits and issuance fails: consolidations re-add stake without inflow, and hysteresis lets effective balance rise faster than balance |
-| `rises` | a departing validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry. `risesHandover` is retired with the handovers on the ring | cross-family review ACCEPT of F2's receiver bound (record not public; upheld by item 25 of the cross-family verdicts on pq-orbit-swarm task 367, conditional on `R`) |
+| `rises` | a departing validator's effective balance rises by at most `R` ([entry](#the-near-exit-reserve-bound-holds-from-electra-with-one-fork-schedule-cut)) | open; documented as open in its entry. `risesHandover` is retired with the handovers on the ring. From PQ the per-epoch attribution keeps the rise as an explicit term, bounded on the base by the fork's largest cap less the booked price ([entry](#from-pq-every-fall-in-active-stake-is-booked-churn-a-penalty-a-rise-or-rounding)) | cross-family review ACCEPT of F2's receiver bound (record not public; upheld by item 25 of the cross-family verdicts on pq-orbit-swarm task 367, conditional on `R`) |
 | **`PqUpgradeDrawsEnd`** (the advances' `pqDraws`) | without a registered, unslashed, active validator on the merged state the upgrade has no proposer candidate and fails (`upgradeToPq_ne_ok_of_no_candidate`); registration is voluntary, so no run fact gives one ([entry](#the-upgrade-to-pq-needs-a-registered-validator-a-named-premise)) | open by design; `PqUpgradeReady.of_keyOnly` gives the readiness half from `SLOTS_PER_EPOCH` distinct key-only, active, unslashed validators of the Heze state per drawn epoch (one before `185f75fdd`); draw termination stays a hypothesis | cross-family review CLEAN at `c64d57ac7` (pq-orbit-swarm task 127), historical; readiness accepted by a cross-family review (pq-orbit-swarm task 358) |
 | `ProposersDrawEnd` at the upgrade | a hypothesis, as at the other upgrades ([entry](#run-bounds-across-pq)) | at Heze `UpgradeDraws` requires `PqUpgradeReady` plus `ProposersDrawEnd` on each specified output and lookahead epoch (`Proofs/Transition/Totality/RunHypotheses.lean`; `PqUpgradeReady` in `Totality/UpgradeNext.lean`) | cross-family review ACCEPT-WITH-CHANGE, re-review ACCEPT at `74b444a16`; the discharge text corrected by item 26 of the cross-family verdicts on pq-orbit-swarm task 367 |
-| `fitPrevious`, `fitCurrent`, `wide` (honest attestation budget) | `OrbitScaleFitAt` at both recent epochs bounds each attester's flag reward by `B * max 1 scale`, for `B = baseRewardCeiling` = 16,579,846,144 Gwei on mainnet (`baseRewardCeiling_mainnet`); `wide : B * 2^26 < 2^64` holds there (`B * 2^26` = 1,112,654,640,018,620,416, about `2^59.95`). The fits hold for a registry below `2^26` and within `scale * ORBIT_SIZE`; on mainnet `ORBIT_SIZE = 2^11`, so `scale` = 16,939 admits 34,691,072 validators. At the mainnet chain's `scale` of 10,256 (`ChainHolds.scoredHead_pqMainnet`) the bound allows a registry of 21,004,288 entries, exited validators included. At finalized mainnet slot 15,847,616 on 2026-12-11 the registry held 2,422,160 entries, pending and exited ones included (the integrator's reading), so the margin is 8.67 times at 10,256 and 14.32 times at 16,939. These margins are for the direct form `Run.orbitScaleFitAt_of_lt`, and they shrink as the registry grows. The registry test is sufficient, not necessary: at `C / K ≈ 516`, derived from the 34M ETH, 32 ETH scenario of the mainnet factor ([Open mirror gaps](#open-mirror-gaps)) and not measured on a PQ chain, it admits only 1,056,768 entries, and the measured registry needs `scale` 1,183. A caller at such a scale uses `OrbitSizes.orbitScaleFitAt_iff` with the candidate count, where the fit can still hold. An empty orbit allows `scale = 0` ([entry](#from-pq-the-honest-attestation-budget-counts-the-actual-signers)) | derived on runs from before PQ, given the registry bound (`Totality.OrbitScaleRun`): `Run.orbitScaleFitAt_of_lt` at every epoch, and `Run.orbitScaleFitAt_recent_of_genesis` at both recent epochs from the run's cumulative room; `baseRewardCeiling_mul_lt_mainnet` proves `wide` on mainnet. The registry bound stays a run input, and the readers still take the three as premises | cross-family review ACCEPT-WITH-CHANGE (record not public; upheld by item 27 of the cross-family verdicts on pq-orbit-swarm task 367), changes applied; the derivation: the cross-family review (GPT) found the Lean clean, and its documentation findings are addressed |
+| `fitPrevious`, `fitCurrent`, `wide` (honest attestation budget) | `OrbitScaleFitAt` at both recent epochs bounds each attester's flag reward by `B * max 1 scale`, for `B = baseRewardCeiling` = 16,579,846,144 Gwei on mainnet (`baseRewardCeiling_mainnet`); `wide : B * 2^26 < 2^64` holds there (`B * 2^26` = 1,112,654,640,018,620,416, about `2^59.95`). The fits hold for a registry below `2^26` and within `scale * ORBIT_SIZE`; on mainnet `ORBIT_SIZE = 2^10` (pq-orbit fb56b74f1), so `scale` = 16,939 admits 17,345,536 validators. At the mainnet chain's `scale` of 20,512 (`ChainHolds.scoredHead_pqMainnet`) the bound allows a registry of 21,004,288 entries, exited validators included. At finalized mainnet slot 15,847,616 on 2026-12-11 the registry held 2,422,160 entries, pending and exited ones included (the integrator's reading), so the margin is 8.67 times at 20,512 and 7.16 times at 16,939. These margins are for the direct form `Run.orbitScaleFitAt_of_lt`, and they shrink as the registry grows. The registry test is sufficient, not necessary: at `C / K ≈ 1,031`, derived from the 34M ETH, 32 ETH scenario of the mainnet factor ([Open mirror gaps](#open-mirror-gaps)) and not measured on a PQ chain, it admits only 1,055,744 entries, and the measured registry needs `scale` 2,366. A caller at such a scale uses `OrbitSizes.orbitScaleFitAt_iff` with the candidate count, where the fit can still hold. An empty orbit allows `scale = 0` ([entry](#from-pq-the-honest-attestation-budget-counts-the-actual-signers)) | derived on runs from before PQ, given the registry bound (`Totality.OrbitScaleRun`): `Run.orbitScaleFitAt_of_lt` at every epoch, and `Run.orbitScaleFitAt_recent_of_genesis` at both recent epochs from the run's cumulative room; `baseRewardCeiling_mul_lt_mainnet` proves `wide` on mainnet. The registry bound stays a run input, and the readers still take the three as premises | cross-family review ACCEPT-WITH-CHANGE (record not public; upheld by item 27 of the cross-family verdicts on pq-orbit-swarm task 367), changes applied; the derivation: the cross-family review (GPT) found the Lean clean, and its documentation findings are addressed |
 | `ptcPq`, `pqDelayRoom` | mainnet: 32 ≤ 512; a last epoch up to `2^40 + 2.25e6` ([entry](#run-bounds-across-pq)) | fields of `RunConditions`, which a run supplies (`Proofs/Transition/Totality/RunStep.lean`, the `ptcPq` and `pqDelayRoom` fields; item 28 of the cross-family verdicts on pq-orbit-swarm task 367) | cross-family review ACCEPT-WITH-CHANGE on L7's (B) branch at `5e4337928` (record not public; upheld by item 28 of the cross-family verdicts on pq-orbit-swarm task 367) |
 
 ### Properties that break at PQ
@@ -7967,20 +9007,20 @@ Scaling the registry room by `scale` instead is vacuous at a realistic `scale` o
     So the fit at `scale` fails when one set read counts `2^26` candidates or more, or more than `scale * ORBIT_SIZE`.
   - **Sufficient: the test on the registry.** A registry below `2^26` and at most `scale * ORBIT_SIZE` gives both bounds on the counts, because each `C` is at most the registry.
     The test is not necessary: `C` counts only the candidates outside the core, and the registry counts every entry, exited validators included.
-    The steps of a run bound its registry by neither, so the registry test stays a run input. `ChainHolds.scoredHead_pqMainnet` reads the previous fit at `scale` 10,256 from the mainnet chain's load in the same way.
+    The steps of a run bound its registry by neither, so the registry test stays a run input. `ChainHolds.scoredHead_pqMainnet` reads the previous fit at `scale` 20,512 (10,256 before the orbit fell to 1,024 seats) from the mainnet chain's load in the same way.
   - **`room` is cumulative.** `run.loadBound` sums every deposit, and every deposit and consolidation request, since the run's start, top-ups included. So it measures lifetime intake, not the registry's size.
     It weighs each deposit twice and each request once: `registryLoadFactor` is 2 before Electra, and `blockLoadBound` counts a deposit twice from Electra.
     A caller that bounds the registry of the last state itself uses `Run.orbitScaleFitAt_of_lt`.
-  - **Mainnet.** `ORBIT_SIZE = 2^11`, so the registry test allows `scale * 2048` entries, and a smaller `scale` allows a smaller registry.
-    At `scale = 16,939`, the largest for which the room of this entry holds at zero budget, the ceiling is 34,691,072 entries, below `2^26` = 67,108,864.
-    That is 14.32 times mainnet's registry of 2,422,160 entries, pending and exited ones included, at finalized slot 15,847,616 on 2026-12-11 (the integrator's reading).
-    The supply's root bound admits `scale ≤ 65,704` (`orbitIssuanceRoot_mainnet_epochs`), above 16,939, so it does not lower this ceiling. At 65,704 the bound `2^26` binds, since `65,704 * 2048` is above it.
-    At `scale = 10,256`, which the mainnet chain uses (`ChainHolds.scoredHead_pqMainnet`), the same test allows 21,004,288 entries, 8.67 times that registry.
+  - **Mainnet.** `ORBIT_SIZE = 2^10` (pq-orbit fb56b74f1), so the registry test allows `scale * 1024` entries, and a smaller `scale` allows a smaller registry.
+    At `scale = 16,939`, the largest for which the room of this entry holds at zero budget, the ceiling is 17,345,536 entries, below `2^26` = 67,108,864.
+    That is 7.16 times mainnet's registry of 2,422,160 entries, pending and exited ones included, at finalized slot 15,847,616 on 2026-12-11 (the integrator's reading).
+    The supply's root bound admits `scale ≤ 65,704` (`orbitIssuanceRoot_mainnet_epochs`), above 16,939, so it does not lower this ceiling. At 65,704 the bound `2^26` binds, since `65,704 * 1024` is above it.
+    At `scale = 20,512`, which the mainnet chain uses (`ChainHolds.scoredHead_pqMainnet`), the same test allows 21,004,288 entries over the 1,024-seat orbit, 8.67 times that registry.
     These bounds count exited entries, and the room shrinks as the registry grows.
     The margins are for the direct form `Run.orbitScaleFitAt_of_lt`, which reads the registry of the last state; the cumulative `room` is used up sooner.
-    The test is coarse at small scales. `C / K ≈ 516` is derived from the 34M ETH, 32 ETH scenario of the mainnet factor ([Open mirror gaps](#open-mirror-gaps)), not measured on a PQ chain.
-    At `scale = 516` the registry test admits only `516 * 2048` = 1,056,768 entries, below the measured registry; testing that registry directly needs `scale` 1,183 (`⌈2,422,160 / 2048⌉`).
-    The exact fit can still hold at 516: a caller at such a scale uses `OrbitSizes.orbitScaleFitAt_iff` with the candidate count `C`.
+    The test is coarse at small scales. `C / K ≈ 1,031` is derived from the 34M ETH, 32 ETH scenario of the mainnet factor ([Open mirror gaps](#open-mirror-gaps)), not measured on a PQ chain.
+    At `scale = 1,031` the registry test admits only `1,031 * 1024` = 1,055,744 entries, below the measured registry; testing that registry directly needs `scale` 2,366 (`⌈2,422,160 / 1024⌉`).
+    The exact fit can still hold at 1,031: a caller at such a scale uses `OrbitSizes.orbitScaleFitAt_iff` with the candidate count `C`.
     `baseRewardCeiling_mainnet`: `B = 8192 * (64 * 10^9 / 31622)` = 16,579,846,144 Gwei. `baseRewardCeiling_mul_lt_mainnet`: `B * 2^26` = 1,112,654,640,018,620,416 `< 2^64`.
 - The readers take the same premises, with the room at the signature cap: `budget + MAX_ATTESTATION_SIGNATURES_PER_BLOCK * 64 * c / 448 + MAX_ATTESTATION_SIGNATURES_PER_BLOCK * 64 * c < 2^64`.
   `processBlock_honestBlock_gathersTimely` (`HonestBlockAttestationOrder`) and `exists_honestBlock_gathersVotesPq` (`LivenessBlock`) take `sets : AttestingSetsWellFormed state`, both recent sets held, the two fits, `wide` and that room; the first drops its registry room.
@@ -8454,7 +9494,7 @@ Cross-family review pending.
   The budget term is then at most 3 · 8,704 = 26,112 ETH per update.
   `leftWeight` has no per-update cap from the exit booking rate, even with no slashing, though it is at most the previous core's stake: the exit churn, 2,048 ETH per epoch there, is the rate at which the queue books exits, not a cap on what leaves at one exit epoch.
   A single unslashed 8,192 ETH exit takes four epochs of that credit and still leaves at one exit epoch.
-  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake (6,144 · 8,192 ETH, 50.3M ETH).
+  For example, with `leftWeight` = 2,048 ETH, `5 · leftWeight` is 10,240 ETH, and the slack is 36,352 ETH, under 0.08% of the largest core stake at the former size (6,144 · 8,192 ETH, 50.3M ETH; 7,168 · 8,192 = 58,720,256 ETH at the current size).
   A slashed member's weight is not bounded by churn either, but that validator is slashable already.
   These figures are arithmetic, not checked bounds.
 - **Candidates repeat no index on the protocol path.** `core_turnover` and `accountable_safety_next` take `candidates.Nodup` for any list.
@@ -10456,3 +11496,108 @@ Each departing index therefore contributes at most its own summand in the pulled
 
 `Execution.confirmedWalk_end_on_honest_heads_pq`, `_pq_mainnet` and `_pq_minimal`: caller supplies `exits : PinExitEnvelopeLaw …` → remove that argument.
 The generic theorem constructs it from genesis, the cap order, the seed lookahead and the epoch length already in scope.
+
+## From PQ, every fall in active stake is booked churn, a penalty, a rise or rounding
+
+pq-orbit-swarm task 419 proves a per-step attribution of the falls in active effective stake, on the base branch.
+`EthLib/Consensus/Proofs/StakeFall/Floor.lean` holds the floors of a balance, and `StakeFall/Attribution.lean` holds the attribution.
+
+- **The measure is the active stake, not the attesting set.** `activeStakeSum` is the raw sum of the effective balances of the validators active at the state's epoch.
+  `activeStake` floors it at one increment, as `get_total_active_stake` does through `get_total_balance` (`pq/beacon-chain.md:1352-1370` at b4a00e5ab); `getTotalActiveStake_eq_activeStake` ties it to the accessor on a successful read.
+  From PQ, `getActiveValidatorIndices` is the attesting set (`pq/beacon-chain.md:1302`), and its orbit is drawn anew each epoch with no churn (`compute_orbit_indices`, `pq/beacon-chain.md:1749`).
+  Attesting-set turnover is the core membership law's (pq-orbit-swarm task 380), not this one's.
+- **One step is one epoch.** A partial withdrawal is paid in a block step, and the effective balance falls only at the slot that ends the epoch.
+  So the step is a run from the first state `R` of an epoch, entered by a PQ slot, to a state `y` of the next epoch.
+- **The statement.** `activeStakeSum_fall_attributed` bounds the drop of the raw sum from `R` to `y` by five sums; `activeStake_fall_attributed` bounds the floored value by the same five:
+  - `bookedPrice` of each validator that leaves the active set: the effective balance at the input of the step that assigned its exit, which `initiate_validator_exit` and `initiate_validator_consolidation` pass to the churn (`pq/beacon-chain.md:1645` and `:1668`);
+  - its rise after booking, the effective balance at `R` above that price;
+  - `penalties`: what the epoch's recorded penalty passes take from the validators that stay, read from the step's replay (`Step.balanceEvents`) as the balance before less the balance after each pass: the penalties and inactivity penalties of the rewards pass and the slashings, in blocks and at the epoch;
+  - `partials`: what the queue of partial withdrawals pays them, each entry booked through the exit churn for at least what it pays (`pq/beacon-chain.md:2784`);
+  - the residual: the downward band and one increment less one Gwei, for each validator that stays and whose effective balance falls (`fallers`).
+- **The rise stays explicit.** `rise_le_cap` bounds it by the fork's largest cap less the price.
+  It is the open law `rises`; on the base the cap is `MAX_EFFECTIVE_BALANCE_PQ`.
+- **Exits booked before the run.** `bookedPrice_spec` gives each leaver a booking on the run, a departure charge whose epoch is its exit at `y`, or no booking.
+  With no booking the exit is priced at the run's first state `x`, and its rise is measured from `x`.
+  `exit_assigned_of_unbooked` shows that an unbooked validator of `x` with an exit at `y` already had it assigned at `x`.
+  The exact pre-PQ price needs the lemma that a validator active after `upgradeToPq` keeps its exit; that is left to the follow-up that needs it.
+- **The exceptions.** The validator of a legacy deposit is created with its exit at the current epoch and is never active (`pq/beacon-chain.md:1986`), so it counts on neither side.
+  Exits that the upgrade assigns at the fork epoch (`PqUnqueuedExit`) leave the active set at the upgrade, before the first PQ epoch, so no step here sees them.
+- **The floors.** Inside the epoch, `block_floor` and `run_floor` keep the smaller of the balance and the effective balance, less what the steps charge.
+  The sweep pays only above the validator's own cap, and the switch to compounding leaves the activation balance, which is the cap of a validator that did not compound, so neither is charged.
+  A consolidation source is not active when it pays, and the pending deposits only credit.
+  At the slot that ends the epoch, `boundary_fall` reads the update: a fall below the read balance is less than one increment.
+  `stayer_fall` adds the downward band, since the effective balance at `R` is within the band above the balance there (`hysteresis_of_pq_boundary`).
+- **One premise beyond the plan.** The registry at `y` must be within its limit (`RegistryWithinLimit`).
+  The sweep of the withdrawals reads it, and from Gloas the library takes the registry's bound as a premise of the state, as `effectiveFall_le` does.
+  `Run.registryWithinLimit_of_room` (`ForkChoice/BlockRuns.lean`) supplies it from the room an anchor leaves.
+- **Statement change: the residual is not one increment.** The task stated a residual of one increment per validator whose balance the step changes.
+  It fails for the per-validator update bound, which `stayer_fall` proves sufficient at the downward band and one increment less one Gwei.
+  The controls evaluate the update on mainnet and show that bound tight; they are not a checked reachable run, nor an aggregate counterexample.
+  64 ETH of effective balance over 63.75 ETH of balance is at the band's edge, and the update keeps 64 ETH (`residual_witness_kept`).
+  At 62.999999999 ETH the update lowers the effective balance to 62 ETH (`residual_witness_lowered`).
+  Against 0.750000001 ETH of booked churn that is a residual of 1.249999999 ETH, more than one increment (`residual_witness_exceeds_increment`).
+  A run reaches it with an old, active, unexited compounding validator at 64 ETH and 64 ETH that books two partial withdrawals in advance (`pq/beacon-chain.md:2751-2789`).
+  Once they mature, 63.75 ETH less 32 ETH leaves excess enough to pay each in full (`electra/beacon-chain.md:1393-1405` at b4a00e5ab).
+  A mature 0.25 ETH partial is paid in the epoch before, a separately matured 0.750000001 ETH partial in the measured epoch, and no other balance of that validator changes.
+- **The mainnet figure per epoch.** With no slashed validator outside the core, at most the attesting set of the previous epoch takes penalties, `CORE_SIZE + ORBIT_SIZE` = 8,192, and the queue pays at most 8 entries per block, 256 per epoch.
+  At 1.249999999 ETH each, the residual is at most 10,559.999991552 ETH per epoch (`residualPerEpoch_mainnet`), against an exit churn of 512 to 2,048 ETH.
+  Each slashed validator still active outside the attesting set adds 1.249999999 ETH.
+  The count of validators whose effective balance can fall is read from the spec, not proved.
+- **Rounding over a window.** pq-orbit-swarm task 425 bounds the fall over any number of epochs; see the next section.
+- **Scope.** The window-ledger callers of `Stop.charge_cutoff` and the three theorems of `StakeMovement` keep their pre-Gloas statements: lifting them is the a priori drift at PQ.
+  The departure accounting that this theorem reads, `Stop` and `Stop.charge_endpoint`, holds inside PQ with `noCrossing` as it was.
+  The upgrade step itself is out of scope.
+
+## From PQ, over any number of epochs, a fall in effective balance is booked
+
+pq-orbit-swarm task 425 proves the window form of the residual of task 419, per validator and over a set, on the base branch.
+`StakeFall/Ledger.lean` holds the two-sided ledger of a run, and `StakeFall/Window.lean` holds the bounds.
+
+- **The window.** It runs from a state `R` to a later state `y` along a run from PQ, any number of epochs apart.
+  Both ends are within their hysteresis bands (`Hysteresis`), as at the first state of an epoch entered by a PQ slot (`hysteresis_of_pq_boundary`).
+  The events are the run's replay (`Run.balanceEvents`) with every step included.
+- **The ledger.** `run_level`: from PQ, the balance at a position moves by exactly what the events credit and debit there.
+  `credits` and `debits` read each event's balances before and after, so no source is filtered out.
+  The passes that a step does not record keep every balance: the header, the randao, the payment of the builder, the deposit, withdrawal and builder requests, the preregistrations, the exit requests, the record of the payload, and the epoch's justification, inactivity scores, registry updates and reset (`parent_level`, `block_level`, `epoch_level`, `slot_level`).
+  From PQ no upgrade is due, so the upgrades after a slot record nothing (`upgradeBalanceReplay_of_pq`).
+- **Rounding does not compound.** At `R` the effective balance lies at most the downward band above the balance.
+  At `y`, below its cap, the balance lies at most the upward band above the effective balance.
+  So `window_fall` bounds the effective balance at `R` plus the credits by the effective balance at `y`, plus the penalties, the queued partial withdrawals, the other debits and `windowTerm`, the downward band plus the upward band.
+  A validator that ends at its cap has not fallen (`window_fall_at_cap`), since its cap only rises.
+- **The debits are within three parts** (`debits_le`): `penalties`, the recorded penalty passes; `partials`, the queued partial withdrawals, each booked through the exit churn as in task 419; and `otherDebits`.
+  `P + W + X` is a proved upper bound on the debits, distinct from the exact per-event net ledger of `run_level`.
+  The other debits are validator sweep payouts (including full withdrawals of exited validators), the switch excess and consolidation-source transfers.
+  At an arbitrary position they can be the whole balance: a fully withdrawable validator with 32 ETH, no queued partial and no penalty is swept to zero, so its other debits are 32 ETH.
+  `window_fall_charged` asks for activity at `y`, which rules out that full sweep.
+- **Statement change F1: the sweep's payout is a debit.** The task counted only penalties and queued partial withdrawals as debits, and rewards, deposits and consolidation receipts as credits.
+  That fails: at its cap the sweep pays every credit away, and the effective balance never rises.
+  A compounding validator at 2,048 ETH of balance and effective balance gets a top-up of 10 ETH, which the sweep pays back.
+  A queued partial withdrawal of 10 ETH that matures after that sweep is paid in a later payload, since within one payload the queued partials precede the sweep; it leaves 2,038 ETH, and the update lowers the effective balance to 2,038 ETH (`sweep_witness_lowered`).
+  Its penalties and queued partial withdrawals less its credits are 0, but it fell 10 ETH (`sweep_witness_exceeds`).
+  A credit that the sweep pays away above the cap appears on both sides, as a credit and as an other debit, so the other debits do not inflate the net fall of a validator below its cap.
+- **Statement change F2: the term is the two bands, not one Gwei less.** The update keeps an effective balance whose balance is exactly the upward band above it.
+  At `R` a validator has 64 ETH of effective balance over 63.75 ETH of balance, which the update keeps (`residual_witness_kept`).
+  A queued partial withdrawal of 0.750000001 ETH leaves 62.999999999 ETH, lowered to 62 ETH (`residual_witness_lowered`).
+  Then a block pays a separately matured partial of 0.749999999 ETH, which leaves 62.25 ETH.
+  At the next epoch transition an already eligible 1 ETH deposit is credited before the effective-balance updates, which read 63.25 ETH and keep 62 ETH (`window_witness_kept`).
+  The order matters: a top-up credited first, at an earlier transition, would show the update 63.999999999 ETH and raise 62 ETH to 63 ETH before the partial.
+  The fall is 2 ETH against 0.5 ETH of debits less credits: the two bands, 1.5 ETH on mainnet, exactly (`window_witness_tight`).
+  The path uses an old, non-legacy, active and unexited compounding key outside the attesting set, so with no rewards or other debits in between, that books its partial withdrawals in advance with distinct maturities (`pq/beacon-chain.md:2751-2789`); each is paid in full once mature (`electra/beacon-chain.md:1393-1405` at b4a00e5ab), and the deposit needs enough deposit churn and finality.
+  Both controls check arithmetic and the update's results; they are not reached runs.
+- **The rise side.** `window_rise`: below its cap at `R`, the effective balance at `y` plus the debits is at most the effective balance at `R`, the credits and the two bands.
+  At its cap at `R` it rises by at most the rise of its cap (`window_rise_at_cap`).
+  A cap rises when a switch to compounding raises it from the activation balance; the switch queues the balance above the activation balance again, which returns as a deposit credit.
+- **Over a set.** For any set of positions `S`, `window_fall_sum` bounds the total at `R` plus the fallers' credits by the total at `y`, the fallers' penalties, queued partial withdrawals and other debits, and `windowTerm` per faller (`fallersIn`).
+  `window_rise_sum` is the same shape over the risers below their cap at `R` (`risersIn`), plus the rise in cap of those at it (`cappedRisersIn`).
+  No term grows with the number of epochs.
+- **Without credits or other debits.** `window_fall_charged`: a validator active at `y` falls by at most its penalties, its queued partial withdrawals and the two bands.
+  The proof tracks the smaller of its balance and its cap at `R` (`run_floor`): a credit never lowers it, the sweep pays only above the cap, a switch to compounding leaves the activation balance, the old cap, and a consolidation source pays only once it has exited.
+  No other debit lowered that floor for an active validator.
+  `window_fall_charged_sum` is its set form, over members active at `y`: the form for the stayers of a core, which tasks 381 and 415 read.
+- **Premises.** The main bounds take a run from genesis, PQ at `R`, and the bands at both ends; the cap cases and the set forms also take `CapOrder`.
+  `window_fall_charged` and `window_fall_charged_sum` also take `RegistryWithinLimit` at `y`, which the sweep reads, as in task 419; the main bounds do not.
+  A reader supplies it from the room an anchor leaves with `Run.registryWithinLimit_of_room` (`ForkChoice/BlockRuns.lean`).
+- **The mainnet figure.** For `CORE_SIZE` = 6,144 members the one-time term is at most 6,144 × 1.5 ETH = 9,216 ETH (`windowTerm_core_mainnet`).
+  It replaces the per-epoch residual of up to 10,559.999991552 ETH of task 419, which grows with each epoch of a window.
+- **Scope.** Leavers are priced by task 419 at booking and by the core membership law at their exit; the bounds hold for any position, but their use is the members that stay.
+  The upgrade step is out of scope.

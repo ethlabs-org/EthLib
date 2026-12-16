@@ -177,7 +177,7 @@ The whole-core calculation assumes every seat has that credential and opening ba
 theorem mainnet_core_headroom :
     (Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat - 2048 * 10^9) = 0 ∧
     Config.mainnet.CORE_SIZE.toNat * ((capMaxAt Preset.mainnet .pq).toNat - 2048 * 10^9) =
-      37748736 * 10^9 := by decide
+      44040192 * 10^9 := by decide
 
 /-- The least reserve valid for every subset of eligible voters at fixed endpoints.
 

@@ -1488,6 +1488,20 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
     · simp [show Fork.glamsterdam ≤ Fork.pq from by decide]
   · -- The chosen voters, core first and then up to the orbit cap of orbit voters, have the flag.
     intro altair
+    have flaggedOf : ∀ v ∈ chosen, v ∈ gapVoters honest gap state →
+        TargetFlagAt (after.currentEpochParticipation altair) v.toNat := by
+      intro v vChosen voter
+      have inPrefix : single v ∈ pre := List.mem_map_of_mem vChosen
+      obtain ⟨g, gIn, gData, m, mIn, mIndex⟩ :=
+        covered (single v) inPrefix _ (eligible v voter)
+      obtain ⟨slot, member, eq⟩ := groupSlot g gIn
+      have flag := flagged g gIn (by rw [eq, voteDataEq]; exact targetOk slot member) m mIn
+      rw [mIndex, singleEq] at flag
+      have current : (g.1.target.epoch == getCurrentEpoch state) = true := by
+        rw [eq, voteDataEq]
+        simp
+      rw [current] at flag
+      simpa [recentParticipation] using flag
     have chosenNodup : chosen.Nodup := by
       rw [← restEq] at votersNodup
       exact votersNodup.sublist (List.sublist_append_left _ _)
@@ -1515,21 +1529,27 @@ theorem exists_honestBlock_gathersVotesPq [LawfulSszType (BeaconBlockBody preset
           min orbitCap ((gapVoters honest gap state).filter (InCurrentOrbit state)).card) := by
       rw [List.toFinset_card_of_nodup chosenNodup, chosenEq, List.length_take, List.length_append,
         List.length_take, coreCount, orbitCount, Nat.min_comm orbitCap]
-    rw [← chosenCard]
-    refine Finset.card_le_card fun v vIn => ?_
-    have vChosen := List.mem_toFinset.mp vIn
-    have voter := chosenIn v vChosen
-    refine Finset.mem_filter.mpr ⟨voter, ?_⟩
-    have inPrefix : single v ∈ pre := List.mem_map_of_mem vChosen
-    obtain ⟨g, gIn, gData, m, mIn, mIndex⟩ :=
-      covered (single v) inPrefix _ (eligible v voter)
-    obtain ⟨slot, member, eq⟩ := groupSlot g gIn
-    have flag := flagged g gIn (by rw [eq, voteDataEq]; exact targetOk slot member) m mIn
-    rw [mIndex, singleEq] at flag
-    have current : (g.1.target.epoch == getCurrentEpoch state) = true := by
-      rw [eq, voteDataEq]
-      simp
-    rw [current] at flag
-    simpa [recentParticipation] using flag
+    -- Each chosen voter holds the flag.
+    have flaggedChosen : ∀ v ∈ chosen,
+        TargetFlagAt (after.currentEpochParticipation altair) v.toNat := by
+      intro v vChosen
+      exact flaggedOf v vChosen (chosenIn v vChosen)
+    refine ⟨?_, fun fits v voter outside => flaggedChosen v ?_⟩
+    · rw [← chosenCard]
+      exact Finset.card_le_card fun v vIn =>
+        Finset.mem_filter.mpr ⟨chosenIn v (List.mem_toFinset.mp vIn),
+          flaggedChosen v (List.mem_toFinset.mp vIn)⟩
+    · -- The core voters fit the cap, so the cap keeps all of them.
+      have short : coreVoters.length ≤ cap := coreCount ▸ fits
+      have core : v ∈ coreVoters := by
+        simp only [coreVotersEq, List.mem_filter, Finset.mem_toList]
+        refine ⟨voter, ?_⟩
+        have notOrbit : isOrbit v = false := by
+          cases test : isOrbit v
+          · rfl
+          · exact absurd ((inOrbit v).mpr test) outside
+        simp [notOrbit]
+      rw [chosenEq, List.take_append, List.take_of_length_le short]
+      exact List.mem_append_left _ core
 
 end EthLib.Consensus

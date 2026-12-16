@@ -427,6 +427,40 @@ theorem Run.withdrawalMax_mono_of_pq {x y : ForkedBeaconState preset}
         withdrawalMaxEffectiveBalance_processBlock caps mFloored blockRun.processedOk i u atM
       exact ⟨w, atW, UInt64.le_trans le rise⟩
 
+/-- **From PQ every validator's effective balance is at most its own cap.**
+
+With compounding credentials the own cap is the sweep threshold (pq/beacon-chain.md:1265–1273).
+
+So for them this is `effective_balance ≤ sweep_threshold`, at spec 60f972c2b.
+
+It holds at every PQ state of a run from genesis, for every validator, exited or not. -/
+def EffectiveWithinThreshold (preset : Preset) (config : Config) (checks : SignatureChecks) :
+    Prop :=
+  ∀ {g x : ForkedBeaconState preset}, Run config checks g x → Genesis config checks g →
+    CapOrder preset → .pq ≤ x.fork → ∀ v ∈ x.state.validators.data,
+      v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v
+
+/-- Every validator stays within its own cap from PQ, so a compounding one within its threshold.
+
+The upgrade raises each registered threshold to the effective balance.
+
+Every other validator takes the default threshold, `MAX_EFFECTIVE_BALANCE_ELECTRA`.
+
+No later step raises an effective balance above its cap.
+
+A switch to compounding credentials raises the cap from `MIN_ACTIVATION_BALANCE` to a threshold.
+
+That threshold stays at least `MIN_ACTIVATION_BALANCE`. -/
+theorem effectiveWithinThreshold : EffectiveWithinThreshold preset config checks := by
+  intro g x run genesis caps pq
+  refine (CapStep.run_of_genesis run genesis caps).1.own caps
+    (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
+      (withdrawalMaxEffectiveBalance_le_capBoundAt v)) ?_ ?_ pq
+  all_goals
+    intro early
+    rw [genesis.phase0] at early
+    exact absurd early (by decide)
+
 /-- At a PQ state reached from genesis, a validator that has not exited is within its own cap.
 
 A validator has not exited when it has no exit epoch, or its exit epoch is after the current epoch.
@@ -442,20 +476,15 @@ def EffectiveWithinOwnCap (preset : Preset) (config : Config) (checks : Signatur
       (v.exitEpoch = FAR_FUTURE_EPOCH ∨ getCurrentEpoch x.state < v.exitEpoch) →
       v.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset x.fork v
 
+-- The binder keeps its name `aligned`, unused, so that callers can pass `(aligned := h)`.
+set_option linter.unusedVariables false in
 /-- Validators that have not exited stay within their own cap from PQ (pq-orbit-swarm task 370).
 
-The preset's caps must be whole numbers of increments.
+It follows from `effectiveWithinThreshold`, which needs no alignment.
 
-Otherwise the upgrade to PQ can store a registered validator's maximum rounded down. -/
+The premise `aligned` is unused, and is kept only so that existing callers still compile. -/
 theorem effectiveWithinOwnCap (aligned : MaxEffectiveBalancesAligned preset) :
-    EffectiveWithinOwnCap preset config checks := by
-  intro g x run genesis caps pq
-  refine (CapStep.run_of_genesis run genesis caps).1.live aligned caps
-    (fun v member => UInt64.le_trans (genesis.effectiveBalance_capped v member)
-      (withdrawalMaxEffectiveBalance_le_capBoundAt v)) ?_ ?_ pq
-  all_goals
-    intro early
-    rw [genesis.phase0] at early
-    exact absurd early (by decide)
+    EffectiveWithinOwnCap preset config checks := fun run genesis caps pq v member _ =>
+  effectiveWithinThreshold run genesis caps pq v member
 
 end EthLib.Consensus

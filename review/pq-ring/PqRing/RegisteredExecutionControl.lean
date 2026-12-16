@@ -119,7 +119,7 @@ def heze : BeaconState Preset.minimal .hegota where
 
 It names the validator as its own target, so it registers a key, with sweep threshold 0. -/
 def request : ValidatorPQRegistrationRequest :=
-  ⟨address, ⟨Vector.replicate 48 9⟩, Vector.replicate 72 3, ⟨Vector.replicate 48 9⟩, 0⟩
+  ⟨address, ⟨Vector.replicate 48 9⟩, Vector.replicate 80 3, ⟨Vector.replicate 48 9⟩, 0⟩
 
 /-- The form before upstream #5975: each registration names an unexited compounding validator. -/
 def CompoundingForm (state : BeaconState Preset.minimal .hegota) : Prop :=

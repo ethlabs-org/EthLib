@@ -154,7 +154,7 @@ private theorem Sized.of_increaseBalance {s t : BeaconState preset fork} {index 
 
 /-- A new validator adds one entry to each list, and keeps the queue of consolidations. -/
 private theorem Sized.of_addValidatorToRegistry {s t : BeaconState preset fork}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry s pubkey credentials amount xmssPubkey vrfRoot
       = .ok t) (sized : Sized s) :

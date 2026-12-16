@@ -56,7 +56,7 @@ So no balance makes it eligible for a queued partial withdrawal.
 theorem upgradeToPq_exiting_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     {source target : ValidatorIndex}
-    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedRegistrations pre)) :
+    (selected : (source, target) ∈ appliedConsolidations (removeUnfinalizedPqRegistrations pre)) :
     ∃ w, post.validators.data[source.toNat]? = some w ∧
       w.exitEpoch = getCurrentEpoch pre ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
       w.withdrawableEpoch = getCurrentEpoch pre ∧

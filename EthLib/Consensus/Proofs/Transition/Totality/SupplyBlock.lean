@@ -685,7 +685,7 @@ private theorem rise_slashValidator {a b : BeaconState preset fork} {i : Validat
 
 It raises the sum of the balances by at most its amount. -/
 private theorem add_facts {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     t.slashings = s.slashings ∧ t.pendingDeposits = s.pendingDeposits ∧
@@ -1049,7 +1049,7 @@ private theorem Tail.of_flags {a b : BeaconState preset fork}
 
 /-- A new validator takes the position at the end of the registry, and keeps the earlier flags. -/
 theorem flagsBelow_add {s t : BeaconState preset fork} {key : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot = .ok t) :
     ParticipationKeptBelow s t := by
@@ -1383,8 +1383,9 @@ theorem flagValue_le (fork : Fork) (flags : ParticipationFlags) (base : Nat) :
   refine bound.trans (Nat.le_of_eq ?_)
   by_cases pq : Fork.pq ≤ fork <;>
     simp [flagWeightTotal, participationFlagWeight, pq, List.finRange_succ,
-      PARTICIPATION_FLAG_WEIGHTS,
-      TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT] <;> omega
+      PARTICIPATION_FLAG_WEIGHTS, PARTICIPATION_FLAG_WEIGHTS_PQ, TIMELY_SOURCE_WEIGHT_PQ,
+      TIMELY_HEAD_WEIGHT_PQ, TIMELY_SOURCE_WEIGHT, TIMELY_TARGET_WEIGHT, TIMELY_HEAD_WEIGHT] <;>
+    omega
 
 /-- No base reward weighs nothing. -/
 private theorem flagValue_zero (fork : Fork) (flags : ParticipationFlags) :

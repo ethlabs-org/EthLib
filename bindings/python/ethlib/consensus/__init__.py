@@ -2114,7 +2114,7 @@ def get_validator_signature(
     The signature of the SSZ bytes of the object of a duty, by a secret key.
 
     Before PQ it is the 96-byte BLS signature by a BLS secret key, with no leaf index.
-    From PQ it is the 1,894-byte leanXMSS signature by the key of a 32-byte seed at ``leaf_index``.
+    From PQ it is the 2,264-byte leanXMSS signature by the key of a 32-byte seed at ``leaf_index``.
     ``key_leaves`` is ``None`` for the specification's key over every leaf.
     Otherwise it is the inclusive first and last leaf of a pruned key.
     A pruned key derives a different public key.

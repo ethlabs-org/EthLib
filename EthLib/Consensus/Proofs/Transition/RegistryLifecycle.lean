@@ -424,7 +424,7 @@ private theorem exitQueue_increaseBalance {index : ValidatorIndex} {delta : Gwei
   exact ⟨rfl, rfl⟩
 
 private theorem exitQueue_addValidatorToRegistry {pubkey : BLSPubkey} {credentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei} (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey
       vrfRoot = .ok after) :
     ExitQueueKept state after := by
@@ -635,7 +635,7 @@ theorem registryLifecycle_processAttestation {attestation : Attestation preset f
 
 /-- Successful admission appends without replacing any existing validator. -/
 private theorem registryLifecycle_addValidatorToRegistry {pubkey : BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {withdrawalCredentials : Bytes32} {amount : Gwei}
     (computed : addValidatorToRegistry state pubkey withdrawalCredentials amount xmssPubkey vrfRoot
       = .ok after) :
@@ -1687,7 +1687,7 @@ theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
   refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found => ?_⟩
   obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
   obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge
-    registered.removeUnfinalizedRegistrations i v found
+    registered.removeUnfinalizedPqRegistrations i v found
   obtain rfl := Option.some.inj (xFound'.symm.trans xFound)
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : i < post.validators.data.size := size ▸ inMerged

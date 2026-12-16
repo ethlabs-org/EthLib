@@ -22,8 +22,8 @@ open Base Uint64
 
 variable {preset : Preset} {fork : Base.Fork}
 
-/-- The first 36 bytes of the PQ data of a validator, meant for a PQ public key. -/
-def pqKey (pqData : Vector UInt8 72) : Vector UInt8 36 :=
+/-- The first 40 bytes of the PQ data of a validator, meant for a PQ public key. -/
+def pqKey (pqData : PQData) : XMSSPubkey :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
@@ -35,19 +35,25 @@ def isConsolidationEntry (r : ValidatorPQRegistration) : Bool :=
 
 /-- From Heze: the state after a validator PQ registration request.
 
-Spec 89dee62f9 defines it in heze/beacon-chain.md:726–799.
+Spec 233021b4f defines it in heze/beacon-chain.md:639–707, the same at fe6624861.
 
 Both keys are those of validators, and the source has not started to exit.
 
 The source has execution credentials, `0x01` or `0x02`, whose address sent the request.
 
-A source that names itself takes data whose first 36 bytes no other self-registration holds.
+A source that names itself takes data whose first 40 bytes no other self-registration holds.
+
+Those 40 bytes are its XMSS key, as at upstream-ready 3cfe84014 (heze/beacon-chain.md:671).
+
+At 233021b4f and fe6624861 the data was 72 bytes, and the check read its first 36.
 
 A consolidation entry holds zeroed data, so that check skips it.
 
 A source that names another target sends zeroed data and a zero sweep threshold.
 
-It must not be the target of a pending consolidation, and the target must hold a self-registration.
+The target must hold a self-registration.
+
+A pending consolidation into the source does not block the request (233021b4f).
 
 So a validator that registered a consolidation cannot be a target, and the entries form no loop.
 
@@ -72,19 +78,15 @@ def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
   if sourceIndex == targetIndex then
     -- A self-registration carries a key, whose possession the predeploy contract has checked.
     --
-    -- No self-registration of another validator has the same first 36 bytes of PQ data.
+    -- No self-registration of another validator has the same first 40 bytes of PQ data.
     if registrations.any fun r => r.validatorIndex != sourceIndex && !isConsolidationEntry r &&
         pqKey r.pqData == pqKey request.pqData then
       return state
   else
     -- The PQ data is zeroed: a consolidation registers no PQ material.
-    unless request.pqData == Vector.replicate 72 0 do return state
+    unless request.pqData == Vector.replicate 80 0 do return state
     -- The sweep threshold is zero: a consolidation sets no threshold.
     unless request.sweepThreshold == 0 do return state
-    -- The source is not the target of a pending consolidation.
-    have electra : .pectra ≤ fork := Nat.le_trans (by decide) heze.1
-    if (state.pendingConsolidations electra).data.any (·.targetIndex == sourceIndex) then
-      return state
     -- The target holds a registration for itself; neither its data nor its threshold is read.
     unless registrations.any (fun r => r.validatorIndex == targetIndex &&
         r.targetIndex == targetIndex) do

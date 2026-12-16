@@ -1,6 +1,6 @@
 preset: minimal
 fork: pq
 runner: epoch_processing
-handler: attesting_set_update
+handler: rewards_and_penalties
 suite: pyspec_tests
 case: orbit_flag_deltas_scaled_inactivity_not

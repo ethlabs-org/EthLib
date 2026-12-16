@@ -240,7 +240,7 @@ private theorem Kept.blockExecution {body : BeaconBlockBody preset fork}
 
 /-- A new validator keeps the facts. -/
 private theorem listed_add {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
       = .ok t)
     (listed : Listed s) : Listed t := by
@@ -557,7 +557,7 @@ private theorem kept_attestation {attestation : Attestation preset fork} {parent
 
 /-- A new validator keeps the history and the carry, and from Altair appends a zero score. -/
 private theorem kept_addValidator {key : Cryptography.Bls.BLSPubkey} {credentials : Bytes32}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {amount : Gwei} (ok : addValidatorToRegistry s key credentials amount xmssPubkey vrfRoot
       = .ok t) :
     BlockKept s t := by

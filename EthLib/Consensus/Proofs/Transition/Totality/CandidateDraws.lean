@@ -351,9 +351,9 @@ theorem processAttestingSetUpdate_written {state after : BeaconState preset fork
   obtain ⟨ring, ringOk, computed⟩ := bind_ok_iff.mp computed
   simp only [pure, Except.pure, Except.ok.injEq] at computed
   subst computed
-  obtain ⟨⟨kept, rfl⟩, -, coreInside⟩ := computeCoreIndicesFrom_spec coreOk
+  obtain ⟨⟨kept, rfl⟩, -, -⟩ := computeCoreIndicesFrom_spec coreOk
   obtain ⟨candidatesNodup, -⟩ := getAttestingCandidates_spec candidatesOk
-  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk coreInside
+  obtain ⟨writtenEpoch, -, -⟩ := computeAttestingSet_spec writtenOk
   refine ⟨candidates, written, candidatesOk, ?_, ?_⟩
   · -- The ring holds the written set at its epoch, which the read checks.
     unfold getAttestingSet
@@ -582,12 +582,12 @@ theorem seedLookaheadLonger_minimal :
     Preset.minimal.MIN_SEED_LOOKAHEAD.toNat < Preset.minimal.MAX_SEED_LOOKAHEAD.toNat := by
   decide
 
-/-- On mainnet the orbit, 2048, is at least the 32 slots of an epoch. -/
+/-- On mainnet the orbit, 1024, is at least the 32 slots of an epoch. -/
 theorem orbitFillsSlots_mainnet :
     Preset.mainnet.SLOTS_PER_EPOCH.toNat ≤ Config.mainnet.ORBIT_SIZE.toNat := by
   decide
 
-/-- On minimal the orbit, 2048, is at least the 8 slots of an epoch. -/
+/-- On minimal the orbit, 1024, is at least the 8 slots of an epoch. -/
 theorem orbitFillsSlots_minimal :
     Preset.minimal.SLOTS_PER_EPOCH.toNat ≤ Config.minimal.ORBIT_SIZE.toNat := by
   decide

@@ -916,7 +916,7 @@ theorem supply_le_of_head_of_lt {config : Config} {checks : SignatureChecks}
 
 It takes the amount rounded down to an increment, capped by its largest one. -/
 theorem effectiveBalanceSum_addValidatorToRegistry_le {pubkey : Cryptography.Bls.BLSPubkey}
-    {xmssPubkey vrfRoot : Vector UInt8 36}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
     {credentials : Bytes32} {amount : Gwei}
     (added : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
       = .ok after) :

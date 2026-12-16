@@ -131,9 +131,9 @@ def q0 : BeaconState Preset.minimal .pq where
   attestingSets := fun _ => Vector.replicate _ default
   coreEntryBalance := fun _ => 0
 
-/-- A key with `XMSS_DEPOSIT_PREFIX`, 12 zero bytes, then 36 bytes of 7. -/
+/-- A key with `XMSS_DEPOSIT_PREFIX`, 8 zero bytes, then 40 bytes of 7. -/
 def xmssKey : Cryptography.Bls.BLSPubkey :=
-  ⟨Vector.replicate 12 (0 : UInt8) ++ Vector.replicate 36 (7 : UInt8)⟩
+  ⟨Vector.replicate 8 (0 : UInt8) ++ Vector.replicate 40 (7 : UInt8)⟩
 
 /-- A 32 ETH deposit to `xmssKey` with a signature of 96 zero bytes. -/
 def depositWith (credentials : Bytes32) : PendingDeposit :=
@@ -173,7 +173,7 @@ theorem signature_rejected (pubkey : Cryptography.Bls.BLSPubkey) (credentials : 
 
 It holds one validator, with the key `xmssKey`, no exit, and a balance of 32 ETH.
 
-Its XMSS key is the last 36 bytes of `xmssKey`.
+Its XMSS key is the last 40 bytes of `xmssKey`.
 
 No deposit is pending. -/
 def inserted (result : Except TransitionError (BeaconState Preset.minimal .pq)) : Bool :=
@@ -181,7 +181,7 @@ def inserted (result : Except TransitionError (BeaconState Preset.minimal .pq)) 
   | .ok after =>
     validatorKeys after == [xmssKey] &&
       (after.validators.data[0]?.any fun v =>
-        v.xmssPubkey == Vector.replicate 36 7 && v.exitEpoch == FAR_FUTURE_EPOCH) &&
+        v.xmssPubkey == Vector.replicate 40 7 && v.exitEpoch == FAR_FUTURE_EPOCH) &&
       after.balances.data == #[32000000000] &&
       (after.pendingDeposits (by decide)).data.isEmpty
   | .error _ => false
@@ -278,7 +278,7 @@ theorem blsDeposit_ignored (checks : SignatureChecks) :
 
 /-- The key of `xmssKey` with its first byte changed to 1, so it is legacy. -/
 def legacyKey : Cryptography.Bls.BLSPubkey :=
-  ⟨Vector.ofFn fun i : Fin 48 => if i.val = 0 then 1 else if i.val < 12 then 0 else 7⟩
+  ⟨Vector.ofFn fun i : Fin 48 => if i.val = 0 then 1 else if i.val < 8 then 0 else 7⟩
 
 /-- The deposit of `xmssDeposit` to `legacyKey`. -/
 def legacyDeposit : PendingDeposit :=

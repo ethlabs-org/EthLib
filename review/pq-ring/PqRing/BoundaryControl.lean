@@ -93,7 +93,7 @@ Its sweep threshold 0 is out of range.
 
 So the upgrade keeps the Heze maximum, raised to the balance. -/
 def registration (i : Nat) : ValidatorPQRegistration :=
-  ⟨i.toUInt64, i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0, 0⟩
+  ⟨i.toUInt64, i.toUInt64, Vector.replicate 80 (100 + i).toUInt8, 0, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -205,8 +205,8 @@ instance (m : BeaconState Preset.minimal .hegota) : Decidable (MergedFacts m) :=
 The kernel reads the scan form `upgradeValidatorRegistrations_eq_filter`.
 
 The search tree of the definition is too large for it to evaluate. -/
-theorem kept_heze : upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze) =
-    ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data := by
+theorem kept_heze : upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations heze) =
+    ((removeUnfinalizedPqRegistrations heze).validatorPqRegistrations (by decide)).data := by
   rw [upgradeValidatorRegistrations_eq_filter]
   decide +kernel
 
@@ -214,23 +214,23 @@ theorem kept_heze : upgradeValidatorRegistrations (removeUnfinalizedRegistration
 
 No registration consolidates, and the upgrade reads every registration (`kept_heze`). -/
 theorem mergedFacts_heze :
-    (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
+    (match mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations heze) with
       | .ok m => decide (MergedFacts m) | .error _ => false) = true := by
-  have targets : getConsolidationTargets (removeUnfinalizedRegistrations heze) = [] := by
+  have targets : getConsolidationTargets (removeUnfinalizedPqRegistrations heze) = [] := by
     decide +kernel
   -- The first loop runs over the kept registrations, and keeps the pairs of the second, none.
-  have pass : processValidatorPqRegistrations (removeUnfinalizedRegistrations heze) =
-      (((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
-        upgradeCredentialsStep (removeUnfinalizedRegistrations heze, ∅)) >>= fun step =>
+  have pass : processValidatorPqRegistrations (removeUnfinalizedPqRegistrations heze) =
+      (((removeUnfinalizedPqRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
+        upgradeCredentialsStep (removeUnfinalizedPqRegistrations heze, ∅)) >>= fun step =>
         raiseThresholds [] step.2 step.1 := by
     unfold processValidatorPqRegistrations
-    have loop : upgradeCredentials (removeUnfinalizedRegistrations heze) =
-        ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
-          upgradeCredentialsStep (removeUnfinalizedRegistrations heze, ∅) := by
+    have loop : upgradeCredentials (removeUnfinalizedPqRegistrations heze) =
+        ((removeUnfinalizedPqRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
+          upgradeCredentialsStep (removeUnfinalizedPqRegistrations heze, ∅) := by
       unfold upgradeCredentials
       rw [kept_heze]
     rw [← loop]
-    cases credsOk : upgradeCredentials (removeUnfinalizedRegistrations heze) with
+    cases credsOk : upgradeCredentials (removeUnfinalizedPqRegistrations heze) with
     | error e => rfl
     | ok step =>
       obtain ⟨creds, thresholds⟩ := step
@@ -243,11 +243,11 @@ theorem mergedFacts_heze :
 
 /-- After the merge on `heze`, all eight validators are registered. -/
 theorem registered_merged {m : BeaconState Preset.minimal .hegota}
-    (mergeOk : mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) = .ok m)
+    (mergeOk : mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations heze) = .ok m)
     (validators : m.validators.data = heze.validators.data) :
     ∀ i < 8, (pqRegisteredIndices m).contains i = true := by
   have kept : upgradeValidatorRegistrations m =
-      ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data := by
+      ((removeUnfinalizedPqRegistrations heze).validatorPqRegistrations (by decide)).data := by
     rw [upgradeValidatorRegistrations_eq_filter, mergeConsolidationRegistrations_registrations_eq
       mergeOk, validators]
     -- The removal of unfinalized registrations keeps the validators.

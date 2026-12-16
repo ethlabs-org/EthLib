@@ -112,15 +112,15 @@ theorem store_replaces (distinct : (entries.toList.map (·.validatorIndex)).Nodu
 
 /-- For a consolidation entry with zero data and threshold, the unblocked guard is the match. -/
 theorem admits_eq_matched (apart : r.validatorIndex ≠ r.targetIndex)
-    (zeroed : r.pqData = Vector.replicate 72 0) (unset : r.sweepThreshold = 0) :
-    admits entries false r.validatorIndex r.targetIndex r.pqData r.sweepThreshold =
+    (zeroed : r.pqData = Vector.replicate 80 0) (unset : r.sweepThreshold = 0) :
+    admits entries r.validatorIndex r.targetIndex r.pqData r.sweepThreshold =
       matched entries r := by
   simp [admits, matched, apart, zeroed, unset]
 
 /-- A target's consolidation into another validator keeps an incoming entry, now unmatched. -/
 theorem store_stale (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
     (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {next : ValidatorIndex} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
+    {next : ValidatorIndex} {pqData : PQData} {threshold : UInt16} {slot : Slot}
     (away : next ≠ r.targetIndex) :
     r ∈ store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩ ∧
       matched (store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩) r = false := by
@@ -137,7 +137,7 @@ theorem store_stale (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
 
 The entry's own owner sends nothing. -/
 theorem store_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    (pqData : Vector UInt8 72) (threshold : UInt16) (slot : Slot) :
+    (pqData : PQData) (threshold : UInt16) (slot : Slot) :
     r ∈ store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩ ∧
       matched (store entries ⟨r.targetIndex, r.targetIndex, pqData, threshold, slot⟩) r =
         true := by
@@ -145,9 +145,9 @@ theorem store_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.t
 
 /-- A stale entry matches again once a self-write of its target is admitted. -/
 theorem step_restore (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {pending : Bool} {pqData : Vector UInt8 72} {threshold : UInt16} {slot : Slot}
-    (admitted : admits entries pending r.targetIndex r.targetIndex pqData threshold = true) :
-    let after := step entries pending r.targetIndex r.targetIndex pqData threshold slot
+    {pqData : PQData} {threshold : UInt16} {slot : Slot}
+    (admitted : admits entries r.targetIndex r.targetIndex pqData threshold = true) :
+    let after := step entries r.targetIndex r.targetIndex pqData threshold slot
     r ∈ after ∧ matched after r = true := by
   simp only [step, admitted, ↓reduceIte]
   exact store_restore member apart pqData threshold slot
@@ -159,7 +159,7 @@ These are writes of `store`, not accepted requests: `step_restore` needs the sec
 The target's request can fail, since another self-owner may hold its key, or it may exit. -/
 theorem stale_then_restore (distinct : (entries.toList.map (·.validatorIndex)).Nodup)
     (member : r ∈ entries) (apart : r.validatorIndex ≠ r.targetIndex)
-    {next : ValidatorIndex} {pqData pqData' : Vector UInt8 72} {threshold threshold' : UInt16}
+    {next : ValidatorIndex} {pqData pqData' : PQData} {threshold threshold' : UInt16}
     {slot later : Slot} (away : next ≠ r.targetIndex) :
     let stale := store entries ⟨r.targetIndex, next, pqData, threshold, slot⟩
     matched stale r = false ∧

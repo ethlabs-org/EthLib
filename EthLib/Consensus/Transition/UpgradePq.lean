@@ -44,7 +44,7 @@ def pqRegisteredIndices (pre : BeaconState preset .hegota) : Std.TreeSet Nat :=
 /-- The PQ data that `compute_validators` reads for an index, by its dictionary of registrations.
 
 A later registration of the index overwrites an earlier one. -/
-def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vector UInt8 72) :=
+def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (PQData) :=
   ((upgradeValidatorRegistrations pre).findRev? (·.validatorIndex.toNat == index)).map (·.pqData)
 
 /-- The dictionary of `compute_validators`: the PQ data of each registered index.
@@ -52,9 +52,9 @@ def upgradePqData (pre : BeaconState preset .hegota) (index : Nat) : Option (Vec
 It filters the registrations once, so a caller that reads many indices derives each BLS key once.
 
 It holds `upgradePqData pre index` at each index (`upgradePqDataMap_getElem?`). -/
-def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (Vector UInt8 72) :=
+def upgradePqDataMap (pre : BeaconState preset .hegota) : Std.TreeMap Nat (PQData) :=
   (upgradeValidatorRegistrations pre).foldl
-    (fun (data : Std.TreeMap Nat (Vector UInt8 72)) r =>
+    (fun (data : Std.TreeMap Nat (PQData)) r =>
       data.insert r.validatorIndex.toNat r.pqData)
     {}
 
@@ -65,12 +65,12 @@ A registered validator takes the XMSS key and the VRF root of its PQ data.
 Any other validator takes the key and root derived from its BLS key.
 
 The 48-byte key field takes the request form. -/
-def upgradePqKeys (pqData : Option (Vector UInt8 72)) (v : Validator) : Validator :=
+def upgradePqKeys (pqData : Option (PQData)) (v : Validator) : Validator :=
   let key := match pqData with
     | some data => pqKey data
     | none => computeLegacyXmssPubkey v.pubkey.bytes
   let root := match pqData with
-    | some data => data.extract 36 72
+    | some data => data.extract 40 80
     | none => computeLegacyVrfRoot v.pubkey.bytes
   { v with pubkey := requestPubkey key, xmssPubkey := key, vrfRoot := root }
 
@@ -106,7 +106,7 @@ def upgradeSweepThreshold (preset : Preset) (sweepThresholds : Std.TreeMap Nat G
 /-- `computeValidators` with its dictionary of registrations, `upgradePqDataMap pre`, given.
 
 An index is registered when the dictionary holds data for it. -/
-def computeValidatorsWith (data : Std.TreeMap Nat (Vector UInt8 72))
+def computeValidatorsWith (data : Std.TreeMap Nat (PQData))
     (sweepThresholds : Std.TreeMap Nat Gwei) (withdrawabilityDelay : Epoch)
     (pre : BeaconState preset .hegota) : Except TransitionError (Array Validator) :=
   pre.validators.data.zipIdx.mapM fun (v, i) =>
@@ -308,7 +308,7 @@ Building it and looking up all `D` deposit keys takes `O((V + D) log(V + 2))` ke
 A matched deposit also reads `data[index]?`, whose cost depends on the `data` given.
 
 `computePendingDepositsWith_eq_scan` states the scan of the specification. -/
-def computePendingDepositsWith (data : Std.TreeMap Nat (Vector UInt8 72))
+def computePendingDepositsWith (data : Std.TreeMap Nat (PQData))
     (pre : BeaconState preset .hegota) : Array PendingDeposit :=
   let positions := firstKeyPositions pre.validators.data
   (pre.pendingDeposits (by decide)).data.filterMap fun deposit =>
@@ -470,7 +470,9 @@ def upgradeToPqMerged (config : Config) (sweepThresholds : Std.TreeMap Nat Gwei)
 
 /-- Upgrade a Heze state at the PQ boundary.
 
-It first removes the registrations written after the finalized slot (spec cf754297d).
+It first removes the validator and builder registrations written after the finalized slot.
+
+That step is pq-orbit ab9d310cc; before it, spec cf754297d removed only validator registrations.
 
 It switches credentials, applies the consolidations and records the sweep thresholds.
 
@@ -489,9 +491,9 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
   let _ ← liftAccessor (liftArith do
     let _ ← divChecked pre.slot preset.SLOTS_PER_EPOCH
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
-  -- Only finalized registrations count, consolidations too.
+  -- Only finalized validator and builder registrations count, consolidations too (ab9d310cc).
   let (merged, sweepThresholds) ←
-    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedRegistrations pre))
+    liftAccessor (processValidatorPqRegistrations (removeUnfinalizedPqRegistrations pre))
   upgradeToPqMerged config sweepThresholds merged
 
 end EthLib.Consensus

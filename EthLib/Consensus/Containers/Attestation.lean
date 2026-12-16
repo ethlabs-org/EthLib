@@ -43,9 +43,6 @@ def maxAttesters (preset : Preset) (fork : Fork) : Nat :=
     preset.MAX_VALIDATORS_PER_COMMITTEE.toNat * preset.MAX_COMMITTEES_PER_SLOT.toNat
   else preset.MAX_VALIDATORS_PER_COMMITTEE.toNat
 
-/-- PQ `XMSSPubkey`: a leanXMSS public key. -/
-abbrev XMSSPubkey := Vector UInt8 36
-
 /-- PQ `XMSSSignatures`: the XMSS signatures of the attesters of an attestation, one per element.
 
 The limit allows one signature for each position in all committees of a slot.

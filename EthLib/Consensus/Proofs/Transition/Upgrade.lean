@@ -1562,13 +1562,13 @@ That cap reads the threshold the upgrade writes, by default `MAX_EFFECTIVE_BALAN
 
 The pass keeps the effective balance until the next effective-balance update. -/
 def UpgradeCapGap (heze : BeaconState preset .hegota) (i : Nat) : Prop :=
-  ∃ merged, mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) = .ok merged ∧
-    (∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedRegistrations heze),
+  ∃ merged, mergeConsolidationRegistrations (removeUnfinalizedPqRegistrations heze) = .ok merged ∧
+    (∃ r ∈ upgradeValidatorRegistrations (removeUnfinalizedPqRegistrations heze),
       r.validatorIndex.toNat = i) ∧
     ∃ w b, merged.validators.data[i]? = some w ∧ merged.balances.data[i]? = some b ∧
       w.effectiveBalance < withdrawalMaxEffectiveBalance preset .pq
         { w with
-          sweepThreshold := (registrationThresholds (removeUnfinalizedRegistrations heze)).getD i
+          sweepThreshold := (registrationThresholds (removeUnfinalizedPqRegistrations heze)).getD i
             preset.MAX_EFFECTIVE_BALANCE_ELECTRA } ∧
       w.effectiveBalance.toNat + preset.upwardBand < b.toNat
 
@@ -1679,14 +1679,14 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
         validator.withdrawalCredentials =
           merged.validators.data[position].withdrawalCredentials ∧
         validator.sweepThreshold =
-          (registrationThresholds (removeUnfinalizedRegistrations pre)).getD position
+          (registrationThresholds (removeUnfinalizedPqRegistrations pre)).getD position
             preset.MAX_EFFECTIVE_BALANCE_ELECTRA := by
     obtain ⟨inPost, rfl⟩ := Array.getElem?_eq_some_iff.mp found
     have inMerged : position < merged.validators.data.size := size ▸ inPost
     have kept := computeValidators_kept assigned position inMerged inPost
     exact ⟨inMerged, kept.2.1, kept.1,
       computeValidators_sweepThreshold_eq assigned position inMerged inPost⟩
-  obtain ⟨downs, cases⟩ := mergedAt_merge (pre := removeUnfinalizedRegistrations pre)
+  obtain ⟨downs, cases⟩ := mergedAt_merge (pre := removeUnfinalizedPqRegistrations pre)
     (fun i w b found read => holds.1.down i w b found read) mergedOk
   refine ⟨fun position validator balance found read unraised below => ?_,
     fun position validator balance found read => ?_⟩
@@ -1700,7 +1700,7 @@ private theorem banded_upgradeToPq {pre : BeaconState preset .hegota}
       · exact .inl band
       · refine .inr ⟨merged, mergedOk, registered, _, balance, seen, read, ?_, ?_⟩
         · rw [← cap_of_credentials (fork := .pq) (other := { merged.validators.data[position] with
-            sweepThreshold := (registrationThresholds (removeUnfinalizedRegistrations pre)).getD
+            sweepThreshold := (registrationThresholds (removeUnfinalizedPqRegistrations pre)).getD
               position preset.MAX_EFFECTIVE_BALANCE_ELECTRA }) credentials threshold, ← effective]
           exact below
         · rw [← effective]
