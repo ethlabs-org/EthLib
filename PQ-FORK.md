@@ -654,9 +654,13 @@ Their terms over-charge under 5f07d0fe8, so the statements stay true; the reason
 
 **Status: ported; cross-family review done (integrator review of fbda6780b); premises not yet witnessed, as for the statements of tasks 450, 451 and 453 that it imports.**
 
-**Premises:** not yet witnessed. The witness follow-up is requested on [pq-orbit-swarm task 438](https://github.com/ethlabs-org/pq-orbit-swarm/issues/438#issuecomment-7755117708).
-The decided mainnet figures below have no premises.
-The width statements keep their premises apart from widths, and their controls (`QueueOverlapControl`, `RegistrationKeysControl` and the Heze width vectors) run on constructed Heze states, not on runs from genesis.
+**Premises:** not yet witnessed. The witness follow-up was requested on [pq-orbit-swarm task 438](https://github.com/ethlabs-org/pq-orbit-swarm/issues/438#issuecomment-7755117708) and is routed as follows.
+- **Closed arithmetic, no premises:** `epochConsolidationChargeCapped_mainnet`, `pinCoreCharge_mainnet_stress` and the review `mainnet_core_headroom` are evaluations decided on fixed numbers.
+- **Conditional, premises not yet witnessed:** `ChainHolds.scoredHead_pqMainnet` (`Totality/ChainRun.lean:928–939`) is not premise-free.
+  It takes `early`, `spentLe`, `holds` at `Config.mainnet`, `within` and `pq`, and its conclusion quantifies over a scored trace; only its scale, 20,512, is numeric.
+  Its application is tracked under the honest-chain group of [pq-orbit-swarm task 438](https://github.com/ethlabs-org/pq-orbit-swarm/issues/438#issuecomment-7755190673), with the stock-config caveat of pq-orbit-swarm task 436.
+- **Width controls, not yet witnessed:** the width statements keep their premises apart from widths, and their controls (`QueueOverlapControl`, `RegistrationKeysControl` and the Heze width vectors) run on constructed Heze states, not on runs from genesis.
+  Their witness on a reachable Heze state with a registration is one shared item on [pq-orbit-swarm task 440](https://github.com/ethlabs-org/pq-orbit-swarm/issues/440#issuecomment-7755199217) and [pq-orbit-swarm task 441](https://github.com/ethlabs-org/pq-orbit-swarm/issues/441#issuecomment-7755199789), taken by whichever first builds that state.
 The own-cap reads of this line keep the caveat of [pq-orbit-swarm task 439](https://github.com/ethlabs-org/pq-orbit-swarm/issues/439).
 `effectiveWithinThreshold`, from EthLib PR 200, takes `Genesis` and a `Run` to PQ as hypotheses, and those are assumed, not witnessed.
 The mechanism controls of `WithinThresholdControl` do not witness them, and `compounding_within_threshold` assumes that run.
@@ -717,7 +721,8 @@ The same comparison against task 405 (75f5eb4f5), EthLib PR 212 (74a693798) and 
 | Key lemmas, `Vector UInt8 36` → `XMSSPubkey` | `requestPubkey_injective`, `requestXmssPubkey_requestPubkey`, `isLegacyPubkey_requestPubkey`, `computeDepositPubkey_requestPubkey`, `computeValidatorDepositPubkey_requestPubkey` |
 | MassConsolidation, `Vector UInt8 72` → `PQData`, zero `replicate 72 0` → `replicate 80 0` | Admission `admits`, `admits_of_threshold_ne_zero`, `admits_slots`, `order`, `rankedRegistrations_step`, `step`, `store_refresh`; Cancellation `admits_eq_matched`, `stale_then_restore`, `step_restore`, `store_restore`, `store_stale`; Queue `enqueue_orders`, `queueExcluded_step`, `enqueue_step_orders_differ`; RegistrationOrder `reorderTargetData`, `reorderThirdData`, `step_rejected` |
 | Review controls | `RegistrationKeysControl.allKeys` (`List XMSSPubkey`), `keyData` (`PQData`); `CapCrossingControl.pqData` (`PQData`); `QueueOverlapControl.request` (`replicate 80 0`); `Ring.addValidatorPq_notLegacy` (`extract 0 40`); `Ring.upgradeLegacy_registeredKey` (`extract 40 80`); `RingConfig.mainnet` and `RingConfig.minimal` ⟨6144, 2^11⟩ → ⟨7168, 2^10⟩ |
-| Decided figures | the four of the sizes table below |
+| Closed arithmetic | `epochConsolidationChargeCapped_mainnet`, `pinCoreCharge_mainnet_stress`, review `mainnet_core_headroom`, as in the sizes table below |
+| Conditional, scale only | `ChainHolds.scoredHead_pqMainnet`: `OrbitScaleFit` scale 10,256 → 20,512; its premises are unchanged and not yet witnessed |
 
 **Widened without a text change.** 33 public declarations already named `XMSSPubkey`, `VRFRoot`, `XMSSSignature`, `VRFProof` or `PQData` and change width with the abbreviation alone.
 They are the XMSS key and root getters (`getValidatorXmssPubkey`, `getValidatorVrfRoot`, `getBuilderXmssPubkey`, `upgradeBuilderPqData`), the honest signers of `HonestValidator` and `HonestBuilder`, the VRF tree (`vrfLeaves`, `vrfNodeHash`, `computeVrfNode`, `computeVrfRoot`, `computeVrfProof`, `hashVrfChildren`, `isValidVrfProof`, `computeVrfNode_succ`), the gossip and slashing signature checks, and `pqBlockSignature_ignores_bls`.
