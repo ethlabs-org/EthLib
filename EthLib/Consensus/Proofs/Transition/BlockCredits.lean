@@ -148,7 +148,7 @@ section Grow
 variable {fork : Fork} {s t : BeaconState preset fork}
 
 /-- The steps of an epoch that the epoch frame laws name keep each flag of an existing validator. -/
-private theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
+theorem growsLaws : EpochFrameLaws (@FlagKeeps preset fork) where
   refl s := FlagKeeps.refl s
   trans one two := one.trans two
   setValidatorAt set _ _ _ _ _ := by
@@ -313,11 +313,11 @@ structure Kept (s t : BeaconState preset fork) : Prop where
   -- No step of a block writes the attesting sets or the fork epoch that reads them.
   sets : SetsKept s t
 
-private theorem Kept.refl (s : BeaconState preset fork) : Kept s s :=
+theorem Kept.refl (s : BeaconState preset fork) : Kept s s :=
   ⟨Frame.refl s, PayloadInputs.refl s, StepKeeps.refl s, EffectiveKept.refl s, .refl s,
     Lives.refl s, SetsKept.refl s⟩
 
-private theorem Kept.trans (one : Kept s u) (two : Kept u t) : Kept s t :=
+theorem Kept.trans (one : Kept s u) (two : Kept u t) : Kept s t :=
   ⟨one.frame.trans two.frame, one.inputs.trans two.inputs, one.keeps.trans two.keeps,
     EffectiveKept.trans one.effective two.effective one.keeps.1,
     one.lifecycle.trans two.lifecycle,
@@ -331,7 +331,7 @@ structure Steady (s t : BeaconState preset fork) : Prop where
 theorem Steady.trans (one : Steady s u) (two : Steady u t) : Steady s t :=
   ⟨one.keeps.trans two.keeps, EffectiveKept.trans one.effective two.effective one.keeps.1⟩
 
-private theorem Kept.steady (kept : Kept s t) : Steady s t := ⟨kept.keeps, kept.effective⟩
+theorem Kept.steady (kept : Kept s t) : Steady s t := ⟨kept.keeps, kept.effective⟩
 
 /-- The effective balances below the old registry size, read as options. -/
 theorem Steady.effective_map (kept : Steady s t) (j : ℕ)
@@ -442,7 +442,7 @@ theorem Steady.reads (kept : Steady s t) (sets : SetsKept s t)
   exact reads index total reward target recent isActive ⟨config, totalOk⟩ rewardOk
 
 /-- A kept step keeps the weights of the attester rewards read at the active validators. -/
-private theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
+theorem Kept.reads (kept : Kept s t) {base : ℕ → ℕ}
     (reads : Reads s base) : Reads t base := kept.steady.reads kept.sets reads
 
 /-- A steady step that keeps the attesting sets keeps their members active.
@@ -457,7 +457,7 @@ theorem Steady.membersActive (kept : Steady s t) (sets : SetsKept s t)
   exact held pq epoch set le read member listed
 
 /-- A kept step keeps the members of the attesting sets active. -/
-private theorem Kept.membersActive (kept : Kept s t) (held : MembersActive s) :
+theorem Kept.membersActive (kept : Kept s t) (held : MembersActive s) :
     MembersActive t :=
   kept.steady.membersActive kept.sets held
 
@@ -472,26 +472,26 @@ section KeptSteps
 
 variable {fork : Fork} {s t : BeaconState preset fork}
 
-private theorem Kept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
+theorem Kept.foldlM {α ε : Type} {step : BeaconState preset fork → α → Except ε _}
     (each : ∀ a x b, step a x = .ok b → Kept a b) {items : List α}
     (computed : items.foldlM step s = .ok t) : Kept s t :=
   foldlM_ok_rel Kept Kept.refl Kept.trans each computed
 
-private theorem kept_processProposerSlashing {slashing : ProposerSlashing fork}
+theorem kept_processProposerSlashing {slashing : ProposerSlashing fork}
     (computed : processProposerSlashing config checks s slashing = .ok t) : Kept s t :=
   ⟨(frame_processProposerSlashing computed).toFrame, payloadInputs_processProposerSlashing computed,
     stepKeeps_processProposerSlashing computed, effectiveKept_proposerSlashing computed,
     registryLifecycle_processProposerSlashing computed, lives_processProposerSlashing computed,
     setsKept_processProposerSlashing computed⟩
 
-private theorem kept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
+theorem kept_processAttesterSlashing {slashing : AttesterSlashing preset fork}
     (computed : processAttesterSlashing config checks s slashing = .ok t) : Kept s t :=
   ⟨(frame_processAttesterSlashing computed).toFrame,
     payloadInputs_processAttesterSlashing computed, stepKeeps_processAttesterSlashing computed,
     effectiveKept_attesterSlashing computed, registryLifecycle_processAttesterSlashing computed,
     lives_processAttesterSlashing computed, setsKept_processAttesterSlashing computed⟩
 
-private theorem kept_processAttestation {attestation : Attestation preset fork} {parent : Slot}
+theorem kept_processAttestation {attestation : Attestation preset fork} {parent : Slot}
     (computed : processAttestation config checks s parent attestation = .ok t) : Kept s t :=
   ⟨frame_processAttestation computed, payloadInputs_processAttestation computed,
     stepKeeps_processAttestation computed,
