@@ -4071,6 +4071,66 @@ theorem coreMembershipDrift_le_parts (window : RingWindow preset)
   unfold coreMembershipDrift
   simp only at leave held ⊢
   omega
+
+open Classical in
+/-- **A tail's membership drift fits the opening rotation, the admissions and three leaving sums.**
+
+The leaving keys are the departed reference keys of `x` and the boundary keys of `y`.
+
+Twice their sum splits by `leavingAdmitted_sum_le`.
+
+The recent keys of `x` off its next core are reference keys off it or boundary keys of `x`.
+
+With the joins, `x`'s boundary stake counts three times, as in `openingRotation x`. -/
+theorem coreMembershipDrift_le_opening (window : RingWindow preset) (caps : CapOrder preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g) {fork : Fork}
+    (pq : .pq ≤ fork) {x y : BeaconState preset fork}
+    (shared : Run config checks g ⟨fork, x⟩) (tail : Run config checks ⟨fork, x⟩ ⟨fork, y⟩)
+    (clear : NoLegacyKeyCollision (shared.append tail)) {churn : ℕ}
+    {long : List (BeaconState preset fork)} (ledgerTail : Run.CoreLedger pq tail y churn long)
+    (leaving : Finset BLSPubkey)
+    (hl : leaving = ((refKeys x).filter (¬ SlashedAt y ·)).filter (· ∉ recentRefKeys y) ∪
+      (recentRefKeys y \ refKeys y)) :
+    coreMembershipDrift tail ≤
+      2 * (∑ k ∈ leaving.filter (· ∈ nextRefKeys x), (minWeight tail k).getD 0 +
+      ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ v i, ∃ hi : i < long.length,
+            v ∈ updateWritten config pq long[i] \ updateRead pq long[i] ∧
+            ∃ wy, y.validators.data[v.toNat]? = some wy ∧ wy.pubkey = k ∧
+            (∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
+              (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
+              charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+            ∀ (ms : BeaconState preset fork) (pre' : Run config checks ⟨fork, x⟩ ⟨fork, ms⟩)
+              (rest' : Run config checks ⟨fork, ms⟩ ⟨fork, y⟩) (w' : Validator),
+              pre'.append rest' = tail → ms.validators.data[v.toNat]? = some w' →
+                w'.exitEpoch = FAR_FUTURE_EPOCH →
+                (getCurrentEpoch long[i]).toNat < (getCurrentEpoch ms).toNat →
+                  wy.pubkey ∈ heldRefKeys ms), (minWeight tail k).getD 0 +
+        ∑ k ∈ leaving.filter (fun k => k ∉ nextRefKeys x ∧ ∃ u ∈ long,
+            ∃ v ∈ updatePopped config pq u,
+            ∃ w, u.validators.data[v.toNat]? = some w ∧ w.pubkey = k),
+          (minWeight tail k).getD 0) +
+        openingRotation ⟨fork, x⟩ + coreAdmittedSum config pq long := by
+  have parts := coreMembershipDrift_le_parts window twoSlots genesis pq shared tail clear
+    ledgerTail
+  have kinds : ∀ k ∈ leaving, k ∈ nextRefKeys x ∨ k ∈ recentRefKeys x ∨
+      k ∈ recentRefKeys y \ refKeys y := fun k mem => by
+    subst hl
+    exact .inr ((leaveDrift_eq tail).2 k mem)
+  have split := leavingAdmitted_sum_le window caps twoSlots genesis pq shared tail ledgerTail
+    leaving kinds
+  -- A recent key of `x` off its next core is a reference key off it, or a boundary key.
+  have recent : Models.stake (effectiveWeight x) (recentRefKeys x \ nextRefKeys x) ≤
+      Models.stake (effectiveWeight x) (refKeys x \ nextRefKeys x) + boundaryStake ⟨fork, x⟩ := by
+    refine (Models.stake_mono fun k mem => ?_).trans (Models.stake_union_le _ _)
+    obtain ⟨inRecent, notNext⟩ := Finset.mem_sdiff.mp mem
+    by_cases ref : k ∈ refKeys x
+    · exact Finset.mem_union_left _ (Finset.mem_sdiff.mpr ⟨ref, notNext⟩)
+    · exact Finset.mem_union_right _ (Finset.mem_sdiff.mpr ⟨inRecent, ref⟩)
+  subst hl
+  unfold openingRotation
+  simp only at parts recent ⊢
+  omega
 /-- **A tail's admissions and twice its unslashed pops fit the budget's entry term.**
 
 That is the entry bank at `x` and one exit churn at `pinCoreTotal` per epoch of the window.
