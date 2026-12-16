@@ -62,12 +62,39 @@ inductive BlockId where
   | root (root : Root)
   deriving DecidableEq, Repr
 
+/-- The key that the Beacon API names a validator or a builder by.
+
+Before PQ it is the 48-byte BLS key; from PQ it is the 40-byte XMSS key that the registry holds.
+
+The 48-byte form of a PQ key, 8 zero bytes then the XMSS key, names it only in requests. -/
+inductive ValidatorKey where
+  /-- A 48-byte BLS key, the name before PQ. -/
+  | bls (key : BLSPubkey)
+  /-- A 40-byte XMSS key, the name from PQ. -/
+  | xmss (key : XMSSPubkey)
+  deriving DecidableEq, Repr
+
+/-- The bytes of a key, 48 or 40. -/
+def ValidatorKey.bytes : ValidatorKey → ByteArray
+  | .bls key => ⟨key.bytes.toArray⟩
+  | .xmss key => ⟨key.toArray⟩
+
+/-- The key that the Beacon API names a validator by at a fork: its XMSS key from PQ. -/
+def _root_.EthLib.Consensus.Validator.apiKey (fork : Base.Fork) (validator : Validator) :
+    ValidatorKey :=
+  if .pq ≤ fork then .xmss validator.xmssPubkey else .bls validator.pubkey
+
+/-- The key that the Beacon API names a builder by at a fork: its XMSS key from PQ. -/
+def _root_.EthLib.Consensus.Builder.apiKey (fork : Base.Fork) (builder : Builder) :
+    ValidatorKey :=
+  if .pq ≤ fork then .xmss builder.xmssPubkey else .bls builder.pubkey
+
 /-- The name of a validator in a path: its index, or its public key. -/
 inductive ValidatorId where
   /-- The validator at an index of the registry. -/
   | index (index : ValidatorIndex)
-  /-- The first validator of the registry whose public key is the given one. -/
-  | pubkey (pubkey : BLSPubkey)
+  /-- The first validator of the registry whose API key is the given one. -/
+  | pubkey (pubkey : ValidatorKey)
   deriving DecidableEq, Repr
 
 /-- The number below 2^64 that a text writes in plain decimal, or none. -/
@@ -121,11 +148,14 @@ def parseValidatorId (text : String) : Except ErrorMessage ValidatorId :=
   -- The validator endpoint and the lists of identifiers: a validator index.
   match parseUInt64 text with
   | some index => .ok (.index index)
-  -- Else a public key: any 48 bytes, hex encoded with the 0x prefix.
+  -- Else a BLS key: any 48 bytes, hex encoded with the 0x prefix.
   | none => match parseHexBytes 48 text with
-    | some pubkey => .ok (.pubkey ⟨pubkey⟩)
-    -- Else an invalid validator identifier: code 400.
-    | none => .error (invalidId "validator" text)
+    | some pubkey => .ok (.pubkey (.bls ⟨pubkey⟩))
+    -- Else an XMSS key: any 40 bytes, the name of a validator from PQ.
+    | none => match parseHexBytes 40 text with
+      | some pubkey => .ok (.pubkey (.xmss pubkey))
+      -- Else an invalid validator identifier: code 400.
+      | none => .error (invalidId "validator" text)
 
 /-- The text of a state identifier, with lowercase hex. -/
 def printStateId : StateId → String
@@ -147,7 +177,7 @@ def printBlockId : BlockId → String
 /-- The text of a validator identifier, with lowercase hex. -/
 def printValidatorId : ValidatorId → String
   | .index index => toString index.toNat
-  | .pubkey pubkey => toHex ⟨pubkey.bytes.toArray⟩
+  | .pubkey pubkey => toHex pubkey.bytes
 
 variable {preset : Preset} {fork : Base.Fork}
 
@@ -210,10 +240,13 @@ def resolveStateId (config : Config) (store : Store preset fork) :
 def resolveValidatorId (state : BeaconState preset fork) : ValidatorId → Option ValidatorIndex
   -- An index names a validator when it is below the size of the registry.
   | .index index => if index.toNat < state.validators.data.size then some index else none
-  -- A public key names the first validator of the registry that holds it, EthLib's choice.
+  -- A key names the first validator of the registry whose API key it is, EthLib's choice.
   --
   -- The source does not say which validator a key held twice names.
-  | .pubkey pubkey => (state.validators.data.findIdx? (·.pubkey == pubkey)).map UInt64.ofNat
+  --
+  -- From PQ the API key is the 40-byte XMSS key, so a 48-byte key names no validator.
+  | .pubkey pubkey =>
+    (state.validators.data.findIdx? (·.apiKey fork == pubkey)).map UInt64.ofNat
 
 /-- Whether a block is the block of the finalized checkpoint or one of its ancestors.
 

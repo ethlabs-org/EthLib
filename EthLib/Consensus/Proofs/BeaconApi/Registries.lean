@@ -48,14 +48,14 @@ theorem resolveValidatorId_index {state : BeaconState preset fork} {i index : Va
   · simp only [reduceCtorEq, false_iff, not_and]
     intro h; subst h; omega
 
-/-- A public key names the first position of the registry whose validator holds it. -/
-theorem resolveValidatorId_pubkey {state : BeaconState preset fork} {pubkey : BLSPubkey}
+/-- A key names the first position of the registry whose validator has it as its API key. -/
+theorem resolveValidatorId_pubkey {state : BeaconState preset fork} {pubkey : ValidatorKey}
     {index : ValidatorIndex} :
     resolveValidatorId state (.pubkey pubkey) = some index ↔
       ∃ position validator, state.validators.data[position]? = some validator ∧
-        validator.pubkey = pubkey ∧
+        validator.apiKey fork = pubkey ∧
         (∀ j < position, ∀ other, state.validators.data[j]? = some other →
-          other.pubkey ≠ pubkey) ∧
+          other.apiKey fork ≠ pubkey) ∧
         index = UInt64.ofNat position := by
   simp only [resolveValidatorId, Option.map_eq_some_iff, Array.findIdx?_eq_some_iff_getElem]
   constructor
@@ -75,9 +75,9 @@ theorem resolveValidatorId_pubkey {state : BeaconState preset fork} {pubkey : BL
       have := hbefore j hj _ (Array.getElem?_eq_getElem (by omega))
       simpa using this
 
-/-- A public key that some validator of the registry holds names a validator. -/
-theorem resolveValidatorId_pubkey_isSome {state : BeaconState preset fork} {pubkey : BLSPubkey}
-    (held : ∃ validator ∈ state.validators.data, validator.pubkey = pubkey) :
+/-- A key that is the API key of some validator of the registry names a validator. -/
+theorem resolveValidatorId_pubkey_isSome {state : BeaconState preset fork} {pubkey : ValidatorKey}
+    (held : ∃ validator ∈ state.validators.data, validator.apiKey fork = pubkey) :
     (resolveValidatorId state (.pubkey pubkey)).isSome := by
   obtain ⟨validator, inside, rfl⟩ := held
   obtain ⟨i, lt, read⟩ := Array.mem_iff_getElem.mp inside
@@ -257,14 +257,15 @@ theorem stateBalances_mem {state : BeaconState preset fork} {ids : List Validato
 
 /-- The identities answer holds each requested index.
 
-Its entry has the public key and the activation epoch of its validator. -/
+Its entry has the API key and the activation epoch of its validator. -/
 theorem stateIdentities_mem {state : BeaconState preset fork} {ids : List ValidatorId}
     {entry : ValidatorIdentityResponse} :
     entry ∈ stateIdentities state ids ↔
       ((ids = [] ∧ entry.index.toNat < state.validators.data.size) ∨
           ∃ id ∈ ids, resolveValidatorId state id = some entry.index) ∧
         ∃ validator, state.validators.data[entry.index.toNat]? = some validator ∧
-          entry.pubkey = validator.pubkey ∧ entry.activationEpoch = validator.activationEpoch := by
+          entry.pubkey = validator.apiKey fork ∧
+            entry.activationEpoch = validator.activationEpoch := by
   unfold stateIdentities
   simp only [List.mem_filterMap, mem_selectValidators, Option.map_eq_some_iff]
   constructor
@@ -394,14 +395,14 @@ theorem resolveBuilderId_index {state : BeaconState preset fork} {gloas : .glams
   · simp only [reduceCtorEq, false_iff, not_and]
     intro h; subst h; omega
 
-/-- A public key names the first position of the registry whose builder holds it. -/
+/-- A key names the first position of the registry whose builder has it as its API key. -/
 theorem resolveBuilderId_pubkey {state : BeaconState preset fork} {gloas : .glamsterdam ≤ fork}
-    {pubkey : BLSPubkey} {index : BuilderIndex} :
+    {pubkey : ValidatorKey} {index : BuilderIndex} :
     resolveBuilderId state gloas (.pubkey pubkey) = some index ↔
       ∃ position builder, (state.builders gloas).data[position]? = some builder ∧
-        builder.pubkey = pubkey ∧
+        builder.apiKey fork = pubkey ∧
         (∀ j < position, ∀ other, (state.builders gloas).data[j]? = some other →
-          other.pubkey ≠ pubkey) ∧
+          other.apiKey fork ≠ pubkey) ∧
         index = UInt64.ofNat position := by
   simp only [resolveBuilderId, Option.map_eq_some_iff, Array.findIdx?_eq_some_iff_getElem]
   constructor

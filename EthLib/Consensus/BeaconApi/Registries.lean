@@ -133,16 +133,43 @@ instance : ApiSpelling ValidatorBalanceResponse := .unmarked
 structure ValidatorIdentityResponse where
   /-- The index in the registry. -/
   index : ValidatorIndex
-  /-- The public key. -/
-  pubkey : BLSPubkey
+  /-- The key that the API names the validator by: from PQ its 40-byte XMSS key. -/
+  pubkey : ValidatorKey
   /-- The epoch of activation, or the far future epoch before it is set. -/
   activationEpoch : Epoch
   deriving DecidableEq, Repr
 
-instance : SszType ValidatorIdentityResponse :=
+/-- The 48-byte form of a key: a BLS key itself, an XMSS key with its 8 zero bytes. -/
+def ValidatorKey.blsForm : ValidatorKey → BLSPubkey
+  | .bls key => key
+  | .xmss key => requestPubkey key
+
+/-- The 40-byte form of a key: an XMSS key itself, and zero for a BLS key, which PQ never names. -/
+def ValidatorKey.xmssForm : ValidatorKey → XMSSPubkey
+  | .bls _ => Validator.zeroKey
+  | .xmss key => key
+
+namespace ValidatorIdentityResponse
+
+/-- Before PQ: the index, the 48-byte BLS key and the activation epoch. -/
+@[instance_reducible] def sszPhase0 : SszType ValidatorIdentityResponse :=
   .container ["index", "pubkey", "activation_epoch"]
-    (fun r => (r.index, r.pubkey, r.activationEpoch))
-    (fun (index, pubkey, activationEpoch) => ⟨index, pubkey, activationEpoch⟩)
+    (fun r => (r.index, r.pubkey.blsForm, r.activationEpoch))
+    (fun (index, pubkey, activationEpoch) => ⟨index, .bls pubkey, activationEpoch⟩)
+
+/-- From PQ: the index, the 40-byte XMSS key and the activation epoch. -/
+@[instance_reducible] def sszPq : SszType ValidatorIdentityResponse :=
+  .container ["index", "pubkey", "activation_epoch"]
+    (fun r => (r.index, r.pubkey.xmssForm, r.activationEpoch))
+    (fun (index, pubkey, activationEpoch) => ⟨index, .xmss pubkey, activationEpoch⟩)
+
+/-- The layout of an identity at a fork: the PQ one from PQ. -/
+@[instance_reducible] def sszAt (fork : Fork) : SszType ValidatorIdentityResponse :=
+  if .pq ≤ fork then sszPq else sszPhase0
+
+end ValidatorIdentityResponse
+
+instance : SszType ValidatorIdentityResponse := ValidatorIdentityResponse.sszPhase0
 
 instance : ApiSpelling ValidatorIdentityResponse := .unmarked
 
@@ -189,7 +216,7 @@ def stateIdentities (state : BeaconState preset fork) (ids : List ValidatorId) :
   (selectValidators state ids).filterMap fun index =>
     -- The index, the public key and the activation epoch of the record.
     (state.validators.data[index.toNat]?).map fun validator =>
-      { index, pubkey := validator.pubkey, activationEpoch := validator.activationEpoch }
+      { index, pubkey := validator.apiKey fork, activationEpoch := validator.activationEpoch }
 
 /-- Whether a list is an answer of the identities endpoint: the entries in any order. -/
 def IsIdentitiesAnswer (state : BeaconState preset fork) (ids : List ValidatorId)
@@ -269,11 +296,14 @@ def balancesSsz (state : BeaconState preset fork) (ids : List ValidatorId) :
 /-- The response of the identities endpoint, without the two flags that come from the store. -/
 def identitiesResponse (state : BeaconState preset fork) (ids : List ValidatorId) :
     Except ErrorMessage ApiEnvelope := do
+  -- The key's width follows the fork: 40 bytes from PQ.
+  letI := ValidatorIdentityResponse.sszAt fork
   return { data := .arr (← (stateIdentities state ids).mapM apiJsonOr500).toArray }
 
 /-- The SSZ body of the identities answer. -/
 def identitiesSsz (state : BeaconState preset fork) (ids : List ValidatorId) :
     Except ErrorMessage ByteArray :=
+  letI := ValidatorIdentityResponse.sszAt fork
   let entries := (stateIdentities state ids).toArray
   -- The identities endpoint: a list of index, public key and activation epoch triples.
   --
@@ -290,10 +320,13 @@ def resolveBuilderId (state : BeaconState preset fork) (gloas : .glamsterdam ≤
     ValidatorId → Option BuilderIndex
   -- The builders endpoint: an index names a builder when it is below the size of the registry.
   | .index index => if index.toNat < (state.builders gloas).data.size then some index else none
-  -- A public key names the first builder of the registry that holds it, EthLib's choice.
+  -- A key names the first builder of the registry whose API key it is, EthLib's choice.
   --
   -- The source does not say which builder a key held twice names.
-  | .pubkey pubkey => ((state.builders gloas).data.findIdx? (·.pubkey == pubkey)).map UInt64.ofNat
+  --
+  -- From PQ the API key is the 40-byte XMSS key, so a 48-byte key names no builder.
+  | .pubkey pubkey =>
+    ((state.builders gloas).data.findIdx? (·.apiKey fork == pubkey)).map UInt64.ofNat
 
 /-- The builder status that a text gives, as the API writes it, or an error with code 400. -/
 def BuilderStatus.parse (text : String) : Except ErrorMessage BuilderStatus :=

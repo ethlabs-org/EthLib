@@ -143,9 +143,11 @@ def epochSyncCommittees (state : BeaconState preset fork) (altair : .altair ≤ 
     (epoch : Epoch) : Except ErrorMessage SyncCommitteeIndices := do
   -- The committee of the current or the next period, else code 400.
   let committee ← syncCommitteeOf state altair epoch
-  -- The index of each seat: the first validator of the registry that holds its key.
+  -- The index of each seat: the first validator of the registry that holds its BLS key.
+  --
+  -- Sync committees end before PQ, so the key is always the BLS one.
   let validators ← committee.pubkeys.toList.mapM fun pubkey =>
-    match resolveValidatorId state (.pubkey pubkey) with
+    match resolveValidatorId state (.pubkey (.bls pubkey)) with
     | some index => .ok index
     -- A key that no validator holds gives code 500.
     | none => .error (internalError "a sync committee key that no validator holds")

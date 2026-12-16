@@ -133,7 +133,17 @@ theorem parseValidatorId_print (id : ValidatorId) :
   cases id with
   | index index => simp only [printValidatorId, parseValidatorId, parseUInt64_print]
   | pubkey pubkey =>
-    simp only [printValidatorId, parseValidatorId, parseUInt64_toHex, parseHexBytes_toHex]
+    cases pubkey with
+    | bls key =>
+      simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex,
+        parseHexBytes_toHex]
+    | xmss key =>
+      -- Forty bytes are not a BLS key, so the text reads back as the XMSS key.
+      have notBls : parseHexBytes 48 (toHex ⟨key.toArray⟩) = none := by
+        simp only [parseHexBytes, ofHex_toHex]
+        exact Base.exactBytes?_of_size_ne (by simp)
+      simp only [printValidatorId, ValidatorKey.bytes, parseValidatorId, parseUInt64_toHex,
+        notBls, parseHexBytes_toHex]
 
 /-- A text that names no state gives an error with code 400. -/
 theorem parseStateId_error_code {text : String} {error : ErrorMessage}
