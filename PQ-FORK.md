@@ -113,7 +113,7 @@ Every row takes `floor` (T = 34,000,000 ETH) and `uplift` (U) at each state that
 
 ## Inactivity is charged per key (pq-orbit-swarm task 499)
 
-**Status: the headline has a sibling that charges each key its own inactivity penalties, and the capped ring's rows are decided in Lean.** The capped ring is covered with no leak. It tolerates a leak of 253 epochs if every key misses the target. It covers a window-long leak if at most about 11.6% of the keys miss. All of this holds only if T and U hold at each state that splits the tail, and no key is newly slashed. Everything is in `AccountableSafetyPq/InactivityPerKey.lean`; no existing statement changes.
+**Status: the headline has a sibling that charges each key its own inactivity penalties, and the capped ring's rows are decided in Lean.** The capped ring is covered with no leak. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. Then it tolerates a leak of 253 epochs if every key misses the target. It covers a window-long leak if at most about 11.6% of the keys miss. All of this holds only if T and U hold at each state that splits the tail, and no key is newly slashed. Everything is in `AccountableSafetyPq/InactivityPerKey.lean`; no existing statement changes.
 
 ### Each key pays its own entry
 
@@ -121,7 +121,7 @@ A rewards pass's penalty debits over a set of positions are at most the flag pri
 
 ### The score bound recovers
 
-`Run.scoreBound j start` adds `INACTIVITY_SCORE_BIAS` in a leak epoch and takes off `INACTIVITY_SCORE_RECOVERY_RATE − INACTIVITY_SCORE_BIAS` in an epoch without a leak in which `j` is eligible (`Step.recovers`); otherwise it is unchanged (`Run.scoreAt_le_scoreBound`). An ineligible epoch keeps the bound, so no eligibility invariant is needed. A validator added on the run starts at 0: `add_validator_to_registry` sets its score at pq-orbit ca2ef0242 `pq/beacon-chain.md` line 2613.
+`Run.scoreBound j start` adds `INACTIVITY_SCORE_BIAS` in a leak epoch and takes off `INACTIVITY_SCORE_RECOVERY_RATE − INACTIVITY_SCORE_BIAS` in an epoch without a leak in which `j` is eligible (`Step.recovers`); otherwise it is unchanged (`Run.scoreAt_le_scoreBound`). In an epoch without a leak, an ineligible key keeps the bound, so no eligibility invariant is needed. A leak epoch adds the bias whether or not the key is eligible, which overestimates the score of an ineligible key. A validator added on the run starts at 0: `add_validator_to_registry` sets its score at pq-orbit ca2ef0242 `pq/beacon-chain.md` line 2613.
 
 A key that hits the target in an epoch pays no inactivity penalty for it; one that misses pays at most `MAX_EFFECTIVE_BALANCE_ELECTRA · scoreBound / (INACTIVITY_SCORE_BIAS · INACTIVITY_PENALTY_QUOTIENT)` (`Step.inactivityPenalty_le`). Over a tail whose leak lasts its first `L` epochs, after which the key is eligible, that bound follows `leakScheduleScore` (`Run.scoreBound_le_schedule`, `Run.inactivityPenalty_le_schedule`). **The leak-at-start schedule is assumed, not proved the worst placement.** `Run.inactivityPenalties_le_missing` prices a set of positions at the number that miss times one key's price on the schedule.
 
@@ -131,7 +131,7 @@ A key that hits the target in an epoch pays no inactivity penalty for it; one th
 
 ### Mainnet rows
 
-The rows price task 494's capped reference state at W = 860 and U = 10, with the scores 0 at `x`. A key misses the target in every epoch or hits it in every epoch; `fall` of the 7,168 reference keys and `rise` of the 14,336 recent keys miss. `perKeyRowMainnet U n L fall rise` is twice the per-epoch flag price and the missing keys' schedule price on the fall side, plus three times those and the window term on the rise side.
+The rows price task 494's capped reference state at W = 860 and U = 10, with the scores 0 at `x`. Assume all leak epochs lie in the first L epochs and each charged key is eligible at every later epoch crossing. These are the `leaks` and `recovering` premises of `Run.inactivityPenalty_le_schedule`, so the thresholds hold for that placement, not for every placement of the leak epochs. A key misses the target in every epoch or hits it in every epoch; `fall` of the 7,168 reference keys and `rise` of the 14,336 recent keys miss. `perKeyRowMainnet U n L fall rise` is twice the per-epoch flag price and the missing keys' schedule price on the fall side, plus three times those and the window term on the rise side.
 
 | row | twice the per-key price fits | room (ETH) |
 |---|---|---|
