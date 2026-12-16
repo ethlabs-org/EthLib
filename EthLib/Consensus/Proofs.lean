@@ -325,6 +325,7 @@ public import EthLib.Consensus.Proofs.Transition.RefundInactive
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits
+public import EthLib.Consensus.Proofs.Transition.DepositsAppended
 public import EthLib.Consensus.Proofs.Transition.EligibilityAssigned
 public import EthLib.Consensus.Proofs.Transition.EligibilityPrePq
 public import EthLib.Consensus.Proofs.Transition.EligibilityAppended
