@@ -2694,6 +2694,8 @@ Wherever the booking can be made, a held core has the key.
 
 Then the keys cost at most the booked prices of their members.
 
+Each member's key at `y` is booked, so other booked sets can be kept apart by key.
+
 Any prices given by those charges bound the keys, so one window bound can price them with others. -/
 theorem bookedHeld_charged (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
@@ -2714,6 +2716,7 @@ theorem bookedHeld_charged (window : RingWindow preset)
       (∀ v ∈ post, ∃ charge ∈ tail.departureCharges, charge.index = v.toNat ∧
         (getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < charge.epoch ∧
         charge.epoch ≤ (getCurrentEpoch y).toNat) ∧
+      (∀ v ∈ post, ∃ w, y.validators.data[v.toNat]? = some w ∧ w.pubkey ∈ booked) ∧
       ∀ price : ValidatorIndex → ℕ, PinPostBooked config checks tail post price →
         ∑ k ∈ booked, (minWeight tail k).getD 0 ≤ Models.stake price post := by
   classical
@@ -2721,7 +2724,7 @@ theorem bookedHeld_charged (window : RingWindow preset)
   let keyOf : ValidatorIndex → BLSPubkey := fun v =>
     ((x.validators.data[v.toNat]?).map (·.pubkey)).getD default
   rcases booked.eq_empty_or_nonempty with rfl | ⟨k0, inB0⟩
-  · exact ⟨∅, by simp, fun _ _ => by simp⟩
+  · exact ⟨∅, by simp, by simp, fun _ _ => by simp⟩
   obtain ⟨-, -, o0, -⟩ := each k0 inB0
   have : Nonempty Validator := ⟨o0⟩
   choose! member inCore old w found key read unset assigned landed charged always using each
@@ -2797,7 +2800,15 @@ theorem bookedHeld_charged (window : RingWindow preset)
       exact List.subset_append_left _ _
     · rw [keyOfMember k inB]
       exact always k inB ms pre rest w' split read' unexited
-  refine ⟨post, charges, fun price priced => ?_⟩
+  -- Each member keeps its key to `y`.
+  have keysY : ∀ v ∈ post, ∃ w, y.validators.data[v.toNat]? = some w ∧ w.pubkey ∈ booked := by
+    intro v inPost
+    obtain ⟨k, inB, rfl⟩ := Finset.mem_image.mp inPost
+    obtain ⟨atY, readY, keyY⟩ := validators_getElem?_of_validatorKeys_prefix
+      (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).1
+      (found k inB)
+    exact ⟨atY, readY, by rw [keyY, key k inB]; exact inB⟩
+  refine ⟨post, charges, keysY, fun price priced => ?_⟩
   have sum := minWeight_sum_le_booked tail post price priced keyOf distinct held
   rw [imageEq] at sum
   exact sum
