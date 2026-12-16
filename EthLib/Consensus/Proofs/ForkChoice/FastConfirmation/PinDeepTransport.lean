@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointInflow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
+import EthLib.Consensus.Proofs.StakeFall.Window
 
 /-!
 # The end transport past depth 4
@@ -152,5 +153,55 @@ theorem repricing_le_keyEndFallOpen {split last pulled fin : BeaconState preset 
   have := Finset.sum_le_sum each
   rw [Finset.sum_add_distrib] at this
   omega
+
+/-- **From PQ, the repricing of the due keys' bookings is at most their caps at the call.**
+
+A due key's repricing is at most its price at the split, its effective balance there.
+
+That is at most its cap at the split, and caps only rise along the run to the call. -/
+theorem repricing_due_le_pinDueCaps {g : ForkedBeaconState preset}
+    {split pulled fin : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (toSplit : Run config checks g ⟨.pq, split⟩)
+    (toPulled : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (post : Finset ValidatorIndex) (booked : ValidatorIndex → ℕ)
+    (outside : ∀ v ∈ post, pinCohortMember pulled fin v.toNat = false) :
+    ∑ v ∈ post with pinDueMember pulled fin v.toNat = true,
+        (pinPrice split pulled fin v - booked v) ≤ pinDueCaps pulled fin := by
+  -- Each due key's repricing is at most its cap at the call.
+  have each : ∀ v ∈ post, pinPrice split pulled fin v - booked v ≤
+      PinTerms.capAt ⟨.pq, pulled⟩ v.toNat := by
+    intro v member
+    have price : pinPrice split pulled fin v = effectiveAt ⟨.pq, split⟩ v.toNat := by
+      simp [pinPrice, outside v member, balanceAt, effectiveAt]
+    have atSplit := effectiveAt_le_capAt_of_run genesis toSplit caps v.toNat
+    have rises := StakeFall.capAt_mono toPulled caps v.toNat
+    have same : StakeFall.capAt ⟨.pq, pulled⟩ v.toNat = PinTerms.capAt ⟨.pq, pulled⟩ v.toNat := rfl
+    have sameSplit : capAt ⟨.pq, split⟩ v.toNat = StakeFall.capAt ⟨.pq, split⟩ v.toNat := rfl
+    omega
+  -- Off the registry at the call the cap is `0`, so only its due positions count.
+  calc ∑ v ∈ post with pinDueMember pulled fin v.toNat = true,
+        (pinPrice split pulled fin v - booked v)
+      ≤ ∑ v ∈ post with pinDueMember pulled fin v.toNat = true,
+          PinTerms.capAt ⟨.pq, pulled⟩ v.toNat :=
+        Finset.sum_le_sum fun v member => each v (Finset.mem_filter.mp member).1
+    _ = ∑ i ∈ (post.filter fun v => pinDueMember pulled fin v.toNat = true).image UInt64.toNat,
+          PinTerms.capAt ⟨.pq, pulled⟩ i := by
+        rw [Finset.sum_image fun a _ b _ eq => UInt64.toNat_inj.mp eq]
+    _ ≤ pinDueCaps pulled fin := by
+        unfold pinDueCaps
+        rw [← Finset.sum_filter_add_sum_filter_not _ (· < pulled.validators.data.size)]
+        have outer : ∑ i ∈ ((post.filter fun v => pinDueMember pulled fin v.toNat = true).image
+            UInt64.toNat).filter (fun i => ¬ i < pulled.validators.data.size),
+            PinTerms.capAt ⟨.pq, pulled⟩ i = 0 :=
+          Finset.sum_eq_zero fun i member => by
+            have far := (Finset.mem_filter.mp member).2
+            simp [PinTerms.capAt, Array.getElem?_eq_none (Nat.le_of_not_lt far)]
+        rw [outer, Nat.add_zero]
+        refine Finset.sum_le_sum_of_subset fun i member => ?_
+        obtain ⟨inImage, inside⟩ := Finset.mem_filter.mp member
+        obtain ⟨v, inPost, rfl⟩ := Finset.mem_image.mp inImage
+        exact Finset.mem_filter.mpr ⟨Finset.mem_range.mpr inside,
+          (Finset.mem_filter.mp inPost).2⟩
 
 end EthLib.Consensus.Models.Network
