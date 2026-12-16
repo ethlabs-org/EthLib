@@ -5,6 +5,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QuorumCredit
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueBound
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.QueueCredit
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified
