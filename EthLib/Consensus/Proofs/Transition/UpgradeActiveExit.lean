@@ -40,6 +40,23 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 /-! ## At the upgrade -/
 
+/-- A validator active at an epoch from the first PQ state's has the exit epoch it had before.
+
+The upgrade lowers an exit only to the upgrade epoch, where the validator is then inactive. -/
+theorem upgradeToPq_exitEpoch_of_active_from {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (later : post.validators.data[i]? = some w) {e : Epoch} (late : getCurrentEpoch post ≤ e)
+    (active : isActiveValidator w e = true) :
+    w.exitEpoch = v.exitEpoch := by
+  have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
+    simp only [getCurrentEpoch, (upgradeToPq_builderFields ok rfl).1]
+  rcases (upgradeToPq_epochs ok before later).2 with same | ⟨fell, -⟩
+  · exact same
+  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, fell] at active
+    rw [epoch] at late
+    exact absurd (UInt64.lt_of_le_of_lt late active.2) (UInt64.lt_irrefl _)
+
 /-- A validator active at the epoch of the first PQ state has the exit epoch it had before.
 
 The upgrade lowers an exit only to the upgrade epoch, where the validator is then inactive. -/
@@ -48,31 +65,20 @@ theorem upgradeToPq_exitEpoch_of_active {pre : BeaconState preset .hegota}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
     (active : isActiveValidator w (getCurrentEpoch post) = true) :
-    w.exitEpoch = v.exitEpoch := by
-  have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, (upgradeToPq_builderFields ok rfl).1]
-  rcases (upgradeToPq_epochs ok before later).2 with same | ⟨fell, -⟩
-  · exact same
-  · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, epoch, fell] at active
-    exact absurd active.2 (UInt64.lt_irrefl _)
+    w.exitEpoch = v.exitEpoch :=
+  upgradeToPq_exitEpoch_of_active_from ok before later (UInt64.le_refl _) active
 
-/-- With each registration naming an unexited validator, an active validator has no exit.
+/-- A validator active at an epoch from the first PQ state's has no exit, before or after it.
 
-Its exit is unassigned before and after the upgrade.
-
-The case of an assigned exit that the upgrade keeps does not occur.
-
-A registered validator has no exit, and the upgrade lowers an unregistered one's exit.
-
-`Run.registeredEligible` and `advanceSlot_registeredEligible` give `eligible` on a reached state. -/
-theorem upgradeToPq_exit_far_of_active {pre : BeaconState preset .hegota}
+It is `upgradeToPq_exit_far_of_active` at any epoch from the upgrade epoch on. -/
+theorem upgradeToPq_exit_far_of_active_from {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
-    (active : isActiveValidator w (getCurrentEpoch post) = true) :
+    {e : Epoch} (late : getCurrentEpoch post ≤ e) (active : isActiveValidator w e = true) :
     v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
-  have same := upgradeToPq_exitEpoch_of_active ok before later active
+  have same := upgradeToPq_exitEpoch_of_active_from ok before later late active
   refine (Classical.byContradiction fun assigned => ?_ : v.exitEpoch = FAR_FUTURE_EPOCH) |>
     fun far => ⟨far, same.trans far⟩
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
@@ -105,9 +111,28 @@ theorem upgradeToPq_exit_far_of_active {pre : BeaconState preset .hegota}
     rw [Array.getElem?_eq_getElem inPost] at later
     cases later
     simp only [lowered, upgradePqKeys_exitEpoch]
-  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, epoch, exit] at active
-  exact absurd (UInt64.lt_of_lt_of_le active.2
-    (by rw [UInt64.min_def]; split <;> [assumption; exact UInt64.le_refl _])) (UInt64.lt_irrefl _)
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, exit] at active
+  rw [epoch] at late
+  exact absurd (UInt64.lt_of_le_of_lt late (UInt64.lt_of_lt_of_le active.2
+    (by rw [UInt64.min_def]; split <;> [assumption; exact UInt64.le_refl _]))) (UInt64.lt_irrefl _)
+
+/-- With each registration naming an unexited validator, an active validator has no exit.
+
+Its exit is unassigned before and after the upgrade.
+
+The case of an assigned exit that the upgrade keeps does not occur.
+
+A registered validator has no exit, and the upgrade lowers an unregistered one's exit.
+
+`Run.registeredEligible` and `advanceSlot_registeredEligible` give `eligible` on a reached state. -/
+theorem upgradeToPq_exit_far_of_active {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
+    {v w : Validator} (before : pre.validators.data[i]? = some v)
+    (later : post.validators.data[i]? = some w)
+    (active : isActiveValidator w (getCurrentEpoch post) = true) :
+    v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH :=
+  upgradeToPq_exit_far_of_active_from ok eligible before later (UInt64.le_refl _) active
 
 /-- A validator with an exit assigned before the upgrade is not active at the first PQ state.
 
