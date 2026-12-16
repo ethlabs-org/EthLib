@@ -142,7 +142,7 @@ theorem coreBalance_credited {g x u : ForkedBeaconState preset}
   dsimp only [V, Vn, Ve] at *
   omega
 
-/-- The charges that the least-crediting quorum at a tail's end leaves. -/
+/-- The largest observed charge over eligible quorums at a tail's end. -/
 noncomputable def creditedCharges (excluded : Finset BLSPubkey) {x u : ForkedBeaconState preset}
     (tail : Run config checks x u) (high : Nat) : Nat :=
   (quorumsAt u).sup fun Q => creditedChargesAt excluded Q tail high

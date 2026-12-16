@@ -373,9 +373,15 @@ theorem stake_le_accountable_add_change_credited [DecidableEq ν]
 
 `Q` holds two thirds of the current set `cur`, by the weights `w`.
 
-The non-voters `(reference ∩ cur) \ Q` then hold at most a third of the reference stake by `old`.
+The non-voters are `(reference ∩ cur) \ Q`, and their stake is read by `old`.
 
-Their falls count twice, gains once, and voters outside `cur` three times. -/
+Three times their stake is then at most the reference stake plus three allowances.
+
+The allowances: twice their falls, the voters' gains in `cur`, and three times the outside voters.
+
+They hold at most a third only without those allowances.
+
+In `QuorumCreditControl.quorum_tight` they hold 30 of 60. -/
 theorem three_mul_nonvoters_le [DecidableEq ν] (reference cur Q : Finset ν) (old w : ν → ℕ)
     (quorum : 2 * stake w cur ≤ 3 * stake w Q) :
     3 * stake old ((reference ∩ cur) \ Q) ≤

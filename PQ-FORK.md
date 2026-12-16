@@ -24,7 +24,15 @@ The existing lemma stays.
 
 - 3 is the largest credit on a non-accountable voter: `QuorumCreditControl.credit_four_fails` meets every premise of the lemma and fails with credit 4.
 - An accountable voter takes credit 1 in each quorum. Credit 2 fails for a key in both quorums (`credit_two_both_fails`).
-- A uniform fall costs nothing: in `uniform_fall` every key falls by a third on both branches, the drift is 40 on each branch and the credit is 40, and the credited bound holds with equality.
+- In the abstract stake control, a uniform fall leaves no credited drift, and the credited bound holds with equality.
+  In `uniform_fall` every key falls by a third on both branches, and the control's drift and the credit are each 40 on each branch.
+  The control charges no loss to accountable keys.
+
+**A property that breaks: the credit removes part of a uniform fall, not all of it.**
+`DirectSafety.referenceLoss` charges every key that is not slashed at the endpoint, and an accountable key need not have its slashing processed yet.
+Take the same three current, unslashed keys falling from 30 to 20, with key 1 accountable.
+Then `stateDrift` is 2 · 30 = 60, the smallest quorum credit is 40, and the credited drift is 20.
+Neither this reading nor `uniform_fall` is a run from genesis.
 
 ### How the PQ statement carries a drift that depends on the call's voters
 

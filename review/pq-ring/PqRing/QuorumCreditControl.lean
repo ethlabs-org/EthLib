@@ -8,7 +8,10 @@ import EthLib.Consensus.Proofs.Models.Stake
 A non-accountable voter takes three times its fall, and an accountable voter once.
 
 - `uniform_fall`: every key falls by one third on each branch, and each quorum holds two thirds.
-  The drift on each branch is positive, the credited drift is zero, and the bound is equal.
+  This abstract stake control charges no loss to accountable keys.
+  In it the drift on each branch is positive, the credited drift is zero, and the bound is equal.
+  At the state level the same fall leaves a credited drift of 20.
+  There `stateDrift` also charges the unslashed accountable key 1: it is 60, and the credit 40.
 - `quorum_tight`: voters keep their weight, non-voters fall by half, each quorum is two thirds.
   The non-voters' stake `N` and the reference stake `C` then meet `N·(3 − 2ℓ) = C`.
   `Models.three_mul_nonvoters_le` holds with equality there.
@@ -45,7 +48,7 @@ theorem uniform_fall :
     2 * stake w reference = 3 * stake w {0, 1} ∧ 2 * stake w reference = 3 * stake w {1, 2} ∧
     -- The drift is positive on each branch.
     drift reference accountable reference reference old w = 40 ∧
-    -- The credit takes it to zero on each branch.
+    -- In this control the credit takes it to zero on each branch.
     credit 3 1 reference accountable {0, 1} old w = 40 ∧
     credit 3 1 reference accountable {1, 2} old w = 40 ∧
     -- The credited bound holds with equality.
