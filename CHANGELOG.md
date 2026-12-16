@@ -22,6 +22,20 @@ pq-orbit-swarm task 459. No existing public statement changes.
 - Now public, statements unchanged: the flag and kept-state lemmas of `Proofs/Transition/BlockCredits.lean`, with the new `steady_operationsInput` and `operationsInput_kept`, and `rise_pendingDeposits_processed` (`Proofs/Transition/EffectiveRiseCredits.lean`).
 - Not yet priced: the penalties of positions slashed by the tail's end, the credit sum and the partial-withdrawal sum.
 
+### The exited accountable keys count once in the a priori bound
+
+pq-orbit-swarm task 490. No existing public statement changes.
+
+- New: `Models.stake_le_accountable_add_change_credited_voting` (`Proofs/Models/Stake.lean`): accountable keys that do not vote in a quorum need no outside charge.
+  `Models.stake_le_accountable_add_change_credited` is now proved as an instance of it, with its statement unchanged.
+- New (`Proofs/DirectSafety/Safety.lean`): `votingDrift`, `QuorumCall.cached_votingDrift` and `accountable_safety_voting`, the pair form of accountable safety with the voting drift at each tail's quorum state.
+- New (`Proofs/AccountableSafetyPq/WindowExits.lean`): `Run.windowBookings_le_from`, `votingLeaving`, `votingMembershipDrift`, `votingLeaving_subset`, `votingDrift_le_membership_add`, `votingMembershipDrift_le_opening`, `votingNextLeaving_sum_le`, `votingLeavingPopped_le`, `leavingBooked_le_open_with`, `votingMembershipDrift_le` and `votingMembershipDrift_le_with`.
+  The private open-epoch bound now takes the cap, a start and a last landing epoch; its readers pass the old values and their statements do not change.
+- New module `Proofs/AccountableSafetyPq/ExitedConstant.lean`:
+  - `derivedBalanceCharges_le_append`, `votingDrift_le_prefix`, `recent_active_later`, `boundaryExitPq` and `refStake_add_exited_le`: the reference stake and twice the exited prices fit both tails' budgets, with twice the one-epoch term.
+  - `accountable_unwithdrawn_share_one_net` and `accountable_unwithdrawn_share_one`: the core total is at most three times the unwithdrawn stake, the direct charges, the exited prices once, twice the one-epoch term, and the queue at `x` and the fall three times.
+  - The mainnet rows `unwithdrawnOneChargesPq`, `unwithdrawnOneChargesPqAt`, `orbit32CeilingMainnet` and `unwithdrawnOneShare_mainnet`, and the rejoin control.
+
 ### The accountable stake still unwithdrawable when a conflict appears
 
 pq-orbit-swarm task 488. No existing public statement changes.
