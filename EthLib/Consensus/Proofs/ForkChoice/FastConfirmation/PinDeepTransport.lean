@@ -1565,9 +1565,11 @@ theorem endsCovered_deep_gated {g : ForkedBeaconState preset}
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
     (fixed : fixedEnd ≤ activityFixedEpoch b)
-    (within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
-      z.RegistryWithinLimit)
-    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (windowEnd : Epoch)
+    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+    (within : ∀ (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
+      full.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
+        z.RegistryWithinLimit) (windowEnd : Epoch)
     (U : Finset ValidatorIndex) (sel : ValidatorIndex → ℕ → Bool)
     (selFacts : ∀ v ∈ U, ∀ E, sel v E = true →
       (∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt last t v.toNat = true) ∧
@@ -1576,7 +1578,7 @@ theorem endsCovered_deep_gated {g : ForkedBeaconState preset}
       (deepFallPart config fin) (fun _ _ _ => 0) gatedIdleFall sel full := by
   intro z w computed member cross
   obtain ⟨rise, fall, -⟩ := endsCovered_deep (fixedEnd := fixedEnd) genesis bands withdrawDelay
-    caps activation window delays toB toSplit hysteresis startSlot splitEpoch fixed within full
+    caps activation window delays toB toSplit hysteresis startSlot splitEpoch fixed full within
     windowEnd U sel z w computed member cross
   refine ⟨rise, fun C sub covered => (Finset.sum_le_sum fun v inC => ?_).trans
     (fall C sub covered), fun v inU selected out => ?_⟩
@@ -1598,8 +1600,8 @@ theorem endsCovered_deep_gated {g : ForkedBeaconState preset}
       have gate : gatedIdleFall v ⟨.pq, z⟩ w =
           effectiveAt ⟨.pq, z⟩ v.toNat - effectiveAt w v.toNat := by
         unfold gatedIdleFall
-        exact ite_eq_left_of_eq_true _ _ (eq_true ⟨out, within z ⟨pre⟩, idle, old, found, exits,
-          unslashed⟩)
+        exact ite_eq_left_of_eq_true _ _ (eq_true ⟨out, within z w computed member cross, idle,
+          old, found, exits, unslashed⟩)
       rw [gate]
       simp only [balanceAt, effectiveAt] at *
       omega

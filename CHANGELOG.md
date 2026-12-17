@@ -24,6 +24,19 @@ pq-orbit-swarm task 496, part 1. No existing statement changes.
   - `PartialLedger.processBlock_partialsActivated`: a block keeps it, at every fork;
   - `Step.partialsActivated`, `Run.partialsActivated_of`, `Run.partialsActivated` and `Run.partialsAssigned`: every state reached from genesis holds it.
 
+### The deep pin producer
+
+pq-orbit-swarm task 517, task 350 part 2b.
+
+`endsCovered_deep` and `endsCovered_deep_gated` take the registry bound only at an end's input on their run, where the step crosses an epoch. A caller of the old form passes it on unchanged. No other existing statement changes.
+
+- New module `Proofs/ForkChoice/FastConfirmation/PinDeepProducer.lean`:
+  - `pinDeepBalanceDriftWithinCharged_of_transport`: past depth 4, `PinDeepBalanceDriftWithinCharged` from `PinDeepEndsTransport`, which is open and unowned, and `PinDeepOutsideRiseWithinAll`, which is task 350's C2;
+  - `PinDeepOutsideRiseWithinAll`: `PinDeepOutsideRiseWithin` for every call and every pair of branch runs;
+  - `PinDeepDelay` and `pinDeepDelay_mainnet`: the withdrawal delay exceeds `pinDeepLimit`, as it does on mainnet;
+  - `PinDeepProducer.weights_le`: the deep joint bound's end weights fit `pinDeepWeightedEnds`;
+  - `PinDeepProducer.repricing_ends`, with `epochStart_after`, `dueAmount_eq_zero_of_open` and `kept_of_open`: the open falls of the counted branch's post-split bookings fit each end's fall part, plus `pinFinIdleFalls` at the end of `fin`'s own epoch.
+
 ### The refill row tied to a run, with D narrowed by target
 
 pq-orbit-swarm task 516. No existing statement changes.
