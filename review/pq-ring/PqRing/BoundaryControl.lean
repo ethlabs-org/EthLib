@@ -2,13 +2,15 @@ import EthLib.Consensus.Proofs.Transition.Totality.UpgradePqRun
 import EthLib.Consensus.Proofs.Transition.EpochJustification
 import EthLib.Consensus.Proofs.Transition.RingHolds
 import EthLib.Consensus.Proofs.UpgradeAttestingSets
+import PqRing.FundedPrefix
 
 /-!
 # At the epoch before PQ, the Heze and PQ justifying steps read different sets
 
 Control for the `boundary` premise of the run-indexed FFG theorems.
 
-It was ported to the current library for pq-orbit-swarm task 354.
+The model combines the transfer pass of Izar with the later PQ draws.
+This control tests those draws, not a separate Izar transition.
 
 `boundary` asks that the justifying steps of a checkpoint of epoch `PQ_FORK_EPOCH - 1` read one set.
 
@@ -79,9 +81,7 @@ open Base Uint64 Serialization.Ssz
 
 /-- A validator at the cap of the PQ draws, 8192 ETH, active from epoch 0 and not exiting.
 
-Its compounding credentials store 8192 increments in bytes 1-2, the cap the upgrade writes.
-
-So the merge of consolidation entries keeps every validator. -/
+The registration pass leaves the credentials alone. -/
 def member (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, ⟨#[2, 0, 32] ++ Array.replicate 29 2, by decide⟩, 8192000000000,
     false, 0, 0,
@@ -89,11 +89,9 @@ def member (key : UInt8) : Validator :=
 
 /-- The self-registration of validator `i`, written at slot 0, so finalized.
 
-Its sweep threshold 0 is out of range.
-
-So the upgrade keeps the Heze maximum, raised to the balance. -/
+It asks for the maximum threshold of 8,192 ETH. -/
 def registration (i : Nat) : ValidatorPQRegistration :=
-  ⟨i.toUInt64, i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 0, 0⟩
+  ⟨i.toUInt64, i.toUInt64, Vector.replicate 72 (100 + i).toUInt8, 8192, 0⟩
 
 /-- A bid with no value, to fill the bid field of the state. -/
 def hezeBid : ExecutionPayloadBid Preset.minimal .hegota where
@@ -175,8 +173,8 @@ def heze : BeaconState Preset.minimal .hegota where
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 
-/-- The minimal config with the PQ fork at epoch 10. -/
-def config : Config := { Config.minimal with PQ_FORK_EPOCH := 10 }
+/-- Use the same finite schedule as the funded prefix, without assuming a run from it. -/
+def config : Config := FundedPrefix.config
 
 /-- The upgrade to PQ is due at `heze`. -/
 theorem upgradeDue_heze : upgradeDue config ⟨.hegota, heze⟩ = true := by decide +kernel
@@ -216,29 +214,8 @@ No registration consolidates, and the upgrade reads every registration (`kept_he
 theorem mergedFacts_heze :
     (match mergeConsolidationRegistrations (removeUnfinalizedRegistrations heze) with
       | .ok m => decide (MergedFacts m) | .error _ => false) = true := by
-  have targets : getConsolidationTargets (removeUnfinalizedRegistrations heze) = [] := by
-    decide +kernel
-  -- The first loop runs over the kept registrations, and keeps the pairs of the second, none.
-  have pass : processValidatorPqRegistrations (removeUnfinalizedRegistrations heze) =
-      (((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
-        upgradeCredentialsStep (removeUnfinalizedRegistrations heze, ∅)) >>= fun step =>
-        raiseThresholds [] step.2 step.1 := by
-    unfold processValidatorPqRegistrations
-    have loop : upgradeCredentials (removeUnfinalizedRegistrations heze) =
-        ((removeUnfinalizedRegistrations heze).validatorPqRegistrations (by decide)).data.foldlM
-          upgradeCredentialsStep (removeUnfinalizedRegistrations heze, ∅) := by
-      unfold upgradeCredentials
-      rw [kept_heze]
-    rw [← loop]
-    cases credsOk : upgradeCredentials (removeUnfinalizedRegistrations heze) with
-    | error e => rfl
-    | ok step =>
-      obtain ⟨creds, thresholds⟩ := step
-      have frame := (upgradeCredentials_frame credsOk).2.2.1
-      rw [targets] at frame
-      simp only [bind, Except.bind, frame, List.foldlM_nil, pure, Except.pure, List.map_nil]
-  unfold mergeConsolidationRegistrations
-  rw [pass]
+  unfold mergeConsolidationRegistrations processValidatorPqRegistrations upgradeCredentials
+  rw [kept_heze]
   decide +kernel
 
 /-- After the merge on `heze`, all eight validators are registered. -/
