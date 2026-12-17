@@ -3101,6 +3101,40 @@ theorem activityFixedEpoch_lt_farFuture {fork : Fork}
     omega
   omega
 
+/-- **From PQ, a key active later than an end's epoch is not withdrawable by the next epoch.**
+
+The run from the end's input `z` keeps an assigned exit (`Run.registryKept`).
+
+The key is active at a later state in an epoch `t` from `z`'s epoch on, so its exit is after `t`.
+
+Its withdrawable epoch is at least its exit (`ExitsOrdered`). -/
+theorem not_withdrawable_of_active_later {z : BeaconState preset .pq}
+    {X : ForkedBeaconState preset} (holds : Invariant z) (run : Run config checks ⟨.pq, z⟩ X)
+    {i : ℕ} {t : Epoch} (later : isActiveAt X.state t i = true)
+    (from_ : getCurrentEpoch z ≤ t) :
+    ∀ old, z.validators.data[i]? = some old → old.exitEpoch ≠ FAR_FUTURE_EPOCH →
+      ¬ old.withdrawableEpoch < getCurrentEpoch z + 1 := by
+  intro old found far
+  obtain ⟨w, read, activeW⟩ := isActiveAt_eq_true_iff.mp later
+  simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq] at activeW
+  have kept := Run.registryKept holds run (.inr (Nat.le_refl _))
+  obtain ⟨w', read', life⟩ := kept.life.validators i old found
+  rw [read, Option.some.injEq] at read'
+  subst read'
+  have exitEq := life.exitEpoch far
+  have ordered := holds.exitsOrdered old (Array.mem_of_getElem? found)
+  have tExit := UInt64.lt_iff_toNat_lt.mp activeW.2
+  have fromNat := UInt64.le_iff_toNat_le.mp from_
+  have orderedNat := UInt64.le_iff_toNat_le.mp ordered
+  rw [exitEq] at tExit
+  have exitBound := old.exitEpoch.toNat_lt
+  intro early
+  have earlyNat := UInt64.lt_iff_toNat_lt.mp early
+  rw [UInt64.toNat_add, UInt64.toNat_one] at earlyNat
+  change _ < (_ + 1) % 2 ^ 64 at earlyNat
+  rw [Nat.mod_eq_of_lt (by omega)] at earlyNat
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
