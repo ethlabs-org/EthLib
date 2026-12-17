@@ -2632,6 +2632,127 @@ theorem sum_risen_slack_le {g b z : ForkedBeaconState preset}
   refine cover.trans (Nat.add_le_add_left ?_ _)
   exact Finset.sum_le_sum_of_subset (Finset.inter_subset_left)
 
+/-- **From PQ, the slack of an end's risen missed keys is a band per funded key, plus a charge.**
+
+Each key of `M` is missed by `deepUp`, is active or was idle, and its effective balance rises.
+
+The epoch starts at `b`, which keeps its bands; each key of `M` is below its cap there.
+
+At most `MAX_PENDING_DEPOSITS_PER_EPOCH` keys take a deposit credit at the end.
+
+Each key with consolidation inflow at the end is in `T`.
+
+The rest is the end's summand of `Run.slashedProposerCharge`, read on the run `tail` from `b`. -/
+theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
+    (tail : Run config checks b ⟨.pq, z⟩) (same : getCurrentEpoch z = getCurrentEpoch b.state)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (crossing : getCurrentEpoch z < getCurrentEpoch w.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) (M : Finset ValidatorIndex)
+    (missed : ∀ v ∈ M, deepUp ⟨.pq, z⟩ v = false)
+    (rises : ∀ v ∈ M, effectiveAt ⟨.pq, z⟩ v.toNat < effectiveAt w v.toNat)
+    (activeOrIdle : ∀ v ∈ M, isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (below : ∀ v ∈ M, effectiveAt b v.toNat < capAt b v.toNat) (T : Finset ℕ)
+    (targeted : ∀ v ∈ M, 0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+      if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+      else 0).sum → v.toNat ∈ T) :
+    let blocks := tail.epochBlocks (getCurrentEpoch b.state)
+    ∑ v ∈ M, (actualBalanceAt ⟨.pq, z⟩ v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat) ≤
+      preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + T.card) +
+        ∑ i ∈ (blocks.map (·.1)).toFinset with (slashedFlagAt z i).getD false = true,
+          (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum) := by
+  dsimp only
+  have next : (getCurrentEpoch w.state).toNat = (getCurrentEpoch z).toNat + 1 := by
+    have step := (Step.slot ok).chainStep.epoch_le_succ
+    have cross := UInt64.lt_iff_toNat_lt.mp crossing
+    dsimp only at step
+    omega
+  have reach := history.append tail
+  have sources : ∀ (electra : .pectra ≤ Fork.pq),
+      ∀ c ∈ (z.pendingConsolidations electra).data.toList,
+        ∃ u, z.validators.data[c.sourceIndex.toNat]? = some u ∧ u.exitEpoch ≠ FAR_FUTURE_EPOCH :=
+    fun electra c member => by
+      obtain ⟨u, read, -, -, set⟩ :=
+        (reach.pendingConsolidation_invariant genesis electra delay fun _ => delays).2 c member
+      exact ⟨u, read, set⟩
+  have rise := crossing_rise_of_missed_carry genesis reach ok (Nat.le_refl _) delay next lookahead
+    sources
+  dsimp only at rise
+  obtain ⟨reset, credit, -, -, -, -, -, -, -, -, -, -, -, threshold, ⟨K, countK, inK⟩, sizeEq⟩ :=
+    rise
+  -- Each key of `M` is in `b`'s registry, since its cap there is positive, so it is in `z`'s.
+  have inside : ∀ v ∈ M, v.toNat < z.validators.data.size := fun v member => by
+    have grows := registryGrows_of_chainSteps tail.chainSteps
+    have positive := below v member
+    by_contra out
+    have none : b.state.validators.data[v.toNat]? = none :=
+      Array.getElem?_eq_none (by dsimp only at grows; omega)
+    simp [capAt, none] at positive
+  -- Each key of `M` is slashed at `z`, or inactive now and idle before.
+  have status : ∀ v ∈ M, (slashedFlagAt z v.toNat).getD false = true ∨
+      (isActiveAt z (getCurrentEpoch z) v.toNat = false ∧
+        isActiveAt z (getPreviousEpoch z) v.toNat = false) := fun v member => by
+    by_cases flag : (slashedFlagAt z v.toNat).getD false = true
+    · exact .inl flag
+    · have up := missed v member
+      have inactive : isActiveAt z (getCurrentEpoch z) v.toNat = false := by
+        cases now : isActiveAt z (getCurrentEpoch z) v.toNat
+        · rfl
+        · simp [deepUp_pq, pinUpcomingAt, now, getCurrentEpoch_le_activityFixedEpoch, flag] at up
+      refine .inr ⟨inactive, ?_⟩
+      rcases activeOrIdle v member with active | idle
+      · rw [inactive] at active
+        exact absurd active Bool.false_ne_true
+      · exact idle
+  have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq
+  have bound := sum_risen_slack_le genesis history pq lookahead apart wf held tail same
+    (M.image (·.toNat)) K T credit
+    (fun i => ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+      if c.targetIndex.toNat = i then consolidationGain z (getCurrentEpoch z + 1) c else 0).sum)
+    (fun i member => by
+      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
+      exact below v inM)
+    (fun i member => by
+      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
+      have here := inside v inM
+      have read := Array.getElem?_eq_getElem here
+      have missedOld : z.validators.data[v.toNat].slashed = true ∨
+          isActiveAt z (getPreviousEpoch z) v.toNat = false := by
+        rcases status v inM with flag | ⟨-, idle⟩
+        · left
+          simpa [slashedFlagAt, read] using flag
+        · exact .inr idle
+      have risen : z.validators.data[v.toNat].effectiveBalance.toNat < effectiveAt w v.toNat := by
+        simpa [effectiveAt, read] using rises v inM
+      have passed := threshold v _ read missedOld risen
+      simpa [effectiveAt, read] using passed)
+    (fun i member positive => by
+      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
+      exact inK _ (by rw [sizeEq]; exact inside v inM) positive)
+    (fun i member positive => by
+      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
+      exact targeted v inM positive)
+    (fun i member proposed => by
+      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
+      rcases status v inM with flag | ⟨inactive, -⟩
+      · exact flag
+      · have atB : isActiveAt b.state (getCurrentEpoch b.state) v.toNat = false := by
+          rw [← kept _ (getCurrentEpoch_le_activityFixedEpoch _) v.toNat, ← same]
+          exact inactive
+        obtain ⟨q, inBlocks, named⟩ := proposed
+        exact absurd named (Run.not_proposer_of_inactive_same_epoch genesis history pq lookahead
+          tail same atB q inBlocks))
+  dsimp only at bound
+  rw [Finset.sum_image fun x _ y _ eq => UInt64.toNat_inj.mp eq] at bound
+  refine bound.trans (Nat.add_le_add_right (Nat.mul_le_mul_left _ ?_) _)
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
