@@ -9,7 +9,7 @@ import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 A recent key's partial is real stake only when a later credit refills it.
 
-So each recent key that is not on the boundary takes its credit form, at weight 1.
+So every recent key takes its credit form at weight 1; the boundary's extra copies keep the minimum.
 
 That discharges two labels of the capped W = 860 row and leaves two observed run terms: task 515.
 -/
@@ -436,7 +436,7 @@ noncomputable def directObservedPqJointMin (x : ForkedBeaconState preset) (high 
 
 It is `accountable_share_direct_joint` with the charges read per key.
 
-The W = 860 row bounds only its tail charge; its six opening observations at `x` stay. -/
+Its tail charge meets the W = 860 row only as arithmetic; its six observations at `x` stay. -/
 theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
@@ -492,8 +492,6 @@ theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
       omega
     · exact .inl (.inr hashes)
   · exact .inr collision
-
-
 
 end DirectSafety
 

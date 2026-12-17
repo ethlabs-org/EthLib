@@ -18,12 +18,13 @@ No existing statement changes.
 A recent key's partial is real stake only when a later credit refills it.
 So on task 512's exact split, `Run.balanceChargesMinNoPartials_le_refill` (`AccountableSafetyPq/RefillRises.lean`) charges every recent key its credit form, at weight 1.
 `key_rise_credit` (task 505) proves that the credit form bounds every held key's rise, including keys absent at `x`.
-It is at least the per-key minimum, so nothing is lost against task 512's charge.
+It is at least the per-key minimum, so the bound stays valid on task 512's charge.
 
 ### Why both labels go
 
 - The credit form, `creditRiseAt = credits + windowTerm + openingSurplus + conversionExcess`, has no partials term and no headroom term.
-- So a partial and its refill are charged once as a fall partial, inside the exit churn (tasks 510 and 514), and once as the refilling credit, never twice as a partial. There is no partials price at weight 3.
+- So a partial and its refill are charged once as a fall partial, inside the exit churn (tasks 510 and 514), and once as the refilling credit, never twice as a partial.
+  There is no partials price at weight 3.
 - The fall partials leave the charge by `balanceChargesMin_eq_noPartials`, as in tasks 510 and 514.
 - The boundary keeps its two extra copies, `2 · riseChargesMin` of the boundary keys, observed as `B`, as in task 512.
 - The slashing credits are 0 under the kept label "nothing newly slashed" (`Run.slashingCredits_eq_zero`): a slashing event credits at most one whistleblower share per position it newly slashes.
@@ -33,10 +34,11 @@ It is at least the per-key minimum, so nothing is lost against task 512's charge
 `Run.recentCreditRises_le_depositChurn` (task 512) prices the reward credits and the deposits, and leaves these terms, collected as `D` at their headline weights:
 - **the consolidation credits to recent keys**, `sourceCredits .consolidations`: observed, owned by this entry.
   The credit form counts a consolidation credit raw, while on a capped key it raises no effective balance.
-  The per-key minimum would remove it, but only per key, which this route gives up for the non-boundary set.
+  The per-key minimum would remove it, but only per key, which this route gives up for the weight-1 copy of every recent key.
   Pricing it is a follow-up, to be filed after this lands.
 - **the conversion excess of keys absent at `x`**: observed, owned by this entry.
-  For present keys it is 0 through `conversionExcess_eq_zero_of_max`, but only under the row label "every present key at the maximum cap at `x`". That is a row label, not a protocol fact.
+  For present keys it is 0 through `conversionExcess_eq_zero_of_max`, but only under the row label "every present key at the maximum cap at `x`".
+  That is a row label, not a protocol fact.
 - **the block reward credits of the recent keys** (`Run.blockRewardCredits`), from `Run.rewardCredits_le`: observed, as in task 512's `D`.
 - **the deposit carry at `x`** and **the opening surplus**: observations at `x`, like `openingDeficit x` in task 514.
 
