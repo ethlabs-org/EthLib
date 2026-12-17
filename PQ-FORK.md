@@ -82,6 +82,7 @@ None of these is a headline.
 | `Run.PqUpgrade` | the Heze state the run upgrades | the Izar state, with `upgradeToPq` |
 | `upgradeBalanceReplay` and `upgradeBalanceReplay_electra_crossing` | crossing event from Heze | from Izar |
 | `forksBeforePq` | up to Heze | up to Izar |
+| PqRing review controls: `BoundaryControl.config`, `CrossingReplayControl.upgrades_crossing`, `HonestKeysWitness.upgradeNext_of_upgradeToPq` | the PQ upgrade due at a Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; the crossing passes through the carry to Izar, from the Izar state, to `post.withPreviousVersion IZAR_FORK_VERSION`; the step from an Izar input |
 
 `runCharged_crossing`, `processUpgrades_effectiveAt_of_heze`, `processUpgrades_not_pq_of_lt` and `Step.hegota_le_of_pq` keep their statements. A slot from Heze to PQ now passes through the carry to Izar.
 

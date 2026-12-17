@@ -1,5 +1,6 @@
 import PqRing.BoundaryControl
 import EthLib.Consensus.Proofs.DirectSafety.Apriori.Assembly
+import EthLib.Consensus.Proofs.Transition.Totality.IzarPremises
 
 /-!
 # The replay of the upgrades into PQ lists the crossing
@@ -25,30 +26,48 @@ namespace EthLib.Consensus.CrossingReplayControl
 open Base DirectSafety
 open BoundaryControl (config heze upgradeDue_heze upgradeToPq_heze_ok)
 
-/-- The upgrades due at a Heze state at the PQ fork epoch are its upgrade to PQ.
+/-- The upgrades due at a Heze state at the Izar and PQ fork epoch are its upgrades to Izar and PQ.
 
-Their replay lists one crossing, from the Heze state to the PQ state, with limits 0. -/
+Their replay lists one crossing, from the Izar state to the PQ state, with limits 0.
+
+The PQ state records the Izar version as its previous version. -/
 theorem upgrades_crossing (checks : SignatureChecks) {u : ForkedBeaconState Preset.minimal}
     {pre : BeaconState Preset.minimal .hegota} {post : BeaconState Preset.minimal .pq}
     (state : u = ⟨.hegota, pre⟩) (due : upgradeDue config u = true)
     (ok : upgradeToPqFromHeze config pre = .ok post) :
-    processUpgrades config checks u = .ok ⟨.pq, post⟩ ∧
+    processUpgrades config checks u =
+        .ok ⟨.pq, post.withPreviousVersion config.IZAR_FORK_VERSION⟩ ∧
       upgradeBalanceReplay (config := config) (checks := checks) u =
-        .ok [⟨.crossing, u, ⟨.pq, post⟩, 0, 0⟩] := by
+        .ok [⟨.crossing, ⟨.izar, upgradeIzarFields config pre⟩,
+          ⟨.pq, post.withPreviousVersion config.IZAR_FORK_VERSION⟩, 0, 0⟩] := by
   subst state
   -- From PQ no upgrade is due.
-  have notDue : upgradeDue config (⟨.pq, post⟩ : ForkedBeaconState Preset.minimal) = false := by
+  have notDue : upgradeDue config
+      (⟨.pq, post.withPreviousVersion config.IZAR_FORK_VERSION⟩ :
+        ForkedBeaconState Preset.minimal) = false := by
     simp [upgradeDue, Config.nextFork]
-  have next : upgradeNext config checks ⟨.hegota, pre⟩ =
-      .ok ⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩ := by
-    simp [upgradeNext, ok, bind, Except.bind, pure, Except.pure]
+  -- The upgrade to Izar carries the fields, and the upgrade to PQ is due at the state it makes.
+  have izarDue := upgradeDue_izar_of_hegota (by decide) due
+  have upgraded : upgradeToPq config (upgradeIzarFields config pre) =
+      .ok (post.withPreviousVersion config.IZAR_FORK_VERSION) := by
+    show upgradeToPqFromHeze config (izarAsHeze (upgradeIzarFields config pre)) = _
+    rw [izarAsHeze_upgradeIzarFields, upgradeToPqFromHeze_withVersions, ok]
+    rfl
+  have next : upgradeNext config checks ⟨.izar, upgradeIzarFields config pre⟩ =
+      .ok ⟨⟨.pq, post.withPreviousVersion config.IZAR_FORK_VERSION⟩,
+        (by decide : Fork.izar < .pq)⟩ := by
+    simp [upgradeNext, upgraded, bind, Except.bind, pure, Except.pure]
   constructor
   · rw [processUpgrades]
-    simp only [due, ↓reduceIte, next, bind, Except.bind]
+    simp only [due, ↓reduceIte, upgradeNext_hegota, bind, Except.bind]
+    rw [processUpgrades]
+    simp only [izarDue, ↓reduceIte, next, bind, Except.bind]
     rw [processUpgrades]
     simp [notDue, pure, Except.pure]
   · rw [upgradeBalanceReplay]
-    simp only [due, ↓reduceIte, next, bind, Except.bind]
+    simp only [due, ↓reduceIte, upgradeNext_hegota, bind, Except.bind]
+    rw [upgradeBalanceReplay]
+    simp only [izarDue, ↓reduceIte, next, bind, Except.bind]
     rw [upgradeBalanceReplay]
     simp [notDue, pure, Except.pure]
 

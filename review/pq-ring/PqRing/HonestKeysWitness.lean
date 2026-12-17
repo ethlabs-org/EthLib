@@ -11,6 +11,7 @@ import EthLib.Consensus.Proofs.Transition.Totality.Reserve
 import EthLib.Consensus.Proofs.Transition.Totality.PtcWindow
 import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.HeldStatesSized
 import EthLib.Consensus.Proofs.PlausibleLivenessPq
+import EthLib.Consensus.Proofs.Transition.Totality.IzarPremises
 
 /-!
 # The PQ honest-key premise holds at a state upgraded from a constructed Heze state
@@ -328,19 +329,33 @@ theorem shaped_heze : Shaped heze := by
   · unfold ConsolidationsInside at n ⊢; rw [validators, consolidations]; exact n
 
 
-/-- A successful upgrade to PQ is the step `upgradeNext` takes from a Heze state.
+/-- A successful upgrade to PQ is the step `upgradeNext` takes from an Izar state.
 
 It is stated for any state, so the proof never unfolds the witness. -/
-theorem upgradeNext_of_upgradeToPq {config : Config} {pre : BeaconState Preset.minimal .hegota}
-    {x : BeaconState Preset.minimal .pq} (ok : upgradeToPqFromHeze config pre = .ok x) :
-    upgradeNext config (checks := .bls) ⟨.hegota, pre⟩ =
-      .ok ⟨⟨.pq, x⟩, (by decide : Fork.hegota < .pq)⟩ := by
+theorem upgradeNext_of_upgradeToPq {config : Config} {pre : BeaconState Preset.minimal .izar}
+    {x : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok x) :
+    upgradeNext config (checks := .bls) ⟨.izar, pre⟩ =
+      .ok ⟨⟨.pq, x⟩, (by decide : Fork.izar < .pq)⟩ := by
   simp only [upgradeNext, ok, bind, Except.bind, pure, Except.pure]
 
-/-- The upgraded state keeps that shape. -/
+/-- The upgraded state keeps that shape.
+
+The upgrades go through Izar, whose carry keeps the shape, and only the previous version differs. -/
 theorem shaped_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : Shaped x :=
-  upgradeNext_shaped ⟨by decide, by decide⟩ (upgradeNext_of_upgradeToPq ok) shaped_heze
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : Shaped x := by
+  have upgraded :
+      upgradeToPq BoundaryControl.config (upgradeIzarFields BoundaryControl.config heze) =
+        .ok (x.withPreviousVersion BoundaryControl.config.IZAR_FORK_VERSION) := by
+    show upgradeToPqFromHeze _ (izarAsHeze _) = _
+    rw [izarAsHeze_upgradeIzarFields, upgradeToPqFromHeze_withVersions, ok]
+    rfl
+  have izar := upgradeNext_shaped (checks := .bls) ⟨by decide, by decide⟩
+    (upgradeNext_hegota (config := BoundaryControl.config) heze)
+    shaped_heze
+  have shaped :=
+    upgradeNext_shaped ⟨by decide, by decide⟩ (upgradeNext_of_upgradeToPq upgraded) izar
+  exact ⟨shaped.balancesMatch, shaped.participationMatches, shaped.inactivityScoresMatch,
+    shaped.capped, shaped.inside⟩
 
 /-! ## The attesting sets of the upgraded state -/
 

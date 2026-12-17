@@ -40,7 +40,7 @@ It is on the minimal preset.
 
 It is not a run from genesis.
 
-With `PQ_FORK_EPOCH = 10` the upgrade to PQ is due there (`upgradeDue_heze`).
+With `IZAR_FORK_EPOCH = PQ_FORK_EPOCH = 10`, the upgrades to Izar and to PQ are due there.
 
 Epoch 9 is `PQ_FORK_EPOCH - 1`.
 
@@ -170,10 +170,10 @@ def heze : BeaconState Preset.minimal .hegota where
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 
-/-- The minimal config with the PQ fork at epoch 10. -/
-def config : Config := { Config.minimal with PQ_FORK_EPOCH := 10 }
+/-- The minimal config with the Izar and PQ forks at epoch 10. -/
+def config : Config := { Config.minimal with IZAR_FORK_EPOCH := 10, PQ_FORK_EPOCH := 10 }
 
-/-- The upgrade to PQ is due at `heze`. -/
+/-- The upgrade to Izar is due at `heze`, and the upgrade to PQ at the slot it reaches. -/
 theorem upgradeDue_heze : upgradeDue config ⟨.hegota, heze⟩ = true := by decide +kernel
 
 #print axioms upgradeDue_heze
