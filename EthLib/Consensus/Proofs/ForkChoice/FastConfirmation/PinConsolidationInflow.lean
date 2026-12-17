@@ -94,6 +94,17 @@ def pinConsolidationInflow (coeff : ℕ) (state finalizedState : BeaconState pre
         fun c => pinInflowMass finalizedState c.sourceIndex.toNat).sum
   else 0
 
+/-- The number of charged entries of `finalizedState`'s queue, the ones `pinInflowEntries` chooses.
+
+Each has one target, whose effective balance can round up by one upward band besides its gain.
+
+Before Electra there is no queue, and the count is `0`. -/
+def pinInflowEntryCount (state finalizedState : BeaconState preset fork) : ℕ :=
+  if electra : .pectra ≤ fork then
+    (pinInflowEntries state finalizedState
+      (finalizedState.pendingConsolidations electra).data.toList).length
+  else 0
+
 /-- The charge at coefficient `0` is `0`: the shallow pin at depth 2 charges nothing. -/
 theorem pinConsolidationInflow_zero (state finalizedState : BeaconState preset fork) :
     pinConsolidationInflow 0 state finalizedState = 0 := by
