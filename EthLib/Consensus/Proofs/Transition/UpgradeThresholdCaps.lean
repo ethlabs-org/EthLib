@@ -30,6 +30,16 @@ theorem sweepThresholdWithin_electra (caps : CapOrder preset)
     SweepThresholdWithin preset preset.MAX_EFFECTIVE_BALANCE_ELECTRA :=
   ⟨aligned.2.2.1, caps.compounding, caps.pq⟩
 
+/-- The Heze maximum of any validator is within range.
+
+The preset orders its caps and aligns them. -/
+theorem sweepThresholdWithin_getMaxEffectiveBalance (caps : CapOrder preset)
+    (aligned : MaxEffectiveBalancesAligned preset) (v : Validator) :
+    SweepThresholdWithin preset (getMaxEffectiveBalance preset v) :=
+  getMaxEffectiveBalance_of (property := SweepThresholdWithin preset)
+    ⟨aligned.2.1, UInt64.le_refl _, UInt64.le_trans caps.compounding caps.pq⟩
+    (sweepThresholdWithin_electra caps aligned) v
+
 /-! ## The thresholds of the registration pass -/
 
 /-- The larger of a threshold in range and an effective balance within the PQ cap is in range. -/

@@ -36,6 +36,16 @@ theorem aligned_min {a b : Gwei} (one : a % preset.EFFECTIVE_BALANCE_INCREMENT =
   · exact one
   · exact two
 
+/-- The Heze maximum of a validator has a property that both of its values have. -/
+theorem getMaxEffectiveBalance_of {property : Gwei → Prop}
+    (activation : property preset.MIN_ACTIVATION_BALANCE)
+    (electra : property preset.MAX_EFFECTIVE_BALANCE_ELECTRA) (v : Validator) :
+    property (getMaxEffectiveBalance preset v) := by
+  unfold getMaxEffectiveBalance
+  split
+  · exact electra
+  · exact activation
+
 /-! ## The alignment of the thresholds of the registration pass -/
 private theorem max_aligned {a b : Gwei} (one : a % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (two : b % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
