@@ -3465,6 +3465,122 @@ theorem _root_.EthLib.Consensus.Run.crossSum_le_departed {g b y : ForkedBeaconSt
   rw [Nat.add_mul]
   omega
 
+/-- The consolidation charge at a coefficient is that coefficient times the charge at `1`. -/
+theorem pinConsolidationInflow_eq_mul {fork : Fork} (coeff : ℕ)
+    (state finalizedState : BeaconState preset fork) :
+    pinConsolidationInflow coeff state finalizedState =
+      coeff * pinConsolidationInflow 1 state finalizedState := by
+  unfold pinConsolidationInflow
+  split <;> simp
+
+open PinDeepJoint in
+/-- **From PQ, the two branches' outside rise fits `PinDeepOutsideRiseWithin` (C2).**
+
+Each branch takes `Run.gatedOutsideRise_le_charged_A` or `…_B` from the epoch start `b`.
+
+`Run.crossSum_le_departed` turns its carry and per-end churn into the departed rise's terms.
+
+Each end's caps (`belowA`, `belowB`) are A2's; the targets `T` and inflow `I` are PR 286's.
+
+Each branch's bands per target and inflow fit the charged consolidations (`inflowA`, `inflowB`). -/
+theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (seed : preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 63)
+    {g : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) {pq : .pq ≤ Fork.pq}
+    {b split pulled counted fin : BeaconState preset .pq} {voters : Finset ValidatorIndex}
+    {updatesA updatesB : List (BeaconState preset .pq)}
+    (shared : Run config checks g ⟨.pq, fin⟩) (toFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (fromGenesis : Run config checks g ⟨.pq, split⟩)
+    (branchA : PinBranchUpdates config checks pq split pulled updatesA)
+    (branchB : PinBranchUpdates config checks pq split counted updatesB)
+    (wfPulled : AttestingSetsWellFormed pulled) (wfCounted : AttestingSetsWellFormed counted)
+    (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled))
+    (near : (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (toSplit : Run config checks ⟨.pq, b⟩ ⟨.pq, split⟩)
+    (runA : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (runB : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩)
+    (TA TB : ForkedBeaconState preset → Finset ℕ)
+    (IA IB : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (endsA : PinEpochStart (config := config) (checks := checks) g b →
+      getCurrentEpoch b = getCurrentEpoch split →
+      ∀ {z : BeaconState preset .pq} {w : ForkedBeaconState preset},
+      Run config checks ⟨.pq, b⟩ ⟨.pq, z⟩ → advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w →
+      Run config checks w ⟨.pq, pulled⟩ → getCurrentEpoch z < getCurrentEpoch w.state →
+      let gated := fun v => if 0 < riseWeightA pq pulled voters updatesA v (getCurrentEpoch z).toNat
+        then outsideRise deepUp v ⟨.pq, z⟩ w else 0
+      let U := deepKeys config pq pulled counted fin voters updatesA updatesB
+      (∀ c : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, b⟩ c) →
+        Nonempty (Run config checks c ⟨.pq, z⟩) → getCurrentEpoch c.state = getCurrentEpoch z →
+        ∀ v ∈ U, 0 < gated v → effectiveAt c v.toNat < capAt c v.toNat) ∧
+      (∀ v ∈ U, 0 < gated v →
+        0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum → v.toNat ∈ TA ⟨.pq, z⟩) ∧
+      ∑ v ∈ U.filter (fun v => 0 < gated v),
+          ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+            if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+            else 0).sum ≤ IA ⟨.pq, z⟩ w)
+    (endsB : PinEpochStart (config := config) (checks := checks) g b →
+      getCurrentEpoch b = getCurrentEpoch split →
+      ∀ {z : BeaconState preset .pq} {w : ForkedBeaconState preset},
+      Run config checks ⟨.pq, b⟩ ⟨.pq, z⟩ → advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w →
+      Run config checks w ⟨.pq, counted⟩ → getCurrentEpoch z < getCurrentEpoch w.state →
+      let gated := fun v =>
+        if 0 < riseWeightB pq counted voters updatesB v (getCurrentEpoch z).toNat then
+          outsideRise deepUp v ⟨.pq, z⟩ w else 0
+      let U := deepKeys config pq pulled counted fin voters updatesA updatesB
+      (∀ c : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, b⟩ c) →
+        Nonempty (Run config checks c ⟨.pq, z⟩) → getCurrentEpoch c.state = getCurrentEpoch z →
+        ∀ v ∈ U, 0 < gated v → effectiveAt c v.toNat < capAt c v.toNat) ∧
+      (∀ v ∈ U, 0 < gated v →
+        0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum → v.toNat ∈ TB ⟨.pq, z⟩) ∧
+      ∑ v ∈ U.filter (fun v => 0 < gated v),
+          ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+            if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+            else 0).sum ≤ IB ⟨.pq, z⟩ w)
+    (inflowA : runA.crossSum (fun m l => preset.upwardBand * (TA m).card + IA m l) ≤
+      pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin)
+    (inflowB : runB.crossSum (fun m l => preset.upwardBand * (TB m).card + IB m l) ≤
+      pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin) :
+    PinDeepOutsideRiseWithin (config := config) (checks := checks) pq g b split pulled counted fin
+      voters updatesA updatesB toSplit runA runB := by
+  intro start same
+  obtain ⟨-, held, -, ⟨toB⟩⟩ := id start
+  have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
+  have wfB : AttestingSetsWellFormed b :=
+    AttestingSetsWellFormed.of_run_of_lt lookahead toB genesisBefore
+  let U := deepKeys config pq pulled counted fin voters updatesA updatesB
+  have boundA := Run.gatedOutsideRise_le_charged_A window twoSlots seed genesis bands caps
+    activation toB (Nat.le_refl _) lookahead apart wfB held delay delays fromGenesis branchA
+    wfPulled voting (toSplit.append runA) U TA IA
+    (fun pre ok post crossing => endsA start same pre ok post crossing)
+  have boundB := Run.gatedOutsideRise_le_charged_B window twoSlots seed genesis bands caps
+    activation toB (Nat.le_refl _) lookahead apart wfB held delay delays fromGenesis branchB
+    wfCounted (toSplit.append runB) U TB IB
+    (fun pre ok post crossing => endsB start same pre ok post crossing)
+  have departedA := Run.crossSum_le_departed genesis delay shared toFin toSplit same
+    (toSplit.append runA) (Nat.le_succ _) _ TA IA _ boundA
+  have departedB := Run.crossSum_le_departed genesis delay shared toFin toSplit same
+    (toSplit.append runB) near _ TB IB _ boundB
+  have noEnds : ∀ f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ,
+      toSplit.crossSum f = 0 := fun f => toSplit.crossSum_eq_zero_of_same_epoch same.symm f
+  simp only [Run.crossSum_append, noEnds, Nat.zero_add] at departedA departedB
+  simp only [← Nat.cast_sum]
+  rw [Run.endAmount_eq_crossSum, Run.endAmount_eq_crossSum,
+    pinConsolidationInflow_eq_mul (3 + 6)]
+  unfold pinDepartedRise
+  zify at departedA departedB inflowA inflowB
+  push_cast
+  linarith
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
