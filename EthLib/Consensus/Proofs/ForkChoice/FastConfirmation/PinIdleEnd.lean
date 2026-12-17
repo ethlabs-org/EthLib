@@ -404,16 +404,10 @@ theorem end_bounds_own_window {g : ForkedBeaconState preset}
     .nil banded slotSt rfl fixedSt (fromSt.snoc (Step.slot computed)) computed
     (.last fromSt (Step.slot computed)) cross within
 
-/-- **From PQ, a missed key's balance going into the pending balances is at most its balance.**
+/-- **`crossing_reset_le_of_missed`, with the carry after the slot.**
 
-The states of the end are the same for every key; each key that is missed gets the bound.
-
-A key is missed when it is slashed, or was not active at the previous epoch.
-
-Either way the end pays it no reward, and the steps after the rewards only lower balances.
-
-`rise_edge`'s per-key bound then reads the balance after the pending balances. -/
-theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
+It is the carry that the pending balances leave. -/
+theorem crossing_reset_le_of_missed_carry {g z z' : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
     (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
@@ -444,16 +438,20 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
           c.sourceIndex.toNat < z.state.validators.data.size) →
         ∀ i, reset.validators.data.size ≤ i →
           effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) ∧
+      -- The slot keeps the carry that the pending balances leave.
+      (if h : .pectra ≤ z'.fork then (z'.state.depositBalanceToConsume h).toNat else 0) =
+        (if h : .pectra ≤ z.fork then (before.depositBalanceToConsume h).toNat else 0) ∧
       reset.validators.data.size = z.state.validators.data.size := by
   have altairZ : .altair ≤ z.fork := Nat.le_trans (by decide) pq
   have inv : Invariant z.state := history.invariant genesis.invariant
   obtain ⟨cached, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slotR, -, activeR, keptR, life, wd, -, persist, exitsR, matched,
-    -, queue, carry, -, exitAct, perKey, appended, sizeEq⟩ := rise_edge_full ok altairZ next
+    -, queue, carry, -, exitAct, perKey, appended, carryZ, sizeEq⟩ :=
+    rise_edge_full_carry ok altairZ next
   refine ⟨reset, before, pendingOk, life, wd, keptR, persist, matched inv.balancesMatch,
     exitsR inv.exitsOrdered, slotR, activeR, exitAct (Nat.le_trans (by decide) pq), queue, carry,
     fun v old found missed => ⟨?_, ?_⟩, fun sources i far =>
-      appended inv.balancesMatch sources i far, sizeEq⟩
+      appended inv.balancesMatch sources i far, carryZ, sizeEq⟩
   rotate_left
   · rcases perKey v.toNat old found with kept | ⟨rises, top, -⟩
     · exact .inl kept
@@ -532,6 +530,51 @@ theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
       have kept := processRewardsAndPenalties_balance_of_ineligible_pq pq indexable rewardedOk
         insideS (by rw [atS]; exact ineligible) readS
       simp [actualBalanceAt, kept]
+
+/-- **From PQ, a missed key's balance going into the pending balances is at most its balance.**
+
+The states of the end are the same for every key; each key that is missed gets the bound.
+
+A key is missed when it is slashed, or was not active at the previous epoch.
+
+Either way the end pays it no reward, and the steps after the rewards only lower balances.
+
+`rise_edge`'s per-key bound then reads the balance after the pending balances. -/
+theorem crossing_reset_le_of_missed {g z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
+    (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat) :
+    ∃ reset before : BeaconState preset z.fork,
+      processPendingBalances config checks reset = .ok before ∧
+      RegistryLifecycle z.state reset ∧ WithdrawableKept z.state reset ∧
+      EffectiveKept z.state reset ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
+      BalancesMatch reset ∧ ExitsOrdered reset ∧ reset.slot = z.state.slot ∧
+      (∀ epoch ≤ activityFixedEpoch z.state, ∀ i,
+        isActiveAt reset epoch i = isActiveAt z.state epoch i) ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
+      reset.pendingConsolidations = z.state.pendingConsolidations ∧
+      reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
+      (∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
+        (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) →
+        actualBalanceAt ⟨z.fork, reset⟩ v.toNat ≤ actualBalanceAt z v.toNat ∧
+        (effectiveAt z' v.toNat ≤ old.effectiveBalance.toNat ∨
+          (old.effectiveBalance.toNat + preset.upwardBand <
+              actualBalanceAt ⟨z.fork, before⟩ v.toNat ∧
+            effectiveAt z' v.toNat ≤ actualBalanceAt ⟨z.fork, before⟩ v.toNat))) ∧
+      -- A key appended after the reset, which no queued consolidation drains, rises to its balance.
+      ((∀ (electra : .pectra ≤ z.fork), ∀ c ∈ (z.state.pendingConsolidations electra).data.toList,
+          c.sourceIndex.toNat < z.state.validators.data.size) →
+        ∀ i, reset.validators.data.size ≤ i →
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) ∧
+      reset.validators.data.size = z.state.validators.data.size := by
+  obtain ⟨reset, before, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, -, last⟩ :=
+    crossing_reset_le_of_missed_carry genesis history ok pq next lookahead
+  exact ⟨reset, before, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, last⟩
 
 /-- **From Electra, the pending balances credit each key its deposits and its consolidation gains.**
 
