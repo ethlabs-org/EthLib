@@ -3,7 +3,7 @@ module
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 
 /-!
-# Proofs: from PQ, the request rules read a key as the pin does
+# Proofs: from Izar, the request rules read a key as the pin does
 
 At spec 3d396fa7a, `process_withdrawal_request` returns at once on a legacy key.
 
@@ -15,7 +15,7 @@ Otherwise the pin looks a validator up by the last 40 bytes of the key.
 
 EthLib keeps the Electra lookup, which compares the whole 48-byte key.
 
-From PQ each validator holds the request form of its XMSS key there (`Validator.KeysAt`).
+From Izar each validator holds the request form of its XMSS key there (`Validator.KeysAt`).
 
 A key that is not legacy is the request form of its last 40 bytes, so the two lookups agree.
 -/
@@ -44,15 +44,15 @@ theorem requestPubkey_requestXmssPubkey {key : BLSPubkey}
     List.take_of_length_le (l := List.drop 8 bytes.toList) (by simp), Nat.sub_zero]
   exact List.take_append_drop 8 _
 
-/-- From PQ, a validator in request form has a key that is not legacy. -/
-theorem Validator.not_legacy_of_keysAt {validator : Validator} (pq : .pq ≤ fork)
+/-- From Izar, a validator in request form has a key that is not legacy. -/
+theorem Validator.not_legacy_of_keysAt {validator : Validator} (pq : .izar ≤ fork)
     (keys : validator.KeysAt fork) : isLegacyPubkey validator.pubkey.bytes = false := by
   simp only [Validator.KeysAt, pq, ↓reduceIte] at keys
   rw [keys]
   exact isLegacyPubkey_requestPubkey _
 
-/-- From PQ, a legacy key names no validator of a registry in request form. -/
-theorem findValidatorByPubkey_legacy (pq : .pq ≤ fork)
+/-- From Izar, a legacy key names no validator of a registry in request form. -/
+theorem findValidatorByPubkey_legacy (pq : .izar ≤ fork)
     (keys : ∀ validator ∈ state.validators.data, validator.KeysAt fork) {pubkey : BLSPubkey}
     (legacy : isLegacyPubkey pubkey.bytes = true) : findValidatorByPubkey state pubkey = none := by
   unfold findValidatorByPubkey
@@ -63,10 +63,10 @@ theorem findValidatorByPubkey_legacy (pq : .pq ≤ fork)
   rw [same, legacy] at current
   cases current
 
-/-- From PQ, a key that is not legacy names a validator in request form by its last 40 bytes.
+/-- From Izar, a key that is not legacy names a validator in request form by its last 40 bytes.
 
 That is the comparison of `XMSSPubkey(pubkey[8:])` with the XMSS keys, at pq-orbit e956b70f8. -/
-theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .pq ≤ fork)
+theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .izar ≤ fork)
     (keys : validator.KeysAt fork) {pubkey : BLSPubkey}
     (current : isLegacyPubkey pubkey.bytes = false) :
     (validator.pubkey == pubkey) = (validator.xmssPubkey == requestXmssPubkey pubkey.bytes) := by
@@ -77,17 +77,17 @@ theorem Validator.pubkey_beq_of_keysAt {validator : Validator} (pq : .pq ≤ for
   exact Bool.eq_iff_iff.mpr ⟨fun same => beq_iff_eq.mpr (requestPubkey_injective (beq_iff_eq.mp
     same)), fun same => beq_iff_eq.mpr (congrArg requestPubkey (beq_iff_eq.mp same))⟩
 
-/-- From PQ, a withdrawal request with a legacy key changes nothing (beacon-chain.md:2864–2865). -/
+/-- From Izar, a withdrawal request with a legacy key changes nothing (beacon-chain.md:2864–2865). -/
 theorem processWithdrawalRequest_legacy {electra : .pectra ≤ fork} {request : WithdrawalRequest}
-    (pq : .pq ≤ fork) (legacy : isLegacyPubkey request.validatorPubkey.bytes = true) :
+    (pq : .izar ≤ fork) (legacy : isLegacyPubkey request.validatorPubkey.bytes = true) :
     processWithdrawalRequest config state electra request = .ok state := by
   simp [processWithdrawalRequest, pq, legacy, pure, Except.pure]
 
-/-- From PQ, a consolidation request with a legacy source or target key changes nothing.
+/-- From Izar, a consolidation request with a legacy source or target key changes nothing.
 
 The rule checks this before anything else (beacon-chain.md:2976–2979). -/
 theorem processConsolidationRequest_legacy {electra : .pectra ≤ fork}
-    {request : ConsolidationRequest} (pq : .pq ≤ fork)
+    {request : ConsolidationRequest} (pq : .izar ≤ fork)
     (legacy : isLegacyPubkey request.sourcePubkey.bytes = true ∨
       isLegacyPubkey request.targetPubkey.bytes = true) :
     processConsolidationRequest config state electra request = .ok state := by

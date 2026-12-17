@@ -470,12 +470,13 @@ theorem activatedEligible_advanceSlot (pq : .pq ≤ fork)
 
 /-! ## A PQ block appends no validator, and keeps Q with no premise -/
 
-/-- From PQ, a block keeps the size of the registry.
+/-- From Izar, a block keeps the size of the registry.
 
 Heze removes deposits from blocks.
 
 PQ runs no exit, credential change or payload attestation in the block body. -/
-theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+theorem processBlock_validators_size_of_izar (pq : .izar ≤ fork)
+    {engine : ExecutionEngine preset fork}
     {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
     (computed : processBlock config checks engine s block = .ok t) :
     t.validators.data.size = s.validators.data.size := by
@@ -509,6 +510,13 @@ theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngi
     same (fun _ _ _ ok => (sameSizes_processAttesterSlashing ok).1) slashingsOk,
     same (fun _ _ _ ok => (sameSizes_processProposerSlashing ok).1) proposersOk,
     started.validators_size_eq]
+
+/-- From PQ, a block keeps the size of the registry. -/
+theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}
+    {block : BeaconBlock preset fork} {s t : BeaconState preset fork}
+    (computed : processBlock config checks engine s block = .ok t) :
+    t.validators.data.size = s.validators.data.size :=
+  processBlock_validators_size_of_izar (Nat.le_trans (by decide) pq) computed
 
 /-- From PQ, a block appends no validator, so it meets Q at every appended index. -/
 theorem appendedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine preset fork}

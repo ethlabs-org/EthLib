@@ -422,6 +422,19 @@ theorem upgradeToPq_carry {config : Config} {pre : BeaconState preset .izar}
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+/-- The upgrade to PQ draws the lookahead of proposers on its result. -/
+theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, -, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, lookaheadOk, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
+  rw [liftAccessor, mapError_ok_iff] at lookaheadOk
+  exact lookaheadOk
+
 /-- The steps of the upgrade of a filtered Heze state up to the proposer lookahead.
 
 It gives the validators of `computeValidators`, and keeps the balances, the slot and the header.
