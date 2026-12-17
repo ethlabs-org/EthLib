@@ -900,6 +900,8 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
 
 /-- The obligations of the upgrade to PQ that no run fact gives.
 
+The merged effective balances sum below `2^64`, since the upgrade's consolidation churn sums them.
+
 On the merged state each nonzero pending payment names a builder.
 
 The payment quorum is computed.
@@ -911,6 +913,8 @@ The payload timeliness committees of those epochs are drawable after the propose
 The merge reads the state without its unfinalized registrations. -/
 def PqUpgradeObligations (config : Config) (pre : BeaconState preset .hegota) : Prop :=
   ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+    -- The consolidation churn of the upgrade sums the merged effective balances.
+    effectiveBalanceSum m < 2 ^ 64 ∧
     (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
       payment.withdrawal.amount ≠ 0 →
         payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -959,7 +963,10 @@ The run gives the rest:
 - the balance sum below `2^63`;
 - the room of the epochs;
 - the payload committee bound;
-- the ring window.
+- the ring window;
+- the queued consolidations inside the registry (`Shaped.inside`);
+- the room of the first activation epoch, below the exit ceiling;
+- the positive consolidation churn quotient.
 
 Each registration names a validator of the registry.
 
@@ -992,6 +999,17 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
   have slots : preset.SLOTS_PER_EPOCH ≠ 0 := fun zero => by
     have := conditions.slots
     simp [zero] at this
+  -- The exit ceiling at the last epoch is past the first activation epoch of the upgrade.
+  have earliestRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat <
+      2 ^ 64 := by
+    have first := conditions.firstStart
+    have exitRoom := conditions.exitRoom
+    have step : 1 ≤ start.exitStep preset budget := Nat.le_add_left _ _
+    have grown : start.ceiling + epochs ≤ start.ceilingAt preset budget epochs := by
+      unfold RunStart.ceilingAt
+      have := Nat.le_mul_of_pos_right epochs step
+      omega
+    omega
   -- The Heze cap is at most the PQ cap, so the first seeded core rank cannot underflow.
   have cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ :=
     fun v mem => UInt64.le_trans (shaped.capped v mem) (UInt64.le_trans
@@ -1003,7 +1021,8 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
       obtain ⟨v, found, -⟩ := registered.eligible r member
       exact (Array.getElem?_eq_some_iff.mp found).1)
     (by omega) (by omega) conditions.ptcPq (by omega) conditions.lookahead (by omega) fits
-    (by rw [conditions.ring.2]; decide) obligations finalized
+    conditions.ring.2 (shaped.inside (by decide)) earliestRoom
+    conditions.configPositive.consolidationChurn obligations finalized
 
 /-- The bounds at the start of a run on mainnet, from a given epoch. -/
 def RunStart.mainnet (startEpoch : Nat) : RunStart :=

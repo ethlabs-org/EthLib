@@ -53,6 +53,38 @@ theorem getConsolidationTargets_eq_append (s : BeaconState preset .hegota) :
       (s.pendingConsolidations (by decide)).data.toList.map (fun q => (q.sourceIndex, q.targetIndex)) := by
   simp [getConsolidationTargets, registeredPairs, consolidationPairs]
 
+/-- A pair is selected when it is a registered pair or a pair of the pending queue. -/
+theorem mem_getConsolidationTargets_iff {s : BeaconState preset .hegota}
+    {p : ValidatorIndex × ValidatorIndex} :
+    p ∈ getConsolidationTargets s ↔ p ∈ registeredPairs s ∨
+      ∃ q ∈ (s.pendingConsolidations (by decide)).data, (q.sourceIndex, q.targetIndex) = p := by
+  rw [getConsolidationTargets_eq_append, List.mem_append, List.mem_map]
+  simp only [Array.mem_toList_iff]
+
+/-- A pair occurs as often as in the registered prefix and in the queue together.
+
+So a repeated pair or endpoint keeps all its occurrences, in their order. -/
+theorem count_getConsolidationTargets (s : BeaconState preset .hegota)
+    (p : ValidatorIndex × ValidatorIndex) :
+    (getConsolidationTargets s).count p = (registeredPairs s).count p +
+      ((s.pendingConsolidations (by decide)).data.toList.map
+        fun q => (q.sourceIndex, q.targetIndex)).count p := by
+  rw [getConsolidationTargets_eq_append, List.count_append]
+
+/-- **The filters remove registrations, not queued pairs.**
+
+After the finality filter, the registered prefix reads the kept entries.
+
+The whole pending queue of the Heze state follows it, in FIFO order.
+
+Neither the finality filter nor the legacy-key filter removes a queued pair. -/
+theorem getConsolidationTargets_removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
+    getConsolidationTargets (removeUnfinalizedRegistrations pre) =
+      registeredPairs (removeUnfinalizedRegistrations pre) ++
+        (pre.pendingConsolidations (by decide)).data.toList.map
+          (fun q => (q.sourceIndex, q.targetIndex)) :=
+  getConsolidationTargets_eq_append _
+
 theorem mem_registeredPairs_iff {s : BeaconState preset .hegota}
     {source target : ValidatorIndex} :
     (source, target) ∈ registeredPairs s ↔ source ≠ target ∧
@@ -76,6 +108,14 @@ theorem registeredPairs_sources_nodup {s : BeaconState preset .hegota}
     nonLegacyRegistrations, Array.toList_filter]
   exact owners.sublist ((List.filter_sublist.trans List.filter_sublist).map _)
 
+/-- With distinct owners, a repeated pair has at most one occurrence in the registered prefix.
+
+Its other occurrences come from the queue. -/
+theorem count_registeredPairs_le_one {s : BeaconState preset .hegota}
+    (owners : OwnersDistinct s (by decide)) (p : ValidatorIndex × ValidatorIndex) :
+    (registeredPairs s).count p ≤ 1 :=
+  List.nodup_iff_count.mp ((registeredPairs_sources_nodup owners).of_map Prod.fst
+    fun _ _ apart same => apart (congrArg Prod.fst same)) p
 
 /-- No selected target is also a selected source.
 
