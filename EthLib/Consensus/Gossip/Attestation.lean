@@ -386,6 +386,70 @@ def validateSingleAttestationPq (config : Config) (checks : SignatureChecks) (se
   -- The checks of the target and of the finalized checkpoint, then of the payload.
   voteOutcome store statuses data
 
+/-- Izar `get_head_state`: the head state, processed to `IZAR_FORK_EPOCH` when it is earlier.
+
+Izar's gossip checks read committees and keys from it (izar p2p-interface.md:97–118).
+
+A head state from before the upgrade holds BLS keys, so it is processed to the upgrade epoch. -/
+def izarHeadState (config : Config) (checks : SignatureChecks) (store : Store preset fork) :
+    Except ForkChoiceError (BeaconState preset fork) := do
+  gossipStateAtEpoch config checks (← gossipHeadState config store) config.IZAR_FORK_EPOCH
+
+/-- Izar: the checks of an XMSS single attestation on a subnet, at a time in milliseconds.
+
+They follow Izar `validate_beacon_attestation_gossip` (izar p2p-interface.md:640–720).
+
+A target before `IZAR_FORK_EPOCH` is ignored, and the committees are read from the head state.
+
+The subnet is that of the committee, as before PQ; PQ has one subnet. -/
+def validateSingleAttestationIzar (config : Config) (checks : SignatureChecks) (seen : Seen)
+    (store : Store preset fork) (statuses : PayloadStatuses) (izar : .izar ≤ fork)
+    (attestation : SingleAttestationPq) (currentTimeMs subnetId : UInt64) :
+    Except ForkChoiceError ValidationResult :=
+  let data := attestation.data
+  let index := attestation.committeeIndex
+  -- IGNORE when a valid attestation of the attester for the target epoch was already seen.
+  (ignoreUnless
+    (!seen.attestationValidatorEpochs.contains (data.target.epoch, attestation.attesterIndex))
+    "already seen attestation for this epoch and validator").andThenM fun _ =>
+  -- REJECT unless the index in the data is 0 or 1.
+  (dataIndexOutcome fork data.index "attestation data index is non-zero"
+    "attestation data index must be 0 or 1").andThenM fun _ =>
+  -- IGNORE unless the block voted for is known, and REJECT unless it passed validation.
+  (votedBlockOutcome store data.beaconBlockRoot).andThenM fun _ => do
+  -- IGNORE unless the target epoch is the upgrade epoch or later (izar p2p-interface.md:678).
+  (ignoreUnless (config.IZAR_FORK_EPOCH ≤ data.target.epoch)
+    "attestation epoch is before the izar upgrade").andThenM fun _ => do
+  -- The committees and keys are read from the head state (`get_head_state`).
+  let state ← izarHeadState config checks store
+  -- REJECT unless the committee index is below the committee count per slot of the target epoch.
+  let committees ← (getCommitteeCountPerSlotChecked state data.target.epoch).mapError .accessor
+  (rejectUnless (index < committees) "committee index out of range").andThenM fun _ => do
+  -- REJECT unless the subnet of the topic is that of the committee at the slot of the vote.
+  let subnet ← (computeSubnetForAttestation preset config committees data.slot index).mapError
+    SubnetError.toForkChoice
+  (rejectUnless (subnet == subnetId) "attestation is for wrong subnet").andThenM fun _ => do
+  -- IGNORE unless the clock allows the slot and the epoch of the vote.
+  (← voteTimeOutcome config store data.slot currentTimeMs "attestation slot is from a future slot"
+    "attestation epoch is not current or previous epoch").andThenM fun _ =>
+  -- REJECT unless the target epoch is the epoch of the slot.
+  (rejectUnless (data.target.epoch == computeEpochAtSlot preset data.slot)
+    "attestation epoch does not match target epoch").andThenM fun _ => do
+  -- REJECT unless the attester is a member of the committee.
+  let committee ← (getBeaconCommittee state data.slot index).mapError .accessor
+  (rejectUnless (committee.contains attestation.attesterIndex)
+    "attester is not a member of the committee").andThenM fun _ => do
+  -- REJECT unless the attester's XMSS key signed the data under `DOMAIN_BEACON_ATTESTER`.
+  --
+  -- The domain is that of the target epoch.
+  let signingRoot ← signingRootAtEpoch config state DOMAIN_BEACON_ATTESTER data.target.epoch data
+  let valid := checks.xmssVerify
+    (getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) attestation.attesterIndex)
+    (pqSigningMessage signingRoot) attestation.signature
+  (rejectUnless valid "invalid attestation signature").andThenM fun _ =>
+  -- The checks of the target and of the finalized checkpoint, then of the payload.
+  voteOutcome store statuses data
+
 /-! ## Aggregates -/
 
 /-- The key of an aggregate in the keys seen: the root of its data, with its committee from Electra.

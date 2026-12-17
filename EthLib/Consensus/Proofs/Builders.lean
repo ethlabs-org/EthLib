@@ -366,7 +366,7 @@ theorem removeBuilderPqRegistration_of_pq (pq : .pq ≤ fork) (state : BeaconSta
   -- No proof of `fork < .pq` exists, so the two registration fields agree.
   have none : (fun heze => (⟨swapRemoveRegistration (state.builderPqRegistrations heze).data
       (·.builderPubkey == pubkey)⟩ : BuilderPQRegistrations)) = state.builderPqRegistrations :=
-    funext fun heze => absurd pq (Nat.not_le_of_lt heze.2)
+    funext fun heze => absurd (Nat.le_trans (by decide) pq) (Nat.not_le_of_lt heze.2)
   simp only [removeBuilderPqRegistration, none]
 
 /-- A builder exit succeeds exactly when the index names a builder and the epoch fits.

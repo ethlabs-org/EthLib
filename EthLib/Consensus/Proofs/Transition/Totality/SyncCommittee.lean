@@ -570,10 +570,10 @@ structure SyncDrawable (state : BeaconState preset fork) : Prop where
   /-- The draw for the next epoch ends. -/
   ends : SyncDrawEnds state (getCurrentEpoch state + 1)
 
-/-- From Altair and before PQ, the sync committee update succeeds under bounds on the state.
+/-- From Altair and before Izar, the sync committee update succeeds under bounds on the state.
 
 The state must allow the draw only when the next epoch starts a period, the only time it draws. -/
-theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .pq)
+theorem processSyncCommitteeUpdates_ok (altair : .altair ≤ fork ∧ fork < .izar)
     {state : BeaconState preset fork}
     -- The epoch after the current one, plus the length of the history of mixes, stays below `2^64`.
     --

@@ -56,6 +56,10 @@ abbrev HasBuilderApi (fork : Fork) : Prop := .bellatrix ≤ fork ∧ fork < .gla
 theorem HasBuilderApi.lt_pq {fork : Fork} (range : HasBuilderApi fork) : fork < .pq :=
   Nat.lt_trans range.2 (by decide)
 
+/-- A fork with the builder API is before Izar. -/
+theorem HasBuilderApi.lt_izar {fork : Fork} (range : HasBuilderApi fork) : fork < .izar :=
+  Nat.lt_trans range.2 (by decide)
+
 /-- The largest authentication data of a Gloas builder request, in bytes. -/
 def MAX_BUILDER_AUTH_DATA_SIZE : Nat := 4096
 
@@ -310,7 +314,7 @@ structure BlindedBeaconBlockBody (preset : Preset) (fork : Fork) where
   /-- The voluntary exits. -/
   voluntaryExits : VoluntaryExits preset fork
   /-- From Altair: the signature of the sync committee on the parent block. -/
-  syncAggregate : During .altair .pq fork (SyncAggregate preset)
+  syncAggregate : During .altair .izar fork (SyncAggregate preset)
   /-- From Bellatrix to Fulu: the header of the execution payload. -/
   executionPayloadHeader : During .bellatrix .glamsterdam fork (ExecutionPayloadHeader preset fork)
   /-- From Capella: the changes of withdrawal credentials. -/
@@ -327,7 +331,7 @@ def names (fork : Fork) : List String :=
   ["randao_reveal"] ++ untilNames .hegota fork ["eth1_data"] ++
   ["graffiti", "proposer_slashings", "attester_slashings", "attestations"] ++
   untilNames .hegota fork ["deposits"] ++ ["voluntary_exits"] ++
-  duringNames .altair .pq fork ["sync_aggregate"] ++
+  duringNames .altair .izar fork ["sync_aggregate"] ++
   duringNames .bellatrix .glamsterdam fork ["execution_payload_header"] ++
   sinceNames .shapella fork ["bls_to_execution_changes"] ++
   duringNames .dencun .glamsterdam fork ["blob_kzg_commitments"] ++

@@ -302,7 +302,7 @@ theorem stateTransition_of_computeNewStateRoot {config : Config} {checks : Signa
     {engine : ExecutionEngine preset fork} {state : BeaconState preset fork}
     {block : BeaconBlock preset fork} {root : Root}
     (computed : computeNewStateRoot config checks engine state block = .ok root)
-    {signature : Until .pq fork BLSSignature} {xmssSignature : Since .pq fork XMSSSignature}
+    {signature : Until .izar fork BLSSignature} {xmssSignature : Since .izar fork XMSSSignature}
     (signed : ∀ slotted, processSlots config checks state block.slot = .ok slotted →
       verifyBlockSignature config checks slotted
         ⟨{ block with stateRoot := root }, signature, xmssSignature⟩ = .ok true) :

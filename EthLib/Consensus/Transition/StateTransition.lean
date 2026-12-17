@@ -145,7 +145,7 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
     else processHistoricalRootsUpdate state (Nat.lt_of_not_le capella)
   -- Then the rotation of the participation flags and the update of the sync committees.
   let state := processParticipationFlagUpdates state altair
-  let state ← if before : fork < .pq then processSyncCommitteeUpdates state ⟨altair, before⟩
+  let state ← if before : fork < .izar then processSyncCommitteeUpdates state ⟨altair, before⟩
     else pure state
   -- From Fulu, the lookahead of proposers moves on, as EIP-7917 specifies.
   let state ← (if fulu : .fusaka ≤ fork then liftAccessor (processProposerLookahead state fulu)
@@ -160,7 +160,7 @@ def processEpochAltair (config : Config) (checks : SignatureChecks)
   -- From Gloas, the window of payload committees moves on, as EIP-7732 specifies.
   let state ← if gloas : .glamsterdam ≤ fork then liftAccessor (processPtcWindow state gloas)
     else pure state
-  return if pq : .pq ≤ fork then processPreregistrationExpiry state pq else state
+  return if izar : .izar ≤ fork then processPreregistrationExpiry state izar else state
 
 /-- The state after the epoch transition.
 
@@ -289,7 +289,7 @@ def processBlockAltair (config : Config) (checks : SignatureChecks)
   -- Then the operations.
   let state ← processOperations config checks state block.body parentSlot
   -- The sync aggregate comes last.
-  if before : fork < .pq then
+  if before : fork < .izar then
     processSyncAggregate config checks state ⟨altair, before⟩
       (block.body.syncAggregate ⟨altair, before⟩)
   else return state

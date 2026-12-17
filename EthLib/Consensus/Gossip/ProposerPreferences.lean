@@ -61,19 +61,20 @@ The PQ `proposer_preferences` gossip check at spec 71f90794f specifies it.
 def isValidProposerPreferencesSignature (config : Config) (checks : SignatureChecks)
     (state : BeaconState preset fork) (signed : SignedProposerPreferences fork) :
     Except ForkChoiceError Bool := do
-  if pq : .pq ≤ fork then
+  if izar : .izar ≤ fork then
     -- The XMSS key of the validator, on the signing root of the preferences.
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
     let pubkey :=
-      getValidatorXmssPubkey state (Nat.le_trans (by decide) pq) signed.message.validatorIndex
-    return checks.xmssVerify pubkey (pqSigningMessage root) (signed.xmssSignature pq)
+      getValidatorXmssPubkey state (Nat.le_trans (by decide) izar) signed.message.validatorIndex
+    return checks.xmssVerify pubkey (pqSigningMessage root) (signed.xmssSignature izar)
   else
     -- The signature verifies under the key of the validator.
     --
     -- It verifies on the signing root of the preferences.
     let validator ← (getValidator state signed.message.validatorIndex).mapError .accessor
     let root ← (proposerPreferencesSigningRoot config state signed.message).mapError .ssz
-    return checks.verify validator.pubkey (packBytes root) (signed.signature (Nat.lt_of_not_le pq))
+    return checks.verify validator.pubkey (packBytes root)
+      (signed.signature (Nat.lt_of_not_le izar))
 
 /-! ## The lookahead -/
 
