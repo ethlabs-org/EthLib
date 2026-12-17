@@ -81,7 +81,7 @@ def register (index : ValidatorIndex) (byte : UInt8) : ValidatorPQRegistration :
   ⟨index, pqData byte, index, 0, 0⟩
 
 /-- Validator 0 after the upgrade, with the keys of its PQ data. -/
-def raisedPq : Validator := upgradePqKeys (some (pqData 0)) raised
+def raisedPq : Validator := upgradePqKeys (some (pqData 2)) raised
 
 /-- Validator 1 after the upgrade, with the keys of its PQ data. -/
 def fallenPq : Validator := upgradePqKeys (some (pqData 1)) fallen
@@ -140,7 +140,7 @@ def preWith (changed : Nat) (balance : Gwei) : BeaconState Preset.minimal .hegot
   latestExecutionPayloadBid := fun _ => hezeBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[register 0 0, register 1 1]⟩
+  validatorPqRegistrations := fun _ => ⟨#[register 0 2, register 1 1]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun h => absurd h (by decide)
   builderPreregistrations := fun h => absurd h (by decide)
@@ -156,7 +156,7 @@ def pre : BeaconState Preset.minimal .hegota := preWith 0 2100000000000
 
 So the check takes the lookup's result, the data that `register` writes. -/
 theorem upgrade_keeps :
-    (upgradePqKeys (some (pqData 0)) <$> upgradePqValidator 10 (2 ^ 14) true raised) =
+    (upgradePqKeys (some (pqData 2)) <$> upgradePqValidator 10 (2 ^ 14) true raised) =
         .ok raisedPq ∧
       (upgradePqKeys (some (pqData 1)) <$> upgradePqValidator 10 (2 ^ 14) true fallen) =
         .ok fallenPq := by
@@ -229,7 +229,7 @@ def postWith (validators : Array Validator) (balances : Array Gwei) (paid : bala
   latestExecutionPayloadBid := fun _ => pqBid
   payloadExpectedWithdrawals := fun _ => ⟨#[], by decide⟩
   ptcWindow := fun _ => .ofVector (Vector.replicate _ (Vector.replicate _ 0))
-  validatorPqRegistrations := fun _ => ⟨#[register 0 0, register 1 1]⟩
+  validatorPqRegistrations := fun _ => ⟨#[register 0 2, register 1 1]⟩
   builderPqRegistrations := fun _ => ⟨#[]⟩
   validatorPreregistrations := fun _ => ⟨#[]⟩
   builderPreregistrations := fun _ => ⟨#[]⟩
