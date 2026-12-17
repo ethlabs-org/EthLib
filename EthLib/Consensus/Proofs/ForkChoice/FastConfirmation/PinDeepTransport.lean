@@ -1707,7 +1707,9 @@ theorem pinFinIdleMember_of_gate {fin : BeaconState preset .pq} {z : ForkedBeaco
 
 Each gated key is an idle key of `fin` (`pinFinIdleMember_of_gate`).
 
-Its fall there is at most its balance at `fin` (`endFall_le_balanceAt_fin`), and keys are distinct. -/
+Its fall there is at most its balance at `fin` (`endFall_le_balanceAt_fin`).
+
+Keys are distinct. -/
 theorem sum_gatedIdleFall_le_pinFinIdleFalls {fin state : BeaconState preset .pq}
     {z w : ForkedBeaconState preset} (fromFin : Run config checks ⟨.pq, fin⟩ z)
     (same : getCurrentEpoch z.state = getCurrentEpoch fin) (keys : Finset ValidatorIndex) :
