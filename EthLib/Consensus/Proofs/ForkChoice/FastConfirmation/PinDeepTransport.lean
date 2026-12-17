@@ -2129,4 +2129,44 @@ theorem _root_.EthLib.Consensus.Run.balance_le_of_inactive_same_epoch
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact prior (epochLast ▸ epochT)
 
+/-- **From PQ, a run inside one epoch raises no balance of a missed key.**
+
+A missed key is slashed, or inactive in the epoch.
+
+A slashed key stays slashed, and no block credits it (`processBlock_slashed_balance`).
+
+An inactive key stays inactive in the epoch, and no block credits it either. -/
+theorem _root_.EthLib.Consensus.Run.balance_le_of_missed_same_epoch
+    {g x y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) {i : ℕ}
+    (missed : isActiveAt x.state (getCurrentEpoch x.state) i = false ∨
+      ∃ old, x.state.validators.data[i]? = some old ∧ old.slashed = true) :
+    actualBalanceAt y i ≤ actualBalanceAt x i := by
+  rcases missed with inactive | ⟨old, found, flag⟩
+  · exact Run.balance_le_of_inactive_same_epoch genesis history pq lookahead apart wf tail same
+      inactive
+  refine Run.induction_of_same_epoch
+    (fun z _ => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      actualBalanceAt z i ≤ actualBalanceAt x i) (fun _ => Nat.le_refl _) ?_ ?_ tail same same
+  · intro f s t engine signed _ ok pre prior epochT
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have epochS : getCurrentEpoch s = getCurrentEpoch x.state := by
+      rw [← epochT]
+      simp only [getCurrentEpoch, ApplySignedBlockRun.result, processBlock_slot run.processedOk]
+    have pqS : .pq ≤ f := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have reach := history.append pre
+    obtain ⟨u, read, marked⟩ := pre.slashedPersistence i old found flag
+    have rise := processBlock_slashed_balance pqS apart
+      (Run.attestingSetsWellFormed lookahead pre wf)
+      (reach.invariant genesis.invariant).balancesMatch run.processedOk read marked
+    exact Nat.le_trans rise (prior epochS)
+  · intro middle _ cached _ _ _ lastEq cachedOk epochLast prior epochT
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior (epochLast ▸ epochT)
+
 end EthLib.Consensus.Models.Network
