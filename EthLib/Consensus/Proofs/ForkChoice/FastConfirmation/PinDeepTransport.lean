@@ -2060,6 +2060,35 @@ theorem gatedOutsideRise_end_le_carry {g w : ForkedBeaconState preset}
   simp only [fundingCarry, show Fork.pectra ≤ Fork.pq from by decide, ↓reduceDIte] at bound ⊢
   omega
 
+/-- **From PQ, a block raises no balance of a slashed validator.**
+
+A block raises a balance only at its proposer (`processBlock_balance_rise_le`).
+
+The header rejects a slashed proposer, and the parent payload keeps a slashed validator slashed. -/
+theorem processBlock_slashed_balance {fork : Fork} (pq : .pq ≤ fork)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    {engine : ExecutionEngine preset fork} {block : BeaconBlock preset fork}
+    {s t : BeaconState preset fork} (sets : AttestingSetsWellFormed s) (matched : BalancesMatch s)
+    (ok : processBlock config checks engine s block = .ok t) {i : ℕ} {old : Validator}
+    (found : s.validators.data[i]? = some old) (flag : old.slashed = true) :
+    actualBalanceAt ⟨fork, t⟩ i ≤ actualBalanceAt ⟨fork, s⟩ i := by
+  obtain ⟨credit, -, rise⟩ := processBlock_balance_rise_le pq apart sets matched ok
+  have bound := rise i
+  obtain ⟨parented, headed, -, -, -, parentOk, headedOk, -⟩ :=
+    processBlock_steps (Nat.le_trans (by decide) pq) ok
+  have frame := frame_processParentExecutionPayload parentOk
+  have other : i ≠ block.proposerIndex.toNat := by
+    intro same
+    simp only [processBlockHeader, bind_ok_iff, ensure_ok_iff, liftAccessor_ok] at headedOk
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, validator, validatorOk, _, clean, -⟩ :=
+      headedOk
+    have read := getValidator_eq_ok_iff.mp validatorOk
+    rw [← same] at read
+    have marked := frame.slashed i old validator found read flag
+    rw [clean] at marked
+    exact Bool.false_ne_true marked
+  simpa [other] using bound
+
 /-- **From PQ, a run inside one epoch raises no balance of a key inactive in that epoch.**
 
 A block raises a balance only at its active proposer (`processBlock_inactive_balance`).
