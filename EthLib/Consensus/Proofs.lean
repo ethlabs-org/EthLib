@@ -2,8 +2,10 @@ module
 
 public import EthLib.Consensus.Proofs.Accessors
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.AccountableBound
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalance
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitBalanceScenario
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ProposerCreditTight
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DriftBoundPq
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ExitedConstant
@@ -14,6 +16,7 @@ public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailChargesPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.ConsolidationCap
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.PqPartialQueue
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailQueuesPricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.InactivityPerKey
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExits
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WindowExitsTied
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsCertified

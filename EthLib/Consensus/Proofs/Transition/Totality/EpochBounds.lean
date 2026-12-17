@@ -192,6 +192,115 @@ theorem processEpoch_scoreBound_of_update {config : Config} {checks : SignatureC
     carried.of_eq (by rw [processEffectiveBalanceUpdates_frame (action_cases.mp readyOk)])
   exact ScoresAtMost.of_eq (sameBalancesRegistryScores_tail altair last).2.2 settledScores
 
+/-- From Altair, the score at position `j` is at most `bound`, or the position has none. -/
+private def ScoreAtMost (altair : .altair ≤ fork) (j bound : Nat)
+    (state : BeaconState preset fork) : Prop :=
+  ∀ score, (state.inactivityScores altair).data[j]? = some score → score.toNat ≤ bound
+
+private theorem ScoreAtMost.of_eq {altair : .altair ≤ fork} {j bound : Nat}
+    (same : after.inactivityScores = state.inactivityScores)
+    (scored : ScoreAtMost altair j bound state) : ScoreAtMost altair j bound after := by
+  unfold ScoreAtMost
+  rw [same]
+  exact scored
+
+/-- A new validator has a score of zero (`add_validator_to_registry`), which keeps the bound. -/
+private theorem ScoreAtMost.of_addValidator {altair : .altair ≤ fork} {j bound : Nat}
+    {xmssPubkey : XMSSPubkey} {vrfRoot : VRFRoot}
+    {pubkey : Cryptography.Bls.BLSPubkey} {credentials : Bytes32} {amount : Gwei}
+    (computed : addValidatorToRegistry state pubkey credentials amount xmssPubkey vrfRoot
+      = .ok after)
+    (scored : ScoreAtMost altair j bound state) : ScoreAtMost altair j bound after := by
+  unfold addValidatorToRegistry at computed
+  simp only [altair, ↓reduceDIte, addValidatorToRegistryAltair, liftAccessor_ok, bind_ok_iff,
+    pure, Except.pure, Except.ok.injEq] at computed
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, scoresOk, rfl⟩ := computed
+  intro score read
+  have found := setOrAppendList_getElem? scoresOk j
+  rw [read] at found
+  split at found
+  · rw [Option.some.injEq] at found
+    rw [found]
+    exact Nat.zero_le _
+  · exact scored _ found.symm
+
+private theorem ScoreAtMost.of_applyPendingDeposit {altair : .altair ≤ fork} {j bound : Nat}
+    {config : Config} {checks : SignatureChecks} {deposit : PendingDeposit}
+    (computed : applyPendingDeposit config checks state deposit = .ok after)
+    (scored : ScoreAtMost altair j bound state) : ScoreAtMost altair j bound after := by
+  rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
+    ⟨_, added, addedOk, same | ⟨_, _, _, -, -, -, -, written⟩⟩
+  · exact scored
+  · obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp raised
+    exact scored
+  · rw [same]
+    exact scored.of_addValidator addedOk
+  · obtain ⟨_, rfl⟩ := setValidator_ok written
+    exact scored.of_addValidator (after := added) addedOk
+
+private theorem ScoreAtMost.of_action {altair : .altair ≤ fork} {j bound : Nat}
+    {config : Config} {checks : SignatureChecks} {stage : EpochStage}
+    (member : stage ∈ stagesBetween .inactivity .effectiveBalances)
+    (computed : action config checks stage state = .ok after)
+    (scored : ScoreAtMost altair j bound state) : ScoreAtMost altair j bound after := by
+  have edge := action_cases.mp computed
+  cases stage <;> simp only [Edge] at edge <;> try exact absurd member (by decide)
+  case rewards => exact scored.of_eq (by rw [processRewardsAndPenalties_frame edge])
+  case registry => exact scored.of_eq (processRegistryUpdates_fields edge).2.2.2.1
+  case slashings => exact scored.of_eq (by rw [processSlashings_frame edge])
+  case eth1Reset =>
+    split at edge
+    · exact scored.of_eq (by rw [processEth1DataReset_frame edge])
+    · subst edge
+      exact scored
+  case pendingDeposits =>
+    split at edge
+    · unfold processPendingDepositsAtFork at edge
+      obtain ⟨run, rfl⟩ := processPendingDeposits_applied edge
+      have kept := foldlM_ok_invariant (g := applyPendingDeposit config checks)
+        (ScoreAtMost altair j bound) (fun _ _ _ prior step => prior.of_applyPendingDeposit step)
+        scored run.applies
+      exact kept.of_eq rfl
+    · subst edge
+      exact scored
+  case pendingConsolidations =>
+    split at edge
+    · exact scored.of_eq (processPendingConsolidations_fields edge).2.2.2.1
+    · subst edge
+      exact scored
+  case payments =>
+    split at edge
+    · exact scored.of_eq (by rw [processBuilderPendingPayments_eq edge])
+    · subst edge
+      exact scored
+
+/-- From Altair, an epoch keeps a bound on one position's score that holds after its update.
+
+The steps after the update keep the score there, or write a new validator's score of zero. -/
+theorem processEpoch_scoreAt_of_update {config : Config} {checks : SignatureChecks}
+    (altair : .altair ≤ fork) {j bound : Nat}
+    (computed : processEpoch config checks state = .ok after)
+    (update : ∀ just middle, processJustificationAndFinalization state = .ok just →
+      processInactivityUpdates config just altair = .ok middle →
+        ∀ score, (middle.inactivityScores altair).data[j]? = some score → score.toNat ≤ bound) :
+    ∀ score, (after.inactivityScores altair).data[j]? = some score → score.toNat ≤ bound := by
+  obtain ⟨justified, middle, head, updated, rest⟩ := processEpoch_cut .inactivity computed
+  change EpochTrace _ [.justification] _ _ at head
+  rcases head with _ | ⟨justifiedOk, _ | _⟩
+  obtain ⟨ready, settled, middleTrace, readyOk, last⟩ :=
+    rest.cut_after (last := .effectiveBalances) (by decide)
+  have edge := action_cases.mp updated
+  simp only [Edge, altair, ↓reduceDIte] at edge
+  have bounded : ScoreAtMost altair j bound middle :=
+    update _ _ (action_cases.mp justifiedOk) edge
+  have carried := middleTrace.transport
+    (fun first second => ScoreAtMost altair j bound first → ScoreAtMost altair j bound second)
+    (fun _ => id) (fun one two held => two (one held))
+    (fun _ member _ _ ok held => held.of_action member ok) bounded
+  have settledScores : ScoreAtMost altair j bound settled :=
+    carried.of_eq (by rw [processEffectiveBalanceUpdates_frame (action_cases.mp readyOk)])
+  exact ScoreAtMost.of_eq (sameBalancesRegistryScores_tail altair last).2.2 settledScores
+
 /-- Writing a zero into a list never raises the sum of its entries. -/
 private theorem sum_set_zero_le (values : List Nat) (position : Nat) :
     (values.set position 0).sum ≤ values.sum := by
