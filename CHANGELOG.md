@@ -1346,6 +1346,7 @@ pq-orbit-swarm task 390, stage 3: past depth 4, the per-key path for the produce
 - New: `Run.balance_le_of_inactive_same_epoch` (`PinDeepTransport.lean`): from PQ, a run inside one epoch raises no balance of a key inactive in that epoch.
 - New: `processBlock_slashed_balance` (`PinDeepTransport.lean`): from PQ, a block raises no balance of a slashed validator, since the header rejects a slashed proposer.
 - New: `Run.balance_le_of_missed_same_epoch` (`PinDeepTransport.lean`): from PQ, a run inside one epoch raises no balance of a key that is slashed, or inactive in the epoch.
+- New: `slack_le_upwardBand_of_missed` (`PinDeepTransport.lean`): from PQ, a key missed at an epoch's start and below its cap there has slack below the upward band at every state of that epoch.
 - Changed (statement): `pinDepartedRise`, and so `pinDeepAllowance`, charges every end, `d − 1`, in place of `d − (MAX_SEED_LOOKAHEAD + 1)`. A deep key not activated by an early end's fixed epoch can be funded there, outside the kept rise. On the capped ring it adds 9,936 ETH: d40 goes from 34.09% to 34.26%, and the deepest depth stays 115.
 - Changed: `rise_epoch` and `rise_edge` (`EffectiveRise.lean`) gain a final conjunct: from Electra, the steps up to the pending balances give an exit only to a validator activated by the current epoch. Callers take one more component.
 - New: `scaleOrbitDeltas_reward_getD_zero` (`IneligibleRewardsPq.lean`): scaling the orbit's deltas keeps a zero reward at zero, whatever the penalty. It is the first step to the no-reward-rise bound for slashed keys.

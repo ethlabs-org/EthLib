@@ -2169,4 +2169,31 @@ theorem _root_.EthLib.Consensus.Run.balance_le_of_missed_same_epoch
     obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
     exact prior (epochLast ▸ epochT)
 
+/-- **From PQ, a missed key's slack at a state inside an epoch is below the upward band.**
+
+The epoch starts at `b`, whose balances keep their bands (`Hysteresis`).
+
+Below its cap at `b`, the key's balance there is at most its effective balance and the band.
+
+Along the epoch its balance does not rise (`Run.balance_le_of_missed_same_epoch`).
+
+Its effective balance stays (`PinBranchDrift.effectiveAt_of_same_epoch`). -/
+theorem slack_le_upwardBand_of_missed {g b z : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
+    (tail : Run config checks b z) (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
+    {i : ℕ} (missed : isActiveAt b.state (getCurrentEpoch b.state) i = false ∨
+      ∃ old, b.state.validators.data[i]? = some old ∧ old.slashed = true)
+    (below : effectiveAt b i < capAt b i) :
+    actualBalanceAt z i - effectiveAt z i ≤ preset.upwardBand := by
+  have balance := Run.balance_le_of_missed_same_epoch genesis history pq lookahead apart wf tail
+    same missed
+  have effective := PinBranchDrift.effectiveAt_of_same_epoch tail pq same i
+  have band := StakeFall.actualBalanceAt_le_of_hysteresis held
+    (history.invariant genesis.invariant).balancesMatch below
+  omega
+
 end EthLib.Consensus.Models.Network
