@@ -555,6 +555,19 @@ theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .izar}
   have held := upgradeToPqLookahead_attestingSetsWellFormed midOk
   exact ⟨held.nodup, held.inRange, held.active, held.tagged⟩
 
+/-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits.
+
+The attesting sets are written for the upgrade epoch and the next. -/
+theorem upgradeToPq_epoch_lt {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
+  obtain ⟨mid, -, midOk, -, -⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, -⟩ := bind_ok_iff.mp midOk
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  have next := upgradeAttestingSets_next setsOk
+  simpa [getCurrentEpoch] using next
+
 /-! ## The epoch before the upgrade
 
 PQ `initialize_attesting_sets` at spec 196f71028 writes the set of the epoch before as empty.
