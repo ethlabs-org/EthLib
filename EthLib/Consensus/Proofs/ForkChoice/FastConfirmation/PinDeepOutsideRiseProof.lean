@@ -18,6 +18,8 @@ Branch A ends at the call, so its count fits the charged entries at `pulled`.
 
 Branch B ends at `counted`, so its count fits the charged entries there, which C2's B share reads.
 
+So both counts close.
+
 What stays open is named: `PinSwitchClip` at each end, and each branch's inflow mass.
 -/
 
@@ -70,11 +72,9 @@ It is `pinDeepOutsideRiseWithin_of_ends` at the targets `pinEndTargets` of each 
 
 Each end still takes `PinSwitchClip` (A2) and its inflow `I`; each branch takes its inflow mass.
 
-Branch B's target count, at the call's charged entries, stays open as `countB`.
+Branch B's run ends at `counted`, so its count fits the charged entries there.
 
-B's run ends at `counted`, so `Run.crossSum_pinEndTargets_le_of_split` bounds it at `counted`.
-
-That is obligation (a) of `PinDeepOutsideRiseWithin`. -/
+`PinDeepOutsideRiseWithin` reads B's share at `counted`'s epoch, so both branches' counts close. -/
 theorem pinDeepOutsideRiseWithin_of_clip (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (seed : preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 63)
@@ -125,9 +125,7 @@ theorem pinDeepOutsideRiseWithin_of_clip (window : RingWindow preset)
             if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
             else 0).sum ≤ IB ⟨.pq, z⟩ w)
     (massA : runA.crossSum IA ≤ pinConsolidationInflow 1 pulled fin)
-    (massB : runB.crossSum IB ≤ pinConsolidationInflow 1 pulled fin)
-    (countB : runB.crossSum (fun m _ => (pinEndTargets m.state).card) ≤
-      pinInflowEntryCount pulled fin) :
+    (massB : runB.crossSum IB ≤ pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin) :
     PinDeepOutsideRiseWithin (config := config) (checks := checks) pq g b split pulled counted fin
       voters updatesA updatesB toSplit runA runB := by
   have depth : pinDepth pulled fin - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
@@ -136,6 +134,12 @@ theorem pinDeepOutsideRiseWithin_of_clip (window : RingWindow preset)
       pinInflowEntryCount pulled fin :=
     Run.crossSum_pinEndTargets_le_of_split genesis shared toFin runA (Nat.le_refl _) pulled delays
       depth (Nat.le_refl _)
+  have countB : runB.crossSum (fun m _ => (pinEndTargets m.state).card) ≤
+      pinInflowEntryCountAt (getCurrentEpoch counted) fin :=
+    Run.crossSum_pinEndTargets_le_of_split genesis shared toFin runB (Nat.le_refl _) counted delays
+      (show pinDepth counted fin - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat by
+        unfold pinDepth at short ⊢
+        omega) (Nat.le_refl _)
   refine pinDeepOutsideRiseWithin_of_ends window twoSlots seed genesis bands caps activation
     lookahead apart delay delays shared toFin fromGenesis branchA branchB wfPulled wfCounted
     voting near toSplit runA runB (fun m => pinEndTargets m.state) (fun m => pinEndTargets m.state)

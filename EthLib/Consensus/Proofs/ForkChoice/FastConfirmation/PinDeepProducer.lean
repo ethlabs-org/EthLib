@@ -612,8 +612,10 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
           pinDueCount pulled fin) +
       5 * (pinDueCaps pulled fin + (d - 1) * parts.falls + pinFinIdleFalls pulled fin) +
       (pinDepartedRise config preset d + (3 + 6) * pinDepositCarry fin +
-        pinConsolidationInflow (3 + 6) pulled fin +
-        (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin) ≤
+        3 * (pinConsolidationInflow 1 pulled fin +
+          preset.upwardBand * pinInflowEntryCount pulled fin) +
+        6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin +
+          preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch counted) fin)) ≤
         pinDeepAllowance config pulled anc fin := by
     have ends : PinBranchDrift.runEndPartWeightedAt config fin (getCurrentEpoch pulled + 1)
           (deepRestPart config fin) (fun e => 2 + PinDeepGeneric.riseExtraA d e) runA +
@@ -629,6 +631,16 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
       have := restB.1
       have := restB.2
       omega
+    -- B's share reads `counted`'s epoch, at most the call's next one, which the allowance reads.
+    have nextEpoch : getCurrentEpoch counted ≤ getCurrentEpoch pulled + 1 := by
+      have room := getCurrentEpoch_succ_lt_farFuture
+        (Nat.succ_le_of_lt (UInt64.lt_iff_toNat_lt.mp long)) pulled
+      change _ < 2 ^ 64 - 1 at room
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, UInt64.toNat_one]
+      rw [Nat.mod_eq_of_lt (by omega)]
+      exact near
+    have massB := pinConsolidationInflowAt_mono nextEpoch 1 fin
+    have countB := Nat.mul_le_mul_left preset.upwardBand (pinInflowEntryCountAt_mono nextEpoch fin)
     unfold pinDeepAllowance
     rw [← hd, ← hparts]
     have := Nat.mul_le_mul_left 11 uplift
