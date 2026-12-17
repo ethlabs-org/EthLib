@@ -3174,6 +3174,32 @@ theorem active_later_of_riseWeightB_pos (window : RingWindow preset)
       exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf previous⟩
   · exact active_later_of_credited window twoSlots genesis pre branch credited
 
+/-- A run inside one epoch crosses no epoch, so its cross sum is `0`. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_eq_zero_of_same_epoch {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
+    (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) : run.crossSum f = 0 := by
+  induction run with
+  | nil => rfl
+  | @snoc middle last pre step ih =>
+    have low := currentEpoch_le_of_chainSteps pre.chainSteps
+    have high := step.chainStep.currentEpoch_le
+    have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (same ▸ high) low
+    have flat : ¬ getCurrentEpoch middle.state < getCurrentEpoch last.state := by
+      rw [same, midEpoch]
+      exact UInt64.lt_irrefl _
+    simp only [Run.crossSum, ih midEpoch, flat, ↓reduceIte]
+
+/-- **A branch run's end amounts are the cross sum of the run from its epoch's first state.**
+
+The run from `b` to the split stays in one epoch, so it adds no end. -/
+theorem _root_.EthLib.Consensus.Run.endAmount_eq_crossSum_append {b x y : ForkedBeaconState preset}
+    (toSplit : Run config checks b x) (same : getCurrentEpoch b.state = getCurrentEpoch x.state)
+    (run : Run config checks x y) (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) :
+    run.endAmount (fun z w => (f z w : ℤ)) = ((toSplit.append run).crossSum f : ℤ) := by
+  rw [run.endAmount_eq_crossSum, Run.crossSum_append,
+    toSplit.crossSum_eq_zero_of_same_epoch same.symm, Nat.zero_add]
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
