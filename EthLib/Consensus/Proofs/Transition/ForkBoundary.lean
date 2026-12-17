@@ -229,8 +229,7 @@ private theorem upgradePqValidator_exitsOrdered {epoch delay : Epoch}
     subst ok
     have sum := Uint64.toNat_add_of_lt fit
     simp only [UInt64.min_def]
-    split <;> split <;>
-      simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
+    split <;> simp_all only [UInt64.le_iff_toNat_le, Nat.not_le] <;> omega
   · simp [slashed, bind, Except.bind] at ok
     subst ok
     simp only [UInt64.min_def]
