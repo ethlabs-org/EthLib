@@ -98,7 +98,7 @@ open DirectSafety.Apriori.Internal in
 
 The rises' partials and the headroom of keys absent at `x` take no term: the credit form has none.
 
-The consolidation credits, the conversion excess and the block rewards stay as observed terms. -/
+The tail's consolidation credit pool, conversion excess and block rewards stay observed. -/
 theorem Run.balanceChargesMinNoPartials_le_refill {g x u : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (history : Run config checks g x)
     (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
