@@ -183,8 +183,9 @@ INFLOW_COEFFICIENT = 3 + 6
 # They hold 803,146 ETH effective and 170.5 ETH above it, at most 1.224 ETH each (task 349).
 # The total bounds any window's excess, in Gwei.
 INFLOW_EXCESS = 170_500_000_000
-# The 41-epoch window of the queue at head slot 15,889,396 (task 350) that maximizes its measure
-# plus one upward band per entry, in Gwei: 537 of the queue's 38,722 unslashed entries.
+# The observed window: of the queue at head slot 15,889,396, the 41-epoch one with the most mass.
+# The mass counts one upward band per entry, in Gwei (task 350).
+# It holds 537 of the queue's 38,722 unslashed entries.
 INFLOW_OBSERVED_MASS = 19_171_300_748_426
 INFLOW_OBSERVED_ENTRIES = 537
 # `pinDeepAllowance` also charges one upward band per charged entry, at the same coefficient.
