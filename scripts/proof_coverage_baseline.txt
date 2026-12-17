@@ -13197,6 +13197,7 @@ touched fusaka EthLib.Consensus.isWithinWeakSubjectivityPeriod
 touched glamsterdam EthLib.Consensus.isWithinWeakSubjectivityPeriod
 touched hegota EthLib.Consensus.isWithinWeakSubjectivityPeriod
 touched pq EthLib.Consensus.isWithinWeakSubjectivityPeriod
+touched hegota EthLib.Consensus.izarAsHeze
 touched phase0 EthLib.Consensus.justifyCheckpoint
 touched altair EthLib.Consensus.justifyCheckpoint
 touched bellatrix EthLib.Consensus.justifyCheckpoint
@@ -14134,6 +14135,9 @@ touched fusaka EthLib.Consensus.processWithdrawals
 touched glamsterdam EthLib.Consensus.processWithdrawals
 touched hegota EthLib.Consensus.processWithdrawals
 touched pq EthLib.Consensus.processWithdrawals
+touched glamsterdam EthLib.Consensus.proposalAtUpgrade
+touched hegota EthLib.Consensus.proposalAtUpgrade
+touched pq EthLib.Consensus.proposalAtUpgrade
 touched phase0 EthLib.Consensus.proposerCandidates
 touched altair EthLib.Consensus.proposerCandidates
 touched bellatrix EthLib.Consensus.proposerCandidates
@@ -15152,6 +15156,7 @@ touched fusaka EthLib.Consensus.upgradeFields
 touched glamsterdam EthLib.Consensus.upgradeFields
 touched glamsterdam EthLib.Consensus.upgradeHezeFields
 touched hegota EthLib.Consensus.upgradeHezeFields
+touched hegota EthLib.Consensus.upgradeIzarFields
 touched phase0 EthLib.Consensus.upgradeNext
 touched altair EthLib.Consensus.upgradeNext
 touched bellatrix EthLib.Consensus.upgradeNext
@@ -15194,8 +15199,10 @@ touched fusaka EthLib.Consensus.upgradeToGloas
 touched glamsterdam EthLib.Consensus.upgradeToGloas
 touched glamsterdam EthLib.Consensus.upgradeToHeze
 touched hegota EthLib.Consensus.upgradeToHeze
-touched hegota EthLib.Consensus.upgradeToPq
+touched hegota EthLib.Consensus.upgradeToIzar
 touched pq EthLib.Consensus.upgradeToPq
+touched hegota EthLib.Consensus.upgradeToPqFromHeze
+touched pq EthLib.Consensus.upgradeToPqFromHeze
 touched hegota EthLib.Consensus.upgradeToPqMerged
 touched pq EthLib.Consensus.upgradeToPqMerged
 touched hegota EthLib.Consensus.upgradeToPqMergedLookahead
@@ -15370,6 +15377,16 @@ touched fusaka EthLib.Consensus.validateSingleAttestation
 touched glamsterdam EthLib.Consensus.validateSingleAttestation
 touched hegota EthLib.Consensus.validateSingleAttestation
 touched pq EthLib.Consensus.validateSingleAttestation
+touched phase0 EthLib.Consensus.validateSingleAttestationIzar
+touched altair EthLib.Consensus.validateSingleAttestationIzar
+touched bellatrix EthLib.Consensus.validateSingleAttestationIzar
+touched shapella EthLib.Consensus.validateSingleAttestationIzar
+touched dencun EthLib.Consensus.validateSingleAttestationIzar
+touched pectra EthLib.Consensus.validateSingleAttestationIzar
+touched fusaka EthLib.Consensus.validateSingleAttestationIzar
+touched glamsterdam EthLib.Consensus.validateSingleAttestationIzar
+touched hegota EthLib.Consensus.validateSingleAttestationIzar
+touched pq EthLib.Consensus.validateSingleAttestationIzar
 touched pq EthLib.Consensus.validateSingleAttestationPq
 touched altair EthLib.Consensus.validateSyncCommitteeMessage
 touched bellatrix EthLib.Consensus.validateSyncCommitteeMessage

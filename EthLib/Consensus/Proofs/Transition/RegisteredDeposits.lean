@@ -747,6 +747,11 @@ private theorem Kept.upgradeNext {forked : ForkedBeaconState preset}
     obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeHezeFields_lists (config := config) state
     exact .of_carried forward validators fun _ =>
       ⟨(by decide : Fork.pectra ≤ .glamsterdam), queue⟩
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    obtain ⟨validators, -, -, -, -, queue, -⟩ := upgradeIzarFields_lists (config := config) state
+    exact .of_carried forward validators fun _ =>
+      ⟨(by decide : Fork.pectra ≤ .hegota), queue⟩
   · obtain ⟨_, -, rfl⟩ := computed
     exact absurd early (Nat.lt_irrefl _)
 

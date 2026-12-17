@@ -524,10 +524,37 @@ theorem advanceSlot_held (heze : .hegota ≤ fork) (before : fork < .pq)
 
 /-! ## Runs -/
 
-/-- Between Heze and PQ there is no other fork. -/
-private theorem fork_le_of_heze {f g : Fork} (low : .hegota ≤ g) (high : f < .pq) : f ≤ g := by
-  revert low high
-  cases f <;> cases g <;> decide
+/-- The carry to Izar keeps every index held: it keeps the registrations and the registry. -/
+private theorem held_upgradeIzarFields {s : BeaconState preset .hegota} {i : ValidatorIndex}
+    (held : Held s i) : Held (upgradeIzarFields config s) i := by
+  rcases held with ⟨_, registered⟩ | assigned
+  · exact .inl ⟨by decide, registered⟩
+  · exact .inr assigned
+
+/-- From Heze, an upgrade that stays before PQ is the carry to Izar, so it keeps every index held.
+-/
+private theorem upgradeNext_held {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (heze : .hegota ≤ pre.fork)
+    (early : post.val.fork < .pq) {i : ValidatorIndex} (held : Held pre.state i) :
+    Held post.val.state i := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact held_upgradeIzarFields held
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, _, rfl⟩ := computed
+    exact absurd early (by dsimp only; decide)
+  case pq =>
+    simp only [upgradeNext] at computed
+    cases computed
+  all_goals
+    dsimp only at heze
+    exact absurd heze (by decide)
 
 /-- A run that starts at Heze and stays before PQ keeps every index held. -/
 theorem _root_.EthLib.Consensus.Run.held {x y : ForkedBeaconState preset}
@@ -544,9 +571,13 @@ theorem _root_.EthLib.Consensus.Run.held {x y : ForkedBeaconState preset}
     | slot ok =>
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       have adv := advanceSlot_held mHeze middle delay slot prior
-      have stays : n.fork ≤ m.fork := fork_le_of_heze mHeze before
-      rw [processUpgrades_eq_of_fork_le upgrades stays]
-      exact adv
+      -- Before PQ the upgrades from Heze are at most the carry to Izar.
+      exact (processUpgrades_induction (forked := ⟨m.fork, advanced⟩)
+        (property := fun z => .hegota ≤ z.fork ∧ (z.fork < .pq → Held z.state i))
+        (fun {_ post} ⟨low, held⟩ stepOk => ⟨Nat.le_trans low (Nat.le_of_lt post.property),
+          fun early => upgradeNext_held stepOk low early
+            (held (Nat.lt_trans post.property early))⟩)
+        ⟨mHeze, fun _ => adv⟩ upgrades).2 before
     | block _ _ _ ok =>
       obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
       exact processBlock_held mHeze middle delay blockRun.processedOk prior
@@ -1666,7 +1697,7 @@ Its validator is in `L₀`, and the upgrade exits it without exit churn (`upgrad
 No lemma here bounds that stake; H2 bounds only arm 2's pre-upgrade losses. -/
 theorem registration_crossing {f : Fork} {x : BeaconState preset f}
     {pre : BeaconState preset .hegota} {t z : BeaconState preset .pq} {L : ValidatorIndex → Prop}
-    (upgraded : upgradeToPq config pre = .ok t)
+    (upgraded : upgradeToPqFromHeze config pre = .ok t)
     (segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)
     {i : ValidatorIndex} (registered : RegisteredAt x i) :
     (¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨

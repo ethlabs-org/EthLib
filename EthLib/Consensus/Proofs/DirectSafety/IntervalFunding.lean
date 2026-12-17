@@ -1229,7 +1229,7 @@ def upgradeBalanceReplay (s : ForkedBeaconState preset) :
           fun d => d.amount.toNat).sum
         return ⟨.crossing, s, next.val, 0, queued⟩ :: rest
       else return rest
-    else if s.fork = .hegota then
+    else if s.fork = .izar then
       return ⟨.crossing, s, next.val, 0, 0⟩ :: rest
     else return rest
   else return []
@@ -2469,16 +2469,17 @@ theorem gloasBlockBalanceReplay_bounded {fork : Fork} {s : BeaconState preset fo
     exact rewardedBound.2
 
 /-- The upgrade to PQ keeps every balance, so its crossing moves nothing either way. -/
-private theorem upgradeToPq_crossing_bounds {pre : BeaconState preset .hegota}
+private theorem upgradeToPq_crossing_bounds {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    let event : BalanceEvent preset := ⟨.crossing, ⟨.hegota, pre⟩, ⟨.pq, post⟩, 0, 0⟩
+    let event : BalanceEvent preset := ⟨.crossing, ⟨.izar, pre⟩, ⟨.pq, post⟩, 0, 0⟩
     event.credits ≤ event.creditLimit ∧ event.debits ≤ event.debitLimit := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
   have same := upgradeToPq_balances ok mergeOk
   subst mergeOk
-  have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.hegota, pre⟩ i := by
+  have read : ∀ i, actualBalanceAt ⟨.pq, post⟩ i = actualBalanceAt ⟨.izar, pre⟩ i := by
     intro i
     simp [actualBalanceAt, same]
+    rfl
   simp [BalanceEvent.credits, BalanceEvent.debits, read]
 
 /-- The fork upgrades of a slot have a replay, and its events are bounded. -/
@@ -2505,7 +2506,7 @@ theorem upgradeBalanceReplay_bounded {s t : ForkedBeaconState preset}
       · have bound := electra_upgrade_debit state after upgraded
         exact ⟨bound.1.le, bound.2⟩
       · exact bounded event member
-    by_cases merge : s.fork = .hegota
+    by_cases merge : s.fork = .izar
     · obtain ⟨fork, state⟩ := s
       dsimp only at merge
       subst fork
@@ -3161,7 +3162,7 @@ private theorem coverage_block {fork : Fork} {s : BeaconState preset fork}
 private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     {next : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok next)
-    (notElectra : s.fork ≠ .dencun) (notPq : s.fork ≠ .hegota) : BalanceChain s next.val [] := by
+    (notElectra : s.fork ≠ .dencun) (notPq : s.fork ≠ .izar) : BalanceChain s next.val [] := by
   have same (s t : ForkedBeaconState preset) (h : t.state.balances.data = s.state.balances.data) :
       BalanceChain s t [] := by
     intro i
@@ -3182,6 +3183,9 @@ private theorem coverage_upgrade_kept {s : ForkedBeaconState preset}
     exact same _ _ (upgradeToGloas_spec upgraded).2.1
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    exact same _ _ rfl
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
     exact same _ _ rfl
   · exact False.elim (notPq rfl)
 
@@ -3204,7 +3208,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
             ((next.val.state.pendingDeposits electra).data.toList.map
               fun (d : PendingDeposit) => d.amount.toNat).sum⟩ : BalanceEvent preset) :: tail)
         else pure tail
-      else if s.fork = Fork.hegota then
+      else if s.fork = Fork.izar then
         pure ((⟨.crossing, s, next.val, 0, 0⟩ : BalanceEvent preset) ::
           tail)
       else pure tail) = .ok events at replayed
@@ -3224,7 +3228,7 @@ private theorem coverage_upgrades {s t : ForkedBeaconState preset}
         ⟨.crossing, ⟨.dencun, state⟩, ⟨.pectra, after⟩, 0,
           ((after.pendingDeposits (by decide)).data.toList.map
             fun d => d.amount.toNat).sum⟩) covered
-    by_cases merge : s.fork = .hegota
+    by_cases merge : s.fork = .izar
     · simp only [merge, reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       subst events
       exact balanceChain_append

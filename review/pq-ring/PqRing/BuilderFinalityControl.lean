@@ -58,7 +58,7 @@ theorem slots_hezeBuilders :
 /-- After a successful upgrade, builder 0 keeps no withdrawable epoch, and builder 1 exits at 10.
 -/
 theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config hezeBuilders = .ok post) :
+    (ok : upgradeToPqFromHeze config hezeBuilders = .ok post) :
     ((post.builders (by decide)).data[0]?).map (·.withdrawableEpoch) = some FAR_FUTURE_EPOCH ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
@@ -69,7 +69,7 @@ theorem unfinalized_builder_exited {post : BeaconState Preset.minimal .pq}
 
 /-- Such an upgrade exists, so `unfinalized_builder_exited` is not vacuous. -/
 theorem unfinalized_builder_exited_exists :
-    ∃ post, upgradeToPq config hezeBuilders = .ok post ∧
+    ∃ post, upgradeToPqFromHeze config hezeBuilders = .ok post ∧
       ((post.builders (by decide)).data[1]?).map (·.withdrawableEpoch) = some 10 := by
   obtain ⟨post, ok⟩ := BoundaryControl.upgrade_ok (pre := hezeBuilders)
     (by decide +kernel) (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)

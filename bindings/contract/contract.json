@@ -8386,7 +8386,7 @@
       {"constructor": "preForkParentPqRegistrations", "code": 90}]}],
    "error_class": "TransitionError",
    "docstring":
-   "The state after a signed block of a fork, from a state of that fork or an earlier one.\n\nThe state advances to the slot of the block and upgrades at each fork epoch on the way.\n\nThe fork epochs are those of the configuration, with its replacements.\n\nThe block must be of the fork that the state then has.\n\nThe preset, the configuration and both forks are named by `str`, each fork up to Heze.\n\nThe signature checks run unless the last argument is false.\n\nThe execution layer accepts every payload, as in the vectors, which fix no answer for blocks."},
+   "The state after a signed block of a fork, from a state of that fork or an earlier one.\n\nThe state advances to the slot of the block and upgrades at each fork epoch on the way.\n\nThe fork epochs are those of the configuration, with its replacements.\n\nThe block must be of the fork that the state then has.\n\nThe preset, the configuration and both forks are named by `str`, each fork up to Izar.\n\nThe signature checks run unless the last argument is false.\n\nThe execution layer accepts every payload, as in the vectors, which fix no answer for blocks."},
   {"summary":
    "The state after signed blocks in order, as SSZ bytes, with each state root checked.",
    "signature":
@@ -8580,7 +8580,7 @@
       {"constructor": "preForkParentPqRegistrations", "code": 90}]}],
    "error_class": "TransitionError",
    "docstring":
-   "The state after signed blocks in order, as SSZ bytes, across the fork epochs on the way.\n\nThe state may be of the fork of the first block or of an earlier one.\n\nBefore each block, the state advances to the slot of the block and upgrades at each fork epoch.\n\nEach block names its fork, which must be the fork that the state then has.\n\nThe preset, the configuration and every fork are named by `str`, each fork up to Heze.\n\nThe first block that fails stops the call with its error, as does a count of forks that differs.\n\nThe signature checks run unless the last argument is false.\n\nThe execution layer accepts every payload, as in the vectors, which fix no answer for blocks."},
+   "The state after signed blocks in order, as SSZ bytes, across the fork epochs on the way.\n\nThe state may be of the fork of the first block or of an earlier one.\n\nBefore each block, the state advances to the slot of the block and upgrades at each fork epoch.\n\nEach block names its fork, which must be the fork that the state then has.\n\nThe preset, the configuration and every fork are named by `str`, each fork up to Izar.\n\nThe first block that fails stops the call with its error, as does a count of forks that differs.\n\nThe signature checks run unless the last argument is false.\n\nThe execution layer accepts every payload, as in the vectors, which fix no answer for blocks."},
   {"summary":
    "The candidate genesis state of a block of the proof-of-work chain, as SSZ bytes.",
    "signature":

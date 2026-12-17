@@ -193,7 +193,7 @@ private theorem kept_of_eq {xs ys : Array ParticipationFlags} (same : ys = xs) :
 
 /-- A successful upgrade to PQ carries both lists of participation flags. -/
 private theorem upgradeToPq_participation {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
@@ -301,9 +301,15 @@ private theorem upgradeNext_quiet {pre : ForkedBeaconState preset}
   | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨after, afterOk, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp afterOk
+    exact quiet_of_flags (fork := .hegota) (fork' := .izar) (by decide) (by decide)
+      (kept_of_eq rfl) (kept_of_eq rfl)
+  | izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨after, afterOk, rfl⟩ := computed
     -- The upgrade to PQ carries both lists of flags.
     obtain ⟨previous, current⟩ := upgradeToPq_participation afterOk
-    exact quiet_of_flags (fork := .hegota) (fork' := .pq) (by decide) (by decide)
+    exact quiet_of_flags (fork := .izar) (fork' := .pq) (by decide) (by decide)
       (kept_of_eq previous) (kept_of_eq current)
   | _ => cases computed
 

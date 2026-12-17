@@ -277,7 +277,7 @@ private theorem Step.assignedKept {a b : ForkedBeaconState preset}
           ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state
             ⟨h, before⟩)
       (fun {pre post} prior step => by
-        refine ⟨?_, fun h early => upgradeNext_registeredEligible step h early⟩
+        refine ⟨?_, fun h early => upgradeNext_registeredEligible step prior.2 h early⟩
         by_cases pq : .pq ≤ post.val.fork
         · intro i v found exit active
           obtain ⟨u, middle, exit', active'⟩ := prior.1 i v found exit active

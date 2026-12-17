@@ -265,9 +265,9 @@ theorem RingHolds.of_upgradeAttestingSets (three : preset.ATTESTING_SET_EPOCHS =
 /-- The upgrade to PQ fills the window of its epoch. -/
 theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) :
+    (ok : upgradeToPqFromHeze config pre = .ok post) :
     RingHolds post (getCurrentEpoch post).toNat := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   replace upgraded := upgradeToPqMerged_redraw upgraded

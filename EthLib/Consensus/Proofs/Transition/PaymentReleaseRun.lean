@@ -75,6 +75,20 @@ theorem PaymentFacts.upgradeToHeze {pre : BeaconState preset .glamsterdam}
       obtain rfl := upgradeToHeze_ok_iff.mp computed
       exact holds.queued⟩
 
+/-- The upgrade to Izar keeps the facts on the payments. -/
+theorem PaymentFacts.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (holds : PaymentFacts pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) : PaymentFacts post (by decide) := by
+  refine ⟨BuilderDebtCovered.upgradeToIzar holds.covered computed, ?_, ?_, ?_, ?_⟩ <;>
+    -- The upgrade carries the payments, the window, the bid and the queue.
+    (obtain rfl := upgradeToIzar_ok_iff.mp computed) <;>
+    first | exact holds.funded | exact holds.genesis | exact holds.bidAt | exact holds.queued
+
+/-- An Izar state read as a Heze state keeps the facts on the payments. -/
+theorem PaymentFacts.asHeze {pre : BeaconState preset .izar}
+    (holds : PaymentFacts pre (by decide)) : PaymentFacts (izarAsHeze pre) (by decide) :=
+  ⟨holds.covered.asHeze, holds.funded, holds.genesis, holds.bidAt, holds.queued⟩
+
 /-- An output of a successful filter map is the image of one of its inputs. -/
 private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Option β)} :
     ∀ {l : List α} {out : List β}, l.filterMapM f = .ok out →
@@ -103,14 +117,14 @@ private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Op
 It queues the nonzero payments of unregistered builders that reached the quorum.
 
 That keeps each queued withdrawal positive. -/
-theorem PaymentFacts.upgradeToPq (positive : preset.PaymentQuorumPositive)
+theorem PaymentFacts.upgradeToPqFromHeze (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) : PaymentFacts post (by decide) :=
-  ⟨BuilderDebtCovered.upgradeToPq positive holds.covered computed,
-    WeightedPaymentsFunded.upgradeToPq holds.funded computed,
-    GenesisFirstHalfEmpty.upgradeToPq holds.genesis computed,
-    ValuedBidAtLatestBlock.upgradeToPq holds.bidAt computed, by
+    (computed : upgradeToPqFromHeze config pre = .ok post) : PaymentFacts post (by decide) :=
+  ⟨BuilderDebtCovered.upgradeToPqFromHeze positive holds.covered computed,
+    WeightedPaymentsFunded.upgradeToPqFromHeze holds.funded computed,
+    GenesisFirstHalfEmpty.upgradeToPqFromHeze holds.genesis computed,
+    ValuedBidAtLatestBlock.upgradeToPqFromHeze holds.bidAt computed, by
       -- The queue is the old queue, then a withdrawal of each nonzero payment it adds.
       obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
       obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed mergeOk

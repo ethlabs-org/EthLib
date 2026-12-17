@@ -22,7 +22,7 @@ The PQ upgrade carries it.
 
 A run that crosses the PQ upgrade has two exit traces.
 
-The first runs from the start of the run to the Heze state that the run upgrades.
+The first runs from the start of the run to the Izar state that the run upgrades.
 
 The second runs from the PQ state to the end of the run.
 
@@ -46,16 +46,16 @@ inductive UpgradeLinks (config : Config) (checks : SignatureChecks) :
       (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok next)
       (rest : UpgradeLinks config checks next.val t) : UpgradeLinks config checks s t
 
-/-- The run upgrades the Heze state `pre` to the PQ state `post` at one of its slots.
+/-- The run upgrades the Izar state `pre` to the PQ state `post` at one of its slots.
 
 The slot advances its input, and its upgrade chain reaches `pre`, whose upgrade to PQ is due. -/
 def _root_.EthLib.Consensus.Run.PqUpgrade {x y : ForkedBeaconState preset}
     (tail : Run config checks x y)
-    (pre : BeaconState preset .hegota) (post : BeaconState preset .pq) : Prop :=
+    (pre : BeaconState preset .izar) (post : BeaconState preset .pq) : Prop :=
   ∃ (u w : ForkedBeaconState preset) (step : Step config checks u w), tail.Contains step ∧
     ∃ advanced, advanceSlot config checks u.state = .ok advanced ∧
-      UpgradeLinks config checks ⟨u.fork, advanced⟩ ⟨.hegota, pre⟩ ∧
-      upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToPq config pre = .ok post ∧
+      UpgradeLinks config checks ⟨u.fork, advanced⟩ ⟨.izar, pre⟩ ∧
+      upgradeDue config ⟨.izar, pre⟩ = true ∧ upgradeToPq config pre = .ok post ∧
       w = ⟨.pq, post⟩
 
 /-- Each validator keeps its exit, or gets the PQ fork epoch as its exit, at most a bound. -/
@@ -92,7 +92,7 @@ private theorem ExitsLowered.trans {f g h : Fork} {s : BeaconState preset f}
 The registration filter keeps every exit.
 
 `upgradePqValidator` keeps it or lowers it to the current epoch. -/
-private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
+private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) :
     ExitsLowered (config := config) (getCurrentEpoch pre).toNat pre post := by
@@ -107,7 +107,9 @@ private theorem upgradeToPq_exitsLowered {pre : BeaconState preset .hegota}
   refine ⟨post.validators.data[i], Array.getElem?_eq_getElem inPost, ?_⟩
   obtain ⟨u, role, keys⟩ := roles i inMerged inPost
   have written := upgradePqValidator_eq role
-  rw [readEq, mergedEpoch] at written
+  -- The upgrade reads the Izar state as a Heze state, at the same epoch.
+  have sameEpoch : getCurrentEpoch (izarAsHeze pre) = getCurrentEpoch pre := rfl
+  rw [readEq, mergedEpoch, sameEpoch] at written
   have merge : m.exitEpoch = v.exitEpoch ∨ m.exitEpoch = getCurrentEpoch pre := by
     rcases keep.2.2.1 with ⟨same, -⟩ | ⟨-, atEpoch, -⟩
     · exact .inl same
@@ -132,7 +134,7 @@ The upgrades fall into one of two cases.
 
 Either they do not reach PQ from before it, and carry the exit queue.
 
-Or their chain reaches a Heze state `pre` with the exit queue of `s`, and `t` is its upgrade to PQ.
+Or their chain reaches an Izar state `pre` with the exit queue of `s`, and `t` is its upgrade to PQ.
 -/
 private def UpgradesForm (config : Config) (checks : SignatureChecks)
     (s t : ForkedBeaconState preset) (electra : .pectra ≤ s.fork) : Prop :=
@@ -145,13 +147,13 @@ private def UpgradesForm (config : Config) (checks : SignatureChecks)
       ((¬ (s.fork < .pq ∧ .pq ≤ t.fork) ∧
           t.state.earliestExitEpoch targetElectra = s.state.earliestExitEpoch electra ∧
           t.state.exitBalanceToConsume targetElectra = s.state.exitBalanceToConsume electra) ∨
-        ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
-          UpgradeLinks config checks s ⟨.hegota, pre⟩ ∧ upgradeDue config ⟨.hegota, pre⟩ = true ∧
+        ∃ (pre : BeaconState preset .izar) (post : BeaconState preset .pq),
+          UpgradeLinks config checks s ⟨.izar, pre⟩ ∧ upgradeDue config ⟨.izar, pre⟩ = true ∧
           upgradeToPq config pre = .ok post ∧ t = ⟨.pq, post⟩ ∧
           pre.earliestExitEpoch (by decide) = s.state.earliestExitEpoch electra ∧
           pre.exitBalanceToConsume (by decide) = s.state.exitBalanceToConsume electra)
 
-/-- An upgrade before Heze that carries both queues and the slot extends the upgrades after it. -/
+/-- An upgrade before PQ that carries both queues and the slot extends the upgrades after it. -/
 private theorem UpgradesForm.cons {s t : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // s.fork < post.fork}}
     (due : upgradeDue config s = true) (nextOk : upgradeNext config checks s = .ok next)
@@ -192,11 +194,11 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
     obtain ⟨fork, state⟩ := s
     change Fork.pectra ≤ fork at electra
     have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam ∨
-        fork = .hegota := by
+        fork = .hegota ∨ fork = .izar := by
       cases fork <;> simp_all (config := { decide := true })
       all_goals cases nextOk
     have link := nextOk
-    rcases forkCases with rfl | rfl | rfl | rfl
+    rcases forkCases with rfl | rfl | rfl | rfl | rfl
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, upgraded, rfl⟩ := nextOk
       have data := (upgradeToFulu_spec upgraded).1
@@ -218,6 +220,12 @@ private theorem upgrades_crossing {s t : ForkedBeaconState preset}
       obtain rfl := upgradeToHeze_ok_iff.mp upgraded
       exact UpgradesForm.cons due link electra nextElectra (show Fork.hegota < .pq by decide)
         rfl rfl rfl rfl (ExitsLowered.of_data _ (upgradeHezeFields_lists _).1) epoch
+        (ih _ nextElectra rest)
+    · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, upgraded, rfl⟩ := nextOk
+      obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+      exact UpgradesForm.cons due link electra nextElectra (show Fork.izar < .pq by decide)
+        rfl rfl rfl rfl (ExitsLowered.of_data _ (upgradeIzarFields_lists _).1) epoch
         (ih _ nextElectra rest)
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨post, upgraded, rfl⟩ := nextOk
@@ -361,7 +369,7 @@ private theorem seatStep_slot_lt {x y : ForkedBeaconState preset}
 
 /-- A step that crosses to PQ.
 
-Its exits have their calls, which trace the exit queue to the Heze state that it upgrades.
+Its exits have their calls, which trace the exit queue to the Izar state that it upgrades.
 
 Its upgrade to PQ carries the consolidation queue. -/
 private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
@@ -369,10 +377,10 @@ private def CrossStep (exitCap : Nat) {x y : ForkedBeaconState preset}
   ∃ exits : List (IndexedDepartureCall preset config),
     ChargesCovered step.departureCharges exits (getCurrentEpoch y.state).toNat ∧
     (∀ called ∈ exits, called.call.rate.toNat ≤ exitCap) ∧
-    ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
+    ∃ (pre : BeaconState preset .izar) (post : BeaconState preset .pq),
       (∃ advanced, advanceSlot config checks x.state = .ok advanced ∧
-        UpgradeLinks config checks ⟨x.fork, advanced⟩ ⟨.hegota, pre⟩ ∧
-        upgradeDue config ⟨.hegota, pre⟩ = true ∧ upgradeToPq config pre = .ok post ∧
+        UpgradeLinks config checks ⟨x.fork, advanced⟩ ⟨.izar, pre⟩ ∧
+        upgradeDue config ⟨.izar, pre⟩ = true ∧ upgradeToPq config pre = .ok post ∧
         y = ⟨.pq, post⟩) ∧
       DepartureQueueTrace (x.state.earliestExitEpoch electra)
         (x.state.exitBalanceToConsume electra) (exits.map (·.call))
@@ -535,7 +543,7 @@ private theorem seatStep_of_step {x y : ForkedBeaconState preset}
 
 /-- A run's upgrade to PQ is also one of a longer run. -/
 private theorem pqUpgrade_snoc {x middle last : ForkedBeaconState preset}
-    {tail : Run config checks x middle} {pre : BeaconState preset .hegota}
+    {tail : Run config checks x middle} {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (upgrade : tail.PqUpgrade pre post)
     (step : Step config checks middle last) : (tail.snoc step).PqUpgrade pre post := by
   obtain ⟨u, w, found, contained, rest⟩ := upgrade
@@ -560,7 +568,7 @@ private theorem run_seats_of_steps {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         (x.fork < .pq ∧ .pq ≤ y.fork ∧
-          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
+          ∃ (pre : BeaconState preset .izar) (post : BeaconState preset .pq),
             tail.PqUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
@@ -692,7 +700,7 @@ A created-exited deposit of PQ adds a validator, and charges no departure.
 
 If the run stays on one side of the PQ upgrade, the exit calls trace the exit queue from `x` to `y`.
 
-If the run crosses it, the run upgrades a Heze state `pre` to the PQ state `post` (`Run.PqUpgrade`).
+If the run crosses it, the run upgrades an Izar state `pre` to a PQ state `post` (`Run.PqUpgrade`).
 
 The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
 
@@ -725,7 +733,7 @@ theorem Run.departureCallTraces_seatsLowered {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         (x.fork < .pq ∧ .pq ≤ y.fork ∧
-          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
+          ∃ (pre : BeaconState preset .izar) (post : BeaconState preset .pq),
             tail.PqUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))
@@ -760,7 +768,7 @@ A departure is matched to its call, or its exit is at most the current epoch of 
 
 If the run stays on one side of the PQ upgrade, the exit calls trace the exit queue from `x` to `y`.
 
-If the run crosses it, the run upgrades a Heze state `pre` to the PQ state `post` (`Run.PqUpgrade`).
+If the run crosses it, the run upgrades an Izar state `pre` to a PQ state `post` (`Run.PqUpgrade`).
 
 The exit calls before the upgrade, those of the crossing slot included, trace the queue to `pre`.
 
@@ -792,7 +800,7 @@ theorem Run.departureCallTraces_seats {x y : ForkedBeaconState preset}
             (y.state.exitBalanceToConsume
               (Nat.le_trans electra (fork_le_of_chainSteps tail.chainSteps)))) ∨
         (x.fork < .pq ∧ .pq ≤ y.fork ∧
-          ∃ (pre : BeaconState preset .hegota) (post : BeaconState preset .pq),
+          ∃ (pre : BeaconState preset .izar) (post : BeaconState preset .pq),
             tail.PqUpgrade pre post ∧
             DepartureQueueTrace (x.state.earliestExitEpoch electra)
               (x.state.exitBalanceToConsume electra) (before.map (·.call))

@@ -65,9 +65,9 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
 `MergeKeep` still allows a source to take the upgrade epoch as its exit; none does.
 
 That epoch is not `FAR`: a successful upgrade writes the set of the epoch after it. -/
-private theorem CapsRise.upgradeToPq {pre : BeaconState preset .hegota}
+private theorem CapsRise.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (ok : upgradeToPq config pre = .ok post) : CapsRise pre post := by
+    (ok : upgradeToPqFromHeze config pre = .ok post) : CapsRise pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
@@ -113,7 +113,7 @@ private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
   by_cases pq : Fork.pq ≤ t.val.fork
   · obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toPq ok pq
     rw [reached]
-    exact CapsRise.upgradeToPq caps upgradedOk
+    exact CapsRise.upgradeToPqFromHeze caps upgradedOk
   · have notPq (same : t.val.fork = .pq) : False := pq (by rw [same]; decide)
     exact CapsRise.of_capStep (CapStep.upgrade caps ok
       (fun same => (notPq same).elim)).1

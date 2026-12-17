@@ -502,7 +502,9 @@ def upgradeToPqMerged (config : Config) (pre : BeaconState preset .hegota) :
   let window ← liftAccessor (redrawUpgradePtcWindow post)
   return { post with ptcWindow := fun _ => window }
 
-/-- Upgrade a Heze state at the PQ boundary.
+/-- Upgrade a Heze state to PQ, in one step.
+
+It is the upgrade to PQ of an Izar state, which has the fields of a Heze state (`upgradeToPq`).
 
 It first removes the validator and builder registrations written after the finalized slot.
 
@@ -511,7 +513,7 @@ That step is pq-orbit ab9d310cc; before it, spec cf754297d removed only validato
 Then it upgrades the filtered state; from pq-orbit dcf80de99 nothing is merged in between.
 
 From spec 1747ff569 the exit and consolidation queues carry over from the Heze state. -/
-def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
+def upgradeToPqFromHeze (config : Config) (pre : BeaconState preset .hegota) :
     Except TransitionError (BeaconState preset .pq) := do
   -- The current epoch of the Heze state comes first.
   --
@@ -523,5 +525,18 @@ def upgradeToPq (config : Config) (pre : BeaconState preset .hegota) :
     computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
   -- Only finalized validator and builder registrations count (pq-orbit ab9d310cc).
   upgradeToPqMerged config (removeUnfinalizedPqRegistrations pre)
+
+/-- Upgrade an Izar state at the PQ boundary.
+
+EthLib runs Izar under the rules of Heze, so an Izar state has the fields of a Heze state.
+
+The upgrade reads it as one, and does the work that the specification splits between Izar and PQ.
+
+That work is the new keys, the exits of unregistered validators and the attesting sets.
+
+The previous fork version of the result is the current version of the Izar state. -/
+abbrev upgradeToPq (config : Config) (pre : BeaconState preset .izar) :
+    Except TransitionError (BeaconState preset .pq) :=
+  upgradeToPqFromHeze config (izarAsHeze pre)
 
 end EthLib.Consensus

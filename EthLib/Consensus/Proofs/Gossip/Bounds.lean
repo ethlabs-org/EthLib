@@ -100,17 +100,19 @@ From PQ a subnet carries the XMSS single attestation.
 
 This holds for the mainnet and minimal presets. -/
 theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
-    (electra : .pectra ≤ fork) (before : fork < .pq)
+    (electra : .pectra ≤ fork) (before : fork < .izar)
     (attesting : topic = .beaconAggregateAndProof ∨ (∃ subnet, topic = .beaconAttestation subnet) ∨
       topic = .attesterSlashing) :
     topicBound preset config fork topic =
       (topicDesc preset config .pectra topic).map fun shape =>
         (payloadBounds config.MAX_PAYLOAD_SIZE shape).2 := by
-  -- The pre-PQ topic lists use the same attestation subnets.
+  -- The topic lists before Izar use the same attestation subnets.
   have listed : topic ∈ config.gossipTopics fork ↔ topic ∈ config.gossipTopics .pectra := by
-    have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
-    simp only [Config.gossipTopics, ite_eq_right prePq,
-      ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide)]
+    have prePq : ¬ .pq ≤ fork := Nat.not_le_of_lt (Nat.lt_trans before (by decide))
+    have preIzar : ¬ .izar ≤ fork := Nat.not_le_of_lt before
+    simp only [Config.gossipTopics, ite_eq_right prePq, ite_eq_right preIzar,
+      ite_eq_right (show ¬ .pq ≤ Base.Fork.pectra by decide),
+      ite_eq_right (show ¬ .izar ≤ Base.Fork.pectra by decide)]
     rcases attesting with rfl | ⟨subnet, rfl⟩ | rfl <;>
       simp [subnetTopics, GossipTopic.gloas]
   -- Their size limits do not read the configuration.
@@ -139,7 +141,8 @@ theorem topicBound_eq_pectra (named : preset = .mainnet ∨ preset = .minimal)
             SszType.desc SingleAttestation := fun f later early => by
         simp only [GossipTopic.messageDesc,
           show ¬ Base.Fork.pq ≤ f from Nat.not_le_of_lt early, later, ↓reduceIte]
-      rw [single fork electra before, single .pectra (by decide) (by decide),
+      rw [single fork electra (Nat.lt_trans before (by decide)),
+        single .pectra (by decide) (by decide),
         show (GossipTopic.beaconAttestation subnet).sizeLimit preset Config.mainnet fork = none
           from rfl]
       exact beq_self_eq_true _

@@ -201,9 +201,9 @@ theorem upgradeAttestingSets_attestingSetsCounted {p q : BeaconState preset .pq}
 
 /-- The upgrade to PQ gives attesting sets whose counts are within the registry. -/
 theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     AttestingSetsCounted post := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   have held : AttestingSetsCounted post := by

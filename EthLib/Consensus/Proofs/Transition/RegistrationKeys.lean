@@ -387,16 +387,23 @@ theorem advanceSlot_pqKeysDistinct {checks : SignatureChecks}
   · exact pqKeys_epoch epoch cached
   · exact same ▸ cached
 
-/-- An upgrade into Heze starts with no registration. -/
+/-- An upgrade into Heze starts with no registration, and the upgrade to Izar carries them. -/
 theorem upgradeNext_pqKeysDistinct {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
-    (before : y.val.fork < .pq) : PqKeysDistinct y.val.state ⟨late, before⟩ := by
+    (ok : upgradeNext config checks x = .ok y)
+    -- The upgrade to Izar carries the registrations of the Heze state.
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .pq),
+      PqKeysDistinct x.state ⟨late, before⟩)
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .pq) :
+    PqKeysDistinct y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
+  case hegota =>
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact holds (by dsimp only; decide) (by dsimp only; decide)
   all_goals first
     | exact upgradeToHeze_pqKeysDistinct upgraded
     | exact absurd late (by dsimp; decide)
@@ -420,7 +427,7 @@ theorem Run.validatorPqKeysDistinct {g x : ForkedBeaconState preset} {checks : S
       obtain ⟨advanced, slot, upgrades⟩ := bind_ok_iff.mp ok
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq), PqKeysDistinct z.state ⟨h, early⟩)
-        (fun {_ post} _ step h early => upgradeNext_pqKeysDistinct step h early)
+        (fun {_ post} held step h early => upgradeNext_pqKeysDistinct step held h early)
         (fun h _ => advanceSlot_pqKeysDistinct slot (ih h middle)) upgrades
         late before
     | block _ _ _ ok =>

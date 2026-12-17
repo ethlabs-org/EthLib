@@ -107,6 +107,11 @@ def ReqRespProtocol.all : List ReqRespProtocol :=
     .dataColumnSidecarsByRange, .dataColumnSidecarsByRoot, .beaconBlocksByHead,
     .executionPayloadEnvelopesByRange, .executionPayloadEnvelopesByRoot]
 
+/-- The four light client protocols, each at version 1 only, which Izar removes. -/
+def lightClientProtocols : List ReqRespProtocol :=
+  [.lightClientBootstrap, .lightClientUpdatesByRange, .lightClientFinalityUpdate,
+    .lightClientOptimisticUpdate]
+
 /-- A protocol and its version. -/
 structure ProtocolId where
   /-- The protocol. -/
@@ -125,10 +130,14 @@ def ReqRespProtocol.versions (fork : Fork) : ReqRespProtocol → List Nat
   | .goodbye | .ping => [1]
   | .beaconBlocksByRange | .beaconBlocksByRoot => if .altair ≤ fork then [1, 2] else [1]
   | .metadata =>
-    if .pq ≤ fork then [1, 2, 3, 4] else if .fusaka ≤ fork then [1, 2, 3]
+    -- GetMetaData v4 is new in Izar (izar p2p-interface:880 at 9950691c4).
+    if .izar ≤ fork then [1, 2, 3, 4] else if .fusaka ≤ fork then [1, 2, 3]
     else if .altair ≤ fork then [1, 2] else [1]
+  -- Izar removes the light client protocol with the sync committees.
+  --
+  -- That is izar p2p-interface:51-52 at pq-orbit b73d7584e.
   | .lightClientBootstrap | .lightClientUpdatesByRange | .lightClientFinalityUpdate
-  | .lightClientOptimisticUpdate => if .altair ≤ fork then [1] else []
+  | .lightClientOptimisticUpdate => if .altair ≤ fork ∧ fork < .izar then [1] else []
   | .blobSidecarsByRange | .blobSidecarsByRoot => if .dencun ≤ fork then [1] else []
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot | .beaconBlocksByHead =>
     if .fusaka ≤ fork then [1] else []
@@ -196,14 +205,16 @@ structure MetaData (config : Config) (fork : Fork) where
   seqNumber : UInt64
   /-- The attestation subnets that the node subscribes to. -/
   attnets : Attnets config.ATTESTATION_SUBNET_COUNT
-  /-- From Altair until PQ: the sync committee subnets that the node subscribes to. -/
-  syncnets : During .altair .pq fork Syncnets
+  /-- From Altair until Izar: the sync committee subnets that the node subscribes to.
+
+  Izar removes them (izar p2p-interface:121-133 at pq-orbit 9950691c4). -/
+  syncnets : During .altair .izar fork Syncnets
   /-- From Fulu: the number of custody groups of the node. -/
   custodyGroupCount : Since .fusaka fork UInt64
 
 instance {config : Config} {fork : Fork} : SszType (MetaData config fork) :=
   .container
-    (["seq_number", "attnets"] ++ duringNames .altair .pq fork ["syncnets"] ++
+    (["seq_number", "attnets"] ++ duringNames .altair .izar fork ["syncnets"] ++
       sinceNames .fusaka fork ["custody_group_count"])
     (fun m => (m.seqNumber, m.attnets, m.syncnets, m.custodyGroupCount))
     (fun (s, a, y, c) => ⟨s, a, y, c⟩)
@@ -211,11 +222,12 @@ instance {config : Config} {fork : Fork} : SszType (MetaData config fork) :=
 /-- The fork whose metadata a version of the metadata protocol carries. -/
 def metadataFork : Nat → Option Fork
   -- Version 1 carries the metadata of Phase 0, 2 that of Altair, and 3 that of Fulu.
-  -- Ring spec `c2c712dc8` adds version 4 without syncnets.
+  --
+  -- Version 4, without syncnets, is new in Izar (izar p2p-interface:880 at 9950691c4).
   | 1 => some .phase0
   | 2 => some .altair
   | 3 => some .fusaka
-  | 4 => some .pq
+  | 4 => some .izar
   | _ => none
 
 /-- The reason in a goodbye message. -/

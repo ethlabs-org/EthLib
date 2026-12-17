@@ -41,7 +41,8 @@ theorem forkAtEpoch_started {config : Config} {epoch : Epoch}
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
     (.glamsterdam ≤ fork → config.GLOAS_FORK_EPOCH ≤ epoch) ∧
       (.dencun ≤ fork → config.DENEB_FORK_EPOCH ≤ epoch) ∧
       (.shapella ≤ fork → config.CAPELLA_FORK_EPOCH ≤ epoch) := by
@@ -87,7 +88,8 @@ theorem blockToLightClientHeader_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH) :
     isValidLightClientHeader config header = .ok true := by
   obtain ⟨gloasStarted, denebStarted, capellaStarted⟩ := forkAtEpoch_started scheduled ordered
   unfold blockToLightClientHeader at made
@@ -342,7 +344,8 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
       config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
       config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
       config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-      config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
+      config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+      config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH)
     (served : bootstrapFor config store root = .ok bootstrap) :
     ∃ lightClient, initializeLightClientStore config root bootstrap = .ok lightClient := by
   unfold bootstrapFor at served
@@ -376,7 +379,7 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
       header.beacon.slot = .ok (currentSyncCommitteeGindex fork) := by
     rw [beacon]
     exact (stateForkAtSlot_gindices altair.1 (Nat.le_refl _) altair.2 scheduled ordered.2.2.1
-      ordered.2.2.2.2.1).2.1
+      ordered.2.2.2.2.1 ordered.2.2.2.2.2.1).2.1
   -- The node built the branch at an index of the same depth, so at that same index.
   have sameIndex : gindex = currentSyncCommitteeGindex fork := by
     have long := computeMerkleProof_length state (currentSyncCommitteeGindexAtSlot_named indexed)

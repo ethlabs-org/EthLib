@@ -74,7 +74,7 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : 
 
 /-- The filter before the upgrade keeps the pending deposits and the keys of the registry. -/
 private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     ∃ merged, upgradeToPqMerged config merged = .ok post ∧
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by
@@ -109,7 +109,7 @@ theorem keptAtPqUpgrade_eq_false_iff {pre : BeaconState preset .hegota}
 
 A pending deposit that names a BLS key of no validator keeps that key and its credentials. -/
 theorem upgradeToPq_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (unknown : deposit.pubkey ∉ validatorKeys pre) :
@@ -132,7 +132,7 @@ It removes the deposits that name an XMSS key for no validator (`keptAtPqUpgrade
 
 Such a deposit is not valid before the upgrade, since its key field names no BLS key. -/
 theorem upgradeToPq_pendingAmount {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList +
         pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
           fun deposit => !keptAtPqUpgrade pre deposit) =

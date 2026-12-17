@@ -237,7 +237,7 @@ theorem upgradeToPq_ne_ok_of_no_candidate {pre : BeaconState preset .hegota}
       ∀ (i : Nat) (v : Validator), m.validators.data[i]? = some v →
         (pqRegisteredIndices m).contains i = true → v.slashed = false →
         isActiveValidator v (getCurrentEpoch m) = false)
-    (post : BeaconState preset .pq) : upgradeToPq config pre ≠ .ok post := by
+    (post : BeaconState preset .pq) : upgradeToPqFromHeze config pre ≠ .ok post := by
   intro ok
   obtain ⟨m, mid, merge, upgraded, -⟩ := upgradeToPq_merged ok
   obtain ⟨i, v, found, registered, unslashed, active⟩ :=
@@ -738,7 +738,7 @@ theorem upgradeToPq_exists_ok_of_run_draws {pre : BeaconState preset .hegota}
     (draws : PqUpgradeDrawsEnd config pre)
     -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
     (finalized : PqFinalizedNotAhead pre) :
-    ∃ post, upgradeToPq config pre = .ok post :=
+    ∃ post, upgradeToPqFromHeze config pre = .ok post :=
   upgradeToPq_exists_ok_of_run conditions holds shaped counted ended fits
     (PqUpgradeObligations.of_run conditions holds shaped counted covered draws orbit)
     finalized
@@ -767,7 +767,7 @@ its draws end and each builder's debt is covered. -/
 theorem upgradeToPq_exists_ok_of_context {pre : BeaconState preset .hegota}
     (pq : PqUpgradePreset preset config) (context : PqUpgradeContext config pre)
     (covered : BuilderDebtCovered pre (by decide)) (draws : PqUpgradeDrawsEnd config pre) :
-    ∃ post, upgradeToPq config pre = .ok post := by
+    ∃ post, upgradeToPqFromHeze config pre = .ok post := by
   obtain ⟨_, _, _, _, _, conditions, holds, counted, ended, shaped, finalized⟩ :=
     context
   exact upgradeToPq_exists_ok_of_run_draws conditions holds shaped counted ended pq.fits pq.orbit

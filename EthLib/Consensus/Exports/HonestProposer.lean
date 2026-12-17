@@ -12,7 +12,7 @@ A state, a block and an attestation come as SSZ bytes, the requests as the lists
 
 The exports that take a state take the tuple of their arguments as typed Python values.
 
-In those, the preset, the configuration and the fork are named by `str`, at a fork up to Heze.
+In those, the preset, the configuration and the fork are named by `str`, at a fork up to Izar.
 
 A configuration replacement comes as a `dict`.
 

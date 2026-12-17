@@ -1703,7 +1703,7 @@ private theorem ChainHolds.of_processUpgrades {start : RunStart} {step : BlockSt
     processUpgrades_induction
       (property := fun z => ∀ (heze : .hegota ≤ z.fork) (before : z.fork < .pq),
         RegisteredValidatorsEligible z.state ⟨heze, before⟩)
-      (fun _ stepOk late before => upgradeNext_registeredEligible stepOk late before)
+      (fun held stepOk late before => upgradeNext_registeredEligible stepOk held late before)
       holds.registrations computed,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).1,
     (AttestingSetsWellFormed.of_processUpgrades ⟨holds.sets, holds.orbitSizes⟩ computed).2,
@@ -2008,14 +2008,17 @@ def EpochsBeforePq (config : Config) (checks : SignatureChecks)
 
 This is the success of the upgrade itself, R1's law, read only where a run can reach it:
 
-the context names the facts that the advance has at the due Heze state (`PqUpgradeContext`). -/
+the context names the facts that the advance has at the due Izar state (`PqUpgradeContext`).
+
+It reads them on the Heze reading of that state. -/
 def PqUpgradeOkAt (config : Config) (checks : SignatureChecks) (forked : ForkedBeaconState preset) :
     Prop :=
   ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
     ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
       upgradeDue config upgrading = true →
-      ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
-        PqUpgradeContext config pre → ∃ post, upgradeToPq config pre = .ok post
+      ∀ pre : BeaconState preset .izar, upgrading = ⟨.izar, pre⟩ →
+        PqUpgradeContext config (izarAsHeze pre) →
+          ∃ post, upgradeToPqFromHeze config (izarAsHeze pre) = .ok post
 
 /-- Each upgrade to PQ that a run of slots makes succeeds in the context of the run.
 
@@ -2040,8 +2043,8 @@ def PqUpgradesTotal (config : Config) (checks : SignatureChecks)
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
-          ∃ post, upgradeToPq config pre = .ok post
+        ∀ pre : BeaconState preset .izar, upgrading = ⟨.izar, pre⟩ →
+          ∃ post, upgradeToPqFromHeze config (izarAsHeze pre) = .ok post
 
 /-- The unconditional success gives the success in the context of the run. -/
 theorem PqUpgradesTotal.toOk {forked : ForkedBeaconState preset} {count : Nat}
@@ -2085,8 +2088,8 @@ def PqUpgradesDrawEnd (config : Config) (checks : SignatureChecks)
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
-          PqUpgradeDrawsEnd config pre
+        ∀ pre : BeaconState preset .izar, upgrading = ⟨.izar, pre⟩ →
+          PqUpgradeDrawsEnd config (izarAsHeze pre)
 
 /-- The upgrades that a slot passes through keep each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.of_upgradesPass (positive : preset.PaymentQuorumPositive)
@@ -2114,7 +2117,7 @@ theorem PqUpgradesOk.of_draws {forked : ForkedBeaconState preset} {count : Nat}
   have atUpgrading := atAdvanced.of_upgradesPass pq.quorum passes
   subst same
   exact upgradeToPq_exists_ok_of_context pq context
-    (atUpgrading (show Fork.glamsterdam ≤ Fork.hegota by decide))
+    (atUpgrading (show Fork.glamsterdam ≤ Fork.izar by decide)).asHeze
     (draws steps below reached reachedOk advanced advancedOk _ passes due pre rfl)
 
 /-- One slot of a chain succeeds, with the upgrades due at the slot it reaches.
@@ -2153,7 +2156,7 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
     -- The draws of the upgrades due at the next slot end, except the upgrade to PQ.
     (upgradeDraws : ∀ advanced, advanceSlot config checks forked.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨forked.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+        upgradeDue config upgrading = true → upgrading.fork ≠ .izar →
           UpgradeDrawsEnd upgrading)
     -- The upgrade to PQ, when due, succeeds in the context of the run.
     (pqOk : PqUpgradeOkAt config checks forked)
@@ -2251,13 +2254,16 @@ theorem ChainHolds.advanceSlotAcross_exists_ok
       -- Every other upgrade succeeds by its draws.
       obtain ⟨next, nextOk⟩ : ∃ next, upgradeNext config checks reached = .ok next := by
         obtain ⟨f, pre⟩ := reached
-        by_cases heze : f = .hegota
+        by_cases heze : f = .izar
         · subst heze
+          -- The upgrade reads the Izar state as a Heze state.
           obtain ⟨post, ok⟩ := pqOk advanced advancedOk _ passes due pre rfl
-            ⟨_, _, _, _, _, advancedRun, bounded, by omega, by rw [epochEq]; omega, shaped,
+            ⟨_, _, _, _, _, advancedRun, bounded.asHeze, by omega,
+              show (getCurrentEpoch pre).toNat ≤ _ by rw [epochEq]; omega,
+              shaped.asHeze,
               -- The chain's invariant, kept by the slot's upgrades, bounds the finalized epoch.
               (passes.invariant advancedHolds.invariant).finalized_le_currentEpoch⟩
-          exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
+          exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.izar < .pq)⟩, by simp [upgradeNext, ok]⟩
         · have ready := UpgradeReady.of_run advancedRun bounded shaped resolved (by omega)
             (by rw [epochEq]; omega) (upgradeDraws advanced advancedOk _ passes due heze) due
             voted (fun _ => nonzero)

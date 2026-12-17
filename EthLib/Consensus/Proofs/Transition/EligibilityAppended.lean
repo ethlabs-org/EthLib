@@ -530,7 +530,7 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
 
 `activatedEligible_upgradeToPq` then carries Q from the last Heze state to the first PQ state. -/
 theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     AppendedEligible pre post :=
   .of_size (Nat.le_of_eq (upgradeToPq_validators_size ok))
 

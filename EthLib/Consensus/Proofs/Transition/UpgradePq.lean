@@ -604,11 +604,11 @@ That is pq-orbit ab9d310cc; spec cf754297d removed only validator registrations.
 
 From spec 1747ff569 nothing restarts the departure queues, so that upgrade is the result. -/
 theorem upgradeToPq_merged {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     ∃ merged mid,
       removeUnfinalizedPqRegistrations pre = merged ∧
       upgradeToPqMerged config merged = .ok mid ∧ mid = post := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   exact ⟨_, post, rfl, upgraded, rfl⟩
@@ -629,7 +629,7 @@ def withFinalizedValidatorRegistrations (pre : BeaconState preset .hegota) :
 
 /-- **The bridge to task 391.** With every builder registration finalized, nothing else changes.
 
-There `upgradeToPq` at pq-orbit ab9d310cc equals the upgrade of task 391.
+There `upgradeToPqFromHeze` at pq-orbit ab9d310cc equals the upgrade of task 391.
 
 That upgrade ran the same checks.
 
@@ -638,7 +638,7 @@ Then it upgraded the state with its finalized validator registrations only.
 So each statement of task 391 about validators carries over; builders are the behaviour change. -/
 theorem upgradeToPq_eq_finalized (config : Config) {pre : BeaconState preset .hegota}
     (finalized : BuilderRegistrationsFinalized pre) :
-    upgradeToPq config pre = (do
+    upgradeToPqFromHeze config pre = (do
       let _ ← liftAccessor (liftArith do
         let _ ← Uint64.divChecked pre.slot preset.SLOTS_PER_EPOCH
         computeStartSlotAtEpoch preset pre.finalizedCheckpoint.epoch)
@@ -651,7 +651,7 @@ theorem upgradeToPq_eq_finalized (config : Config) {pre : BeaconState preset .he
         (pre.builderPqRegistrations (by decide)).data :=
       Array.filter_eq_self.mpr fun r member => decide_eq_true (finalized r member)
     simp only [kept]
-  unfold upgradeToPq
+  unfold upgradeToPqFromHeze
   rw [same]
 
 /-- The lookahead of proposers does not read the departure queues. -/
@@ -684,7 +684,7 @@ theorem removeUnfinalizedPqRegistrations_frame {pre merged : BeaconState preset 
 
 It assigns the validators that `computeValidators` gives on the filtered state. -/
 theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (merge : removeUnfinalizedPqRegistrations pre = merged) :
     computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
       .ok post.validators.data := by
@@ -694,7 +694,7 @@ theorem upgradeToPq_validators {config : Config} {pre merged : BeaconState prese
 
 /-- A successful upgrade to PQ carries the balances of the filtered state. -/
 theorem upgradeToPq_balances {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (merge : removeUnfinalizedPqRegistrations pre = merged) :
     post.balances.data = merged.balances.data := by
   obtain ⟨m, mid, mok, upgraded, midPost⟩ := upgradeToPq_merged ok
@@ -711,7 +711,7 @@ Their pending payments and withdrawals are those of spec ff6b25d3e.
 
 It keeps the latest bid but for its blob commitments, whose list it carries to the PQ type. -/
 theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (merge : removeUnfinalizedPqRegistrations pre = merged) :
     post.slot = pre.slot ∧ post.latestBlockHeader = pre.latestBlockHeader ∧
       post.builders (by decide) = computeBuilders merged ∧
@@ -730,7 +730,7 @@ theorem upgradeToPq_builderFields {config : Config} {pre merged : BeaconState pr
 
 /-- A successful upgrade to PQ draws its lookahead on the upgraded state. -/
 theorem upgradeToPq_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
   obtain ⟨_, mid, -, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst midPost
@@ -743,7 +743,7 @@ It comes from the one at its index in the filtered state.
 
 `upgradePqValidator_bounds` relates the two. -/
 theorem upgradeToPq_validator_bounds {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (merge : removeUnfinalizedPqRegistrations pre = merged)
     {i : Nat}
     {w : Validator} (found : post.validators.data[i]? = some w) :
@@ -770,7 +770,7 @@ theorem churnLimits_queues {fork : Base.Fork} (config : Config) (s : BeaconState
 
 /-- A successful upgrade to PQ is at an epoch whose successor fits in 64 bits. -/
 theorem upgradeToPq_epoch_lt {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     (getCurrentEpoch pre).toNat + 1 < 2 ^ 64 := by
   obtain ⟨merged, mid, merge, upgraded, -⟩ := upgradeToPq_merged ok
   have slot := (removeUnfinalizedPqRegistrations_frame merge).1

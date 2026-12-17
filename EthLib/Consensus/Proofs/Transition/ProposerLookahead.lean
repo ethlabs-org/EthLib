@@ -210,8 +210,13 @@ theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- The upgrade from Heze reaches PQ.
   case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    rfl
+  -- The upgrade from Izar reaches PQ.
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd rfl below
@@ -222,7 +227,7 @@ theorem upgradeNext_proposerLookahead {pre : ForkedBeaconState preset}
 
 /-- An upgrade that reaches PQ draws the lookahead again, on the upgraded state.
 
-That upgrade starts from Heze and does not read the Heze lookahead.
+That upgrade starts from Izar and does not read the Izar lookahead.
 
 The draw reads the upgraded registry, the mixes and the slot. -/
 theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
@@ -233,7 +238,7 @@ theorem upgradeNext_proposerLookahead_redraw {pre : ForkedBeaconState preset}
       .ok (post.val.state.proposerLookahead late) := by
   obtain ⟨fork, state⟩ := pre
   cases fork
-  case hegota =>
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact upgradeToPq_proposerLookahead upgraded

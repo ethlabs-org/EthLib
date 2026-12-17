@@ -122,7 +122,7 @@ theorem ActiveKeptTo.trans {middle post : Base.Fork} {fall bound : Epoch}
 
 It keeps its exit epoch, or sets it to the upgrade epoch at or before it. -/
 theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w) :
     w.activationEpoch = v.activationEpoch ∧
@@ -157,7 +157,8 @@ theorem upgradeToPq_epochs {pre : BeaconState preset .hegota} {post : BeaconStat
 
 /-- The upgrade to PQ keeps activity in every epoch, or ends it by an exit at the upgrade epoch. -/
 theorem activeKeptTo_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (bound : Epoch) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
+    (bound : Epoch) :
     ActiveKeptTo (getCurrentEpoch pre) bound pre post := by
   intro epoch _ position
   have size := upgradeToPq_validators_size ok

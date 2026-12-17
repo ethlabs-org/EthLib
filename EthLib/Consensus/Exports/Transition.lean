@@ -30,11 +30,11 @@ One export runs a block operation on a state, and another one step of the epoch 
 
 Two more advance a state by some slots, and run the whole transition of a signed block.
 
-They take and return states as SSZ bytes, and accept forks up to Heze.
+They take and return states as SSZ bytes, and accept forks up to Izar.
 
 From Gloas, only the steps whose Gloas rule EthLib holds run.
 
-Another export upgrades a state to the next consensus fork, from Altair to Heze.
+Another export upgrades a state to the next consensus fork, from Altair to PQ.
 
 Another runs a signed block from a state of an earlier fork, across the fork epochs between.
 
@@ -193,7 +193,7 @@ def gloasOperations : List String :=
     "bls_to_execution_change", "validator_pq_registration_request",
     "builder_pq_registration_request"]
 
-/-- The preset and the fork that UTF-8 names name, at a fork up to Heze. -/
+/-- The preset and the fork that UTF-8 names name, at a fork up to Izar. -/
 def transitionPresetAndFork (name fork : ByteArray) : Result (Preset × Fork) := do
   return (← presetOf (← nameOf name), ← forkOf fork)
 
@@ -355,7 +355,7 @@ The execution layer accepts every payload, as in the vectors, which fix no answe
 @[export eth_consensus_state_transition]
 def stateTransitionExport (args : PyValue) : Result PyValue := pyExport stateTransitionOf args
 
-/-- The consensus fork before a fork, from Altair to Heze. -/
+/-- The consensus fork before a fork, from Altair to PQ. -/
 def forkBefore : Fork → Result Fork
   | .altair => pure .phase0
   | .bellatrix => pure .altair
@@ -365,7 +365,8 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
-  | .pq => pure .hegota
+  | .izar => pure .hegota
+  | .pq => pure .izar
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/
@@ -418,7 +419,7 @@ The fork epochs are those of the configuration, with its replacements.
 
 The block must be of the fork that the state then has.
 
-The preset, the configuration and both forks are named by `str`, each fork up to Heze.
+The preset, the configuration and both forks are named by `str`, each fork up to Izar.
 
 The signature checks run unless the last argument is false.
 
@@ -481,7 +482,7 @@ Before each block, the state advances to the slot of the block and upgrades at e
 
 Each block names its fork, which must be the fork that the state then has.
 
-The preset, the configuration and every fork are named by `str`, each fork up to Heze.
+The preset, the configuration and every fork are named by `str`, each fork up to Izar.
 
 The first block that fails stops the call with its error, as does a count of forks that differs.
 

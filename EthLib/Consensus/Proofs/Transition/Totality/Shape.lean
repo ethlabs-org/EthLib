@@ -65,6 +65,22 @@ structure Shaped (state : BeaconState preset fork) : Prop where
   -- From Electra, each queued consolidation names two validators of the registry.
   inside : ConsolidationsInside state
 
+/-- An Izar state read as a Heze state keeps the shape.
+
+The fork conditions differ in type, so each is restated at Izar. -/
+theorem Shaped.asHeze {state : BeaconState preset .izar} (shaped : Shaped state) :
+    Shaped (izarAsHeze state) where
+  balancesMatch := shaped.balancesMatch
+  participationMatches _ := shaped.participationMatches (by decide)
+  inactivityScoresMatch _ := shaped.inactivityScoresMatch (by decide)
+  capped validator member := by
+    have := shaped.capped validator member
+    rw [capBoundAt_of_lt_pq (show Fork.izar < .pq by decide)] at this
+    rw [capBoundAt_of_lt_pq (show Fork.hegota < .pq by decide)]
+    simpa [withdrawalMaxEffectiveBalance, show Fork.pectra ≤ Fork.izar by decide,
+      show Fork.pectra ≤ Fork.hegota by decide] using this
+  inside _ := shaped.inside (by decide)
+
 /-- The facts of the shape other than the caps, which each stage of an epoch keeps. -/
 private structure Sized (state : BeaconState preset fork) : Prop where
   balancesMatch : BalancesMatch state
@@ -508,7 +524,7 @@ Its target stays or moves to a validator of the registry.
 
 The registration filter keeps it. -/
 private theorem upgradeToPq_lists {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size ∧
       (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
@@ -634,7 +650,12 @@ theorem upgradeNext_shaped {pre : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
       (fun _ c member => ⟨by decide, member⟩)
-  case hegota =>
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    dsimp only at shaped capped matched ⊢
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact shaped.of_carried capped matched (by decide) (by decide) rfl rfl rfl rfl
+      (fun _ c member => ⟨by decide, member⟩)
+  case izar =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     dsimp only at shaped capped matched ⊢
     obtain ⟨size, previous, current, scores, consolidations⟩ := upgradeToPq_lists upgraded

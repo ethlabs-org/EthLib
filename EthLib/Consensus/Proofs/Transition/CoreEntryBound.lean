@@ -325,9 +325,9 @@ theorem CoreEntryWithin.of_advanceSlot (caps : CapOrder preset)
 
 /-- The upgrade to PQ writes a zero budget, and its writes of the attesting sets keep it. -/
 theorem upgradeToPq_coreEntryWithin {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     CoreEntryWithin post := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   have held : CoreEntryWithin post := by

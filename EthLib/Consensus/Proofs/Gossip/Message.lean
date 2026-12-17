@@ -44,6 +44,19 @@ theorem validateGossipMessage_outcome {outcome : ValidationResult} {after : Seen
         simp_all [pure, Except.pure]
     · simp_all [pure, Except.pure]
 
+/-- **At Izar a subnet attestation follows the checks of Izar.**
+
+They gate its target at `IZAR_FORK_EPOCH` and read the head state (izar p2p:678-683). -/
+theorem GossipMessage.validate_singleAttestation_izar {electra : .pectra ≤ fork}
+    {attestation : SingleAttestation} {subnetId : UInt64} (izar : .izar ≤ fork)
+    (notPq : fork < .pq) :
+    (GossipMessage.singleAttestation electra attestation subnetId).validate config checks setup
+        blockHashOf seen store statuses currentTimeMs =
+      validateSingleAttestationIzar config checks seen store statuses attestation currentTimeMs
+        subnetId := by
+  have pq : ¬ Fork.pq ≤ fork := Nat.not_le_of_lt notPq
+  simp [GossipMessage.validate, pq, izar]
+
 /-- A message that its topic ignores or rejects leaves the messages seen as they were. -/
 theorem validateGossipMessage_of_not_accept {outcome : ValidationResult}
     (validated : message.validate config checks setup blockHashOf seen store statuses currentTimeMs

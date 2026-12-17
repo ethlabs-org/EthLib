@@ -863,9 +863,16 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
         Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ sizeLe))
           loadRoom.2.2⟩, by omega⟩
   | glamsterdam => exact draws
-  | hegota =>
-    -- The upgrade to PQ reads the room and the draws on the upgraded state.
+  -- The upgrade to Izar carries the fields, so it needs nothing.
+  | hegota => trivial
+  -- The upgrade to PQ reads the room and the draws on the upgraded state.
+  --
+  -- It reads the Izar state as a Heze state.
+  | izar =>
     obtain ⟨live, drawn⟩ := draws
+    -- The Heze reading has the epoch of the Izar state.
+    simp only [UpgradeReady, UpgradeReadyPq,
+      show getCurrentEpoch (izarAsHeze pre) = getCurrentEpoch pre from rfl]
     refine ⟨conditions.ptcPq, by omega, conditions.lookahead, by omega,
       fun delay out outOk post validators mixes offset within => ?_⟩
     have size := (computeValidators_spec outOk).1
@@ -874,15 +881,16 @@ theorem UpgradeReady.of_run {start : RunStart} {budget epochs lastEpoch elapsed 
       intro validator member
       obtain ⟨i, ho, rfl⟩ := Array.getElem_of_mem member
       have hi : i < pre.validators.data.size := size ▸ ho
-      have kept := (computeValidators_kept outOk i hi ho).2.1
+      have kept : out[i].effectiveBalance = pre.validators.data[i].effectiveBalance :=
+        (computeValidators_kept outOk i hi ho).2.1
       rw [kept]
       have := shaped.le_drawCap_of_electra (by decide) (by decide) conditions.caps.compounding
         pre.validators.data[i] (Array.getElem_mem hi)
       -- PQ keeps the cap of the draw.
-      have rises : drawCap preset .hegota ≤ drawCap preset .pq := by
-        have hegota : Fork.pectra ≤ Fork.hegota := by decide
+      have rises : drawCap preset .izar ≤ drawCap preset .pq := by
+        have izar : Fork.pectra ≤ Fork.izar := by decide
         have pq : Fork.pectra ≤ Fork.pq := by decide
-        simp only [drawCap, hegota, pq, ↓reduceIte, Nat.le_refl]
+        simp only [drawCap, izar, pq, ↓reduceIte, Nat.le_refl]
       omega
     have few : out.size ≤ 2 ^ 40 := by rw [size]; exact sizeLe.trans load.2.2
     exact ⟨validators ▸ few, drawn delay out outOk offset within (live offset within) capped few
@@ -941,7 +949,7 @@ theorem upgradeToPq_exists_ok_of_run {elapsed : Nat} {pre : BeaconState preset .
     (obligations : PqUpgradeObligations config pre)
     -- `RunBounded` does not order the checkpoints, so the finalized epoch is a premise of its own.
     (finalized : PqFinalizedNotAhead pre) :
-    ∃ post, upgradeToPq config pre = .ok post := by
+    ∃ post, upgradeToPqFromHeze config pre = .ok post := by
   have sizeLe := holds.size_le
   have load := conditions.load
   have supplyLe := holds.supply_le_of_le counted

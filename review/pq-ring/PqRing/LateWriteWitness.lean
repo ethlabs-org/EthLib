@@ -106,7 +106,7 @@ theorem active_offset {v : Validator} (member : v ∈ heze.validators.data) {off
 /-- The upgrade from `heze` succeeds.
 
 The first eight validators stay registered and at the cap, so the draws end. -/
-theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post := by
+theorem upgradeToPq_heze_ok : ∃ post, upgradeToPqFromHeze config heze = .ok post := by
   have filtered := of_decide_eq_true filteredFacts_heze
   refine upgradeToPq_exists_ok_of_lookahead (by decide +kernel) minSeedLookahead_pos_minimal
     (by decide) (by rw [epoch_heze]; decide) (by decide) (by rw [epoch_heze]; decide) (by decide)
@@ -221,7 +221,7 @@ The segment is `KChain.refl` from `L₀`, with `x = pre = heze` and `z = t`.
 
 So H3's premises are met on a state where the upgrade succeeds. -/
 theorem only_fourth_arm :
-    ∃ t, upgradeToPq config heze = .ok t ∧
+    ∃ t, upgradeToPqFromHeze config heze = .ok t ∧
       KChain t t (upgradeLegacy (removeUnfinalizedPqRegistrations heze))
         (upgradeLegacy (removeUnfinalizedPqRegistrations heze)) ∧
       ¬ (¬ upgradeLegacy (removeUnfinalizedPqRegistrations heze) 8 ∧

@@ -204,7 +204,7 @@ Otherwise two BLS keys of the registry before it derive one XMSS key.
 
 The Heze state must hold distinct keys, and registrations with distinct keys and owners. -/
 theorem upgradeToPq_pubkeysDistinct {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (distinct : PubkeysDistinct pre) (keys : PqKeysDistinct pre (by decide)) :
     PubkeysDistinct post ∨ LegacyKeyCollision (validatorKeys pre) := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
@@ -248,9 +248,10 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
-  case hegota =>
-    exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations ⟨Nat.le_refl _, show
-      Fork.hegota < Fork.pq by decide⟩)
+  case izar =>
+    -- The upgrade reads the Izar state as a Heze state, with the same keys and registrations.
+    exact upgradeToPq_pubkeysDistinct upgraded distinct (registrations ⟨show
+      Fork.hegota ≤ Fork.izar by decide, show Fork.izar < Fork.pq by decide⟩)
   all_goals exact absurd late (by dsimp; decide)
 
 /-- The BLS keys from which the upgrade to PQ of a step derives XMSS keys.
@@ -328,7 +329,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
           refine ⟨Nat.le_trans forward (Nat.le_of_lt t.property), fun early => ?_, ?_⟩
           · refine ⟨(validatorKeys_eq_of_prefix_size (frame.pubkeysPrefix early)
               (upgradeNext_validators_size_eq stepOk)).trans keys, fun heze => ?_⟩
-            exact upgradeNext_pqKeysDistinct stepOk heze.1 early
+            exact upgradeNext_pqKeysDistinct stepOk (fun l b => regs ⟨l, b⟩) heze.1 early
           · rcases held with sDistinct | ⟨-, -, sLate⟩
             · by_cases early : t.val.fork < .pq
               · exact .inl (frame.pubkeysDistinct early sDistinct)
@@ -434,7 +435,7 @@ If the keys after the upgrade are distinct, it reaches `position` with any crede
 So `applyPendingDeposit` adds its amount to `position`. -/
 theorem upgradeToPq_pendingDeposit_topUp {config : Config} {checks : SignatureChecks}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) (distinct : PubkeysDistinct post)
+    (ok : upgradeToPqFromHeze config pre = .ok post) (distinct : PubkeysDistinct post)
     {position : Nat} {deposit : PendingDeposit}
     (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some position) :
