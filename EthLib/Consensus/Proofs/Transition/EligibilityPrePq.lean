@@ -609,7 +609,13 @@ theorem activatedEligible_upgradeNext {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact activatedEligible_upgradeToPq (finalized_ne_far holds) upgraded held
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact qOfData (upgradeIzarFields_lists _).1 held
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    -- The upgrade reads the Izar state as a Heze state, with the same registry and checkpoints.
+    exact activatedEligible_upgradeToPq (finalized_ne_far holds.asHeze) upgraded held
   all_goals
     simp only [upgradeNext] at computed
     cases computed

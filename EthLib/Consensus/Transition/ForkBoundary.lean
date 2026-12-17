@@ -55,7 +55,7 @@ def upgradeNext (config : Config) (checks : SignatureChecks) :
   | ⟨.shapella, pre⟩ =>
     return ⟨⟨.dencun, carryFields config .dencun pre (by decide) (by decide)⟩,
       (by decide : Fork.shapella < .dencun)⟩
-  -- Electra, Fulu, Gloas and Heze each have an upgrade of their own.
+  -- Electra, Fulu, Gloas, Heze, Izar and PQ each have an upgrade of their own.
   | ⟨.dencun, pre⟩ => do
     return ⟨⟨.pectra, ← upgradeToElectra config pre⟩, (by decide : Fork.dencun < .pectra)⟩
   | ⟨.pectra, pre⟩ => do
@@ -66,7 +66,9 @@ def upgradeNext (config : Config) (checks : SignatureChecks) :
   | ⟨.glamsterdam, pre⟩ => do
     return ⟨⟨.hegota, ← upgradeToHeze config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩
   | ⟨.hegota, pre⟩ => do
-    return ⟨⟨.pq, ← upgradeToPq config pre⟩, (by decide : Fork.hegota < .pq)⟩
+    return ⟨⟨.izar, ← upgradeToIzar config pre⟩, (by decide : Fork.hegota < .izar)⟩
+  | ⟨.izar, pre⟩ => do
+    return ⟨⟨.pq, ← upgradeToPq config pre⟩, (by decide : Fork.izar < .pq)⟩
   -- PQ has no next consensus fork, and any other fork has no state of its own to upgrade.
   | ⟨fork, _⟩ => throw (.accessor (.forkNotYetSpecified fork))
 

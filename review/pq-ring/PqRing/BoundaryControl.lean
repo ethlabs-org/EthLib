@@ -40,7 +40,7 @@ It is on the minimal preset.
 
 It is not a run from genesis.
 
-With `PQ_FORK_EPOCH = 10` the upgrade to PQ is due there (`upgradeDue_heze`).
+With `IZAR_FORK_EPOCH = PQ_FORK_EPOCH = 10`, the upgrades to Izar and to PQ are due there.
 
 Epoch 9 is `PQ_FORK_EPOCH - 1`.
 
@@ -170,10 +170,10 @@ def heze : BeaconState Preset.minimal .hegota where
   attestingSets := fun h => absurd h (by decide)
   coreEntryBalance := fun h => absurd h (by decide)
 
-/-- The minimal config with the PQ fork at epoch 10. -/
-def config : Config := { Config.minimal with PQ_FORK_EPOCH := 10 }
+/-- The minimal config with the Izar and PQ forks at epoch 10. -/
+def config : Config := { Config.minimal with IZAR_FORK_EPOCH := 10, PQ_FORK_EPOCH := 10 }
 
-/-- The upgrade to PQ is due at `heze`. -/
+/-- The upgrade to Izar is due at `heze`, and the upgrade to PQ at the slot it reaches. -/
 theorem upgradeDue_heze : upgradeDue config ⟨.hegota, heze⟩ = true := by decide +kernel
 
 #print axioms upgradeDue_heze
@@ -237,7 +237,7 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (atTen : getCurren
       v.effectiveBalance ≤ Preset.minimal.MAX_EFFECTIVE_BALANCE_ELECTRA)
     (finalized : PqFinalizedNotAhead pre)
     (filtered : MergedFacts (removeUnfinalizedPqRegistrations pre)) :
-    ∃ post, upgradeToPq config pre = .ok post := by
+    ∃ post, upgradeToPqFromHeze config pre = .ok post := by
   refine upgradeToPq_exists_ok_of_lookahead cap minSeedLookahead_pos_minimal
     (by decide) (by rw [atTen]; decide) (by decide) (by rw [atTen]; decide) (by decide)
     (by rw [atTen]; decide) (by decide) (by decide) ?_ finalized
@@ -335,7 +335,7 @@ theorem upgrade_ok {pre : BeaconState Preset.minimal .hegota} (atTen : getCurren
 #print axioms upgrade_ok
 
 /-- The upgrade from `heze` succeeds. -/
-theorem upgradeToPq_heze_ok : ∃ post, upgradeToPq config heze = .ok post :=
+theorem upgradeToPq_heze_ok : ∃ post, upgradeToPqFromHeze config heze = .ok post :=
   upgrade_ok epoch_heze (by decide +kernel) (by unfold PqFinalizedNotAhead; decide +kernel)
     (of_decide_eq_true mergedFacts_heze)
 
@@ -351,8 +351,8 @@ theorem heze_reads_all : justificationVoters heze 9 = [0, 1, 2, 3, 4, 5, 6, 7] :
 
 /-- The upgrade from `heze` keeps the slot, so its epoch is 10. -/
 theorem epoch_post {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config heze = .ok post) : getCurrentEpoch post = 10 := by
-  unfold upgradeToPq at ok
+    (ok : upgradeToPqFromHeze config heze = .ok post) : getCurrentEpoch post = 10 := by
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   have epoch := removeUnfinalizedPqRegistrations_epoch (pre := heze) rfl
@@ -370,7 +370,7 @@ theorem epoch_post {post : BeaconState Preset.minimal .pq}
 
 The ring of three sets holds epoch 9, and `upgradeToPq_previousSet` gives its content. -/
 theorem pq_previousSet_empty {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config heze = .ok post) :
+    (ok : upgradeToPqFromHeze config heze = .ok post) :
     getAttestingSet post (by decide) 9 = .ok (.empty 9) := by
   have epoch := epoch_post ok
   have held := RingHolds.of_upgradeToPq (by decide) ok
@@ -384,7 +384,7 @@ theorem pq_previousSet_empty {post : BeaconState Preset.minimal .pq}
 
 /-- After any successful upgrade from `heze`, the PQ read at epoch 9 is empty. -/
 theorem pq_reads_empty {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config heze = .ok post) : justificationVoters post 9 = [] := by
+    (ok : upgradeToPqFromHeze config heze = .ok post) : justificationVoters post 9 = [] := by
   simp only [justificationVoters, (show Fork.pq ≤ .pq by decide), ↓reduceDIte,
     pq_previousSet_empty ok]
   rfl
@@ -395,7 +395,7 @@ theorem pq_reads_empty {post : BeaconState Preset.minimal .pq}
 
 The Heze read has eight validators, and the PQ read has none. -/
 theorem boundary_sets_differ {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq config heze = .ok post) :
+    (ok : upgradeToPqFromHeze config heze = .ok post) :
     (justificationVoters heze 9).toFinset ≠ (justificationVoters post 9).toFinset := by
   rw [heze_reads_all, pq_reads_empty ok]
   decide
@@ -405,7 +405,7 @@ theorem boundary_sets_differ {post : BeaconState Preset.minimal .pq}
 /-- A successful upgrade from `heze` exists.
 
 Its PQ read of epoch 9 differs from the Heze read. -/
-theorem boundary_sets_differ_exists : ∃ post, upgradeToPq config heze = .ok post ∧
+theorem boundary_sets_differ_exists : ∃ post, upgradeToPqFromHeze config heze = .ok post ∧
     (justificationVoters heze 9).toFinset ≠ (justificationVoters post 9).toFinset := by
   obtain ⟨post, ok⟩ := upgradeToPq_heze_ok
   exact ⟨post, ok, boundary_sets_differ ok⟩

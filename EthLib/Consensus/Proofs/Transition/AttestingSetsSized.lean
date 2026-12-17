@@ -325,9 +325,9 @@ theorem upgradeToPqMerged_sized {pre : BeaconState preset .hegota}
 
 /-- The upgrade to PQ gives sets within the sizes. -/
 theorem upgradeToPq_sized {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     AttestingSetsSized config post := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_sized upgraded

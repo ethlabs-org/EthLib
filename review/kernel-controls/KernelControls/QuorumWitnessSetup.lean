@@ -35,10 +35,13 @@ def light (key : UInt8) : Validator :=
   ⟨⟨Vector.replicate 48 key⟩, Vector.replicate 32 2, 32000000000, false, 0, 0,
     FAR_FUTURE_EPOCH, FAR_FUTURE_EPOCH, Validator.zeroKey, Validator.zeroKey⟩
 
-/-- The minimal config with a core churn of one increment at small stake, PQ at epoch 10. -/
+/-- The minimal config with a core churn of one increment at small stake, PQ at epoch 10.
+
+Izar starts with PQ, so the slot that reaches epoch 10 upgrades Heze to Izar, then to PQ. -/
 def cfg : Config := { Config.minimal with
   MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA := 1000000000
   CHURN_LIMIT_QUOTIENT_GLOAS := 256
+  IZAR_FORK_EPOCH := 10
   PQ_FORK_EPOCH := 10 }
 
 /-- The Heze state at slot 80 with eight registered validators at 32 ETH. -/

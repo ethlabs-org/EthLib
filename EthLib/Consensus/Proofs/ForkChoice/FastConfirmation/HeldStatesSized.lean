@@ -296,6 +296,11 @@ theorem advanceSlotAcross_headerSlot {checks : SignatureChecks}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
     obtain ⟨_, upgradedOk, rfl⟩ := stepOk
+    obtain rfl := upgradeToIzar_ok_iff.mp upgradedOk
+    exact preSlot
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
+    obtain ⟨_, upgradedOk, rfl⟩ := stepOk
     exact (upgradeToPq_lists upgradedOk).1.trans preSlot
   all_goals first
     | (exfalso; revert preGloas; dsimp only; decide)

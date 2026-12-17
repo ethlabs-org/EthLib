@@ -1283,8 +1283,8 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
       intro dencun
       rw [dencun] at electra
       exact absurd electra (by decide)
-    -- The Hegota upgrade leads to PQ, which the upgrades do not cross into.
-    have notHegota : s.fork ≠ .hegota := by
+    -- The Izar upgrade leads to PQ, which the upgrades do not cross into.
+    have notHegota : s.fork ≠ .izar := by
       intro hegota
       rcases within with beforePq | late
       · have later := Nat.lt_of_lt_of_le next.property (processUpgrades_fork_le upgraded)
@@ -1301,19 +1301,19 @@ theorem upgradeBalanceReplay_electra_nil {u v : ForkedBeaconState preset}
 
 /-- From Electra, upgrades that cross into PQ record exactly the PQ crossing.
 
-The upgrades reach a Heze state by silent frame steps, and its upgrade to PQ ends them.
+The upgrades reach an Izar state by silent frame steps, and its upgrade to PQ ends them.
 
-The replay lists one crossing, from that Heze state to the PQ state, with limit 0.
+The replay lists one crossing, from that Izar state to the PQ state, with limit 0.
 
 From pq-orbit dcf80de99 the upgrade to PQ moves no balance. -/
 theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
     {crossings : List (BalanceEvent preset)} (electra : .pectra ≤ u.fork)
     (ok : processUpgrades config checks u = .ok v) (crosses : ¬ PqUncrossed u.fork v.fork)
     (replayed : upgradeBalanceReplay (config := config) (checks := checks) u = .ok crossings) :
-    ∃ (heze : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      FramePath config checks u ⟨.hegota, heze⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+    ∃ (heze : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
+      FramePath config checks u ⟨.izar, heze⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
         v = ⟨.pq, upgraded⟩ ∧
-        crossings = [⟨.crossing, ⟨.hegota, heze⟩, v, 0, 0⟩] := by
+        crossings = [⟨.crossing, ⟨.izar, heze⟩, v, 0, 0⟩] := by
   fun_induction upgradeBalanceReplay (config := config) (checks := checks) u
     generalizing crossings with
   | case1 s due ih =>
@@ -1328,7 +1328,7 @@ theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
       rw [dencun] at electra
       exact absurd electra (by decide)
     by_cases reach : .pq ≤ next.val.fork
-    · -- This upgrade is the one to PQ, so it starts at Heze and no upgrade follows.
+    · -- This upgrade is the one to PQ, so it starts at Izar and no upgrade follows.
       obtain ⟨heze, post, rfl, nextEq, upgradeOk⟩ := upgradeNext_toPq nextOk reach
       have same : v = next.val := processUpgrades_eq_of_pq reach upgraded
       have empty := upgradeBalanceReplay_electra_nil nextElectra upgraded
@@ -1337,12 +1337,12 @@ theorem upgradeBalanceReplay_electra_crossing {u v : ForkedBeaconState preset}
       simp only [reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at last
       rw [← same] at last
       exact ⟨heze, post, .nil, upgradeOk, same.trans nextEq, last.symm⟩
-    · -- This upgrade stays before PQ, so it is not the one from Heze and records nothing.
+    · -- This upgrade stays before PQ, so it is not the one from Izar and records nothing.
       have nextBefore : next.val.fork < .pq := Nat.lt_of_not_le reach
-      have notHegota : s.fork ≠ .hegota := by
+      have notHegota : s.fork ≠ .izar := by
         intro hegota
         have later : s.fork.ctorIdx < next.val.fork.ctorIdx := next.property
-        have start : s.fork.ctorIdx = Fork.hegota.ctorIdx := by rw [hegota]
+        have start : s.fork.ctorIdx = Fork.izar.ctorIdx := by rw [hegota]
         rw [start] at later
         revert later nextBefore
         generalize next.val.fork = f

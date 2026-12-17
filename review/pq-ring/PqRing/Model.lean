@@ -976,7 +976,7 @@ It first drops the validator and builder registrations last written after the fi
 
 That is EthLib's `removeUnfinalizedPqRegistrations` (fork.md:353–359 at ab9d310cc).
 
-Every reader below reads the filtered state, as `upgradeToPq` does.
+Every reader below reads the filtered state, as `upgradeToPqFromHeze` does.
 
 From pq-orbit dcf80de99 nothing is merged before `compute_validators`.
 

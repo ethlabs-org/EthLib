@@ -16,7 +16,7 @@ Spec: consensus-specs `pq-orbit` at ab9d310cc, `specs/_features/pq/fork.md`, `up
 
 From pq-orbit ab9d310cc `upgrade_to_pq` first drops unfinalized registrations (fork.md:353–359).
 
-The ring reads `removeUnfinalizedPqRegistrations pre`, EthLib's filter, as `upgradeToPq` does.
+The ring reads `removeUnfinalizedPqRegistrations pre`, as `upgradeToPqFromHeze` does.
 
 So the statements below read the Heze state through that filter.
 
@@ -50,9 +50,9 @@ The statements, on `upgradeToPqRing config rc pre = .ok r`:
 - The K0 and K2 headlines from the upgrade:
   - `upgrade_legacy_not_active` and
   - `upgrade_depositKey`, a created validator keeps the key of its record.
-- The agreement with EthLib's `upgradeToPq` on the crossing:
-  - `upgradeToPqRing_agrees`: the ring's beacon state is that of `upgradeToPq`, but the lookahead;
-  - `upgradeToPq_keyOf` and `upgradeToPq_exited`: U4.2 and the base of K0 on `upgradeToPq` itself.
+- The agreement with EthLib's `upgradeToPqFromHeze` on the crossing:
+  - `upgradeToPqRing_agrees`: the ring's state is that of `upgradeToPqFromHeze`, but the lookahead;
+  - `upgradeToPq_keyOf` and `upgradeToPq_exited`: U4.2 and the base of K0 on EthLib's upgrade.
 -/
 
 namespace EthLib.Consensus.Ring
@@ -486,9 +486,9 @@ theorem upgrade_depositKey {config : Config} {rc : RingConfig}
   rw [found]
   rfl
 
-/-- EthLib's `upgradeToPq` carries the finalized checkpoint, as the ring's does. -/
+/-- EthLib's `upgradeToPqFromHeze` carries the finalized checkpoint, as the ring's does. -/
 theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.finalizedCheckpoint = pre.finalizedCheckpoint := by
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
   subst midPost
@@ -496,7 +496,7 @@ theorem upgradeToPq_carries {config : Config} {pre : BeaconState preset .hegota}
   subst mergedOk
   exact finalized
 
-/-! ## Agreement with EthLib's `upgradeToPq` on the crossing -/
+/-! ## Agreement with EthLib's `upgradeToPqFromHeze` on the crossing -/
 
 /-- The ring's `compute_validators` and EthLib's give the same validators when both succeed.
 
@@ -540,17 +540,17 @@ theorem computeValidators_ring_eq {config : Config} {pre : BeaconState preset .h
     · simp [slashed] at step ⊢
       exact step.symm
 
-/-- **Agreement on the crossing.** When the ring's upgrade succeeds, so does EthLib's `upgradeToPq`.
+/-- **Agreement on the crossing.** When the ring's upgrade succeeds, so does EthLib's upgrade.
 
 The ring's beacon state is then EthLib's post-state, but for the proposer lookahead.
 
 The ring draws that lookahead itself, from its own attesting candidates.
 
-So the ring's statements read the keys, exits, builders and payments of `upgradeToPq`. -/
+So the ring's statements read the keys, exits, builders and payments of `upgradeToPqFromHeze`. -/
 theorem upgradeToPqRing_agrees {config : Config} {rc : RingConfig}
     {pre : BeaconState preset .hegota} {r : RingState preset}
     (ok : upgradeToPqRing config rc pre = .ok r) :
-    ∃ post lookahead, upgradeToPq config pre = .ok post ∧
+    ∃ post lookahead, upgradeToPqFromHeze config pre = .ok post ∧
       r.beacon = { post with proposerLookahead := fun _ => lookahead } := by
   unfold upgradeToPqRing at ok
   obtain ⟨start, guardOk, ok⟩ := bind_ok_iff.mp ok
@@ -564,8 +564,8 @@ theorem upgradeToPqRing_agrees {config : Config} {rc : RingConfig}
   subst ok
   -- The ring runs EthLib's checks, then EthLib's upgrade of the filtered state.
   have libBase := mapError_ok_iff.mp baseOk
-  have libOk : upgradeToPq config pre = .ok base := by
-    unfold upgradeToPq
+  have libOk : upgradeToPqFromHeze config pre = .ok base := by
+    unfold upgradeToPqFromHeze
     rw [bind_ok_iff]
     exact ⟨start, by rw [mapError_ok_iff.mp guardOk]; rfl, libBase⟩
   refine ⟨base, lookahead, libOk, ?_⟩
@@ -586,13 +586,13 @@ theorem upgradeToPqRing_agrees {config : Config} {rc : RingConfig}
     | exact Serialization.Ssz.RootedForkList.ext validatorsEq
     | (funext h; exact builders.symm)
 
-/-- **U4.2 on EthLib's upgrade.** After `upgradeToPq` a validator holds the key `hezeKeyOf` gives.
+/-- **U4.2 on EthLib's upgrade.** After it a validator holds the key that `hezeKeyOf` gives.
 
 `hezeKeyOf` reads the filtered Heze state, as in the ring's U4.2 (`upgradeToPqRing_keyOf`).
 
 So the two upgrades give every index the same key, with no premise on the ring. -/
 theorem upgradeToPq_keyOf {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (i : ValidatorIndex) :
     keyOf post i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i := by
   have validators := upgradeToPq_validators ok rfl
@@ -612,13 +612,13 @@ theorem upgradeToPq_keyOf {config : Config} {pre : BeaconState preset .hegota}
       Array.getElem?_eq_none (Nat.le_of_not_lt inside)]
     rfl
 
-/-- **The base of K0 on EthLib's upgrade.** After `upgradeToPq`, each validator of `L₀` has exited.
+/-- **The base of K0 on EthLib's upgrade.** After it, each validator of `L₀` has exited.
 
 It has exited by the upgrade epoch, where `L₀` is read on the filtered Heze state.
 
 That is the ring's `upgradeToPqRing_exited`, on EthLib's post-state. -/
 theorem upgradeToPq_exited {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     LegacyExited (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) (getCurrentEpoch pre)
       post := by
   have validators := upgradeToPq_validators ok rfl

@@ -605,7 +605,7 @@ def DrawsEndOfCandidates (config : Config) (checks : SignatureChecks)
         EpochDrawsEndOfCandidates config checks cached) ∧
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
+        upgradeDue config upgrading = true → upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
 
 /-- At each epoch end of a run of slots, the candidates of the epoch it draws fill the slots. -/
 def CandidatesFillAtEnds (config : Config) (checks : SignatureChecks)

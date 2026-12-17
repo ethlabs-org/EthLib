@@ -18,8 +18,14 @@ from .test_parameters import (
     pq_preset,
 )
 
-# The version and epoch names of each fork from Altair, in the order of the schedule.
-SCHEDULED = ("ALTAIR", "BELLATRIX", "CAPELLA", "DENEB", "ELECTRA", "FULU", "GLOAS", "HEZE", "PQ")
+
+def _scheduled(name: str) -> list[str]:
+    """The names of the forks from Altair, as the configuration of EthLib lists them."""
+    return [
+        key.removesuffix("_FORK_EPOCH")
+        for key in consensus.config(name)
+        if key.endswith("_FORK_EPOCH")
+    ]
 
 
 def _api_form(value):
@@ -68,7 +74,8 @@ def test_fork_schedule_is_the_configuration(name: str) -> None:
     config = {**_load(f"configs/{name}.yaml"), **pq_config(name)}
     genesis = as_str(config, "GENESIS_FORK_VERSION").lower()
     expected = [{"previous_version": genesis, "current_version": genesis, "epoch": "0"}]
-    for fork in SCHEDULED:
+    assert _scheduled(name)[-3:] == ["HEZE", "IZAR", "PQ"]
+    for fork in _scheduled(name):
         expected.append(
             {
                 "previous_version": expected[-1]["current_version"],
@@ -91,6 +98,28 @@ def test_fork_schedule_deneb_entry() -> None:
 def test_fork_schedule_follows_replacements() -> None:
     schedule = consensus.api_fork_schedule("mainnet", {"GLOAS_FORK_EPOCH": 500000})
     assert schedule[7]["epoch"] == "500000"
+
+
+@pytest.mark.parametrize("izar", [600000, 700000])
+def test_fork_schedule_izar_before_or_with_pq(izar: int) -> None:
+    """Izar sits between Heze and PQ, at its own epoch or at PQ's."""
+    replacements = {"HEZE_FORK_EPOCH": 500000, "IZAR_FORK_EPOCH": izar, "PQ_FORK_EPOCH": 700000}
+    heze, izar_entry, pq = consensus.api_fork_schedule("mainnet", replacements)[-3:]
+    assert heze == {
+        "previous_version": "0x07000000",
+        "current_version": "0x08000000",
+        "epoch": "500000",
+    }
+    assert izar_entry == {
+        "previous_version": "0x08000000",
+        "current_version": "0x09000000",
+        "epoch": str(izar),
+    }
+    assert pq == {
+        "previous_version": "0x09000000",
+        "current_version": "0xef000000",
+        "epoch": "700000",
+    }
 
 
 @pytest.mark.parametrize("name", PRESETS)

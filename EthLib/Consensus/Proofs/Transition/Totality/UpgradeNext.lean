@@ -267,13 +267,13 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
           PtcDrawable post (getCurrentEpoch pre + offset.toUInt64))
     -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
     (finalized : PqFinalizedNotAhead pre) :
-    ∃ post, upgradeToPq config pre = .ok post := by
+    ∃ post, upgradeToPqFromHeze config pre = .ok post := by
   obtain ⟨named, quorum, drawable, ptcDrawable⟩ := merged _ rfl
   obtain ⟨mid, upgraded⟩ :=
     upgradeToPqMerged_exists_ok (pre := removeUnfinalizedPqRegistrations pre) cap delayRoom
     ptc seedRoom lookahead slotRoom named quorum nextRoom fits ring drawable slots ptcDrawable
   refine ⟨mid, ?_⟩
-  unfold upgradeToPq
+  unfold upgradeToPqFromHeze
   simp only [liftArith, Uint64.divChecked, slots, ite_false, computeStartSlotAtEpoch,
     Uint64.mulChecked_of_lt finalized.finalizedSlot_lt, liftAccessor, Except.mapError,
     bind, Except.bind, upgraded]
@@ -324,7 +324,7 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
           PtcDrawable post (getCurrentEpoch pre + offset.toUInt64))
     -- The finalized epoch is not ahead, so the finalized slot that the upgrade reads fits.
     (finalized : PqFinalizedNotAhead pre) :
-    ∃ post, upgradeToPq config pre = .ok post :=
+    ∃ post, upgradeToPqFromHeze config pre = .ok post :=
   upgradeToPq_exists_ok cap slots delayRoom ptc
     seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
     finalized
@@ -461,6 +461,22 @@ theorem slots_le_active_of_upgradeToPqMerged {pre : BeaconState preset .hegota}
   rw [epoch]
   exact few
 
+/-- The conditions of the upgrade to PQ, on the Heze state that it reads.
+
+It draws the proposers of its epoch and the lookahead on the upgraded state. -/
+abbrev UpgradeReadyPq (pre : BeaconState preset .hegota) : Prop :=
+  preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat ∧
+    (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
+      preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
+    preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
+    ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
+      preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 ∧
+    ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ post : BeaconState preset .pq, post.validators.data = out →
+        post.randaoMixes.elements = pre.randaoMixes.elements →
+        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+          ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
+
 /-- The conditions under which the upgrade from the fork of a state to the next fork succeeds.
 
 They are those of the totality theorem of that upgrade.
@@ -502,19 +518,10 @@ def UpgradeReady (forked : ForkedBeaconState preset) : Prop :=
         PtcDrawable pre (getCurrentEpoch pre + offset.toUInt64)) ∧
       pendingAmount (pre.pendingDeposits (by decide)).data.toList < 2 ^ 64
   | ⟨.glamsterdam, _⟩ => True
-  -- The upgrade to PQ draws the proposers of its epoch and the lookahead on the upgraded state.
-  | ⟨.hegota, pre⟩ =>
-    preset.PTC_SIZE_PQ.toNat ≤ preset.PTC_SIZE.toNat ∧
-      (getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat +
-        preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
-      preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat ∧
-      ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
-        preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64 ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
-        ∀ post : BeaconState preset .pq, post.validators.data = out →
-          post.randaoMixes.elements = pre.randaoMixes.elements →
-          ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-            ProposersDrawable post (getCurrentEpoch pre + offset.toUInt64)
+  -- The upgrade to Izar carries the fields, so it never fails.
+  | ⟨.hegota, _⟩ => True
+  -- The upgrade to PQ reads the Izar state as a Heze state.
+  | ⟨.izar, pre⟩ => UpgradeReadyPq (izarAsHeze pre)
   | _ => False
 
 /-- The upgrade to the next fork succeeds under the conditions of that upgrade. -/
@@ -522,13 +529,15 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
     -- The upgrade to Electra divides by the churn quotient.
     (quotient : forked.fork = .dencun → config.CHURN_LIMIT_QUOTIENT ≠ 0)
     -- The upgrade to PQ adds the unregistered delay to the current epoch.
-    (delayRoom : forked.fork = .hegota → (getCurrentEpoch forked.state).toNat +
+    (delayRoom : forked.fork = .izar → (getCurrentEpoch forked.state).toNat +
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     -- The upgrade to PQ filters the registrations, and computes the builder payments.
     --
     -- It also computes the attesting sets, and carries the departure queues (spec 1747ff569).
-    (pqTotal : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
-      PqUpgradeTotal config pre)
+    --
+    -- It reads the Izar state as a Heze state.
+    (pqTotal : ∀ pre : BeaconState preset .izar, forked = ⟨.izar, pre⟩ →
+      PqUpgradeTotal config (izarAsHeze pre))
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by
   obtain ⟨fork, pre⟩ := forked
   cases fork with
@@ -562,12 +571,18 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
       upgradeToHeze_ok_iff.mpr rfl
     exact ⟨⟨⟨.hegota, upgradeHezeFields config pre⟩, (by decide : Fork.glamsterdam < .hegota)⟩,
       by simp [upgradeNext, ok]⟩
+  -- The upgrade to Izar always succeeds.
   | hegota =>
+    have ok : upgradeToIzar config pre = .ok (upgradeIzarFields config pre) :=
+      upgradeToIzar_ok_iff.mpr rfl
+    exact ⟨⟨⟨.izar, upgradeIzarFields config pre⟩, (by decide : Fork.hegota < .izar)⟩,
+      by simp [upgradeNext, ok]⟩
+  | izar =>
     obtain ⟨ptc, seedRoom, look, slotRoom, -⟩ := ready
     obtain ⟨cap, slots, nextRoom, fits, ring, merged, finalized⟩ := pqTotal pre rfl
     obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) cap slots (delayRoom rfl) ptc
       seedRoom look slotRoom nextRoom fits ring merged finalized
-    exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
+    exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.izar < .pq)⟩, by simp [upgradeNext, ok]⟩
   | _ => exact ready.elim
 
 /-- The upgrades due at a slot succeed, and keep a property, when each due upgrade does.

@@ -44,7 +44,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 The upgrade lowers an exit only to the upgrade epoch, where the validator is then inactive. -/
 theorem upgradeToPq_exitEpoch_of_active_from {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w) {e : Epoch} (late : getCurrentEpoch post ≤ e)
     (active : isActiveValidator w e = true) :
@@ -61,7 +61,7 @@ theorem upgradeToPq_exitEpoch_of_active_from {pre : BeaconState preset .hegota}
 
 The upgrade lowers an exit only to the upgrade epoch, where the validator is then inactive. -/
 theorem upgradeToPq_exitEpoch_of_active {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
     (active : isActiveValidator w (getCurrentEpoch post) = true) :
@@ -72,7 +72,7 @@ theorem upgradeToPq_exitEpoch_of_active {pre : BeaconState preset .hegota}
 
 It is `upgradeToPq_exit_far_of_active` at any epoch from the upgrade epoch on. -/
 theorem upgradeToPq_exit_far_of_active_from {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
@@ -126,7 +126,7 @@ A registered validator has no exit, and the upgrade lowers an unregistered one's
 
 `Run.registeredEligible` and `advanceSlot_registeredEligible` give `eligible` on a reached state. -/
 theorem upgradeToPq_exit_far_of_active {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
@@ -142,7 +142,7 @@ Then no validator booked before the upgrade is active after it.
 
 A booking sets a finite exit, and a finite exit stays set (`Run.exitsFall`). -/
 theorem upgradeToPq_inactive_of_assigned {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :

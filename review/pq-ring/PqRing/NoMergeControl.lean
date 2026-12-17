@@ -31,7 +31,7 @@ open Base Uint64 Serialization.Ssz
 
 /-- After a successful upgrade from BoundaryControl's `heze`, validator 1 keeps balance and exit. -/
 theorem prefix_kept {post : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config BoundaryControl.heze = .ok post) :
     post.balances.data[1]? = some 2048000000000 ∧
       (post.validators.data[1]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
@@ -54,7 +54,7 @@ theorem prefix_kept {post : BeaconState Preset.minimal .pq}
 
 /-- Such an upgrade exists, so `prefix_kept` is not vacuous. -/
 theorem prefix_kept_exists :
-    ∃ post, upgradeToPq BoundaryControl.config BoundaryControl.heze = .ok post ∧
+    ∃ post, upgradeToPqFromHeze BoundaryControl.config BoundaryControl.heze = .ok post ∧
       post.balances.data[1]? = some 2048000000000 ∧
       (post.validators.data[1]?).map (·.exitEpoch) = some FAR_FUTURE_EPOCH := by
   obtain ⟨post, ok⟩ := BoundaryControl.upgradeToPq_heze_ok

@@ -363,7 +363,7 @@ The deposits it keeps stay in order (`computePendingDepositsWith_kept`).
 
 Each keeps its credentials, amount, signature and slot. -/
 theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     balanceSum post = balanceSum pre ∧
       pendingAmount (post.pendingDeposits (by decide)).data.toList +
           pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter

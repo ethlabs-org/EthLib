@@ -169,7 +169,10 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  -- PQ copies the carry of the Heze state into its first state.
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    rfl
+  -- PQ copies the carry of the Izar state, read as a Heze state, into its first state.
   --
   -- The filter and the attesting sets leave it alone.
   · obtain ⟨_, upgraded, rfl⟩ := ok

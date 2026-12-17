@@ -1273,12 +1273,12 @@ private theorem upgradeNext_exitsFall {pre : ForkedBeaconState preset}
     ExitsFall pre.state post.val.state := by
   by_cases beforePq : post.val.fork < .pq
   · exact .of_lifecycle (registryLifecycle_upgradeNext computed beforePq)
-  -- Only the upgrade from Heze reaches PQ.
+  -- Only the upgrade from Izar reaches PQ.
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  case hegota =>
+  case izar =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
     intro index validator found set
@@ -1319,7 +1319,7 @@ private theorem ChainStep.exitsFall {x y : ForkedBeaconState preset}
         ∀ (heze : .hegota ≤ post.fork) (before : post.fork < .pq),
           RegisteredValidatorsEligible post.state ⟨heze, before⟩)
       (fun {_ _} before stepOk => ⟨before.1.trans (upgradeNext_exitsFall stepOk before.2),
-        fun heze early => upgradeNext_registeredEligible stepOk heze early⟩)
+        fun heze early => upgradeNext_registeredEligible stepOk before.2 heze early⟩)
       ⟨.refl _, fun heze early => advanceSlot_registeredEligible slotOk (eligible heze early)⟩
       upgrades
     exact ⟨(advanceSlot_exitsFall slotOk).trans rest.1, rest.2⟩

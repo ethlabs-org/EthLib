@@ -568,9 +568,9 @@ theorem upgradeToPqMerged_attestingSetsWellFormed {pre : BeaconState preset .heg
 
 Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither. -/
 theorem upgradeToPq_attestingSetsWellFormed {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     AttestingSetsWellFormed post := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   have held := upgradeToPqMerged_attestingSetsWellFormed upgraded
@@ -723,11 +723,11 @@ theorem upgradeToPqMergedLookahead_previousSet {pre : BeaconState preset .hegota
 
 The payload timeliness committees that the upgrade draws last write no set. -/
 theorem upgradeToPq_previousSet {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     {attestingSet : AttestingSet preset}
     (read : getAttestingSet post (by decide) (getCurrentEpoch post - 1) = .ok attestingSet) :
     attestingSet = .empty (getCurrentEpoch post - 1) := by
-  unfold upgradeToPq at ok
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded

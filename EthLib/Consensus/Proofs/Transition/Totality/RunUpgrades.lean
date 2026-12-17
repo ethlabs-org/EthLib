@@ -33,7 +33,7 @@ private theorem effectiveBalanceSum_eq_of_validators {fork post : Fork}
 
 /-- At the upgrade to PQ, each effective balance and each balance is that of the filtered state. -/
 private theorem upgradeToPq_reads {config : Config} {pre merged : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (merge : removeUnfinalizedPqRegistrations pre = merged) :
     post.validators.data.size = merged.validators.data.size ∧
       (∀ i : Nat, ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
@@ -67,7 +67,7 @@ The pending deposits keep at most their amounts: the upgrade rewrites keys and r
 
 The registration filter before it keeps the pending consolidations. -/
 theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
       (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
@@ -120,7 +120,7 @@ theorem upgradeToPq_carried {config : Config} {pre : BeaconState preset .hegota}
 
 /-- A successful upgrade to PQ carries the exit balance left to consume. -/
 theorem upgradeToPq_exitBalanceToConsume {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) := by
   obtain ⟨merged, mid, merge, mok, rfl⟩ := upgradeToPq_merged ok
   obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
@@ -147,7 +147,7 @@ theorem upgradeToPq_exitBalanceToConsume {config : Config} {pre : BeaconState pr
 /-- A successful upgrade to PQ keeps the latest block hash, and keeps at most its pending deposits.
 -/
 theorem upgradeToPq_hashAndDeposits {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.latestBlockHash (by decide) = pre.latestBlockHash (by decide) ∧
       (post.pendingDeposits (by decide)).data.size ≤
         (pre.pendingDeposits (by decide)).data.size := by
@@ -201,7 +201,7 @@ private theorem length_le_of_filterMapM_ok {α β ε : Type} {f : α → Except 
 
 They come from the payments of two epochs. It keeps the number of builders. -/
 theorem upgradeToPq_lists {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.latestBlockHeader.slot = pre.latestBlockHeader.slot ∧
       (post.builders (by decide)).data.size = (pre.builders (by decide)).data.size ∧
       (post.builderPendingWithdrawals (by decide)).data.size ≤
@@ -602,12 +602,12 @@ private theorem upgradeToElectra_bounds {pre : BeaconState preset .dencun}
     change activation.toNat = _
     exact activationEq
 
-/-- An upgrade before the one to PQ never raises the sum of the effective balances.
+/-- An upgrade other than the one to PQ never raises the sum of the effective balances.
 
 The upgrade to PQ keeps every effective balance, so it does not raise it either. -/
 private theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState preset}
     {next : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (notHeze : pre.fork ≠ .hegota) (computed : upgradeNext config checks pre = .ok next) :
+    (notHeze : pre.fork ≠ .izar) (computed : upgradeNext config checks pre = .ok next) :
     effectiveBalanceSum next.val.state ≤ effectiveBalanceSum pre.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork
@@ -636,7 +636,12 @@ private theorem upgradeNext_effectiveBalanceSum_le {pre : ForkedBeaconState pres
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact (effectiveBalanceSum_eq_of_validators (upgradeHezeFields_lists state).1).le
-  case hegota => exact absurd rfl notHeze
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact (effectiveBalanceSum_eq_of_validators (upgradeIzarFields_lists state).1).le
+  case izar => exact absurd rfl notHeze
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- Two lists of balances that are the same sequence have the same sum. -/
@@ -759,6 +764,42 @@ private theorem RunBounded.of_carried {fork post : Fork} {state : BeaconState pr
     fun pq => absurd pq notPq, fun pq => absurd pq notPq⟩
   rw [scores later altair] at member
   exact holds.scores altair score member
+
+/-- An Izar state read as a Heze state keeps the bounds of a run. -/
+theorem RunBounded.asHeze {state : BeaconState preset .izar}
+    (holds : RunBounded config start budget elapsed state) :
+    RunBounded config start budget elapsed (izarAsHeze state) :=
+  holds.of_carried (by decide) (Nat.le_of_eq rfl) (Nat.le_of_eq rfl) holds.load holds.exits
+    (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide)
+    (fun _ _ => rfl) (fun _ => by
+      have bound := holds.builderWithdrawals (show Fork.glamsterdam ≤ .izar by decide)
+      simp only [show ¬ Fork.pq ≤ Fork.izar from by decide, ↓reduceIte, Nat.add_zero] at bound
+      exact ⟨bound, holds.builders (show Fork.glamsterdam ≤ .izar by decide)⟩)
+
+/-- A Heze state with other fork versions keeps the bounds of a run. -/
+theorem RunBounded.withVersions {state : BeaconState preset .hegota} (versions : ForkVersions)
+    (holds : RunBounded config start budget elapsed state) :
+    RunBounded config start budget elapsed { state with forkVersions := versions } :=
+  holds.of_carried (by decide) (Nat.le_of_eq rfl) (Nat.le_of_eq rfl) holds.load holds.exits
+    (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide)
+    (fun _ _ => rfl) (fun _ => by
+      have bound := holds.builderWithdrawals (show Fork.glamsterdam ≤ .hegota by decide)
+      simp only [show ¬ Fork.pq ≤ Fork.hegota from by decide, ↓reduceIte, Nat.add_zero] at bound
+      exact ⟨bound, holds.builders (show Fork.glamsterdam ≤ .hegota by decide)⟩)
+
+/-- A Heze state keeps the bounds of a run when it does with other fork versions. -/
+theorem RunBounded.ofVersions {state : BeaconState preset .hegota} {versions : ForkVersions}
+    (holds : RunBounded config start budget elapsed { state with forkVersions := versions }) :
+    RunBounded config start budget elapsed state :=
+  holds.of_carried (by decide) (Nat.le_of_eq rfl) (Nat.le_of_eq rfl) holds.load holds.exits
+    (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+    (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by decide)
+    (fun _ _ => rfl) (fun _ => by
+      have bound := holds.builderWithdrawals (show Fork.glamsterdam ≤ .hegota by decide)
+      simp only [show ¬ Fork.pq ≤ Fork.hegota from by decide, ↓reduceIte, Nat.add_zero] at bound
+      exact ⟨bound, holds.builders (show Fork.glamsterdam ≤ .hegota by decide)⟩)
 
 /-- The upgrade to Altair keeps the bounds, with its inactivity scores at zero. -/
 private theorem RunBounded.of_upgradeToAltair {pre : BeaconState preset .phase0}
@@ -933,7 +974,7 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
     (first : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat ≤
       start.ceilingAt preset budget elapsed)
     (load : registryLoadFactor .pq * registryLoad post ≤ start.load)
-    (ok : upgradeToPq config pre = .ok post) :
+    (ok : upgradeToPqFromHeze config pre = .ok post) :
     RunBounded config start budget elapsed post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   -- The filter of the upgrade keeps every field but the registrations.
@@ -1041,7 +1082,7 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     (computed : upgradeNext config checks pre = .ok next) :
     RunBounded config start budget elapsed next.val.state := by
   have budgeted := covered pre.state holds.effective
-  have effective := fun notHeze : pre.fork ≠ .hegota =>
+  have effective := fun notHeze : pre.fork ≠ .izar =>
     upgradeNext_effectiveBalanceSum_le notHeze computed
   have load := (upgradeNext_weightedRegistryLoad_le computed).trans holds.load
   obtain ⟨fork, state⟩ := pre
@@ -1081,7 +1122,8 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
-    exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl) (effective (by dsimp only; decide)) load holds.exits
+    exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl)
+      (effective (by dsimp only; decide)) load holds.exits
       (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
       (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by dsimp only; decide)
       (fun _ _ => rfl) (fun gloas => by
@@ -1091,11 +1133,28 @@ theorem RunBounded.of_upgradeNext {start : RunStart} {budget elapsed : Nat}
           Nat.add_zero] at bound
         exact ⟨bound,
           holds.builders (Nat.le_refl _)⟩)
-  -- Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither.
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact holds.of_upgradeToPq covered first load upgraded
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact holds.of_carried (by dsimp only; decide) (Nat.le_of_eq rfl)
+      (effective (by dsimp only; decide)) load holds.exits
+      (fun _ _ => rfl) rfl (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl)
+      (fun _ _ => rfl) (fun _ _ => rfl) (fun _ _ => rfl) rfl (by dsimp only; decide)
+      (fun _ _ => rfl) (fun gloas => by
+        simp only [upgradeIzarFields]
+        have bound := holds.builderWithdrawals (show Fork.glamsterdam ≤ .hegota by decide)
+        simp only [show ¬ Fork.pq ≤ Fork.hegota from by decide, ↓reduceIte,
+          Nat.add_zero] at bound
+        exact ⟨bound,
+          holds.builders (show Fork.glamsterdam ≤ .hegota by decide)⟩)
+  -- Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither.
+  --
+  -- It reads the Izar state as a Heze state.
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact holds.asHeze.of_upgradeToPq covered first load upgraded
   all_goals simp only [upgradeNext] at computed; cases computed
 
 /-- The upgrades due at a slot keep the bounds of a run, with the same number of epochs.
@@ -1202,8 +1261,13 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact ⟨Nat.le_of_eq rfl, rfl⟩
-  -- The filter before the upgrade to PQ keeps the balances, and the upgrade carries the rest.
   case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact ⟨Nat.le_of_eq rfl, rfl⟩
+  -- The filter before the upgrade to PQ keeps the balances, and the upgrade carries the rest.
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged upgraded
@@ -1213,11 +1277,14 @@ theorem upgradeNext_supply_le {pre : ForkedBeaconState preset}
       subst merge
       exact Nat.le_refl _
     -- The filter of the upgrade keeps the balances.
-    have balanceEq : balanceSum (removeUnfinalizedPqRegistrations state) = balanceSum state := rfl
+    have balanceEq : balanceSum (removeUnfinalizedPqRegistrations (izarAsHeze state)) =
+        balanceSum state := rfl
     refine ⟨?_, slashedBalanceSum_eq_of_slashings slashings⟩
     dsimp only
     rw [balanceSum_eq_of_data balances, pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
-      pendingDepositSum_of_electra (fork := Fork.hegota) (by decide)]
+      pendingDepositSum_of_electra (fork := Fork.izar) (by decide)]
+    have pendingEq : pendingAmount ((izarAsHeze state).pendingDeposits (by decide)).data.toList =
+        pendingAmount (state.pendingDeposits (by decide)).data.toList := rfl
     omega
   all_goals simp only [upgradeNext] at computed; cases computed
 
@@ -1263,6 +1330,11 @@ theorem upgradeNext_slashings {pre : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
   case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    rfl
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact (upgradeToPq_carried upgraded).2.2.2.2.2.2.2.2

@@ -655,6 +655,8 @@ private theorem upgradeNext_validators {s : ForkedBeaconState preset}
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.hegota < Fork.pectra) early)
   · obtain ⟨_, _, rfl⟩ := ok
+    exact False.elim ((by decide : ¬Fork.izar < Fork.pectra) early)
+  · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim ((by decide : ¬Fork.pq < Fork.pectra) early)
 
 /-- The upgrades before Electra keep the registry. -/

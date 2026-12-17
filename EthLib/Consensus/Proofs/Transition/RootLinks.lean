@@ -89,7 +89,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     obtain ⟨_, _, onboarded⟩ := bind_ok_iff.mp rest
     obtain ⟨⟨_, _, rfl⟩, _⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     rfl
-  case hegota =>
+  case izar =>
     obtain ⟨after, upgraded, rfl⟩ := computed
     -- upgrade_to_pq copies the header, and its filter does not write it.
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
@@ -105,6 +105,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
       obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
       rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+      rfl
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 
 /-- The upgrades due at a slot keep the latest block header. -/

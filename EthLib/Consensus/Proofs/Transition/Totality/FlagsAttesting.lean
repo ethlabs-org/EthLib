@@ -91,7 +91,7 @@ theorem FlagsAttesting.flagsActive_at (holds : FlagsAttesting state) (pq : .pq �
 
 /-- The upgrade to PQ carries both lists of flags, and starts the fork at the current epoch. -/
 private theorem upgradeToPq_flagsFork {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
@@ -133,7 +133,7 @@ theorem FlagsAttesting.of_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (fresh : ∀ flags ∈ (pre.currentEpochParticipation (by decide)).data, flags = 0)
     (started : 0 < (getCurrentEpoch pre).toNat)
-    (computed : upgradeToPq config pre = .ok post) : FlagsAttesting post := by
+    (computed : upgradeToPqFromHeze config pre = .ok post) : FlagsAttesting post := by
   obtain ⟨-, current, forkEpoch, slot⟩ := upgradeToPq_flagsFork computed
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, slot]
@@ -461,10 +461,10 @@ theorem ChainStep.flagsAttesting {forked after : ForkedBeaconState preset}
         obtain ⟨fork, _⟩ := pre
         cases fork <;> first | exact absurd latePre (by dsimp only; decide) |
           simp [upgradeDue, Config.nextFork])
-    -- Only the upgrade from Heze reaches PQ.
+    -- Only the upgrade from Izar reaches PQ.
     obtain ⟨fork, state⟩ := pre
     cases fork
-    case hegota =>
+    case izar =>
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
       obtain ⟨_, upgradedOk, rfl⟩ := stepOk
       obtain ⟨-, -, forkEpoch, slot⟩ := upgradeToPq_flagsFork upgradedOk
