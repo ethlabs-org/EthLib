@@ -27,6 +27,14 @@ pq-orbit-swarm task 525, stage 1. No headline statement changes; the statement c
   - `upgradeDue_izar_of_hegota`, `UpgradesPass.fork_le`, `UpgradesPass.snoc_due`, `UpgradesPass.izar_of`, `processUpgrades_upgradesPass`, `processUpgrades_fork_ne_izar`, `advanceSlotsAcross_fork_ne_izar` and `Run.fork_ne_izar`: with `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, no state of a run from genesis is at Izar;
   - `PqUpgradesDrawEnd.iff_heze`, `PqUpgradesTotal.iff_heze`, `PqUpgradeOkAt.iff_heze`, `PqUpgradesOk.iff_heze`, `DrawsEnd.iff_heze` and `DrawsAtCap.iff_heze`: the run premises at the Izar input are the premises as they were.
 
+### `notify_ptc_messages` drops its unreachable slot 0 check
+
+pq-orbit-swarm task 523, porting pq-orbit b157da784.
+
+- Changed: `Store.notifyPtcMessages` no longer returns the store unchanged at slot 0.
+- Removed: `notifyPtcMessages_of_zero`, which described that branch.
+- New: `validateOnBlock_slot_ne_zero` (`Proofs/ForkChoice/Reachable.lean`): the state after an accepted block is not at slot 0, so `on_block` never reached the removed branch.
+
 ### Each queued partial withdrawal names an activated validator
 
 pq-orbit-swarm task 496, part 1. No existing statement changes.
