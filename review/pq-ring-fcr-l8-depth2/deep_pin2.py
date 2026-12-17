@@ -183,22 +183,41 @@ INFLOW_COEFFICIENT = 3 + 6
 # They hold 803,146 ETH effective and 170.5 ETH above it, at most 1.224 ETH each (task 349).
 # The total bounds any window's excess, in Gwei.
 INFLOW_EXCESS = 170_500_000_000
-# The largest measure of any 41-epoch window of the queue at slot 15,866,634 (task 350), in Gwei.
-INFLOW_OBSERVED_MASS = 18_986_462_064_552
+# The largest measure of any 41-epoch window of the queue at head slot 15,889,347 (task 350),
+# in Gwei, and its number of entries: 537 of the queue's 38,696 unslashed entries.
+INFLOW_OBSERVED_MASS = 19_171_242_847_314
+INFLOW_OBSERVED_ENTRIES = 537
+# `pinDeepAllowance` also charges one upward band per charged entry, at the same coefficient.
+UPWARD_BAND = 5 * GWEI // 4
+# An active source that is not exiting has an effective balance above `EJECTION_BALANCE`, 16 ETH.
+# So a queued entry consumed at least 17 ETH of churn when it was booked.
+MIN_SOURCE = 17 * GWEI
+
+
+def inflow_entries(depth, churn_per_epoch):
+    """The charged entries of a window: its booked churn at 17 ETH each, and the spilled one."""
+    return (depth - 2) * churn_per_epoch * GWEI // MIN_SOURCE + 1
 
 
 def consolidation_inflow(depth, churn_per_epoch, cap=RING_CAP):
     """
-    The deep inflow term `9 * (k * C + cap + excess)` with `k = d - 2`, in Gwei.
+    The deep inflow term `9 * (k * C + cap + excess + band * entries)` with `k = d - 2`, in Gwei.
 
     One consolidation that consumed churn of earlier epochs lands whole, at most the cap.
 
     The excess of the measure over the booked effective stake is the measured one.
+    Each charged entry adds one upward band, its target's hysteresis slack (task 350).
     The steady rows hold no queued consolidation, so it is 0 there.
     It is conditional on the chained-inflow and booking invariant (task 350).
     """
     booked = ((depth - 2) * churn_per_epoch + cap) * GWEI
-    return INFLOW_COEFFICIENT * (booked + INFLOW_EXCESS)
+    bands = UPWARD_BAND * inflow_entries(depth, churn_per_epoch)
+    return INFLOW_COEFFICIENT * (booked + INFLOW_EXCESS + bands)
+
+
+def observed_inflow():
+    """The observed window's term: its measure and one upward band per entry, at `3 + 6`."""
+    return INFLOW_COEFFICIENT * (INFLOW_OBSERVED_MASS + UPWARD_BAND * INFLOW_OBSERVED_ENTRIES)
 
 
 def total(depth, allowance, surcharge, row=0, cap=WIDE_CAP):
@@ -278,7 +297,8 @@ def ring_section(margin):
         f"The deepest depth below the margin: {last}.",
         "",
         "With a consolidation queue, on the same row: the inflow term"
-        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {RING_CAP:,} + excess)`."
+        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {RING_CAP:,} + excess + 1.25 * entries)`,"
+        " with `entries = (d - 2) * C / 17 + 1`, one upward band per charged entry."
         f" C = {reach[0]} ETH is the row's total over 2^16; C = {reach[1]} ETH is the largest"
         " consolidation churn at the capped ring's largest total."
         " The observed column is the mainnet window, as in the section below."
@@ -288,7 +308,7 @@ def ring_section(margin):
         " Margin used |",
         "|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    observed = INFLOW_COEFFICIENT * INFLOW_OBSERVED_MASS
+    observed = observed_inflow()
 
     def churn_term(churn):
         return lambda depth: consolidation_inflow(depth, churn, RING_CAP)
@@ -394,20 +414,23 @@ def main():
     out += [
         "",
         "With a consolidation queue, not a steady row: the Threshold row with the inflow term"
-        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {WIDE_CAP:,} + excess)`."
+        f" `{INFLOW_COEFFICIENT} * ((d - 2) * C + {WIDE_CAP:,} + excess + 1.25 * entries)`."
         " Each source counts at min(max(effective, balance), cap) at the finalized state. No band"
         " bounds the excess over the effective balance, so it is measured:"
         f" {PA.eth(INFLOW_EXCESS)} ETH over the whole mainnet queue at slot 15,862,059."
+        " Each charged entry adds one upward band, 1.25 ETH: a window's entries are its booked"
+        " churn at 17 ETH each, the least effective balance of an active source that is not"
+        " exiting, and the spilled one."
         " C = 192 ETH is the row's total over 2^16; C = 1,024 ETH is the largest PQ"
         f" consolidation churn. The observed column charges {INFLOW_COEFFICIENT} times"
         f" {PA.eth(INFLOW_OBSERVED_MASS)} ETH, the largest measure of a 41-epoch window of the"
-        " queue at slot 15,866,634. The figures are conditional on the chained-inflow and"
-        " booking invariant.",
+        f" queue at head slot 15,889,347, and {INFLOW_OBSERVED_ENTRIES} bands for its entries."
+        " The figures are conditional on the chained-inflow and booking invariant.",
         "",
         "| Depth | C = 192 | Margin used | C = 1,024 | Margin used | Observed | Margin used |",
         "|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    observed = INFLOW_COEFFICIENT * INFLOW_OBSERVED_MASS
+    observed = observed_inflow()
     for depth in (5, 8, 16, 24, 32, 36, 39, 40):
         base = total(depth, parts_allowance, True)
         cells = [consolidation_inflow(depth, c, WIDE_CAP) for c in reach] + [observed]

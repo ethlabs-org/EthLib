@@ -2352,12 +2352,21 @@ It is at most the departed rise, `3 + 6` times the carry at `fin`, and the charg
 
 It adds one upward band per charged consolidation entry.
 
-It adds `3 + 6` times the slashed-proposer charge.
+It adds `3 + 6` times the slashed-proposer charge, read from `b`, the start of the split's epoch.
+
+So the blocks of that epoch before the split count too.
+
+Open obligation (a): B's last end can process a source withdrawable at the call's next epoch.
+
+`pinInflowCutoff` is the call's epoch, for both the mass and the count.
+
+Unless such a target has no positive B weight, B's share needs a cutoff one epoch later.
 
 It is open on this branch; pq-orbit-swarm task 350 proves it (C2), and task 517 takes it. -/
 def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork)
-    (split pulled counted fin : BeaconState preset fork) (voters : Finset ValidatorIndex)
+    (b split pulled counted fin : BeaconState preset fork) (voters : Finset ValidatorIndex)
     (updatesA updatesB : List (BeaconState preset fork))
+    (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩)
     (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : Prop :=
   3 * runA.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters updatesA
@@ -2369,7 +2378,8 @@ def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork)
     ((pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin +
       pinConsolidationInflow (3 + 6) pulled fin +
       (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin +
-      (3 + 6) * (runA.slashedProposerCharge + runB.slashedProposerCharge) : ℕ) : ℤ)
+      (3 + 6) * ((toSplit.append runA).slashedProposerCharge +
+        (toSplit.append runB).slashedProposerCharge) : ℕ) : ℤ)
 
 section Execution
 
@@ -2382,6 +2392,8 @@ variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : Beaco
 /-- **`PinDeepBalanceDriftWithin`, charged for keys slashed after proposing in an end's epoch.**
 
 Its conclusion names two branch runs, from the split to the call and to the counted state.
+
+It also names the run from `b`, the start of the split's epoch, to the split.
 
 It adds `3 + 6` times their `Run.slashedProposerCharge`, the form (ii) of task 350.
 
@@ -2431,9 +2443,11 @@ def PinDeepBalanceDriftWithinCharged (g : ForkedBeaconState preset) (last : ℕ)
     ∀ (postB : Finset ValidatorIndex) (bookedB : ValidatorIndex → ℕ), postB ⊆ departedB →
     (∀ v ∈ postB, pinCohortMember pulled fin v.toNat = false) →
     PinPostBooked config checks toCounted postB bookedB →
-    -- The branch runs whose ends the charge for slashed proposers reads.
-    ∃ (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    -- The branch runs whose ends the slashed-proposer charge reads, from `b`, the epoch's start.
+    ∃ (b : BeaconState preset fork) (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩)
+      (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
       (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
+      b.slot % preset.SLOTS_PER_EPOCH = 0 ∧ getCurrentEpoch b = getCurrentEpoch split ∧
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
           3 * stake (fun v => balanceAt pulled v.toNat) voters +
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
@@ -2449,7 +2463,8 @@ def PinDeepBalanceDriftWithinCharged (g : ForkedBeaconState preset) (last : ℕ)
           3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
           3 * stake (pinPrice split pulled fin) voters +
           pinTurnover pulled pq + pinDeepAllowance config pulled anc fin : ℕ) : ℤ) +
-        (3 + 6) * ((runA.slashedProposerCharge + runB.slashedProposerCharge : ℕ) : ℤ)
+        (3 + 6) * (((toSplit.append runA).slashedProposerCharge +
+          (toSplit.append runB).slashedProposerCharge : ℕ) : ℤ)
 
 end Execution
 

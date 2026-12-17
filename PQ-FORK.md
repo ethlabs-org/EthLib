@@ -5618,18 +5618,20 @@ These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task
 | Capped ring, full core (headline, 2,048 ETH cap) | Term at d40 | d40 used | Deepest depth that fits |
 |---|---:|---:|---:|
 | Steady (no queued consolidation) | 0 | 34.26% | 115 |
-| C = 224 ETH (row total / 2^16) | 96,574.5 ETH | 35.91% | 110 |
-| C = 256 ETH (largest consolidation churn at the ring's largest total) | 107,518.5 ETH | 36.09% | 109 |
-| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 37.17% | 111 |
+| C = 224 ETH (row total / 2^16) | 102,210.75 ETH | 36.00% | 110 |
+| C = 256 ETH (largest consolidation churn at the ring's largest total) | 113,964.75 ETH | 36.20% | 109 |
+| Observed: 9 × (19,171.243 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.436 ETH | 37.30% | 111 |
 
 On the capped ring every deep depth up to `pinDeepLimit` fits on every reading without the rise, so the queue costs no depth there.
+
+**The queue rows include the band per charged entry**, at `3 + 6` and 1.25 ETH each (the row "The deep allowance charges consolidation targets' hysteresis slack, one band per entry"). For a churn row, a window's entries are its booked churn at 17 ETH each, which is the least effective balance of an active source that is not exiting, plus the spilled one: 501 entries at C = 224 and d40. The observed window is the largest 41-epoch window of the mainnet queue at head slot 15,889,347: 19,171.243 ETH in 537 of the queue's 38,696 unslashed entries (`deep_pin2.py`). It replaces the window at slot 15,866,634, whose state the public node no longer serves. The steady rows, with an empty queue, do not change, and no deepest depth moves.
 
 | Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | Deepest depth that fits |
 |---|---:|---:|---:|
 | Steady rows (no queued consolidation) | 0 | 107.61% | 37 |
-| C = 192 ETH (row total / 2^16) | 140,926.5 ETH | 110.41% | 36 |
-| C = 1,024 ETH (largest PQ consolidation churn) | 425,470.5 ETH | 116.06% | 34 |
-| Observed: 9 × 18,986.462 ETH, the largest measure of a 41-epoch window | 170,878.159 ETH | 111.00% | 35 |
+| C = 192 ETH (row total / 2^16) | 145,764 ETH | 110.51% | 36 |
+| C = 1,024 ETH (largest PQ consolidation churn) | 451,221.75 ETH | 116.57% | 34 |
+| Observed: 9 × (19,171.243 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.436 ETH | 111.16% | 35 |
 
 - **Depths on the former 8,192 ETH basis.** From 5f07d0fe8 the steady row already stops at depth 37, and a queue costs at most three more depths there: 36 at C = 192, 35 on today's queue, and 34 at C = 1,024. They affect liveness only.
 - **`pinDeepLimit` stays 40.** On the capped ring every depth up to 40 fits on every row. On the former 8,192 ETH basis the steady row already stops at depth 37, so d40 does not fit there even with no queue. The loss on queue-heavy windows is a range of liveness: the theorem holds at every depth, and the reserve is larger while the queue drains.
@@ -5651,9 +5653,30 @@ new: … + pinConsolidationInflow (3 + 6) state fin
        + (12 + 5) * pinFinIdleFalls state fin
 ```
 
-- **The gap.** `process_pending_consolidations` skips an entry only when its source is slashed, never for its target (`passPendingConsolidations`, `Requests.lean`). A target slashed after its request was accepted is a missed key at the end, so its rise counts in the outside rise. Its effective balance moves by the gain plus its own slack below the upward band. `pinConsolidationInflow` charges only the gain, at the source's mass. Case: a slashed target at `eff + 1.2 ETH` receives 32 ETH, and its effective balance rises by 33 ETH against a 32 ETH charge.
+- **The gap.** `process_pending_consolidations` skips an entry only when its source is slashed, never for its target (`passPendingConsolidations`, `Requests.lean`). A target slashed after its request was accepted is a missed key at the end, so its rise counts in the outside rise. Its effective balance moves by the gain plus its own slack below the upward band. `pinConsolidationInflow` charges only the gain, at the source's mass. For example, by local arithmetic and not as a full-run witness: a slashed target at `eff + 1.2 ETH` that receives 32 ETH has its effective balance rise by 33 ETH, against a 32 ETH charge.
 - **The term.** `pinInflowEntryCount` counts the entries that `pinConsolidationInflow` charges, chosen by the same `pinInflowEntries` (`PinConsolidationInflow.lean`). Each entry has one target, so it adds at most one band of slack, and no new count bound is needed. Option (b), raising `pinDepartedRise`'s count by the same entries, would route the same charge through a second statement and was not ruled.
 - **Cost.** `9 × 1.25 = 11.25 ETH` per charged entry on mainnet. **On the capped ring (the headline basis) it is 0**, because the capped ring holds no pending consolidation at `fin`, as in the other allowance rows. It is also 0 on the steady rows, which charge no entries.
+
+### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: one obligation fixed, one open
+
+**Status: new definition in part 2a of pq-orbit-swarm task 350, with no proof; task 517 takes it, and task 350 proves it (C2). The cross-family review of PR 147 raised both points below.**
+
+```text
+PinDeepOutsideRiseWithin pq b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
+  3 * runA.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightA … then outsideRise deepUp v z w else 0)
+    + 6 * runB.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightB … then outsideRise deepUp v z w else 0)
+  ≤ pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin
+    + pinConsolidationInflow (3 + 6) pulled fin
+    + (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin
+    + (3 + 6) * ((toSplit.append runA).slashedProposerCharge
+        + (toSplit.append runB).slashedProposerCharge)
+```
+
+- **(b) A mid-epoch split: fixed.** The charge reads the run from `b`, the start of the split's epoch, prepended to each branch run (`toSplit`). So a block of that epoch before the split counts, and the quiet-key band lemma starts at `b`, which keeps its bands (`Hysteresis`). `PinDeepBalanceDriftWithinCharged` names the same `b` and `toSplit`, with `b` at an epoch's first slot and in the split's epoch, which the run from genesis reaches (`PinBranchDrift.boundary_of_run`).
+- **(a) B's last end: open.** When the counted state is at the call's epoch plus one, B's last end, at the call's epoch, processes every source withdrawable by the call's epoch plus one. `pinInflowCutoff` is the call's epoch, for both the mass and the count, and the left side has no exception for that end. A target of such a source can have a positive B weight, because the end's epoch is before the counted state's. No term on the right pays its gain and band.
+  - **The amended right side**, which task 517 builds against: B's share reads the cutoff at `counted`, one epoch later. It replaces the two consolidation terms with `3 * (pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin) + 6 * (pinConsolidationInflow 1 counted fin + preset.upwardBand * pinInflowEntryCount counted fin)`.
+  - **Its cost.** The allowance would charge B's six at the cutoff one epoch later, which is a statement change of `pinDeepAllowance` for the owners. On the mainnet queue at head slot 15,889,363, the largest one-epoch slice is 2,398.572 ETH in 13 entries, so the extra charge is at most 6 × (2,398.572 + 13 × 1.25) = 14,488.93 ETH. It is 0 on the capped ring, which holds no queued consolidation.
+  - C2 proves the amended form, under task 350.
 
 ### OPEN: the PQ pin confirms nothing past depth 40
 
@@ -6897,7 +6920,7 @@ jointDrift_le_ends (PQ, split at or after fin, clean held cores, the branches' c
   The tables are indexed by the depth: `fallLastA d` charges `1` at offset `d − 4` and `fallLastB d` at `d − 3`, and `3` before; a shorter branch has no event there, so its last update's end falls under the `3`.
   For `d ≥ 5` the full tables sum to `6 · d − 19` (`fallsLast_eq`), within `pinDeepFalls` (`fallsLast_le`): 11 at depth 5 against its 12, where B's table is `[3, 3, 1, 0]`, and 4 less than `6 · d − 15` from depth 6.
   The rises extras are `PinDeepGeneric.risesExtra_eq`'s `4 · d − 10`.
-- **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` does not fall there.
+- **The end bounds are the caller's.** `EndsCovered` takes, at each end, the keys a caller-chosen `up` covers: their rises past their inflow are at most `restPart` and their falls past their due at most `fallPart`; a weighed key outside `up` falls there by at most its due.
   Task 350 discharges it with its fixed and unfixed end lemmas, and charges the uncovered rises to `pinDepartedRise` and the carry, the inflow to `pinConsolidationInflow (3 + 6)` and the due to `12 · pinDueCaps`.
 - **Still open.** The transport from the branches' weighted ends to the call's parts, the `5 · (d − 1)` repricing of the counted branch's bookings and `EndsCovered` are task 350's.
 
@@ -6974,7 +6997,7 @@ No other term moves.
 
 ### The due keys' idle falls are priced per charged end in `pinDeepAllowance`
 
-**Status: statement change of `pinDeepAllowance`, `pinFinIdleMember` and the deep headlines' `deepDelay`, pq-orbit-swarm task 350, by the integrator's ruling on task 350 (route 2); cross-family review pending with the PR.**
+**Status: statement change of `pinDeepAllowance` and `pinFinIdleMember`, pq-orbit-swarm task 350, by the integrator's ruling on task 350 (route 2); cross-family review pending with the PR. The deep headlines' `deepDelay` changes only with the headline swap, which is not on this branch.**
 
 ```text
 pinDeepAllowance config state ancestor finalizedState, the due term
@@ -6989,12 +7012,12 @@ pinDueCount state fin :=
   ((range state.validators.data.size).filter (pinPartialDueAmount state fin · ≠ 0)).card
 pinFinIdleMember: drops its `!pinDueMember state fin i` and `!pinCohortMember state fin i` conjuncts
 
-deepDelay (the deep headlines' premise, with the headline swap)
+deepDelay (the deep headlines' premise, at the headline swap, not yet on this branch)
 old: pinDeepLimit preset - 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
 new: pinDeepLimit preset ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat
 ```
 
-The `5 * pinDueCaps` repricing part is unchanged. `Run.pinPartialPaid_le_due_of_pq` needs the call's next epoch strictly inside `fin`'s withdrawal delay, so `deepDelay` is now strict; mainnet and minimal still discharge it by `decide`, 40 ≤ 256.
+The `5 * pinDueCaps` repricing part is unchanged. The producer's payment bound (`Run.pinPartialPaid_le_due_of_pq`) needs the call's next epoch strictly inside `fin`'s withdrawal delay. So the headlines' `deepDelay` becomes strict at the swap; mainnet and minimal discharge the strict form by `decide`, 40 ≤ 256. The six headlines on this branch still take the current `deepDelay` and the uncharged deep law.
 
 The cohort is covered too, by the integrator's ruling on task 350:
 
