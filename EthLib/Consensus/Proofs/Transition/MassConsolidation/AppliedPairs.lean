@@ -10,7 +10,7 @@ The merge loop of `process_validator_pq_registrations` checks the source at the 
 
 It reads the pairs of `get_consolidation_targets` in registration order, then queue order.
 
-A pair applies when its target is compounding after the credential switch.
+A pair needs a target with a surviving self-registration, regardless of credential prefix.
 
 Heze checks the target at registration. The upgrade checks the source.
 
@@ -266,28 +266,34 @@ private theorem applyCappedConsolidation_step {thresholds : Std.TreeMap Nat Gwei
     rw [balanceOf_of_getBalance sbOk, minNat,
       UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt (UInt64.not_le.mp below))]
 
-/-- Eligibility reads neither the balances nor the source's updated effective balance. -/
+private theorem eligibleAt_setEffective {s m : BeaconState preset .hegota}
+    {index : ValidatorIndex} {v : Validator} {amount : Gwei}
+    (read : getValidator s index = .ok v)
+    (set : s.setValidator index { v with effectiveBalance := amount } = .ok m) :
+    eligibleAt m = eligibleAt s := by
+  obtain ⟨_, rfl⟩ := setValidator_ok set
+  funext i
+  by_cases same : i = index
+  · subst i
+    simp [eligibleAt, getCurrentEpoch, BeaconState.putValidator, getValidator_eq_ok_iff.mp read]
+  have apart : index.toNat ≠ i.toNat := fun eq => same (UInt64.toNat_inj.mp eq).symm
+  simp [eligibleAt, getCurrentEpoch, BeaconState.putValidator, apart]
+
+/-- Neither balance changes nor either effective balance write changes eligibility. -/
 private theorem eligibleAt_applyUpgradeConsolidation {s m : BeaconState preset .hegota}
     {source target : ValidatorIndex} {amount : Gwei}
     (ok : applyUpgradeConsolidation s source target amount = .ok m) :
     eligibleAt m = eligibleAt s := by
-  obtain ⟨_, _, _, _, inc, dec, read, -, -, set⟩ := applyUpgradeConsolidation_ok ok
+  obtain ⟨_, _, _, _, _, _, _, inc, dec, read, -, -, set, readT, -, setT⟩ :=
+    applyUpgradeConsolidation_ok ok
+  rw [eligibleAt_setEffective readT setT, eligibleAt_setEffective read set]
   obtain ⟨_, set'⟩ := increaseBalance_ok inc
   obtain ⟨_, rfl⟩ := setBalance_ok set'
   unfold decreaseBalance at dec
   simp only [bind_ok_iff] at dec
   obtain ⟨_, -, zero⟩ := dec
   obtain ⟨_, rfl⟩ := setBalance_ok zero
-  obtain ⟨_, rfl⟩ := setValidator_ok set
-  funext i
-  by_cases other : i = source
-  · subst i
-    have old := getValidator_eq_ok_iff.mp read
-    simp only [BeaconState.putBalance] at old
-    simp [eligibleAt, getCurrentEpoch, BeaconState.putValidator, BeaconState.putBalance, old,
-      sourceRecord]
-  have apart : source.toNat ≠ i.toNat := fun same => other (UInt64.toNat_inj.mp same).symm
-  simp [eligibleAt, getCurrentEpoch, BeaconState.putValidator, BeaconState.putBalance, apart]
+  rfl
 
 /-- The pairs of a list of executable transfers. -/
 def transferPairs (acc : List (ValidatorIndex × ValidatorIndex × Gwei)) :
@@ -423,158 +429,45 @@ theorem foldlM_applyCappedConsolidation_eq_cappedSelect {thresholds : Std.TreeMa
 
 /-! ## The pairs of the upgrade -/
 
-/-- `0x01` credentials are not compounding. -/
-private theorem not_compounding_of_eth1 {v : Validator}
-    (eth1 : hasEth1WithdrawalCredential v = true) :
-    hasCompoundingWithdrawalCredential v = false := by
-  simp only [hasEth1WithdrawalCredential, beq_iff_eq] at eth1
-  simp only [hasCompoundingWithdrawalCredential, isCompoundingWithdrawalCredential, eth1,
-    beq_eq_false_iff_ne]
-  decide
-
-/-- The validator at a position after writing one, at that position or another. -/
-private theorem getElem?_setValidator {b b' : BeaconState preset .hegota} {index : ValidatorIndex}
-    {w : Validator} (set : b.setValidator index w = .ok b') (i : Nat) :
-    b'.validators.data[i]? = if index.toNat = i then some w else b.validators.data[i]? := by
-  obtain ⟨inside, rfl⟩ := setValidator_ok set
-  by_cases same : index.toNat = i
-  · subst same; simp [BeaconState.putValidator, inside]
-  · simp [BeaconState.putValidator, same]
-
-/-- **The credential switch keeps every validator's eligibility.**
-
-It writes only credentials and effective balances, so activation and exit epochs stay.
-
-It also keeps the slot, so the epoch that `eligibleAt` reads stays. -/
-theorem eligibleAt_upgradeCredentials {pre creds : BeaconState preset .hegota}
-    {thresholds : Std.TreeMap Nat Gwei} (ok : upgradeCredentials pre = .ok (creds, thresholds)) :
-    eligibleAt creds = eligibleAt pre := by
-  obtain ⟨epochs, slot, -⟩ := upgradeCredentials_invariant (targets := [])
-    (fun b => ∀ j : Nat,
-      (b.validators.data[j]?).map (fun v => (v.activationEpoch, v.slashed)) =
-        (pre.validators.data[j]?).map fun v => (v.activationEpoch, v.slashed))
-    (fun b i v w b' _ held vOk set ⟨⟨wEq, _⟩, _⟩ j => by
-      rw [getValidator_eq_ok_iff] at vOk
-      rw [getElem?_setValidator set j]
-      split
-      · rename_i same
-        subst same
-        rw [← held, vOk]
-        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq]
-        rw [wEq]
-        exact ⟨rfl, rfl⟩
-      · exact held j)
-    (fun _ => rfl) ok
-  funext i
-  have h := epochs i.toNat
-  unfold eligibleAt
-  rw [show getCurrentEpoch creds = getCurrentEpoch pre by simp [getCurrentEpoch, slot]]
-  revert h
-  cases creds.validators.data[i.toNat]? <;> cases pre.validators.data[i.toNat]? <;>
-    simp_all
-
-/-- The first loop over registrations of distinct positions, none of them recorded yet.
-
-It leaves every other position as it was.
-
-It records a registration's position exactly when that validator is compounding after its switch.
--/
+/-- Recording thresholds leaves the state intact and adds exactly the listed positions. -/
 private theorem foldlM_upgradeCredentialsStep_contains :
     ∀ {l : List ValidatorPQRegistration} {b b' : BeaconState preset .hegota}
       {th th' : Std.TreeMap Nat Gwei},
-      (l.map (·.validatorIndex.toNat)).Nodup →
-      (∀ r ∈ l, th.contains r.validatorIndex.toNat = false) →
       l.foldlM upgradeCredentialsStep (b, th) = .ok (b', th') →
-      (∀ i, (∀ r ∈ l, r.validatorIndex.toNat ≠ i) →
-        th'.contains i = th.contains i ∧ b'.validators.data[i]? = b.validators.data[i]?) ∧
-      (∀ r ∈ l, (th'.contains r.validatorIndex.toNat = true ↔
-        ∃ v, b'.validators.data[r.validatorIndex.toNat]? = some v ∧
-          hasCompoundingWithdrawalCredential v = true))
-  | [], b, b', th, th', _, _, ok => by
+      b' = b ∧ ∀ i, th'.contains i = true ↔
+        th.contains i = true ∨ ∃ r ∈ l, r.validatorIndex.toNat = i
+  | [], b, b', th, th', ok => by
     simp only [List.foldlM_nil, pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at ok
     obtain ⟨rfl, rfl⟩ := ok
     simp
-  | r :: rest, b, b', th, th', distinct, fresh, ok => by
+  | r :: rest, b, b', th, th', ok => by
     rw [List.foldlM_cons, bind_ok_iff] at ok
     obtain ⟨⟨b1, th1⟩, step, rest'⟩ := ok
-    have restDistinct := (List.nodup_cons.mp distinct).2
-    have apart : ∀ r' ∈ rest, r'.validatorIndex.toNat ≠ r.validatorIndex.toNat :=
-      fun r' member same => (List.nodup_cons.mp distinct).1 (by
-        simpa [same] using List.mem_map_of_mem (f := fun x : ValidatorPQRegistration =>
-          x.validatorIndex.toNat) member)
-    have freshR := fresh r List.mem_cons_self
-    obtain ⟨v, t, vOk, -, cases⟩ := upgradeCredentialsStep_ok step
-    rw [getValidator_eq_ok_iff] at vOk
-    -- After the step, other positions are as before, and `r`'s is recorded iff compounding.
-    have other : ∀ i, r.validatorIndex.toNat ≠ i →
-        th1.contains i = th.contains i ∧ b1.validators.data[i]? = b.validators.data[i]? := by
-      intro i ne
-      rcases cases with ⟨-, -, rfl, rfl⟩ | ⟨-, switched, kept, rfl⟩
-      · exact ⟨rfl, rfl⟩
-      · refine ⟨?_, ?_⟩
-        · split <;> simp [Std.TreeMap.contains_insert, ne]
-        · cases eth1 : hasEth1WithdrawalCredential v
-          · rw [kept eth1]
-          · rw [getElem?_setValidator (switched eth1)]
-            simp [ne]
-    have own : th1.contains r.validatorIndex.toNat = true ↔
-        ∃ w, b1.validators.data[r.validatorIndex.toNat]? = some w ∧
-          hasCompoundingWithdrawalCredential w = true := by
-      rcases cases with ⟨eth1, -, rfl, rfl⟩ | ⟨-, switched, kept, rfl⟩
-      · simp [freshR, vOk, not_compounding_of_eth1 eth1]
-      · have at1 : b1.validators.data[r.validatorIndex.toNat]? =
-            some (upgradeCompoundingCredentials v) := by
-          cases eth1 : hasEth1WithdrawalCredential v
-          · rw [kept eth1, vOk]
-            simp [upgradeCompoundingCredentials, eth1]
-          · rw [getElem?_setValidator (switched eth1)]
-            simp
-        split <;> simp_all [Std.TreeMap.contains_insert]
-    have freshRest : ∀ r' ∈ rest, th1.contains r'.validatorIndex.toNat = false := fun r' member =>
-      ((other _ (apart r' member).symm).1).trans (fresh r' (List.mem_cons_of_mem r member))
-    obtain ⟨keep, record⟩ := foldlM_upgradeCredentialsStep_contains restDistinct freshRest rest'
-    refine ⟨fun i none => ?_, fun r' member => ?_⟩
-    · obtain ⟨c1, v1⟩ := other i (none r List.mem_cons_self)
-      obtain ⟨c2, v2⟩ := keep i fun r' member => none r' (List.mem_cons_of_mem r member)
-      exact ⟨c2.trans c1, v2.trans v1⟩
-    · rcases List.mem_cons.mp member with rfl | later
-      · obtain ⟨c2, v2⟩ := keep r'.validatorIndex.toNat fun x member => apart x member
-        rw [c2, v2]
-        exact own
-      · exact record r' later
+    simp only [upgradeCredentialsStep, bind_ok_iff, pure, Except.pure, Except.ok.injEq,
+      Prod.mk.injEq] at step
+    obtain ⟨_, -, _, -, rfl, rfl⟩ := step
+    obtain ⟨same, contains⟩ := foldlM_upgradeCredentialsStep_contains rest'
+    refine ⟨same, fun i => ?_⟩
+    rw [contains]
+    simp [Std.TreeMap.contains_insert, or_assoc, or_left_comm, or_comm]
 
-/-- **A target recorded a threshold exactly when it is compounding after the credential switch.**
-
-With distinct owners, the first loop records exactly the positions of some validators.
-
-They keep a self-registration, and have compounding credentials after the loop. -/
-theorem upgradeCredentials_contains_iff {pre creds : BeaconState preset .hegota}
-    {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
-    (ok : upgradeCredentials pre = .ok (creds, thresholds)) (i : Nat) :
-    thresholds.contains i = true ↔
-      (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i) ∧
-        ∃ v, creds.validators.data[i]? = some v ∧ hasCompoundingWithdrawalCredential v = true := by
+/-- The threshold snapshot keeps every validator's eligibility. -/
+theorem eligibleAt_upgradeCredentials {pre creds : BeaconState preset .hegota}
+    {thresholds : Std.TreeMap Nat Gwei} (ok : upgradeCredentials pre = .ok (creds, thresholds)) :
+    eligibleAt creds = eligibleAt pre := by
   unfold upgradeCredentials at ok
   rw [← Array.foldlM_toList] at ok
-  have sub : ((upgradeValidatorRegistrations pre).toList.map (·.validatorIndex)).Sublist
-      ((pre.validatorPqRegistrations (by decide)).data.toList.map (·.validatorIndex)) := by
-    rw [upgradeValidatorRegistrations_eq_filter, Array.toList_filter]
-    exact List.filter_sublist.map _
-  have distinct : ((upgradeValidatorRegistrations pre).toList.map
-      (·.validatorIndex.toNat)).Nodup := by
-    have := List.Pairwise.map (R := fun a b : UInt64 => a ≠ b) (S := fun a b : Nat => a ≠ b)
-      UInt64.toNat (fun a b ne same => ne (UInt64.toNat_inj.mp same)) (sub.nodup owners)
-    simpa [List.map_map, Function.comp_def, List.Nodup] using this
-  obtain ⟨keep, record⟩ := foldlM_upgradeCredentialsStep_contains distinct (by simp) ok
-  by_cases listed : ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i
-  · obtain ⟨r, member, rfl⟩ := listed
-    rw [record r (Array.mem_toList_iff.mpr member)]
-    exact ⟨fun h => ⟨⟨r, member, rfl⟩, h⟩, fun h => h.2⟩
-  · have none : ∀ r ∈ (upgradeValidatorRegistrations pre).toList, r.validatorIndex.toNat ≠ i :=
-      fun r member same => listed ⟨r, Array.mem_toList_iff.mp member, same⟩
-    rw [(keep i none).1]
-    simp only [Std.TreeMap.contains_emptyc, Bool.false_eq_true, false_iff]
-    exact fun h => listed h.1
+  exact congrArg eligibleAt (foldlM_upgradeCredentialsStep_contains ok).1
+
+/-- A threshold exists exactly for the surviving self-registrations. -/
+theorem upgradeCredentials_contains_iff {pre creds : BeaconState preset .hegota}
+    {thresholds : Std.TreeMap Nat Gwei}
+    (ok : upgradeCredentials pre = .ok (creds, thresholds)) (i : Nat) :
+    thresholds.contains i = true ↔
+      ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i := by
+  unfold upgradeCredentials at ok
+  rw [← Array.foldlM_toList] at ok
+  simpa using (foldlM_upgradeCredentialsStep_contains ok).2 i
 
 /-- **Each applied transfer's source is eligible at the Heze epoch.**
 
@@ -582,7 +475,7 @@ The loop applies a pair only when its source is eligible in the state it reads.
 
 A transfer keeps every other validator's eligibility, and never activates its own source.
 
-So a validator eligible in the loop was eligible after the credential switch, which keeps eligibility.
+The threshold snapshot leaves eligibility unchanged.
 
 It needs no premise on owners. -/
 theorem appliedTransfers_eligible {pre : BeaconState preset .hegota}
@@ -624,7 +517,7 @@ The pass applies the transfers that `cappedSelect` applies, in registration orde
 
 The amounts agree too.
 
-Its targets are those that recorded a threshold in the credential switch.
+Its targets are those that recorded a threshold before the first transfer.
 
 Its source is eligible at the Heze epoch.
 
@@ -766,11 +659,11 @@ private theorem appliedConsolidations_eq_pairs (pre : BeaconState preset .hegota
 
 /-- **Applied iff, at the upgrade, with the amount.**
 
-It takes distinct owners, one-hop pairs and a successful pass.
+It takes one-hop pairs and a successful pass.
 
 An eligible pair (S, T) applies with amount `a` exactly when four things hold.
 
-T keeps a self-registration and is compounding after the credential switch.
+T keeps a self-registration.
 
 S is eligible at the Heze epoch.
 
@@ -778,16 +671,14 @@ T's balance, with the amounts applied into it before, is below its fixed thresho
 
 `a` is the fill: S's balance, or T's room below the cap if smaller. -/
 theorem mem_appliedTransfers_iff {pre merged creds : BeaconState preset .hegota}
-    {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
+    {thresholds : Std.TreeMap Nat Gwei}
     (shape : OneHopPairs pre)
     (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     {before after : List (ValidatorIndex × ValidatorIndex)} {source target : ValidatorIndex}
     {a : Nat} (split : getConsolidationTargets pre = before ++ (source, target) :: after) :
     (source, target, a) ∈ (appliedTransfers pre).map transferEvent ↔
-      ((∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = target.toNat) ∧
-          ∃ v, creds.validators.data[target.toNat]? = some v ∧
-            hasCompoundingWithdrawalCredential v = true) ∧
+      (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = target.toNat) ∧
         eligibleAt pre source = true ∧
         balanceOf pre target + inflowOf (cappedSelect (balanceOf pre)
             (fun q => thresholds.contains q.2.toNat && eligibleAt pre q.1)
@@ -800,22 +691,20 @@ theorem mem_appliedTransfers_iff {pre merged creds : BeaconState preset .hegota}
   rw [split] at sources
   rw [appliedTransfers_eq_cappedSelect shape credsOk ok, split,
     mem_cappedSelect_iff (p := (source, target)) _ _ _ sources]
-  simp only [Bool.and_eq_true, upgradeCredentials_contains_iff owners credsOk, and_assoc]
+  simp only [Bool.and_eq_true, upgradeCredentials_contains_iff credsOk, and_assoc]
 
 /-- **Applied iff, at the upgrade.**
 
 The pair (S, T) applies exactly when `mem_appliedTransfers_iff` holds without its amount. -/
 theorem mem_appliedConsolidations_iff {pre merged creds : BeaconState preset .hegota}
-    {thresholds : Std.TreeMap Nat Gwei} (owners : OwnersDistinct pre (by decide))
+    {thresholds : Std.TreeMap Nat Gwei}
     (shape : OneHopPairs pre)
     (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     {before after : List (ValidatorIndex × ValidatorIndex)} {source target : ValidatorIndex}
     (split : getConsolidationTargets pre = before ++ (source, target) :: after) :
     (source, target) ∈ appliedConsolidations pre ↔
-      ((∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = target.toNat) ∧
-          ∃ v, creds.validators.data[target.toNat]? = some v ∧
-            hasCompoundingWithdrawalCredential v = true) ∧
+      (∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = target.toNat) ∧
         eligibleAt pre source = true ∧
         balanceOf pre target + inflowOf (cappedSelect (balanceOf pre)
             (fun q => thresholds.contains q.2.toNat && eligibleAt pre q.1)
@@ -826,10 +715,10 @@ theorem mem_appliedConsolidations_iff {pre merged creds : BeaconState preset .he
     obtain ⟨⟨x, y, a⟩, inList, same⟩ := List.mem_map.mp member
     simp only [Transfer.pair, Prod.mk.injEq] at same
     obtain ⟨rfl, rfl⟩ := same
-    obtain ⟨c1, c2, c3, -⟩ := (mem_appliedTransfers_iff owners shape credsOk ok split).mp inList
+    obtain ⟨c1, c2, c3, -⟩ := (mem_appliedTransfers_iff shape credsOk ok split).mp inList
     exact ⟨c1, c2, c3⟩
   · rintro ⟨c1, c2, c3⟩
-    exact List.mem_map.mpr ⟨_, (mem_appliedTransfers_iff owners shape credsOk ok split).mpr
+    exact List.mem_map.mpr ⟨_, (mem_appliedTransfers_iff shape credsOk ok split).mpr
       ⟨c1, c2, c3, rfl⟩, rfl⟩
 
 /-- **Order corollary for the merge loop.** Take two successful folds from one state.
