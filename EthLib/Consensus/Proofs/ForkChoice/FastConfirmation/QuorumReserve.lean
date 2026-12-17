@@ -2186,6 +2186,8 @@ It adds the consolidations that land before the call's epoch end, `pinConsolidat
 
 Their coefficient `3 + 6` is A's and B's rise maxima at one end (`PinDeepGeneric.riseShared_le`).
 
+Each charged entry's target can also round up by one upward band, at the same `3 + 6`.
+
 The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
     ℕ :=
@@ -2202,6 +2204,7 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
     (3 + 6) * pinDepositCarry finalizedState +
     pinConsolidationInflow (3 + 6) state finalizedState +
+    (3 + 6) * preset.upwardBand * pinInflowEntryCount state finalizedState +
     (12 + 5) * pinFinIdleFalls state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.

@@ -5229,6 +5229,22 @@ On the capped ring every deep depth up to `pinDeepLimit` fits on every reading w
   - withdrawable epochs from 495833 to 497933;
   - a median of 416 ETH moved per epoch.
 
+### The deep allowance charges consolidation targets' hysteresis slack, one band per entry
+
+**Status: statement change, part 2 of pq-orbit-swarm task 350 (the design lead's ruling (a)); the integrator gates it with task 350's other allowance changes.**
+
+```text
+pinDeepAllowance (QuorumReserve.lean)
+old: … + pinConsolidationInflow (3 + 6) state fin + (12 + 5) * pinFinIdleFalls state fin
+new: … + pinConsolidationInflow (3 + 6) state fin
+       + (3 + 6) * preset.upwardBand * pinInflowEntryCount state fin
+       + (12 + 5) * pinFinIdleFalls state fin
+```
+
+- **The gap.** `process_pending_consolidations` skips an entry only when its source is slashed, never for its target (`passPendingConsolidations`, `Requests.lean`). A target slashed after its request was accepted is a missed key at the end, so its rise counts in the outside rise. Its effective balance moves by the gain plus its own slack below the upward band. `pinConsolidationInflow` charges only the gain, at the source's mass. Case: a slashed target at `eff + 1.2 ETH` receives 32 ETH, and its effective balance rises by 33 ETH against a 32 ETH charge.
+- **The term.** `pinInflowEntryCount` counts the entries that `pinConsolidationInflow` charges, chosen by the same `pinInflowEntries` (`PinConsolidationInflow.lean`). Each entry has one target, so it adds at most one band of slack, and no new count bound is needed. Option (b), raising `pinDepartedRise`'s count by the same entries, would route the same charge through a second statement and was not ruled.
+- **Cost.** `9 × 1.25 = 11.25 ETH` per charged entry on mainnet. **On the capped ring (the headline basis) it is 0**, because the capped ring holds no pending consolidation at `fin`, as in the other allowance rows. It is also 0 on the steady rows, which charge no entries.
+
 ### OPEN: the PQ pin confirms nothing past depth 40
 
 Past `pinDeepLimit` the reserve is three times the call's core, so the theorem guarantees nothing there at PQ.
