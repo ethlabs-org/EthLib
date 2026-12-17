@@ -61,8 +61,9 @@ abbrev removeUnfinalizedPqRegistrations (pre : BeaconState preset .hegota) :
 
 /-- PQ `get_validator_pq_registrations`: the self-registrations without a validator's derived key.
 
-A consolidation holds zero PQ data, so only a validator registered for itself gets a key
-(izar/fork.md:164-179 at b73d7584e; pq-orbit-swarm task 526).
+A consolidation holds zero PQ data, so only a self-registered validator gets a key.
+
+Izar does the same (izar/fork.md:164-179 at b73d7584e; pq-orbit-swarm task 526).
 
 A derived key is the XMSS key derived from the BLS key of a validator.
 

@@ -18,8 +18,8 @@ Both theorems fail on the library before the port.
   Validator 0 is compounding, with the same address, and registered: the old merge took it.
   After any successful upgrade, validator 1 keeps its balance of 2048 ETH and has no exit.
   `prefix_kept_exists`: such an upgrade exists.
-- `prefix_request_ignored`: on RegisteredExecutionControl's `heze`, the request is a consolidation
-  naming no validator, so nothing is appended (spec af30c331f).
+- `prefix_request_ignored`: on RegisteredExecutionControl's `heze`, nothing is appended.
+  From spec af30c331f the request is a consolidation, and it names no validator.
   Its data is 32 zero bytes, then a key that no validator holds.
   The old handler refused it, since that key named no registered validator.
 

@@ -141,12 +141,13 @@ instance : SszType ConsolidationRequest :=
 
 /-- From Heze: a request, sent from the withdrawal address, to register PQ data for a validator.
 
-Its encoding is the 150-byte record of the validator predeploy contract (heze/beacon-chain.md:136-151).
+Its encoding is the 150-byte record of the predeploy contract (heze/beacon-chain.md:136-151).
 
 The data has 80 bytes, room for a post-quantum public key and a RANDAO commitment.
 
-If its first 32 bytes are zero, the request is a consolidation into the validator whose key is
-the last 48 bytes (consensus-specs PR 5987, af30c331f). -/
+If its first 32 bytes are zero, it is a consolidation into the validator keyed by the last 48.
+
+consensus-specs PR 5987 (af30c331f) sets this. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress

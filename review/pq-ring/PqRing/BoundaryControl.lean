@@ -88,8 +88,9 @@ Before pq-orbit dcf80de99 this was a consolidation entry into validator 0, which
 
 From that commit it is a registration whose key is these bytes. `NoMergeControl` reads it.
 
-From spec af30c331f the handler stores such a request as a consolidation; this constructed state
-keeps it as a self-registration, the form that the control reads. -/
+From spec af30c331f the handler stores such a request as a consolidation.
+
+This constructed state keeps it as a self-registration, the form that the control reads. -/
 def prefixRegistration : ValidatorPQRegistration :=
   ⟨1, Vector.ofFn fun i : Fin 80 => if i.val < 32 then 0 else 1, 1, 0, 0⟩
 

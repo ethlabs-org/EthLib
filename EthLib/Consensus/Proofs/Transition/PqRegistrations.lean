@@ -233,7 +233,7 @@ private theorem nodup_filter_push_others {α β γ : Type} [BEq γ] [LawfulBEq �
   have member := Array.mem_toList_iff.mp member
   exact fresh kept y member (fun equal => miss y member (by simp [equal])) keptY
 
-/-- A validator in the registry with no assigned exit and execution credentials, at a checked index. -/
+/-- A validator with no assigned exit and execution credentials, at a checked index. -/
 private theorem registeredAt {pos : Fin state.validators.data.size} {idx : UInt64}
     (checked : liftAccessor (liftArith (Uint64.ofNatChecked pos.val)) = .ok idx)
     (stays : (state.validators.data[pos].exitEpoch == FAR_FUTURE_EPOCH) = true)
@@ -288,8 +288,7 @@ theorem mem_writeValidatorPqRegistration {heze : .hegota ≤ fork ∧ fork < .pq
 
 /-- Writing a validator's registration keeps the keys of self-registrations distinct.
 
-This needs that, when the entry is a self-registration, no self-registration of another validator
-has its key. -/
+A self-registration needs a key that no self-registration of another validator holds. -/
 theorem writeValidatorPqRegistration_keys_nodup {heze : .hegota ≤ fork ∧ fork < .pq}
     {registration : ValidatorPQRegistration}
     (distinct : (validatorPqKeys state heze).Nodup)

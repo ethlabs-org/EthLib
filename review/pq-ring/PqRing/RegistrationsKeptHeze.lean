@@ -1607,14 +1607,12 @@ def derivedKeyRegistered (pre : BeaconState preset .hegota) (i : ValidatorIndex)
 
 /-- A registration of `i` at the Heze state is a consolidation into another validator.
 
-From spec af30c331f `getValidatorPqRegistrations` keeps only self-registrations
-(pq-orbit-swarm task 526). -/
+From spec af30c331f `getValidatorPqRegistrations` keeps only self-registrations (task 526). -/
 def consolidationRegistered (pre : BeaconState preset .hegota) (i : ValidatorIndex) : Prop :=
   ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = i ∧
     r.targetIndex ≠ r.validatorIndex
 
-/-- A registered index that the upgrade puts in `L₀` has a late write, a derived key, or a
-consolidation.
+/-- A registered index that the upgrade puts in `L₀` has a late write, derived key or consolidation.
 
 Every other registration survives both filters of the upgrade.
 

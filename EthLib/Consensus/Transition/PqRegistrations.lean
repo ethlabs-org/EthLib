@@ -27,7 +27,7 @@ def pqKey (pqData : PQData) : XMSSPubkey :=
   -- Byte `i` of the key is byte `i` of the data.
   Vector.ofFn fun i => pqData[i.val]
 
-/-- The key of a consolidation's target: the last 48 bytes of the PQ data (heze/beacon-chain.md:663). -/
+/-- A consolidation's target key: the last 48 bytes of the PQ data (heze/beacon-chain.md:662). -/
 def pqTargetPubkey (pqData : PQData) : Cryptography.Bls.BLSPubkey :=
   -- Byte `i` of the key is byte `32 + i` of the data.
   Cryptography.Bls.BLSPubkey.mk (Vector.ofFn fun (i : Fin 48) => pqData[32 + i.val])
@@ -55,11 +55,11 @@ The validator must not have started to exit, and must have execution credentials
 
 The request comes from the address of those credentials.
 
-A registration's key is not registered by another validator, so a validator can rewrite its own entry.
+A registration's key is held by no other validator, so a validator can rewrite its own entry.
 
 A consolidation (spec af30c331f) names another validator, active and registered for itself.
 
-Its threshold is zero, and it stores zero PQ data and the target's index (heze/beacon-chain.md:628-709). -/
+Its threshold is zero, and it stores zero data and the target (heze/beacon-chain.md:628-709). -/
 def processValidatorPqRegistrationRequest (state : BeaconState preset fork)
     (heze : .hegota ≤ fork ∧ fork < .pq) (request : ValidatorPQRegistrationRequest) :
     Except TransitionError (BeaconState preset fork) := do
