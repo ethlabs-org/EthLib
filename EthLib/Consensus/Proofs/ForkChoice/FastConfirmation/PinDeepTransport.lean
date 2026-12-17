@@ -3258,7 +3258,7 @@ open PinDeepJoint in
 /-- **From PQ, a key with positive rise weight on A at an end is active at `pulled` from then.**
 
 Its weight comes from the call's voters, in `pulled`'s current core, or from a later credit on A. -/
-theorem active_later_of_riseWeightA_pos (window : RingWindow preset)
+theorem active_at_pulled_of_riseWeightA_pos (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {split pulled : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
@@ -3276,7 +3276,7 @@ open PinDeepJoint in
 /-- **From PQ, a key with positive rise weight on B at an end is active at `counted` from then.**
 
 Its weight comes from the counted quorum, in a core of `counted`, or from a later credit on B. -/
-theorem active_later_of_riseWeightB_pos (window : RingWindow preset)
+theorem active_at_counted_of_riseWeightB_pos (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
     {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
     {split counted : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
@@ -3379,7 +3379,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_A (window : Ring
   · exact active_or_idle_of_riseWeightA_pos window twoSlots genesis toSplit branch wfPulled holds
       toPulled voting pos
   · obtain ⟨t, from_, later⟩ :=
-      active_later_of_riseWeightA_pos window twoSlots genesis toSplit branch wfPulled voting pos
+      active_at_pulled_of_riseWeightA_pos window twoSlots genesis toSplit branch wfPulled voting pos
     exact not_withdrawable_of_active_later holds toPulled later (UInt64.le_iff_toNat_le.mpr from_)
 
 open PinDeepJoint in
@@ -3442,7 +3442,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_B (window : Ring
   · exact active_or_idle_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted holds
       toCounted pos
   · obtain ⟨t, from_, later⟩ :=
-      active_later_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted pos
+      active_at_counted_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted pos
     exact not_withdrawable_of_active_later holds toCounted later (UInt64.le_iff_toNat_le.mpr from_)
 
 /-- **A run inside one epoch keeps the deposit carry.**
