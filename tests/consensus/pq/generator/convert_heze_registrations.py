@@ -1,24 +1,24 @@
-"""Re-encode the Heze pre-states of the PQ fork cases at the 150-byte registration format.
+"""Re-encode the Heze pre-states of the PQ fork cases at the 150-byte registration format."""
 
-pq-orbit-swarm task 526. The fork cases were generated at pq-orbit eda0e51e7, where a
-`ValidatorPQRegistration` is `(validator_index, pq_data, slot)`. From consensus-specs PR 5987
-(af30c331f) it is `(validator_index, pq_data, target_index, sweep_threshold, slot)`.
-
-Every registration at eda0e51e7 is a self-registration with no threshold, so each becomes
-`target_index = validator_index` and `sweep_threshold = 0`, the record that the handler at
-9950691c4 stores for the same request with a zero threshold. Nothing else in the state changes.
-
-Run it in a checkout of consensus-specs 9950691c4 after `make build`, from
-`tests/core/pyspec`, as `uv run python <this file> <case directory>...`. It reads the field
-layout of the Heze state from that specification and rewrites each `pre.ssz_snappy` in place,
-then checks that the result decodes there.
-"""
+# pq-orbit-swarm task 526. The fork cases were generated at pq-orbit eda0e51e7, where a
+# `ValidatorPQRegistration` is `(validator_index, pq_data, slot)`. From consensus-specs PR 5987
+# (af30c331f) it is `(validator_index, pq_data, target_index, sweep_threshold, slot)`.
+#
+# Every registration at eda0e51e7 is a self-registration with no threshold, so each becomes
+# `target_index = validator_index` and `sweep_threshold = 0`, the record that the handler at
+# 9950691c4 stores for the same request with a zero threshold. Nothing else in the state changes.
+#
+# Run it in a checkout of consensus-specs 9950691c4 after `make build`, from
+# `tests/core/pyspec`, as `uv run python <this file> <case directory>...`. It reads the field
+# layout of the Heze state from that specification and rewrites each `pre.ssz_snappy` in place,
+# then checks that the result decodes there.
 
 import sys
 from pathlib import Path
 
-import snappy
 from eth_consensus_specs.heze import minimal as spec
+
+import snappy
 
 OLD_RECORD = 8 + 80 + 8
 FIELD = "validator_pq_registrations"
@@ -45,7 +45,7 @@ def convert_state(data: bytes) -> bytes:
             parts.append((name, data[pos : pos + size]))
             pos += size
     ends = [o for _, o in offsets[1:]] + [len(data)]
-    variable = {name: data[o:e] for (name, o), e in zip(offsets, ends)}
+    variable = {name: data[o:e] for (name, o), e in zip(offsets, ends, strict=True)}
     old = variable[FIELD]
     assert len(old) % OLD_RECORD == 0, "registrations are not 96-byte records"
     variable[FIELD] = b"".join(

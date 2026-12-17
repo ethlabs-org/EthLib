@@ -2,7 +2,7 @@ import PqRing.BoundaryControl
 import PqRing.RegisteredExecutionControl
 
 /-!
-# Control: the upgrade to PQ merges no registration, and Heze accepts prefix data as a key
+# Control: the upgrade to PQ merges no registration, and Heze ignores a request with no target
 
 Control for pq-orbit dcf80de99, which removes the mass consolidation (pq-orbit-swarm task 391).
 
