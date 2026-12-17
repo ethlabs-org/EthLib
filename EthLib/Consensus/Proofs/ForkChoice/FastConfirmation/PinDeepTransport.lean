@@ -2014,4 +2014,50 @@ theorem _root_.EthLib.Consensus.Run.crossSum_add_carry_le {x y : ForkedBeaconSta
       simp only [crossing, ↓reduceIte, Nat.add_zero]
       omega
 
+open PinDeepJoint in
+/-- **From PQ, an end's gated outside rise and the carry it leaves fit its slack, carry and churn.**
+
+It is `gatedOutsideRise_le_carry` at an end that a run from genesis reaches.
+
+The queue's sources have assigned exits there, and the end moves the epoch on by one. -/
+theorem gatedOutsideRise_end_le_carry {g w : ForkedBeaconState preset}
+    {z : BeaconState preset .pq} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g ⟨.pq, z⟩)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (crossing : getCurrentEpoch z < getCurrentEpoch w.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (room : (activityFixedEpoch z).toNat < 2 ^ 64 - 1)
+    (U : Finset ValidatorIndex) (ρ : ValidatorIndex → ℤ)
+    (activeOrIdle : ∀ v ∈ U, 0 < ρ v → isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (held : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
+      old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1) :
+    let M := U.filter fun v => 0 < (if 0 < ρ v then outsideRise deepUp v ⟨.pq, z⟩ w else 0)
+    ∑ v ∈ U, (if 0 < ρ v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) + fundingCarry w ≤
+      ∑ v ∈ M, (actualBalanceAt ⟨.pq, z⟩ v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat) +
+        ∑ v ∈ M, ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then
+            consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum +
+        fundingCarry ⟨.pq, z⟩ + depositChurnCap config Fork.pq := by
+  dsimp only
+  have next : (getCurrentEpoch w.state).toNat = (getCurrentEpoch z).toNat + 1 := by
+    have step := (Step.slot ok).chainStep.epoch_le_succ
+    have cross := UInt64.lt_iff_toNat_lt.mp crossing
+    dsimp only at step
+    omega
+  have sources : ∀ (electra : .pectra ≤ Fork.pq),
+      ∀ c ∈ (z.pendingConsolidations electra).data.toList,
+        ∃ u, z.validators.data[c.sourceIndex.toNat]? = some u ∧ u.exitEpoch ≠ FAR_FUTURE_EPOCH :=
+    fun electra c member => by
+      obtain ⟨u, read, -, -, set⟩ :=
+        (history.pendingConsolidation_invariant genesis electra delay fun _ => delays).2 c member
+      exact ⟨u, read, set⟩
+  have bound := gatedOutsideRise_le_carry genesis history ok delay next lookahead sources room U ρ
+    activeOrIdle held
+  simp only [fundingCarry, show Fork.pectra ≤ Fork.pq from by decide, ↓reduceDIte] at bound ⊢
+  omega
+
 end EthLib.Consensus.Models.Network
