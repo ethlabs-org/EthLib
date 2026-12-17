@@ -2,10 +2,8 @@ module
 
 public import EthLib.Consensus.Transition.Requests
 public import EthLib.Consensus.Transition.EpochUpdates
+import Mathlib.Data.List.Sort
 -- The kernel evaluates the request and the passes, so it reads the bodies of these definitions.
-import all Init.Data.Array.Basic
-import all Init.Data.List.Sort.Basic
-import all EthLib.Base.Sort
 import all EthLib.Consensus.Accessors
 import all EthLib.Consensus.Churn
 import all EthLib.Consensus.Mutators
@@ -150,6 +148,45 @@ def start : BeaconState Preset.minimal .pq where
   attestingSets := fun _ => Vector.replicate 3 attestingSet
   coreEntryBalance := fun _ => 0
 
+/-! ### Exposed forms of the sort and the zip
+
+The kernel cannot read the bodies of `Array.zip` and `List.mergeSort` here.
+
+So the proofs rewrite the reads that use them into exposed forms first. -/
+
+/-- Insert into a sorted list, before the first larger element: Mathlib's `orderedInsert`. -/
+def insertSorted (a : UInt64) : List UInt64 → List UInt64
+  | [] => [a]
+  | b :: l => if a ≤ b then a :: b :: l else b :: insertSorted a l
+
+/-- Insertion sort by `insertSorted`: Mathlib's `insertionSort`. -/
+def sortIndices (l : List UInt64) : List UInt64 :=
+  l.foldr insertSorted []
+
+/-- The members of an attesting set, sorted by insertion. -/
+theorem members_eq_sortIndices {preset : Preset} (set : AttestingSet preset) :
+    set.members = sortIndices (set.core.data.toList ++ set.orbit.data.toList) := by
+  have insert : ∀ (a : UInt64) l, insertSorted a l = l.orderedInsert (· ≤ ·) a := by
+    intro a l
+    induction l with
+    | nil => simp only [insertSorted, List.orderedInsert_nil]
+    | cons b l ih => simp only [insertSorted, List.orderedInsert_cons, ih]
+  have sorted : ∀ l, sortIndices l = l.insertionSort (· ≤ ·) := by
+    intro l
+    induction l with
+    | nil => simp only [sortIndices, List.foldr_nil, List.insertionSort_nil]
+    | cons a l ih =>
+      simp only [sortIndices, List.foldr_cons, List.insertionSort_cons] at ih ⊢
+      rw [insert, ih]
+  rw [AttestingSet.members, Base.mergeSort_eq, sorted, List.mergeSort_eq_insertionSort]
+
+/-- The marked sum reads the zip as `zipWith`, which the kernel can reduce. -/
+theorem sumMarked_eq_zipWith (validators : Array Validator) (marked : Array Bool) :
+    sumMarked validators marked = (Array.zipWith Prod.mk validators marked).foldl
+      (fun sum (validator, mark) => if mark then sum + validator.effectiveBalance.toNat else sum)
+        0 := by
+  rw [sumMarked, Array.zip_eq_zipWith]
+
 /-- The request that consolidates position `i` into position `i + 1`; position 8 is `T`. -/
 def request (i : Nat) : ConsolidationRequest :=
   ⟨Vector.replicate 20 0, key i, key (i + 1)⟩
@@ -176,6 +213,8 @@ def eth (s : BeaconState Preset.minimal .pq) : List Nat :=
 /-- **The consolidation churn of the state is 256 ETH**, above `MIN_ACTIVATION_BALANCE`. -/
 theorem churn_minimal :
     (getConsolidationChurnLimit Config.minimal start).toOption = some (ether 256) := by
+  simp only [getConsolidationChurnLimit, getTotalActiveBalance, getTotalBalance,
+    getActiveValidatorIndicesChecked, members_eq_sortIndices, sumMarked_eq_zipWith]
   decide +kernel
 
 /-- **Each source books only its own 256 ETH.**
@@ -199,6 +238,10 @@ theorem booked_minimal :
     (booked.map fun s => ((s.consolidationBalanceToConsume (by decide)).toNat,
       (s.earliestConsolidationEpoch (by decide)).toNat)).toOption = some (0, 112) ∧
     (booked.map eth).toOption = some [256, 256, 256, 256, 256, 256, 256, 256, 2048] := by
+  simp only [booked, processConsolidationRequest, queueConsolidation,
+    computeConsolidationEpochAndUpdateChurn, getConsolidationChurnLimit, getTotalActiveBalance,
+    getTotalBalance, getActiveValidatorIndicesChecked, members_eq_sortIndices,
+    sumMarked_eq_zipWith, findValidatorByPubkey, Array.findFinIdx?_eq_pmap_findIdx?]
   decide +kernel
 
 /-- **Each source moves its inflow and its own balance, and `T` receives the sum.**
@@ -215,6 +258,10 @@ theorem passes_minimal :
         some [0, 0, 0, 0, 0, 0, 1792, 256, 2048],
         some [0, 0, 0, 0, 0, 0, 0, 2048, 2048],
         some [0, 0, 0, 0, 0, 0, 0, 0, 4096]] := by
+  simp only [afterPasses, passAt, booked, processConsolidationRequest, queueConsolidation,
+    computeConsolidationEpochAndUpdateChurn, getConsolidationChurnLimit, getTotalActiveBalance,
+    getTotalBalance, getActiveValidatorIndicesChecked, members_eq_sortIndices,
+    sumMarked_eq_zipWith, findValidatorByPubkey, Array.findFinIdx?_eq_pmap_findIdx?]
   decide +kernel
 
 /-- **The chain moves 9,216 ETH against the 2,048 ETH its sources book.**
@@ -224,6 +271,10 @@ theorem moved_booked_minimal :
     (List.range 8).map (fun k => ((afterPasses k).map fun s => (eth s)[k]!).toOption) =
       [some 256, some 512, some 768, some 1024, some 1280, some 1536, some 1792, some 2048] ∧
     256 + 512 + 768 + 1024 + 1280 + 1536 + 1792 + 2048 = 9216 ∧ 8 * 256 = 2048 := by
+  simp only [afterPasses, passAt, booked, processConsolidationRequest, queueConsolidation,
+    computeConsolidationEpochAndUpdateChurn, getConsolidationChurnLimit, getTotalActiveBalance,
+    getTotalBalance, getActiveValidatorIndicesChecked, members_eq_sortIndices,
+    sumMarked_eq_zipWith, findValidatorByPubkey, Array.findFinIdx?_eq_pmap_findIdx?]
   decide +kernel
 
 end EthLib.Consensus.ConsolidationChain
