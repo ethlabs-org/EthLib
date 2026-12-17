@@ -1622,4 +1622,15 @@ theorem _root_.EthLib.Consensus.Run.endAmount_eq_crossSum {x y : ForkedBeaconSta
         cases eq
       · simp
 
+/-- After `fin`'s epoch, a key's gated idle fall at an end is at most its fall that `fin` gates. -/
+theorem gatedIdleFall_le_finIdleFall {fin : BeaconState preset .pq} {v : ValidatorIndex}
+    {z w : ForkedBeaconState preset} (later : getCurrentEpoch fin < getCurrentEpoch z.state) :
+    gatedIdleFall v z w ≤ finIdleFall fin v z w := by
+  unfold gatedIdleFall finIdleFall
+  split
+  · rename_i gate
+    have both := And.intro later gate.2
+    simp only [both, true_and, ↓reduceIte, le_refl]
+  · exact Nat.zero_le _
+
 end EthLib.Consensus.Models.Network
