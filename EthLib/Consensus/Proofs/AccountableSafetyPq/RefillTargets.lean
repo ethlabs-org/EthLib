@@ -89,9 +89,13 @@ One is its consolidation credits.
 
 The other is the rest of its headroom form: headroom at `x`, penalties, partials, opening deficit.
 
-It is 0 only when the key has no headroom and no opening deficit at `x`.
+No consolidation credit to the position suffices for it to be 0.
 
-It also needs no penalty and no partial on the tail; that is a label, not a protocol fact. -/
+Even with positive credits, it is 0 if the other price is 0.
+
+That needs no headroom and no opening deficit at `x`, and no penalty and no partial on the tail.
+
+Starting at the compounding cap alone does not force 0. -/
 noncomputable def consolidationMinAt (x : ForkedBeaconState preset) (i : Nat)
     (events : List (BalanceEvent preset)) : Nat :=
   min (consolidationCreditsAt i events)

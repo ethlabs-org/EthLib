@@ -11,7 +11,8 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The refill row is tied to a run, with block rewards priced and consolidations read by target (pq-orbit-swarm task 516)
 
-**Status: proved, with no new premise. Two premises of the narrowed row are stronger forms of the refill bound's, with the same values.**
+**Status: proved. The refill row keeps its premises; the narrowed row strengthens `floor` and `uplift`.**
+The stronger quantifiers carry the same values but do not follow from the refill bound's premises.
 `Run.balanceChargesMinNoPartials_le_refillRow` and `Run.balanceChargesMinNoPartials_le_narrowRow` (`AccountableSafetyPq/RefillTargets.lean`) tie task 515's row to a run at mainnet, as task 501 did for task 494.
 No existing statement changes.
 
@@ -26,8 +27,9 @@ The sound form is a per-key minimum on the consolidation term only, `consolidati
 - the smaller of the key's consolidation credits and the rest of its headroom form: its headroom at `x`, its penalties, its partials and its opening deficit at `x`;
 - `riseMinAt_add_consolidations_le` proves it for a key whose cap is the compounding cap at `x`, which then stays (`capAt_eq_of_max`), so the headroom form charges no credits and no conversion excess.
 
-It is 0 only when the key has no headroom and no opening deficit at `x` and takes no penalty and no partial on the tail.
-That is a label, not a protocol fact, so the minimum stays observed in `D`.
+No consolidation credit to the position suffices for the minimum to be 0.
+Even with positive credits, it is 0 if the headroom and the opening deficit at `x` and the penalties and partials on the tail are all 0.
+Starting at the compounding cap alone does not force 0, and neither condition is a protocol fact, so the minimum stays observed in `D`.
 Pricing it by its penalties would cost up to about 18,447 ETH of the doubled allowance at W = 860, and its partials would weigh a fifth time against the joint counter's 4; that belongs to the rise-weight line.
 
 ### What D keeps
