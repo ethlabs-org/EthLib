@@ -30,6 +30,27 @@ The cases stay as known answers.
 - `leaf_with_bit_16_set`, `leaf_with_bit_31_set` and the valid leaves of a key over a range: `SingleTree.decodeSignature_encodeSignature`; the round trip covers decoding all 32 bits; the vectors exercise their use in verification.
 - The valid cases: `SingleTree.verify_sign`, which is completeness only.
 
+## Heze consolidation registrations at 9950691c4
+
+`minimal/heze/operations/validator_pq_registration_request/` comes from ethlabs-org/consensus-specs (Heze consolidation registrations) at `9950691c45feacf496351dd5f2710cb014d21669` (pq-orbit-swarm task 526).
+That commit carries consensus-specs PR 5987: the 150-byte request with a sweep threshold, the record's target and threshold, and consolidations encoded as 32 zero bytes and the target's key.
+The family `pq-reftests` runs each case's request through EthLib's handler and compares the exact post-state.
+In a checkout of it, after `make build`, in `tests/core/pyspec/eth_consensus_specs/test`:
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -p no:cacheprovider --preset=minimal --fork=heze \
+  --reftests --reftests-output="$REF" heze/block_processing/test_process_validator_pq_registration_request.py
+```
+
+All 52 tests pass and write their cases.
+The three `builder_pq_registration_request` cases are byte-identical at this commit.
+
+The sixteen cases of `minimal/pq/fork/fork/` keep their generation pins, but their Heze `pre.ssz_snappy` held the earlier 96-byte registration record.
+The pin's PQ fork runs through Izar, so they cannot be regenerated there.
+`generator/convert_heze_registrations.py` re-encodes each registration as a self-registration with a zero threshold, which is what the handler at `9950691c4` stores for the same request, and changes no other byte of the state.
+Run it in a checkout of `9950691c4` after `make build`, from `tests/core/pyspec`, on the sixteen case directories; each result decodes there.
+Every `post.ssz_snappy` is unchanged, and every case still agrees.
+
 ## Regenerated at 160-bit leanXMSS
 
 Every case that pq-orbit-swarm task 452 regenerated here, PQ and Heze, comes from pq-orbit `eda0e51e7ff0411b57e2947a285225c4f5ad059a` with `py-lean-pq` `0.24.0b1`, the version its `pyproject.toml` pins.
