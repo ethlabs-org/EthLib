@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
+public import EthLib.Consensus.Transition.EpochPending
 import Std.Data.TreeMap.Lemmas
 
 /-!
@@ -9,15 +10,17 @@ import Std.Data.TreeMap.Lemmas
 
 `compute_pending_deposits` rewrites the key of each pending deposit for a validator.
 
-It drops a deposit for no validator that names an XMSS key, as at 9b46ad6ce (fork.md:398–422).
-
-d6491af02 (fork.md:373–404) keeps that deposit; this branch follows pq-ring's port of 9b46ad6ce.
+It drops a deposit for no validator that names an XMSS key (izar/fork.md:328–353 at pq-orbit
+9950691c).
 
 The upgrade keeps pending partial withdrawals and clears pending consolidations.
 
 After the upgrade, applying a rewritten deposit is a checked raise of its first holder's balance.
 
-That needs a unique lookup, and says nothing of when or whether the deposit is processed.
+That needs a unique lookup.
+
+A deposit that reaches an unregistered validator finds it exiting and withdrawable at its date:
+`F + delay` if unslashed, its old epoch if slashed.
 -/
 
 @[expose] public section
@@ -294,7 +297,8 @@ Distinct owners and queue exclusion rule out a self-registration of the source.
 
 So the upgrade's PQ data of the source is none whether its pair applies or not.
 
-At 60f972c2b a skipped source is unregistered (fork.md :141–146), so it holds its derived key.
+At pq-orbit 9950691c a skipped source is unregistered (izar/fork.md:143–148), so it holds its
+derived key.
 
 An applied source holds it too, since moving its balance writes no key.
 
@@ -493,6 +497,43 @@ theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : S
   refine ⟨apart, found, ?_⟩
   rw [credited, ofNatChecked_toNat]
   simp only [liftArith, Except.mapError, bind, Except.bind]
+
+/-! ## The date that a deposit reads after the upgrade -/
+
+/-- After a successful upgrade a deposit that reaches an unregistered validator reads its new dates.
+
+The validator exits, at `F` at the latest.
+
+It is withdrawn at `next` when its withdrawable epoch is below `next`.
+
+That epoch is its old one if slashed, and else `F + delay`, even when the old one is earlier.
+
+So the pending-deposit pass postpones such a deposit until that date, as for status
+`(true, false)`.
+
+`lookup` assumes that the deposit reaches index `i`. -/
+theorem upgradeToPq_depositTargetStatus {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : ValidatorIndex}
+    (inRange : i.toNat < pre.validators.data.size) (unregistered : registeredAt pre i.toNat = false)
+    {pubkey : BLSPubkey} {withdrawalCredentials : Bytes32}
+    (lookup : depositTargetPosition post pubkey withdrawalCredentials = some i.toNat)
+    (next : Epoch) :
+    depositTargetStatus post next pubkey withdrawalCredentials =
+      .ok (true, decide ((if pre.validators.data[i.toNat].slashed then
+          pre.validators.data[i.toNat].withdrawableEpoch.toNat
+        else (getCurrentEpoch pre).toNat +
+          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) < next.toNat)) := by
+  obtain ⟨w, found, exit, date⟩ := upgradeToPq_epochs_of_unregistered ok inRange unregistered
+  have read : getValidator post i = .ok w := getValidator_eq_ok_iff.mpr found
+  -- The exit is at most `F`, and `F + 1` fits in 64 bits.
+  have finite : w.exitEpoch < FAR_FUTURE_EPOCH := by
+    rw [UInt64.lt_iff_toNat_lt, exit]
+    have := upgradeToPq_epoch_lt ok
+    change _ < 2 ^ 64 - 1
+    omega
+  simp only [depositTargetStatus, lookup, Uint64.ofNatChecked_toNat, liftArith, Except.mapError,
+    bind, Except.bind, read, pure, Except.pure, UInt64.lt_iff_toNat_lt, date,
+    decide_eq_true (UInt64.lt_iff_toNat_lt.mp finite)]
 
 /-! ## The other queues -/
 
