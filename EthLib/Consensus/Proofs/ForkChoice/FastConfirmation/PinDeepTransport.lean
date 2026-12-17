@@ -2738,7 +2738,7 @@ It assumes the band covers what the switching block pays the key after the clip.
 
 For a key absent from `c`, it assumes no block of the epoch funds it before `z`.
 
-It is open here: the follow-up of pq-orbit-swarm task 350 proves it.
+It is open here: pq-orbit-swarm task 532, the follow-up of task 350, proves it.
 
 That task moves `actualBalanceAt_le_of_converted` to a module that `ForkChoice` may import. -/
 def PinSwitchClip (x z : ForkedBeaconState preset) : Prop :=
