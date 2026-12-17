@@ -175,6 +175,20 @@ No arithmetic row changes. Old → new: no existing statement changes.
   - **On the capped ring, a chain moves more than it books only through keys below the cap.** A capped intermediate books its cap and moves at most its cap, so it moves at most what it booked. Moved exceeds booked only through keys whose effective balance fell below the cap, and the falls (F) already charge those falls. So at the capped reference state the entries term may be far smaller than `(carry + churn) / p`. The rows stay as decided: a sharper row needs a lemma that bounds each entry's move by its booking plus its charged fall, which is not proved.
   - The headline reads the headroom form, so the consolidation credits enter only these credit-form rows, not the partial rows above.
 
+## The consolidation chain, requested through payloads (pq-orbit-swarm task 511)
+
+**Status: a control.** `ConsolidationChain.payloads_minimal` and `payloads_moved_minimal` ([ConsolidationChainBlocks](EthLib/Consensus/Proofs/Transition/ConsolidationChainBlocks.lean)) run task 495's eight-hop chain with each request carried in a payload. It is the same constructed minimal PQ state, not a run from genesis. Neither witness of this entry is a full PQ run: this one is the PQ payload path followed by the two passes, and the other is an Electra pyspec test over whole epochs.
+
+- **The acceptance path.** The eight requests come in four payloads of two, at slots 801 to 804 of epoch 100. `MAX_CONSOLIDATION_REQUESTS_PER_PAYLOAD` is 2 on minimal, and the list type of `ExecutionRequests` holds that bound. Each payload applies through `applyParentExecutionPayload`, which settles the parent's payment and runs `process_consolidation_request` on each request. Every request is accepted before any pending consolidation is processed. A source that a pending consolidation targets is still active and not exiting when it requests. The block's bid, signatures and other operations are not run.
+- **The result.** The payloads book the chain as the direct requests do: exits at epochs 105 to 112, withdrawable from 361 to 368, and the eight consolidations queued in order. The passes then move 256, 512, …, 2,048 ETH, 9,216 ETH against 2,048 ETH booked, and `T` ends at 4,096 ETH.
+- **The epoch.** The control runs the two passes of `ConsolidationChain` at each epoch: `process_pending_consolidations`, then `process_effective_balance_updates`. That is their order in PQ `process_epoch` at pq-orbit ca2ef0242, which `processEpochAltair` ports. Between them only `process_builder_pending_payments` runs, and it pays builders, not validators. The steps before them, rewards, penalties, registry updates and slashings, are not run. One PQ epoch crossing in the kernel takes 22.8 GiB (`EpochCrossingControl`), so nine are out of reach here.
+- **Whole epochs, at Electra, in pyspec.** consensus-specs `ethlabs-org` work/511-consolidation-chain@bd7b7aa467ec2e72a2f8281ed79608f44a0b1fc0 adds `test_pending_consolidation_chain_moves_more_than_booked`, the same chain on the minimal preset. It sends the eight requests in four blocks of two within one epoch. It then moves `state.slot` to the epoch before the first source is withdrawable. From there it runs whole Electra epochs, each split around the consolidation pass so that it reads each source's balance before its pass. The test asserts:
+
+  - a consolidation churn of 247 ETH, above `MIN_ACTIVATION_BALANCE` and at most a source's 256 ETH;
+  - the eight pairs in order in the queue, and increasing exit epochs;
+  - eight moves of 256, 512, 768, 1,024, 1,280, 1,536, 1,791 and 2,047 ETH;
+  - their sum of 9,214 ETH, against the 2,048 ETH booked.
+
 ## The partial withdrawals of a tail from PQ are tied to the run and priced by the exit churn (pq-orbit-swarm task 495, part 1)
 
 **Status: proved, for runs from PQ. The partial withdrawals that a tail pays are at most the due entries of the queue at `x`, the exit carry at `x`, and `exitCap` per epoch through `C − MIN_VALIDATOR_WITHDRAWABILITY_DELAY`. No existing statement changes. The consolidation credits and the mainnet rows are part 2.**

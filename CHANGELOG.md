@@ -28,6 +28,12 @@ pq-orbit-swarm task 505. No existing statement changes.
   - Rows: `rewardRowMainnet`, `perKeyMinRowMainnet`, `perKeyMinRow_zero`, `depositChurnCap_pq_mainnet`, `perKeyMinRow_noGain_mainnet`, `rewardRowMainnet_values` and `flagRowMainnet_rest_values`; the sensitivity rows `perKeyMinRowSensitivity_mainnet` and `perKeyMinCrossoverSensitivity_mainnet` assume the pools at 0.
   - Consolidation revisit: `perKeyCreditsRowBookedMainnet`, `perKeyCreditsRowMainnet`, `perKeyCreditsRowBooked_mainnet` and `perKeyCreditsRow_mainnet`: lower bounds on the price with every recent key by credits and the deposit pool, which give no share from 552 (booked churn) and from 273 (entries' cap), nor at W = 860; task 495's proved row (594) stays the ceiling. These rows do not discharge the joint rows' assumption that the rises carry no partial price.
 
+### The consolidation chain, requested through payloads
+
+pq-orbit-swarm task 511. No existing public statement changes.
+
+- New module `Proofs/Transition/ConsolidationChainBlocks.lean`: `ConsolidationChain.payload`, `payloads`, `afterPayloadPasses`, `payloads_minimal` and `payloads_moved_minimal`. Task 495's chain with its eight requests in four payloads of two through `applyParentExecutionPayload`. This is the PQ payload path followed by the two passes, not a full PQ run. A separate Electra pyspec test over whole epochs, on `ethlabs-org` consensus-specs work/511-consolidation-chain@bd7b7aa46, asserts 247 ETH of churn and 9,214 ETH moved against 2,048 ETH booked.
+
 ### The tail balance charges from PQ with the partial withdrawals priced
 
 pq-orbit-swarm task 495, part 2. No existing public statement changes.
