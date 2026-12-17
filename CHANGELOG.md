@@ -7,6 +7,111 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The refill row tied to a run, with D narrowed by target
+
+pq-orbit-swarm task 516. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RefillTargets.lean`:
+  - `consolidationCreditsAt`, `credits_eq_consolidations` and `credits_sum_le_sources_at`: the consolidation credits read per position;
+  - `consolidationMinAt` and `riseMinAt_add_consolidations_le`: a key at the compounding cap at `x` pays the smaller of its consolidation credits and the rest of its headroom form;
+  - `cappedRecentKeys`, `Run.recentCreditRises_le_targets` and `Run.balanceChargesMinNoPartials_le_targets`: task 515's bound with the recent keys split by target;
+  - `Run.scoreBound_le_leaks`, `Run.inactivityPenalties_le_leakPrice` and `Run.flagsInactivity_le_leakSum`: the falls' flag price and inactivity penalties at the leak epochs;
+  - `Run.rewardCredits_le_capped`, `blockRewardPrice` and `Run.blockRewardCredits_le_price`: the reward credits of capped positions, with the block rewards priced;
+  - `Run.balanceChargesMinNoPartials_le_refillRow`: task 515's bound at mainnet is at most `refillRowMainnet`;
+  - `blockRowMainnet`, `blockRowMainnet_860`, `narrowRowMainnet` and `Run.balanceChargesMinNoPartials_le_narrowRow`: the row with the block rewards priced and D narrowed;
+  - `narrowRowMainnet_noLeak`, `narrowRowMainnet_fits_iff` and `narrowRowMainnet_boundary_limit`: at W = 860, 536,855.832835504 ETH plus `4 · B + 2 · D`, and with D = 0, B ≤ 68,230.541791124 ETH.
+
+### Refill rises are charged once on task 512's split
+
+pq-orbit-swarm task 515. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RefillRises.lean`:
+  - `Run.slashingCredits_eq_zero`: a tail that newly slashes nothing credits nothing from slashings;
+  - `balanceChargesMinNoPartials`, `balanceChargesMin_eq_noPartials` and `Run.balanceChargesMinNoPartials_le_refill`: every recent key by credits, the fall partials out, the boundary's two extra copies observed;
+  - `refillRowMainnet`, `refillRowMainnet_noLeak`, `refillRowMainnet_fits_iff` and `refillRowMainnet_boundary_limit`: the capped W = 860 row, 534,189.860861360 ETH plus `4 · B + 2 · D`;
+  - `CoreBalanceLawMin` and `coreBalanceLawMin`: the core balance law with the charges per key;
+  - `derivedBalanceChargesMinNoPartials`, `balanceChargesMinNoPartials_le_derived`, `derivedBalanceChargesMinNoPartials_le_snoc`, `derivedBalanceChargesMinNoPartials_le_of_prefixes`, `derivedDrift_le_coreDriftJointMin`, `accountableDriftBoundPqJointMin`, `directObservedPqJointMin` and `accountable_share_direct_jointMin`: the direct share read per key.
+
+### The capped W = 860 row with the fall partials priced
+
+pq-orbit-swarm task 514. No existing statement changes.
+
+- New in `Proofs/AccountableSafetyPq/DirectShareJoint.lean`:
+  - `balanceChargesCapNoPartials` and `balanceChargesCap_eq_noPartials` (the charges by headroom split into those without the fall partials and twice those partials);
+  - `derivedBalanceChargesCapNoPartials`, `balanceChargesCapNoPartials_le_derived`, `derivedBalanceChargesCapNoPartials_le_snoc` and `derivedBalanceChargesCapNoPartials_le_of_prefixes`;
+  - `Run.balanceChargesCapNoPartials_le_mainnet`: the mainnet row bounds the partial-free charges, with no hypothesis on the fall partials;
+  - `derivedDrift_le_coreDriftJointCap`, `accountableDriftBoundPqJointCap`, `directObservedPqJointCap` and `accountable_share_direct_jointCap`: the direct share with the fall partials in the departure term, read by headroom;
+  - `TailRowLabelsMainnet`, `derivedBalanceChargesCapNoPartials_le_mainnet`, `directObservedPqJointCap_le_row` and `directShareJointCapRow_mainnet`: the capped W = 860 row, 210,031.294546120 ETH, within the room, under the row's labels.
+
+### The direct share charges the fall partials inside its departure term
+
+pq-orbit-swarm task 510. No existing statement changes.
+
+- New: `DepartureQueueTrace.window_le_opened` (`Proofs/Transition/DepartureQueue/Trace.lean`): a trace's calls that start from an epoch fit the churn from the queue's opening, with no overshoot.
+- New: `Run.bookingsPartials_le_jointFrom` (`Proofs/AccountableSafetyPq/WindowExitsTied.lean`): a tail's bookings and the partials it pays fit the due entries at `x`, one maximal balance, the churns from the first landing epoch and the carry.
+- New module `Proofs/AccountableSafetyPq/DirectShareJoint.lean`:
+  - `fallPenaltiesAt`, `balanceChargesAtNoPartials`, `balanceChargesAt_eq_noPartials` (the weight equality), `derivedBalanceChargesNoPartials` and its lemmas `balanceChargesAtNoPartials_le_derived`, `derivedBalanceChargesNoPartials_le_snoc` and `derivedBalanceChargesNoPartials_le`;
+  - `openingEpochs_le_windowEpochs` (the seed lookahead absorbs the opening epoch) and `dueQueuedPartials`;
+  - `leavingBookedPartials_le`, `coreMembershipDrift_le_of_later_joint`, `coreMembershipDrift_le_of_sameEpoch_joint`, `CoreMembershipLawPqJoint` and `coreMembershipLawPqJoint`;
+  - `derivedDrift_le_coreDriftJoint`, `accountableDriftBoundPqJoint`, `directObservedPqJoint` and `accountable_share_direct_joint`.
+
+### Form B: the quorum credit with the falls priced a priori
+
+pq-orbit-swarm task 479, step 3b. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/QuorumCreditPriced.lean`:
+  - The rate: `flagCoefficient`, `leakSteps`, `leakSteps_eq`, `penaltyRateNum`, `penaltyRateDen`, `orbitPenaltyPrice` and `leakPenaltySum_le_rate`.
+  - The charges: `Run.peakEligible`, `Run.peakEligible_le_append`, `Run.eligible_le_peakEligible`, `eligibleRise`, `fixedFallChargesOn`, `fallChargesOn_le_priced`, `creditedChargesCapAt`, `coreBalance_creditedCap`, `quorumAllowance_le_membershipDrift`, `formBDriftChargesAt`, `formBDriftRateAt`, `formBQuorumChargesAt`, `Run.derivedOver` and `Run.le_derivedOver`.
+  - Form B: `Models.formB_step`, `PricedWindow`, `FormBGood` (with `zero`, `max` and `mono`), `derivedCreditedDrift_of_splits`, `formBGood_at`, `AccountableDriftBoundPqCreditedWith`, `accountableDriftBoundPqCredited_of_law`, `accountableDriftBoundPqCredited` and `accountableDriftBoundPqCreditedNet`.
+  - Rows: `referenceFloorMainnet`, `formBPointsWithin`, `creditlessPointsWithin` and `formBRows_mainnet`.
+- New control `QuorumCreditControl.formB_tight` (`review/pq-ring`), a stake-model control.
+
+### Boundary rises retain their own price
+
+pq-orbit-swarm task 512 adds a sibling headline without changing existing statements.
+`Run.balanceChargesMin_le_boundary` prices recent rises once and retains two extra copies only on boundary keys, at their per-key minimum.
+`Run.recentCreditRises_le_depositChurn` prices the deposit pool once for any recent subset, including keys absent at the start.
+The boundary sum remains observed: the membership law bounds least held prices, not rises above them.
+`boundaryRowMainnet_fits_iff` decides the W = 860 no-leak allowance in the boundary and other observed charges.
+`boundaryPartialsRowMainnet_window` proves that the zero-boundary partials sensitivity fits exactly through W = 704, with failure at 705 and a monotonicity theorem.
+Neither sensitivity is an unconditional bound on a run.
+
+### The rise side priced per key
+
+pq-orbit-swarm task 505. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RiseMinPerKey.lean`:
+  - `window_rise_of_excess`, `position_rise_excess`, `creditRiseAt` and `key_rise_credit`: from PQ a key held at `u`, present at `x` or not, rises from its least held price by at most its credits, a window term, its opening surplus and its conversion excess, with no cap allowance.
+  - `riseMinAt`, `riseMinAt_le_capRise`, `riseMinAt_le_cap`, `key_rise_min`, `heldKeys_rise_le_min`, `riseChargesMin`, `balanceChargesMin` and `balanceChargesMin_le`: the rise charge per key, the smaller form.
+  - `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` and `conversionExcess_eq_zero_of_max`: the sibling of task 499's headline, with the keys `C` by credits.
+  - Rows: `rewardRowMainnet`, `perKeyMinRowMainnet`, `perKeyMinRow_zero`, `depositChurnCap_pq_mainnet`, `perKeyMinRow_noGain_mainnet`, `rewardRowMainnet_values` and `flagRowMainnet_rest_values`; the sensitivity rows `perKeyMinRowSensitivity_mainnet` and `perKeyMinCrossoverSensitivity_mainnet` assume the pools at 0.
+  - Consolidation revisit: `perKeyCreditsRowBookedMainnet`, `perKeyCreditsRowMainnet`, `perKeyCreditsRowBooked_mainnet` and `perKeyCreditsRow_mainnet`: lower bounds on the price with every recent key by credits and the deposit pool, which give no share from 552 (booked churn) and from 273 (entries' cap), nor at W = 860; task 495's proved row (594) stays the ceiling. These rows do not discharge the joint rows' assumption that the rises carry no partial price.
+
+### The consolidation chain, requested through payloads
+
+pq-orbit-swarm task 511. No existing public statement changes.
+
+- New module `Proofs/Transition/ConsolidationChainBlocks.lean`: `ConsolidationChain.payload`, `payloads`, `afterPayloadPasses`, `payloads_minimal` and `payloads_moved_minimal`. Task 495's chain with its eight requests in four payloads of two through `applyParentExecutionPayload`. This is the PQ payload path followed by the two passes, not a full PQ run. A separate Electra pyspec test over whole epochs, on `ethlabs-org` consensus-specs work/511-consolidation-chain@bd7b7aa46, asserts 247 ETH of churn and 9,214 ETH moved against 2,048 ETH booked.
+
+### The tail balance charges from PQ with the partial withdrawals priced
+
+pq-orbit-swarm task 495, part 2. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the proved headline's rows `tailQueuesRowMainnet`, `tailQueuesRow_mainnet` and `tailQueuesWindow_mainnet` (594 epochs); the joint-budget rows `tailQueuesJointRowMainnet`, `tailQueuesJointRow_mainnet` and `tailQueuesJointWindow_mainnet`, which assume the rises carry no partial price, an open assumption that task 505 does not discharge and task 512 owns.
+- New module `Proofs/AccountableSafetyPq/WindowExitsTied.lean`: `Run.windowExitsPartials_le_of_two_tied` and `Run.windowExitsPartials_le_of_charges_tied`, task 483's bounds with the exit trace's partial calls tied to the run, and `Run.bookingsPartials_le_joint`, one exit-churn budget for the bookings and the partials paid.
+- New module `Proofs/Transition/ConsolidationChain.lean`: a control on a minimal-preset state at PQ, where eight chained consolidations move 9,216 ETH against the 2,048 ETH their sources book; a two-pass witness. `members_eq_sortIndices` and `sumMarked_eq_zipWith` rewrite the reads the kernel cannot unfold into exposed forms.
+- New module `Proofs/AccountableSafetyPq/ConsolidationCap.lean`: `consumedConsolidations_le_caps` and `consolidationPass_le_entries_cap`, a pass of the pending consolidations credits and debits at most its entries times a cap on their sources; `DepartureQueueTrace.count_le_floor` and `Run.consolidationEntries_le_pq`, the entries a run from PQ removes are at most the queue, the carry and the churn over a floor, plus the run's bookings below it.
+- `TailQueuesPricing.lean`: the consolidation rows `consolidationCreditsPriceMainnet`, `tailCreditsRowMainnet`, `tailCreditsRowBookedMainnet`, `tailCreditsRow_mainnet` and `tailCreditsRowBooked_mainnet`.
+- New module `Proofs/Transition/DepartureQueue/PqDepartures.lean`: the exit and partial calls of a run from PQ, with the entries removed from the queue of partial withdrawals.
+- New module `Proofs/Transition/DepartureQueue/PqConsolidations.lean`: `Run.consolidationQueue_pq`. On a run from PQ, the entries removed from the queue of pending consolidations, then the queue at the end, are the queue at the start, then the appended entries, each naming the source of a call that traces the consolidation queue.
+
+### The partial withdrawals of a tail from PQ, tied to the run
+
+pq-orbit-swarm task 495, part 1. No existing public statement changes.
+
+- New module `Proofs/Transition/DepartureQueue/PqQueues.lean`: `Run.partialQueue_pq`. On a run from PQ, the entries removed from the queue of partial withdrawals, then the queue at the end, are the queue at the start, then the entries of the run's exit calls; the calls trace the exit queue.
+- New module `Proofs/AccountableSafetyPq/PqPartialQueue.lean`: `Run.partialQueue_paid_pq`, the recorded partial payments are at most the removed amounts, and `Run.partials_le_exitChurn_pq`, which prices them by the due entries at `x`, the exit carry and `exitCap` per epoch through the cutoff less the withdrawal delay.
+
 ### A cap rise gains a key no more than its credits
 
 pq-orbit-swarm task 500. No existing statement changes.
@@ -28,7 +133,6 @@ pq-orbit-swarm task 499. No existing statement changes.
   - Headline: `Run.flagsPrice`, `Run.penalties_sum_le_slashed_inactivity`, `Run.penalties_positions_le_inactivity`, `Run.penalties_keys_le_inactivity` and `Run.balanceChargesCap_le_perKey`.
   - Rows: `leakScheduleRec`, `leakSchedule_sum_eq_rec`, `leakKeyMainnet`, `leakKeyMainnet_eq`, `perKeyRowMainnet`, `perKeyRow_mainnet` and `perKeyCrossover_mainnet`.
 - New: `processEpoch_scoreAt_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`) and `passPenalties_le_pq_entries` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
-
 ### The Beacon API names PQ validators and builders by their 40-byte key
 
 pq-orbit-swarm task 498, decided by the design lead.
