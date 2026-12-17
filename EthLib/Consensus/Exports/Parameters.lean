@@ -181,7 +181,9 @@ def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
 
 Izar runs the rules of Heze, so each export that reads its fork with `forkOf` holds Izar.
 
-The gossip and req/resp exports read their fork with `forkUpTo .hegota`, and stop at Heze. -/
+The gossip and req/resp exports read their fork with `forkUpTo .hegota`, and stop at Heze.
+
+They stay there until pq-orbit-swarm task 530 (EthLib PR 292) moves their gates. -/
 def forkOf (name : ByteArray) : Result Fork :=
   consensusForkUpTo .izar name
 
