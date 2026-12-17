@@ -2342,6 +2342,35 @@ theorem slack_le_upwardBand_of_not_proposer {g b z : ForkedBeaconState preset}
     (history.invariant genesis.invariant).balancesMatch below
   omega
 
+
+open PinDeepJoint in
+/-- **Part 2b's named hypothesis: the outside rise of the two branch runs fits its terms.**
+
+The deep joint bound charges the outside rise of `deepUp` at `3` on branch A and `6` on branch B.
+
+It is at most the departed rise, `3 + 6` times the carry at `fin`, and the charged consolidations.
+
+It adds one upward band per charged consolidation entry.
+
+It adds `3 + 6` times the slashed-proposer charge.
+
+It is open on this branch; pq-orbit-swarm task 350 proves it (C2), and task 517 takes it. -/
+def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork)
+    (split pulled counted fin : BeaconState preset fork) (voters : Finset ValidatorIndex)
+    (updatesA updatesB : List (BeaconState preset fork))
+    (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : Prop :=
+  3 * runA.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters updatesA
+      updatesB, (((if 0 < riseWeightA pq pulled voters updatesA v (getCurrentEpoch z.state).toNat
+        then outsideRise deepUp v z w else 0) : ℕ) : ℤ)) +
+    6 * runB.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters updatesA
+      updatesB, (((if 0 < riseWeightB pq counted voters updatesB v (getCurrentEpoch z.state).toNat
+        then outsideRise deepUp v z w else 0) : ℕ) : ℤ)) ≤
+    ((pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin +
+      pinConsolidationInflow (3 + 6) pulled fin +
+      (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin +
+      (3 + 6) * (runA.slashedProposerCharge + runB.slashedProposerCharge) : ℕ) : ℤ)
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
