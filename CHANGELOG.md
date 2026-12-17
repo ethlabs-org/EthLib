@@ -19,6 +19,9 @@ pq-orbit-swarm task 495, part 2. No existing public statement changes.
 
 - New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the joint-budget rows `tailQueuesJointRowMainnet`, `tailQueuesJointRow_mainnet` and `tailQueuesJointWindow_mainnet`.
 - New module `Proofs/AccountableSafetyPq/WindowExitsTied.lean`: `Run.windowExitsPartials_le_of_two_tied` and `Run.windowExitsPartials_le_of_charges_tied`, task 483's bounds with the exit trace's partial calls tied to the run, and `Run.bookingsPartials_le_joint`, one exit-churn budget for the bookings and the partials paid.
+- New module `Proofs/Transition/ConsolidationChain.lean`: a control on a minimal-preset state at PQ, where eight chained consolidations move 9,216 ETH against the 2,048 ETH their sources book.
+- New module `Proofs/AccountableSafetyPq/ConsolidationCap.lean`: `consumedConsolidations_le_caps` and `consolidationPass_le_entries_cap`, a pass of the pending consolidations credits and debits at most its entries times a cap on their sources; `DepartureQueueTrace.count_le_floor` and `Run.consolidationEntries_le_pq`, the entries a run from PQ removes are at most the queue, the carry and the churn over a floor, plus the run's bookings below it.
+- `TailQueuesPricing.lean`: the consolidation rows `consolidationCreditsPriceMainnet`, `tailCreditsRowMainnet`, `tailCreditsRowBookedMainnet`, `tailCreditsRow_mainnet` and `tailCreditsRowBooked_mainnet`.
 - New module `Proofs/Transition/DepartureQueue/PqDepartures.lean`: the exit and partial calls of a run from PQ, with the entries removed from the queue of partial withdrawals.
 - New module `Proofs/Transition/DepartureQueue/PqConsolidations.lean`: `Run.consolidationQueue_pq`. On a run from PQ, the entries removed from the queue of pending consolidations, then the queue at the end, are the queue at the start, then the appended entries, each naming the source of a call that traces the consolidation queue.
 
@@ -29,6 +32,28 @@ pq-orbit-swarm task 495, part 1. No existing public statement changes.
 - New module `Proofs/Transition/DepartureQueue/PqQueues.lean`: `Run.partialQueue_pq`. On a run from PQ, the entries removed from the queue of partial withdrawals, then the queue at the end, are the queue at the start, then the entries of the run's exit calls; the calls trace the exit queue.
 - New module `Proofs/AccountableSafetyPq/PqPartialQueue.lean`: `Run.partialQueue_paid_pq`, the recorded partial payments are at most the removed amounts, and `Run.partials_le_exitChurn_pq`, which prices them by the due entries at `x`, the exit carry and `exitCap` per epoch through the cutoff less the withdrawal delay.
 
+### A cap rise gains a key no more than its credits
+
+pq-orbit-swarm task 500. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/CapRise.lean`:
+  - `capAt_eq_min_of_rise`, `capAt_eq_of_max`: from Electra a cap that rises starts at the activation balance, and one at the compounding cap stays.
+  - `effectiveAt_le_of_capRise`: from PQ a position whose cap rises ends within its cap at `x`, its credits, a window term and its conversion excess.
+  - `headroomRiseAt`, `riseCapRiseAt`, `riseCapRiseAt_le`, `key_rise_capRise`: the rise charge by headroom at the cap at `x`.
+  - `sum_conversionExcess_le_nat`, `headroomRiseOf`, `capRose`, `capRiseChargesOf`, `capRiseChargesOf_le`, `capRiseChargesOf_eq_zero`, `riseChargesCapRise`, `balanceChargesCapRise`, `balanceChargesCapRise_le` and `Run.balanceChargesCapRise_le_priced`: the sibling of task 494's headline.
+
+### Inactivity charged per key
+
+pq-orbit-swarm task 499. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/InactivityPerKey.lean`:
+  - Score bound: `Step.recovers`, `processInactivityUpdates_scoreAt`, `Run.scoreBound`, `epochAt_eq_of_not_last` and `Run.scoreAt_le_scoreBound`: a key's score gains the bias in a leak epoch and loses the recovery rate less the bias in an epoch without a leak in which it is eligible.
+  - Per-key debits: `inactivityEntryAt`, `Step.inactivityPenalty`, `Run.inactivityPenalties`, `passPenalties_le_priced_entries`, `epochReplay_penaltyDebits_entries` and `Run.penaltyDebits_inactivity`: a run's penalty debits are the flag price per epoch plus each key's entry of `get_inactivity_penalty_deltas`.
+  - Bridge and schedule: `Run.passScore_le_scoreBound`, `Step.hits`, `Step.inactivityPenalty_le`, `leakScheduleScore`, `Run.scoreBound_le_schedule`, `Run.inactivityPenalty_le_schedule`, `Run.inactivityPenalty_eq_zero_of_hits` and `Run.inactivityPenalties_le_missing`: a key that hits pays nothing, and one that misses pays at most its price on the leak-at-start schedule, which is assumed.
+  - Headline: `Run.flagsPrice`, `Run.penalties_sum_le_slashed_inactivity`, `Run.penalties_positions_le_inactivity`, `Run.penalties_keys_le_inactivity` and `Run.balanceChargesCap_le_perKey`.
+  - Rows: `leakScheduleRec`, `leakSchedule_sum_eq_rec`, `leakKeyMainnet`, `leakKeyMainnet_eq`, `perKeyRowMainnet`, `perKeyRow_mainnet` and `perKeyCrossover_mainnet`.
+- New: `processEpoch_scoreAt_of_update` (`Proofs/Transition/Totality/EpochBounds.lean`) and `passPenalties_le_pq_entries` (`Proofs/DirectSafety/Apriori/Issuance.lean`).
+
 ### The Beacon API names PQ validators and builders by their 40-byte key
 
 pq-orbit-swarm task 498, decided by the design lead.
@@ -38,6 +63,7 @@ pq-orbit-swarm task 498, decided by the design lead.
 - Changed: `ValidatorId.pubkey`, the `pubkey` fields of `AttesterDuty`, `ProposerDuty`, `PtcDuty` and `ValidatorIdentityResponse`, and `pubkeyJson` take a `ValidatorKey` in place of a `BLSPubkey`. `parseValidatorId`, `readValidatorIds` and `readBuilderIds` take the state's fork: a key is 48 bytes before PQ, as at the base, and 40 bytes from PQ, where a 48-byte key still reads and names nothing: the single-validator endpoint returns code 404, and a list filter matches no entry and returns an empty list.
 - Changed statements: `resolveValidatorId_pubkey`, `resolveValidatorId_pubkey_isSome`, `resolveBuilderId_pubkey` and `stateIdentities_mem` read the API key in place of `pubkey`; `epochSyncCommittees_validators` looks a seat up as `.bls`. PQ-FORK gives each old → new.
 - New control: `PqRing.ApiRegistryKeyControl` (`pq_names_by_xmss_key`, `pq_identity_holds_40_bytes`, `widths_follow_the_fork`, `gloas_names_by_bls_key`); new rule `parseValidatorId_xmss_of_lt_pq`.
+- **BREAKING CHANGE:** `ValidatorResponse.toJson` and `BuilderResponse.toJson` take the fork and write the record in its registry layout (`Validator.sszAt`, `Builder.sszAt`), so from PQ the validators, single-validator and builders answers carry the 40-byte key; before PQ not a byte changes. New control `registry_json_key_widths`.
 - New theorems (`Proofs/BeaconApi/Duties.lean`): `resolveValidatorId_apiKey`, `attesterDuties_lookup`, `proposerDuties_lookup`, `ptcDuties_lookup`, `resolveValidatorId_bls_of_pq`, `resolveValidatorId_xmss_of_lt_pq` and `resolveBuilderId_bls_of_pq`.
 
 ### The band form of the honest core quorum with the priced terms
@@ -55,6 +81,7 @@ pq-orbit-swarm task 497. No existing statement changes.
 
 pq-orbit-swarm task 494.
 
+- New: `Run.balanceChargesCap_le_mainnet` bounds the tail's balance charges by the mainnet row under the explicit reference-state hypotheses ([pq-orbit-swarm task 501](https://github.com/ethlabs-org/pq-orbit-swarm/issues/501)).
 - Changed: `rise_pendingDeposits_processed` (`Proofs/Transition/EffectiveRiseCredits.lean`) is strengthened, adds a conjunct.
   Given `1 ≤ MIN_VALIDATOR_WITHDRAWABILITY_DELAY`, the credits to `U` plus `balancesFrom s.validators.data.size t`, the balances at the positions the pass adds, are at most `processed`.
   The earlier conjuncts are unchanged; a caller that destructures the result adds one `-` at the end.
@@ -82,6 +109,21 @@ pq-orbit-swarm task 492. No existing public statement changes.
   `attestation_credit` is now the constant-weight corollary of `attestation_credit_epoch`, with its statement unchanged.
 - `Proofs/AccountableSafetyPq/CoreBalancePricing.lean`: `flagPotential`, `previousFlagPotential` and `Run.stepSum_le_flags_of`.
   `Run.stepSum_le_flags` is now the constant-weight corollary of `Run.stepSum_le_flags_of`, with its statement unchanged.
+
+### The orbit priced at its own balance
+
+pq-orbit-swarm task 502. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/OrbitBalanceScenario.lean`:
+  - `OrbitBalanceScenario`: a labelled scenario that at every state along the tail, every validator active at an attesting set's epoch and outside its core has effective balance at most `b`. It bounds the candidate pool of every draw. It is stated on active validators rather than on the candidate list because a member drawn into an orbit can be slashed before its rewards are read and stays reward-eligible.
+  - `orbitMember_active_notCore`, `effectiveBalance_le_of_orbitBalanceScenario` and `orbitWeight_le_orbitSize_of_scenario`: an orbit member read along the tail is active and outside the core, so the scenario bounds its effective balance, and the previous epoch's orbit weighs at most `ORBIT_SIZE * b`.
+- `Proofs/AccountableSafetyPq/ProposerCreditTight.lean`:
+  - `Run.proposerCredits_le_attesting_scenario`: `Run.proposerCredits_le_attesting` at `orbitCap = b`, with `orbitBounded` discharged by the scenario.
+  - `proposerTightScenario_mainnet`: the 32 ETH orbit row at its own `N` and `U`, 2,043.84 ETH against the 371,506 ETH room.
+- `Proofs/AccountableSafetyPq/TailChargesPricing.lean`:
+  - `keysPenaltyPriceOrbit`, `Run.penalties_positions_le_of_orbit`, `Run.penalties_keys_le_of_orbit` and `Run.balanceChargesCap_le_priced_of_orbit`: the penalty price and headline at an orbit weight `O`. The landed `Run.penalties_positions_le`, `Run.penalties_keys_le` and `Run.balanceChargesCap_le_priced` are their `O = ORBIT_SIZE * MAX_EFFECTIVE_BALANCE_ELECTRA` corollaries, with their statements unchanged.
+  - `Run.balanceChargesCap_le_priced_scenario`: the headline at `O = ORBIT_SIZE * b` under the scenario.
+  - Rows: `flagRowMainnetAt`, `tailChargesRowMainnetAt`, `flagRowMainnetAt_values`, `tailChargesRowOrbitBalance_mainnet`, `tailChargesRowOrbitBalance_bounds_mainnet` and `leakToleranceOrbitBalance_mainnet`. The landed rows are the cap case (`flagRowMainnet_eq_at`, `tailChargesRowMainnet_eq_at`): the 32 ETH orbit row at `b` = 32 ETH fits at 252,449.62 ETH, the largest fitting balance is 84.244610732 ETH, and the row tolerates 8 leak epochs.
 
 ### The certified window on the net budget at a ceiling, with queued exits bounded from the run
 

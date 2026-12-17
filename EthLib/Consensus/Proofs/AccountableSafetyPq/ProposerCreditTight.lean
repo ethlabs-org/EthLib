@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CoreBalancePricing
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.OrbitBalanceScenario
 public import EthLib.Consensus.Proofs.Transition.AttestingKept
 public import EthLib.Consensus.Proofs.Transition.RingHolds
 
@@ -1221,6 +1222,58 @@ theorem proposerTight_mainnet :
     decide
   simp only [proposerEpochList, proposerAttestingTwoList, proposerAttestingList,
     capRewardAt_eq, maxeb, w0, w32]
+  decide
+
+/-- **From PQ, the proposer credits of a run's blocks, with the orbit at the scenario's balance.**
+
+`OrbitBalanceScenario` bounds every orbit member read along the tail by `b`.
+
+This is `Run.proposerCredits_le_attesting` with `orbitCap = b`. -/
+theorem Run.proposerCredits_le_attesting_scenario {g x y : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x y) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (window : RingWindow preset) (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (S : Finset Nat) (fits : ∀ i ∈ S, i < 2 ^ 64) {T U b : Nat} (positive : 0 < T)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest →
+      ∀ (config : Config) total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m y), tail = pre.append rest → ∀ (pqM : .pq ≤ m.fork) epoch set,
+      (epoch = getPreviousEpoch m.state ∨ epoch = getCurrentEpoch m.state) →
+      getAttestingSet m.state pqM epoch = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (scenario : OrbitBalanceScenario (config := config) tail b) :
+    Run.blockRewardCredits S tail * 448 ≤
+      (2 + (epochAt y - epochAt x)) *
+        ((config.CORE_SIZE.toNat * capRewardAt preset T +
+          config.ORBIT_SIZE.toNat * (max U 1 * balanceRewardAt preset T b)) *
+          flagWeightTotal Fork.pq) := by
+  have early : g.fork < .pq := by rw [genesis.phase0]; decide
+  refine Run.proposerCredits_le_attesting genesis history tail pq caps window twoSlots S fits
+    positive floor uplift b ?_
+  intro m pre rest split pqM epoch set recent read index inOrbit v found
+  have reach := history.append pre
+  have wellFormed : AttestingSetsWellFormed m.state :=
+    reach.attestingSetsWellFormed window.seedRoom (.of_lt early _)
+  exact effectiveBalance_le_of_orbitBalanceScenario scenario split wellFormed read inOrbit found
+
+/-- The 32 ETH orbit's proposer credits at its own `N` and `U`, under the scenario.
+
+The row is 2,043.84 ETH against the 371,506 ETH room. -/
+theorem proposerTightScenario_mainnet :
+    (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 =
+        2043840970752 ∧
+      (967 + 2) * proposerAttestingList (2048 * 10 ^ 9) (32 * 10 ^ 9) 1036 / 448 ≤
+        371506 * 10 ^ 9 := by
+  have root : Nat.sqrt (34000000 * 10 ^ 9) = 184390889 :=
+    (Nat.eq_sqrt.mpr ⟨by decide, by decide⟩).symm
+  have w0 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (2048 * 10 ^ 9) = 710656 := by
+    rw [balanceRewardAt, root]
+    decide
+  have w32 : balanceRewardAt Preset.mainnet (34000000 * 10 ^ 9) (32 * 10 ^ 9) = 11104 := by
+    rw [balanceRewardAt, root]
+    decide
+  simp only [proposerAttestingList, w0, w32]
   decide
 
 end EthLib.Consensus
