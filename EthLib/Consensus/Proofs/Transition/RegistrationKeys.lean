@@ -35,7 +35,7 @@ open Base
 variable {preset : Preset} {fork : Fork} {config : Config}
   {state after : BeaconState preset fork} {heze : .hegota ≤ fork ∧ fork < .pq}
 
-/-- From Heze, the registrations that hold a key hold distinct keys.
+/-- From Heze, the self-registrations hold distinct keys.
 
 Each validator holds at most one registration. -/
 def PqKeysDistinct (state : BeaconState preset fork) (heze : .hegota ≤ fork ∧ fork < .pq) : Prop :=
@@ -49,7 +49,7 @@ theorem PqKeysDistinct.removeUnfinalizedPqRegistrations {pre : BeaconState prese
     PqKeysDistinct (removeUnfinalizedPqRegistrations pre) (by decide) := by
   unfold PqKeysDistinct OwnersDistinct validatorPqKeys at *
   simp only [Array.toList_filter]
-  exact ⟨held.1.sublist (List.filter_sublist.map _),
+  exact ⟨held.1.sublist ((List.filter_sublist.filter _).map _),
     held.2.sublist (List.filter_sublist.map _)⟩
 
 /-- No registration is inherited from Gloas. -/

@@ -53,7 +53,8 @@ theorem packBytes_xmssKey (i : Nat) :
 def pqData (i : Nat) : PQData := xmssKey i ++ computeVrfRoot (vrfSeed i)
 
 /-- The registration of validator `i`, written at slot 0, so finalized. -/
-def registration (i : Nat) : ValidatorPQRegistration := ⟨i.toUInt64, pqData i, 0⟩
+def registration (i : Nat) : ValidatorPQRegistration :=
+  ⟨i.toUInt64, pqData i, i.toUInt64, 0, 0⟩
 
 /-- The key that a registration names is the XMSS key. -/
 theorem pqKey_pqData (i : Nat) : pqKey (pqData i) = xmssKey i := by
@@ -150,8 +151,8 @@ theorem registrations_kept :
   rw [finalized]
   refine Array.filter_eq_self.mpr fun r member => ?_
   obtain ⟨i, hi, rfl⟩ := mem_registrations member
-  have keyed : pqKey (registration i).pqData = xmssKey i := pqKey_pqData i
-  rw [keyed, Bool.not_eq_true']
+  simp only [registration, beq_self_eq_true, Bool.true_and]
+  rw [pqKey_pqData, Bool.not_eq_true']
   cases contained :
       (heze.validators.data.map fun v => computeLegacyXmssPubkey v.pubkey.bytes).contains
     (xmssKey i) with
