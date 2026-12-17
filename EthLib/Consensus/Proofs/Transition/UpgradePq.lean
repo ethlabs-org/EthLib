@@ -368,6 +368,57 @@ theorem upgradeAttestingSets_frame {config : Config} {p q : BeaconState preset .
       rfl
   rw [foldlM_writeUpgradeAttestingSet_frame folded, first]
 
+/-- The upgrade of an Izar state to PQ carries the registry, the balances, the queues and the
+checkpoints.
+
+Only the fork versions, the attesting sets, the lookahead and the window change.
+
+The fork version moves to PQ at the current epoch, and the Izar version becomes the previous one. -/
+theorem upgradeToPq_carry {config : Config} {pre : BeaconState preset .izar}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    post.validators.data = pre.validators.data ∧ post.balances.data = pre.balances.data ∧
+      (post.previousEpochParticipation (by decide)).data =
+        (pre.previousEpochParticipation (by decide)).data ∧
+      (post.currentEpochParticipation (by decide)).data =
+        (pre.currentEpochParticipation (by decide)).data ∧
+      (post.inactivityScores (by decide)).data = (pre.inactivityScores (by decide)).data ∧
+      (post.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
+      (post.pendingPartialWithdrawals (by decide)).data =
+        (pre.pendingPartialWithdrawals (by decide)).data ∧
+      (post.pendingConsolidations (by decide)).data =
+        (pre.pendingConsolidations (by decide)).data ∧
+      post.slot = pre.slot ∧ post.finalizedCheckpoint = pre.finalizedCheckpoint ∧
+      post.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
+      post.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
+      post.justificationBits = pre.justificationBits ∧ post.blockRoots = pre.blockRoots ∧
+      post.genesisValidatorsRoot = pre.genesisValidatorsRoot ∧
+      post.forkVersions =
+        ⟨pre.forkVersions.currentVersion, config.PQ_FORK_VERSION, getCurrentEpoch pre⟩ ∧
+      post.nextWithdrawalValidatorIndex (by decide) =
+        pre.nextWithdrawalValidatorIndex (by decide) ∧
+      post.nextWithdrawalBuilderIndex (by decide) = pre.nextWithdrawalBuilderIndex (by decide) ∧
+      post.builders (by decide) = pre.builders (by decide) ∧
+      post.randaoMixes = pre.randaoMixes ∧ post.slashings = pre.slashings ∧
+      post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
+      post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
+      post.depositBalanceToConsume (by decide) = pre.depositBalanceToConsume (by decide) ∧
+      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
+      post.consolidationBalanceToConsume (by decide) =
+        pre.consolidationBalanceToConsume (by decide) ∧
+      post.historicalSummaries (by decide) = pre.historicalSummaries (by decide) ∧
+      post.builderPendingPayments (by decide) = pre.builderPendingPayments (by decide) ∧
+      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) := by
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, -, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
+  rw [liftAccessor, mapError_ok_iff] at setsOk
+  rw [upgradeAttestingSets_frame setsOk]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- The steps of the upgrade of a filtered Heze state up to the proposer lookahead.
 
 It gives the validators of `computeValidators`, and keeps the balances, the slot and the header.

@@ -795,7 +795,7 @@ theorem processPendingDeposits_total_of_inRange (config : Config) (checks : Sign
     capped funded summed churned fits finalized
     (fun _ member => lt_size_of_mem_getActiveValidatorIndices inRange member) held exitRoom
 
-/-- From Electra until Izar, the pending deposits and then the pending consolidations succeed.
+/-- From Electra until PQ, the pending deposits and then the pending consolidations succeed.
 
 The bounds are those of the pending deposits.
 
@@ -807,7 +807,7 @@ Before Electra the step returns the state unchanged.
 
 The state after it keeps the bounds that the pending deposits keep. -/
 theorem processPendingBalances_total_of_beforePq (config : Config) (checks : SignatureChecks)
-    (state : BeaconState preset fork) (beforeIzar : fork < .izar)
+    (state : BeaconState preset fork) (beforePq : fork < .pq)
     -- From Electra, the churn quotient of deposits must not be 0.
     (quotient : .pectra ≤ fork → (if .glamsterdam ≤ fork then config.CHURN_LIMIT_QUOTIENT_GLOAS
       else config.CHURN_LIMIT_QUOTIENT) ≠ 0)
@@ -825,7 +825,10 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
       consolidation.sourceIndex.toNat < state.validators.data.size ∧
         consolidation.targetIndex.toNat < state.validators.data.size)
     (fits : (getCurrentEpoch state).toNat + 1 < 2 ^ 64)
-    (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64) :
+    (finalized : state.finalizedCheckpoint.epoch.toNat * preset.SLOTS_PER_EPOCH.toNat < 2 ^ 64)
+    -- From Izar a legacy deposit exits its new validator at once, at the withdrawable epoch.
+    (exitRoom : .izar ≤ fork →
+      (getCurrentEpoch state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64) :
     ∃ after, processPendingBalances config checks state = .ok after ∧
       -- The state after it keeps the registry within its limit and one balance for each validator.
       registryLoad after ≤ preset.VALIDATOR_REGISTRY_LIMIT.toNat ∧ BalancesMatch after ∧
@@ -839,7 +842,6 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
       -- Each effective balance stays at most the largest one of its validator.
       ∀ validator ∈ after.validators.data,
         validator.effectiveBalance ≤ withdrawalMaxEffectiveBalance preset fork validator := by
-  have beforePq : fork < .pq := Nat.lt_trans beforeIzar (by decide)
   unfold processPendingBalances
   split
   · rename_i electra
@@ -852,7 +854,7 @@ theorem processPendingBalances_total_of_beforePq (config : Config) (checks : Sig
         (fun _ member => lt_size_of_mem_getActiveValidatorIndices
           (AttestingSetsInRange.of_lt beforePq state) member)
         (AttestingSetHeld.of_lt beforePq state _)
-        (fun izar => absurd izar (Nat.not_le_of_lt beforeIzar))
+        exitRoom
     obtain ⟨after, afterOk⟩ := processPendingConsolidations_total deposited electra matched'
       (by omega) (by
         rw [consolidations]

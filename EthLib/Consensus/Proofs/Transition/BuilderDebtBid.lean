@@ -217,8 +217,8 @@ private theorem builderFrame_requestPartialWithdrawal {electra : .pectra ≤ for
   · cases computed
     exact BuilderFrame.refl _
 
-/-- From PQ, a preregistration request keeps the builder fields and the two slots. -/
-theorem builderFrame_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
+/-- From Izar, a preregistration request keeps the builder fields and the two slots. -/
+theorem builderFrame_processValidatorPreregistrationRequest {pq : .izar ≤ fork}
     {request : ValidatorPreregistrationRequest}
     (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
     BuilderFrame state after := by
@@ -226,15 +226,15 @@ theorem builderFrame_processValidatorPreregistrationRequest {pq : .pq ≤ fork}
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- A builder preregistration keeps the builder registry and payment fields. -/
-theorem builderFrame_processBuilderPreregistrationRequest {pq : .pq ≤ fork}
+theorem builderFrame_processBuilderPreregistrationRequest {pq : .izar ≤ fork}
     {request : BuilderPreregistrationRequest}
     (computed : processBuilderPreregistrationRequest state pq request = .ok after) :
     BuilderFrame state after := by
   obtain ⟨_, rfl⟩ := processBuilderPreregistrationRequest_eq computed
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- From PQ, a voluntary exit request keeps the builder fields and the two slots. -/
-theorem builderFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- From Izar, a voluntary exit request keeps the builder fields and the two slots. -/
+theorem builderFrame_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     BuilderFrame state after := by
@@ -594,7 +594,7 @@ theorem BuilderDebtCovered.processParentExecutionPayload {gloas : .glamsterdam �
     have exited := foldlM_ok_invariant (fun s => BuilderDebtSettled s gloas)
       (fun _ _ _ before ok => before.processBuilderExitRequest ok) deposited exitsOk
     exact BuilderDebtSettled.of_eq (state := requested) rfl rfl rfl rfl exited
-  -- From PQ the preregistrations and the voluntary exits follow; they keep the builder fields.
+  -- From Izar the preregistrations and the voluntary exits follow; they keep the builder fields.
   obtain ⟨settled, _, _, _, _, exitedState, _, _, requested, _, settledOk, depositsOk,
     withdrawalsOk, consolidationsOk, buildersOk, exitsOk, preregisteredOk, builderPreregisteredOk,
     requestedOk, -, rfl⟩ :=
