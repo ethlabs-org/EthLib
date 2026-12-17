@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The consolidation chain, requested through payloads
+
+pq-orbit-swarm task 511. No existing public statement changes.
+
+- New module `Proofs/Transition/ConsolidationChainBlocks.lean`: `ConsolidationChain.payload`, `payloads`, `afterPayloadPasses`, `payloads_minimal` and `payloads_moved_minimal`. Task 495's chain with its eight requests in four payloads of two through `applyParentExecutionPayload`.
+
 ### The tail balance charges from PQ with the partial withdrawals priced
 
 pq-orbit-swarm task 495, part 2. No existing public statement changes.
