@@ -4,6 +4,7 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinJointInflow
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
 import EthLib.Consensus.Proofs.StakeFall.Window
 import EthLib.Consensus.Proofs.Transition.IneligibleRewardsPq
+import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepCarry
 
 /-!
 # The end transport past depth 4
@@ -3345,6 +3346,52 @@ theorem _root_.EthLib.Consensus.Run.fundingCarry_of_same_epoch {x y : ForkedBeac
     have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
       UInt64.le_antisymm (same ▸ high) low
     rw [step.fundingCarry_of_same_epoch (same.trans midEpoch.symm), ih midEpoch]
+
+/-- **From PQ, a run bound from the split's epoch start pays the carry at `fin` instead.**
+
+The run from `b` to the split stays in one epoch, so the carry at `b` is the split's.
+
+That is at most the carry at `fin` and one churn per epoch to the split (`PinDeepCarry.carry_le`).
+
+The run's ends are at most its epochs after the split's, so the churns add to one per epoch. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_le_of_fin {g b y : ForkedBeaconState preset}
+    {fin split : BeaconState preset .pq} (genesis : Genesis config checks g)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (shared : Run config checks g ⟨.pq, fin⟩) (toFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (toSplit : Run config checks b ⟨.pq, split⟩)
+    (same : getCurrentEpoch b.state = getCurrentEpoch split)
+    (run : Run config checks b y) (F G : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (S : ℕ)
+    (bound : run.crossSum F + fundingCarry y ≤ run.crossSum G + S + fundingCarry b +
+      depositChurnCap config Fork.pq * run.crossSum (fun _ _ => 1)) :
+    run.crossSum F ≤ run.crossSum G + S + pinDepositCarry fin +
+      config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat *
+        ((getCurrentEpoch y.state).toNat - (getCurrentEpoch fin).toNat) := by
+  have carryB : fundingCarry b = pinDepositCarry split :=
+    (toSplit.fundingCarry_of_same_epoch same.symm).symm
+  have carrySplit := PinDeepCarry.carry_le (Nat.le_refl _) genesis shared toFin delay
+  have ends : run.crossSum (fun _ _ => 1) ≤
+      (getCurrentEpoch y.state).toNat - (getCurrentEpoch split).toNat := by
+    have := run.crossSum_one_le
+    rwa [same] at this
+  have cap :
+      depositChurnCap config Fork.pq = config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat := by
+    simp [depositChurnCap, show Fork.glamsterdam ≤ Fork.pq from by decide]
+  have finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat :=
+    UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toFin.chainSteps)
+  have splitY : (getCurrentEpoch split).toNat ≤ (getCurrentEpoch y.state).toNat := by
+    have := UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps run.chainSteps)
+    rwa [same] at this
+  rw [cap, carryB] at bound
+  have mono := Nat.mul_le_mul_left config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat ends
+  have spread := Nat.mul_add config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat
+    ((getCurrentEpoch split).toNat - (getCurrentEpoch fin).toNat)
+    ((getCurrentEpoch y.state).toNat - (getCurrentEpoch split).toNat)
+  have total : ((getCurrentEpoch split).toNat - (getCurrentEpoch fin).toNat) +
+      ((getCurrentEpoch y.state).toNat - (getCurrentEpoch split).toNat) =
+      (getCurrentEpoch y.state).toNat - (getCurrentEpoch fin).toNat := by omega
+  rw [total] at spread
+  omega
 
 section Execution
 
