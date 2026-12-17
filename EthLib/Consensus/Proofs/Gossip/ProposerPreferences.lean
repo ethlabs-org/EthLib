@@ -87,11 +87,13 @@ theorem validateProposerPreferences_eq_accept
 
 end Accept
 
-/-- **From PQ, preferences for the upgrade epoch are ignored, and those of the next are not.**
+/-- **From Izar, preferences for the upgrade epoch are ignored, and those of the next are not.**
 
 With `PQ_FORK_EPOCH = 1` on mainnet, slot 32 is in the upgrade epoch and slot 64 is not.
 
-With `PQ_FORK_EPOCH = GENESIS_EPOCH` no epoch is ignored, nor before PQ. -/
+With `PQ_FORK_EPOCH = GENESIS_EPOCH` no epoch is ignored, nor at Heze.
+
+With `IZAR_FORK_EPOCH = 1` and `PQ_FORK_EPOCH = 2`, Izar ignores epoch 1 and PQ epoch 2 only. -/
 theorem proposalAtUpgrade_mainnet :
     proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := 1 } .pq
         (computeEpochAtSlot Preset.mainnet 32) = true ∧
@@ -100,7 +102,13 @@ theorem proposalAtUpgrade_mainnet :
       proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := GENESIS_EPOCH } .pq
         (computeEpochAtSlot Preset.mainnet 0) = false ∧
       proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := 1 } .hegota
-        (computeEpochAtSlot Preset.mainnet 32) = false := by
+        (computeEpochAtSlot Preset.mainnet 32) = false ∧
+      proposalAtUpgrade { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .izar
+        (computeEpochAtSlot Preset.mainnet 32) = true ∧
+      proposalAtUpgrade { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .pq
+        (computeEpochAtSlot Preset.mainnet 32) = false ∧
+      proposalAtUpgrade { Config.mainnet with IZAR_FORK_EPOCH := 1, PQ_FORK_EPOCH := 2 } .pq
+        (computeEpochAtSlot Preset.mainnet 64) = true := by
   decide
 
 

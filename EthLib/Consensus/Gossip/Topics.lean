@@ -150,6 +150,16 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   if .pq ≤ fork then
     [.beaconBlock, .beaconAttestation 0, .proposerSlashing, .attesterSlashing] ++
       subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloas
+  -- Izar removes the aggregate, exit, sync committee and credential change topics.
+  --
+  -- That is izar p2p-interface at 9950691c4 (lines 139-149, 253-337, 742-747).
+  --
+  -- It keeps the attestation subnets and the light client topics.
+  else if .izar ≤ fork then
+    [.beaconBlock] ++ subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ++
+      [.proposerSlashing, .attesterSlashing] ++
+      [.lightClientFinalityUpdate, .lightClientOptimisticUpdate] ++
+      subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloas
   else
   -- Phase 0 has the block and aggregate topics, and `ATTESTATION_SUBNET_COUNT` attestation subnets.
   [.beaconBlock, .beaconAggregateAndProof] ++

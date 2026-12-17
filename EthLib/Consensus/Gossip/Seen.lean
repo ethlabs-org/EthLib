@@ -178,23 +178,32 @@ def headState : Except ForkChoiceError (BeaconState preset fork) := do
   -- The state that the store holds for the root of the head.
   store.blockState (← store.getHead config).root
 
-/-- From PQ, the head state that the block and slashing gossip checks start from.
+/-- From Izar, the head state that the block and slashing gossip checks start from.
 
-It is `get_head_state` at spec a5e2fd145.
+It is `get_head_state` at pq-orbit 9950691c4, in Izar's form and in PQ's.
 
-Before the first PQ block is the head, the head state is read at the upgrade epoch.
+At Izar, a head state from before `IZAR_FORK_EPOCH` is read at that epoch, at the head's root.
 
-That read goes through `getCheckpointState`.
+The state of that checkpoint is computed and kept, as `store_target_checkpoint_state` does.
 
-The PQ signatures and fork domains then verify against an upgraded state.
+From PQ, a head state from before `PQ_FORK_EPOCH` is read through `getCheckpointState`.
+
+The signatures and fork domains then verify against an upgraded state.
 -/
 def getHeadState : Except ForkChoiceError (BeaconState preset fork) := do
   -- The state that the store holds for the root of the head.
   let head ← store.getHead config
   let state ← store.blockState head.root
-  -- From PQ a head state from before the upgrade reads at the upgrade epoch.
-  if .pq ≤ fork ∧ getCurrentEpoch state < config.PQ_FORK_EPOCH then
-    store.getCheckpointState config ⟨getCurrentEpoch state, head.root⟩
+  -- From PQ a head state from before the upgrade reads at the upgrade epoch (pq p2p:146-158).
+  if .pq ≤ fork then
+    if getCurrentEpoch state < config.PQ_FORK_EPOCH then
+      store.getCheckpointState config ⟨getCurrentEpoch state, head.root⟩
+    else return state
+  -- At Izar a head state from before the upgrade reads at the Izar epoch (izar p2p:107-118).
+  else if .izar ≤ fork ∧ getCurrentEpoch state < config.IZAR_FORK_EPOCH then do
+    let checkpoint : Checkpoint := ⟨config.IZAR_FORK_EPOCH, head.root⟩
+    let stored ← store.storeTargetCheckpointState config .bls checkpoint
+    stored.checkpointState checkpoint
   else return state
 
 end Store
