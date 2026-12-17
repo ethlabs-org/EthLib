@@ -94,8 +94,8 @@ The report itself also prints the number of rules at each fork.
 | pectra | 1553 | 14 |
 | fusaka | 1559 | 14 |
 | glamsterdam | 1686 | 16 |
-| hegota | 1688 | 16 |
-| pq | 1684 | 16 |
+| hegota | 1691 | 16 |
+| pq | 1685 | 16 |
 <!-- end generated -->
 
 ### Merkle trees

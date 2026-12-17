@@ -211,7 +211,7 @@ theorem advanceSlot_reachedExitsKept (computed : advanceSlot config checks state
 
 So it keeps an exit epoch that the current epoch has reached. -/
 theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok post) :
     ∀ (index : Nat) (validator : Validator), pre.validators.data[index]? = some validator →
       validator.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
         ∃ later, post.validators.data[index]? = some later ∧
@@ -252,12 +252,12 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     intro index validator found set _
     obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
     exact ⟨later, laterFound, kept.exitEpoch set⟩
-  -- Only the upgrade from Heze reaches PQ.
+  -- Only the upgrade from Izar reaches PQ.
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  case hegota =>
+  case izar =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro index validator found _ reached
     exact upgradeToPq_reachedExitsKept upgraded index validator found reached

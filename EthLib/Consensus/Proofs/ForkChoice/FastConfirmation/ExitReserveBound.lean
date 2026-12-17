@@ -1032,13 +1032,17 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
               (by rw [← upgradeNext_validators_of_electra preElectra next late]; exact found)
           · obtain ⟨state, merged, rfl, mergeOk, computed⟩ :=
               upgradeNext_validators_of_pq next reached
-            have stateFar := preFar (show Fork.hegota < .pq by decide)
+            have stateFar := preFar (show Fork.izar < .pq by decide)
             -- The registration filter keeps each exit.
             obtain ⟨sizeMerged, -, keeps⟩ := removeUnfinalizedPqRegistrations_positions mergeOk
+            -- The upgrade reads the Izar state as a Heze state, with the same registry and slot.
+            have sizeMerged : merged.validators.data.size = state.validators.data.size := sizeMerged
             -- The filter of the upgrade keeps the registry and the slot.
-            have sizeKept : (removeUnfinalizedPqRegistrations state).validators.data.size =
-                state.validators.data.size := rfl
-            have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergeOk
+            have sizeKept :
+                (removeUnfinalizedPqRegistrations (izarAsHeze state)).validators.data.size =
+                  state.validators.data.size := rfl
+            have mergedEpoch : getCurrentEpoch merged = getCurrentEpoch state :=
+              removeUnfinalizedPqRegistrations_epoch mergeOk
             obtain ⟨sizeEq, each⟩ := computeValidators_spec computed
             have epochEq : getCurrentEpoch post.val.state = getCurrentEpoch state := by
               simp only [getCurrentEpoch, slot']
@@ -1053,7 +1057,7 @@ private theorem Step.appended_exits {m n : ForkedBeaconState preset}
                 m.exitEpoch.toNat ≤ (getCurrentEpoch state).toNat := by
               rcases keep.2.2.2.2.2.1 with ⟨same, -⟩ | ⟨atEpoch, -⟩
               · exact .inl (same.trans old)
-              · exact .inr (by rw [atEpoch])
+              · exact .inr (by rw [atEpoch]; exact Nat.le_refl _)
             obtain rfl : merged.validators.data[i] = m :=
               Option.some.inj ((Array.getElem?_eq_getElem insideMerged).symm.trans mFound)
             obtain ⟨w', role, keys⟩ := each i insideMerged inside

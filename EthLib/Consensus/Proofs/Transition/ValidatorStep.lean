@@ -5165,7 +5165,7 @@ A compounding stored cap below 2048 ETH is lifted to it.
 The filter changes no validator, so the stored-cap case has no instance. -/
 private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
-    (ok : upgradeToPq config pre = .ok post)
+    (ok : upgradeToPqFromHeze config pre = .ok post)
     (capped : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ capBoundAt preset .hegota v) :
     ∀ w ∈ post.validators.data, w.effectiveBalance ≤ capBoundAt preset .pq w := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
@@ -5189,7 +5189,7 @@ private theorem capped_upgradeToPq {pre : BeaconState preset .hegota}
 
 It writes the set of the epoch after its own. -/
 private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
   have fits := upgradeToPq_epoch_lt ok
   intro same
@@ -5207,7 +5207,7 @@ It reads each validator through the registration filter, then `upgradePqValidato
 The upgrade writes the set of the epoch after its own (`currentEpoch_ne_far`).
 
 So the fork epoch is below FAR, and a retired or slashed exit stays. -/
-private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
+private theorem CapStepR.upgradeToPqFromHeze {pre : BeaconState preset .izar}
     {post : BeaconState preset .pq} (caps : CapOrder preset)
     (ok : upgradeToPq config pre = .ok post)
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH) (slot : post.slot = pre.slot) :
@@ -5216,7 +5216,8 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   have keeps := mergeCap_merge (Q := True) mergedOk
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
-  have live := currentEpoch_ne_far ok
+  -- The upgrade reads the Izar state as a Heze state, at the same epoch.
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := currentEpoch_ne_far ok
   have sizePre : post.validators.data.size = pre.validators.data.size := size.trans keeps.1
   -- Each validator is the old one through the filter, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
@@ -5519,10 +5520,19 @@ private theorem CapStepR.upgrade {s : ForkedBeaconState preset}
       (fun early => ((by decide : ¬ Fork.hegota < .glamsterdam) early).elim),
       fun early => ((by decide : ¬ Fork.hegota < .glamsterdam) early).elim⟩
   · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact ⟨CapStep.carry (upgradeIzarFields_lists state).1
+      caps (by change Fork.hegota ≤ .izar; decide) frame.slot
+      (fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim)
+      (fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim),
+      (fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim),
+      (fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim),
+      fun early => ((by decide : ¬ Fork.izar < .glamsterdam) early).elim⟩
+  · obtain ⟨_, upgraded, rfl⟩ := ok
     refine ⟨?_, fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim,
       fun early => ((by decide : ¬ Fork.pq < .glamsterdam) early).elim⟩
-    exact CapStepR.upgradeToPq caps upgraded (due rfl) frame.slot
+    exact CapStepR.upgradeToPqFromHeze caps upgraded (due rfl) frame.slot
 
 private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
@@ -5546,6 +5556,8 @@ private theorem preKeyCharge_upgrade {s : ForkedBeaconState preset}
     exact (Nat.lt_irrefl _ early).elim
   · obtain ⟨_, _, rfl⟩ := ok
     exact ((by decide : ¬ Fork.hegota < .glamsterdam) early).elim
+  · obtain ⟨_, _, rfl⟩ := ok
+    exact ((by decide : ¬ Fork.izar < .glamsterdam) early).elim
   · obtain ⟨_, _, rfl⟩ := ok
     exact ((by decide : ¬ Fork.pq < .glamsterdam) early).elim
 
@@ -6585,8 +6597,8 @@ private theorem RetiredClean.trans {f h k : Fork} {s : BeaconState preset f}
 The registration filter keeps the slashing flag.
 
 A source's two epochs become the upgrade epoch, the current one. -/
-private theorem RetiredClean.upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+private theorem RetiredClean.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (slot : post.slot = pre.slot) : RetiredClean pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := mergeCap_merge (Q := False) mergedOk
@@ -6629,7 +6641,7 @@ private theorem RetiredClean.upgrade {s : ForkedBeaconState preset}
         throwThe, MonadExceptOf.throw, reduceCtorEq] at ok
     all_goals obtain ⟨_, upgraded, rfl⟩ := ok
     all_goals try (simp at pq; done)
-    exact RetiredClean.upgradeToPq upgraded frame.slot
+    exact RetiredClean.upgradeToPqFromHeze upgraded frame.slot
   · exact .of (CapStep.upgrade caps ok
       (fun reached => absurd reached pq)).1 delay
 

@@ -181,7 +181,7 @@ It only brings exits forward.
 
 So it does not raise the funded stake. -/
 private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
-    {t : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok t)
+    {t : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok t)
     (mergeOk : removeUnfinalizedPqRegistrations pre = merged)
     (slot : t.slot = merged.slot) :
     fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, merged⟩ := by
@@ -235,7 +235,8 @@ private theorem funding_upgradeMerged {pre merged : BeaconState preset .hegota}
 
 /-- The upgrade to PQ raises the funded stake by at most the balance it credits, which is none. -/
 private theorem funding_upgradeToPq {s : BeaconState preset .hegota}
-    {t : BeaconState preset .pq} (ok : upgradeToPq config s = .ok t) (slot : t.slot = s.slot) :
+    {t : BeaconState preset .pq} (ok : upgradeToPqFromHeze config s = .ok t)
+    (slot : t.slot = s.slot) :
     fundedStake ⟨.pq, t⟩ ≤ fundedStake ⟨.hegota, s⟩ +
       ∑ i ∈ Finset.range t.balances.data.size,
         (actualBalanceAt ⟨.pq, t⟩ i - actualBalanceAt ⟨.hegota, s⟩ i) := by
@@ -266,7 +267,7 @@ It keeps the registry, the balances and the slot.
 From Fulu on it also keeps the queue of consolidations. -/
 private theorem funding_slot_upgrade_of_ne {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
-    (ok : upgradeNext config checks s = .ok t) (heze : s.fork ≠ .hegota) :
+    (ok : upgradeNext config checks s = .ok t) (heze : s.fork ≠ .izar) :
     fundedStake t.val ≤ fundedStake s := by
   have slot := (upgradeFrame_upgradeNext ok).slot
   obtain ⟨fork, state⟩ := s
@@ -315,6 +316,9 @@ private theorem funding_slot_upgrade_of_ne {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact Nat.le_refl _
   · exact absurd rfl heze
 
 /-- An upgrade raises the funded stake only at PQ, by at most its crossing's limit, which is 0. -/
@@ -322,16 +326,22 @@ private theorem funding_slot_upgrade {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}}
     (ok : upgradeNext config checks s = .ok t) :
     fundedStake t.val ≤ fundedStake s +
-      if s.fork = .hegota then (⟨.crossing, s, t.val, 0, 0⟩ : BalanceEvent preset).credits
+      if s.fork = .izar then (⟨.crossing, s, t.val, 0, 0⟩ : BalanceEvent preset).credits
       else 0 := by
-  by_cases heze : s.fork = .hegota
+  by_cases heze : s.fork = .izar
   · have slot := (upgradeFrame_upgradeNext ok).slot
     obtain ⟨fork, state⟩ := s
     dsimp only at heze slot
     subst heze
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
     obtain ⟨_, upgraded, rfl⟩ := ok
-    simpa only [↓reduceIte, BalanceEvent.credits] using funding_upgradeToPq upgraded slot
+    -- The upgrade reads the Izar state as a Heze state, with the same funding fields.
+    have same : fundedStake ⟨.hegota, izarAsHeze state⟩ = fundedStake ⟨.izar, state⟩ := rfl
+    have read : ∀ i, actualBalanceAt ⟨.hegota, izarAsHeze state⟩ i =
+        actualBalanceAt ⟨.izar, state⟩ i := fun _ => rfl
+    have bound := funding_upgradeToPq upgraded slot
+    simp only [same, read] at bound
+    simpa only [↓reduceIte, BalanceEvent.credits] using bound
   · simp only [heze, ↓reduceIte, Nat.add_zero]
     exact funding_slot_upgrade_of_ne ok heze
 
@@ -353,7 +363,7 @@ private theorem funding_slot_upgrades {s t : ForkedBeaconState preset}
     have step := funding_slot_upgrade nextOk
     have tail : ∀ {head : List (BalanceEvent preset)}, EventsBounded (head ++ rest) →
         EventsBounded rest := fun held event member => held event (List.mem_append_right _ member)
-    by_cases merge : s.fork = .hegota
+    by_cases merge : s.fork = .izar
     · -- The crossing into PQ credits within its limit, which is 0.
       simp only [merge, ↓reduceIte] at step
       simp only [merge, reduceCtorEq, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at replay

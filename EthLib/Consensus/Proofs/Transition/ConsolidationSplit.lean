@@ -133,8 +133,15 @@ private theorem upgradeNext_queueEnd {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
+    refine carried (by decide) (show Fork.pectra ≤ Fork.izar by decide) ?_
+    rw [upgradeToIzar_ok_iff.mp upgraded]
+    rfl
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
     refine carried (by decide) (show Fork.pectra ≤ Fork.pq by decide) ?_
     rw [(upgradeToPq_earliestConsolidationEpoch upgraded).1]
+    rfl
   case phase0 | altair | bellatrix | shapella =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, _, rfl⟩ := computed

@@ -245,7 +245,7 @@ The fork version moves to PQ at the current epoch.
 
 The partial withdrawals are read apart, as when the merge moved them. -/
 private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
     after.slot = pre.slot ∧ after.finalizedCheckpoint = pre.finalizedCheckpoint ∧
       after.previousJustifiedCheckpoint = pre.previousJustifiedCheckpoint ∧
       after.currentJustifiedCheckpoint = pre.currentJustifiedCheckpoint ∧
@@ -301,7 +301,7 @@ The upgrade then assigns the epochs, and keeps the effective balance and the sla
 
 It rewrites the key fields. -/
 private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
     after.validators.data.size = pre.validators.data.size ∧
       ∀ (i : Nat) (inPre : i < pre.validators.data.size) (inAfter : i < after.validators.data.size),
         ∃ w, MergeKeep (preset := preset) (getCurrentEpoch pre) pre.validators.data[i] w ∧
@@ -331,7 +331,7 @@ It moves the source's balance and queued entries to a target inside the registry
 
 The upgrade then changes only the epochs of each validator. -/
 private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
     UpgradeFrame config pre after := by
   obtain ⟨size, each⟩ := upgradeToPq_at computed
   obtain ⟨slot, finalized, previousJustified, currentJustified, bits, blockRoots, root, versions,
@@ -413,6 +413,40 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
       rw [size]
       exact holds }
 
+/-- The upgrade from Izar to PQ is an upgrade frame.
+
+It reads the Izar state as a Heze state, which has the same fields, its fork versions included. -/
+private theorem upgradeFrame_upgradeToPq_izar {pre : BeaconState preset .izar}
+    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    UpgradeFrame config pre after :=
+  have frame := upgradeFrame_upgradeToPq (config := config) computed
+  { forward := by decide
+    slot := frame.slot
+    finalized := frame.finalized
+    previousJustified := frame.previousJustified
+    currentJustified := frame.currentJustified
+    justificationBits := frame.justificationBits
+    blockRoots := frame.blockRoots
+    genesisValidatorsRoot := frame.genesisValidatorsRoot
+    previousVersion := frame.previousVersion
+    currentVersion := frame.currentVersion
+    registryGrows := frame.registryGrows
+    pubkeysPrefix := fun early => absurd early (by decide)
+    pubkeysDistinct := fun early => absurd early (by decide)
+    balancesMatch := frame.balancesMatch
+    exitsOrdered := frame.exitsOrdered
+    aligned := frame.aligned
+    flags := fun _ current position flagged => by
+      have := frame.flags (by decide) current position flagged
+      cases current <;> exact this
+    slashed := frame.slashed
+    sweepStartInside := fun holds => frame.sweepStartInside fun _ => holds (by decide)
+    builderSweepStartInside := fun holds =>
+      frame.builderSweepStartInside fun _ => holds (by decide)
+    partialWithdrawalsInside := fun holds =>
+      frame.partialWithdrawalsInside fun _ => holds (by decide)
+    registryIndexable := frame.registryIndexable }
+
 /-- Each upgrade is an upgrade frame. -/
 theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
@@ -447,7 +481,11 @@ theorem upgradeFrame_upgradeNext {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact upgradeFrame_upgradeToPq upgraded
+    exact upgradeFrame_upgradeToIzar upgraded
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact upgradeFrame_upgradeToPq_izar upgraded
   all_goals
     simp only [upgradeNext] at computed
     cases computed
@@ -474,6 +512,9 @@ theorem upgradeNext_validators_size_eq {s : ForkedBeaconState preset}
     exact congrArg Array.size (upgradeToGloas_spec upgraded).1
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    rfl
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
     -- The PQ upgrade assigns one validator to each position of the old registry.
@@ -722,6 +763,8 @@ theorem processUpgrades_eq_of_window {z z' : ForkedBeaconState preset}
                    | (obtain ⟨_, -, rfl⟩ := nextOk; exact Nat.le_refl _)
                    | (obtain ⟨_, -, rfl⟩ := nextOk
                       exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.hegota))
+                   | (obtain ⟨_, -, rfl⟩ := nextOk
+                      exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.izar))
                    | (obtain ⟨_, -, rfl⟩ := nextOk
                       exact Nat.le_of_lt (by decide : Fork.glamsterdam < Fork.pq)))
         exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans reached later) early) (Nat.lt_irrefl _)

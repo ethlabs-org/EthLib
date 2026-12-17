@@ -95,6 +95,58 @@ theorem BuilderDebtCovered.upgradeToHeze {pre : BeaconState preset .glamsterdam}
   · exact holds.parentFresh p (position ▸ found)
   · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
 
+/-- The upgrade to Izar keeps each builder's debt covered. -/
+theorem BuilderDebtCovered.upgradeToIzar {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (holds : BuilderDebtCovered pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) : BuilderDebtCovered post (by decide) := by
+  obtain rfl := upgradeToIzar_ok_iff.mp computed
+  -- The upgrade copies every field that the invariant reads, and the bid keeps its value.
+  have position : parentPaymentPosition (upgradeIzarFields config pre) =
+      parentPaymentPosition pre := rfl
+  have total : ∀ index, pendingBuilderTotal (upgradeIzarFields config pre) (by decide) index =
+      pendingBuilderTotal pre (by decide) index := fun _ => rfl
+  have late : ∀ index, lateBidValue (upgradeIzarFields config pre) (by decide) index =
+      lateBidValue pre (by decide) index := fun _ => by
+    simp only [lateBidValue, latePaymentOpen, position]
+    rfl
+  have balance : ∀ index, builderBalance (upgradeIzarFields config pre) (by decide) index =
+      builderBalance pre (by decide) index := fun _ => rfl
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
+    fun k later => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · rw [total, late]
+    exact holds.exitedClearBeforePq (by decide) index builder found exited
+  · rw [total, late, balance]
+    exact holds.covered index
+  · exact holds.exitedClear index builder found exited
+  · exact holds.parentFresh p (position ▸ found)
+  · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
+
+/-- An Izar state read as a Heze state keeps each builder's debt covered. -/
+theorem BuilderDebtCovered.asHeze {pre : BeaconState preset .izar}
+    (holds : BuilderDebtCovered pre (by decide)) :
+    BuilderDebtCovered (izarAsHeze pre) (by decide) := by
+  -- The reading copies every field that the invariant reads, and the bid keeps its value.
+  have position : parentPaymentPosition (izarAsHeze pre) = parentPaymentPosition pre := rfl
+  have total : ∀ index, pendingBuilderTotal (izarAsHeze pre) (by decide) index =
+      pendingBuilderTotal pre (by decide) index := fun _ => rfl
+  have late : ∀ index, lateBidValue (izarAsHeze pre) (by decide) index =
+      lateBidValue pre (by decide) index := fun _ => by
+    simp only [lateBidValue, latePaymentOpen, position]
+    rfl
+  have balance : ∀ index, builderBalance (izarAsHeze pre) (by decide) index =
+      builderBalance pre (by decide) index := fun _ => rfl
+  refine ⟨fun index => ?_, fun index builder found exited => ?_, fun p found => ?_,
+    fun k later => ?_, fun early index builder found exited => ?_⟩
+  rotate_left 4
+  · rw [total, late]
+    exact holds.exitedClearBeforePq (by decide) index builder found exited
+  · rw [total, late, balance]
+    exact holds.covered index
+  · exact holds.exitedClear index builder found exited
+  · exact holds.parentFresh p (position ▸ found)
+  · exact holds.laterEmpty k fun parent found => later parent (position ▸ found)
+
 /-- Take a list of payments, read against another list of withdrawals position by position.
 
 Count what it owes each builder in the withdrawals and the payments that a step adds.
@@ -166,10 +218,11 @@ That payment had no weight, so with a positive quorum it is not queued.
 The reserve takes the place of the debt.
 
 The balances are unchanged. -/
-theorem BuilderDebtCovered.upgradeToPq (positive : preset.PaymentQuorumPositive)
+theorem BuilderDebtCovered.upgradeToPqFromHeze (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : BuilderDebtCovered pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) : BuilderDebtCovered post (by decide) := by
+    (computed : upgradeToPqFromHeze config pre = .ok post) :
+    BuilderDebtCovered post (by decide) := by
   obtain ⟨m, mid, mok, -, -⟩ := upgradeToPq_merged computed
   obtain ⟨slot, header, builders, paymentsOk, withdrawalsOk, bid⟩ :=
     upgradeToPq_builderFields computed mok
@@ -807,7 +860,7 @@ theorem BuilderDebtCovered.stateTransitions (positive : preset.PaymentQuorumPosi
 def ForkedBuilderDebtCovered (forked : ForkedBeaconState preset) : Prop :=
   ∀ gloas : .glamsterdam ≤ forked.fork, BuilderDebtCovered forked.state gloas
 
-/-- An upgrade keeps a property of the states from Gloas that the upgrades to Heze and PQ keep.
+/-- An upgrade keeps a property of the states from Gloas that each upgrade from Gloas keeps.
 
 The upgrade to Gloas must establish it. -/
 private theorem upgradeNext_fromGloas
@@ -817,7 +870,10 @@ private theorem upgradeNext_fromGloas
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
         property _ post (by decide))
-    (toPq : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .izar},
+      property _ pre (by decide) → upgradeToIzar config pre = .ok post →
+        property _ post (by decide))
+    (toPq : ∀ {pre : BeaconState preset .izar} {post : BeaconState preset .pq},
       property _ pre (by decide) → upgradeToPq config pre = .ok post →
         property _ post (by decide))
     {pre : ForkedBeaconState preset}
@@ -837,11 +893,12 @@ private theorem upgradeNext_fromGloas
         | (intro gloas; dsimp only at gloas; exact absurd gloas (by decide))
         | exact fun _ => toGloas upgraded
         | exact fun _ => toHeze (holds (Nat.le_refl _)) upgraded
-        | exact fun _ => toPq (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded)
+        | exact fun _ => toIzar (holds (show Fork.glamsterdam ≤ Fork.hegota by decide)) upgraded
+        | exact fun _ => toPq (holds (show Fork.glamsterdam ≤ Fork.izar by decide)) upgraded)
 
 /-- The upgrades due at a slot keep a property of the states from Gloas.
 
-The upgrade to Gloas must establish it, and the upgrades to Heze and to PQ keep it. -/
+The upgrade to Gloas must establish it, and the upgrades to Heze, Izar and PQ keep it. -/
 theorem processUpgrades_fromGloas
     {property : (fork : Base.Fork) → BeaconState preset fork → .glamsterdam ≤ fork → Prop}
     (toGloas : ∀ {pre : BeaconState preset .fusaka} {post : BeaconState preset .glamsterdam},
@@ -849,7 +906,10 @@ theorem processUpgrades_fromGloas
     (toHeze : ∀ {pre : BeaconState preset .glamsterdam} {post : BeaconState preset .hegota},
       property _ pre (by decide) → upgradeToHeze config pre = .ok post →
         property _ post (by decide))
-    (toPq : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .pq},
+    (toIzar : ∀ {pre : BeaconState preset .hegota} {post : BeaconState preset .izar},
+      property _ pre (by decide) → upgradeToIzar config pre = .ok post →
+        property _ post (by decide))
+    (toPq : ∀ {pre : BeaconState preset .izar} {post : BeaconState preset .pq},
       property _ pre (by decide) → upgradeToPq config pre = .ok post →
         property _ post (by decide))
     {forked after : ForkedBeaconState preset}
@@ -859,7 +919,8 @@ theorem processUpgrades_fromGloas
   processUpgrades_induction
     (property := fun upgraded => ∀ gloas : .glamsterdam ≤ upgraded.fork,
       property _ upgraded.state gloas)
-    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toPq held stepOk) holds computed
+    (fun held stepOk => upgradeNext_fromGloas toGloas toHeze toIzar toPq held stepOk) holds
+    computed
 
 /-- The upgrades due at a slot keep each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.processUpgrades (positive : preset.PaymentQuorumPositive)
@@ -868,7 +929,8 @@ theorem ForkedBuilderDebtCovered.processUpgrades (positive : preset.PaymentQuoru
     ForkedBuilderDebtCovered after :=
   processUpgrades_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
     builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
+    (fun held upgraded => held.upgradeToIzar upgraded)
+    (fun held upgraded => held.asHeze.upgradeToPqFromHeze positive upgraded) holds computed
 
 /-- One upgrade keeps each builder's debt covered. -/
 theorem ForkedBuilderDebtCovered.upgradeNext (positive : preset.PaymentQuorumPositive)
@@ -879,7 +941,8 @@ theorem ForkedBuilderDebtCovered.upgradeNext (positive : preset.PaymentQuorumPos
     ForkedBuilderDebtCovered next.val :=
   upgradeNext_fromGloas (property := fun _ state gloas => BuilderDebtCovered state gloas)
     builderDebtCovered_upgradeToGloas (fun held upgraded => held.upgradeToHeze upgraded)
-    (fun held upgraded => held.upgradeToPq positive upgraded) holds computed
+    (fun held upgraded => held.upgradeToIzar upgraded)
+    (fun held upgraded => held.asHeze.upgradeToPqFromHeze positive upgraded) holds computed
 
 /-- With a positive quorum, one slot keeps each builder's debt covered, with its upgrades. -/
 theorem ForkedBuilderDebtCovered.advanceSlotAcross

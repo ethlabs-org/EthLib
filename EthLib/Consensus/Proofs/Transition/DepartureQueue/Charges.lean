@@ -91,7 +91,7 @@ The registration filter keeps every exit.
 
 The upgrade epoch is not `FAR`: the upgrade writes the attesting sets of the next epoch. -/
 private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     ExitsAssigned pre post := by
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
@@ -611,7 +611,7 @@ private theorem ExitsKept.of_pqKeep {f : Fork} {s t : BeaconState preset f}
 -/
 private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
-    (ok : upgradeToPq config pre = .ok post) : ExitsKept config pre post := by
+    (ok : upgradeToPqFromHeze config pre = .ok post) : ExitsKept config pre post := by
   have assignedAll := exitsAssigned_upgradeToPq ok
   obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
@@ -657,15 +657,17 @@ private theorem exitsKept_upgradeNext {pre : ForkedBeaconState preset}
   have pq : .pq ≤ post.val.fork := Nat.le_of_not_lt beforePq
   obtain ⟨fork, state⟩ := pre
   cases fork
-  case hegota =>
+  case izar =>
     -- The upgrade is due at the first slot of the PQ fork epoch.
-    have epoch : getCurrentEpoch state = config.PQ_FORK_EPOCH := by
+    have epoch : getCurrentEpoch (izarAsHeze state) = config.PQ_FORK_EPOCH := by
       simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true,
         beq_iff_eq] at due
       exact due.2
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact exitsKept_upgradeToPq epoch upgraded
+    -- The upgrade reads the Izar state as a Heze state, with the same registry.
+    have kept := exitsKept_upgradeToPq epoch upgraded
+    exact ⟨kept.size_le, kept.validators⟩
   case pq =>
     simp only [upgradeNext] at computed
     cases computed

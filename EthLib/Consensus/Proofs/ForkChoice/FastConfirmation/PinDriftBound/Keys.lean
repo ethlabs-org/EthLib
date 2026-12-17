@@ -2219,7 +2219,9 @@ private theorem upgrade_shape {L : List PendingConsolidation} {e0 : Epoch} {n : 
     exact False.elim (Nat.lt_irrefl _ early)
   · obtain ⟨_, _, rfl⟩ := ok
     exact False.elim (Nat.not_le_of_lt early (show Fork.glamsterdam ≤ .hegota from by decide))
-  · exact False.elim (Nat.not_le_of_lt early (Nat.le_trans (show Fork.glamsterdam ≤ .hegota
+  · obtain ⟨_, _, rfl⟩ := ok
+    exact False.elim (Nat.not_le_of_lt early (show Fork.glamsterdam ≤ .izar from by decide))
+  · exact False.elim (Nat.not_le_of_lt early (Nat.le_trans (show Fork.glamsterdam ≤ .izar
       from by decide) (Nat.le_of_lt post.property)))
 
 /-- All the upgrades of a step keep the shape of the queue, as each one does. -/

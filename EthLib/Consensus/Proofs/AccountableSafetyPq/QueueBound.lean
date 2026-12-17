@@ -34,7 +34,7 @@ Each member is active at its core's epoch, no earlier than the upgrade epoch's p
 
 The epoch before the upgrade holds an empty set, and the upgrade keeps no exit of an active one. -/
 theorem upgradeToPq_heldCores_unexited {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide))
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {v : ValidatorIndex}
     (member : v ∈ heldCores (Nat.le_refl _) post) :
@@ -97,9 +97,10 @@ theorem Step.crossing_heldCores_unexited {g m n : ForkedBeaconState preset}
         ∀ (p : .pq ≤ z.fork), ∀ v ∈ heldCores p z.state,
           ∃ w, z.state.validators.data[v.toNat]? = some w ∧ w.exitEpoch = FAR_FUTURE_EPOCH)
       (fun {pre post} held stepOk => by
-        refine ⟨fun h e => upgradeNext_registeredEligible stepOk h e, fun p v member => ?_⟩
+        refine ⟨fun h e => upgradeNext_registeredEligible stepOk held.1 h e, fun p v member => ?_⟩
         obtain ⟨state, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk p
-        have eligible := (held.1 (Nat.le_refl _) (show Fork.hegota < Fork.pq by decide)).eligible
+        have eligible := (held.1 (show Fork.hegota ≤ Fork.izar by decide)
+          (show Fork.izar < Fork.pq by decide)).eligible
         generalize post.val = q at reached p member ⊢
         subst reached
         exact upgradeToPq_heldCores_unexited upgradeOk eligible twoSlots member)

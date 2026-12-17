@@ -30,7 +30,7 @@ namespace EthLib.Base.Fork
 theorem consensus_eq_self_iff (f : Fork) :
     f.consensus = f ↔
       f ∈ [phase0, altair, bellatrix, shapella, dencun, pectra, fusaka, glamsterdam, hegota,
-        pq] := by
+        izar, pq] := by
   cases f <;> decide
 
 /-- The consensus fork in force at a fork is a consensus fork. -/
@@ -131,6 +131,7 @@ def activationEpoch (config : Config) : Fork → Option Epoch
   | .fusaka => some config.FULU_FORK_EPOCH
   | .glamsterdam => some config.GLOAS_FORK_EPOCH
   | .hegota => some config.HEZE_FORK_EPOCH
+  | .izar => some config.IZAR_FORK_EPOCH
   | .pq => some config.PQ_FORK_EPOCH
   | _ => none
 
@@ -172,7 +173,8 @@ def ForkEpochsOrdered (config : Config) : Prop :=
     config.ELECTRA_FORK_EPOCH ≤ config.FULU_FORK_EPOCH ∧
     config.FULU_FORK_EPOCH ≤ config.GLOAS_FORK_EPOCH ∧
     config.GLOAS_FORK_EPOCH ≤ config.HEZE_FORK_EPOCH ∧
-    config.HEZE_FORK_EPOCH ≤ config.PQ_FORK_EPOCH
+    config.HEZE_FORK_EPOCH ≤ config.IZAR_FORK_EPOCH ∧
+    config.IZAR_FORK_EPOCH ≤ config.PQ_FORK_EPOCH
 
 instance (config : Config) : Decidable config.ForkEpochsOrdered := by
   unfold ForkEpochsOrdered
@@ -209,14 +211,18 @@ theorem forkEpochsSeparated_minimal : minimal.ForkEpochsSeparated := by decide
 
 /-! ## Configurations that agree with a base except for a finite schedule -/
 
-/-- `base` with the first epochs of its consensus forks, Altair to PQ, replaced. -/
+/-- `base` with the first epochs of its consensus forks, Altair to PQ, replaced.
+
+Izar starts at the first epoch of PQ, so the family keeps the schedule it had before Izar.
+
+The slot that reaches the fork after Heze reaches PQ. -/
 abbrev withForkEpochs (base : Config)
     (altair bellatrix capella deneb electra fulu gloas heze pq : Epoch) : Config :=
   { base with
     ALTAIR_FORK_EPOCH := altair, BELLATRIX_FORK_EPOCH := bellatrix,
     CAPELLA_FORK_EPOCH := capella, DENEB_FORK_EPOCH := deneb, ELECTRA_FORK_EPOCH := electra,
     FULU_FORK_EPOCH := fulu, GLOAS_FORK_EPOCH := gloas, HEZE_FORK_EPOCH := heze,
-    PQ_FORK_EPOCH := pq }
+    IZAR_FORK_EPOCH := pq, PQ_FORK_EPOCH := pq }
 
 /-- `config` is `base` with a schedule below the sentinel: only the fork epochs differ.
 
@@ -241,18 +247,18 @@ theorem ScheduledFrom.eq (scheduled : config.ScheduledFrom base) :
 /-- In the family every fork epoch, Altair's first, is below the sentinel `FAR_FUTURE_EPOCH`. -/
 theorem ScheduledFrom.altair_lt (scheduled : config.ScheduledFrom base) :
     config.ALTAIR_FORK_EPOCH < FAR_FUTURE_EPOCH := by
-  obtain ⟨⟨ab, bc, cd, de, ef, fg, gh, hi⟩, finite, -⟩ := scheduled
+  obtain ⟨⟨ab, bc, cd, de, ef, fg, gh, hi, ij⟩, finite, -⟩ := scheduled
   exact UInt64.lt_of_le_of_lt ab (UInt64.lt_of_le_of_lt bc (UInt64.lt_of_le_of_lt cd
     (UInt64.lt_of_le_of_lt de (UInt64.lt_of_le_of_lt ef (UInt64.lt_of_le_of_lt fg
-      (UInt64.lt_of_le_of_lt gh (UInt64.lt_of_le_of_lt hi finite)))))))
+      (UInt64.lt_of_le_of_lt gh (UInt64.lt_of_le_of_lt hi (UInt64.lt_of_le_of_lt ij finite))))))))
 
 /-- When the forks start in order, a later consensus fork never starts earlier. -/
 theorem activationEpoch_le_of_le (ordered : config.ForkEpochsOrdered) {earlier later : Fork}
     {start finish : Epoch} (first : config.activationEpoch earlier = some start)
     (second : config.activationEpoch later = some finish) (le : earlier ≤ later) :
     start ≤ finish := by
-  obtain ⟨ab, bc, cd, de, ef, fg, gh, hi⟩ := ordered
-  simp only [UInt64.le_iff_toNat_le] at ab bc cd de ef fg gh hi ⊢
+  obtain ⟨ab, bc, cd, de, ef, fg, gh, hi, ij⟩ := ordered
+  simp only [UInt64.le_iff_toNat_le] at ab bc cd de ef fg gh hi ij ⊢
   cases earlier <;> simp only [activationEpoch, reduceCtorEq, Option.some.injEq] at first <;>
     subst first <;>
     cases later <;> simp only [activationEpoch, reduceCtorEq, Option.some.injEq] at second <;>
@@ -398,11 +404,12 @@ theorem getBlobParameters_sharedEpoch :
   rw [List.mergeSort_of_pairwise (by decide), List.mergeSort_of_pairwise (by decide)]
   simp
 
-/-- The fork at an epoch is Gloas from the first epoch of Gloas, before those of Heze and PQ. -/
+/-- The fork at an epoch is Gloas from the first epoch of Gloas, before those of Heze, Izar and PQ.
+-/
 theorem forkAtEpoch_eq_glamsterdam_iff (epoch : Epoch) :
     config.forkAtEpoch epoch = .glamsterdam ↔
       config.GLOAS_FORK_EPOCH ≤ epoch ∧ epoch < config.HEZE_FORK_EPOCH ∧
-        epoch < config.PQ_FORK_EPOCH := by
+        epoch < config.IZAR_FORK_EPOCH ∧ epoch < config.PQ_FORK_EPOCH := by
   unfold forkAtEpoch
   repeat' split
   all_goals simp_all [UInt64.not_le]
@@ -417,10 +424,19 @@ private theorem not_farFuture_le_of_lt {epoch bound : Epoch} (before : epoch < b
   have : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
   omega
 
-/-- The fork at an epoch is Heze from the first epoch of Heze up to, not including, that of PQ. -/
+/-- The fork at an epoch is Heze from the first epoch of Heze, before those of Izar and PQ. -/
 theorem forkAtEpoch_eq_hegota_iff (epoch : Epoch) :
     config.forkAtEpoch epoch = .hegota ↔
-      config.HEZE_FORK_EPOCH ≤ epoch ∧ epoch < config.PQ_FORK_EPOCH := by
+      config.HEZE_FORK_EPOCH ≤ epoch ∧ epoch < config.IZAR_FORK_EPOCH ∧
+        epoch < config.PQ_FORK_EPOCH := by
+  unfold forkAtEpoch
+  repeat' split
+  all_goals simp_all [UInt64.not_le]
+
+/-- The fork at an epoch is Izar from the first epoch of Izar up to, not including, that of PQ. -/
+theorem forkAtEpoch_eq_izar_iff (epoch : Epoch) :
+    config.forkAtEpoch epoch = .izar ↔
+      config.IZAR_FORK_EPOCH ≤ epoch ∧ epoch < config.PQ_FORK_EPOCH := by
   unfold forkAtEpoch
   repeat' split
   all_goals simp_all [UInt64.not_le]

@@ -789,7 +789,7 @@ private theorem flagsActive_upgradeToAltair {pre : BeaconState preset .phase0}
 
 /-- The upgrade to PQ carries both lists of flags. -/
 private theorem upgradeToPq_participation {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     (post.previousEpochParticipation (by decide)).data =
         (pre.previousEpochParticipation (by decide)).data ∧
       (post.currentEpochParticipation (by decide)).data =
@@ -845,7 +845,7 @@ The upgrade epoch must be after genesis, so that the previous epoch comes before
 theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : FlagsActive pre)
     (started : 0 < (getCurrentEpoch pre).toNat)
-    (computed : upgradeToPq config pre = .ok post) (j : Nat) (flags : ParticipationFlags)
+    (computed : upgradeToPqFromHeze config pre = .ok post) (j : Nat) (flags : ParticipationFlags)
     (validator : Validator) (present : post.validators.data[j]? = some validator)
     (nonzero : flags ≠ 0)
     (found : (post.previousEpochParticipation (by decide)).data[j]? = some flags) :
@@ -887,6 +887,11 @@ theorem FlagsActive.previous_of_upgradeToPq {pre : BeaconState preset .hegota}
   -- The keys are fields that activity does not read.
   exact (isActiveValidator_upgradePqValidator stepped below mActive :)
 
+/-- An Izar state read as a Heze state has its flags at the same active validators. -/
+theorem FlagsActive.asHeze {pre : BeaconState preset .izar} (holds : FlagsActive pre) :
+    FlagsActive (izarAsHeze pre) :=
+  fun _ => holds (by decide)
+
 /-- The upgrade to PQ keeps the flags set only at active validators.
 
 The epoch transition before it must have cleared the current flags.
@@ -896,7 +901,7 @@ theorem FlagsActive.of_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : FlagsActive pre)
     (fresh : ∀ flags ∈ (pre.currentEpochParticipation (by decide)).data, flags = 0)
     (started : 0 < (getCurrentEpoch pre).toNat)
-    (computed : upgradeToPq config pre = .ok post) : FlagsActive post := by
+    (computed : upgradeToPqFromHeze config pre = .ok post) : FlagsActive post := by
   have lists := upgradeToPq_participation computed
   intro altair j flags validator present nonzero
   refine ⟨fun found => holds.previous_of_upgradeToPq started computed j flags validator present
@@ -1023,9 +1028,19 @@ theorem FlagsActive.of_upgradeNext {pre : ForkedBeaconState preset}
       (fun _ => kept_of_eq lists.2.2.1) (fun _ => kept_of_eq lists.2.2.2.1)
   | hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨after, afterOk, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp afterOk
+    have lists := upgradeIzarFields_lists (config := config) pre
+    exact holds.of_upgrade (show Fork.altair ≤ .hegota by decide)
+      (kept (by dsimp only; decide)) slot
+      (Nat.le_of_eq (by rw [lists.1]))
+      (fun _ => kept_of_eq lists.2.2.1) (fun _ => kept_of_eq lists.2.2.2.1)
+  -- The upgrade to PQ reads the Izar state as a Heze state.
+  | izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     obtain ⟨quiet, started⟩ := fresh (by dsimp only; decide)
-    exact holds.of_upgradeToPq (quiet.2 (by dsimp only; decide)) started upgraded
+    exact holds.asHeze.of_upgradeToPq (quiet.2 (by dsimp only; decide)) started upgraded
   | _ => cases computed
 
 /-- The upgrades due at a slot keep the flags set only at active validators.
@@ -1087,14 +1102,14 @@ theorem FlagsActive.of_processUpgrades {forked after : ForkedBeaconState preset}
       have frameSlot := (upgradeFrame_upgradeNext stepOk).slot
       obtain ⟨fork, state⟩ := pre
       cases fork
-      case hegota =>
+      case izar =>
         simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at stepOk
         obtain ⟨_, upgradedOk, rfl⟩ := stepOk
         have epochs : getCurrentEpoch state = getCurrentEpoch forked.state := by
           simp only [getCurrentEpoch, ← sameSlot]
           exact congrArg _ frameSlot.symm
-        exact (held.1 (by dsimp only; decide)).1.previous_of_upgradeToPq
-          (by rw [epochs]; exact started)
+        exact (held.1 (by dsimp only; decide)).1.asHeze.previous_of_upgradeToPq
+          (by change 0 < (getCurrentEpoch state).toNat; rw [epochs]; exact started)
           upgradedOk j flags validator present nonzero found
       all_goals first
         | exact absurd postEarly (by
@@ -1198,7 +1213,7 @@ private theorem ChainStep.attestingSetsWellFormed
         (chain.activeKept_of_pq early)
   · cases step with
     | slot computed =>
-      -- The upgrades of the slot cross into PQ through `upgradeToPq`.
+      -- The upgrades of the slot cross into PQ through `upgradeToPqFromHeze`.
       obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
       have reached := processUpgrades_induction
         (property := fun u : ForkedBeaconState preset =>

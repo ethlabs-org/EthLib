@@ -851,6 +851,7 @@ private theorem upgrades_gloas_slot {s t : ForkedBeaconState preset}
     all_goals first
       | exact absurd before (Nat.lt_irrefl _)
       | exact absurd (show Fork.hegota < .glamsterdam from before) (by decide)
+      | exact absurd (show Fork.izar < .glamsterdam from before) (by decide)
       | (rw [← named] at nextAfter
          exact absurd nextAfter (by decide))
   | case2 s notDue =>

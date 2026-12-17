@@ -780,7 +780,7 @@ The premise on the finalized epoch is unused since spec 0272625d3, whose upgrade
 theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
-    (ok : upgradeToPq config pre = .ok post) : EligibleKept pre post := by
+    (ok : upgradeToPqFromHeze config pre = .ok post) : EligibleKept pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   -- The filter keeps each activation and eligibility epoch.
@@ -803,7 +803,7 @@ theorem eligibleKept_upgradeToPq {pre : BeaconState preset .hegota}
 theorem activatedEligible_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq}
     (finalized : pre.finalizedCheckpoint.epoch ≠ FAR_FUTURE_EPOCH)
-    (ok : upgradeToPq config pre = .ok post)
+    (ok : upgradeToPqFromHeze config pre = .ok post)
     (held : ActivatedEligible pre) : ActivatedEligible post := by
   intro i w read
   have size := upgradeToPq_validators_size ok

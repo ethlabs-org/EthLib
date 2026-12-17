@@ -625,4 +625,172 @@ def upgradeToHeze (config : Config) (pre : BeaconState preset .glamsterdam) :
   -- The fields of the deposit contract go, the PQ data starts empty, and the others carry over.
   pure (upgradeHezeFields config pre)
 
+/-! ## Izar, with the rules of Heze
+
+At pq-orbit 9950691c4 Izar holds the post-quantum keys and the registry upgrade.
+
+EthLib does not hold its rules yet: an Izar state has the fields of a Heze state.
+
+The upgrade to PQ does the work that the specification splits between Izar and PQ. -/
+
+/-- A list of a state from Gloas on as the same list at another fork from Gloas on. -/
+def recastList {fork post : Fork} {α : Type} {limit : Nat} (later : .glamsterdam ≤ post)
+    (list : ForkList .glamsterdam fork α limit) : ForkList .glamsterdam post α limit :=
+  ⟨list.data, fun before => absurd before (Nat.not_lt.mpr later)⟩
+
+/-- The latest bid of a state as the bid of another fork, field by field. -/
+def recastBid {fork : Fork} (post : Fork) (bid : ExecutionPayloadBid preset fork) :
+    ExecutionPayloadBid preset post :=
+  { parentBlockHash := bid.parentBlockHash
+    parentBlockRoot := bid.parentBlockRoot
+    blockHash := bid.blockHash
+    prevRandao := bid.prevRandao
+    feeRecipient := bid.feeRecipient
+    gasLimit := bid.gasLimit
+    builderIndex := bid.builderIndex
+    slot := bid.slot
+    value := bid.value
+    executionPayment := bid.executionPayment
+    blobKzgCommitments := bid.blobKzgCommitments.cast post
+    executionRequestsRoot := bid.executionRequestsRoot }
+
+/-- The Izar state of a Heze state: every field carries over, and the version moves to Izar.
+
+While EthLib runs Izar under the rules of Heze, an Izar state has the fields of a Heze state. -/
+def upgradeIzarFields (config : Config) (pre : BeaconState preset .hegota) :
+    BeaconState preset .izar :=
+  { genesisTime := pre.genesisTime
+    genesisValidatorsRoot := pre.genesisValidatorsRoot
+    slot := pre.slot
+    forkVersions := 
+      { previousVersion := pre.forkVersions.currentVersion
+        currentVersion := config.IZAR_FORK_VERSION
+        epoch := getCurrentEpoch pre }
+    latestBlockHeader := pre.latestBlockHeader
+    blockRoots := pre.blockRoots
+    stateRoots := pre.stateRoots
+    historicalRoots := pre.historicalRoots
+    eth1Data := fun before => absurd before (by decide)
+    eth1DataVotes := fun before => absurd before (by decide)
+    eth1DepositIndex := fun before => absurd before (by decide)
+    validators := RootedForkList.ofData pre.validators.data fun before => absurd before (by decide)
+    balances := recastList (by decide) pre.balances
+    randaoMixes := pre.randaoMixes
+    slashings := pre.slashings
+    previousEpochAttestations := fun before => absurd before (by decide)
+    currentEpochAttestations := fun before => absurd before (by decide)
+    previousEpochParticipation := fun _ =>
+      recastList (by decide) (pre.previousEpochParticipation (by decide))
+    currentEpochParticipation := fun _ =>
+      recastList (by decide) (pre.currentEpochParticipation (by decide))
+    justificationBits := pre.justificationBits
+    previousJustifiedCheckpoint := pre.previousJustifiedCheckpoint
+    currentJustifiedCheckpoint := pre.currentJustifiedCheckpoint
+    finalizedCheckpoint := pre.finalizedCheckpoint
+    inactivityScores := fun _ => recastList (by decide) (pre.inactivityScores (by decide))
+    currentSyncCommittee := fun _ => pre.currentSyncCommittee (by decide)
+    nextSyncCommittee := fun _ => pre.nextSyncCommittee (by decide)
+    latestExecutionPayloadHeader := fun during => absurd during.2 (by decide)
+    latestBlockHash := fun _ => pre.latestBlockHash (by decide)
+    nextWithdrawalIndex := fun _ => pre.nextWithdrawalIndex (by decide)
+    nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
+    historicalSummaries := fun _ => pre.historicalSummaries (by decide)
+    depositRequestsStartIndex := fun during => absurd during.2 (by decide)
+    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
+    exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
+    earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
+    consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
+    earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
+    pendingDeposits := fun _ => recastList (by decide) (pre.pendingDeposits (by decide))
+    pendingPartialWithdrawals := fun _ =>
+      recastList (by decide) (pre.pendingPartialWithdrawals (by decide))
+    pendingConsolidations := fun _ => recastList (by decide) (pre.pendingConsolidations (by decide))
+    proposerLookahead := fun _ => pre.proposerLookahead (by decide)
+    builders := fun _ => pre.builders (by decide)
+    nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
+    executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
+    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
+    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    latestExecutionPayloadBid := fun _ =>
+      recastBid .izar (pre.latestExecutionPayloadBid (by decide))
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .izar
+    ptcWindow := fun _ => pre.ptcWindow (by decide)
+    validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
+    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
+    validatorPreregistrations := fun pq => absurd pq (by decide)
+    builderPreregistrations := fun pq => absurd pq (by decide)
+    attestingSets := fun pq => absurd pq (by decide)
+    coreEntryBalance := fun pq => absurd pq (by decide) }
+
+/-- Upgrade a Heze state at the Izar boundary, which never fails.
+
+The rules of Izar are not held yet, so it only moves the fork version. -/
+def upgradeToIzar (config : Config) (pre : BeaconState preset .hegota) :
+    Except TransitionError (BeaconState preset .izar) :=
+  pure (upgradeIzarFields config pre)
+
+/-- An Izar state read as a Heze state, with its fork versions as they are.
+
+The upgrade to PQ reads it, since an Izar state has the fields of a Heze state. -/
+def izarAsHeze (pre : BeaconState preset .izar) : BeaconState preset .hegota :=
+  { genesisTime := pre.genesisTime
+    genesisValidatorsRoot := pre.genesisValidatorsRoot
+    slot := pre.slot
+    forkVersions := pre.forkVersions
+    latestBlockHeader := pre.latestBlockHeader
+    blockRoots := pre.blockRoots
+    stateRoots := pre.stateRoots
+    historicalRoots := pre.historicalRoots
+    eth1Data := fun before => absurd before (by decide)
+    eth1DataVotes := fun before => absurd before (by decide)
+    eth1DepositIndex := fun before => absurd before (by decide)
+    validators := RootedForkList.ofData pre.validators.data fun before => absurd before (by decide)
+    balances := recastList (by decide) pre.balances
+    randaoMixes := pre.randaoMixes
+    slashings := pre.slashings
+    previousEpochAttestations := fun before => absurd before (by decide)
+    currentEpochAttestations := fun before => absurd before (by decide)
+    previousEpochParticipation := fun _ =>
+      recastList (by decide) (pre.previousEpochParticipation (by decide))
+    currentEpochParticipation := fun _ =>
+      recastList (by decide) (pre.currentEpochParticipation (by decide))
+    justificationBits := pre.justificationBits
+    previousJustifiedCheckpoint := pre.previousJustifiedCheckpoint
+    currentJustifiedCheckpoint := pre.currentJustifiedCheckpoint
+    finalizedCheckpoint := pre.finalizedCheckpoint
+    inactivityScores := fun _ => recastList (by decide) (pre.inactivityScores (by decide))
+    currentSyncCommittee := fun _ => pre.currentSyncCommittee (by decide)
+    nextSyncCommittee := fun _ => pre.nextSyncCommittee (by decide)
+    latestExecutionPayloadHeader := fun during => absurd during.2 (by decide)
+    latestBlockHash := fun _ => pre.latestBlockHash (by decide)
+    nextWithdrawalIndex := fun _ => pre.nextWithdrawalIndex (by decide)
+    nextWithdrawalValidatorIndex := fun _ => pre.nextWithdrawalValidatorIndex (by decide)
+    historicalSummaries := fun _ => pre.historicalSummaries (by decide)
+    depositRequestsStartIndex := fun during => absurd during.2 (by decide)
+    depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
+    exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
+    earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
+    consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
+    earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
+    pendingDeposits := fun _ => recastList (by decide) (pre.pendingDeposits (by decide))
+    pendingPartialWithdrawals := fun _ =>
+      recastList (by decide) (pre.pendingPartialWithdrawals (by decide))
+    pendingConsolidations := fun _ => recastList (by decide) (pre.pendingConsolidations (by decide))
+    proposerLookahead := fun _ => pre.proposerLookahead (by decide)
+    builders := fun _ => pre.builders (by decide)
+    nextWithdrawalBuilderIndex := fun _ => pre.nextWithdrawalBuilderIndex (by decide)
+    executionPayloadAvailability := fun _ => pre.executionPayloadAvailability (by decide)
+    builderPendingPayments := fun _ => pre.builderPendingPayments (by decide)
+    builderPendingWithdrawals := fun _ => pre.builderPendingWithdrawals (by decide)
+    latestExecutionPayloadBid := fun _ =>
+      recastBid .hegota (pre.latestExecutionPayloadBid (by decide))
+    payloadExpectedWithdrawals := fun _ => (pre.payloadExpectedWithdrawals (by decide)).cast .hegota
+    ptcWindow := fun _ => pre.ptcWindow (by decide)
+    validatorPqRegistrations := fun _ => pre.validatorPqRegistrations (by decide)
+    builderPqRegistrations := fun _ => pre.builderPqRegistrations (by decide)
+    validatorPreregistrations := fun pq => absurd pq (by decide)
+    builderPreregistrations := fun pq => absurd pq (by decide)
+    attestingSets := fun pq => absurd pq (by decide)
+    coreEntryBalance := fun pq => absurd pq (by decide) }
+
 end EthLib.Consensus

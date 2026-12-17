@@ -170,7 +170,7 @@ theorem Step.attestingSetsWellFormed
         (chain.activeKept_of_pq early)
   · cases step with
     | slot computed =>
-      -- The upgrades of the slot cross into PQ through `upgradeToPq`.
+      -- The upgrades of the slot cross into PQ through `upgradeToPqFromHeze`.
       obtain ⟨advanced, -, upgraded⟩ := bind_ok_iff.mp computed
       have reached := processUpgrades_induction
         (property := fun u : ForkedBeaconState preset =>

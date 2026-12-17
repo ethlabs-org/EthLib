@@ -470,7 +470,7 @@ end BoundKeyProvenance
 
 The upgrade renames a deposit for a validator to that validator's key, which is a request form. -/
 theorem upgradeToPq_pendingDeposit_reaches {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {p : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
     {e : PendingDeposit} (queued : e ∈ (p.pendingDeposits (by decide)).data) :
     isLegacyPubkey e.pubkey.bytes = true ∨
       depositTargetPosition p e.pubkey e.withdrawalCredentials ≠ none := by
@@ -507,7 +507,8 @@ Each holder of a key comes from the upgrade.
 
 Each deposit pending names a BLS key or reaches a validator. -/
 theorem upgradeToPq_boundKeyProvenance {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p) (d : PendingDeposit) :
+    {p : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
+    (d : PendingDeposit) :
     BoundKeyProvenance p d p := by
   obtain ⟨merged, mid, -, ok, same⟩ := upgradeToPq_merged upgraded
   refine ⟨fun v member => ?_, fun e member _ => by simpa using member,
@@ -535,7 +536,7 @@ theorem processUpgrades_pq {s : BeaconState preset .pq} {after : ForkedBeaconSta
 
 Every state of the run is at PQ. -/
 theorem Run.boundKeyProvenance {pre : BeaconState preset .hegota} {p : BeaconState preset .pq}
-    (upgraded : upgradeToPq config pre = .ok p) {d : PendingDeposit}
+    (upgraded : upgradeToPqFromHeze config pre = .ok p) {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) :
     ∀ {a : ForkedBeaconState preset}, Run config checks ⟨.pq, p⟩ a →
       ∃ s, a = ⟨.pq, s⟩ ∧ BoundKeyProvenance p d s
@@ -588,7 +589,7 @@ def PendingDepositsInput (config : Config) (checks : SignatureChecks)
 
 /-- The provenance holds at the input of the pending deposits of a slot. -/
 theorem PendingDepositsInput.boundKeyProvenance {pre : BeaconState preset .hegota}
-    {p s : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {p s : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (input : PendingDepositsInput config checks p s) : BoundKeyProvenance p d s := by
   obtain ⟨state, slotRun, ⟨run⟩, -, trace⟩ := input
@@ -612,7 +613,8 @@ A holder created by a legacy deposit with the same record key has the credential
 
 Otherwise the two hash inputs collide. -/
 theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
-    {p : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p) {d : PendingDeposit}
+    {p : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
+    {d : PendingDeposit}
     (carried : CarriedLegacyDeposit p d) (separated : RegisteredKeysSeparated pre d) {i : Nat}
     {v : Validator} (holder : BoundKeyHolder p i v)
     (named : v.pubkey = validatorDepositRecordPubkey .pq d.pubkey d.withdrawalCredentials) :
@@ -662,7 +664,7 @@ theorem BoundKeyHolder.credentialsFrom {pre : BeaconState preset .hegota}
 
 /-- Where a pass applies the carried deposit, the view holds with that deposit next. -/
 private theorem carriedLegacyDeposit_view {pre : BeaconState preset .hegota}
-    {p s u : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {p s u : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
     {nextEpoch : Epoch} {available processed : Gwei} {count : Nat}
@@ -693,7 +695,7 @@ Or SHAKE256 collides, on the hash input of the bound key and another input.
 
 No registration kept by the upgrade may register the bound key (`RegisteredKeysSeparated`). -/
 theorem Run.carriedLegacyDeposit_cases {pre : BeaconState preset .hegota}
-    {p s u : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {p s u : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (separated : RegisteredKeysSeparated pre d)
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
@@ -741,7 +743,7 @@ Otherwise SHAKE256 collides.
 
 The record is a refund record: an actual withdrawal needs credentials that the sweep accepts. -/
 theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
-    {p s u u' : BeaconState preset .pq} (upgraded : upgradeToPq config pre = .ok p)
+    {p s u u' : BeaconState preset .pq} (upgraded : upgradeToPqFromHeze config pre = .ok p)
     {d : PendingDeposit} (carried : CarriedLegacyDeposit p d)
     (separated : RegisteredKeysSeparated pre d) (matched : BalancesMatch p)
     (input : PendingDepositsInput config checks p s) {stop : PendingDeposit → Bool}
@@ -788,25 +790,26 @@ theorem Run.carriedLegacyDeposit_refund {pre : BeaconState preset .hegota}
 
 /-! ## Runs from genesis -/
 
-/-- An upgrade from a state before PQ to a state at PQ is the upgrade of a Heze state. -/
+/-- An upgrade from before PQ to PQ upgrades an Izar state, read as a Heze state. -/
 private theorem upgradeNext_reaches_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork) :
-    ∃ heze q, post.val = ⟨.pq, q⟩ ∧ upgradeToPq config heze = .ok q := by
+    ∃ heze q, post.val = ⟨.pq, q⟩ ∧ upgradeToPqFromHeze config heze = .ok q := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
-  case hegota => exact ⟨state, _, rfl, upgraded⟩
+  case izar => exact ⟨izarAsHeze state, _, rfl, upgraded⟩
   all_goals exact absurd late (by dsimp; decide)
 
 /-- Upgrades from a fork before PQ that reach a state at PQ upgrade a Heze state to it. -/
 theorem processUpgrades_reaches_pq {forked : ForkedBeaconState preset}
     {p : BeaconState preset .pq} (computed : processUpgrades config checks forked = .ok ⟨.pq, p⟩)
-    (early : forked.fork < .pq) : ∃ pre, upgradeToPq config pre = .ok p := by
+    (early : forked.fork < .pq) : ∃ pre, upgradeToPqFromHeze config pre = .ok p := by
   have reached := processUpgrades_induction
-    (property := fun s => s.fork < .pq ∨ ∃ heze q, s = ⟨.pq, q⟩ ∧ upgradeToPq config heze = .ok q)
+    (property := fun s => s.fork < .pq ∨
+      ∃ heze q, s = ⟨.pq, q⟩ ∧ upgradeToPqFromHeze config heze = .ok q)
     (fun {pre post} held ok => by
       rcases held with before | ⟨_, _, rfl, _⟩
       · by_cases later : post.val.fork < .pq
@@ -824,7 +827,7 @@ theorem processUpgrades_reaches_pq {forked : ForkedBeaconState preset}
 A block keeps the fork, so the step is a slot. -/
 theorem Step.upgradeToPq_of_lt_pq {x : ForkedBeaconState preset} {p : BeaconState preset .pq}
     (step : Step config checks x ⟨.pq, p⟩) (early : x.fork < .pq) :
-    ∃ pre, upgradeToPq config pre = .ok p := by
+    ∃ pre, upgradeToPqFromHeze config pre = .ok p := by
   cases step with
   | slot ok =>
     simp only [advanceSlotAcross, bind_ok_iff] at ok
@@ -848,7 +851,7 @@ Its one premise is `RegisteredKeysSeparated pre d`. -/
 theorem Run.carriedLegacyDeposit_cases_of_contains {g x : ForkedBeaconState preset}
     {p a s u : BeaconState preset .pq} (run : Run config checks g ⟨.pq, a⟩)
     (step : Step config checks x ⟨.pq, p⟩) (member : run.Contains step)
-    {pre : BeaconState preset .hegota} (upgraded : upgradeToPq config pre = .ok p)
+    {pre : BeaconState preset .hegota} (upgraded : upgradeToPqFromHeze config pre = .ok p)
     (slotRun : AdvanceSlotRun config checks a)
     (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
     (trace : EpochTrace (EpochStage.action config checks)
@@ -886,7 +889,7 @@ theorem Run.carriedLegacyDeposit_refund_of_genesis {g x : ForkedBeaconState pres
     {p a s u u' : BeaconState preset .pq} (genesis : Genesis config checks g)
     (run : Run config checks g ⟨.pq, a⟩) (step : Step config checks x ⟨.pq, p⟩)
     (member : run.Contains step) {pre : BeaconState preset .hegota}
-    (upgraded : upgradeToPq config pre = .ok p) (slotRun : AdvanceSlotRun config checks a)
+    (upgraded : upgradeToPqFromHeze config pre = .ok p) (slotRun : AdvanceSlotRun config checks a)
     (epoched : Consensus.processEpoch config checks slotRun.cached = .ok slotRun.epoched)
     (trace : EpochTrace (EpochStage.action config checks)
       (EpochStage.stagesBefore .pendingDeposits) slotRun.cached s)

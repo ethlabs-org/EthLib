@@ -1409,6 +1409,9 @@ theorem registryLifecycle_upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact .of_data (upgradeHezeFields_lists _).1
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact .of_data (upgradeIzarFields_lists _).1
   · obtain ⟨_, _, rfl⟩ := computed
     exact (Nat.lt_irrefl _ beforePq).elim
 
@@ -1679,7 +1682,7 @@ Each registered validator must have no exit.
 
 Before pq-orbit dcf80de99 the merge overwrote a source's exit with the current epoch. -/
 theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
@@ -1720,7 +1723,7 @@ theorem ChainStep.registeredEligible {first last : ForkedBeaconState preset}
     exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
       ∀ (h : .hegota ≤ z.fork) (before : z.fork < .pq), RegisteredValidatorsEligible z.state ⟨h,
         before⟩)
-      (fun {_ post} _ step h early => upgradeNext_registeredEligible step h early)
+      (fun {_ post} held step h early => upgradeNext_registeredEligible step held h early)
       (fun h _ => advanceSlot_registeredEligible slot (registered h middle)) upgrades
       late before
   | block _ _ _ ok =>
@@ -1745,8 +1748,11 @@ theorem RegistryLifecycleTo.chainStep {first last : ForkedBeaconState preset}
         · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq stepOk late
           have epoch := upgradeDue_pq_epoch due
           rw [reached]
-          exact before.trans
-            (epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk)
+          -- The upgrade reads the Izar state as a Heze state, at the same epoch.
+          have lowered := registryLifecycleTo_upgradeToPq upgradeOk
+          rw [show getCurrentEpoch (izarAsHeze heze) = getCurrentEpoch heze from rfl, epoch]
+            at lowered
+          exact before.trans ⟨lowered.size_le, lowered.validators⟩
         · exact before.trans
             ((registryLifecycle_upgradeNext stepOk (Nat.lt_of_not_le late)).lifecycleTo _))
       ((RegistryLifecycle.refl advanced).lifecycleTo _) upgrades
@@ -2107,6 +2113,9 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := computed
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact of_data (upgradeHezeFields_lists _).1
+  · obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact of_data (upgradeIzarFields_lists _).1
   · obtain ⟨_, _, rfl⟩ := computed
     exact (Nat.lt_irrefl _ beforePq).elim
 

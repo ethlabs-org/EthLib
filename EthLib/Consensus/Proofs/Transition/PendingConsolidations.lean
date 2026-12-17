@@ -547,7 +547,7 @@ private theorem upgradeNext_pending (P : ∀ {f : Fork}, BeaconState preset f �
     (empty : ∀ t : BeaconState preset .pectra,
       (∀ electra, (t.pendingConsolidations electra).data.toList = []) → P t)
     (carried : ∀ {f g : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
-      (electra : .pectra ≤ f) (later : .pectra ≤ g), f < g → t.slot = s.slot →
+      (electra : .pectra ≤ f) (later : .pectra ≤ g), (g < .pq → f < .pq) → t.slot = s.slot →
       t.validators.data = s.validators.data →
       (t.pendingConsolidations later).data = (s.pendingConsolidations electra).data →
       t.earliestConsolidationEpoch later = s.earliestConsolidationEpoch electra → P s → P t)
@@ -555,7 +555,8 @@ private theorem upgradeNext_pending (P : ∀ {f : Fork}, BeaconState preset f �
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : P pre.state) (ok : upgradeNext config checks pre = .ok post)
     (pqCase : (∀ (s : BeaconState preset .hegota) (t : BeaconState preset .pq),
-      upgradeToPq config s = .ok t → P s → P t) ∨ post.val.fork < .pq) : P post.val.state := by
+      upgradeToPqFromHeze config s = .ok t → P s → P t) ∨ post.val.fork < .pq) :
+    P post.val.state := by
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
@@ -593,7 +594,7 @@ private theorem upgradeNext_pending (P : ∀ {f : Fork}, BeaconState preset f �
     simp only [upgradeToFulu, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
     obtain ⟨_, _, rfl⟩ := upgraded
     exact carried (s := state) (show Fork.pectra ≤ .pectra by decide)
-      (show Fork.pectra ≤ .fusaka by decide) (show Fork.pectra < .fusaka by decide)
+      (show Fork.pectra ≤ .fusaka by decide) (fun _ => by decide)
       rfl rfl rfl rfl holds
   · obtain ⟨_, upgraded, rfl⟩ := ok
     unfold upgradeToGloas at upgraded
@@ -601,16 +602,23 @@ private theorem upgradeNext_pending (P : ∀ {f : Fork}, BeaconState preset f �
     obtain ⟨_, -, onboarded⟩ := bind_ok_iff.mp rest
     obtain ⟨⟨_, _, rfl⟩, -⟩ := onboardBuildersFromPendingDeposits_spec onboarded
     exact carried (s := state) (show Fork.pectra ≤ .fusaka by decide)
-      (show Fork.pectra ≤ .glamsterdam by decide) (show Fork.fusaka < .glamsterdam by decide)
+      (show Fork.pectra ≤ .glamsterdam by decide) (fun _ => by decide)
       rfl rfl rfl rfl holds
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact carried (s := state) (show Fork.pectra ≤ .glamsterdam by decide)
-      (show Fork.pectra ≤ .hegota by decide) (show Fork.glamsterdam < .hegota by decide)
+      (show Fork.pectra ≤ .hegota by decide) (fun _ => by decide)
       rfl rfl rfl rfl holds
   · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact carried (s := state) (show Fork.pectra ≤ .hegota by decide)
+      (show Fork.pectra ≤ .izar by decide) (fun _ => by decide) rfl rfl rfl rfl holds
+  -- The upgrade to PQ reads the Izar state as a Heze state, which carries the property.
+  · obtain ⟨_, upgraded, rfl⟩ := ok
     rcases pqCase with carriedPq | beforePq
-    · exact carriedPq _ _ upgraded holds
+    · exact carriedPq _ _ upgraded
+        (carried (s := state) (t := izarAsHeze state) (show Fork.pectra ≤ .izar by decide)
+          (show Fork.pectra ≤ .hegota by decide) (fun _ => by decide) rfl rfl rfl rfl holds)
     · exact (Nat.lt_irrefl _ beforePq).elim
 
 /-- Every pending consolidation names a source inside the registry. -/
@@ -1746,7 +1754,7 @@ The target is in the registry and holds a registration before the upgrade.
 
 The upgrade keeps the slot and the size of the registry. -/
 private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     ∃ g : ValidatorIndex → ValidatorIndex,
       (post.pendingConsolidations (by decide)).data =
         (pre.pendingConsolidations (by decide)).data.map
@@ -1790,7 +1798,7 @@ Since spec 1747ff569 it carries both departure queues, and restarts neither.
 
 The registration filter writes neither queue epoch. -/
 private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
   obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
   subst midPost
@@ -1827,7 +1835,7 @@ The cap is the unregistered delay after the upgrade epoch.
 
 The registration filter leaves it alone. -/
 private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (eligible : RegisteredValidatorsEligible pre (by decide)) {i : Nat} {v : Validator}
     (found : pre.validators.data[i]? = some v) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     ∃ w, post.validators.data[i]? = some w ∧
@@ -1875,7 +1883,7 @@ private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
 
 A moved consolidation names a registered target, which has no exit, and a source with one. -/
 private theorem upgradeToPq_apart {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (eligible : RegisteredValidatorsEligible pre (by decide)) (apart : PendingApart pre)
     (exited : SourcesExited pre) : PendingApart post ∧ PendingSources post := by
   obtain ⟨g, queue, moved, -, size⟩ := upgradeToPq_queue ok
@@ -1902,16 +1910,16 @@ private theorem upgradeToPq_apart {pre : BeaconState preset .hegota}
     rw [size]
     exact (Array.getElem?_eq_some_iff.mp found).1
 
-/-- The upgrade to PQ starts from Heze and ends at PQ. -/
+/-- The upgrade to PQ starts from Izar, read as a Heze state, and ends at PQ. -/
 private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
-        upgradeToPq config state = .ok upgraded := by
+    ∃ (state : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
+      pre = ⟨.izar, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToPqFromHeze config (izarAsHeze state) = .ok upgraded := by
   obtain ⟨fork, state⟩ := pre
   cases fork
-  case hegota =>
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact ⟨state, _, rfl, rfl, upgraded⟩
@@ -2401,7 +2409,7 @@ So the sources keep withdrawing in the order of the queue.
 
 So they also withdraw by the carried earliest epoch plus the delay. -/
 private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config heze = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config heze = .ok post)
     (holds : PendingConsolidationsOrdered config bound heze ∧ PendingApart heze)
     (eligible : RegisteredValidatorsEligible heze (by decide))
     (aligned : bound ≤ (getCurrentEpoch heze).toNat)
@@ -2529,11 +2537,21 @@ private theorem upgrade {pre : ForkedBeaconState preset}
     PendingConsolidationsOrdered config bound post.val.state ∧ PendingApart post.val.state := by
   by_cases pq : .pq ≤ post.val.fork
   · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
-    obtain ⟨longer, positive⟩ := crossing (show Fork.hegota < .pq by decide) pq
+    obtain ⟨longer, positive⟩ := crossing (show Fork.izar < .pq by decide) pq
     rw [reached]
-    exact upgradeToPq_ordered crossed holds
-      (eligible (show Fork.hegota < .pq by decide) pq
-        ⟨show Fork.hegota ≤ .hegota by decide, show Fork.hegota < .pq by decide⟩)
+    -- The upgrade reads the Izar state as a Heze state, so each fork condition is restated.
+    have moved : PendingConsolidationsOrdered config bound (izarAsHeze state) ∧
+        PendingApart (izarAsHeze state) := by
+      refine ⟨⟨fun _ => holds.1.1 (show Fork.pectra ≤ .izar by decide), fun _ => ?_⟩,
+        fun _ => holds.2 (show Fork.pectra ≤ .izar by decide)⟩
+      obtain ⟨sorted, sources, withdrawOrder, capped⟩ :=
+        holds.1.2 (show Fork.pectra ≤ .izar by decide)
+      refine ⟨sorted, fun c mem v found => ?_, withdrawOrder, capped⟩
+      obtain ⟨opened, exact, late⟩ := sources c mem v found
+      exact ⟨opened, fun _ => exact (show Fork.izar < .pq by decide), late⟩
+    exact upgradeToPq_ordered crossed moved
+      (eligible (show Fork.izar < .pq by decide) pq
+        ⟨show Fork.hegota ≤ .izar by decide, show Fork.izar < .pq by decide⟩)
       aligned longer positive
   exact upgradeNext_pending
     (P := fun s => PendingConsolidationsOrdered config bound s ∧ PendingApart s)
@@ -2553,7 +2571,7 @@ private theorem upgrade {pre : ForkedBeaconState preset}
         simp only [queue, validators, earliest]
         refine ⟨sorted, fun c mem v found => ?_, withdrawOrder, capped⟩
         obtain ⟨opened, exact, late⟩ := sources c mem v found
-        exact ⟨opened, fun before => exact (Nat.lt_trans forks before), late⟩
+        exact ⟨opened, fun before => exact (forks before), late⟩
       · simpa only [queue, validators] using holds.2 electra)
     holds ok (.inr (Nat.lt_of_not_le pq))
 
@@ -2587,7 +2605,9 @@ private theorem upgrades {forked upgraded : ForkedBeaconState preset}
         congrArg (computeEpochAtSlot preset) slot
       refine ⟨Nat.le_trans early (Nat.le_of_lt post.property),
         (upgradeFrame_upgradeNext step).slot.trans slot,
-        fun before _ heze => upgradeNext_registeredEligible step heze.1 before, fun reached => ?_⟩
+        fun before reached heze => upgradeNext_registeredEligible step
+          (fun late early => eligiblePre early reached ⟨late, early⟩) heze.1 before,
+        fun reached => ?_⟩
       exact upgrade (ordered (Nat.le_trans (Nat.le_of_lt post.property) reached))
         (fun before pq => eligiblePre before (Nat.le_trans pq reached))
         (by rw [epoch]; exact aligned)
@@ -2648,7 +2668,7 @@ theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
   rw [reached]
   change state.validators.data[i]? = some v at found
   obtain ⟨w, now, activation, flag, exit, -, -⟩ := upgradeToPq_exited crossed
-    (eligible (show Fork.hegota ≤ .hegota by decide) (show Fork.hegota < .pq by decide))
+    (eligible (show Fork.hegota ≤ .izar by decide) (show Fork.izar < .pq by decide))
     found assigned
   refine ⟨w, now, activation, flag, fun far => ?_⟩
   -- The new exit is at most the old one, which is below the sentinel.
@@ -2858,10 +2878,12 @@ private theorem upgrade {pre : ForkedBeaconState preset}
   by_cases pq : .pq ≤ post.val.fork
   · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
     rw [reached]
-    obtain ⟨sources, eligible⟩ := exited (show Fork.hegota < .pq by decide)
+    obtain ⟨sources, eligible⟩ := exited (show Fork.izar < .pq by decide)
+    -- The upgrade reads the Izar state as a Heze state, so each fork condition is restated.
     exact upgradeToPq_apart crossed
-      (eligible ⟨show Fork.hegota ≤ .hegota by decide, show Fork.hegota < .pq by decide⟩) holds.1
-      sources
+      (eligible ⟨show Fork.hegota ≤ .izar by decide, show Fork.izar < .pq by decide⟩)
+      (fun _ => holds.1 (show Fork.pectra ≤ .izar by decide))
+      (fun _ => sources (show Fork.pectra ≤ .izar by decide))
   exact upgradeNext_pending (P := fun s => QueueInside s)
     (fun _ before => ⟨fun electra => absurd electra (Nat.not_le_of_lt before),
       fun electra => absurd electra (Nat.not_le_of_lt before)⟩)
@@ -2876,7 +2898,8 @@ private theorem upgrade {pre : ForkedBeaconState preset}
 /-- Before PQ, an upgrade keeps the sources with an exit, and the registrations eligible. -/
 private theorem upgrade_exited {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (exited : pre.fork < .pq → SourcesExited pre.state)
+    (exited : pre.fork < .pq → SourcesExited pre.state ∧
+      ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq, RegisteredValidatorsEligible pre.state heze)
     (ok : upgradeNext config checks pre = .ok post) :
     post.val.fork < .pq → SourcesExited post.val.state ∧
       ∀ heze : .hegota ≤ post.val.fork ∧ post.val.fork < .pq, RegisteredValidatorsEligible
@@ -2890,8 +2913,9 @@ private theorem upgrade_exited {pre : ForkedBeaconState preset}
           (s.pendingConsolidations electra).data.toList := congrArg Array.toList queue
       rw [list] at member
       simpa only [validators] using holds electra c member)
-    (exited (Nat.lt_trans post.property before)) ok (.inr before),
-    fun heze => upgradeNext_registeredEligible ok heze.1 before⟩
+    (exited (Nat.lt_trans post.property before)).1 ok (.inr before),
+    fun heze => upgradeNext_registeredEligible ok
+      (fun late early => (exited early).2 ⟨late, early⟩) heze.1 before⟩
 
 private theorem step {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (holds : QueueInside x.state) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2917,7 +2941,7 @@ private theorem step {x y : ForkedBeaconState preset} (step : Step config checks
         (post.fork < .pq → SourcesExited post.state ∧
           ∀ heze : .hegota ≤ post.fork ∧ post.fork < .pq, RegisteredValidatorsEligible post.state
             heze))
-      (fun h ok => ⟨upgrade h.1 h.2 ok, upgrade_exited (fun before => (h.2 before).1) ok⟩)
+      (fun h ok => ⟨upgrade h.1 h.2 ok, upgrade_exited h.2 ok⟩)
       (forked := ⟨x.fork, advanced⟩) ⟨initial, exited⟩ upgrades).1
   | block engine signed due ok =>
     obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
