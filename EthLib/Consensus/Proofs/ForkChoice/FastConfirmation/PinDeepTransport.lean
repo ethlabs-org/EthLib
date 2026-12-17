@@ -3393,6 +3393,78 @@ theorem _root_.EthLib.Consensus.Run.crossSum_le_of_fin {g b y : ForkedBeaconStat
   rw [total] at spread
   omega
 
+/-- A constant added at each end adds that constant once per end. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_const_add {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (c : ℕ)
+    (f : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) :
+    run.crossSum (fun m l => c + f m l) = c * run.crossSum (fun _ _ => 1) + run.crossSum f := by
+  induction run with
+  | nil => simp [Run.crossSum]
+  | snoc pre step ih =>
+    simp only [Run.crossSum, ih]
+    split
+    · rw [Nat.mul_add, Nat.mul_one]
+      omega
+    · rw [Nat.add_zero, Nat.add_zero, Nat.add_zero]
+
+/-- **From PQ, a branch bound from the split's epoch start fits the departed rise's per-end terms.**
+
+The churn and bands at each end, and the churn from `fin` to the split, fit `d - 1` epochs.
+
+Here `d` is the pin's depth at `pulled`, and each end has `MAX_PENDING_DEPOSITS_PER_EPOCH` bands.
+
+The run ends at most one epoch after `pulled`, as branch B's `counted` does. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_le_departed {g b y : ForkedBeaconState preset}
+    {fin split pulled : BeaconState preset .pq} (genesis : Genesis config checks g)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (shared : Run config checks g ⟨.pq, fin⟩) (toFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (toSplit : Run config checks b ⟨.pq, split⟩)
+    (same : getCurrentEpoch b.state = getCurrentEpoch split)
+    (run : Run config checks b y)
+    (late : (getCurrentEpoch y.state).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (F : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (T : ForkedBeaconState preset → Finset ℕ)
+    (I : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) (S : ℕ)
+    (bound : run.crossSum F + fundingCarry y ≤
+      run.crossSum (fun m l =>
+        preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T m).card) + I m l) +
+        S + fundingCarry b + depositChurnCap config Fork.pq * run.crossSum (fun _ _ => 1)) :
+    run.crossSum F ≤ run.crossSum (fun m l => preset.upwardBand * (T m).card + I m l) + S +
+      pinDepositCarry fin +
+      (config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat +
+        preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand) *
+        (pinDepth pulled fin - 1) := by
+  have split' : run.crossSum (fun m l =>
+      preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T m).card) + I m l) =
+      preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand *
+        run.crossSum (fun _ _ => 1) +
+      run.crossSum (fun m l => preset.upwardBand * (T m).card + I m l) := by
+    rw [← run.crossSum_const_add]
+    congr 1
+    funext m l
+    rw [Nat.mul_add, Nat.add_assoc, Nat.mul_comm preset.upwardBand]
+  rw [split'] at bound
+  have fin' := Run.crossSum_le_of_fin genesis delay shared toFin toSplit same run F
+    (fun m l => preset.upwardBand * (T m).card + I m l)
+    (S + preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand *
+      run.crossSum (fun _ _ => 1)) (by omega)
+  have ends : run.crossSum (fun _ _ => 1) ≤
+      (getCurrentEpoch y.state).toNat - (getCurrentEpoch split).toNat := by
+    have := run.crossSum_one_le
+    rwa [same] at this
+  have finSplit : (getCurrentEpoch fin).toNat ≤ (getCurrentEpoch split).toNat :=
+    UInt64.le_iff_toNat_le.mp (currentEpoch_le_of_chainSteps toFin.chainSteps)
+  have depth : (getCurrentEpoch y.state).toNat - (getCurrentEpoch fin).toNat ≤
+      pinDepth pulled fin - 1 := by
+    unfold pinDepth
+    omega
+  have endsDepth : run.crossSum (fun _ _ => 1) ≤ pinDepth pulled fin - 1 := by omega
+  have churn := Nat.mul_le_mul_left config.MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS.toNat depth
+  have bands := Nat.mul_le_mul_left
+    (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat * preset.upwardBand) endsDepth
+  rw [Nat.add_mul]
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
