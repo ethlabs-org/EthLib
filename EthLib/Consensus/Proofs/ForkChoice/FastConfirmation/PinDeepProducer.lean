@@ -364,6 +364,8 @@ It takes the calls and branches of `PinDeepBalanceDriftWithinCharged`, up to the
 
 The joint bound chooses the branch runs, so it holds for all of them, from every start `b`.
 
+C2 itself takes `b`'s boundary facts, `PinEpochStart`.
+
 It is open on this branch; pq-orbit-swarm task 350 proves it (C2). -/
 def PinDeepOutsideRiseWithinAll (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
   ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
@@ -402,12 +404,11 @@ def PinDeepOutsideRiseWithinAll (g : ForkedBeaconState preset) (last : ℕ) : Pr
     PinBranchUpdates config checks pq split counted updatesB →
     PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
     PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
-    ∀ (b : BeaconState preset fork) (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩),
-    b.slot % preset.SLOTS_PER_EPOCH = 0 → getCurrentEpoch b = getCurrentEpoch split →
-    ∀ (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+    ∀ (b : BeaconState preset fork) (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩)
+      (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
       (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
-      PinDeepOutsideRiseWithin pq b split pulled counted fin voters updatesA updatesB toSplit runA
-        runB
+      PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updatesB toSplit
+        runA runB
 
 open PinDeepJoint PinDeepProducer in
 /-- **Past depth 4, the deep transport and the outside-rise bound give the charged drift bound.**
@@ -461,8 +462,8 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
   have anchorSplit : getCurrentEpoch anchorState ≤ getCurrentEpoch split :=
     currentEpoch_le_of_chainSteps (anchorToFin.append fromFin).chainSteps
   -- The split's epoch starts at a boundary state, right after its transition.
-  obtain ⟨b, slotB, epochB, banded, ⟨toB⟩, ⟨toSplit⟩⟩ :=
-    PinBranchDrift.boundary_of_run genesis bands caps activation (toFin.append fromFin)
+  obtain ⟨b, slotB, epochB, banded, crossing, ⟨toB⟩, ⟨toSplit⟩⟩ :=
+    boundary_crossing_of_run genesis bands caps activation (toFin.append fromFin)
       (Nat.le_refl _) (UInt64.lt_of_lt_of_le upgraded anchorSplit)
   have startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat := by
     have zero : b.slot.toNat % preset.SLOTS_PER_EPOCH.toNat = 0 := by
@@ -594,10 +595,9 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
     ancOk finHeld finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩
     ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ finalized laterE near shallow limit voters voting cleanA
     cleanB updatesA updatesB departedA slashedA departedB slashedB branchA branchB creditsA
-    creditsB b toSplit slotB epochB runA runB
-  unfold PinDeepOutsideRiseWithin at rise
+    creditsB b toSplit runA runB ⟨slotB, banded, crossing, ⟨toB⟩⟩ epochB
   simp only [Nat.zero_add] at joint
-  refine ⟨b, toSplit, runA, runB, slotB, epochB, ?_⟩
+  refine ⟨b, toSplit, runA, runB, ⟨slotB, banded, crossing, ⟨toB⟩⟩, epochB, ?_⟩
   have allowance : PinBranchDrift.runEndPartWeightedAt config fin (getCurrentEpoch pulled + 1)
         (deepRestPart config fin) (fun e => 2 + PinDeepGeneric.riseExtraA d e) runA +
       PinBranchDrift.runEndPartWeightedAt config fin (getCurrentEpoch pulled + 1)
