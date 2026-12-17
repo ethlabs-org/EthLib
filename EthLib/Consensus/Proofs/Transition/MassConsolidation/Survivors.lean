@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Accounting
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.AppliedPairs
 public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Threshold
 
 /-!
@@ -25,7 +26,11 @@ def ActiveSurvivor (fork activation exit : Nat) (registered : Bool) : Prop :=
 
 /-- The exit after transfers and key conversion, assuming sources do not hold a surviving key.
 
-`apply_upgrade_consolidation` exits the source at the fork (fork.md:117–130 at 05eaf56ec). -/
+`moved` models a transfer that exits its source at the fork, as at 05eaf56ec (fork.md:117–130).
+
+At d0829cea3 `apply_upgrade_consolidation` writes no epoch (izar/fork.md:82–100).
+
+So Exit takes `moved` as false, and `compute_validators` exits an unregistered source. -/
 def exitAfter (fork exit : Nat) (registered moved : Bool) : Nat :=
   if moved then fork else if registered then exit else min exit fork
 
@@ -34,7 +39,8 @@ theorem active_iff {registered moved : Bool} (disjoint : registered → moved = 
     (fork activation exit : Nat) :
     (activation ≤ fork ∧ fork < exitAfter fork exit registered moved) ↔
       ActiveSurvivor fork activation exit registered := by
-  cases registered <;> cases moved <;> simp [ActiveSurvivor, exitAfter] at * <;> omega
+  cases registered <;> cases moved <;> simp [ActiveSurvivor, exitAfter] at *
+  omega
 
 /-- A late write that misses the finality cutoff removes the key even at an active index. -/
 theorem cutoff_iff (fork activation exit written cutoff : Nat) (eligible : Bool) :
@@ -193,5 +199,175 @@ theorem fundedTarget [DecidableEq ι] (unique : xs.Nodup) (b : ι → Nat)
   have lower := (Threshold.bounds pos le (es.foldl move b e.2)).1
   simp only [Threshold.weight, ↓reduceIte]
   omega
+
+/-! ## Eligible sources and skipped pairs of the merge loop
+
+At d0829cea3 the loop of `process_validator_pq_registrations` (izar/fork.md:143–150) skips a pair
+when its target has no threshold or is at it, or when its source has not activated or is slashed.
+
+The results below need neither distinct owners nor one-hop pairs.
+
+A source or target may repeat, a target may later be a source, and nothing excludes a pending
+target. -/
+
+section Upgrade
+
+open Base
+
+variable {preset : Preset}
+
+/-- **A source is eligible when it has activated by the Heze epoch and is unslashed.**
+
+No exit or withdrawable epoch appears: an exited or exiting source is eligible too. -/
+theorem eligibleAt_iff {s : BeaconState preset .hegota} {i : ValidatorIndex} :
+    eligibleAt s i = true ↔ ∃ v, s.validators.data[i.toNat]? = some v ∧
+      v.activationEpoch ≤ getCurrentEpoch s ∧ v.slashed = false := by
+  unfold eligibleAt
+  cases h : s.validators.data[i.toNat]? <;> simp [UInt64.not_lt]
+
+/-- Eligibility reads only the slot, and the activation epoch and slashing flag of the record. -/
+theorem eligibleAt_congr {s s' : BeaconState preset .hegota} (slot : s.slot = s'.slot)
+    {i : ValidatorIndex}
+    (same : (s.validators.data[i.toNat]?).map (fun v => (v.activationEpoch, v.slashed)) =
+      (s'.validators.data[i.toNat]?).map fun v => (v.activationEpoch, v.slashed)) :
+    eligibleAt s i = eligibleAt s' i := by
+  have epoch : getCurrentEpoch s = getCurrentEpoch s' := by simp [getCurrentEpoch, slot]
+  unfold eligibleAt
+  rw [epoch]
+  revert same
+  cases s.validators.data[i.toNat]? <;> cases s'.validators.data[i.toNat]? <;> simp_all
+
+variable {b : ValidatorIndex → Nat} {active : ValidatorIndex → Bool}
+  {thresholds : Std.TreeMap Nat Gwei} {acc : List Transfer} {p : ValidatorIndex × ValidatorIndex}
+
+/-- **A pair is skipped exactly when a guard fails.**
+
+Its target has no threshold, its source is not eligible, or its target is at its cap. -/
+theorem liveStep_eq_self_iff :
+    liveStep b active thresholds acc p = acc ↔
+      ¬ (thresholds.contains p.2.toNat = true ∧ active p.1 = true ∧
+        (acc.foldl transfer b) p.2 < mergeCap thresholds p.2) := by
+  simp only [liveStep]
+  split
+  · rename_i holds
+    refine iff_of_false (fun same => ?_) (fun fails => fails holds)
+    have := congrArg List.length same
+    simp at this
+  · rename_i fails
+    exact iff_of_true rfl fails
+
+/-- A pair that passes every guard appends its transfer, which moves the fill. -/
+theorem liveStep_of_open (target : thresholds.contains p.2.toNat = true)
+    (source : active p.1 = true) (room : (acc.foldl transfer b) p.2 < mergeCap thresholds p.2) :
+    liveStep b active thresholds acc p = acc ++ [(p.1, p.2,
+      min ((acc.foldl transfer b) p.1) (mergeCap thresholds p.2 - (acc.foldl transfer b) p.2))] := by
+  simp only [liveStep]
+  rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨target, source, room⟩)]
+
+/-- **A zero amount still applies.** An eligible source with no balance left appends a transfer of
+zero, so its target counts among the applied targets. -/
+theorem liveStep_of_zero (target : thresholds.contains p.2.toNat = true)
+    (source : active p.1 = true) (room : (acc.foldl transfer b) p.2 < mergeCap thresholds p.2)
+    (empty : (acc.foldl transfer b) p.1 = 0) :
+    liveStep b active thresholds acc p = acc ++ [(p.1, p.2, 0)] := by
+  rw [liveStep_of_open target source room, empty, Nat.zero_min]
+
+/-- **The upgrade runs the registered prefix, then the whole queue in FIFO order.** -/
+theorem appliedTransfers_live_append {pre merged creds : BeaconState preset .hegota}
+    (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
+    (appliedTransfers pre).map transferEvent =
+      ((pre.pendingConsolidations (by decide)).data.toList.map
+          fun q => (q.sourceIndex, q.targetIndex)).foldl
+        (liveStep (balanceOf pre) (eligibleAt pre) thresholds)
+        ((registeredPairs pre).foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []) := by
+  rw [appliedTransfers_live credsOk ok, getConsolidationTargets_eq_append, List.foldl_append]
+
+/-- **Applied iff, at the upgrade.** A transfer `e` applies exactly at some occurrence of its pair.
+
+Let `now` be the balances that the earlier transfers leave. Then four things hold.
+
+The target has a threshold. The source has activated and is unslashed, whatever its exit.
+
+The target is below its cap under `now`. The amount is the fill under `now`, which is zero for a
+source with no balance left. -/
+theorem mem_appliedTransfers_iff_live {pre merged creds : BeaconState preset .hegota}
+    (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
+    (ok : mergeConsolidationRegistrations pre = .ok merged) (e : Transfer) :
+    e ∈ (appliedTransfers pre).map transferEvent ↔
+      ∃ before after, getConsolidationTargets pre = before ++ e.pair :: after ∧
+        let now := (before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []).foldl
+          transfer (balanceOf pre)
+        thresholds.contains e.2.1.toNat = true ∧
+          (∃ v, pre.validators.data[e.1.toNat]? = some v ∧
+            v.activationEpoch ≤ getCurrentEpoch pre ∧ v.slashed = false) ∧
+          now e.2.1 < mergeCap thresholds e.2.1 ∧
+          e.2.2 = min (now e.1) (mergeCap thresholds e.2.1 - now e.2.1) := by
+  rw [appliedTransfers_live credsOk ok, mem_liveFold_iff]
+  simp only [List.not_mem_nil, false_or, eligibleAt_iff]
+
+/-- The upgrade's transfers, split at one occurrence of a selected pair. -/
+theorem appliedTransfers_at {pre merged creds : BeaconState preset .hegota}
+    (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
+    (ok : mergeConsolidationRegistrations pre = .ok merged)
+    {before after : List (ValidatorIndex × ValidatorIndex)}
+    (split : getConsolidationTargets pre = before ++ p :: after) :
+    (appliedTransfers pre).map transferEvent =
+      after.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds)
+        (liveStep (balanceOf pre) (eligibleAt pre) thresholds
+          (before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []) p) := by
+  rw [appliedTransfers_live credsOk ok, split, List.foldl_append, List.foldl_cons]
+
+/-- **A skipped occurrence adds no transfer.** It is skipped for one of three reasons.
+
+Its target has no threshold. Its source has not activated or is slashed. Its target already holds
+its cap, counting the earlier transfers. -/
+theorem appliedTransfers_skip {pre merged creds : BeaconState preset .hegota}
+    (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
+    (ok : mergeConsolidationRegistrations pre = .ok merged)
+    {before after : List (ValidatorIndex × ValidatorIndex)}
+    (split : getConsolidationTargets pre = before ++ p :: after)
+    (skip : thresholds.contains p.2.toNat = false ∨
+      (∀ v, pre.validators.data[p.1.toNat]? = some v →
+        getCurrentEpoch pre < v.activationEpoch ∨ v.slashed = true) ∨
+      mergeCap thresholds p.2 ≤
+        ((before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []).foldl
+          transfer (balanceOf pre)) p.2) :
+    (appliedTransfers pre).map transferEvent =
+      after.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds)
+        (before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []) := by
+  rw [appliedTransfers_at credsOk ok split, liveStep_eq_self_iff.mpr]
+  rintro ⟨target, source, room⟩
+  obtain ⟨v, found, act, fresh⟩ := eligibleAt_iff.mp source
+  rcases skip with none | late | full
+  · simp [none] at target
+  · rcases late v found with early | cut
+    · exact absurd act (UInt64.not_le.mpr early)
+    · simp [fresh] at cut
+  · exact absurd room (Nat.not_lt.mpr full)
+
+/-- **An open occurrence appends its transfer.** Its target has a threshold and is below it, and its
+source has activated and is unslashed, whatever its exit. -/
+theorem appliedTransfers_apply {pre merged creds : BeaconState preset .hegota}
+    (credsOk : upgradeCredentials pre = .ok (creds, thresholds))
+    (ok : mergeConsolidationRegistrations pre = .ok merged)
+    {before after : List (ValidatorIndex × ValidatorIndex)}
+    (split : getConsolidationTargets pre = before ++ p :: after)
+    (target : thresholds.contains p.2.toNat = true)
+    {v : Validator} (found : pre.validators.data[p.1.toNat]? = some v)
+    (act : v.activationEpoch ≤ getCurrentEpoch pre) (fresh : v.slashed = false)
+    (room : ((before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []).foldl
+      transfer (balanceOf pre)) p.2 < mergeCap thresholds p.2) :
+    let now := (before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) []).foldl
+      transfer (balanceOf pre)
+    (appliedTransfers pre).map transferEvent =
+      after.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds)
+        (before.foldl (liveStep (balanceOf pre) (eligibleAt pre) thresholds) [] ++
+          [(p.1, p.2, min (now p.1) (mergeCap thresholds p.2 - now p.2))]) := by
+  intro now
+  rw [appliedTransfers_at credsOk ok split,
+    liveStep_of_open target (eligibleAt_iff.mpr ⟨v, found, act, fresh⟩) room]
+
+end Upgrade
 
 end EthLib.Consensus.MassConsolidation
