@@ -1703,4 +1703,50 @@ theorem pinFinIdleMember_of_gate {fin : BeaconState preset .pq} {z : ForkedBeaco
   refine ⟨lt, ?_⟩
   simp [pinFinIdleMember, idleFin, finFound, clean, exitFin]
 
+/-- **From PQ, the gated falls at an end in `fin`'s own epoch fit `pinFinIdleFalls`.**
+
+Each gated key is an idle key of `fin` (`pinFinIdleMember_of_gate`).
+
+Its fall there is at most its balance at `fin` (`endFall_le_balanceAt_fin`), and keys are distinct. -/
+theorem sum_gatedIdleFall_le_pinFinIdleFalls {fin state : BeaconState preset .pq}
+    {z w : ForkedBeaconState preset} (fromFin : Run config checks ⟨.pq, fin⟩ z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch fin) (keys : Finset ValidatorIndex) :
+    ∑ v ∈ keys, gatedIdleFall v z w ≤ pinFinIdleFalls state fin := by
+  let g : ℕ → ℕ := fun i =>
+    if i < fin.validators.data.size ∧ pinFinIdleMember state fin i = true then balanceAt fin i
+    else 0
+  have each : ∀ v ∈ keys, gatedIdleFall v z w ≤ g v.toNat := by
+    intro v _
+    unfold gatedIdleFall
+    split
+    · rename_i gate
+      obtain ⟨_, _, idle, old, found, exits, clean⟩ := gate
+      have member := pinFinIdleMember_of_gate fromFin same idle found exits clean
+      have fits := endFall_le_balanceAt_fin (z' := w) fromFin same v.toNat
+      -- The idle test reads only the finalized state.
+      have idleKey : pinFinIdleMember state fin v.toNat = true := member.2
+      simp only [g, member.1, idleKey, and_self, ↓reduceIte]
+      exact fits
+    · exact Nat.zero_le _
+  have step : ∑ v ∈ keys, gatedIdleFall v z w ≤ ∑ i ∈ keys.image UInt64.toNat, g i := by
+    rw [Finset.sum_image fun a _ c _ eq => UInt64.toNat_inj.mp eq]
+    exact Finset.sum_le_sum each
+  have inRange : ∑ i ∈ keys.image UInt64.toNat, g i ≤
+      ∑ i ∈ Finset.range fin.validators.data.size, g i := by
+    rw [← Finset.sum_filter_add_sum_filter_not (keys.image UInt64.toNat)
+      (· < fin.validators.data.size)]
+    have outside : ∑ i ∈ (keys.image UInt64.toNat).filter
+        (fun i => ¬ i < fin.validators.data.size), g i = 0 :=
+      Finset.sum_eq_zero fun i member => by
+        simp [g, (Finset.mem_filter.mp member).2]
+    rw [outside, Nat.add_zero]
+    exact Finset.sum_le_sum_of_subset fun i member =>
+      Finset.mem_range.mpr (Finset.mem_filter.mp member).2
+  have whole : ∑ i ∈ Finset.range fin.validators.data.size, g i = pinFinIdleFalls state fin := by
+    unfold pinFinIdleFalls
+    rw [Finset.sum_filter]
+    refine Finset.sum_congr rfl fun i inside => ?_
+    simp [g, Finset.mem_range.mp inside]
+  omega
+
 end EthLib.Consensus.Models.Network
