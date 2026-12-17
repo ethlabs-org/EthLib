@@ -3331,6 +3331,21 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_B (window : Ring
       active_later_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted pos
     exact not_withdrawable_of_active_later holds toCounted later (UInt64.le_iff_toNat_le.mpr from_)
 
+/-- **A run inside one epoch keeps the deposit carry.**
+
+So the carry at the first state of the split's epoch is the carry at the split. -/
+theorem _root_.EthLib.Consensus.Run.fundingCarry_of_same_epoch {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state) :
+    fundingCarry y = fundingCarry x := by
+  induction run with
+  | nil => rfl
+  | @snoc middle last pre step ih =>
+    have low := currentEpoch_le_of_chainSteps pre.chainSteps
+    have high := step.chainStep.currentEpoch_le
+    have midEpoch : getCurrentEpoch middle.state = getCurrentEpoch x.state :=
+      UInt64.le_antisymm (same ▸ high) low
+    rw [step.fundingCarry_of_same_epoch (same.trans midEpoch.symm), ih midEpoch]
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
