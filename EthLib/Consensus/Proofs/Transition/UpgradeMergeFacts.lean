@@ -202,29 +202,29 @@ private theorem MergePositions.source_step {e : Epoch} {b b1 b2 b3 : BeaconState
   ((MergePositions.increaseBalance inc).trans (.decreaseBalance dec)).trans
     (.setValidator (getValidator_eq_ok_iff.mp found) (.source e bal sv) set)
 
-/-- A write of the threshold passes sets the credentials and caps the effective balance. -/
-private theorem MergePositions.write {e : Epoch} {targets : List ValidatorIndex}
-    {registered : Array ValidatorPQRegistration}
-    {b b' : BeaconState preset .hegota} {i : ValidatorIndex} {v w : Validator}
-    (vOk : getValidator b i = .ok v) (set : b.setValidator i w = .ok b')
-    (written : ThresholdWrite targets registered b i v w) : MergePositions e b b' := by
-  obtain ⟨⟨wEq, byte, -⟩, eb, -⟩ := written
-  refine .setValidator (getValidator_eq_ok_iff.mp vOk) ?_ set
-  refine ⟨by rw [wEq], by rw [wEq], by rw [wEq], by rw [wEq], byte,
-    ⟨by rw [wEq], by rw [wEq]⟩, ?_⟩
-  rcases eb with same | ⟨m, -, cap, (⟨-, capped⟩ | ⟨-, bal, -, target⟩)⟩
-  · exact .inl same
-  · exact .inr (.inl ⟨m, cap, capped⟩)
-  · exact .inr (.inr ⟨bal, m, cap, target⟩)
+/-- A target's effective balance stays, or rises to its balance in whole increments.
+
+The rounded balance is its own aligned cap, so the target fits the balance arm. -/
+theorem MergeKeep.target (e : Epoch) (bal : Gwei) (v : Validator) :
+    MergeKeep (preset := preset) e v (targetRecord preset bal v) := by
+  have cap : MergeCap preset (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) :=
+    fun _ => aligned_rounded bal
+  refine ⟨rfl, rfl, rfl, rfl, .inl rfl, ⟨rfl, rfl⟩, ?_⟩
+  simp only [targetRecord, UInt64.max_def]
+  split
+  · exact .inr (.inr ⟨bal, _, cap, by simp [UInt64.min_def]⟩)
+  · exact .inl rfl
 
 /-- The merge writes each position as `MergeKeep` states, at the current epoch. -/
 theorem mergeConsolidationRegistrations_positions {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     MergePositions (getCurrentEpoch pre) pre merged := by
   exact (mergeConsolidationRegistrations_invariant (MergePositions (getCurrentEpoch pre) pre)
-    (fun _ _ _ _ _ _ held vOk set written => held.trans (.write vOk set written))
     (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ _ set =>
-      held.trans (.source_step inc dec found set)) (.refl _ pre) ok).1
+      held.trans (.source_step inc dec found set))
+    (fun _ _ _ _ tv tbal _ _ _ held found _ _ set =>
+      held.trans (.setValidator (getValidator_eq_ok_iff.mp found) (.target _ tbal tv) set))
+    (.refl _ pre) ok).1
 
 /-- Two states that differ at most in the validators and the balances. -/
 private def MergeShape (s t : BeaconState preset .hegota) : Prop :=
@@ -264,10 +264,10 @@ private theorem MergeShape.source_step {b b1 b2 b3 : BeaconState preset .hegota}
 /-- The merge writes the validators and the balances only. -/
 private theorem MergeShape.merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) : MergeShape pre merged := by
-  refine (mergeConsolidationRegistrations_invariant (MergeShape pre) ?_
+  refine (mergeConsolidationRegistrations_invariant (MergeShape pre)
     (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ _ set => held.trans (.source_step inc dec set))
-    (.refl pre) ok).1
-  intro b i v w b' _ held _ set _
+    ?_ (.refl pre) ok).1
+  intro b _ _ _ _ _ _ _ _ held _ _ _ set
   obtain ⟨_, rfl⟩ := setValidator_ok set
   exact held.trans (.putValidator _ _ _ _)
 
@@ -417,7 +417,10 @@ theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .heg
   have positions : MergePositions (getCurrentEpoch pre) pre first :=
     (applyUpgradeConsolidations_invariant (MergePositions (getCurrentEpoch pre) pre)
       (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec found _ _ set =>
-        held.trans (.source_step inc dec found set)) (.refl _ pre) fold).1
+        held.trans (.source_step inc dec found set))
+      (fun _ _ _ _ tv tbal _ _ _ held found _ _ set =>
+        held.trans (.setValidator (getValidator_eq_ok_iff.mp found) (.target _ tbal tv) set))
+      (.refl _ pre) fold).1
   have pubkeys : first.validators.data.toList.map (·.pubkey) =
       pre.validators.data.toList.map (·.pubkey) := by
     refine List.ext_getElem (by simp [positions.1]) fun i inFirst inPre => ?_
@@ -435,10 +438,13 @@ theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .heg
   obtain ⟨vs, bs, rfl⟩ : MergeShape pre first :=
     (applyUpgradeConsolidations_invariant (MergeShape pre)
       (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec _ _ _ set => held.trans (.source_step inc dec set))
+      (fun _ _ _ _ _ _ _ _ _ held _ _ _ set => by
+        obtain ⟨_, rfl⟩ := setValidator_ok set
+        exact held.trans (.putValidator _ _ _ _))
       (.refl pre) fold).1
   rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
 
-/-- Transfers and threshold writes preserve both epochs at every position. -/
+/-- Transfers preserve both epochs at every position. -/
 theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
@@ -494,13 +500,11 @@ private theorem ebAt_putValidator {s : BeaconState preset .hegota} {k : Nat}
 
 /-- The merge keeps an effective balance, clears it, sets it at most the balance, or lowers it.
 
-That is spec 50179bbb9.
+A source's effective balance falls to at most its remainder in whole increments.
 
-A source exits with no effective balance.
+A target's stays, or rises to its balance in whole increments, at once after each transfer.
 
-A target takes its merged balance in whole increments, capped.
-
-Every other registered validator's effective balance is capped, so it can only fall. -/
+The merge writes no other validator. -/
 private theorem ebAt_mergeConsolidationRegistrations
     {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) (i : Nat) :
@@ -508,35 +512,6 @@ private theorem ebAt_mergeConsolidationRegistrations
       ebAt merged i ≤ ebAt pre i := by
   refine (mergeConsolidationRegistrations_invariant (fun b => ebAt b i = ebAt pre i ∨
       ebAt b i = 0 ∨ ebAt b i ≤ balAt b i ∨ ebAt b i ≤ ebAt pre i) ?_ ?_ (.inl rfl) ok).1
-  · -- Each write caps an effective balance, or sets a target's at most its balance.
-    rintro b j v w b' _ held vOk set ⟨-, eb, -⟩
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    rw [ebAt_putValidator, balAt_putValidator]
-    split
-    · rename_i hit
-      subst hit
-      have vRead := getValidator_eq_ok_iff.mp vOk
-      have current : ebAt b j.toNat = v.effectiveBalance.toNat := by
-        simp [ebAt, vRead]
-      rcases eb with kept | ⟨m, -, -, (⟨-, capped⟩ | ⟨-, bal, balOk, target⟩)⟩
-      · rw [current] at held
-        rw [kept]
-        exact held
-      · have le : w.effectiveBalance.toNat ≤ v.effectiveBalance.toNat := by
-          rw [capped]
-          exact UInt64.le_iff_toNat_le.mp Std.min_le_left
-        rw [current] at held
-        omega
-      · have read := getBalance_eq_ok_iff.mp balOk
-        have small : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
-          rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
-          exact Nat.mod_le _ _
-        have below := UInt64.le_iff_toNat_le.mp (Std.min_le_left
-          (a := bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) (b := m))
-        rw [UInt64.toNat_sub_of_le _ _ small] at below
-        have le : w.effectiveBalance.toNat ≤ bal.toNat := by rw [target]; omega
-        exact .inr (.inr (.inl (by simpa [balAt, read] using le)))
-    · exact held
   · -- A transfer leaves the source at most its remainder, and only raises the target's balance.
     intro b source target d b1 b2 sv bal b' _ _ held inc dec _ balOk _ set
     obtain ⟨inside, rfl⟩ := setValidator_ok set
@@ -582,10 +557,33 @@ private theorem ebAt_mergeConsolidationRegistrations
     rw [ebSame]
     rw [balAt_putValidator]
     omega
+  · -- A target's effective balance stays, or becomes its balance in whole increments.
+    intro b source target d tv tbal b' _ _ held tvOk tbalOk _ set
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    rw [ebAt_putValidator, balAt_putValidator]
+    split
+    · rename_i hit
+      subst hit
+      have current : ebAt b target.toNat = tv.effectiveBalance.toNat := by
+        simp [ebAt, getValidator_eq_ok_iff.mp tvOk]
+      have read := getBalance_eq_ok_iff.mp tbalOk
+      have small : tbal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ tbal := by
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
+        exact Nat.mod_le _ _
+      simp only [targetRecord, UInt64.max_def]
+      split
+      · refine .inr (.inr (.inl ?_))
+        have le : (tbal - tbal % preset.EFFECTIVE_BALANCE_INCREMENT).toNat ≤ tbal.toNat := by
+          rw [UInt64.toNat_sub_of_le _ _ small]
+          omega
+        simpa [balAt, read] using le
+      · rw [current] at held
+        exact held
+    · exact held
 
 /-- The upgrade to PQ keeps an effective balance, clears it, or sets it at most the balance.
 
-The merge of consolidation entries clears a source and rewrites a target. -/
+The merge of consolidation entries lowers a source's and keeps or raises a target's. -/
 private theorem ebAt_upgradeToPq_cases {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
     ebAt (post) i = ebAt (pre) i ∨ ebAt (post) i = 0 ∨
@@ -609,9 +607,9 @@ private theorem ebAt_upgradeToPq_cases {config : Config} {pre : BeaconState pres
 
 /-- The upgrade to PQ keeps an effective balance, clears it, bounds it by the balance, or lowers it.
 
-The merge clears a source's effective balance and sets a target's from its merged balance.
+The merge lowers a source's effective balance to at most its remainder in whole increments.
 
-From spec 50179bbb9 it also caps every other registered validator's effective balance. -/
+It keeps a target's, or raises it to the target's balance in whole increments. -/
 theorem upgradeToPq_effectiveBalance_cases {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
     ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
