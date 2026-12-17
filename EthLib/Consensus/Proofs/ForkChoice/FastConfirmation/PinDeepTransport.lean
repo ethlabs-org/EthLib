@@ -3581,6 +3581,56 @@ theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
   push_cast
   linarith
 
+/-- **From PQ, a slot keeps the cap of each position of its first state's registry.**
+
+The epoch keeps every withdrawal credential, and from PQ no upgrade runs.
+
+It is `capAt_of_slot` of `HonestCoreQuorumRiseFall`, which this layer cannot import. -/
+theorem capAt_advanceSlotAcross_of_pq {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork) {i : ℕ}
+    (inside : i < m.state.validators.data.size) : capAt n i = capAt m i := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
+  have found : m.state.validators.data[i]? = some m.state.validators.data[i] :=
+    Array.getElem?_eq_getElem inside
+  obtain ⟨w, read, sameW⟩ : ∃ w, advanced.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = m.state.validators.data[i].withdrawalCredentials := by
+    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
+    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
+      rw [cachedEq, processEpoch_of_altair altair] at epochOk
+      exact processEpochAltair_credentials epochOk found
+    · rw [AdvanceSlotRun.result, same, cachedEq]
+      exact ⟨_, found, rfl⟩
+  simp only [capAt, read, found, Option.map_some, Option.getD_some,
+    withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+    isCompoundingWithdrawalCredential, sameW]
+  rfl
+
+/-- **From PQ, a key at its kept cap at its epoch's start does not rise at the end.**
+
+Inside the epoch its effective balance stays (`PinBranchDrift.effectiveAt_of_same_epoch`).
+
+The end keeps its cap (`capAt_advanceSlotAcross_of_pq`), which bounds the effective balance after.
+
+So a key of an end's risen set that sits at its cap at `b` had its cap changed within the epoch. -/
+theorem effectiveAt_end_le_of_atCap {g b z w : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork) (tail : Run config checks b z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
+    (ok : advanceSlotAcross config checks z = .ok w) {i : ℕ}
+    (inside : i < b.state.validators.data.size) (atCap : effectiveAt b i = capAt b i)
+    (kept : capAt z i = capAt b i) : effectiveAt w i ≤ effectiveAt z i := by
+  have effective := PinBranchDrift.effectiveAt_of_same_epoch tail pq same i
+  have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have insideZ : i < z.state.validators.data.size :=
+    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps tail.chainSteps)
+  have slot := capAt_advanceSlotAcross_of_pq ok pqZ insideZ
+  have bounded := effectiveAt_le_capAt_of_run genesis
+    ((history.append tail).snoc (.slot ok)) caps i
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
