@@ -2060,4 +2060,44 @@ theorem gatedOutsideRise_end_le_carry {g w : ForkedBeaconState preset}
   simp only [fundingCarry, show Fork.pectra ≤ Fork.pq from by decide, ↓reduceDIte] at bound ⊢
   omega
 
+/-- **From PQ, a run inside one epoch raises no balance of a key inactive in that epoch.**
+
+A block raises a balance only at its active proposer (`processBlock_inactive_balance`).
+
+The key's activity in the epoch is kept along the run.
+
+A slot inside the epoch keeps balances. -/
+theorem _root_.EthLib.Consensus.Run.balance_le_of_inactive_same_epoch
+    {g x y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) {i : ℕ}
+    (inactive : isActiveAt x.state (getCurrentEpoch x.state) i = false) :
+    actualBalanceAt y i ≤ actualBalanceAt x i := by
+  refine Run.induction_of_same_epoch
+    (fun z _ => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      actualBalanceAt z i ≤ actualBalanceAt x i) (fun _ => Nat.le_refl _) ?_ ?_ tail same same
+  · intro f s t engine signed _ ok pre prior epochT
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have epochS : getCurrentEpoch s = getCurrentEpoch x.state := by
+      rw [← epochT]
+      simp only [getCurrentEpoch, ApplySignedBlockRun.result, processBlock_slot run.processedOk]
+    have pqS : .pq ≤ f := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have reach := history.append pre
+    have kept := activeKept_of_chainSteps_of_pq pre.chainSteps pq
+    have inactiveS : isActiveAt s (getCurrentEpoch s) i = false := by
+      rw [epochS, kept _ (getCurrentEpoch_le_activityFixedEpoch _) i]
+      exact inactive
+    have rise := processBlock_inactive_balance pqS apart
+      (Run.attestingSetsWellFormed lookahead pre wf)
+      (reach.invariant genesis.invariant).balancesMatch
+      (Run.lookaheadActive lookahead genesis reach) run.processedOk inactiveS
+    exact Nat.le_trans rise (prior epochS)
+  · intro middle _ cached _ _ _ lastEq cachedOk epochLast prior epochT
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior (epochLast ▸ epochT)
+
 end EthLib.Consensus.Models.Network
