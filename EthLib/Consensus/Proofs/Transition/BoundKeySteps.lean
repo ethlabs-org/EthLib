@@ -333,7 +333,7 @@ theorem recordKept_processConsolidationRequest {state after : BeaconState preset
   · exact recordKept_queueConsolidation accepted.sourceAt queued
 
 theorem recordKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     RecordKept state after := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
@@ -480,7 +480,7 @@ theorem depositsKept_initiateValidatorExit {state after : BeaconState preset for
   .of_load (recordKept_initiateValidatorExit computed) (loadKeptLaws.initiateValidatorExit computed)
 
 theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     DepositsKept state after := by
   rcases processVoluntaryExitRequest_cases computed with rfl | ⟨_, exited⟩
