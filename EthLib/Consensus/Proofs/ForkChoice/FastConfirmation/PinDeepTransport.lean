@@ -2297,7 +2297,8 @@ theorem _root_.EthLib.Consensus.Run.crossSum_add_carry_le_charged
     {x y : ForkedBeaconState preset} (run : Run config checks x y)
     (F G : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) (C : ℕ)
     (bound : ∀ {m l : ForkedBeaconState preset} (pre : Run config checks x m),
-      Step config checks m l → getCurrentEpoch m.state < getCurrentEpoch l.state →
+      Step config checks m l → Run config checks l y →
+        getCurrentEpoch m.state < getCurrentEpoch l.state →
         let blocks := pre.epochBlocks (getCurrentEpoch m.state)
         F m l + fundingCarry l ≤ G m l +
           ∑ i ∈ (blocks.map (·.1)).toFinset with (slashedFlagAt m.state i).getD false = true,
@@ -2309,10 +2310,10 @@ theorem _root_.EthLib.Consensus.Run.crossSum_add_carry_le_charged
   induction run with
   | nil => simp [Run.crossSum, Run.slashedProposerCharge]
   | @snoc middle last pre step ih =>
-    have before := ih
+    have before := ih fun pre' step' post crossing' => bound pre' step' (post.snoc step) crossing'
     simp only [Run.crossSum, Run.slashedProposerCharge]
     by_cases crossing : getCurrentEpoch middle.state < getCurrentEpoch last.state
-    · have here := bound pre step crossing
+    · have here := bound pre step .nil crossing
       dsimp only at here
       simp only [crossing, ↓reduceIte, Nat.mul_add, Nat.mul_one]
       omega
@@ -3008,7 +3009,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
     (I : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
     (each : ∀ {z : BeaconState preset .pq} {w : ForkedBeaconState preset},
       Run config checks x ⟨.pq, z⟩ → advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w →
-      getCurrentEpoch z < getCurrentEpoch w.state →
+      Run config checks w y → getCurrentEpoch z < getCurrentEpoch w.state →
       let gated := fun v => if 0 < ω (getCurrentEpoch z).toNat v then
         outsideRise deepUp v ⟨.pq, z⟩ w else 0
       (activityFixedEpoch z).toNat < 2 ^ 64 - 1 ∧
@@ -3034,7 +3035,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
         preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T m).card) + I m l) +
         run.slashedProposerCharge + fundingCarry x +
         depositChurnCap config Fork.pq * run.crossSum (fun _ _ => 1) := by
-  refine run.crossSum_add_carry_le_charged _ _ _ fun {m l} pre step crossing => ?_
+  refine run.crossSum_add_carry_le_charged _ _ _ fun {m l} pre step post crossing => ?_
   dsimp only
   -- PQ is the last fork, so the end's input is at PQ.
   have midPq : m.fork = .pq := by
@@ -3045,7 +3046,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
   dsimp only at midPq
   subst midPq
   obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing crossing
-  obtain ⟨room, activeOrIdle, kept, below, targeted, inflow⟩ := each pre ok crossing
+  obtain ⟨room, activeOrIdle, kept, below, targeted, inflow⟩ := each pre ok post crossing
   -- Only the weighted keys count, so the end bound takes them alone.
   let weighted := U.filter fun v => 0 < ω (getCurrentEpoch z).toNat v
   have bound := gatedOutsideRise_end_le_charged_of_run genesis bands caps activation history pq
