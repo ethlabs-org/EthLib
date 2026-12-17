@@ -2316,6 +2316,48 @@ theorem _root_.EthLib.Consensus.Run.balance_le_of_not_proposer_same_epoch
       (fun q member => quietT q (by simp [Run.epochBlocks, Step.epochBlock, member]))
 
 
+/-- **From PQ, a key inactive in the epoch proposes none of the run's blocks in it.**
+
+Each block's proposer is the one its input state reads, which is active there (`proposer_active`).
+
+The key's activity in the epoch is kept along the run. -/
+theorem _root_.EthLib.Consensus.Run.not_proposer_of_inactive_same_epoch
+    {g x y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (tail : Run config checks x y) (same : getCurrentEpoch y.state = getCurrentEpoch x.state)
+    {i : ℕ} (inactive : isActiveAt x.state (getCurrentEpoch x.state) i = false) :
+    ∀ q ∈ tail.epochBlocks (getCurrentEpoch x.state), q.1 ≠ i := by
+  refine Run.induction_of_same_epoch
+    (fun z pre => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      ∀ q ∈ pre.epochBlocks (getCurrentEpoch x.state), q.1 ≠ i)
+    (fun _ q member => by simp [Run.epochBlocks] at member) ?_ ?_ tail same same
+  · intro f s t engine signed due ok pre prior epochT q member
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have epochS : getCurrentEpoch s = getCurrentEpoch x.state := by
+      rw [← epochT]
+      simp only [getCurrentEpoch, ApplySignedBlockRun.result, processBlock_slot run.processedOk]
+    simp only [Run.epochBlocks, Step.epochBlock, epochS, ↓reduceIte, List.mem_append,
+      List.mem_singleton] at member
+    rcases member with earlier | rfl
+    · exact prior epochS q earlier
+    · have pqS : .pq ≤ f := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      have reach := history.append pre
+      have active := (Run.lookaheadActive lookahead genesis reach).proposer_active
+        (processBlock_proposer (Nat.le_trans (by decide) pqS) run.processedOk)
+      have kept := activeKept_of_chainSteps_of_pq pre.chainSteps pq
+      have inactiveS : isActiveAt s (getCurrentEpoch s) i = false := by
+        rw [epochS, kept _ (getCurrentEpoch_le_activityFixedEpoch _) i]
+        exact inactive
+      intro named
+      dsimp only at named active
+      rw [named, inactiveS] at active
+      exact Bool.false_ne_true active
+  · intro middle _ cached _ _ _ lastEq cachedOk epochLast prior epochT q member
+    subst lastEq
+    exact prior (epochLast ▸ epochT) q (by simpa [Run.epochBlocks, Step.epochBlock] using member)
+
+
 /-- **From PQ, inside one epoch a key's balance rises by at most its own blocks' gains.**
 
 A block raises a balance only at its proposer (`processBlock_balance_rise_le`).
