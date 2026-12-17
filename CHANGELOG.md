@@ -13,6 +13,10 @@ pq-orbit-swarm task 525, stage 1. No headline statement changes; the statement c
 
 - New fork and configuration: `Fork.izar`, `Config.IZAR_FORK_VERSION` and `Config.IZAR_FORK_EPOCH`. `Fork.name`, `Fork.consensus`, `Config.forkAtEpoch`, `Config.forkVersion`, `Config.nextFork`, the fork digest epochs, the Beacon API configuration and `forksBeforePq` list Izar.
 - New upgrade: `recastList`, `recastBid`, `upgradeIzarFields`, `upgradeToIzar` and `izarAsHeze` (`Transition/Upgrade.lean`); `upgradeNext` upgrades Heze to Izar and Izar to PQ.
+- Changed: `forkOf` (`Exports/Parameters.lean`) accepts every fork up to Izar, so the consensus exports that read a fork name, such as `process_slots` and `state_transition`, run at an Izar state. PQ is still not yet specified there. `forkOf_of_forkUpTo` and `forkOf_of_fusaka` read the name up to Izar (`forkUpTo .izar`).
+- Kernel control `QuorumWitness`: `cfg` sets `IZAR_FORK_EPOCH := 10` with PQ, and the written states follow the upgrade through Izar: `q80`'s previous version is `IZAR_FORK_VERSION`, and the state roots of `q81` to `q103` are rewritten. No other field changes.
+- `tests/execution/history/rules.tsv` lists each fork-indexed rule at Izar, with the value it has at Heze.
+- Scope: `ScheduledFrom` fixes `IZAR_FORK_EPOCH = PQ_FORK_EPOCH` through `withForkEpochs`, so the headline forms that take it cover no schedule with Izar before PQ. PQ-FORK has the row.
 - Changed: `upgradeToPq` takes an Izar state and reads it as a Heze state. The Heze form is renamed `upgradeToPqFromHeze`.
 - Renamed, same statements: `BuilderDebtCovered.upgradeToPq`, `GenesisFirstHalfEmpty.upgradeToPq`, `PaymentFacts.upgradeToPq`, `ValuedBidAtLatestBlock.upgradeToPq` and `WeightedPaymentsFunded.upgradeToPq`, each to `.upgradeToPqFromHeze`.
 - Changed: the run premises of the upgrade to PQ name its Izar input, namely `UpgradeReady`, `UpgradeDraws`, `UpgradeDrawsEnd`, the side condition of `DrawsEnd`, `PqUpgradeOkAt`, `PqUpgradesOk`, `PqUpgradesTotal`, `PqUpgradesDrawEnd`, and the `pqTotal` and `delayRoom` premises of `upgradeNext_exists_ok`. Their Heze bodies are new: `UpgradeReadyPq`, `UpgradeDrawsPq` and `UpgradeDrawsEndPq`.

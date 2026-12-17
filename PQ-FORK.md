@@ -23,8 +23,12 @@ Stage 2 moves the gates and the registry rewrite to Izar.
 - **`fork.previous_version` of the first PQ state** is now `IZAR_FORK_VERSION`, where it was `HEZE_FORK_VERSION`. This is the specification's behaviour: the upgrade to PQ writes the current version of its input as the previous one.
   `getDomain` reads the previous version for an epoch before the fork epoch of the state. So at the first PQ state, the domain of a message from before the PQ fork epoch is computed with `IZAR_FORK_VERSION`.
   The state root of that state changes with it.
-  No premise and no proof reads the previous version of a PQ state, as the equivalence lemmas below check.
+  No re-keyed premise body reads the previous version of a PQ state, as the equivalence lemmas below check.
+  Other proofs may read it: `forkVersions_ofConfig_of_genesis_chainSteps` (`Proofs/Transition/ForkVersions.lean`) proves that every state of a chain holds versions of the config, which it still does with Izar's.
 - **The fork schedule** of the Beacon API lists Izar (`forksBeforePq`). The digest epochs and the ENR fork lists include `IZAR_FORK_EPOCH`.
+- **A finite PQ fork epoch now needs an Izar epoch.** A configuration that sets `PQ_FORK_EPOCH` to a finite epoch must also set `IZAR_FORK_EPOCH`, at most that epoch. Set equal to it, the configuration keeps its old meaning.
+  If Izar is left at `FAR_FUTURE_EPOCH`, the schedule is not ordered (`ForkEpochsOrdered` fails). `forkAtEpoch` then names PQ from the PQ epoch, while `upgradeDue` at a Heze state waits for the Izar epoch, so no state upgrades past Heze.
+  The Python bindings read the configuration as given and do not fill in the Izar epoch.
 - **Izar-only epochs** exist only when `IZAR_FORK_EPOCH < PQ_FORK_EPOCH`, and they run Heze's rules. With the two epochs equal, no state of a run from genesis is at Izar (`Run.fork_ne_izar`).
 - **The known answers** keep their vectors. The PQ fork runner reads the Heze pre-state of each vector as an Izar state and calls `upgradeNext`. The Izar state's current version is the vector's Heze version, so the expected `previous_version` holds.
 
@@ -54,6 +58,9 @@ With it, the upgrades of a slot reach Izar only from the due Heze state of that 
 | `UpgradeDraws`, read by `DrawsAtCap` | arm `⟨.hegota, pre⟩` | arm `⟨.izar, pre⟩`, `UpgradeDrawsPq (izarAsHeze pre)` | `UpgradeDraws.izar_iff`, `DrawsAtCap.iff_heze` |
 | `UpgradeDrawsEnd` | arm `⟨.hegota, pre⟩` | arm `⟨.izar, pre⟩`, `UpgradeDrawsEndPq (izarAsHeze pre)` | `UpgradeDrawsEnd.izar_iff` |
 | `DrawsEnd`, side condition | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | `DrawsEnd.iff_heze`, at every schedule |
+| `DrawsEndOfCandidates` (`Totality/CandidateDraws.lean`), side condition | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`: the excluded input is the input of the upgrade to PQ, and a Heze input now upgrades by the carry to Izar, which draws nothing (`upgradeNext_hegota`) |
+| `RunHolds.advanceSlotAcross_exists_ok` (`Totality/Run.lean`), premise `upgradeDraws` | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`; the upgrade to PQ is still covered by `pqOk` |
+| `ChainHolds.advanceSlotAcross_exists_ok` (`Totality/ChainHolds.lean`), premise `upgradeDraws` | `upgrading.fork ≠ .hegota` | `upgrading.fork ≠ .izar` | as `DrawsEnd`; the upgrade to PQ is still covered by `pqOk` |
 | `PqUpgradeOkAt` and `PqUpgradesOk` | `upgrading = ⟨.hegota, pre⟩`, context and success at `pre` | `upgrading = ⟨.izar, pre⟩`, at `izarAsHeze pre` | `PqUpgradeOkAt.iff_heze`, `PqUpgradesOk.iff_heze` |
 | `PqUpgradesTotal` | success at `⟨.hegota, pre⟩` | success at `izarAsHeze pre`, `⟨.izar, pre⟩` | `PqUpgradesTotal.iff_heze` |
 | `PqUpgradesDrawEnd` | `PqUpgradeDrawsEnd config pre` at `⟨.hegota, pre⟩` | `PqUpgradeDrawsEnd config (izarAsHeze pre)` at `⟨.izar, pre⟩` | `PqUpgradesDrawEnd.iff_heze` |
@@ -63,13 +70,14 @@ All of them are in `Proofs/Transition/Totality/IzarPremises.lean`.
 
 ### Other statement changes
 
-None of these is a headline.
+None of these changes the text of a headline. The `ScheduledFrom` row states the scope of the headline forms that take it.
 
 | Statement | Old | New |
 |---|---|---|
 | `Fork` timeline (`pairwise_lt_timeline`, `mem_timeline`), `consensus_eq_self_iff` | no Izar | lists Izar |
 | `ForkEpochsOrdered` | `HEZE ≤ PQ` | `HEZE ≤ IZAR ∧ IZAR ≤ PQ` |
 | `withForkEpochs` | sets no Izar epoch | sets `IZAR_FORK_EPOCH := PQ_FORK_EPOCH`, so each family keeps its meaning |
+| `ScheduledFrom`, and the headline forms that take it: `Execution.confirmedWalk_end_on_honest_heads_pq_mainnet`, `_minimal` and their `_of_windowsRead` forms (`FastConfirmationSafety.lean`), `Run.admits_mainnet` and `Run.admits_minimal` (`CoreEntryProgress.lean`), `voterLossIn_le_capacity_mainnet` (`SourceWindowMargin.lean`) | a schedule of nine fork epochs, with no Izar epoch | the same nine, through `withForkEpochs`, so they fix `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`. This is D16's schedule hypothesis, kept as an explicit scope. Coverage is unchanged against the base, which had no Izar epoch. Schedules with Izar before PQ wait for the owners' D16 decision |
 | `forkAtEpoch_eq_glamsterdam_iff`, `forkAtEpoch_eq_hegota_iff` | bounded by the next epoch | also `epoch < IZAR_FORK_EPOCH`; new `forkAtEpoch_eq_izar_iff` |
 | `stateForkAtSlot_gindices` (light client) | | gains `HEZE ≤ IZAR`. With Izar before Gloas, the slot would read Gloas indices while the epoch reads an older fork |
 | `forkAtEpoch_started`, `blockToLightClientHeader_valid`, `bootstrapFor_valid` and their reachable forms | `ordered` up to `HEZE ≤ PQ` | `ordered` gains `HEZE ≤ IZAR ∧ IZAR ≤ PQ`; the reachable forms gain `HEZE ≤ IZAR` |
@@ -82,6 +90,8 @@ None of these is a headline.
 | `Run.PqUpgrade` | the Heze state the run upgrades | the Izar state, with `upgradeToPq` |
 | `upgradeBalanceReplay` and `upgradeBalanceReplay_electra_crossing` | crossing event from Heze | from Izar |
 | `forksBeforePq` | up to Heze | up to Izar |
+| `forkOf` (consensus exports), `forkOf_of_forkUpTo`, `forkOf_of_fusaka` | names up to Heze, `forkUpTo .hegota` | names up to Izar, `forkUpTo .izar`; the transition exports run at an Izar state |
+| Kernel control `QuorumWitness` (`cfg`, `q80` to `q103`) | PQ at epoch 10, upgraded from the Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; `q80`'s previous version is `IZAR_FORK_VERSION`, and the state roots of `q81` to `q103` follow. No other field changes |
 | PqRing review controls: `BoundaryControl.config`, `CrossingReplayControl.upgrades_crossing`, `HonestKeysWitness.upgradeNext_of_upgradeToPq` | the PQ upgrade due at a Heze state | `IZAR_FORK_EPOCH := 10` with `PQ_FORK_EPOCH := 10`; the crossing passes through the carry to Izar, from the Izar state, to `post.withPreviousVersion IZAR_FORK_VERSION`; the step from an Izar input |
 
 `runCharged_crossing`, `processUpgrades_effectiveAt_of_heze`, `processUpgrades_not_pq_of_lt` and `Step.hegota_le_of_pq` keep their statements. A slot from Heze to PQ now passes through the carry to Izar.
@@ -1606,7 +1616,9 @@ The witness of task 465 starts from a constructed state upgraded to PQ, not a ru
 
 ### A consistency witness on a two-constant change of minimal
 
-`review/kernel-controls/KernelControls/QuorumWitness*.lean` runs on `cfg`, `Config.minimal` with `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` at one increment and `CHURN_LIMIT_QUOTIENT_GLOAS = 256`, so that the core churn read at 8 validators of 32 ETH is 1 ETH; the PQ fork is at epoch 10.
+`review/kernel-controls/KernelControls/QuorumWitness*.lean` runs on `cfg`, `Config.minimal` with `MIN_PER_EPOCH_CHURN_LIMIT_ELECTRA` at one increment and `CHURN_LIMIT_QUOTIENT_GLOAS = 256`, so that the core churn read at 8 validators of 32 ETH is 1 ETH; the Izar and PQ forks are both at epoch 10.
+Since Izar (pq-orbit-swarm task 525), the slot that reaches epoch 10 upgrades Heze to Izar, then to PQ, so `q80` records `IZAR_FORK_VERSION` as its previous fork version, where it recorded the Heze state's.
+Every other field of `q80` is as before. The state roots of `q81` to `q103` change with it, since each holds the root of the state before; every other field of those states is as before.
 It is not a member of the minimal family, and it is a constructed state, not a run from genesis: task 354's constructed Heze state at slot 80, with eight registered validators at 32 ETH, upgraded by `processUpgrades cfg .bls` to the PQ state `x` (`q80`), then advanced by 23 empty slots to slot 103, crossing into epochs 11 and 12.
 
 - `QuorumWitnessStates`: the 24 states, `q80` to `q103`, written out with the shared `StatePrinter`.
