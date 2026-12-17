@@ -1904,4 +1904,69 @@ theorem selFacts_of_fallWeightB (window : RingWindow preset)
   exact ⟨activeLater_of_fallWeightB_pos window twoSlots genesis pre branch wf pos,
     cleanB v (held_of_fallWeightB_pos window twoSlots pre branch toCounted pos)⟩
 
+/-- **From PQ, the gated dues along a branch run fit the allowance's due and idle terms.**
+
+The end of `fin`'s own epoch fits `pinFinIdleFalls` (`gated_endAmount_le_crossSum`).
+
+Each key's later ends fit its due amount and a band per end (`finIdleFall_crossSum_le_due`).
+
+A branch run ends within one epoch after the call.
+
+So it has at most `pinDepth - 1` ends after `fin`.
+
+The keys' dues sum to `pinDueAmounts` and a band per due key (`sum_le_pinDueAmounts`). -/
+theorem gated_endAmount_le_due {g : ForkedBeaconState preset}
+    {pulled fin split last state : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g ⟨.pq, fin⟩)
+    (fromFin : Run config checks ⟨.pq, fin⟩ ⟨.pq, split⟩)
+    (run : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (short : (getCurrentEpoch pulled).toNat + 1 < (getCurrentEpoch fin).toNat +
+      config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (endpoint : (getCurrentEpoch last).toNat ≤ (getCurrentEpoch pulled).toNat + 1)
+    (inside : PartialWithdrawalsInside fin)
+    (grows : fin.validators.data.size ≤ pulled.validators.data.size)
+    (keys : Finset ValidatorIndex) :
+    run.endAmount (fun z w => ∑ v ∈ keys, ((gatedIdleFall v z w : ℕ) : ℤ)) ≤
+      ((pinFinIdleFalls state fin + pinDueAmounts pulled fin +
+        (pinDepth pulled fin - 1) *
+          (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+            pinDueCount pulled fin : ℕ) : ℤ) := by
+  have bridge := gated_endAmount_le_crossSum (state := state) fromFin run keys
+  set b := (pinDepth pulled fin - 1) *
+    (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) with hb
+  -- A branch run's ends after `fin` number at most `pinDepth - 1`.
+  have ends :
+      (getCurrentEpoch last).toNat - (getCurrentEpoch fin).toNat ≤ pinDepth pulled fin - 1 := by
+    unfold pinDepth
+    omega
+  have each : ∀ v ∈ keys, (fromFin.append run).crossSum (finIdleFall fin v) ≤
+      if pinPartialDueAmount pulled fin v.toNat = 0 then 0 else
+        pinPartialDueAmount pulled fin v.toNat + b := by
+    intro v _
+    have one := finIdleFall_crossSum_le_due genesis history (fromFin.append run) bands caps
+      activation withdrawDelay delays lookahead short endpoint v
+    have widen : (preset.downwardBand + preset.EFFECTIVE_BALANCE_INCREMENT.toNat) *
+        ((getCurrentEpoch last).toNat - (getCurrentEpoch fin).toNat) ≤ b := by
+      rw [hb, Nat.mul_comm (pinDepth pulled fin - 1)]
+      exact Nat.mul_le_mul_left _ ends
+    split at one
+    · rename_i none
+      simp only [none, ↓reduceIte]
+      exact one
+    · rename_i some
+      simp only [some, ↓reduceIte]
+      omega
+  have sum := sum_le_pinDueAmounts inside grows keys b _ each
+  have sumZ : (∑ v ∈ keys, (fromFin.append run).crossSum (finIdleFall fin v) : ℤ) ≤
+      ((pinDueAmounts pulled fin + b * pinDueCount pulled fin : ℕ) : ℤ) := by
+    exact_mod_cast sum
+  push_cast at bridge sumZ ⊢
+  linarith
+
 end EthLib.Consensus.Models.Network
