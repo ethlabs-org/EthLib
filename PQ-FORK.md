@@ -13,7 +13,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 **Status: proved, with no new premise. `accountable_share_direct_joint` charges the partials paid to `x`'s reference keys inside the departure term, with no separate term.**
 No existing statement changes.
-At the capped ring with no leak epoch, the sibling's room at W = 860 holds task 494's price of 210,031 ETH against 809,778 ETH, under task 494's labels.
+At the capped ring with no leak epoch, the sibling's room at W = 860 holds task 494's price of about 210,031 ETH against about 809,778 ETH, under task 494's labels.
 That row is not yet a consequence of a proved bound on the sibling's charges; the gap is named under "The row" below.
 
 A tail's partial withdrawals and its exits book one exit counter.
@@ -59,8 +59,8 @@ Its `largest`, the trace's largest in-window partial, has no a priori bound.
 
 ### The row
 
-`tailChargesRow_mainnet` (task 494) decides twice the capped-ring price with no leak epoch exactly: 210,031 ETH at W = 860.
-`fullPeriodRoom_mainnet` gives the room, 809,778 ETH.
+`tailChargesRow_mainnet` (task 494) decides twice the capped-ring price with no leak epoch exactly: 210,031.294546120 ETH at W = 860.
+`fullPeriodRoom_mainnet` puts the room between 809,778 ETH inclusive and 809,779 ETH exclusive.
 With the fall partials inside the departure term, the sibling's room is the same: its fixed charges are `directChargesPq W`, unchanged.
 The row holds under task 494's labels:
 - the reference state of task 494: 7,168 reference keys at `x` and 14,336 recent keys at the end, scores 0 at `x`, none newly slashed;
