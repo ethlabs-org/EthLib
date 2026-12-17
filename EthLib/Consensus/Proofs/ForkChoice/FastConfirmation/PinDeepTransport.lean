@@ -2983,6 +2983,78 @@ theorem gatedOutsideRise_end_le_charged_of_run {g x w : ForkedBeaconState preset
     erw [reads]
     exact bound
 
+open PinDeepJoint in
+/-- **From PQ, a run's gated outside rise from an epoch's first state fits its per-end terms.**
+
+The run starts at `x`, the first state of its epoch, which keeps its bands.
+
+The gate at an end is a weight `ω` read at the end's epoch.
+
+Each end pays one band per deposit credit and per target in `T`, its inflow `I`, and `C`.
+
+The run also pays its first carry and its slashed-proposer charge. -/
+theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (held : Hysteresis x.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits) (run : Run config checks x y)
+    (U : Finset ValidatorIndex) (ω : ℕ → ValidatorIndex → ℤ)
+    (T : ForkedBeaconState preset → Finset ℕ)
+    (I : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (each : ∀ {z : BeaconState preset .pq} {w : ForkedBeaconState preset},
+      Run config checks x ⟨.pq, z⟩ → advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w →
+      getCurrentEpoch z < getCurrentEpoch w.state →
+      let gated := fun v => if 0 < ω (getCurrentEpoch z).toNat v then
+        outsideRise deepUp v ⟨.pq, z⟩ w else 0
+      (activityFixedEpoch z).toNat < 2 ^ 64 - 1 ∧
+      (∀ v ∈ U, 0 < ω (getCurrentEpoch z).toNat v →
+        isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+          isActiveAt z (getPreviousEpoch z) v.toNat = false) ∧
+      (∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
+        old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1) ∧
+      (∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
+        Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
+        ∀ v ∈ U, 0 < gated v → effectiveAt b v.toNat < capAt b v.toNat) ∧
+      (∀ v ∈ U, 0 < gated v →
+        0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum → v.toNat ∈ T ⟨.pq, z⟩) ∧
+      ∑ v ∈ U.filter (fun v => 0 < gated v),
+          ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+            if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+            else 0).sum ≤ I ⟨.pq, z⟩ w) :
+    run.crossSum (fun m l => ∑ v ∈ U, if 0 < ω (getCurrentEpoch m.state).toNat v then
+        outsideRise deepUp v m l else 0) + fundingCarry y ≤
+      run.crossSum (fun m l =>
+        preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T m).card) + I m l) +
+        run.slashedProposerCharge + fundingCarry x +
+        depositChurnCap config Fork.pq * run.crossSum (fun _ _ => 1) := by
+  refine run.crossSum_add_carry_le_charged _ _ _ fun {m l} pre step crossing => ?_
+  dsimp only
+  -- PQ is the last fork, so the end's input is at PQ.
+  have midPq : m.fork = .pq := by
+    have late := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    generalize m.fork = f at late
+    cases f <;> first | rfl | exact absurd late (by decide)
+  obtain ⟨f, z⟩ := m
+  dsimp only at midPq
+  subst midPq
+  obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing crossing
+  obtain ⟨room, activeOrIdle, kept, below, targeted, inflow⟩ := each pre ok crossing
+  have bound := gatedOutsideRise_end_le_charged_of_run genesis bands caps activation history pq
+    lookahead apart wf held pre ok crossing delay delays room U (ω (getCurrentEpoch z).toNat)
+    activeOrIdle kept below (T ⟨.pq, z⟩) targeted
+  dsimp only at bound inflow ⊢
+  refine bound.trans ?_
+  have := Nat.add_le_add_left inflow
+    (preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T ⟨.pq, z⟩).card))
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
