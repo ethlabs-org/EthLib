@@ -45,7 +45,7 @@ theorem withdrawalMaxEffectiveBalance_le_largestEffectiveBalance (preset : Prese
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance Preset.largestEffectiveBalance
   split
   · rename_i pq
-    have le := UInt64.le_iff_toNat_le.mp (stored (by simp at pq; exact pq.1))
+    have le := UInt64.le_iff_toNat_le.mp (stored pq)
     omega
   · split
     · split <;> omega
