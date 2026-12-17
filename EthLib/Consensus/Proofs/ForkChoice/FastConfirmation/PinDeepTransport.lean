@@ -2670,24 +2670,101 @@ theorem risen_slack_cases {g b z : ForkedBeaconState preset}
     same quiet below
   exact ⟨slack, by omega⟩
 
+/-- **From PQ, a slot keeps the cap of each position of its first state's registry.**
+
+The epoch keeps every withdrawal credential, and from PQ no upgrade runs.
+
+It is `capAt_of_slot` of `HonestCoreQuorumRiseFall`, which this layer cannot import. -/
+theorem capAt_advanceSlotAcross_of_pq {m n : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork) {i : ℕ}
+    (inside : i < m.state.validators.data.size) : capAt n i = capAt m i := by
+  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
+  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
+  have found : m.state.validators.data[i]? = some m.state.validators.data[i] :=
+    Array.getElem?_eq_getElem inside
+  obtain ⟨w, read, sameW⟩ : ∃ w, advanced.validators.data[i]? = some w ∧
+      w.withdrawalCredentials = m.state.validators.data[i].withdrawalCredentials := by
+    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
+    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
+    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
+    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
+      rw [cachedEq, processEpoch_of_altair altair] at epochOk
+      exact processEpochAltair_credentials epochOk found
+    · rw [AdvanceSlotRun.result, same, cachedEq]
+      exact ⟨_, found, rfl⟩
+  simp only [capAt, read, found, Option.map_some, Option.getD_some,
+    withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
+    isCompoundingWithdrawalCredential, sameW]
+  rfl
+
+/-- **From PQ, a key at its kept cap at its epoch's start does not rise at the end.**
+
+Inside the epoch its effective balance stays (`PinBranchDrift.effectiveAt_of_same_epoch`).
+
+The end keeps its cap (`capAt_advanceSlotAcross_of_pq`), which bounds the effective balance after.
+
+So a key of an end's risen set that sits at its cap at `b` had its cap changed within the epoch. -/
+theorem effectiveAt_end_le_of_atCap {g b z w : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork) (tail : Run config checks b z)
+    (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
+    (ok : advanceSlotAcross config checks z = .ok w) {i : ℕ}
+    (inside : i < b.state.validators.data.size) (atCap : effectiveAt b i = capAt b i)
+    (kept : capAt z i = capAt b i) : effectiveAt w i ≤ effectiveAt z i := by
+  have effective := PinBranchDrift.effectiveAt_of_same_epoch tail pq same i
+  have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have insideZ : i < z.state.validators.data.size :=
+    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps tail.chainSteps)
+  have slot := capAt_advanceSlotAcross_of_pq ok pqZ insideZ
+  have bounded := effectiveAt_le_capAt_of_run genesis
+    ((history.append tail).snoc (.slot ok)) caps i
+  omega
+
+/-- **A2's open premise at an end: a key whose cap changes in the epoch keeps a banded slack.**
+
+Take a state `c` that a run from `x` reaches in the end's epoch, and a run `tail` from `c` to `z`.
+
+It covers a key absent from `c`'s registry, or whose cap at `z` differs from its cap at `c`.
+
+Within an epoch a cap changes only by a switch to compounding credentials in a block.
+
+The switch clips the key's balance to the activation balance, its old cap and effective balance.
+
+So at `z` its balance is at most its effective balance, the band and its own gains in `tail`.
+
+It assumes the band covers what the switching block pays the key after the clip.
+
+For a key absent from `c`, it assumes no block of the epoch funds it before `z`.
+
+It is open here: the follow-up of pq-orbit-swarm task 350 proves it.
+
+That task moves `actualBalanceAt_le_of_converted` to a module that `ForkChoice` may import. -/
+def PinSwitchClip (x z : ForkedBeaconState preset) : Prop :=
+  ∀ (c : ForkedBeaconState preset) (tail : Run config checks c z),
+    Nonempty (Run config checks x c) → getCurrentEpoch c.state = getCurrentEpoch z.state →
+    ∀ i, (c.state.validators.data.size ≤ i ∨ capAt z i ≠ capAt c i) →
+      actualBalanceAt z i ≤ effectiveAt z i + preset.upwardBand +
+        (((tail.epochBlocks (getCurrentEpoch c.state)).filter (·.1 = i)).map (·.2)).sum
+
+/-- The premise at an end holds from any later start the run reaches. -/
+theorem PinSwitchClip.of_run {x n z : ForkedBeaconState preset}
+    (clip : PinSwitchClip (config := config) (checks := checks) x z) (toN : Run config checks x n) :
+    PinSwitchClip (config := config) (checks := checks) n z :=
+  fun c tail fromN same => clip c tail (let ⟨r⟩ := fromN; ⟨toN.append r⟩) same
+
 /-- **From PQ, the risen keys' slack at an end is a band per funded key, plus the charge's part.**
 
-The epoch starts at `b`, which keeps its bands; each key of `M` is below its cap there.
+Each key of `M` has slack at most the band and its own blocks' gains in the epoch from `b`.
 
 Each passes the band at the end with its credit `c` or inflow `n`, which put it in `K` or `T`.
 
 A key of `M` that proposed in the epoch is slashed at the end's input `z`.
 
 The sum is the end's summand of `Run.slashedProposerCharge`, read on the run `tail` from `b`. -/
-theorem sum_risen_slack_le {g b z : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g b) (pq : .pq ≤ b.fork)
-    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
-    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
-    (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
-    (tail : Run config checks b z) (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
+theorem sum_risen_slack_le {b z : ForkedBeaconState preset} (tail : Run config checks b z)
     (M K T : Finset ℕ) (c n : ℕ → ℕ)
-    (below : ∀ i ∈ M, effectiveAt b i < capAt b i)
+    (slack : ∀ i ∈ M, actualBalanceAt z i ≤ effectiveAt z i + preset.upwardBand +
+      (((tail.epochBlocks (getCurrentEpoch b.state)).filter (·.1 = i)).map (·.2)).sum)
     (threshold : ∀ i ∈ M, effectiveAt z i + preset.upwardBand < actualBalanceAt z i + c i + n i)
     (credited : ∀ i ∈ M, 0 < c i → i ∈ K) (targeted : ∀ i ∈ M, 0 < n i → i ∈ T)
     (proposed : ∀ i ∈ M, (∃ q ∈ tail.epochBlocks (getCurrentEpoch b.state), q.1 = i) →
@@ -2699,8 +2776,6 @@ theorem sum_risen_slack_le {g b z : ForkedBeaconState preset}
           (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum) := by
   intro blocks
   let P := (blocks.map (·.1)).toFinset.filter fun i => (slashedFlagAt z.state i).getD false = true
-  have cases := fun i (member : i ∈ M) => risen_slack_cases genesis history pq lookahead apart wf
-    held tail same (below i member) (threshold i member)
   have cover := sum_slack_le_of_cover M K T (P ∩ M)
     (fun i => actualBalanceAt z i - effectiveAt z i)
     (fun i => ((blocks.filter (·.1 = i)).map (·.2)).sum) preset.upwardBand
@@ -2712,13 +2787,22 @@ theorem sum_risen_slack_le {g b z : ForkedBeaconState preset}
           named⟩⟩, member⟩
         exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨q, inBlocks, named⟩)
       · right
-        have quiet : ∀ q ∈ blocks, q.1 ≠ i := fun q inBlocks named => block ⟨q, inBlocks, named⟩
-        obtain ⟨slack, funded⟩ := (cases i member).2 quiet
-        refine ⟨slack, ?_⟩
+        -- With no block of its own, its gains are `0`, so its slack is within the band.
+        have none : blocks.filter (·.1 = i) = [] :=
+          List.filter_eq_nil_iff.mpr fun q inBlocks named =>
+            block ⟨q, inBlocks, of_decide_eq_true named⟩
+        have bound := slack i member
+        have passed := threshold i member
+        simp only [blocks] at none
+        rw [none, List.map_nil, List.sum_nil, Nat.add_zero] at bound
+        refine ⟨by omega, ?_⟩
         by_cases credit : 0 < c i
         · exact Or.inl (credited i member credit)
         · exact Or.inr (targeted i member (by omega)))
-    (fun i member => (cases i (Finset.mem_inter.mp member).2).1)
+    (fun i member => by
+      have := slack i (Finset.mem_inter.mp member).2
+      simp only [blocks]
+      omega)
   refine cover.trans (Nat.add_le_add_left ?_ _)
   exact Finset.sum_le_sum_of_subset (Finset.inter_subset_left)
 
@@ -2726,7 +2810,11 @@ theorem sum_risen_slack_le {g b z : ForkedBeaconState preset}
 
 Each key of `M` is missed by `deepUp`, is active or was idle, and its effective balance rises.
 
-The epoch starts at `b`, which keeps its bands; each key of `M` is below its cap there.
+The epoch starts at `b`, which keeps its bands.
+
+A key below its cap there has slack within the band and its gains (`risen_slack_cases`).
+
+A key at its kept cap does not rise (`effectiveAt_end_le_of_atCap`); `clip` covers the rest.
 
 At most `MAX_PENDING_DEPOSITS_PER_EPOCH` keys take a deposit credit at the end.
 
@@ -2734,7 +2822,7 @@ Each key with consolidation inflow at the end is in `T`.
 
 The rest is the end's summand of `Run.slashedProposerCharge`, read on the run `tail` from `b`. -/
 theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconState preset .pq}
-    (genesis : Genesis (config := config) (checks := checks) g)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
     (history : Run config checks g b) (pq : .pq ≤ b.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
@@ -2748,7 +2836,7 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
     (rises : ∀ v ∈ M, effectiveAt ⟨.pq, z⟩ v.toNat < effectiveAt w v.toNat)
     (activeOrIdle : ∀ v ∈ M, isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
       isActiveAt z (getPreviousEpoch z) v.toNat = false)
-    (below : ∀ v ∈ M, effectiveAt b v.toNat < capAt b v.toNat) (T : Finset ℕ)
+    (clip : PinSwitchClip (config := config) (checks := checks) b ⟨.pq, z⟩) (T : Finset ℕ)
     (targeted : ∀ v ∈ M, 0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
       if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
       else 0).sum → v.toNat ∈ T) :
@@ -2776,14 +2864,36 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
   dsimp only at rise
   obtain ⟨reset, credit, -, -, -, -, -, -, -, -, -, -, -, threshold, ⟨K, countK, inK⟩, sizeEq⟩ :=
     rise
-  -- Each key of `M` is in `b`'s registry, since its cap there is positive, so it is in `z`'s.
-  have inside : ∀ v ∈ M, v.toNat < z.validators.data.size := fun v member => by
-    have grows := registryGrows_of_chainSteps tail.chainSteps
-    have positive := below v member
-    by_contra out
-    have none : b.state.validators.data[v.toNat]? = none :=
-      Array.getElem?_eq_none (by dsimp only at grows; omega)
-    simp [capAt, none] at positive
+  -- A key outside `z`'s registry has no balance and no effective balance there.
+  have matched := (reach.invariant genesis.invariant).balancesMatch
+  have outside : ∀ v ∈ M, ¬ v.toNat < z.validators.data.size →
+      actualBalanceAt ⟨.pq, z⟩ v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat = 0 := fun v _ out => by
+    have noneV : z.validators.data[v.toNat]? = none :=
+      Array.getElem?_eq_none (Nat.le_of_not_lt out)
+    have noneB : z.balances.data[v.toNat]? = none :=
+      Array.getElem?_eq_none (by
+        change z.balances.data.size = _ at matched
+        exact matched ▸ Nat.le_of_not_lt out)
+    simp [actualBalanceAt, effectiveAt, noneV, noneB]
+  -- Each risen key's slack at `z` is at most the band and its own blocks' gains.
+  have slackOf : ∀ v ∈ M, actualBalanceAt ⟨.pq, z⟩ v.toNat ≤ effectiveAt ⟨.pq, z⟩ v.toNat +
+      preset.upwardBand +
+        (((tail.epochBlocks (getCurrentEpoch b.state)).filter (·.1 = v.toNat)).map (·.2)).sum :=
+    fun v member => by
+      by_cases covered : b.state.validators.data.size ≤ v.toNat ∨
+          capAt ⟨.pq, z⟩ v.toNat ≠ capAt b v.toNat
+      · exact clip b tail ⟨.nil⟩ same.symm v.toNat covered
+      · simp only [not_or, not_le, not_not] at covered
+        obtain ⟨insideB, keptCap⟩ := covered
+        have capped := effectiveAt_le_capAt_of_run genesis history caps v.toNat
+        by_cases under : effectiveAt b v.toNat < capAt b v.toNat
+        · have cases := risen_slack_cases genesis history pq lookahead apart wf held tail
+            same under (c := 0) (n := 0)
+          omega
+        · have flat := effectiveAt_end_le_of_atCap genesis caps history pq tail same ok insideB
+            (by omega) keptCap
+          have up := rises v member
+          omega
   -- Each key of `M` is slashed at `z`, or inactive now and idle before.
   have status : ∀ v ∈ M, (slashedFlagAt z v.toNat).getD false = true ∨
       (isActiveAt z (getCurrentEpoch z) v.toNat = false ∧
@@ -2801,16 +2911,27 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
         exact absurd active Bool.false_ne_true
       · exact idle
   have kept := activeKept_of_chainSteps_of_pq tail.chainSteps pq
-  have bound := sum_risen_slack_le genesis history pq lookahead apart wf held tail same
-    (M.image (·.toNat)) K T credit
+  -- Only the keys inside `z`'s registry have slack.
+  let N := M.filter fun v => v.toNat < z.validators.data.size
+  have inside : ∀ v ∈ N, v.toNat < z.validators.data.size := fun v member =>
+    (Finset.mem_filter.mp member).2
+  have restrict : ∑ v ∈ M, (actualBalanceAt ⟨.pq, z⟩ v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat) =
+      ∑ v ∈ N, (actualBalanceAt ⟨.pq, z⟩ v.toNat - effectiveAt ⟨.pq, z⟩ v.toNat) :=
+    (Finset.sum_filter_of_ne fun v member ne => by
+      by_contra out
+      exact ne (outside v member out)).symm
+  have inM : ∀ v ∈ N, v ∈ M := fun v member => (Finset.mem_filter.mp member).1
+  have bound := sum_risen_slack_le tail
+    (N.image (·.toNat)) K T credit
     (fun i => ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
       if c.targetIndex.toNat = i then consolidationGain z (getCurrentEpoch z + 1) c else 0).sum)
     (fun i member => by
-      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
-      exact below v inM)
+      obtain ⟨v, inN, rfl⟩ := Finset.mem_image.mp member
+      exact slackOf v (inM v inN))
     (fun i member => by
-      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
-      have here := inside v inM
+      obtain ⟨v, inN, rfl⟩ := Finset.mem_image.mp member
+      have inM := inM v inN
+      have here := inside v inN
       have read := Array.getElem?_eq_getElem here
       have missedOld : z.validators.data[v.toNat].slashed = true ∨
           isActiveAt z (getPreviousEpoch z) v.toNat = false := by
@@ -2823,14 +2944,14 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
       have passed := threshold v _ read missedOld risen
       simpa [effectiveAt, read] using passed)
     (fun i member positive => by
-      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
-      exact inK _ (by rw [sizeEq]; exact inside v inM) positive)
+      obtain ⟨v, inN, rfl⟩ := Finset.mem_image.mp member
+      exact inK _ (by rw [sizeEq]; exact inside v inN) positive)
     (fun i member positive => by
-      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
-      exact targeted v inM positive)
+      obtain ⟨v, inN, rfl⟩ := Finset.mem_image.mp member
+      exact targeted v (inM v inN) positive)
     (fun i member proposed => by
-      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
-      rcases status v inM with flag | ⟨inactive, -⟩
+      obtain ⟨v, inN, rfl⟩ := Finset.mem_image.mp member
+      rcases status v (inM v inN) with flag | ⟨inactive, -⟩
       · exact flag
       · have atB : isActiveAt b.state (getCurrentEpoch b.state) v.toNat = false := by
           rw [← kept _ (getCurrentEpoch_le_activityFixedEpoch _) v.toNat, ← same]
@@ -2840,6 +2961,7 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
           tail same atB q inBlocks))
   dsimp only at bound
   rw [Finset.sum_image fun x _ y _ eq => UInt64.toNat_inj.mp eq] at bound
+  rw [restrict]
   refine bound.trans (Nat.add_le_add_right (Nat.mul_le_mul_left _ ?_) _)
   omega
 
@@ -2848,12 +2970,12 @@ open PinDeepJoint in
 
 It is `gatedOutsideRise_end_le_carry`, with the slack bounded by `sum_risen_slack_end_le`.
 
-The epoch starts at `b`, which keeps its bands; each risen key is below its cap there.
+The epoch starts at `b`, which keeps its bands; `clip` covers the keys whose cap changes.
 
 Each risen key with consolidation inflow at the end is in `T`. -/
 theorem gatedOutsideRise_end_le_charged {g b w : ForkedBeaconState preset}
     {z : BeaconState preset .pq} (genesis : Genesis (config := config) (checks := checks) g)
-    (history : Run config checks g b) (pq : .pq ≤ b.fork)
+    (caps : CapOrder preset) (history : Run config checks g b) (pq : .pq ≤ b.fork)
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
     (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
@@ -2868,8 +2990,7 @@ theorem gatedOutsideRise_end_le_charged {g b w : ForkedBeaconState preset}
       isActiveAt z (getPreviousEpoch z) v.toNat = false)
     (kept : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
       old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1)
-    (below : ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
-      effectiveAt b v.toNat < capAt b v.toNat) (T : Finset ℕ)
+    (clip : PinSwitchClip (config := config) (checks := checks) b ⟨.pq, z⟩) (T : Finset ℕ)
     (targeted : ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
       0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
         if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -2903,11 +3024,11 @@ theorem gatedOutsideRise_end_le_charged {g b w : ForkedBeaconState preset}
       simp [none] at pos
     simp only [weighted, ↓reduceIte, outsideRise, missed] at pos
     exact ⟨missed, by omega, activeOrIdle v inU weighted⟩
-  have slack := sum_risen_slack_end_le genesis history pq lookahead apart wf held tail same ok
+  have slack := sum_risen_slack_end_le genesis caps history pq lookahead apart wf held tail same ok
     crossing delay delays (U.filter fun v => 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w
       else 0)) (fun v member => (facts v member).1) (fun v member => (facts v member).2.1)
     (fun v member => (facts v member).2.2)
-    (fun v member => below v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2) T
+    clip T
     (fun v member => targeted v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
   dsimp only at slack
   omega
@@ -2921,7 +3042,7 @@ The end's epoch starts at `x`, or at the slot where the run enters it (`epochBlo
 
 So the charge reads the run's own blocks in the end's epoch, as `Run.slashedProposerCharge` does.
 
-Each risen key is below its cap at each first state of the end's epoch that the run reaches. -/
+The keys whose cap changes in the end's epoch take `clip`, A2's open premise. -/
 theorem gatedOutsideRise_end_le_charged_of_run {g x w : ForkedBeaconState preset}
     {z : BeaconState preset .pq} (genesis : Genesis (config := config) (checks := checks) g)
     (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
@@ -2941,10 +3062,7 @@ theorem gatedOutsideRise_end_le_charged_of_run {g x w : ForkedBeaconState preset
       isActiveAt z (getPreviousEpoch z) v.toNat = false)
     (kept : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
       old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1)
-    (below : ∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
-      Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
-      ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
-        effectiveAt b v.toNat < capAt b v.toNat) (T : Finset ℕ)
+    (clip : PinSwitchClip (config := config) (checks := checks) x ⟨.pq, z⟩) (T : Finset ℕ)
     (targeted : ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
       0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
         if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -2963,9 +3081,8 @@ theorem gatedOutsideRise_end_le_charged_of_run {g x w : ForkedBeaconState preset
   dsimp only
   have forward := currentEpoch_le_of_chainSteps run.chainSteps
   by_cases same : getCurrentEpoch z = getCurrentEpoch x.state
-  · have bound := gatedOutsideRise_end_le_charged genesis history pq lookahead apart wf held run
-      same ok crossing delay delays room U ω activeOrIdle kept
-      (below x ⟨.nil⟩ ⟨run⟩ same.symm) T targeted
+  · have bound := gatedOutsideRise_end_le_charged genesis caps history pq lookahead apart wf held
+      run same ok crossing delay delays room U ω activeOrIdle kept clip T targeted
     dsimp only at bound
     rw [← same] at bound
     exact bound
@@ -2977,9 +3094,9 @@ theorem gatedOutsideRise_end_le_charged_of_run {g x w : ForkedBeaconState preset
     have heldN := hysteresis_of_run_slot genesis bands caps activation (history.append pre) slot
       (slot_mod_eq_zero_of_crossing slot entering)
     have pqN : .pq ≤ n.fork := Nat.le_trans pq (fork_le_of_chainSteps toN.chainSteps)
-    have bound := gatedOutsideRise_end_le_charged genesis (history.append toN) pqN lookahead apart
-      (Run.attestingSetsWellFormed lookahead toN wf) heldN rest sameN.symm ok crossing delay delays
-      room U ω activeOrIdle kept (below n ⟨toN⟩ ⟨rest⟩ sameN) T targeted
+    have bound := gatedOutsideRise_end_le_charged genesis caps (history.append toN) pqN lookahead
+      apart (Run.attestingSetsWellFormed lookahead toN wf) heldN rest sameN.symm ok crossing delay
+      delays room U ω activeOrIdle kept (clip.of_run toN) T targeted
     dsimp only at bound
     rw [sameN] at bound
     erw [reads]
@@ -3019,9 +3136,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
           isActiveAt z (getPreviousEpoch z) v.toNat = false) ∧
       (∀ v ∈ U, 0 < ω (getCurrentEpoch z).toNat v → ∀ old, z.validators.data[v.toNat]? = some old →
         old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1) ∧
-      (∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
-        Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
-        ∀ v ∈ U, 0 < gated v → effectiveAt b v.toNat < capAt b v.toNat) ∧
+      PinSwitchClip (config := config) (checks := checks) x ⟨.pq, z⟩ ∧
       (∀ v ∈ U, 0 < gated v →
         0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
           if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -3047,14 +3162,14 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
   dsimp only at midPq
   subst midPq
   obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing crossing
-  obtain ⟨room, activeOrIdle, kept, below, targeted, inflow⟩ := each pre ok post crossing
+  obtain ⟨room, activeOrIdle, kept, clip, targeted, inflow⟩ := each pre ok post crossing
   -- Only the weighted keys count, so the end bound takes them alone.
   let weighted := U.filter fun v => 0 < ω (getCurrentEpoch z).toNat v
   have bound := gatedOutsideRise_end_le_charged_of_run genesis bands caps activation history pq
     lookahead apart wf held pre ok crossing delay delays room weighted (ω (getCurrentEpoch z).toNat)
     (fun v member => activeOrIdle v (Finset.mem_filter.mp member).1)
     (fun v member => kept v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
-    (fun b toB fromB epochB v member => below b toB fromB epochB v (Finset.mem_filter.mp member).1)
+    clip
     (T ⟨.pq, z⟩) (fun v member => targeted v (Finset.mem_filter.mp member).1)
   have gatedEq : ∀ p : ValidatorIndex → Prop, [DecidablePred p] →
       (∀ v, p v → 0 < ω (getCurrentEpoch z).toNat v) → weighted.filter p = U.filter p :=
@@ -3209,7 +3324,7 @@ It is `Run.gatedOutsideRise_le_charged` at the rise weight on A, on a run from `
 
 Each end's `room`, activity and withdrawable premises hold: a weighted key is active at `pulled`.
 
-Each end still takes its caps at the epoch's first states, its targets `T` and its inflow `I`. -/
+Each end still takes `PinSwitchClip` (A2's open premise), its targets `T` and its inflow `I`. -/
 theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_A (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (seed : preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 63) {pq : .pq ≤ Fork.pq}
@@ -3235,9 +3350,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_A (window : Ring
       Run config checks w ⟨.pq, pulled⟩ → getCurrentEpoch z < getCurrentEpoch w.state →
       let gated := fun v => if 0 < riseWeightA pq pulled voters updates v (getCurrentEpoch z).toNat
         then outsideRise deepUp v ⟨.pq, z⟩ w else 0
-      (∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
-        Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
-        ∀ v ∈ U, 0 < gated v → effectiveAt b v.toNat < capAt b v.toNat) ∧
+      PinSwitchClip (config := config) (checks := checks) x ⟨.pq, z⟩ ∧
       (∀ v ∈ U, 0 < gated v →
         0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
           if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -3256,11 +3369,11 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_A (window : Ring
   refine Run.gatedOutsideRise_le_charged genesis bands caps activation history pqX lookahead apart
     wf held delay delays run U (fun E v => riseWeightA pq pulled voters updates v E) T I
     fun {z w} pre ok post crossing => ?_
-  obtain ⟨below, targeted, inflow⟩ := each pre ok post crossing
+  obtain ⟨clip, targeted, inflow⟩ := each pre ok post crossing
   have holds := (history.append pre).invariant genesis.invariant
   have toPulled : Run config checks ⟨.pq, z⟩ ⟨.pq, pulled⟩ := (Run.nil.snoc (.slot ok)).append post
   refine ⟨activityFixedEpoch_lt_farFuture twoSlots seed z, fun v _ pos => ?_,
-    fun v _ pos => ?_, below, targeted, inflow⟩
+    fun v _ pos => ?_, clip, targeted, inflow⟩
   · exact active_or_idle_of_riseWeightA_pos window twoSlots genesis toSplit branch wfPulled holds
       toPulled voting pos
   · obtain ⟨t, from_, later⟩ :=
@@ -3274,7 +3387,7 @@ It is `Run.gatedOutsideRise_le_charged` at the rise weight on B, on a run from `
 
 Each end's `room`, activity and withdrawable premises hold: a weighted key is active at `counted`.
 
-Each end still takes its caps at the epoch's first states, its targets `T` and its inflow `I`. -/
+Each end still takes `PinSwitchClip` (A2's open premise), its targets `T` and its inflow `I`. -/
 theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_B (window : RingWindow preset)
     (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
     (seed : preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 63) {pq : .pq ≤ Fork.pq}
@@ -3299,9 +3412,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_B (window : Ring
       Run config checks w ⟨.pq, counted⟩ → getCurrentEpoch z < getCurrentEpoch w.state →
       let gated := fun v => if 0 < riseWeightB pq counted voters updates v (getCurrentEpoch z).toNat
         then outsideRise deepUp v ⟨.pq, z⟩ w else 0
-      (∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
-        Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
-        ∀ v ∈ U, 0 < gated v → effectiveAt b v.toNat < capAt b v.toNat) ∧
+      PinSwitchClip (config := config) (checks := checks) x ⟨.pq, z⟩ ∧
       (∀ v ∈ U, 0 < gated v →
         0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
           if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -3320,12 +3431,12 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_B (window : Ring
   refine Run.gatedOutsideRise_le_charged genesis bands caps activation history pqX lookahead apart
     wf held delay delays run U (fun E v => riseWeightB pq counted voters updates v E) T I
     fun {z w} pre ok post crossing => ?_
-  obtain ⟨below, targeted, inflow⟩ := each pre ok post crossing
+  obtain ⟨clip, targeted, inflow⟩ := each pre ok post crossing
   have holds := (history.append pre).invariant genesis.invariant
   have toCounted : Run config checks ⟨.pq, z⟩ ⟨.pq, counted⟩ :=
     (Run.nil.snoc (.slot ok)).append post
   refine ⟨activityFixedEpoch_lt_farFuture twoSlots seed z, fun v _ pos => ?_,
-    fun v _ pos => ?_, below, targeted, inflow⟩
+    fun v _ pos => ?_, clip, targeted, inflow⟩
   · exact active_or_idle_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted holds
       toCounted pos
   · obtain ⟨t, from_, later⟩ :=
@@ -3480,7 +3591,7 @@ Each branch takes `Run.gatedOutsideRise_le_charged_A` or `…_B` from the epoch 
 
 `Run.crossSum_le_departed` turns its carry and per-end churn into the departed rise's terms.
 
-Each end's caps (`belowA`, `belowB`) are A2's; the targets `T` and inflow `I` are PR 286's.
+Each end takes `PinSwitchClip`, A2's open premise; the targets `T` and inflow `I` are PR 286's.
 
 Each branch's bands per target and inflow fit the charged consolidations (`inflowA`, `inflowB`). -/
 theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
@@ -3515,9 +3626,7 @@ theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
       let gated := fun v => if 0 < riseWeightA pq pulled voters updatesA v (getCurrentEpoch z).toNat
         then outsideRise deepUp v ⟨.pq, z⟩ w else 0
       let U := deepKeys config pq pulled counted fin voters updatesA updatesB
-      (∀ c : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, b⟩ c) →
-        Nonempty (Run config checks c ⟨.pq, z⟩) → getCurrentEpoch c.state = getCurrentEpoch z →
-        ∀ v ∈ U, 0 < gated v → effectiveAt c v.toNat < capAt c v.toNat) ∧
+      PinSwitchClip (config := config) (checks := checks) ⟨.pq, b⟩ ⟨.pq, z⟩ ∧
       (∀ v ∈ U, 0 < gated v →
         0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
           if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -3535,9 +3644,7 @@ theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
         if 0 < riseWeightB pq counted voters updatesB v (getCurrentEpoch z).toNat then
           outsideRise deepUp v ⟨.pq, z⟩ w else 0
       let U := deepKeys config pq pulled counted fin voters updatesA updatesB
-      (∀ c : ForkedBeaconState preset, Nonempty (Run config checks ⟨.pq, b⟩ c) →
-        Nonempty (Run config checks c ⟨.pq, z⟩) → getCurrentEpoch c.state = getCurrentEpoch z →
-        ∀ v ∈ U, 0 < gated v → effectiveAt c v.toNat < capAt c v.toNat) ∧
+      PinSwitchClip (config := config) (checks := checks) ⟨.pq, b⟩ ⟨.pq, z⟩ ∧
       (∀ v ∈ U, 0 < gated v →
         0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
           if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
@@ -3580,56 +3687,6 @@ theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
   zify at departedA departedB inflowA inflowB
   push_cast
   linarith
-
-/-- **From PQ, a slot keeps the cap of each position of its first state's registry.**
-
-The epoch keeps every withdrawal credential, and from PQ no upgrade runs.
-
-It is `capAt_of_slot` of `HonestCoreQuorumRiseFall`, which this layer cannot import. -/
-theorem capAt_advanceSlotAcross_of_pq {m n : ForkedBeaconState preset}
-    (ok : advanceSlotAcross config checks m = .ok n) (pq : .pq ≤ m.fork) {i : ℕ}
-    (inside : i < m.state.validators.data.size) : capAt n i = capAt m i := by
-  obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
-  obtain rfl := processUpgrades_eq_of_pq (forked := ⟨m.fork, advanced⟩) pq upgraded
-  have found : m.state.validators.data[i]? = some m.state.validators.data[i] :=
-    Array.getElem?_eq_getElem inside
-  obtain ⟨w, read, sameW⟩ : ∃ w, advanced.validators.data[i]? = some w ∧
-      w.withdrawalCredentials = m.state.validators.data[i].withdrawalCredentials := by
-    obtain ⟨run, rfl⟩ := advanceSlot_steps advancedOk
-    obtain ⟨_, cachedEq⟩ := processSlot_ok run.cachedOk
-    rcases epochIfLast_cases run.epochedOk with ⟨_, epochOk⟩ | ⟨_, same⟩
-    · have altair : .altair ≤ m.fork := Nat.le_trans (by decide) pq
-      rw [cachedEq, processEpoch_of_altair altair] at epochOk
-      exact processEpochAltair_credentials epochOk found
-    · rw [AdvanceSlotRun.result, same, cachedEq]
-      exact ⟨_, found, rfl⟩
-  simp only [capAt, read, found, Option.map_some, Option.getD_some,
-    withdrawalMaxEffectiveBalance, getMaxEffectiveBalance, hasCompoundingWithdrawalCredential,
-    isCompoundingWithdrawalCredential, sameW]
-  rfl
-
-/-- **From PQ, a key at its kept cap at its epoch's start does not rise at the end.**
-
-Inside the epoch its effective balance stays (`PinBranchDrift.effectiveAt_of_same_epoch`).
-
-The end keeps its cap (`capAt_advanceSlotAcross_of_pq`), which bounds the effective balance after.
-
-So a key of an end's risen set that sits at its cap at `b` had its cap changed within the epoch. -/
-theorem effectiveAt_end_le_of_atCap {g b z w : ForkedBeaconState preset}
-    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
-    (history : Run config checks g b) (pq : .pq ≤ b.fork) (tail : Run config checks b z)
-    (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
-    (ok : advanceSlotAcross config checks z = .ok w) {i : ℕ}
-    (inside : i < b.state.validators.data.size) (atCap : effectiveAt b i = capAt b i)
-    (kept : capAt z i = capAt b i) : effectiveAt w i ≤ effectiveAt z i := by
-  have effective := PinBranchDrift.effectiveAt_of_same_epoch tail pq same i
-  have pqZ : .pq ≤ z.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
-  have insideZ : i < z.state.validators.data.size :=
-    Nat.lt_of_lt_of_le inside (registryGrows_of_chainSteps tail.chainSteps)
-  have slot := capAt_advanceSlotAcross_of_pq ok pqZ insideZ
-  have bounded := effectiveAt_le_capAt_of_run genesis
-    ((history.append tail).snoc (.slot ok)) caps i
-  omega
 
 section Execution
 

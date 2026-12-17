@@ -5658,7 +5658,7 @@ new: … + pinConsolidationInflow (3 + 6) state fin
 
 ### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: one obligation fixed, one open
 
-**Status: new definition in part 2a of pq-orbit-swarm task 350, with no proof; task 517 takes it, and task 350 proves it (C2). The cross-family review of PR 147 raised both points below.**
+**Status: new definition in part 2a of pq-orbit-swarm task 350; task 517 takes it. C2 proves it from named per-end premises (`pinDeepOutsideRiseWithin_of_ends`), listed below. The cross-family review of PR 147 raised points (a) and (b).**
 
 ```text
 PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
@@ -5678,6 +5678,10 @@ PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updates
   - **Its cost.** The allowance would charge B's six at the cutoff one epoch later, which is a statement change of `pinDeepAllowance` for the owners. Observed at head slot 15,889,401, the one-epoch slice that maximizes its measure plus its bands holds 2,398.573 ETH in 13 entries, so the extra charge there is 6 × (2,398.573 + 13 × 1.25) = 14,488.94 ETH. That is one snapshot, not a mainnet bound. It is 0 on the capped ring, which holds no queued consolidation.
   - **Branch A needs no move.** A ends at the call, so its last crossing leaves the call's epoch minus one, and processes sources withdrawable by the call's epoch, which is A's cutoff. B's run ends at `counted`, at most the call's epoch plus one, so its crossings never leave that epoch, and the one extra slice is the call's epoch plus one.
   - C2 proves the amended form, under task 350.
+- **C2's proof and its open premises.** `pinDeepOutsideRiseWithin_of_ends` (`PinDeepTransport.lean`) proves the definition from three named premises:
+  - **`PinSwitchClip`, per end: open, owned by the follow-up of task 350 (A2).** A key whose cap changes within the end's epoch, by a switch to compounding credentials, or that is absent from the epoch's first state, has at most the upward band and its own blocks' gains as slack at the end. The switch clips the balance to the activation balance, its old cap. The follow-up moves `actualBalanceAt_le_of_converted` and its conversion-excess helpers out of `HonestCoreQuorumRiseFall`, which `ForkChoice` cannot import, and discharges it. Keys below their cap at the epoch's start need no premise, and a key at its kept cap does not rise (`effectiveAt_end_le_of_atCap`).
+  - **The targets and inflow at each end (`endsA`, `endsB`) and their run sums (`inflowA`, `inflowB`): PR 286's shapes.** They plug in when PR 286 lands on the base.
+  - **B's cutoff:** `inflowB` reads `pulled`, as the definition does; the amended right side moves it to `counted`.
 
 ### OPEN: the PQ pin confirms nothing past depth 40
 
