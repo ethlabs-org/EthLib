@@ -2196,20 +2196,22 @@ theorem slack_le_upwardBand_of_missed {g b z : ForkedBeaconState preset}
     (history.invariant genesis.invariant).balancesMatch below
   omega
 
+/-- The proposer and its balance gain at a block step whose input is in epoch `e`. -/
+noncomputable def _root_.EthLib.Consensus.Step.epochBlock (e : Epoch) :
+    {m l : ForkedBeaconState preset} → Step config checks m l → List (ℕ × ℕ)
+  | ⟨f, s⟩, ⟨_, t⟩, .block _ signed _ _ =>
+    if getCurrentEpoch s = e then
+      [(signed.message.proposerIndex.toNat,
+        actualBalanceAt ⟨f, t⟩ signed.message.proposerIndex.toNat -
+          actualBalanceAt ⟨f, s⟩ signed.message.proposerIndex.toNat)]
+    else []
+  | _, _, .slot _ => []
+
 /-- The proposer and its balance gain at each block of a run whose input is in epoch `e`. -/
 noncomputable def _root_.EthLib.Consensus.Run.epochBlocks {x : ForkedBeaconState preset}
     (e : Epoch) : {y : ForkedBeaconState preset} → Run config checks x y → List (ℕ × ℕ)
   | _, .nil => []
-  | _, .snoc (middle := m) (last := l) pre step =>
-    pre.epochBlocks e ++
-      match step with
-      | .block _ signed _ _ =>
-        if getCurrentEpoch m.state = e then
-          [(signed.message.proposerIndex.toNat,
-            actualBalanceAt l signed.message.proposerIndex.toNat -
-              actualBalanceAt m signed.message.proposerIndex.toNat)]
-        else []
-      | .slot _ => []
+  | _, .snoc pre step => pre.epochBlocks e ++ step.epochBlock e
 
 /-- **The charge of a run for keys slashed after proposing in an end's epoch.**
 
@@ -2265,6 +2267,53 @@ theorem sum_slack_le_of_cover {α : Type} [DecidableEq α] (M K T P : Finset α)
       _ ≤ (K.card + T.card) * b := Nat.mul_le_mul_right _ card
       _ = b * (K.card + T.card) := Nat.mul_comm _ _
   omega
+
+
+/-- **From PQ, a run inside one epoch raises no balance of a key that proposes none of its blocks.**
+
+A block raises a balance only at its proposer (`processBlock_balance_rise_le`).
+
+The run's proposers in the epoch are those of `Run.epochBlocks`, and a slot keeps balances. -/
+theorem _root_.EthLib.Consensus.Run.balance_le_of_not_proposer_same_epoch
+    {g x y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) {i : ℕ}
+    (quiet : ∀ q ∈ tail.epochBlocks (getCurrentEpoch x.state), q.1 ≠ i) :
+    actualBalanceAt y i ≤ actualBalanceAt x i := by
+  refine Run.induction_of_same_epoch
+    (fun z pre => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      (∀ q ∈ pre.epochBlocks (getCurrentEpoch x.state), q.1 ≠ i) →
+      actualBalanceAt z i ≤ actualBalanceAt x i) (fun _ _ => Nat.le_refl _) ?_ ?_ tail same same
+    quiet
+  · intro f s t engine signed due ok pre prior epochT quietT
+    have epochS : getCurrentEpoch s = getCurrentEpoch x.state := by
+      obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+      rw [← epochT]
+      simp only [getCurrentEpoch, ApplySignedBlockRun.result, processBlock_slot run.processedOk]
+    have quietPre : ∀ q ∈ pre.epochBlocks (getCurrentEpoch x.state), q.1 ≠ i :=
+      fun q member => quietT q (by simp [Run.epochBlocks, Step.epochBlock, member])
+    have notProposer : signed.message.proposerIndex.toNat ≠ i := by
+      exact quietT (signed.message.proposerIndex.toNat,
+        actualBalanceAt ⟨f, t⟩ signed.message.proposerIndex.toNat -
+          actualBalanceAt ⟨f, s⟩ signed.message.proposerIndex.toNat)
+        (by simp [Run.epochBlocks, Step.epochBlock, epochS])
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have pqS : .pq ≤ f := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+    have reach := history.append pre
+    obtain ⟨credit, -, rise⟩ := processBlock_balance_rise_le pqS apart
+      (Run.attestingSetsWellFormed lookahead pre wf)
+      (reach.invariant genesis.invariant).balancesMatch run.processedOk
+    have bound := rise i
+    simp only [Ne.symm notProposer, ↓reduceIte, Nat.add_zero] at bound
+    exact Nat.le_trans bound (prior epochS quietPre)
+  · intro middle _ cached _ _ _ lastEq cachedOk epochLast prior epochT quietT
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior (epochLast ▸ epochT)
+      (fun q member => quietT q (by simp [Run.epochBlocks, Step.epochBlock, member]))
 
 section Execution
 
