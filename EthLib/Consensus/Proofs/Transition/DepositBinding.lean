@@ -206,7 +206,7 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq �
               follow.amount) := by
   obtain ⟨added, addedOk, ⟨notLegacy, -⟩ |
       ⟨-, index, validator, withdrawable, position, read, delay, written⟩⟩ :=
-    applyPendingDeposit_new_pq pq new credentials computed
+    applyPendingDeposit_new_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) new credentials computed
   · rw [legacy] at notLegacy
     cases notLegacy
   obtain ⟨pushed, balances, -, -⟩ := exitAtOnce_spec addedOk position read written
@@ -281,11 +281,11 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq �
       rcases balanceSum_applyPendingDeposit computed matched with sum |
         ⟨-, -, ⟨-, before⟩ | ⟨-, same⟩⟩
       · exact sum
-      · exact absurd pq (Nat.not_le_of_lt before)
+      · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
       · exact absurd same bls
     obtain ⟨added, addedOk, ⟨notLegacy, rfl⟩ |
         ⟨legacy, index, validator, withdrawable, position, read, -, written⟩⟩ :=
-      applyPendingDeposit_new_pq pq located bls computed
+      applyPendingDeposit_new_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) located bls computed
     · refine .inl ⟨sum, fun i refund outside found => ?_⟩
       rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push] at found
       split at found

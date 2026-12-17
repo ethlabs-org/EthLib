@@ -37,7 +37,7 @@ theorem validatorStatus_unique_of_run {g x : ForkedBeaconState preset}
     (balance : Gwei) (epoch : Epoch) (status : ValidatorStatus) :
     status.Holds validator balance epoch ↔ validatorStatus validator balance epoch = status :=
   -- A queued exit comes after the activation; the premise covers the other exits.
-  validatorStatus_unique ((run.activationExitOrder genesis validator member).elim id pqOrder)
+  validatorStatus_unique ((run.activationExitOrder genesis validator member).elim id (Nat.le_trans (by decide : Fork.izar ≤ .pq) pqOrder))
     (run.exitWithdrawableOrder genesis validator member) status
 
 /-- On a state of a run from a genesis, an entry of the validators answer has one status.

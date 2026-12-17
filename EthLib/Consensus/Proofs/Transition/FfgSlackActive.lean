@@ -1113,7 +1113,7 @@ theorem Run.previousSet_empty_of_genesis {first last : ForkedBeaconState preset}
   -- A PQ state of the run is at the PQ fork epoch or later.
   have atPq : ∀ {x : ForkedBeaconState preset}, Run config checks first x → .pq ≤ x.fork →
       config.PQ_FORK_EPOCH ≤ getCurrentEpoch x.state := fun prefixRun late =>
-    prefixRun.pqForkEpoch_le genesis late
+    prefixRun.pqForkEpoch_le genesis (Nat.le_trans (by decide : Fork.izar ≤ .pq) late)
   induction run with
   | nil => exact absurd pq (Nat.not_le_of_lt early)
   | @snoc u x pre step ih =>
