@@ -2343,6 +2343,76 @@ theorem slack_le_upwardBand_of_not_proposer {g b z : ForkedBeaconState preset}
   omega
 
 
+/-- **`PinBranchDrift.boundary_of_run`, with the slot step that crosses into the epoch.**
+
+The first state `b` of the last epoch is the output of a slot step from a state the run passes.
+
+So `b` comes before every block of its epoch. -/
+theorem boundary_crossing_of_run {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset) :
+    ∀ {x : ForkedBeaconState preset}, Run config checks g x → .pq ≤ x.fork →
+      config.PQ_FORK_EPOCH < getCurrentEpoch x.state →
+      ∃ b : BeaconState preset x.fork, b.slot % preset.SLOTS_PER_EPOCH = 0 ∧
+        getCurrentEpoch b = getCurrentEpoch x.state ∧ Hysteresis b ∧
+        (∃ (z : ForkedBeaconState preset), advanceSlotAcross config checks z = .ok ⟨x.fork, b⟩ ∧
+          Nonempty (Run config checks g z)) ∧
+        Nonempty (Run config checks g ⟨x.fork, b⟩) ∧
+          Nonempty (Run config checks ⟨x.fork, b⟩ x) := by
+  intro x run
+  induction run with
+  | nil =>
+    intro pq _
+    exact absurd (Nat.lt_of_lt_of_le genesis.before (Nat.le_trans (by decide) pq)) (Nat.lt_irrefl _)
+  | @snoc middle last pre step ih =>
+    intro pq settled
+    cases step with
+    | slot ok =>
+      by_cases first : last.state.slot % preset.SLOTS_PER_EPOCH = 0
+      · exact ⟨last.state, first, rfl,
+          hysteresis_of_run_slot genesis bands caps activation pre ok first,
+          ⟨middle, ok, ⟨pre⟩⟩, ⟨pre.snoc (.slot ok)⟩, ⟨.nil⟩⟩
+      · have next := (advanceSlotAcross_cases ok).1
+        have notFirst : ¬ preset.SLOTS_PER_EPOCH.toNat ∣ middle.state.slot.toNat + 1 := by
+          rw [Nat.dvd_iff_mod_eq_zero, ← next]
+          intro zero
+          exact first (UInt64.toNat_inj.mp (by rw [UInt64.toNat_mod, zero, UInt64.toNat_zero]))
+        have same : getCurrentEpoch last.state = getCurrentEpoch middle.state := by
+          apply UInt64.toNat_inj.mp
+          rw [getCurrentEpoch_toNat, getCurrentEpoch_toNat, next, Nat.succ_div]
+          simp [notFirst]
+        obtain ⟨_, _, -, kept⟩ := advanceSlotAcross_of_same_epoch ok same
+        have keptFork : last.fork = middle.fork := by rw [kept]
+        obtain ⟨b, slotB, epoch, banded, crossing, toB, ⟨rest⟩⟩ :=
+          ih (keptFork ▸ pq) (same ▸ settled)
+        have extended := rest.snoc (.slot ok)
+        have epochLast := epoch.trans same.symm
+        subst kept
+        exact ⟨b, slotB, epochLast, banded, crossing, toB, ⟨extended⟩⟩
+    | block engine signed due ok =>
+      obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+      have kept := processBlock_slot blockRun.processedOk
+      obtain ⟨b, slotB, epoch, banded, crossing, toB, ⟨rest⟩⟩ :=
+        ih pq (by simpa only [getCurrentEpoch, kept] using settled)
+      exact ⟨b, slotB, epoch.trans (by simp only [getCurrentEpoch, kept]), banded, crossing, toB,
+        ⟨rest.snoc (.block engine signed due ok)⟩⟩
+
+/-- **The first state of an epoch, with its boundary facts.**
+
+`b` is at the epoch's first slot and keeps its bands (`Hysteresis`).
+
+A run from genesis reaches it, and it is the output of the slot step into its epoch.
+
+So it comes before every block of the epoch.
+
+`boundary_crossing_of_run` provides it. -/
+def PinEpochStart {fork : Fork} (g : ForkedBeaconState preset) (b : BeaconState preset fork) :
+    Prop :=
+  b.slot % preset.SLOTS_PER_EPOCH = 0 ∧ Hysteresis b ∧
+    (∃ (z : ForkedBeaconState preset), advanceSlotAcross config checks z = .ok ⟨fork, b⟩ ∧
+      Nonempty (Run config checks g z)) ∧
+    Nonempty (Run config checks g ⟨fork, b⟩)
+
 open PinDeepJoint in
 /-- **Part 2b's named hypothesis: the outside rise of the two branch runs fits its terms.**
 
@@ -2356,6 +2426,10 @@ It adds `3 + 6` times the slashed-proposer charge, read from `b`, the start of t
 
 So the blocks of that epoch before the split count too.
 
+`b` carries its boundary facts (`PinEpochStart`), which C2's band lemma needs at `b`.
+
+The producer gets them from `boundary_crossing_of_run` on the run from genesis to the split.
+
 Open obligation (a): B's last end can process a source withdrawable at the call's next epoch.
 
 `pinInflowCutoff` is the call's epoch, for both the mass and the count.
@@ -2363,12 +2437,14 @@ Open obligation (a): B's last end can process a source withdrawable at the call'
 Unless such a target has no positive B weight, B's share needs a cutoff one epoch later.
 
 It is open on this branch; pq-orbit-swarm task 350 proves it (C2), and task 517 takes it. -/
-def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork)
+def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork) (g : ForkedBeaconState preset)
     (b split pulled counted fin : BeaconState preset fork) (voters : Finset ValidatorIndex)
     (updatesA updatesB : List (BeaconState preset fork))
     (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩)
     (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
     (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩) : Prop :=
+  PinEpochStart (config := config) (checks := checks) g b →
+    getCurrentEpoch b = getCurrentEpoch split →
   3 * runA.endAmount (fun z w => ∑ v ∈ deepKeys config pq pulled counted fin voters updatesA
       updatesB, (((if 0 < riseWeightA pq pulled voters updatesA v (getCurrentEpoch z.state).toNat
         then outsideRise deepUp v z w else 0) : ℕ) : ℤ)) +
@@ -2394,6 +2470,8 @@ variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : Beaco
 Its conclusion names two branch runs, from the split to the call and to the counted state.
 
 It also names the run from `b`, the start of the split's epoch, to the split.
+
+`b` carries its boundary facts (`PinEpochStart`), from `boundary_crossing_of_run` at the split.
 
 It adds `3 + 6` times their `Run.slashedProposerCharge`, the form (ii) of task 350.
 
@@ -2447,7 +2525,8 @@ def PinDeepBalanceDriftWithinCharged (g : ForkedBeaconState preset) (last : ℕ)
     ∃ (b : BeaconState preset fork) (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩)
       (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
       (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
-      b.slot % preset.SLOTS_PER_EPOCH = 0 ∧ getCurrentEpoch b = getCurrentEpoch split ∧
+      PinEpochStart (config := config) (checks := checks) g b ∧
+        getCurrentEpoch b = getCurrentEpoch split ∧
       ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
           3 * stake (fun v => balanceAt pulled v.toNat) voters +
           2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
