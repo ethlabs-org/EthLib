@@ -2538,6 +2538,58 @@ theorem risen_slack_cases {g b z : ForkedBeaconState preset}
     same quiet below
   exact ⟨slack, by omega⟩
 
+/-- **From PQ, the risen keys' slack at an end is a band per funded key, plus the charge's part.**
+
+The epoch starts at `b`, which keeps its bands; each key of `M` is below its cap there.
+
+Each passes the band at the end with its credit `c` or inflow `n`, which put it in `K` or `T`.
+
+A key of `M` that proposed in the epoch is slashed at the end's input `z`.
+
+The sum is the end's summand of `Run.slashedProposerCharge`, read on the run `tail` from `b`. -/
+theorem sum_risen_slack_le {g b z : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
+    (tail : Run config checks b z) (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
+    (M K T : Finset ℕ) (c n : ℕ → ℕ)
+    (below : ∀ i ∈ M, effectiveAt b i < capAt b i)
+    (threshold : ∀ i ∈ M, effectiveAt z i + preset.upwardBand < actualBalanceAt z i + c i + n i)
+    (credited : ∀ i ∈ M, 0 < c i → i ∈ K) (targeted : ∀ i ∈ M, 0 < n i → i ∈ T)
+    (proposed : ∀ i ∈ M, (∃ q ∈ tail.epochBlocks (getCurrentEpoch b.state), q.1 = i) →
+      (slashedFlagAt z.state i).getD false = true) :
+    let blocks := tail.epochBlocks (getCurrentEpoch b.state)
+    ∑ i ∈ M, (actualBalanceAt z i - effectiveAt z i) ≤
+      preset.upwardBand * (K.card + T.card) +
+        ∑ i ∈ (blocks.map (·.1)).toFinset with (slashedFlagAt z.state i).getD false = true,
+          (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum) := by
+  intro blocks
+  let P := (blocks.map (·.1)).toFinset.filter fun i => (slashedFlagAt z.state i).getD false = true
+  have cases := fun i (member : i ∈ M) => risen_slack_cases genesis history pq lookahead apart wf
+    held tail same (below i member) (threshold i member)
+  have cover := sum_slack_le_of_cover M K T (P ∩ M)
+    (fun i => actualBalanceAt z i - effectiveAt z i)
+    (fun i => ((blocks.filter (·.1 = i)).map (·.2)).sum) preset.upwardBand
+    (fun i member => by
+      by_cases block : ∃ q ∈ blocks, q.1 = i
+      · left
+        obtain ⟨q, inBlocks, named⟩ := block
+        refine Finset.mem_inter.mpr ⟨Finset.mem_filter.mpr ⟨?_, proposed i member ⟨q, inBlocks,
+          named⟩⟩, member⟩
+        exact List.mem_toFinset.mpr (List.mem_map.mpr ⟨q, inBlocks, named⟩)
+      · right
+        have quiet : ∀ q ∈ blocks, q.1 ≠ i := fun q inBlocks named => block ⟨q, inBlocks, named⟩
+        obtain ⟨slack, funded⟩ := (cases i member).2 quiet
+        refine ⟨slack, ?_⟩
+        by_cases credit : 0 < c i
+        · exact Or.inl (credited i member credit)
+        · exact Or.inr (targeted i member (by omega)))
+    (fun i member => (cases i (Finset.mem_inter.mp member).2).1)
+  refine cover.trans (Nat.add_le_add_left ?_ _)
+  exact Finset.sum_le_sum_of_subset (Finset.inter_subset_left)
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
