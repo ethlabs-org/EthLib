@@ -296,7 +296,7 @@ theorem withdrawalMaxEffectiveBalance_aligned (maxAligned : MaxEffectiveBalances
   unfold withdrawalMaxEffectiveBalance getMaxEffectiveBalance
   split
   · rename_i pq
-    exact stored (by simp at pq; exact pq.1)
+    exact stored pq
   · split
     · split
       · exact maxAligned.2.2.1
