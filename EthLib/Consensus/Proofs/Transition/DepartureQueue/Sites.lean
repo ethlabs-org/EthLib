@@ -1500,7 +1500,7 @@ private theorem parentConsolidationSites_prefix {fork : Fork} {gloas : .glamster
 
 Its consolidation calls read the sites that the parent payload reaches. -/
 private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork) (early : fork < .pq) {s parented : BeaconState preset fork}
+    (gloas : .glamsterdam ≤ fork) (early : fork < .izar) {s parented : BeaconState preset fork}
     {body : BeaconBlockBody preset fork} (indexable : s.RegistryIndexable)
     (ok : processParentExecutionPayload config checks s gloas body = .ok parented) :
     ∃ sites, parentConsolidationSites config gloas s body = .ok sites ∧
@@ -1531,7 +1531,7 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
       by simp [ConsolidationCallSites], by simp, by simp⟩
     simp only [parentConsolidationSites, ne_eq, empty, not_false_eq_true, ↓reduceIte, pure,
       Except.pure]
-  -- A PQ parent does not occur before PQ.
+  -- A PQ parent does not occur before Izar.
   on_goal 2 => exact absurd pq (Nat.not_le_of_lt early)
   obtain ⟨settledPrefix, settledData, settledQueues⟩ := settle_sitePrefix electra settledOk
   have settledIndexable : settled.RegistryIndexable := by
@@ -1541,7 +1541,7 @@ private theorem parentPayload_sites {fork : Fork} (electra : .pectra ≤ fork)
   obtain ⟨sites, replayed⟩ := consolidationRequestsSites_result consolidatedOk
   obtain ⟨exits, cons, covered, exitTrace, consTrace, appended, entries, consSites, prefixed,
     exitSites⟩ :=
-    executionRequests_sites electra early settledIndexable depositedOk withdrawnOk consolidatedOk
+    executionRequests_sites electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) settledIndexable depositedOk withdrawnOk consolidatedOk
       replayed
   obtain ⟨depositedFrame, withdrawnFrame, consolidatedEpoch, consolidatedBalance⟩ :=
     executionRequests_queueFrames electra depositedOk withdrawnOk consolidatedOk
@@ -1672,7 +1672,7 @@ private theorem BlockDepartureSites.consolidationSources {fork : Fork} {electra 
 
 Its withdrawals read only entries queued before the block: the parent payload queues later ones. -/
 private theorem block_departure_sites_gloas {fork : Fork} (electra : .pectra ≤ fork)
-    (gloas : .glamsterdam ≤ fork) (early : fork < .pq) {engine : ExecutionEngine preset fork}
+    (gloas : .glamsterdam ≤ fork) (early : fork < .izar) {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
     (indexable : s.RegistryIndexable)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -1787,7 +1787,7 @@ private theorem block_departure_sites_gloas {fork : Fork} (electra : .pectra ≤
       (.of_data (congrArg (·.data) tailData))
   have combined := parentCoverage.append_of_effectiveKept
     (opCoverage.of_eq_data (congrArg (·.data) headData.symm) (congrArg (·.data) tailData))
-    (registryLifecycle_processParentExecutionPayload early parentedOk) opLife parentPrefix.effective
+    (registryLifecycle_processParentExecutionPayload (Nat.lt_trans early (by decide : Fork.izar < .pq)) parentedOk) opLife parentPrefix.effective
   refine ⟨sites, parentExits ++ opExits, cons, ⟨?_, ?_, ?_, ?_, consSites, consEntries, ?_, ?_,
     consPrefixes, ?_⟩⟩
   · rw [blockConsolidationSites, dite_eq_right notEarly, dite_eq_left gloas]
@@ -1953,7 +1953,7 @@ private theorem block_departure_sites_early {fork : Fork} (electra : .pectra ≤
 
 Before Gloas its execution requests run last; from Gloas those of its parent run first. -/
 private theorem block_departure_sites {fork : Fork} (electra : .pectra ≤ fork)
-    (early : fork < .pq)
+    (early : fork < .izar)
     {engine : ExecutionEngine preset fork} {s t : BeaconState preset fork}
     {block : BeaconBlock preset fork} (indexable : s.RegistryIndexable)
     (ok : processBlock config checks engine s block = .ok t) :
@@ -1965,7 +1965,7 @@ private theorem block_departure_sites {fork : Fork} (electra : .pectra ≤ fork)
   · exact block_departure_sites_early electra (Nat.lt_of_not_le gloas) indexable ok
 
 private theorem block_indexedTrace_sites {fork : Fork} (electra : .pectra ≤ fork)
-    (early : fork < .pq)
+    (early : fork < .izar)
     {engine : ExecutionEngine preset fork}
     {s t : BeaconState preset fork} {block : BeaconBlock preset fork}
     (indexable : s.RegistryIndexable)
@@ -1997,7 +1997,7 @@ private theorem block_indexedTrace_sites {fork : Fork} (electra : .pectra ≤ fo
   obtain ⟨sites, exits, consolidations, witnessed⟩ :=
     block_departure_sites electra early indexable ok
   obtain ⟨exitFrom, exitRates⟩ :=
-    exit_sites_bounds early exitCap below witnessed.exitSources
+    exit_sites_bounds (Nat.lt_trans early (by decide : Fork.izar < .pq)) exitCap below witnessed.exitSources
   have consolidationFrom := callsFrom_of_sites (s := s) (calls := consolidations) fun called mem =>
     let ⟨site, _, slot, _, first⟩ := witnessed.consolidationSources called mem
     ⟨site, slot, first⟩
@@ -2176,11 +2176,11 @@ theorem consolidationQueue_dispatch {fork : Fork} (electra : .pectra ≤ fork)
 
 /-- A slot step keeps the consolidation queue, across its epoch and its fork upgrades.
 
-It does so at every fork from Electra, when the step ends before PQ.
+It does so at every fork from Electra, when the step ends before Izar.
 
-From PQ an admission or a refill of the epoch books consolidation churn. -/
+From Izar an admission or a refill of the epoch books consolidation churn. -/
 theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
-    (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork) (early : v.fork < .pq)
+    (electra : .pectra ≤ u.fork) (target : .pectra ≤ v.fork) (early : v.fork < .izar)
     (ok : advanceSlotAcross config checks u = .ok v) :
     v.state.earliestConsolidationEpoch target = u.state.earliestConsolidationEpoch electra ∧
       v.state.consolidationBalanceToConsume target =
@@ -2190,7 +2190,7 @@ theorem advanceSlotAcross_consolidationQueue {u v : ForkedBeaconState preset}
     electra upgraded target early
   have both := (congrArg (fun q => q.2.2) frame).trans
     (slot_consolidationFrame electra
-      (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨u.fork, advanced⟩) upgraded) early)
+      (Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨u.fork, advanced⟩) upgraded) (Nat.lt_trans early (by decide : Fork.izar < .pq)))
       advancedOk)
   exact ⟨congrArg Prod.fst both, congrArg (fun q => q.2.1) both⟩
 
@@ -2250,7 +2250,7 @@ theorem Step.consolidationSites_of_request {fork : Fork} (electra : .pectra ≤ 
 private theorem step_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
     (step : Step config checks x y) (electra : .pectra ≤ x.fork)
     (indexable : x.state.RegistryIndexable) (targetElectra : .pectra ≤ y.fork)
-    (targetEarly : y.fork < .pq) (cap exitCap : Nat)
+    (targetEarly : y.fork < .izar) (cap exitCap : Nat)
     (below : ExitRateBelow config exitCap x.state)
     (rates : ∀ site ∈ step.consolidationSites,
       ∀ (_h : .pectra ≤ site.fork) (rate : Gwei),
@@ -2280,12 +2280,12 @@ private theorem step_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
     obtain ⟨frame, data, _, _⟩ := upgrades_departureQueues (s := ⟨x.fork, advanced⟩)
       electra upgraded targetElectra targetEarly
-    have early : x.fork < .pq :=
+    have early : x.fork < .izar :=
       Nat.lt_of_le_of_lt (processUpgrades_fork_le (forked := ⟨x.fork, advanced⟩) upgraded)
         targetEarly
     obtain ⟨calls, firsts, trace, covered, exitRates, appended⟩ :=
-      slot_indexedTrace electra early indexable exitCap below advancedOk
-    have consolidationFrame := slot_consolidationFrame electra early advancedOk
+      slot_indexedTrace electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) indexable exitCap below advancedOk
+    have consolidationFrame := slot_consolidationFrame electra (Nat.lt_trans early (by decide : Fork.izar < .pq)) advancedOk
     have first := congrArg Prod.fst frame
     have left := congrArg (fun q => q.2.1) frame
     change y.state.earliestExitEpoch targetElectra = advanced.earliestExitEpoch electra at first
@@ -2362,7 +2362,7 @@ private theorem step_indexedTrace_sites {x y : ForkedBeaconState preset}
 /-- A run's indexed calls trace both departure queues with exit churn at most `exitCap`. -/
 private theorem run_indexedTrace_sites_cap {x y : ForkedBeaconState preset}
     (tail : Run config checks x y) (electra : .pectra ≤ x.fork)
-    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .pq) (cap exitCap : Nat)
+    (targetElectra : .pectra ≤ y.fork) (targetEarly : y.fork < .izar) (cap exitCap : Nat)
     (indexable : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
       tail.Contains step → u.state.RegistryIndexable)
     (exitSteps : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
