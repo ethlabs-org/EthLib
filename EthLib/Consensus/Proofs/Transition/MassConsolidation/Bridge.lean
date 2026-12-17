@@ -18,7 +18,7 @@ A successful fold of such calls is the fold of `transfer`, in the same order.
 
 So Accounting's `foldl_transfer_apply` and `transfer_perm` hold for the executable transfers.
 
-The threshold pass of `process_validator_pq_registrations` writes only validators.
+The threshold snapshot leaves the state intact.
 
 So the whole pass leaves the balances of its transfers.
 
@@ -64,8 +64,9 @@ theorem balanceOf_applyUpgradeConsolidation {pre post : BeaconState preset .hego
     {source target : ValidatorIndex} {amount : Gwei}
     (ok : applyUpgradeConsolidation pre source target amount = .ok post) :
     balanceOf post = transfer (balanceOf pre) (source, target, amount.toNat) := by
-  obtain ⟨b1, b2, sv, bal, raised, lowered, -, -, -, written⟩ := applyUpgradeConsolidation_ok ok
-  rw [balanceOf_setValidator written]
+  obtain ⟨_, _, _, _, _, _, _, raised, lowered, -, -, -, sourceSet, -, -, targetSet⟩ :=
+    applyUpgradeConsolidation_ok ok
+  rw [balanceOf_setValidator targetSet, balanceOf_setValidator sourceSet]
   unfold decreaseBalance at lowered
   simp only [bind_ok_iff] at lowered
   obtain ⟨cur, curOk, zeroed⟩ := lowered
@@ -113,14 +114,6 @@ theorem balanceOf_foldlM_applyUpgradeConsolidation :
 
 /-! ## The whole registration pass -/
 
-/-- The third loop writes only validators, so it keeps every balance. -/
-private theorem balanceOf_upgradeRegistrationSteps {targets : List ValidatorIndex}
-    {thresholds out : Std.TreeMap Nat Gwei} {first second : BeaconState preset .hegota}
-    (ok : raiseThresholds targets thresholds first = .ok (second, out)) :
-    balanceOf second = balanceOf first :=
-  raiseThresholds_writes (fun b => balanceOf b = balanceOf first)
-    (fun _ _ _ _ held set => (balanceOf_setValidator set).trans held) rfl ok
-
 /-- After `process_validator_pq_registrations`, the balances are those of its applied transfers.
 
 The pass succeeds only if its transfers succeed, and its other loops keep every balance.
@@ -129,14 +122,9 @@ From b2ac52cef each transfer moves its own amount, which it carries. -/
 theorem balanceOf_mergeConsolidationRegistrations {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
     balanceOf merged = ((appliedTransfers pre).map transferEvent).foldl transfer (balanceOf pre) := by
-  obtain ⟨creds, thresholds, first, credsOk, sub, transfers, steps⟩ :=
+  obtain ⟨creds, thresholds, credsOk, -, transfers⟩ :=
     mergeConsolidationRegistrations_ok ok
-  have same : balanceOf creds = balanceOf pre := by
-    unfold balanceOf
-    rw [(upgradeCredentials_frame credsOk).2.2.2.2.1]
-  obtain ⟨out, steps⟩ := steps
-  rw [balanceOf_upgradeRegistrationSteps steps,
-    balanceOf_foldlM_applyUpgradeConsolidation transfers, same]
+  rw [balanceOf_foldlM_applyUpgradeConsolidation transfers, (upgradeCredentials_ok credsOk).1]
 
 /-! ## The transfers of the applied pairs -/
 
