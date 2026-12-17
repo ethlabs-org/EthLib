@@ -409,6 +409,31 @@ theorem validateSingleAttestation_ignored
 
 end Single
 
+/-! ## Single attestations at Izar -/
+
+/-- **At Izar a single attestation whose target is before `IZAR_FORK_EPOCH` is ignored.**
+
+That holds once it is fresh, its data index is valid and its block is known and valid.
+
+The head state is then not read (izar p2p:678-683 at pq-orbit 9950691c4). -/
+theorem validateSingleAttestationIzar_of_before {attestation : SingleAttestation}
+    (fresh : (attestation.data.target.epoch, attestation.attesterIndex) ∉
+      seen.attestationValidatorEpochs)
+    (index : isValidDataIndex fork attestation.data.index = true)
+    (known : attestation.data.beaconBlockRoot ∈ store.blocks)
+    (valid : attestation.data.beaconBlockRoot ∈ store.blockStates)
+    (before : attestation.data.target.epoch < config.IZAR_FORK_EPOCH) :
+    validateSingleAttestationIzar config checks seen store statuses attestation currentTimeMs
+        subnetId =
+      .ok (.ignore "attestation epoch is before the izar upgrade") := by
+  have accepted : votedBlockOutcome store attestation.data.beaconBlockRoot = accept :=
+    votedBlockOutcome_eq_accept.mpr ⟨known, valid⟩
+  have indexOk := dataIndexOutcome_eq_accept (fork := fork) (index := attestation.data.index)
+    (zeroReason := "attestation data index is non-zero")
+    (binaryReason := "attestation data index must be 0 or 1") |>.mpr index
+  have late : ¬ config.IZAR_FORK_EPOCH ≤ attestation.data.target.epoch := UInt64.not_le.mpr before
+  simp [validateSingleAttestationIzar, fresh, indexOk, accepted, late, pure, Except.pure]
+
 /-! ## XMSS single attestations, from PQ -/
 
 /-- From PQ, a single attestation whose attester has a valid one for its target epoch is ignored. -/

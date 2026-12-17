@@ -109,6 +109,10 @@ def validate (config : Config) (checks : SignatureChecks) (setup : TrustedSetup)
     --
     -- a vote built as the legacy message is never verified with the wrong scheme.
     if .pq ≤ fork then return .reject "single attestation must carry an XMSS signature from PQ"
+    -- At Izar the target is gated at the upgrade and the committees read the head state.
+    else if .izar ≤ fork then
+      validateSingleAttestationIzar config checks seen store statuses attestation currentTimeMs
+        subnetId
     else
       validateSingleAttestation config checks seen store statuses electra attestation
         currentTimeMs subnetId
