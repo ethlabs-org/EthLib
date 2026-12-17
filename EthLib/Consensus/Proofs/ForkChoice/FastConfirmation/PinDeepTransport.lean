@@ -2241,6 +2241,30 @@ theorem _root_.EthLib.Consensus.Run.epochBlocks_eq_nil_of_lt {x y : ForkedBeacon
       simp [Step.epochBlock, other]
     | slot => rfl
 
+/-- **A run's blocks in its last epoch are those after the slot that enters that epoch.**
+
+The run starts in an earlier epoch, so it crosses into its last epoch at one slot (`cross_split`).
+
+The part before that slot ends in an earlier epoch and has no blocks in the last one. -/
+theorem _root_.EthLib.Consensus.Run.epochBlocks_eq_of_cross {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (earlier : getCurrentEpoch x.state < getCurrentEpoch y.state) :
+    ∃ (z n : ForkedBeaconState preset) (pre : Run config checks x z)
+      (ok : advanceSlotAcross config checks z = .ok n) (rest : Run config checks n y),
+      run = (pre.snoc (Step.slot ok)).append rest ∧
+      getCurrentEpoch z.state < getCurrentEpoch n.state ∧
+      getCurrentEpoch n.state = getCurrentEpoch y.state ∧
+      run.epochBlocks (getCurrentEpoch y.state) = rest.epochBlocks (getCurrentEpoch y.state) := by
+  have gap := UInt64.lt_iff_toNat_lt.mp earlier
+  obtain ⟨z, n, pre, ok, rest, split, below, entered⟩ :=
+    run.cross_split ((getCurrentEpoch y.state).toNat - 1) (by omega) (by omega)
+  have sameN : getCurrentEpoch n.state = getCurrentEpoch y.state :=
+    UInt64.toNat_inj.mp (by omega)
+  have beforeZ : getCurrentEpoch z.state < getCurrentEpoch y.state :=
+    UInt64.lt_iff_toNat_lt.mpr (by omega)
+  refine ⟨z, n, pre, ok, rest, split, UInt64.lt_iff_toNat_lt.mpr (by omega), sameN, ?_⟩
+  rw [split, Run.epochBlocks_append]
+  simp [Run.epochBlocks, Step.epochBlock, pre.epochBlocks_eq_nil_of_lt beforeZ]
+
 /-- **The charge of a run for keys slashed after proposing in an end's epoch.**
 
 At each end, with input `z` at epoch `e`, it takes the run's proposers in `e` slashed at `z`.
