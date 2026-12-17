@@ -13,6 +13,7 @@ from ethlib.networking import snappy
 from raising import raises
 
 from .containers import CONTAINERS, FORKS, case_forks
+from .ssz_bytes import fixed_size
 
 FILES = Path(__file__).resolve().parents[4] / "tests" / "consensus" / "ssz_static"
 
@@ -134,11 +135,11 @@ def test_unknown_container():
 
 
 @pytest.mark.parametrize(
-    "container, size",
-    [("ValidatorPQRegistrationRequest", 148), ("BuilderPQRegistrationRequest", 108)],
+    "container", ["ValidatorPQRegistrationRequest", "BuilderPQRegistrationRequest"]
 )
-def test_pq_registration_request_size(container, size):
-    # The pinned Heze spec gives each request the size of its predeploy contract record.
+def test_pq_registration_request_size(container):
+    # Each request has the size of its predeploy contract record, read from Lean.
+    size = fixed_size("hegota", container)
     _, encoded = consensus.ssz_static("minimal", "hegota", container, bytes(size))
     assert encoded == bytes(size)
     with raises(SszError, f"input rejected: EthLib.Serialization.Ssz.Err.scope {size} {size - 1}"):

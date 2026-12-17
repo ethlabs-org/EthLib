@@ -147,7 +147,7 @@ The data has 80 bytes, room for a post-quantum public key and a RANDAO commitmen
 
 If its first 32 bytes are zero, it is a consolidation into the validator keyed by the last 48.
 
-consensus-specs PR 5987 (af30c331f) sets this. -/
+The threshold sets the validator's sweep threshold; a consolidation's must be zero. -/
 structure ValidatorPQRegistrationRequest where
   /-- The address that sent the request. -/
   sourceAddress : ExecutionAddress
