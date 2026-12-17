@@ -599,7 +599,7 @@ private theorem epoch_fall {f : Fork} {c t : BeaconState preset f}
 
 It is the read after the slot's own transition, less the read after the upgrades (always 0).
 
-It is always 0 (`Run.mergeLoss_eq_zero_always`): the upgrade to PQ keeps every effective balance.
+It is always 0 (`Run.mergeLoss_eq_zero_always`): the upgrade to Izar keeps every effective balance.
 
 It reads the slot's actual `advanceSlot` output, and is 0 at every other step. -/
 noncomputable def Step.mergeLoss {u w : ForkedBeaconState preset}
@@ -664,21 +664,21 @@ theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
   · exact run.mergeLoss_eq_zero early i
   · exact run.mergeLoss_eq_zero_of_pq (same ▸ Nat.le_of_not_lt early) i
 
-/-- The upgrade to PQ succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it. -/
+/-- The upgrade to Izar succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it. -/
 private theorem slots_of_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     preset.SLOTS_PER_EPOCH ≠ 0 := by
   intro zero
-  simp [upgradeToPqFromHeze, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
+  simp [upgradeToIzar, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
     Except.mapError] at ok
 
-/-- From a Heze state with no validator registration, the upgrade to PQ fails.
+/-- From a Heze state with no validator registration, the upgrade to Izar fails.
 
 No validator is registered, so the draws of the upgrade have no candidate. -/
-private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
+private theorem upgradeToIzar_ne_ok_of_empty {pre : BeaconState preset .hegota}
     (empty : (pre.validatorPqRegistrations (by decide)).data = #[])
-    (post : BeaconState preset .pq) : upgradeToPqFromHeze config pre ≠ .ok post := fun ok => by
-  refine upgradeToPq_ne_ok_of_no_candidate (slots_of_upgradeToPq ok) ?_ post ok
+    (post : BeaconState preset .izar) : upgradeToIzar config pre ≠ .ok post := fun ok => by
+  refine upgradeToIzar_ne_ok_of_no_candidate (slots_of_upgradeToPq ok) ?_ post ok
   intro m filtered i v _ registered
   have none : ∀ h, (m.validatorPqRegistrations h).data = #[] := by
     intro h
@@ -725,7 +725,7 @@ private theorem processUpgrades_not_pq_of_empty_izar {x t : ForkedBeaconState pr
     cases start
     -- The upgrade reads the Izar state as a Heze state, with the same registrations.
     exact absurd upgradedOk
-      (upgradeToPq_ne_ok_of_empty (pre := izarAsHeze state) (empty _) upgraded)
+      (upgradeToIzar_ne_ok_of_empty (pre := izarAsHeze state) (empty _) upgraded)
   · cases ok
     exact (by decide : Fork.izar < Fork.pq)
 
@@ -784,7 +784,7 @@ theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
 
 From an earlier fork its upgrades run the upgrade to Heze first, which leaves no registration.
 
-The upgrade to PQ then has no candidate and fails (`processUpgrades_not_pq_of_lt`). -/
+The upgrade to Izar then has no candidate and fails (`processUpgrades_not_pq_of_lt`). -/
 theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step config checks u w)
     (early : u.fork < .pq) (pq : .pq ≤ w.fork) : .hegota ≤ u.fork := by
   cases step with
@@ -815,13 +815,13 @@ theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
     cases start
     rw [reached]
     -- The upgrade reads the Izar state as a Heze state, with the same registry.
-    exact upgradeToPq_effectiveBalance upgradedOk i
+    exact upgradeToIzar_effectiveBalance upgradedOk i
   · cases ok
     rfl
 
 /-- From Heze, the upgrades of a slot keep every effective balance.
 
-The upgrade to Izar carries them, and the upgrade to PQ keeps them. -/
+The upgrade to Izar carries them, and the upgrade to Izar keeps them. -/
 theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (heze : s.fork = .hegota) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
@@ -842,7 +842,7 @@ theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
 
 A crossing starts at Heze or Izar, and the upgrades to Izar and to PQ keep every effective balance.
 
-From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to PQ fails. -/
+From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to Izar fails. -/
 theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
     (i : ℕ) : step.mergeLoss i = 0 := by
   cases step with
@@ -3039,7 +3039,7 @@ theorem effectiveFall_le_of_scales_risers
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to PQ.
+    -- From PQ, the withdrawability delays fit the upgrade to Izar.
     (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
@@ -3916,7 +3916,7 @@ theorem effectiveFall_le_of_scales
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to PQ.
+    -- From PQ, the withdrawability delays fit the upgrade to Izar.
     (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →
@@ -4044,7 +4044,7 @@ theorem effectiveFall_le
     (tailS : Run config checks T y) (caps : CapOrder preset)
     (bands : preset.IncrementWithinUpwardBand)
     (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    -- From PQ, the withdrawability delays fit the upgrade to PQ.
+    -- From PQ, the withdrawability delays fit the upgrade to Izar.
     (delays : .pq ≤ R.fork → config.UpgradeDelayFits)
     -- From PQ, the seed lookahead keeps each attesting-set member in the registry.
     (lookahead : .pq ≤ R.fork →

@@ -200,7 +200,7 @@ theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
     rcases (shared.contains_append tail step).mp member with inShared | inTail
     · -- The keys before a step of the prefix are a prefix of the keys at `x`.
       obtain ⟨-, post, -⟩ := shared.contains_split step inShared
-      have within : PqUncrossed before.fork x.fork :=
+      have within : IzarUncrossed before.fork x.fork :=
         .inl (Nat.lt_of_le_of_lt (fork_le_of_chainSteps tail.chainSteps) early)
       obtain ⟨current, currentFound, same⟩ := validators_getElem?_of_validatorKeys_prefix
         (validatorKeys_prefix_and_distinct_of_chainSteps
@@ -209,7 +209,7 @@ theorem keySplitKeys_eq_empty_of_lt_pq {g x a b : ForkedBeaconState preset}
       exact same.symm
     · -- The keys at `x` are a prefix of the keys before a step of the tail.
       obtain ⟨pre, post, -⟩ := tail.contains_split step inTail
-      have within : PqUncrossed x.fork before.fork :=
+      have within : IzarUncrossed x.fork before.fork :=
         .inl (Nat.lt_of_le_of_lt
           (fork_le_of_chainSteps ((Run.nil.snoc step).append post).chainSteps) early)
       obtain ⟨current, currentFound, same⟩ := validators_getElem?_of_validatorKeys_prefix

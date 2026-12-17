@@ -112,22 +112,22 @@ private theorem mem_of_filterMapM_ok {α β ε : Type} {f : α → Except ε (Op
       · obtain ⟨x', inside, ok⟩ := mem_of_filterMapM_ok tailOk y member
         exact ⟨x', List.mem_cons_of_mem _ inside, ok⟩
 
-/-- With a positive quorum, the upgrade to PQ keeps the facts on the payments.
+/-- With a positive quorum, the upgrade to Izar keeps the facts on the payments.
 
 It queues the nonzero payments of unregistered builders that reached the quorum.
 
 That keeps each queued withdrawal positive. -/
-theorem PaymentFacts.upgradeToPqFromHeze (positive : preset.PaymentQuorumPositive)
+theorem PaymentFacts.upgradeToIzar (positive : preset.PaymentQuorumPositive)
     {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (holds : PaymentFacts pre (by decide))
-    (computed : upgradeToPqFromHeze config pre = .ok post) : PaymentFacts post (by decide) :=
-  ⟨BuilderDebtCovered.upgradeToPqFromHeze positive holds.covered computed,
-    WeightedPaymentsFunded.upgradeToPqFromHeze holds.funded computed,
-    GenesisFirstHalfEmpty.upgradeToPqFromHeze holds.genesis computed,
-    ValuedBidAtLatestBlock.upgradeToPqFromHeze holds.bidAt computed, by
+    {post : BeaconState preset .izar} (holds : PaymentFacts pre (by decide))
+    (computed : upgradeToIzar config pre = .ok post) : PaymentFacts post (by decide) :=
+  ⟨BuilderDebtCovered.upgradeToIzar positive holds.covered computed,
+    WeightedPaymentsFunded.upgradeToIzar holds.funded computed,
+    GenesisFirstHalfEmpty.upgradeToIzar holds.genesis computed,
+    ValuedBidAtLatestBlock.upgradeToIzar holds.bidAt computed, by
       -- The queue is the old queue, then a withdrawal of each nonzero payment it adds.
-      obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
-      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToPq_builderFields computed mergeOk
+      obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToIzar_merged computed
+      obtain ⟨-, -, -, -, withdrawals, -⟩ := upgradeToIzar_builderFields computed mergeOk
       obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape mergeOk
       unfold computeBuilderPendingWithdrawals at withdrawals
       obtain ⟨_, -, rest⟩ := bind_ok_iff.mp withdrawals

@@ -353,7 +353,7 @@ theorem applyPendingDeposit_lost_judgedWhenApplied (pq : .pq ≤ fork)
 
 /-! ## (d): the upgrade -/
 
-/-- **The upgrade to PQ keeps the balances, and removes from the queue only case (d).**
+/-- **The upgrade to Izar keeps the balances, and removes from the queue only case (d).**
 
 The pending amounts after it, plus those of the deposits it removes, are those before it.
 
@@ -362,8 +362,8 @@ It removes exactly the deposits that name an XMSS key for no validator (`keptAtP
 The deposits it keeps stay in order (`computePendingDepositsWith_kept`).
 
 Each keeps its credentials, amount, signature and slot. -/
-theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+theorem upgradeToIzar_depositLedger {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     balanceSum post = balanceSum pre ∧
       pendingAmount (post.pendingDeposits (by decide)).data.toList +
           pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
@@ -371,8 +371,8 @@ theorem upgradeToPq_depositLedger {pre : BeaconState preset .hegota}
         pendingAmount (pre.pendingDeposits (by decide)).data.toList ∧
       ∀ deposit, keptAtPqUpgrade pre deposit = false ↔
         deposit.pubkey ∉ validatorKeys pre ∧ isLegacyPubkey deposit.pubkey.bytes = false := by
-  refine ⟨?_, upgradeToPq_pendingAmount ok, fun _ => keptAtPqUpgrade_eq_false_iff⟩
-  have balances := upgradeToPq_balances ok rfl
+  refine ⟨?_, upgradeToIzar_pendingAmount ok, fun _ => keptAtPqUpgrade_eq_false_iff⟩
+  have balances := upgradeToIzar_balances ok rfl
   unfold balanceSum
   rw [balances]
 

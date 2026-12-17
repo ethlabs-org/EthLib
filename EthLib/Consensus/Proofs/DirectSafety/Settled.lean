@@ -191,6 +191,22 @@ theorem PqInSharedPrefix.pqUncrossed {x a : ForkedBeaconState preset}
     (upgraded : .pq ≤ a.fork → PqInSharedPrefix x) : PqUncrossed x.fork a.fork :=
   (Classical.em (a.fork < .pq)).imp id fun late => upgraded (Nat.le_of_not_lt late)
 
+/-- When a tail that reaches Izar has PQ in the shared prefix, the tail does not cross into Izar.
+
+Izar votes carry no signature and the Izar upgrade rewrites the keys, so a tail must stay before
+Izar or start at PQ. -/
+theorem PqInSharedPrefix.izarUncrossed {x a : ForkedBeaconState preset}
+    (upgraded : .izar ≤ a.fork → PqInSharedPrefix x) : IzarUncrossed x.fork a.fork :=
+  (Classical.em (a.fork < .izar)).imp id fun late =>
+    Nat.le_trans (by decide) (upgraded (Nat.le_of_not_lt late))
+
+/-- Two runs that end before Izar meet the hypothesis on the Izar upgrade. -/
+theorem pqInSharedPrefix_of_lt_izar {x a b : ForkedBeaconState preset} (beforeA : a.fork < .izar)
+    (beforeB : b.fork < .izar) : .izar ≤ a.fork ∨ .izar ≤ b.fork → PqInSharedPrefix x := by
+  rintro (later | later)
+  · exact absurd later (Nat.not_le.mpr beforeA)
+  · exact absurd later (Nat.not_le.mpr beforeB)
+
 /-- Two runs that end before PQ meet the hypothesis on the PQ upgrade, since neither reaches PQ. -/
 theorem pqInSharedPrefix_of_lt_pq {x a b : ForkedBeaconState preset} (beforeA : a.fork < .pq)
     (beforeB : b.fork < .pq) : .pq ≤ a.fork ∨ .pq ≤ b.fork → PqInSharedPrefix x := by

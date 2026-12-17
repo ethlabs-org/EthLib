@@ -21,7 +21,7 @@ At PQ the record of a validator stores the request form of its XMSS key (`Valida
 
 So does the record of a builder (`Builder.KeysAt`).
 
-The upgrade to PQ writes that form for each validator and each builder.
+The upgrade to Izar writes that form for each validator and each builder.
 
 Each later slot and block keeps it.
 
@@ -530,32 +530,32 @@ theorem processBlock_registryKeysAt (pq : .pq ≤ fork) {engine : ExecutionEngin
   ⟨validatorKeysKept_processBlock pq computed held.1,
     builderKeysKept_processBlock pq computed held.2⟩
 
-/-! ## The upgrade to PQ -/
+/-! ## The upgrade to Izar -/
 
 /-- The upgrade of a filtered Heze state to PQ gives each record the request form of its key. -/
-theorem upgradeToPqMerged_registryKeysAt {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqMerged config pre = .ok post) :
+theorem upgradeToIzarMerged_registryKeysAt {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :
     RegistryKeysAt post := by
   refine ⟨fun validator member => ?_, fun gloas builder member => ?_⟩
   · obtain ⟨i, inside, rfl⟩ := Array.mem_iff_getElem.mp member
     unfold Validator.KeysAt
     rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
-    exact upgradeToPqMerged_pubkey ok inside
-  · rw [(upgradeToPqMerged_builderFields ok).2.2.1] at member
+    exact upgradeToIzarMerged_pubkey ok inside
+  · rw [(upgradeToIzarMerged_builderFields ok).2.2.1] at member
     simp only [computeBuilders, Array.mem_map] at member
     obtain ⟨old, -, rfl⟩ := member
     unfold Builder.KeysAt
     rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _)]
     split <;> rfl
 
-/-- The upgrade to PQ gives each validator and each builder the request form of its XMSS key.
+/-- The upgrade to Izar gives each validator and each builder the request form of its XMSS key.
 
 The registration filter before it changes neither key. -/
-theorem upgradeToPq_registryKeysAt {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+theorem upgradeToIzar_registryKeysAt {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     RegistryKeysAt post := by
-  obtain ⟨_, _, _, upgraded, rfl⟩ := upgradeToPq_merged ok
-  exact upgradeToPqMerged_registryKeysAt upgraded
+  obtain ⟨_, _, _, upgraded, rfl⟩ := upgradeToIzar_merged ok
+  exact upgradeToIzarMerged_registryKeysAt upgraded
 
 /-- An upgrade that reaches PQ gives each record the request form of its XMSS key. -/
 theorem upgradeNext_registryKeysAt_of_pq {pre : ForkedBeaconState preset}
@@ -568,7 +568,7 @@ theorem upgradeNext_registryKeysAt_of_pq {pre : ForkedBeaconState preset}
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
   case izar =>
-    exact upgradeToPq_registryKeysAt upgraded
+    exact upgradeToIzar_registryKeysAt upgraded
   all_goals exact absurd late (by dsimp; decide)
 
 end EthLib.Consensus

@@ -9,9 +9,9 @@ import EthLib.Consensus.Proofs.Transition.UpgradeFilterFacts
 import Batteries.Data.UInt
 
 /-!
-# Proofs: a validator active after the upgrade to PQ keeps its exit
+# Proofs: a validator active after the upgrade to Izar keeps its exit
 
-The upgrade to PQ keeps each assigned exit epoch, or lowers it to the upgrade epoch from after it.
+The upgrade to Izar keeps each assigned exit epoch, or lowers it to the upgrade epoch from after it.
 
 A validator with a lowered exit is not active at the upgrade epoch.
 
@@ -43,15 +43,15 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 /-- A validator active at an epoch from the first PQ state's has the exit epoch it had before.
 
 The upgrade lowers an exit only to the upgrade epoch, where the validator is then inactive. -/
-theorem upgradeToPq_exitEpoch_of_active_from {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
+theorem upgradeToIzar_exitEpoch_of_active_from {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w) {e : Epoch} (late : getCurrentEpoch post ≤ e)
     (active : isActiveValidator w e = true) :
     w.exitEpoch = v.exitEpoch := by
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, (upgradeToPq_builderFields ok rfl).1]
-  rcases (upgradeToPq_epochs ok before later).2 with same | ⟨fell, -⟩
+    simp only [getCurrentEpoch, (upgradeToIzar_builderFields ok rfl).1]
+  rcases (upgradeToIzar_epochs ok before later).2 with same | ⟨fell, -⟩
   · exact same
   · simp only [isActiveValidator, Bool.and_eq_true, decide_eq_true_eq, fell] at active
     rw [epoch] at late
@@ -60,31 +60,31 @@ theorem upgradeToPq_exitEpoch_of_active_from {pre : BeaconState preset .hegota}
 /-- A validator active at the epoch of the first PQ state has the exit epoch it had before.
 
 The upgrade lowers an exit only to the upgrade epoch, where the validator is then inactive. -/
-theorem upgradeToPq_exitEpoch_of_active {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
+theorem upgradeToIzar_exitEpoch_of_active {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
     (active : isActiveValidator w (getCurrentEpoch post) = true) :
     w.exitEpoch = v.exitEpoch :=
-  upgradeToPq_exitEpoch_of_active_from ok before later (UInt64.le_refl _) active
+  upgradeToIzar_exitEpoch_of_active_from ok before later (UInt64.le_refl _) active
 
 /-- A validator active at an epoch from the first PQ state's has no exit, before or after it.
 
-It is `upgradeToPq_exit_far_of_active` at any epoch from the upgrade epoch on. -/
-theorem upgradeToPq_exit_far_of_active_from {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
+It is `upgradeToIzar_exit_far_of_active` at any epoch from the upgrade epoch on. -/
+theorem upgradeToIzar_exit_far_of_active_from {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
     {e : Epoch} (late : getCurrentEpoch post ≤ e) (active : isActiveValidator w e = true) :
     v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH := by
-  have same := upgradeToPq_exitEpoch_of_active_from ok before later late active
+  have same := upgradeToIzar_exitEpoch_of_active_from ok before later late active
   refine (Classical.byContradiction fun assigned => ?_ : v.exitEpoch = FAR_FUTURE_EPOCH) |>
     fun far => ⟨far, same.trans far⟩
   have epoch : getCurrentEpoch post = getCurrentEpoch pre := by
-    simp only [getCurrentEpoch, (upgradeToPq_builderFields ok rfl).1]
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+    simp only [getCurrentEpoch, (upgradeToIzar_builderFields ok rfl).1]
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged ok
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok merge)
   obtain ⟨u, atMerged, -⟩ := (removeUnfinalizedPqRegistrations_positions merge).2.2 i v before
   obtain ⟨u', atMerged', exits⟩ := removeUnfinalizedPqRegistrations_exits merge i v before
   obtain rfl : u = u' := Option.some.inj (atMerged.symm.trans atMerged')
@@ -101,7 +101,7 @@ theorem upgradeToPq_exit_far_of_active_from {pre : BeaconState preset .hegota}
       rw [named, merge, atMerged] at read
       cases read
       exact absurd (kept.symm.trans far) assigned
-  have computed := computeValidators_step (upgradeToPq_validators ok merge) i inMerged inPost
+  have computed := computeValidators_step (upgradeToIzar_validators ok merge) i inMerged inPost
   rw [unregistered, (Array.getElem?_eq_some_iff.mp atMerged).2,
     removeUnfinalizedPqRegistrations_epoch merge] at computed
   -- Unregistered, its exit is at most the upgrade epoch, so it is not active there.
@@ -125,14 +125,14 @@ The case of an assigned exit that the upgrade keeps does not occur.
 A registered validator has no exit, and the upgrade lowers an unregistered one's exit.
 
 `Run.registeredEligible` and `advanceSlot_registeredEligible` give `eligible` on a reached state. -/
-theorem upgradeToPq_exit_far_of_active {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
+theorem upgradeToIzar_exit_far_of_active {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w)
     (active : isActiveValidator w (getCurrentEpoch post) = true) :
     v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = FAR_FUTURE_EPOCH :=
-  upgradeToPq_exit_far_of_active_from ok eligible before later (UInt64.le_refl _) active
+  upgradeToIzar_exit_far_of_active_from ok eligible before later (UInt64.le_refl _) active
 
 /-- A validator with an exit assigned before the upgrade is not active at the first PQ state.
 
@@ -141,15 +141,15 @@ Every registration of `pre` must name an unexited validator.
 Then no validator booked before the upgrade is active after it.
 
 A booking sets a finite exit, and a finite exit stays set (`Run.exitsFall`). -/
-theorem upgradeToPq_inactive_of_assigned {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
+theorem upgradeToIzar_inactive_of_assigned {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (eligible : RegisteredValidatorsEligible.Eligible pre (by decide)) {i : Nat}
     {v w : Validator} (before : pre.validators.data[i]? = some v)
     (later : post.validators.data[i]? = some w) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     isActiveValidator w (getCurrentEpoch post) = false := by
   cases active : isActiveValidator w (getCurrentEpoch post)
   · rfl
-  · exact absurd (upgradeToPq_exit_far_of_active ok eligible before later active).1 assigned
+  · exact absurd (upgradeToIzar_exit_far_of_active ok eligible before later active).1 assigned
 
 /-- Upgrades that cross into PQ run at the first slot of the PQ fork epoch.
 
@@ -216,7 +216,7 @@ theorem Run.pq_or_pqForkEpoch_le {x R : ForkedBeaconState preset} (run : Run con
 
 /-! ## Departure charges across the upgrade -/
 
-/-- Each departure charge of a run ends at its epoch, unless the run crosses the upgrade to PQ.
+/-- Each departure charge of a run ends at its epoch, unless the run crosses the upgrade to Izar.
 
 At the run's end its validator exits at the charge's epoch.
 
@@ -291,7 +291,7 @@ def Run.ChargesExact {x y : ForkedBeaconState preset} (run : Run config checks x
   ∀ c ∈ run.departureCharges, c.index = i →
     ∃ w, y.state.validators.data[i]? = some w ∧ w.exitEpoch.toNat = c.epoch
 
-/-- A run that does not cross the upgrade to PQ ends each charge at its epoch. -/
+/-- A run that does not cross the upgrade to Izar ends each charge at its epoch. -/
 theorem Run.chargesExact_of_noCrossing {x y : ForkedBeaconState preset}
     (run : Run config checks x y) (noCrossing : y.fork < .pq ∨ .pq ≤ x.fork) (i : Nat) :
     run.ChargesExact i := fun c member index => by

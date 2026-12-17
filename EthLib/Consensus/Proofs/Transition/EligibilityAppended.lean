@@ -524,15 +524,15 @@ theorem activatedEligible_processBlock (pq : .pq ≤ fork) {engine : ExecutionEn
   fun held => held.of_kept (eligibleKept_processBlock computed)
     (appendedEligible_processBlock pq computed)
 
-/-! ## The interfaces: the upgrade to PQ and genesis -/
+/-! ## The interfaces: the upgrade to Izar and genesis -/
 
-/-- The upgrade to PQ appends no validator, so it meets Q at every appended index.
+/-- The upgrade to Izar appends no validator, so it meets Q at every appended index.
 
 `activatedEligible_upgradeToPq` then carries Q from the last Heze state to the first PQ state. -/
 theorem appendedEligible_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     AppendedEligible pre post :=
-  .of_size (Nat.le_of_eq (upgradeToPq_validators_size ok))
+  .of_size (Nat.le_of_eq (upgradeToIzar_validators_size ok))
 
 /-- Genesis gives Q at every index, with no premise.
 

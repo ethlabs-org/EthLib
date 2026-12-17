@@ -207,18 +207,18 @@ theorem advanceSlot_reachedExitsKept (computed : advanceSlot config checks state
   rw [run.next_toNat]
   omega
 
-/-- The upgrade to PQ sets the exit epoch of a validator to at most the current epoch.
+/-- The upgrade to Izar sets the exit epoch of a validator to at most the current epoch.
 
 So it keeps an exit epoch that the current epoch has reached. -/
-theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok post) :
+theorem upgradeToIzar_reachedExitsKept {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok post) :
     ∀ (index : Nat) (validator : Validator), pre.validators.data[index]? = some validator →
       validator.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
         ∃ later, post.validators.data[index]? = some later ∧
           later.exitEpoch = validator.exitEpoch := by
   intro index validator found reached
-  obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged computed
-  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators computed merge)
+  obtain ⟨merged, -, merge, -, -⟩ := upgradeToIzar_merged computed
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToIzar_validators computed merge)
   -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
   have epochEq : getCurrentEpoch (removeUnfinalizedPqRegistrations pre) = getCurrentEpoch pre := rfl
   obtain ⟨x, xFound, exitEq⟩ := removeUnfinalizedPqRegistrations_exit merge validator found
@@ -240,7 +240,7 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
 
 Before PQ it keeps every assigned epoch.
 
-The upgrade to PQ moves an exit epoch only down to the current epoch. -/
+The upgrade to Izar moves an exit epoch only down to the current epoch. -/
 theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) :
@@ -260,7 +260,7 @@ theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
   case izar =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro index validator found _ reached
-    exact upgradeToPq_reachedExitsKept upgraded index validator found reached
+    exact upgradeToIzar_reachedExitsKept upgraded index validator found reached
   all_goals
     obtain ⟨_, _, rfl⟩ := computed
     exact (beforePq (by dsimp only; decide)).elim
@@ -285,7 +285,7 @@ theorem ChainStep.reachedExitsKept {x y : ForkedBeaconState preset}
 
 Each later state also keeps the exit epochs reached by then, so a reached exit stays fixed.
 
-From pq-orbit dcf80de99 it needs no premise: the upgrade to PQ exits no consolidation source.
+From pq-orbit dcf80de99 it needs no premise: the upgrade to Izar exits no consolidation source.
 -/
 theorem Run.reachedExitsKept {x y : ForkedBeaconState preset} (run : Run config checks x y) :
     ReachedExitsKeptAcross x y := by

@@ -641,6 +641,30 @@ abbrev IzarUncrossed (first last : Fork) : Prop := last < .izar ∨ .izar ≤ fi
 theorem IzarUncrossed.refl (fork : Fork) : IzarUncrossed fork fork :=
   Nat.lt_or_ge _ _
 
+/-- A span that ends before Izar does not cross into Izar. -/
+theorem IzarUncrossed.of_lt_izar {first last : Fork} (early : last < .izar) :
+    IzarUncrossed first last :=
+  .inl early
+
+/-- A span that starts at Izar does not cross into Izar. -/
+theorem IzarUncrossed.of_izar_le {first last : Fork} (late : .izar ≤ first) :
+    IzarUncrossed first last :=
+  .inr late
+
+/-- The end of a span that does not cross into Izar does not cross into Izar. -/
+theorem IzarUncrossed.suffix {first middle last : Fork} (within : IzarUncrossed first last)
+    (one : first ≤ middle) : IzarUncrossed middle last := by
+  rcases within with early | late
+  · exact .inl early
+  · exact .inr (Nat.le_trans late one)
+
+/-- The start of a span that does not cross into Izar does not cross into Izar. -/
+theorem IzarUncrossed.prefix {first middle last : Fork} (within : IzarUncrossed first last)
+    (two : middle ≤ last) : IzarUncrossed first middle := by
+  rcases within with early | late
+  · exact .inl (Nat.lt_of_le_of_lt two early)
+  · exact .inr late
+
 /-- Two forks in order split a span that does not cross into Izar into two such spans. -/
 theorem within_izar_split {first middle last : Fork} (one : first ≤ middle) (two : middle ≤ last)
     (within : IzarUncrossed first last) : IzarUncrossed first middle ∧ IzarUncrossed middle last := by

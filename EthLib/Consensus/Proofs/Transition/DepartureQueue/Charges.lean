@@ -75,7 +75,7 @@ theorem _root_.EthLib.Consensus.Run.departureCharges_append {a b c : ForkedBeaco
 
 /-- The registry of a later state is at least as long, and keeps each assigned exit assigned.
 
-The epoch itself may move: the upgrade to PQ can lower it. -/
+The epoch itself may move: the upgrade to Izar can lower it. -/
 private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
     (t : BeaconState preset h) : Prop where
   size_le : s.validators.data.size ≤ t.validators.data.size
@@ -83,7 +83,7 @@ private structure ExitsAssigned {f h : Fork} (s : BeaconState preset f)
     v.exitEpoch ≠ FAR_FUTURE_EPOCH →
       ∃ w, t.validators.data[i]? = some w ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH
 
-/-- The upgrade to PQ keeps every assigned exit assigned.
+/-- The upgrade to Izar keeps every assigned exit assigned.
 
 The registration filter keeps every exit.
 
@@ -91,14 +91,14 @@ The registration filter keeps every exit.
 
 The upgrade epoch is not `FAR`: the upgrade writes the attesting sets of the next epoch. -/
 private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     ExitsAssigned pre post := by
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    have fits := upgradeToPq_epoch_lt ok
+    have fits := upgradeToIzar_epoch_lt ok
     intro far
     rw [far] at fits
     exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
@@ -106,7 +106,7 @@ private theorem exitsAssigned_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
+  have stepped := computeValidators_step (upgradeToIzar_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, -, lower, -⟩ := Internal.upgradePqValidator_epochs stepped
   rw [upgradePqKeys_exitEpoch] at lower
@@ -607,15 +607,15 @@ private theorem ExitsKept.of_pqKeep {f : Fork} {s t : BeaconState preset f}
     obtain ⟨w, read, wAssigned, kept⟩ := keep.validators i v found assigned
     exact ⟨w, read, wAssigned, .inl kept.exit⟩⟩
 
-/-- The upgrade to PQ keeps each assigned exit or sets it to the PQ fork epoch.
+/-- The upgrade to Izar keeps each assigned exit or sets it to the PQ fork epoch.
 -/
 private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
-    (ok : upgradeToPqFromHeze config pre = .ok post) : ExitsKept config pre post := by
+    {post : BeaconState preset .izar} (epoch : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
+    (ok : upgradeToIzar config pre = .ok post) : ExitsKept config pre post := by
   have assignedAll := exitsAssigned_upgradeToPq ok
-  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, -, mergedOk, -, -⟩ := upgradeToIzar_merged ok
   have keeps := Internal.mergeCap_merge (Q := False) mergedOk
-  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToPq_validators ok mergedOk)
+  obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   refine ⟨assignedAll.size_le, fun i v found assigned => ?_⟩
   obtain ⟨w, read, wAssigned⟩ := assignedAll.validators i v found assigned
@@ -629,7 +629,7 @@ private theorem exitsKept_upgradeToPq {pre : BeaconState preset .hegota}
   obtain ⟨m, mRead, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp mRead
   have inPost : i < post.validators.data.size := size ▸ inMerged
-  have stepped := computeValidators_step (upgradeToPq_validators ok mergedOk) i inMerged inPost
+  have stepped := computeValidators_step (upgradeToIzar_validators ok mergedOk) i inMerged inPost
   rw [readEq, mergedEpoch] at stepped
   obtain ⟨-, -, -, upgraded, -⟩ := Internal.upgradePqValidator_epochs stepped
   rw [upgradePqKeys_exitEpoch] at upgraded
@@ -814,7 +814,7 @@ theorem departure_charge_of_assigned_lowered
 
 From PQ the exit may since have moved outside the queue, as `PqUnqueuedExit` describes.
 
-The upgrade to PQ keeps the assigned exit or sets it to the PQ fork epoch. -/
+The upgrade to Izar keeps the assigned exit or sets it to the PQ fork epoch. -/
 theorem _root_.EthLib.Consensus.Run.departure_charge_of_assigned
     {x y : ForkedBeaconState preset} (tail : Run config checks x y)
     (i : Nat) (old current : Validator)

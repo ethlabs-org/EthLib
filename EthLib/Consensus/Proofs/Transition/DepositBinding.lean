@@ -7,7 +7,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 
 From PQ a validator deposit that names a BLS key reaches an XMSS key bound to its credentials.
 
-These are the properties of that rule across the upgrade to PQ, at 9b46ad6ce.
+These are the properties of that rule across the upgrade to Izar, at 9b46ad6ce.
 -/
 
 @[expose] public section
@@ -73,12 +73,12 @@ theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : 
 /-! ## Pending deposits across the upgrade -/
 
 /-- The filter before the upgrade keeps the pending deposits and the keys of the registry. -/
-private theorem upgradeToPq_merged_keys {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
-    ∃ merged, upgradeToPqMerged config merged = .ok post ∧
+private theorem upgradeToIzar_merged_keys {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+    ∃ merged, upgradeToIzarMerged config merged = .ok post ∧
       (merged.pendingDeposits (by decide)).data = (pre.pendingDeposits (by decide)).data ∧
       merged.validators.data.map (·.pubkey) = pre.validators.data.map (·.pubkey) := by
-  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToIzar_merged ok
   refine ⟨merged, upgraded, ?_, ?_⟩
   · obtain ⟨_, _, _, _, _, _, shape⟩ := removeUnfinalizedPqRegistrations_shape merge
     rw [shape]
@@ -108,14 +108,14 @@ theorem keptAtPqUpgrade_eq_false_iff {pre : BeaconState preset .hegota}
 /-- **A legacy deposit for a new key stays pending across the upgrade, unchanged.**
 
 A pending deposit that names a BLS key of no validator keeps that key and its credentials. -/
-theorem upgradeToPq_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
+theorem upgradeToIzar_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (unknown : deposit.pubkey ∉ validatorKeys pre) :
     deposit ∈ (post.pendingDeposits (by decide)).data := by
-  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToPq_merged_keys ok
-  rw [upgradeToPqMerged_pendingDeposits upgraded, computePendingDeposits,
+  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToIzar_merged_keys ok
+  rw [upgradeToIzarMerged_pendingDeposits upgraded, computePendingDeposits,
     computePendingDepositsWith_eq_scan, Array.mem_filterMap]
   refine ⟨deposit, pending ▸ queued, ?_⟩
   have absent : merged.validators.data.findFinIdx? (·.pubkey == deposit.pubkey) = none := by
@@ -131,14 +131,14 @@ theorem upgradeToPq_legacyPendingDeposit_kept {pre : BeaconState preset .hegota}
 It removes the deposits that name an XMSS key for no validator (`keptAtPqUpgrade_eq_false_iff`).
 
 Such a deposit is not valid before the upgrade, since its key field names no BLS key. -/
-theorem upgradeToPq_pendingAmount {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
+theorem upgradeToIzar_pendingAmount {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     pendingAmount (post.pendingDeposits (by decide)).data.toList +
         pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter
           fun deposit => !keptAtPqUpgrade pre deposit) =
       pendingAmount (pre.pendingDeposits (by decide)).data.toList := by
-  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToPq_merged_keys ok
-  have amounts := upgradeToPqMerged_pendingAmounts upgraded
+  obtain ⟨merged, upgraded, pending, keys⟩ := upgradeToIzar_merged_keys ok
+  have amounts := upgradeToIzarMerged_pendingAmounts upgraded
   rw [pending, keptAtPqUpgrade_eq_of_keys keys] at amounts
   have post : pendingAmount (post.pendingDeposits (by decide)).data.toList =
       pendingAmount ((pre.pendingDeposits (by decide)).data.toList.filter (keptAtPqUpgrade pre)) :=

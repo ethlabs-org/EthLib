@@ -53,7 +53,7 @@ theorem vote_key_of_uncrossed {g a : ForkedBeaconState preset} (run : Run config
     (v : Validator) (found : a.state.validators.data[i.toNat]? = some v)
     (voted : (i, data) ∈ run.votes)
     (within : ∀ {u w : ForkedBeaconState preset} (step : Step config checks u w),
-      run.Contains step → (i, data) ∈ step.votes → PqUncrossed u.fork a.fork) :
+      run.Contains step → (i, data) ∈ step.votes → IzarUncrossed u.fork a.fork) :
     run.Accepted v.pubkey data := by
   obtain ⟨before, after, step, member, vote⟩ := voted
   have uncrossed := within step member vote
