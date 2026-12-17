@@ -194,17 +194,18 @@ theorem endsCovered_deep {g : ForkedBeaconState preset}
     (startSlot : b.slot.toNat = (getCurrentEpoch b).toNat * preset.SLOTS_PER_EPOCH.toNat)
     (splitEpoch : getCurrentEpoch split = getCurrentEpoch b)
     (fixed : fixedEnd ≤ activityFixedEpoch b)
-    (within : ∀ z : BeaconState preset .pq, Nonempty (Run config checks ⟨.pq, split⟩ ⟨.pq, z⟩) →
-      z.RegistryWithinLimit)
-    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩) (windowEnd : Epoch)
+    (full : Run config checks ⟨.pq, split⟩ ⟨.pq, last⟩)
+    (within : ∀ (z : BeaconState preset .pq) (w : ForkedBeaconState preset)
+      (computed : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w),
+      full.Contains (Step.slot computed) → getCurrentEpoch z < getCurrentEpoch w.state →
+        z.RegistryWithinLimit) (windowEnd : Epoch)
     (U : Finset ValidatorIndex) (sel : ValidatorIndex → ℕ → Bool) :
     EndsCovered config checks fin windowEnd U deepUp (deepRestPart config fin)
       (deepFallPart config fin) (fun _ _ _ => 0) (idleFall deepUp) sel full := by
   intro z w computed member cross
-  obtain ⟨pre, -, -⟩ := Run.contains_split full (Step.slot computed) member
   obtain ⟨riseB, fallB⟩ := end_bounds_own_window (anc := fin) genesis bands withdrawDelay caps
     activation window delays toB toSplit hysteresis startSlot splitEpoch fixed full computed
-    member cross (within z ⟨pre⟩)
+    member cross (within z w computed member cross)
   refine ⟨fun V _ covered => ?_, fun C _ covered => ?_, fun v _ _ out =>
     balanceAt_le_idleFall deepUp out⟩
   · have upcoming : ∀ v ∈ V, pinUpcomingAt z (activityFixedEpoch z) v.toNat = true := by
