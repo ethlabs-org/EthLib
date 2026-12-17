@@ -2506,6 +2506,38 @@ def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork) (g : ForkedBeacon
       (3 + 6) * ((toSplit.append runA).slashedProposerCharge +
         (toSplit.append runB).slashedProposerCharge) : ℕ) : ℤ)
 
+
+/-- **From PQ, a risen key's slack at an end is the band and its own gains, or it was funded.**
+
+The epoch starts at `b`, which keeps its bands, and the key is below its cap there.
+
+Its slack at the end's input `z` is at most the band and the gains of its blocks in the epoch.
+
+A key that proposed none of them has slack within the band.
+
+If its effective balance passes the band at the end, its credit `c` or inflow `n` is positive. -/
+theorem risen_slack_cases {g b z : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
+    (tail : Run config checks b z) (same : getCurrentEpoch z.state = getCurrentEpoch b.state)
+    {i : ℕ} (below : effectiveAt b i < capAt b i) {c n : ℕ}
+    (threshold : effectiveAt z i + preset.upwardBand < actualBalanceAt z i + c + n) :
+    actualBalanceAt z i - effectiveAt z i ≤ preset.upwardBand +
+        (((tail.epochBlocks (getCurrentEpoch b.state)).filter (·.1 = i)).map (·.2)).sum ∧
+      ((∀ q ∈ tail.epochBlocks (getCurrentEpoch b.state), q.1 ≠ i) →
+        actualBalanceAt z i - effectiveAt z i ≤ preset.upwardBand ∧ 0 < c + n) := by
+  have effective := PinBranchDrift.effectiveAt_of_same_epoch tail pq same i
+  have band := StakeFall.actualBalanceAt_le_of_hysteresis held
+    (history.invariant genesis.invariant).balancesMatch below
+  have gains := Run.balance_le_add_epochGains genesis history pq lookahead apart wf tail same i
+  refine ⟨by omega, fun quiet => ?_⟩
+  have slack := slack_le_upwardBand_of_not_proposer genesis history pq lookahead apart wf held tail
+    same quiet below
+  exact ⟨slack, by omega⟩
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
