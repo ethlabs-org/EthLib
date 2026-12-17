@@ -2753,6 +2753,75 @@ theorem sum_risen_slack_end_le {g b w : ForkedBeaconState preset} {z : BeaconSta
   refine bound.trans (Nat.add_le_add_right (Nat.mul_le_mul_left _ ?_) _)
   omega
 
+open PinDeepJoint in
+/-- **From PQ, an end's gated outside rise and carry fit bands, inflow, carry, churn and a charge.**
+
+It is `gatedOutsideRise_end_le_carry`, with the slack bounded by `sum_risen_slack_end_le`.
+
+The epoch starts at `b`, which keeps its bands; each risen key is below its cap there.
+
+Each risen key with consolidation inflow at the end is in `T`. -/
+theorem gatedOutsideRise_end_le_charged {g b w : ForkedBeaconState preset}
+    {z : BeaconState preset .pq} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g b) (pq : .pq ≤ b.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed b.state) (held : Hysteresis b.state)
+    (tail : Run config checks b ⟨.pq, z⟩) (same : getCurrentEpoch z = getCurrentEpoch b.state)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (crossing : getCurrentEpoch z < getCurrentEpoch w.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (room : (activityFixedEpoch z).toNat < 2 ^ 64 - 1)
+    (U : Finset ValidatorIndex) (ω : ValidatorIndex → ℤ)
+    (activeOrIdle : ∀ v ∈ U, 0 < ω v → isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (kept : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
+      old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1)
+    (below : ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
+      effectiveAt b v.toNat < capAt b v.toNat) (T : Finset ℕ)
+    (targeted : ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
+      0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+        if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+        else 0).sum → v.toNat ∈ T) :
+    let M := U.filter fun v => 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0)
+    let blocks := tail.epochBlocks (getCurrentEpoch b.state)
+    ∑ v ∈ U, (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) + fundingCarry w ≤
+      preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + T.card) +
+        ∑ i ∈ (blocks.map (·.1)).toFinset with (slashedFlagAt z i).getD false = true,
+          (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum) +
+        ∑ v ∈ M, ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then
+            consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum +
+        fundingCarry ⟨.pq, z⟩ + depositChurnCap config Fork.pq := by
+  dsimp only
+  have reach := history.append tail
+  have carry := gatedOutsideRise_end_le_carry genesis reach ok crossing delay delays lookahead room
+    U ω activeOrIdle kept
+  dsimp only at carry
+  -- A key of `M` is missed by `deepUp`, rises, and is active or was idle.
+  have facts : ∀ v ∈ U.filter fun v => 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0),
+      deepUp ⟨.pq, z⟩ v = false ∧
+      effectiveAt ⟨.pq, z⟩ v.toNat < effectiveAt w v.toNat ∧
+      (isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+        isActiveAt z (getPreviousEpoch z) v.toNat = false) := fun v member => by
+    obtain ⟨inU, pos⟩ := Finset.mem_filter.mp member
+    have missed := (slashed_or_idle_of_gated z w (activeOrIdle v inU) pos).1
+    have weighted : 0 < ω v := by
+      by_contra none
+      simp [none] at pos
+    simp only [weighted, ↓reduceIte, outsideRise, missed] at pos
+    exact ⟨missed, by omega, activeOrIdle v inU weighted⟩
+  have slack := sum_risen_slack_end_le genesis history pq lookahead apart wf held tail same ok
+    crossing delay delays (U.filter fun v => 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w
+      else 0)) (fun v member => (facts v member).1) (fun v member => (facts v member).2.1)
+    (fun v member => (facts v member).2.2)
+    (fun v member => below v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2) T
+    (fun v member => targeted v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
+  dsimp only at slack
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
