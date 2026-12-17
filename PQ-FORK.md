@@ -5620,18 +5620,18 @@ These figures use the core entry rule of pq-orbit 5f07d0fe8 (pq-orbit-swarm task
 | Steady (no queued consolidation) | 0 | 34.26% | 115 |
 | C = 224 ETH (row total / 2^16) | 102,210.75 ETH | 36.00% | 110 |
 | C = 256 ETH (largest consolidation churn at the ring's largest total) | 113,964.75 ETH | 36.20% | 109 |
-| Observed: 9 × (19,171.243 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.436 ETH | 37.30% | 111 |
+| Observed: 9 × (19,171.301 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.957 ETH | 37.30% | 111 |
 
 On the capped ring every deep depth up to `pinDeepLimit` fits on every reading without the rise, so the queue costs no depth there.
 
-**The queue rows include the band per charged entry**, at `3 + 6` and 1.25 ETH each (the row "The deep allowance charges consolidation targets' hysteresis slack, one band per entry"). For a churn row, a window's entries are its booked churn at 17 ETH each, which is the least effective balance of an active source that is not exiting, plus the spilled one: 501 entries at C = 224 and d40. The observed window is the largest 41-epoch window of the mainnet queue at head slot 15,889,347: 19,171.243 ETH in 537 of the queue's 38,696 unslashed entries (`deep_pin2.py`). It replaces the window at slot 15,866,634, whose state the public node no longer serves. The steady rows, with an empty queue, do not change, and no deepest depth moves.
+**The queue rows include the band per charged entry**, at `3 + 6` and 1.25 ETH each (the row "The deep allowance charges consolidation targets' hysteresis slack, one band per entry"). **The churn rows' entry counts, and so their depths, are conditional on cheap(p) = 0:** they count a window's booked churn at 17 ETH per entry, plus the spilled one (501 entries at C = 224 and d40), and no invariant gives that minimum, since a source can be booked down to 0 (task 495). Task 520 replaces the count with `Run.consolidationEntries_le_pq`. The observed rows need no such condition: their window is the 41-epoch window of the mainnet queue at head slot 15,889,396 that maximizes its measure plus its bands, 19,171.301 ETH in 537 of 38,722 unslashed entries (`deep_pin2.py`). It replaces the window at slot 15,866,634, whose state the public node no longer serves. The steady rows, with an empty queue, do not change. **The headline rows keep their deepest depths.** In the former-basis table priced in the capped environment (`deep_pin2_electra.md`, the last queue table), two depths fall by one: 111 → 110 at C = 192 and 97 → 96 at C = 1,024.
 
 | Former 8,192 ETH basis: the Threshold row (80% margin 5,033,164.8 ETH) | Term at d40 | d40 used | Deepest depth that fits |
 |---|---:|---:|---:|
 | Steady rows (no queued consolidation) | 0 | 107.61% | 37 |
 | C = 192 ETH (row total / 2^16) | 145,764 ETH | 110.51% | 36 |
 | C = 1,024 ETH (largest PQ consolidation churn) | 451,221.75 ETH | 116.57% | 34 |
-| Observed: 9 × (19,171.243 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.436 ETH | 111.16% | 35 |
+| Observed: 9 × (19,171.301 ETH + 537 × 1.25 ETH), the largest 41-epoch window | 178,582.957 ETH | 111.16% | 35 |
 
 - **Depths on the former 8,192 ETH basis.** From 5f07d0fe8 the steady row already stops at depth 37, and a queue costs at most three more depths there: 36 at C = 192, 35 on today's queue, and 34 at C = 1,024. They affect liveness only.
 - **`pinDeepLimit` stays 40.** On the capped ring every depth up to 40 fits on every row. On the former 8,192 ETH basis the steady row already stops at depth 37, so d40 does not fit there even with no queue. The loss on queue-heavy windows is a range of liveness: the theorem holds at every depth, and the reserve is larger while the queue drains.
@@ -5662,7 +5662,8 @@ new: … + pinConsolidationInflow (3 + 6) state fin
 **Status: new definition in part 2a of pq-orbit-swarm task 350, with no proof; task 517 takes it, and task 350 proves it (C2). The cross-family review of PR 147 raised both points below.**
 
 ```text
-PinDeepOutsideRiseWithin pq b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
+PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
+  PinEpochStart g b → getCurrentEpoch b = getCurrentEpoch split →
   3 * runA.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightA … then outsideRise deepUp v z w else 0)
     + 6 * runB.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightB … then outsideRise deepUp v z w else 0)
   ≤ pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin
@@ -5672,10 +5673,11 @@ PinDeepOutsideRiseWithin pq b split pulled counted fin voters updatesA updatesB 
         + (toSplit.append runB).slashedProposerCharge)
 ```
 
-- **(b) A mid-epoch split: fixed.** The charge reads the run from `b`, the start of the split's epoch, prepended to each branch run (`toSplit`). So a block of that epoch before the split counts, and the quiet-key band lemma starts at `b`, which keeps its bands (`Hysteresis`). `PinDeepBalanceDriftWithinCharged` names the same `b` and `toSplit`, with `b` at an epoch's first slot and in the split's epoch, which the run from genesis reaches (`PinBranchDrift.boundary_of_run`).
+- **(b) A mid-epoch split: fixed.** The charge reads the run from `b`, the start of the split's epoch, prepended to each branch run (`toSplit`). `b` carries its boundary facts, `PinEpochStart`: it is the output of the slot step into the split's epoch, from a state a run from genesis reaches, so it comes before every block of that epoch. It is at the epoch's first slot, keeps its bands (`Hysteresis`), and has a run from genesis. So every block of that epoch before the split counts, and the quiet-key band lemma starts at `b`. `PinDeepBalanceDriftWithinCharged` names the same witnessed `b`, and `PinDeepOutsideRiseWithin` takes it as a premise. The producer gets it from `boundary_crossing_of_run` on the run from genesis to the split.
 - **(a) B's last end: open.** When the counted state is at the call's epoch plus one, B's last end, at the call's epoch, processes every source withdrawable by the call's epoch plus one. `pinInflowCutoff` is the call's epoch, for both the mass and the count, and the left side has no exception for that end. A target of such a source can have a positive B weight, because the end's epoch is before the counted state's. No term on the right pays its gain and band.
   - **The amended right side**, which task 517 builds against: B's share reads the cutoff at `counted`, one epoch later. It replaces the two consolidation terms with `3 * (pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin) + 6 * (pinConsolidationInflow 1 counted fin + preset.upwardBand * pinInflowEntryCount counted fin)`.
-  - **Its cost.** The allowance would charge B's six at the cutoff one epoch later, which is a statement change of `pinDeepAllowance` for the owners. On the mainnet queue at head slot 15,889,363, the largest one-epoch slice is 2,398.572 ETH in 13 entries, so the extra charge is at most 6 × (2,398.572 + 13 × 1.25) = 14,488.93 ETH. It is 0 on the capped ring, which holds no queued consolidation.
+  - **Its cost.** The allowance would charge B's six at the cutoff one epoch later, which is a statement change of `pinDeepAllowance` for the owners. Observed at head slot 15,889,401, the one-epoch slice that maximizes its measure plus its bands holds 2,398.573 ETH in 13 entries, so the extra charge there is 6 × (2,398.573 + 13 × 1.25) = 14,488.94 ETH. That is one snapshot, not a mainnet bound. It is 0 on the capped ring, which holds no queued consolidation.
+  - **Branch A needs no move.** A ends at the call, so its last crossing leaves the call's epoch minus one, and processes sources withdrawable by the call's epoch, which is A's cutoff. B's run ends at `counted`, at most the call's epoch plus one, so its crossings never leave that epoch, and the one extra slice is the call's epoch plus one.
   - C2 proves the amended form, under task 350.
 
 ### OPEN: the PQ pin confirms nothing past depth 40
