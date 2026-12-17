@@ -1569,6 +1569,27 @@ theorem coreBalanceLawCap {checks : SignatureChecks} :
 
 end ChargesCap
 
+section BoundaryCharges
+
+open DirectSafety Cryptography.Bls
+
+/-- Current reference keys pay once; only the boundary keys pay three times. -/
+theorem balanceChargesCap_eq_boundary {checks : SignatureChecks}
+    {x u : ForkedBeaconState preset} (tail : Run config checks x u) (high : Nat) :
+    balanceChargesCap tail high =
+      2 * fallChargesAt x (tailEvents tail high) +
+        riseChargesCap x u (refKeys u.state) (tailEvents tail high) +
+        3 * riseChargesCap x u (recentRefKeys u.state \ refKeys u.state)
+          (tailEvents tail high) := by
+  classical
+  have split := Finset.sum_sdiff (f := fun k =>
+    riseCapAt x u (keyPosition u.state k) (tailEvents tail high))
+    (refKeys_subset_recentRefKeys u.state)
+  unfold balanceChargesCap riseChargesCap
+  omega
+
+end BoundaryCharges
+
 /-! ## Inactivity at the tail's leak epochs
 
 A score rises by at most the bias in an epoch whose update reads a leak.

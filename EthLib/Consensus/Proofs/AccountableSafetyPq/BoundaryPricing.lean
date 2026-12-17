@@ -1,0 +1,301 @@
+module
+
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.RiseMinPerKey
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.WsPeriod
+
+/-! # Proofs: price recent rises once and retain the boundary's extra charge -/
+
+@[expose] public section
+
+namespace EthLib.Consensus
+
+open Base DirectSafety Cryptography.Bls
+
+variable {preset : Preset} {config : Config} {checks : SignatureChecks}
+
+/-- Only boundary keys pay three copies of their per-key minimum. -/
+theorem balanceChargesMin_eq_boundary {x u : ForkedBeaconState preset}
+    (tail : Run config checks x u) (high : Nat) :
+    balanceChargesMin tail high =
+      2 * fallChargesAt x (tailEvents tail high) +
+        riseChargesMin tail (refKeys u.state) (tailEvents tail high) +
+        3 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state)
+          (tailEvents tail high) := by
+  classical
+  have split := Finset.sum_sdiff (refKeys_subset_recentRefKeys u.state)
+    (f := fun k => riseMinAt tail (keyPosition u.state k) (tailEvents tail high))
+  unfold balanceChargesMin riseChargesMin
+  omega
+
+/-- Price falls and recent rises, retaining the boundary's two extra copies without relaxation.
+
+Keys in `C` use credits; the others use headroom.
+
+The boundary charge retains each key's minimum, including keys absent at the start. -/
+theorem Run.balanceChargesMin_le_boundary {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (short : (getCurrentEpoch u.state).toNat + (preset.EPOCHS_PER_SLASHINGS_VECTOR / 2).toNat <
+      (getCurrentEpoch x.state).toNat + preset.EPOCHS_PER_SLASHINGS_VECTOR.toNat)
+    {high : Nat} {events : List (BalanceEvent preset)}
+    (replayed : tail.balanceEvents high = .ok events)
+    {T U : Nat} (positive : 0 < T)
+    (floor : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m u), tail = pre.append rest →
+      ∀ total, getBaseRewardTotal config m.state = .ok total → T ≤ total.toNat)
+    (uplift : ∀ {m : ForkedBeaconState preset} (pre : Run config checks x m)
+      (rest : Run config checks m u), tail = pre.append rest → ∀ (late : .pq ≤ m.fork) set,
+      getAttestingSet m.state late (getPreviousEpoch m.state) = .ok set →
+        set.orbitCandidateCount.toNat ≤ U * set.orbit.data.size)
+    (C : Finset BLSPubkey) (sub : C ⊆ recentRefKeys u.state) :
+    balanceChargesMin tail high ≤
+      2 * (tail.flagsPrice (refKeys x.state).card T U +
+          tail.inactivityPenalties ((refKeys x.state).image (keyPosition x.state)) +
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
+          partialsOf x (refKeys x.state) events) +
+        (tail.flagsPrice (recentRefKeys u.state \ C).card T U +
+          tail.inactivityPenalties (((recentRefKeys u.state \ C).filter
+            (fun k => keyPosition u.state k < x.state.validators.data.size)).image
+              (keyPosition u.state)) +
+          (newlySlashed x u).card * (preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat /
+            preset.MIN_SLASHING_PENALTY_QUOTIENT_ELECTRA.toNat) +
+          partialsOf u (recentRefKeys u.state \ C) events +
+          (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset +
+          headroomOf x u (recentRefKeys u.state \ C) + deficitOf x u (recentRefKeys u.state \ C) +
+          ∑ k ∈ C, creditRiseAt tail (keyPosition u.state k) events) +
+        2 * riseChargesMin tail (recentRefKeys u.state \ refKeys u.state) events := by
+  classical
+  have tailEv : tailEvents tail high = events := by
+    simp [tailEvents, replayed, Except.toOption]
+  have presentX : ∀ k ∈ refKeys x.state, ∃ v ∈ x.state.validators.data.toList, v.pubkey = k :=
+    fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
+  have fallPen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+    short replayed (refKeys x.state) (Nat.le_refl _) presentX
+    (fun k member => keyPosition_lt (presentX k member))
+    (fun k member flagged => by
+      obtain ⟨v, read, key⟩ := keyPosition_spec (presentX k member)
+      simp only [slashedFlagAt, read, Option.map_some, Option.some.injEq] at flagged
+      simp only [refKeys, Finset.mem_filter] at member
+      exact member.2 ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? read), key, flagged⟩)
+    positive floor uplift
+  have fallEq : fallChargesAt x events =
+      ∑ k ∈ refKeys x.state, StakeFall.penalties (keyPosition x.state k) events +
+        partialsOf x (refKeys x.state) events := by
+    simp only [fallChargesAt, partialsOf, Finset.sum_add_distrib]
+  have split := Finset.sum_sdiff sub (f := fun k => riseMinAt tail (keyPosition u.state k) events)
+  have credited : ∑ k ∈ C, riseMinAt tail (keyPosition u.state k) events ≤
+      ∑ k ∈ C, creditRiseAt tail (keyPosition u.state k) events :=
+    Finset.sum_le_sum fun _ _ => Nat.min_le_right _ _
+  have each : ∀ k ∈ (recentRefKeys u.state \ C), riseMinAt tail (keyPosition u.state k) events ≤
+      (if keyPosition u.state k < x.state.validators.data.size then
+          StakeFall.penalties (keyPosition u.state k) events else 0) +
+        StakeFall.partials (keyPosition u.state k) events + StakeFall.windowTerm preset +
+        (if keyPosition u.state k < x.state.validators.data.size then
+            StakeFall.capAt u (keyPosition u.state k) - effectiveAt x (keyPosition u.state k)
+          else StakeFall.capAt u (keyPosition u.state k)) +
+        openingDeficitAt x (keyPosition u.state k) := by
+    intro k _
+    refine (riseMinAt_le_cap tail _ events).trans ((Nat.min_le_right _ _).trans ?_)
+    by_cases here : keyPosition u.state k < x.state.validators.data.size
+    · simp only [here, ↓reduceIte]; omega
+    · simp only [here, ↓reduceIte]; omega
+  have riseSum := Finset.sum_le_sum each
+  simp only [Finset.sum_add_distrib] at riseSum
+  rw [← Finset.sum_filter] at riseSum
+  have presentU : ∀ k ∈ (recentRefKeys u.state \ C),
+      ∃ v ∈ u.state.validators.data.toList, v.pubkey = k :=
+    fun k member => present_of_recentRefKeys (Finset.mem_sdiff.mp member).1
+  have risePen := Run.penalties_keys_le_inactivity genesis history tail pq caps lookahead delay
+    short replayed ((recentRefKeys u.state \ C).filter
+      (fun k => keyPosition u.state k < x.state.validators.data.size))
+    ((Finset.card_filter_le _ _).trans (Nat.le_refl (recentRefKeys u.state \ C).card))
+    (fun k member => presentU k (Finset.mem_filter.mp member).1)
+    (fun k member => (Finset.mem_filter.mp member).2)
+    (fun k member flagged => by
+      obtain ⟨inR, -⟩ := Finset.mem_filter.mp member
+      obtain ⟨v, read, key⟩ := keyPosition_spec (presentU k inR)
+      cases readX : x.state.validators.data[keyPosition u.state k]? with
+      | none => simp [slashedFlagAt, readX] at flagged
+      | some w =>
+        simp only [slashedFlagAt, readX, Option.map_some, Option.some.injEq] at flagged
+        obtain ⟨w', readU, marked⟩ := tail.slashedPersistence _ w readX flagged
+        rw [read, Option.some.injEq] at readU
+        subst readU
+        have inRecent := (Finset.mem_sdiff.mp inR).1
+        simp only [recentRefKeys, Finset.mem_filter] at inRecent
+        exact inRecent.2 ⟨v, Array.mem_toList_iff.mpr (Array.mem_of_getElem? read), key, marked⟩)
+    positive floor uplift
+  have windowSum : ∑ k ∈ (recentRefKeys u.state \ C), StakeFall.windowTerm preset =
+      (recentRefKeys u.state \ C).card * StakeFall.windowTerm preset := by
+    rw [Finset.sum_const, smul_eq_mul]
+  unfold balanceChargesMin
+  rw [tailEv]
+  unfold riseChargesMin
+  simp only [partialsOf, headroomOf, deficitOf] at fallEq riseSum ⊢
+  omega
+
+open DirectSafety.Apriori.Internal in
+/-- Recent keys, including new keys, share one activation-churn charge for their credits.
+
+Rewards, consolidations and slashing credits remain separate sources. -/
+theorem Run.recentCreditRises_le_depositChurn {g x u : ForkedBeaconState preset}
+    (genesis : Genesis config checks g) (history : Run config checks g x)
+    (tail : Run config checks x u) (pq : .pq ≤ x.fork) (caps : CapOrder preset)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (unique : PubkeysDistinct x.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {high : Nat} (within : (getCurrentEpoch u.state).toNat ≤ high + 1)
+    {events : List (BalanceEvent preset)} (replayed : tail.balanceEvents high = .ok events)
+    (C : Finset BLSPubkey) (sub : C ⊆ recentRefKeys u.state) :
+    ∑ k ∈ C, creditRiseAt tail (keyPosition u.state k) events ≤
+      ∑ j ∈ C.image (keyPosition u.state), (events.map (rewardCredit j)).sum +
+        (x.state.depositBalanceToConsume (Nat.le_trans (by decide) pq)).toNat +
+        (epochAt u - epochAt x) * depositChurnCap config .pq +
+        sourceCredits .slashings events + sourceCredits .consolidations events +
+        C.card * StakeFall.windowTerm preset +
+        ∑ k ∈ C, openingSurplusAt x (keyPosition u.state k) +
+        ∑ k ∈ C, conversionExcess (keyPosition u.state k) tail := by
+  classical
+  have sources := Run.creditRises_le_sources genesis history tail pq replayed C sub
+  have uniqueU :=
+    (validatorKeys_prefix_and_distinct_of_chainSteps tail.chainSteps (.of_pq_le pq)).2 unique
+  have pqU : .pq ≤ u.fork := Nat.le_trans pq (fork_le_of_chainSteps tail.chainSteps)
+  have deposits := Run.depositCredits_le genesis history tail Run.nil pq caps within replayed
+    delay (C.image (keyPosition u.state)) (by
+      intro j member
+      obtain ⟨k, inC, rfl⟩ := Finset.mem_image.mp member
+      exact live_of_recentRefKeys genesis (history.append tail) pqU lookahead uniqueU (sub inC))
+  omega
+
+/-! ## Conditional capped-mainnet rows
+
+The floor is 34,000,000 ETH and the uplift is 10 at every split state.
+
+The starting scores and newly slashed count are zero.
+
+The reference and recent counts are bounded by 7,168 and 14,336.
+
+Present keys have zero initial headroom; absent keys use the credit form.
+
+All recent keys are allowed both the penalty price and the reward price, conservatively.
+
+Deposits pay the activation churn once; `D` retains the other observed charges.
+
+Those include deposit carry, block rewards, consolidation and slashing credits, and conversion.
+
+Partials, opening deficits and surpluses, and any nonzero present headroom also remain in `D`.
+
+The parameter `B` is the observed boundary minimum sum, not an assumed churn bound. -/
+
+/-- The capped row, with one recent-rise price and two extra observed boundary copies. -/
+def boundaryRowMainnet (n L B D : Nat) : Nat :=
+  2 * leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 7168)
+      (7168 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+    leakPenaltySum Preset.mainnet Config.mainnet (flagRowMainnet 10 14336)
+      (14336 * Preset.mainnet.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat) 0 n L +
+    14336 * StakeFall.windowTerm Preset.mainnet + n * rewardRowMainnet 10 14336 +
+    n * depositChurnCap Config.mainnet .pq + 2 * B + D
+
+/-- At W = 860 without leaks, the unlabelled remainder is exactly `4 * B + 2 * D`. -/
+theorem boundaryRowMainnet_noLeak (B D : Nat) :
+    2 * boundaryRowMainnet 860 0 B D = 552637066551000 + 4 * B + 2 * D := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  have reward := rewardRowMainnet_values.1
+  have fixed : 2 * boundaryRowMainnet 860 0 0 0 = 552637066551000 := by
+    simp only [boundaryRowMainnet, one, two, reward, depositChurnCap_pq_mainnet,
+      leakPenaltySum_eq_rec]
+    decide +kernel
+  simp only [boundaryRowMainnet] at fixed ⊢
+  omega
+
+/-- The W = 860 row fits exactly when its two observed remainders fit this allowance. -/
+theorem boundaryRowMainnet_fits_iff (B D : Nat) :
+    2 * boundaryRowMainnet 860 0 B D ≤ 809778 * 10 ^ 9 ↔
+      4 * B + 2 * D ≤ 257140933449000 := by
+  rw [boundaryRowMainnet_noLeak]
+  omega
+
+/-- With the other observed terms zero, the boundary allowance is sharp to one Gwei.
+
+This is a sensitivity row, not a protocol bound on the boundary. -/
+theorem boundaryRowMainnet_boundary_limit :
+    2 * boundaryRowMainnet 860 0 64285233362250 0 ≤ 809778 * 10 ^ 9 ∧
+      809778 * 10 ^ 9 < 2 * boundaryRowMainnet 860 0 64285233362251 0 ∧
+      ∀ B, 2 * boundaryRowMainnet 860 0 B 0 ≤ 809778 * 10 ^ 9 ↔
+        B ≤ 64285233362250 := by
+  simp only [boundaryRowMainnet_noLeak]
+  refine ⟨by omega, by omega, ?_⟩
+  intro B
+  omega
+
+/-! ## The partial-withdrawal sensitivity
+
+The falls pay two partial prices and the recent rises pay one.
+
+The boundary minimum remains an observed term; it is not replaced by a third global rise price.
+
+This comparison retains the zero absent-headroom label of the earlier queue rows.
+
+It does not also price the absent keys' deposits, as the preceding row does. -/
+
+/-- The partials row at rise weight one, plus the boundary's observed minimum. -/
+def boundaryPartialsRowMainnet (W B : Nat) : Nat :=
+  2 * (W * flagRowMainnet 10 7168) + W * flagRowMainnet 10 14336 +
+    14336 * StakeFall.windowTerm Preset.mainnet +
+    3 * ((W - Config.mainnet.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat -
+      Preset.mainnet.MAX_SEED_LOOKAHEAD.toNat) *
+        Models.Network.pinExitChurn Config.mainnet Preset.mainnet) + 2 * B
+
+private theorem boundaryPartialsRowMainnet_eq (W B : Nat) :
+    boundaryPartialsRowMainnet W B =
+      W * 25647025097 + 21504000000000 + (W - 260) * 1536000000000 + 2 * B := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [boundaryPartialsRowMainnet, one, two, Models.Network.pinExitChurn_mainnet]
+  change 2 * (W * 7460952755) + W * 10725119587 + 14336 * 1500000000 +
+    3 * ((W - 256 - 4) * (512 * 10 ^ 9)) + 2 * B = _
+  omega
+
+/-- The partials price increases with the window and the observed boundary charge. -/
+theorem boundaryPartialsRowMainnet_mono {W V B C : Nat} (epochs : W ≤ V) (boundary : B ≤ C) :
+    boundaryPartialsRowMainnet W B ≤ boundaryPartialsRowMainnet V C := by
+  rw [boundaryPartialsRowMainnet_eq, boundaryPartialsRowMainnet_eq]
+  omega
+
+private theorem directChargesPq_mainnet_eq (W : Nat) :
+    directChargesPq Config.mainnet Preset.mainnet W =
+      W * 4096000000000 + 71681000000000 := by
+  simp only [directChargesPq, Models.Network.pinExitChurn_mainnet,
+    Models.Network.pinConsolidationChurn_mainnet]
+  change W * (6 * (512 * 10 ^ 9) + 4 * (256 * 10 ^ 9)) +
+    14 * (2048 * 10 ^ 9) + 4 * (1500000000 * 7168) + 10 ^ 9 = _
+  omega
+
+/-- The zero-boundary partials sensitivity fits exactly up to W = 704.
+
+The quantified equivalence proves that no larger window fits this row. -/
+theorem boundaryPartialsRowMainnet_window :
+    10 * (2 * boundaryPartialsRowMainnet 704 0) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 704 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 705 <
+        10 * (2 * boundaryPartialsRowMainnet 705 0) ∧
+      ∀ W, (10 * (2 * boundaryPartialsRowMainnet W 0) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet W) ↔ W ≤ 704 := by
+  simp only [boundaryPartialsRowMainnet_eq, directChargesPq_mainnet_eq]
+  have core : capCoreMainnet = 14680064 * 10 ^ 9 := by decide
+  rw [core]
+  refine ⟨by omega, by omega, ?_⟩
+  intro W
+  omega
+
+/-- Even at zero boundary charge, the partials row fails at W = 860. -/
+theorem boundaryPartialsRowMainnet_no_share :
+    2 * boundaryPartialsRowMainnet 860 0 = 1930320883166840 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+        10 * (2 * boundaryPartialsRowMainnet 860 0) := by
+  simp only [boundaryPartialsRowMainnet_eq, directChargesPq_mainnet_eq]
+  decide +kernel
+
+end EthLib.Consensus
