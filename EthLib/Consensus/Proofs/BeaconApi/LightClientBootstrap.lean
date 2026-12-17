@@ -211,7 +211,7 @@ From Gloas the body must be sized, so that it has a root. -/
 theorem blockToLightClientHeader_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
     [NeZero preset.SYNC_COMMITTEE_SIZE.toNat] [NeZero preset.MAX_COMMITTEES_PER_SLOT.toNat]
     [NeZero preset.PTC_SIZE.toNat]
-    {config : Config} (altair : .altair ≤ fork) (pq : fork < .pq)
+    {config : Config} (altair : .altair ≤ fork) (pq : fork < .izar)
     (block : SignedBeaconBlock preset fork)
     (sized : .glamsterdam ≤ fork → SszType.Sized block.message.body) :
     ∃ header, blockToLightClientHeader config block = .ok header := by
@@ -276,8 +276,8 @@ theorem createLightClientBootstrap_exists [NeZero preset.BYTES_PER_LOGS_BLOOM.to
     (layout : currentSyncCommitteeGindexAtSlot (preset := preset) (fork := fork) config
       state.slot = .ok (currentSyncCommitteeGindex fork)) :
     ∃ bootstrap, createLightClientBootstrap config state block = .ok bootstrap := by
-  -- The layout has an index only at a fork with a light client, so the fork is before PQ.
-  have before : fork < .pq := by
+  -- The layout has an index only at a fork with a light client, so the fork is before Izar.
+  have before : fork < .izar := by
     unfold currentSyncCommitteeGindexAtSlot stateForkAtSlot at layout
     by_contra pq
     simp [LightClientError.requireFork, pq, bind, Except.bind, Functor.map, Except.map] at layout
@@ -379,7 +379,7 @@ theorem bootstrapFor_valid [NeZero preset.BYTES_PER_LOGS_BLOOM.toNat]
       header.beacon.slot = .ok (currentSyncCommitteeGindex fork) := by
     rw [beacon]
     exact (stateForkAtSlot_gindices altair.1 (Nat.le_refl _) altair.2 scheduled ordered.2.2.1
-      ordered.2.2.2.2.1 ordered.2.2.2.2.2.1).2.1
+      ordered.2.2.2.2.1).2.1
   -- The node built the branch at an index of the same depth, so at that same index.
   have sameIndex : gindex = currentSyncCommitteeGindex fork := by
     have long := computeMerkleProof_length state (currentSyncCommitteeGindexAtSlot_named indexed)
@@ -490,7 +490,7 @@ theorem bootstrapFor_of_lt_altair {config : Config} {store : Store preset fork}
     have notStarted : ¬config.ALTAIR_FORK_EPOCH ≤ computeEpochAtSlot preset state.slot :=
       UInt64.not_le.mpr early
     by_cases scheduled : config.forkAtEpoch (computeEpochAtSlot preset block.slot) = fork
-    · by_cases altair : .altair ≤ fork ∧ fork < .pq
+    · by_cases altair : .altair ≤ fork ∧ fork < .izar
       · simp [bootstrapFor, held, heldState, scheduled, createLightClientBootstrap,
           LightClientError.specifiedFork, altair, Base.ensure, notStarted, bind,
           Except.bind, Except.mapError]

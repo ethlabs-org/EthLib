@@ -603,6 +603,74 @@ theorem processUpgrades_induction_within {property : ForkedBeaconState preset �
     ⟨Nat.le_refl _, fun _ => holds⟩ computed
   exact carried within
 
+/-- An upgrade from Izar on carries the registry: the upgrade to PQ rewrites no key. -/
+theorem upgradeNext_validators_of_izar_le {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (izar : .izar ≤ pre.fork) :
+    post.val.state.validators.data = pre.state.validators.data := by
+  obtain ⟨fork, state⟩ := pre
+  dsimp only at izar
+  cases fork <;> try exact absurd izar (by decide)
+  · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact (upgradeToPq_carry upgraded).1
+  · simp only [upgradeNext, throw, throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
+
+/-- An upgrade that starts before Izar and does not end before it ends at Izar. -/
+theorem upgradeNext_eq_izar_of_crossing {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
+    (late : .izar ≤ post.val.fork) : post.val.fork = .izar := by
+  obtain ⟨fork, state⟩ := pre
+  dsimp only at early
+  cases fork <;> simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
+      throwThe, MonadExceptOf.throw, reduceCtorEq] at computed <;>
+    first
+      | (exfalso; revert early; decide)
+      | (obtain ⟨_, -, rfl⟩ := computed
+         first | rfl | (dsimp only at late; exfalso; revert late; decide))
+      | (subst computed; dsimp only at late; exfalso; revert late; decide)
+      | cases computed
+
+/-- A span from fork `first` to fork `last` does not cross into Izar.
+
+It ends before Izar, or it starts at Izar. -/
+abbrev IzarUncrossed (first last : Fork) : Prop := last < .izar ∨ .izar ≤ first
+
+/-- A span inside one fork does not cross into Izar. -/
+theorem IzarUncrossed.refl (fork : Fork) : IzarUncrossed fork fork :=
+  Nat.lt_or_ge _ _
+
+/-- Two forks in order split a span that does not cross into Izar into two such spans. -/
+theorem within_izar_split {first middle last : Fork} (one : first ≤ middle) (two : middle ≤ last)
+    (within : IzarUncrossed first last) : IzarUncrossed first middle ∧ IzarUncrossed middle last := by
+  rcases within with early | late
+  · exact ⟨.inl (Nat.lt_of_le_of_lt two early), .inl early⟩
+  · exact ⟨.inr late, .inr (Nat.le_trans late one)⟩
+
+/-- A property that each upgrade not crossing into Izar keeps holds after the upgrades of a slot.
+
+The upgrades must not cross into Izar: they end before Izar, or start at Izar. -/
+theorem processUpgrades_induction_within_izar {property : ForkedBeaconState preset → Prop}
+    (step : ∀ {pre : ForkedBeaconState preset}
+      {post : {post : ForkedBeaconState preset // pre.fork < post.fork}},
+      property pre → upgradeNext config checks pre = .ok post →
+        IzarUncrossed pre.fork post.val.fork → property post.val)
+    {forked after : ForkedBeaconState preset} (holds : property forked)
+    (computed : processUpgrades config checks forked = .ok after)
+    (within : IzarUncrossed forked.fork after.fork) : property after := by
+  obtain ⟨-, carried⟩ := processUpgrades_induction
+    (property := fun upgraded => forked.fork ≤ upgraded.fork ∧
+      (IzarUncrossed forked.fork upgraded.fork → property upgraded))
+    (fun {pre post} ⟨forward, held⟩ (stepOk : upgradeNext config checks pre = .ok post) => by
+      refine ⟨Nat.le_trans forward (Nat.le_of_lt post.property), fun early => ?_⟩
+      rcases early with early | late
+      · have pre_early : pre.fork < .izar := Nat.lt_trans post.property early
+        exact step (held (.inl pre_early)) stepOk (.inl early)
+      · exact step (held (.inr late)) stepOk (.inr (Nat.le_trans late forward)))
+    ⟨Nat.le_refl _, fun _ => holds⟩ computed
+  exact carried within
+
 /-- The upgrades due at a slot keep the slot. -/
 theorem processUpgrades_slot {forked after : ForkedBeaconState preset}
     (computed : processUpgrades config checks forked = .ok after) :

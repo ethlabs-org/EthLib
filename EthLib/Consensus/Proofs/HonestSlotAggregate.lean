@@ -142,8 +142,8 @@ private theorem attestationCommitteesSize_honest (within : state.RegistryWithinL
     rw [List.length_append, List.length_ofFn] at rest'
     rw [List.map_cons, attestationCommitteesSize_cons,
       getCommitteeCountPerSlotChecked_of_within within
-        (fun pq => absurd pq (Nat.not_le_of_lt beforePq)) (AttestingSetsInRange.of_lt beforePq state)
-        (AttestingSetHeld.of_lt beforePq state _), slotEpoch, committeeOk]
+        (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)))) (AttestingSetsInRange.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state)
+        (AttestingSetHeld.of_lt (Nat.lt_trans beforePq (by decide : Fork.izar < .pq)) state _), slotEpoch, committeeOk]
     simp only [liftAccessor, mapError_ok_bind, ensure, Uint64.toUInt64_lt_of_lt below, ↓reduceIte,
       ok_bind, attestersOk, ne_eq, someAttester, not_false_eq_true, rest']
 
@@ -994,7 +994,7 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
   -- The committees of the slot do not overlap, so the signers are distinct.
   have distinct : (committees.flatMap (honestSigners honest)).Nodup :=
     (getBeaconCommittees_nodup holds.within
-      (fun pq => absurd pq (Nat.not_le_of_lt (lt_pq_of_honestSlotAggregate built))) shuffleRoom
+      (fun pq => absurd pq (Nat.not_le_of_lt (Nat.lt_trans (lt_pq_of_honestSlotAggregate built) (by decide : Fork.izar < .pq)))) shuffleRoom
       committeesOk).sublist
       (flatMap_honestSigners_sublist honest committees)
   have permuted : found.Perm (committees.flatMap (honestSigners honest)) :=
@@ -1027,10 +1027,11 @@ theorem processAttestation_honestSlotAggregate {budget scoreBound : Nat}
       (Nat.not_le_of_lt dencun)
   subst sameData
   obtain ⟨after, processed, flags⟩ := processAttestation_exists_ok_of_lt
-    (Nat.le_trans (by decide) electra) (lt_pq_of_honestSlotAggregate built) parentSlot roots
+    (Nat.le_trans (by decide) electra) (Nat.lt_trans (lt_pq_of_honestSlotAggregate built) (by decide : Fork.izar < .pq)) parentSlot roots
     gloasRoots slotRoom increment scaled
     holds participation room
-    (fun pq => absurd (lt_pq_of_honestSlotAggregate built) (Nat.not_lt_of_le pq)) recent
+    (fun pq => absurd (lt_pq_of_honestSlotAggregate built)
+      (Nat.not_lt_of_le (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq))) recent
     slotEpoch past early deadline committeesChecked source payloadIndex paid valid proposer
   refine ⟨after, processed, fun rooted committee member index seated honestMember =>
     flags _ computed rooted index ((membersAll index).mpr ?_)⟩
