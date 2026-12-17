@@ -33,7 +33,7 @@ The registration filter keeps the payments.
 
 `computeBuilderPendingPayments` clears only a nonzero payment of an unregistered builder. -/
 private theorem paymentAt_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok post)
     (position : Nat) :
     paymentAt post (by decide) position = paymentAt pre (by decide) position ∨
       paymentAt post (by decide) position = .empty := by
@@ -78,9 +78,9 @@ theorem ValuedBidAtLatestBlock.upgradeToHeze {pre : BeaconState preset .glamster
   exact holds
 
 /-- The upgrade to PQ keeps a latest bid with a value at the slot of the latest block. -/
-theorem ValuedBidAtLatestBlock.upgradeToPq {pre : BeaconState preset .hegota}
+theorem ValuedBidAtLatestBlock.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : ValuedBidAtLatestBlock pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) :
+    (computed : upgradeToPqFromHeze config pre = .ok post) :
     ValuedBidAtLatestBlock post (by decide) := by
   -- The upgrade keeps the header and the bid, up to the bound of its commitments.
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed
@@ -224,9 +224,9 @@ theorem WeightedPaymentsFunded.upgradeToHeze {pre : BeaconState preset .glamster
   exact holds
 
 /-- The upgrade to PQ keeps an amount for each payment with weight. -/
-theorem WeightedPaymentsFunded.upgradeToPq {pre : BeaconState preset .hegota}
+theorem WeightedPaymentsFunded.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : WeightedPaymentsFunded pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) :
+    (computed : upgradeToPqFromHeze config pre = .ok post) :
     WeightedPaymentsFunded post (by decide) := by
   -- The upgrade keeps each pending payment, or clears it to one of no weight.
   intro position weighted
@@ -310,9 +310,9 @@ theorem GenesisFirstHalfEmpty.upgradeToHeze {pre : BeaconState preset .glamsterd
   exact holds
 
 /-- The upgrade to PQ keeps the first half of the genesis window empty. -/
-theorem GenesisFirstHalfEmpty.upgradeToPq {pre : BeaconState preset .hegota}
+theorem GenesisFirstHalfEmpty.upgradeToPqFromHeze {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (holds : GenesisFirstHalfEmpty pre (by decide))
-    (computed : upgradeToPq config pre = .ok post) :
+    (computed : upgradeToPqFromHeze config pre = .ok post) :
     GenesisFirstHalfEmpty post (by decide) := by
   -- The upgrade keeps the slot, so the epoch, and keeps or clears each pending payment.
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged computed

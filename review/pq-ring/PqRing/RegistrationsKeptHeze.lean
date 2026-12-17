@@ -1666,7 +1666,7 @@ Its validator is in `L₀`, and the upgrade exits it without exit churn (`upgrad
 No lemma here bounds that stake; H2 bounds only arm 2's pre-upgrade losses. -/
 theorem registration_crossing {f : Fork} {x : BeaconState preset f}
     {pre : BeaconState preset .hegota} {t z : BeaconState preset .pq} {L : ValidatorIndex → Prop}
-    (upgraded : upgradeToPq config pre = .ok t)
+    (upgraded : upgradeToPqFromHeze config pre = .ok t)
     (segment : KChain t z (upgradeLegacy (removeUnfinalizedPqRegistrations pre)) L)
     {i : ValidatorIndex} (registered : RegisteredAt x i) :
     (¬ L i ∧ keyOf z i = hezeKeyOf (removeUnfinalizedPqRegistrations pre) i) ∨

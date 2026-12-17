@@ -31,7 +31,7 @@ Their replay lists one crossing, from the Heze state to the PQ state, with limit
 theorem upgrades_crossing (checks : SignatureChecks) {u : ForkedBeaconState Preset.minimal}
     {pre : BeaconState Preset.minimal .hegota} {post : BeaconState Preset.minimal .pq}
     (state : u = ⟨.hegota, pre⟩) (due : upgradeDue config u = true)
-    (ok : upgradeToPq config pre = .ok post) :
+    (ok : upgradeToPqFromHeze config pre = .ok post) :
     processUpgrades config checks u = .ok ⟨.pq, post⟩ ∧
       upgradeBalanceReplay (config := config) (checks := checks) u =
         .ok [⟨.crossing, u, ⟨.pq, post⟩, 0, 0⟩] := by

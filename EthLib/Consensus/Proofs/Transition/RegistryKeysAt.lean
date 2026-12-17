@@ -552,7 +552,7 @@ theorem upgradeToPqMerged_registryKeysAt {pre : BeaconState preset .hegota}
 
 The registration filter before it changes neither key. -/
 theorem upgradeToPq_registryKeysAt {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     RegistryKeysAt post := by
   obtain ⟨_, _, _, upgraded, rfl⟩ := upgradeToPq_merged ok
   exact upgradeToPqMerged_registryKeysAt upgraded
@@ -567,7 +567,7 @@ theorem upgradeNext_registryKeysAt_of_pq {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
-  case hegota =>
+  case izar =>
     exact upgradeToPq_registryKeysAt upgraded
   all_goals exact absurd late (by dsimp; decide)
 

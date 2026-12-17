@@ -2147,7 +2147,10 @@ private theorem intervalLoss_sites_upgradeNext {s : ForkedBeaconState preset}
     · obtain ⟨heze, upgraded, rfl, reached, upgradeOk⟩ := upgradeNext_toPq ok late
       have epoch := upgradeDue_pq_epoch due
       rw [reached]
-      exact epoch ▸ registryLifecycleTo_upgradeToPq upgradeOk
+      -- The upgrade reads the Izar state as a Heze state, at the same epoch.
+      have lowered := registryLifecycleTo_upgradeToPq upgradeOk
+      rw [show getCurrentEpoch (izarAsHeze heze) = getCurrentEpoch heze from rfl, epoch] at lowered
+      exact ⟨lowered.size_le, lowered.validators⟩
     · exact (registryLifecycle_upgradeNext ok (Nat.lt_of_not_le late)).lifecycleTo _
   refine ⟨Nat.le_of_eq (upgradeNext_validators_size_eq ok).symm,
     registryLifecycle_upgradeNext ok, ?_, frame.balancesMatch, frame.exitsOrdered,
@@ -2165,7 +2168,7 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
         intervalLoss_SiteStep (config := config) e.after t (intervalLoss_Registered s t) ∧
         e.source = .crossing ∧
           ((e.before.fork = .dencun ∧ .pectra ≤ e.after.fork ∧ e.creditLimit = 0) ∨
-            (e.before.fork = .hegota ∧ .pq ≤ e.after.fork))) ∧
+            (e.before.fork = .izar ∧ .pq ≤ e.after.fork))) ∧
       (∀ i : Nat, (events.countP fun e =>
         !(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
           (e.after.state.validators.data[i]?.map (·.slashed)).getD false) = 0) ∧
@@ -2177,7 +2180,7 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
     obtain ⟨events, replay, last, sites, counts, flags⟩ := ih next restOk
     -- The registrations of `next` hold whenever it is before PQ.
     have hn : intervalLoss_Registered s t → intervalLoss_Registered next.val t :=
-      fun _ _ late before => upgradeNext_registeredEligible nextOk late before
+      fun held pq late before => upgradeNext_registeredEligible nextOk (held pq) late before
     -- The upgrades never lower the fork, so reaching PQ at `next` reaches it at `t`.
     have first :
         intervalLoss_SiteStep (config := config) s next.val (intervalLoss_Registered s t) :=
@@ -2226,7 +2229,7 @@ private theorem intervalLoss_sites_upgrades {s t : ForkedBeaconState preset}
         intro e member
         rcases List.mem_cons.mp member with rfl | member
         · refine ⟨.refl _, first, last.mono hn, rfl, .inr ⟨merge, ?_⟩⟩
-          have above : Fork.hegota < next.val.fork := by
+          have above : Fork.izar < next.val.fork := by
             rw [← merge]; exact next.property
           revert above
           cases next.val.fork <;> decide
@@ -2281,7 +2284,7 @@ private def intervalLoss_EventBetween {config : Config} {checks : SignatureCheck
       intervalLoss_BlockEvent (config := config) (checks := checks) x.state e ∨
       intervalLoss_EpochEvent e ∨
       -- The crossing of the upgrade to PQ, with limits 0.
-      (e.source = .crossing ∧ e.before.fork = .hegota ∧ .pq ≤ e.after.fork ∧ .pq ≤ y.fork)) ∧
+      (e.source = .crossing ∧ e.before.fork = .izar ∧ .pq ≤ e.after.fork ∧ .pq ≤ y.fork)) ∧
     SlashedPersistence x.state e.before.state ∧
     (e.source = .consolidations →
       (getCurrentEpoch e.before.state).toNat < (getCurrentEpoch y.state).toNat) ∧

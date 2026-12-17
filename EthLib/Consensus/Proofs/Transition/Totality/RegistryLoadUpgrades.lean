@@ -360,7 +360,7 @@ The registration filter writes only the registrations.
 
 The upgrade of the filtered state keeps at most the count of pending deposits. -/
 private theorem upgradeToPq_registryLoad_le {pre : BeaconState preset .hegota}
-    {after : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok after) :
+    {after : BeaconState preset .pq} (computed : upgradeToPqFromHeze config pre = .ok after) :
     registryLoad after ≤ registryLoad pre := by
   -- The registry is the computed one, of the same size as before the filter.
   have size := upgradeToPq_validators_size computed
@@ -400,6 +400,16 @@ theorem upgradeToHeze_registryLoad_le {pre : BeaconState preset .glamsterdam}
     registryLoad after ≤ registryLoad pre := by
   -- The upgrade to Heze carries the queue over unchanged.
   obtain rfl := upgradeToHeze_ok_iff.mp computed
+  unfold registryLoad
+  rw [dite_eq_left (by decide), dite_eq_left (by decide)]
+  exact Nat.le_refl _
+
+/-- The upgrade to Izar never raises the count. -/
+theorem upgradeToIzar_registryLoad_le {pre : BeaconState preset .hegota}
+    {after : BeaconState preset .izar} (computed : upgradeToIzar config pre = .ok after) :
+    registryLoad after ≤ registryLoad pre := by
+  -- The upgrade to Izar carries the queue over unchanged.
+  obtain rfl := upgradeToIzar_ok_iff.mp computed
   unfold registryLoad
   rw [dite_eq_left (by decide), dite_eq_left (by decide)]
   exact Nat.le_refl _
@@ -457,6 +467,11 @@ private theorem upgradeNext_registryLoad_le_double {pre : ForkedBeaconState pres
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
+    exact le_ite_mul _ (upgradeToIzar_registryLoad_le upgraded)
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    -- The Izar state read as a Heze state has the same queue and registry.
     exact le_ite_mul _ (upgradeToPq_registryLoad_le upgraded)
   all_goals simp only [upgradeNext] at computed; cases computed
 

@@ -171,7 +171,7 @@ private theorem advanceSlotsAcross_chain
         ∀ cached, processSlot f.state = .ok cached → EpochDrawsEnd config checks cached) ∧
       (∀ advanced, advanceSlot config checks f.state = .ok advanced →
         ∀ upgrading, UpgradesPass config checks ⟨f.fork, advanced⟩ upgrading →
-          upgradeDue config upgrading = true → upgrading.fork ≠ .hegota →
+          upgradeDue config upgrading = true → upgrading.fork ≠ .izar →
             UpgradeDrawsEnd upgrading) ∧
       (.glamsterdam ≤ f.fork → Serialization.Ssz.SszType.Sized f.state) ∧
       PqUpgradeOkAt config checks f ∧

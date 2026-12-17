@@ -1623,6 +1623,7 @@ private theorem effectiveAt_upgradeNext_of_electra {s : ForkedBeaconState preset
         | simp only [effectiveAt, (upgradeToFulu_spec upgraded).1]
         | simp only [effectiveAt, (upgradeToGloas_spec upgraded).1]
         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; rfl)
+        | (obtain rfl := upgradeToIzar_ok_iff.mp upgraded; rfl)
         | (dsimp only at early; exact absurd early (by decide))
 
 /-- From Electra, the upgrades of a slot keep the effective balance at every registry position. -/

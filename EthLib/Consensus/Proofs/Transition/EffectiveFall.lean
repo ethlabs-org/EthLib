@@ -666,10 +666,10 @@ theorem Run.mergeLoss_eq_zero_of_fork_eq {x y : ForkedBeaconState preset}
 
 /-- The upgrade to PQ succeeds only with a nonzero `SLOTS_PER_EPOCH`: it divides the slot by it. -/
 private theorem slots_of_upgradeToPq {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     preset.SLOTS_PER_EPOCH ≠ 0 := by
   intro zero
-  simp [upgradeToPq, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
+  simp [upgradeToPqFromHeze, liftAccessor, liftArith, divChecked, zero, bind, Except.bind,
     Except.mapError] at ok
 
 /-- From a Heze state with no validator registration, the upgrade to PQ fails.
@@ -677,7 +677,7 @@ private theorem slots_of_upgradeToPq {pre : BeaconState preset .hegota}
 No validator is registered, so the draws of the upgrade have no candidate. -/
 private theorem upgradeToPq_ne_ok_of_empty {pre : BeaconState preset .hegota}
     (empty : (pre.validatorPqRegistrations (by decide)).data = #[])
-    (post : BeaconState preset .pq) : upgradeToPq config pre ≠ .ok post := fun ok => by
+    (post : BeaconState preset .pq) : upgradeToPqFromHeze config pre ≠ .ok post := fun ok => by
   refine upgradeToPq_ne_ok_of_no_candidate (slots_of_upgradeToPq ok) ?_ post ok
   intro m filtered i v _ registered
   have none : ∀ h, (m.validatorPqRegistrations h).data = #[] := by
@@ -706,7 +706,32 @@ private theorem upgradeNext_heze_empty {s : ForkedBeaconState preset}
         | (obtain rfl := upgradeToHeze_ok_iff.mp upgraded; intro _; rfl)
         | (dsimp only at heze; exact absurd heze (by decide)))
 
-/-- From a Heze state with no validator registration, no upgrades of a slot reach PQ. -/
+/-- From an Izar state with no validator registration, no upgrades of a slot reach PQ. -/
+private theorem processUpgrades_not_pq_of_empty_izar {x t : ForkedBeaconState preset}
+    (izar : x.fork = .izar) (empty : ∀ h, (x.state.validatorPqRegistrations h).data = #[])
+    (ok : processUpgrades config checks x = .ok t) : t.fork < .pq := by
+  obtain ⟨fork, state⟩ := x
+  dsimp only at izar empty
+  subst izar
+  rw [processUpgrades] at ok
+  split at ok
+  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
+    have later : Fork.izar < next.val.fork := next.property
+    have pq : Fork.pq ≤ next.val.fork := by
+      revert later
+      generalize next.val.fork = f
+      cases f <;> decide
+    obtain ⟨_, upgraded, start, -, upgradedOk⟩ := upgradeNext_toPq nextOk pq
+    cases start
+    -- The upgrade reads the Izar state as a Heze state, with the same registrations.
+    exact absurd upgradedOk
+      (upgradeToPq_ne_ok_of_empty (pre := izarAsHeze state) (empty _) upgraded)
+  · cases ok
+    exact (by decide : Fork.izar < Fork.pq)
+
+/-- From a Heze state with no validator registration, no upgrades of a slot reach PQ.
+
+The upgrade to Izar carries the registrations, so the Izar state has none either. -/
 private theorem processUpgrades_not_pq_of_empty {x t : ForkedBeaconState preset}
     (heze : x.fork = .hegota) (empty : ∀ h, (x.state.validatorPqRegistrations h).data = #[])
     (ok : processUpgrades config checks x = .ok t) : t.fork < .pq := by
@@ -715,15 +740,11 @@ private theorem processUpgrades_not_pq_of_empty {x t : ForkedBeaconState preset}
   subst heze
   rw [processUpgrades] at ok
   split at ok
-  · obtain ⟨next, nextOk, -⟩ := bind_ok_iff.mp ok
-    have later : Fork.hegota < next.val.fork := next.property
-    have pq : Fork.pq ≤ next.val.fork := by
-      revert later
-      generalize next.val.fork = f
-      cases f <;> decide
-    obtain ⟨_, upgraded, start, -, upgradedOk⟩ := upgradeNext_toPq nextOk pq
-    cases start
-    exact absurd upgradedOk (upgradeToPq_ne_ok_of_empty (empty _) upgraded)
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+    obtain ⟨_, upgraded, rfl⟩ := nextOk
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact processUpgrades_not_pq_of_empty_izar rfl (fun _ => empty (by decide)) rest
   · cases ok
     exact (by decide : Fork.hegota < Fork.pq)
 
@@ -737,12 +758,21 @@ theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
     obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
     by_cases heze : next.val.fork = .hegota
     · exact processUpgrades_not_pq_of_empty heze (upgradeNext_heze_empty nextOk heze) rest
-    · by_cases pq : Fork.pq ≤ next.val.fork
-      · obtain ⟨_, _, start, -⟩ := upgradeNext_toPq nextOk pq
-        rw [start] at early
-        exact absurd early (by decide : ¬ Fork.hegota < Fork.hegota)
+    · by_cases late : Fork.izar ≤ next.val.fork
+      · -- Only the upgrade from Heze reaches Izar, and only the one from Izar reaches PQ.
+        by_cases pq : Fork.pq ≤ next.val.fork
+        · obtain ⟨_, _, start, -⟩ := upgradeNext_toPq nextOk pq
+          rw [start] at early
+          exact absurd early (by decide : ¬ Fork.izar < Fork.hegota)
+        · have izar : next.val.fork = .izar := by
+            revert late pq
+            generalize next.val.fork = f
+            cases f <;> decide
+          obtain ⟨_, start, -⟩ := upgradeNext_toIzar nextOk izar
+          rw [start] at early
+          exact absurd early (by decide : ¬ Fork.hegota < Fork.hegota)
       · have below : next.val.fork < .hegota := by
-          revert heze pq
+          revert heze late
           generalize next.val.fork = f
           cases f <;> decide
         exact ih next rest below
@@ -750,7 +780,7 @@ theorem processUpgrades_not_pq_of_lt {s t : ForkedBeaconState preset}
     cases ok
     exact Nat.lt_trans early (by decide)
 
-/-- A step that reaches PQ from before PQ starts at Heze.
+/-- A step that reaches PQ from before PQ starts at Heze or Izar.
 
 From an earlier fork its upgrades run the upgrade to Heze first, which leaves no registration.
 
@@ -765,7 +795,33 @@ theorem Step.hegota_le_of_pq {u w : ForkedBeaconState preset} (step : Step confi
     exact absurd pq (Nat.not_le_of_lt
       (processUpgrades_not_pq_of_lt (s := ⟨u.fork, advanced⟩) upgrades before))
 
-/-- From Heze, the upgrades of a slot keep every effective balance. -/
+/-- From Izar, the upgrades of a slot keep every effective balance. -/
+theorem processUpgrades_effectiveAt_of_izar {s t : ForkedBeaconState preset}
+    (ok : processUpgrades config checks s = .ok t) (izar : s.fork = .izar) (i : Nat) :
+    effectiveAt t i = effectiveAt s i := by
+  obtain ⟨fork, state⟩ := s
+  dsimp only at izar
+  subst izar
+  rw [processUpgrades] at ok
+  split at ok
+  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
+    have later : Fork.izar < next.val.fork := next.property
+    have pq : Fork.pq ≤ next.val.fork := by
+      revert later
+      generalize next.val.fork = f
+      cases f <;> decide
+    rw [processUpgrades_eq_of_pq pq rest]
+    obtain ⟨_, upgraded, start, reached, upgradedOk⟩ := upgradeNext_toPq nextOk pq
+    cases start
+    rw [reached]
+    -- The upgrade reads the Izar state as a Heze state, with the same registry.
+    exact upgradeToPq_effectiveBalance upgradedOk i
+  · cases ok
+    rfl
+
+/-- From Heze, the upgrades of a slot keep every effective balance.
+
+The upgrade to Izar carries them, and the upgrade to PQ keeps them. -/
 theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
     (ok : processUpgrades config checks s = .ok t) (heze : s.fork = .hegota) (i : Nat) :
     effectiveAt t i = effectiveAt s i := by
@@ -775,22 +831,16 @@ theorem processUpgrades_effectiveAt_of_heze {s t : ForkedBeaconState preset}
   rw [processUpgrades] at ok
   split at ok
   · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp ok
-    have later : Fork.hegota < next.val.fork := next.property
-    have pq : Fork.pq ≤ next.val.fork := by
-      revert later
-      generalize next.val.fork = f
-      cases f <;> decide
-    rw [processUpgrades_eq_of_pq pq rest]
-    obtain ⟨_, upgraded, start, reached, upgradedOk⟩ := upgradeNext_toPq nextOk pq
-    cases start
-    rw [reached]
-    exact upgradeToPq_effectiveBalance upgradedOk i
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+    obtain ⟨_, upgraded, rfl⟩ := nextOk
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact processUpgrades_effectiveAt_of_izar rest rfl i
   · cases ok
     rfl
 
 /-- No step loses effective balance at upgrades that cross into PQ.
 
-A crossing starts at Heze, whose upgrade to PQ keeps every effective balance.
+A crossing starts at Heze or Izar, and the upgrades to Izar and to PQ keep every effective balance.
 
 From an earlier fork the upgrade to Heze leaves no registration, so the upgrade to PQ fails. -/
 theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step config checks u w)
@@ -808,9 +858,11 @@ theorem Step.mergeLoss_eq_zero {u w : ForkedBeaconState preset} (step : Step con
         cases nextAdvanced
         by_cases heze : u.fork = .hegota
         · rw [processUpgrades_effectiveAt_of_heze upgraded heze i, Nat.sub_self]
+        by_cases izar : u.fork = .izar
+        · rw [processUpgrades_effectiveAt_of_izar upgraded izar i, Nat.sub_self]
         · have early : u.fork < .hegota := by
             have := crossed.1
-            revert heze this
+            revert heze izar this
             generalize u.fork = f
             cases f <;> decide
           exact absurd crossed.2 (Nat.not_le_of_lt (processUpgrades_not_pq_of_lt upgraded early))

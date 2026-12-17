@@ -105,8 +105,8 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
   exact size_of_draw listed drawn
 
 theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
-  simp only [upgradeToPq, bind_ok_iff] at ok
+    (ok : upgradeToPqFromHeze config pre = .ok post) : OrbitSizes config post := by
+  simp only [upgradeToPqFromHeze, bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   replace upgraded := upgradeToPqMerged_redraw upgraded
   obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded

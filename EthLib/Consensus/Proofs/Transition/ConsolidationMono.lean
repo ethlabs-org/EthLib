@@ -833,7 +833,7 @@ The registration filter writes only the registrations.
 
 Since spec 1747ff569 the upgrade restarts neither departure queue: it carries both. -/
 theorem upgradeToPq_earliestConsolidationEpoch {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) ∧
       post.slot = pre.slot := by
   obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged ok
@@ -868,12 +868,24 @@ theorem runCharged_crossing {epochCharge : Nat}
   obtain ⟨epochs, low, high⟩ := advanceSlot_charged law (by decide) advancedOk
   rw [processUpgrades] at upgraded
   split at upgraded
-  · obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
+  · obtain ⟨izar, izarOk, upgraded⟩ := bind_ok_iff.mp upgraded
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at izarOk
+    obtain ⟨_, izarOk, rfl⟩ := izarOk
+    obtain rfl := upgradeToIzar_ok_iff.mp izarOk
+    -- The slot reaches PQ only through Izar, whose upgrade carries every field.
+    rw [processUpgrades] at upgraded
+    split at upgraded
+    rotate_left
+    · cases upgraded
+      dsimp only at pq
+      exact absurd pq (by decide)
+    obtain ⟨next, nextOk, rest⟩ := bind_ok_iff.mp upgraded
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
     obtain ⟨post, postOk, rfl⟩ := nextOk
     rw [processUpgrades_of_not_due (upgradeDue_of_pq (x := ⟨.pq, post⟩) (Nat.le_refl _))] at rest
     cases rest
     obtain ⟨carried, slot⟩ := upgradeToPq_earliestConsolidationEpoch postOk
+    have slot : post.slot = advanced.slot := slot
     have epoch : getCurrentEpoch post = getCurrentEpoch advanced := by
       unfold getCurrentEpoch; rw [slot]
     have after : queueEnd ⟨.pq, post⟩ = (post.earliestConsolidationEpoch (by decide)).toNat :=

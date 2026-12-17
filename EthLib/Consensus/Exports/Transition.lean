@@ -355,7 +355,7 @@ The execution layer accepts every payload, as in the vectors, which fix no answe
 @[export eth_consensus_state_transition]
 def stateTransitionExport (args : PyValue) : Result PyValue := pyExport stateTransitionOf args
 
-/-- The consensus fork before a fork, from Altair to Heze. -/
+/-- The consensus fork before a fork, from Altair to PQ. -/
 def forkBefore : Fork → Result Fork
   | .altair => pure .phase0
   | .bellatrix => pure .altair
@@ -365,7 +365,8 @@ def forkBefore : Fork → Result Fork
   | .fusaka => pure .pectra
   | .glamsterdam => pure .fusaka
   | .hegota => pure .glamsterdam
-  | .pq => pure .hegota
+  | .izar => pure .hegota
+  | .pq => pure .izar
   | fork => rejectArgument none s!"no upgrade to {fork.name}"
 
 /-- The state that the upgrade to a fork makes of a state of the fork before, as SSZ bytes. -/

@@ -128,7 +128,7 @@ theorem removeUnfinalizedPqRegistrations_shape {pre merged : BeaconState preset 
 
 So does `upgrade_to_pq` at spec 1747ff569 (fork.md); the filter before it writes neither queue. -/
 theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
       post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
       post.consolidationBalanceToConsume (by decide) =
@@ -153,7 +153,7 @@ theorem removeUnfinalizedPqRegistrations_queues {pre merged : BeaconState preset
 
 /-- The upgrade to PQ keeps the size of the registry. -/
 theorem upgradeToPq_validators_size {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) :
     post.validators.data.size = pre.validators.data.size := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   exact (computeValidators_spec (upgradeToPq_validators ok merge)).1.trans
@@ -183,7 +183,7 @@ theorem upgradePqValidator_exit {v w : Validator} {epoch delay : Epoch}
 
 /-- At the upgrade to PQ, a validator with no exit gets none, or exits at the upgrade epoch. -/
 theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) {i : Nat}
     {u w : Validator} (before : pre.validators.data[i]? = some u)
     (later : post.validators.data[i]? = some w) (far : u.exitEpoch = FAR_FUTURE_EPOCH) :
     w.exitEpoch = FAR_FUTURE_EPOCH ∨ w.exitEpoch = getCurrentEpoch pre := by
@@ -267,7 +267,7 @@ private def balAt {f : Fork} (s : BeaconState preset f) (i : Nat) : Nat :=
 
 /-- The upgrade to PQ carries the effective balances and the balances of the filtered state. -/
 private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post) (i : Nat) :
     ebAt post i = ebAt pre i ∧ balAt post i = balAt pre i := by
   obtain ⟨merged, -, mergeOk, -, -⟩ := upgradeToPq_merged ok
   have computed := upgradeToPq_validators ok mergeOk
@@ -286,7 +286,7 @@ private theorem ebAt_balAt_upgradeToPq {config : Config} {pre : BeaconState pres
 /-- The upgrade to PQ keeps every effective balance. -/
 theorem upgradeToPq_effectiveBalance {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) (i : Nat) :
+    (ok : upgradeToPqFromHeze config pre = .ok post) (i : Nat) :
     ((post.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 =
       ((pre.validators.data[i]?).map (·.effectiveBalance.toNat)).getD 0 :=
   (ebAt_balAt_upgradeToPq ok i).1

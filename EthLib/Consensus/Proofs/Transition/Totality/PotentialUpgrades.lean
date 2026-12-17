@@ -436,7 +436,7 @@ The upgrade of the filtered state carries the balances, the pending deposits and
 No share grows. -/
 private theorem upgradeToPq_supplyPotential_le {config : Config}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPq config pre = .ok post) (epoch : Nat) :
+    (ok : upgradeToPqFromHeze config pre = .ok post) (epoch : Nat) :
     supplyPotential post epoch ≤ supplyPotential pre epoch := by
   obtain ⟨merged, mid, merge, mok, midPost⟩ := upgradeToPq_merged ok
   -- The filter writes neither the pending deposits nor the slashings.
@@ -551,10 +551,17 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    obtain ⟨validators, balances, -⟩ := upgradeIzarFields_lists (config := config) state
+    exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
+      (Nat.le_add_right _ _)
   -- The filter moves no balance, and the upgrade lowers exits and withdrawals.
   --
   -- So no share grows.
-  case hegota =>
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact (upgradeToPq_supplyPotential_le upgraded epoch).trans

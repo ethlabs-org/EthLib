@@ -471,10 +471,16 @@ private theorem carried_upgradeNext {pre : ForkedBeaconState preset}
     have carried := (upgradeHezeFields_lists (config := config) state).2.2.2.2.2.2.1
     simpa [carried] using member
   · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    intro et entry member
+    refine ⟨(by decide : Fork.pectra ≤ .hegota), ?_⟩
+    have carried := (upgradeIzarFields_lists (config := config) state).2.2.2.2.2.2.1
+    simpa [carried] using member
+  · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain ⟨merged, mid, merge, mergedOk, rfl⟩ := upgradeToPq_merged upgraded
     subst merge
     intro et entry member
-    refine ⟨(by decide : Fork.pectra ≤ .hegota), ?_⟩
+    refine ⟨(by decide : Fork.pectra ≤ .izar), ?_⟩
     have carried := upgradeToPqMerged_partials mergedOk
     rw [← Array.toList_inj] at carried
     rw [carried] at member

@@ -1331,17 +1331,17 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
     (due : epoch = config.PQ_FORK_EPOCH)
     (ok : upgradePqValidator epoch config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY
       registered v = .ok w) :
-    (Ord config .hegota v → Ord config .pq w) ∧
-    (config.UpgradeDelayFits → Delayed config v ∨ Unq config .hegota v →
+    (Ord config .izar v → Ord config .pq w) ∧
+    (config.UpgradeDelayFits → Delayed config v ∨ Unq config .izar v →
       Delayed config w ∨ Unq config .pq w) ∧
-    (Gap preset v ∨ Unq config .hegota v → Gap preset w ∨ Unq config .pq w) ∧
+    (Gap preset v ∨ Unq config .izar v → Gap preset w ∨ Unq config .pq w) ∧
     (∀ bound, Elig bound v → Elig bound w) ∧
-    (Upper config .hegota v → Upper config .pq w) ∧
-    (Reached epoch v ∨ Unq config .hegota v → Reached epoch w ∨ Unq config .pq w) := by
-  have early : Fork.hegota < .pq := by decide
+    (Upper config .izar v → Upper config .pq w) ∧
+    (Reached epoch v ∨ Unq config .izar v → Reached epoch w ∨ Unq config .pq w) := by
+  have early : Fork.izar < .pq := by decide
   have pq : Fork.pq ≤ .pq := Nat.le_refl _
   have eq := upgradePqValidator_eq ok
-  have off {u : Validator} : ¬ Unq config .hegota u := noUnq early
+  have off {u : Validator} : ¬ Unq config .izar u := noUnq early
   cases registered
   case true =>
     simp only [↓reduceIte] at eq
@@ -1391,7 +1391,7 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
     have earlier : v.exitEpoch.toNat ≤ epoch.toNat := by
       have := congrArg UInt64.toNat kept; rw [minNat] at this; omega
     rw [kept]
-    have off {u : Validator} : ¬ Unq config .hegota u := noUnq early
+    have off {u : Validator} : ¬ Unq config .izar u := noUnq early
     refine ⟨fun h => .inl (h.resolve_right off), fun fits h => .inl fun assigned => ?_,
       fun h => .inl (h.resolve_right off),
       fun _ => id,
@@ -1485,7 +1485,7 @@ It first filters the registrations.
 Each position keeps its epochs; the source case has no instance since pq-orbit dcf80de99.
 
 Such a source then exits at the PQ fork epoch, an exit PQ assigned outside the queue. -/
-private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
+private theorem upgradePq {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (frame : UpgradeFrame config pre post) (ok : upgradeToPq config pre = .ok post) :
     Kept config pre post := by
@@ -1538,9 +1538,9 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
       · rw [same, exit]
       · rw [lowered, exit, Std.min_self]
     exact ⟨by rw [epochEq, fork]; exact UInt64.le_refl _, .inl (fork.trans due)⟩
-  -- The source case is withdrawable when it exits, so it meets the upper bound of Heze.
+  -- The source case is withdrawable when it exits, so it meets the upper bound of Izar.
   have sourceUpper : ∀ {m : Validator}, m.exitEpoch = getCurrentEpoch pre →
-      m.withdrawableEpoch = getCurrentEpoch pre → Upper config .hegota m := by
+      m.withdrawableEpoch = getCurrentEpoch pre → Upper config .izar m := by
     intro m exit withdrawable
     refine ⟨fun far => by rw [withdrawable, ← exit, far], fun _ _ => .inl ?_⟩
     rw [withdrawable, exit]
@@ -1636,6 +1636,9 @@ private theorem upgradeNext {pre : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact of_data (upgradeHezeFields_lists _).1
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact of_data (upgradeIzarFields_lists _).1
   · obtain ⟨_, upgraded, rfl⟩ := ok
     simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq]
       at due

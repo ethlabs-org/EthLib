@@ -1460,6 +1460,9 @@ private theorem balanceDrift_upgrade_upper {s : ForkedBeaconState preset}
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     exact Nat.le_refl _
   · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact Nat.le_refl _
+  · obtain ⟨_, upgraded, rfl⟩ := ok
     exact absurd early (Nat.lt_irrefl _)
 
 /-- Before PQ, the upgrades of a slot never raise an effective balance. -/
@@ -1493,7 +1496,9 @@ theorem balanceDrift_upgrades_upper {s t : ForkedBeaconState preset}
       obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ :=
         upgradeNext_toPq nextOk (Nat.le_of_not_lt early)
       rw [reached]
-      have kept := upgradeToPq_effectiveBalance upgradedOk i
+      -- The upgrade reads the Izar state as a Heze state, with the same registry.
+      have kept : _ = (state.validators.data[i]?.map (·.effectiveBalance.toNat)).getD 0 :=
+        upgradeToPq_effectiveBalance upgradedOk i
       simp only [effectiveAt] at kept ⊢
       omega
   | case2 s notDue => cases ok; exact Nat.le_max_left _ _
@@ -2064,6 +2069,9 @@ private theorem balanceDrift_upgrade_active {s : ForkedBeaconState preset}
     simp only [effectiveAt, (upgradeToGloas_spec upgraded).1]
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
+    rfl
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
     rfl
   · obtain ⟨_, upgraded, rfl⟩ := ok
     exact absurd early (Nat.lt_irrefl _)
@@ -3655,7 +3663,7 @@ Every effective balance is within the downward band.
 
 This covers the slot that crosses into PQ.
 
-There `upgradeToPq` keeps the effective balances, the balances and the credentials.
+There `upgradeToPqFromHeze` keeps the effective balances, the balances and the credentials.
 
 PQ keeps Electra's caps, so no cap rises there. -/
 theorem updateHysteresisAt_of_run_slot {g middle last : ForkedBeaconState preset}

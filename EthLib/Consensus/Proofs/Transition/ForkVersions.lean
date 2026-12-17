@@ -149,6 +149,16 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    rfl
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    -- The upgrade reads the Izar state as a Heze state, with the same versions and slot.
+    change upgradeToPqFromHeze config (izarAsHeze state) = _ at upgraded
+    rw [show state.forkVersions = (izarAsHeze state).forkVersions from rfl,
+      show getCurrentEpoch state = getCurrentEpoch (izarAsHeze state) from rfl]
+    generalize izarAsHeze state = state at upgraded ⊢
     -- Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither.
     obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
     subst midPost mergedOk

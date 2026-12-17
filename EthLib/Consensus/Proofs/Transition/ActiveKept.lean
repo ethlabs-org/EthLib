@@ -1580,22 +1580,27 @@ theorem activeKept_upgradeNext {pre : ForkedBeaconState preset}
     exact ActiveKept.of_validators (upgradeHezeFields_lists _).1 _
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact ActiveKept.of_validators (upgradeIzarFields_lists _).1 _
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd beforePq (by dsimp only; decide)
   all_goals
     simp only [upgradeNext] at computed
     cases computed
 
-/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
+/-- An upgrade that reaches PQ is the upgrade to PQ of an Izar state, read as a Heze state. -/
 private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
-        upgradeToPq config state = .ok upgraded := by
+    ∃ (state : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
+      pre = ⟨.izar, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToPqFromHeze config (izarAsHeze state) = .ok upgraded := by
   obtain ⟨fork, state⟩ := pre
   cases fork
-  case hegota =>
+  case izar =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
     exact ⟨state, _, rfl, rfl, upgraded⟩
@@ -1608,19 +1613,50 @@ private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
       | (obtain ⟨_, -, rfl⟩ := computed; exact absurd pq (by dsimp only; decide))
       | cases computed
 
-/-- An upgrade that reaches PQ is the upgrade to PQ of a Heze state. -/
+/-- An upgrade that reaches PQ is the upgrade to PQ of an Izar state, read as a Heze state. -/
 theorem upgradeNext_toPq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state : BeaconState preset .hegota) (upgraded : BeaconState preset .pq),
-      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
-        upgradeToPq config state = .ok upgraded :=
+    ∃ (state : BeaconState preset .izar) (upgraded : BeaconState preset .pq),
+      pre = ⟨.izar, state⟩ ∧ post.val = ⟨.pq, upgraded⟩ ∧
+        upgradeToPqFromHeze config (izarAsHeze state) = .ok upgraded :=
   upgradeNext_pq_cases computed pq
 
-/-- The upgrade to PQ is due only at the PQ fork epoch. -/
-theorem upgradeDue_pq_epoch {heze : BeaconState preset .hegota}
+/-- An upgrade that reaches Izar is the upgrade to Izar of a Heze state. -/
+theorem upgradeNext_toIzar {pre : ForkedBeaconState preset}
+    {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
+    (computed : upgradeNext config checks pre = .ok post) (izar : post.val.fork = .izar) :
+    ∃ state : BeaconState preset .hegota,
+      pre = ⟨.hegota, state⟩ ∧ post.val = ⟨.izar, upgradeIzarFields config state⟩ := by
+  obtain ⟨fork, state⟩ := pre
+  cases fork
+  case hegota =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact ⟨state, rfl, rfl⟩
+  case izar | pq =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd izar (by dsimp only; decide))
+      | cases computed
+  all_goals
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    first
+      | (obtain ⟨_, -, rfl⟩ := computed; exact absurd izar (by dsimp only; decide))
+      | cases computed
+
+/-- The upgrade to Izar is due only at the Izar fork epoch. -/
+theorem upgradeDue_izar_epoch {heze : BeaconState preset .hegota}
     (due : upgradeDue config ⟨.hegota, heze⟩ = true) :
-    getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
+    getCurrentEpoch heze = config.IZAR_FORK_EPOCH := by
+  simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
+  exact due.2
+
+/-- The upgrade to PQ is due only at the PQ fork epoch. -/
+theorem upgradeDue_pq_epoch {izar : BeaconState preset .izar}
+    (due : upgradeDue config ⟨.izar, izar⟩ = true) :
+    getCurrentEpoch izar = config.PQ_FORK_EPOCH := by
   simp only [upgradeDue, Config.nextFork, Option.any_some, Bool.and_eq_true, beq_iff_eq] at due
   exact due.2
 
@@ -1640,8 +1676,8 @@ It moves no activation to the fork. -/
 theorem upgradeNext_validators_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork) :
-    ∃ (state merged : BeaconState preset .hegota), pre = ⟨.hegota, state⟩ ∧
-      removeUnfinalizedPqRegistrations state = merged ∧
+    ∃ (state : BeaconState preset .izar) (merged : BeaconState preset .hegota),
+      pre = ⟨.izar, state⟩ ∧ removeUnfinalizedPqRegistrations (izarAsHeze state) = merged ∧
       computeValidators config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY merged =
         .ok post.val.state.validators.data := by
   obtain ⟨state, upgraded, rfl, reached, ok⟩ := upgradeNext_pq_cases computed pq
@@ -1876,6 +1912,11 @@ theorem upgradeNext_validators_of_electra {pre : ForkedBeaconState preset}
     exact (upgradeHezeFields_lists _).1
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact (upgradeIzarFields_lists _).1
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, -, rfl⟩ := computed
     exact absurd beforePq (by dsimp only; decide)
   all_goals
@@ -2021,12 +2062,13 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
     (later : after.state.validators.data[i]? = some w) (unset : v.exitEpoch = FAR_FUTURE_EPOCH)
     (set : w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
     v.activationEpoch ≤ getCurrentEpoch forked.state ∨
-      (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .hegota)
+      (∃ (advanced : BeaconState preset forked.fork) (heze : BeaconState preset .izar)
           (upgraded : BeaconState preset .pq),
         advanceSlot config checks forked.state = .ok advanced ∧
-          DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
-          upgradeDue config ⟨.hegota, heze⟩ = true ∧
-          forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧ upgradeToPq config heze = .ok upgraded ∧
+          DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.izar, heze⟩ ∧
+          upgradeDue config ⟨.izar, heze⟩ = true ∧
+          forked.fork < .pq ∧ after = ⟨.pq, upgraded⟩ ∧
+          upgradeToPqFromHeze config (izarAsHeze heze) = .ok upgraded ∧
           w.exitEpoch = getCurrentEpoch heze) ∨
       (.pq ≤ forked.fork ∧ v.activationEpoch = FAR_FUTURE_EPOCH) := by
   cases step with
@@ -2039,11 +2081,12 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
         (forked.fork ≤ upgraded.fork ∧ .pectra ≤ upgraded.fork ∧
           upgraded.state.validators.data = advanced.validators.data ∧
           DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ upgraded) ∨
-        ∃ (heze : BeaconState preset .hegota) (post : BeaconState preset .pq),
-          forked.fork ≤ .hegota ∧ upgraded = ⟨.pq, post⟩ ∧ upgradeToPq config heze = .ok post ∧
+        ∃ (heze : BeaconState preset .izar) (post : BeaconState preset .pq),
+          forked.fork ≤ .izar ∧ upgraded = ⟨.pq, post⟩ ∧
+            upgradeToPqFromHeze config (izarAsHeze heze) = .ok post ∧
             heze.validators.data = advanced.validators.data ∧
-            DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.hegota, heze⟩ ∧
-            upgradeDue config ⟨.hegota, heze⟩ = true)
+            DueUpgradePrefix config checks ⟨forked.fork, advanced⟩ ⟨.izar, heze⟩ ∧
+            upgradeDue config ⟨.izar, heze⟩ = true)
       (fun {pre post} due holds stepOk => by
         rcases holds with ⟨grows, kept, validators, path⟩ | ⟨_, _, _, rfl, -, -⟩
         · by_cases beforePq : post.val.fork < .pq
@@ -2065,7 +2108,9 @@ private theorem ChainStep.exit_assigned_activated_cases {forked after : ForkedBe
         fun unactivated => .inr (.inr unactivated)
     -- The upgrade to PQ keeps the registry's size, so the index was in the Heze registry.
     have inside : i < heze.validators.data.size := by
-      rw [← upgradeToPq_validators_size ok]
+      have size : post.validators.data.size = heze.validators.data.size :=
+        upgradeToPq_validators_size ok
+      rw [← size]
       exact (Array.getElem?_eq_some_iff.mp later).1
     have read : advanced.validators.data[i]? = some heze.validators.data[i] := by
       rw [← validators]
@@ -2110,10 +2155,7 @@ theorem ChainStep.exit_assigned_activated {forked after : ForkedBeaconState pres
     ⟨_, heze, _, -, -, due, -, rfl, -, lowered⟩ | ⟨pq, unactivated⟩
   · exact .inl activated
   · -- The upgrade to PQ is due at the first slot of the PQ fork epoch.
-    have epoch : getCurrentEpoch heze = config.PQ_FORK_EPOCH := by
-      simp only [upgradeDue, Config.nextFork, Option.any_some,
-        Bool.and_eq_true, beq_iff_eq] at due
-      exact due.2
+    have epoch : getCurrentEpoch heze = config.PQ_FORK_EPOCH := upgradeDue_pq_epoch due
     exact .inr ⟨Nat.le_refl _, .inl (.inr (.inl (lowered.trans epoch)))⟩
   · exact .inr ⟨Nat.le_trans pq step.fork_le, .inr unactivated⟩
 

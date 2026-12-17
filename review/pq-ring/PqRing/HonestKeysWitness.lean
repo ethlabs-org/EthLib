@@ -181,7 +181,7 @@ theorem mergedFacts : BoundaryControl.MergedFacts (removeUnfinalizedPqRegistrati
   · decide +kernel
 
 /-- The upgrade from `heze` succeeds. -/
-theorem upgrade_ok : ∃ x, upgradeToPq BoundaryControl.config heze = .ok x :=
+theorem upgrade_ok : ∃ x, upgradeToPqFromHeze BoundaryControl.config heze = .ok x :=
   BoundaryControl.upgrade_ok (by decide +kernel) (by decide +kernel)
     (by unfold PqFinalizedNotAhead; decide +kernel) mergedFacts
 
@@ -201,7 +201,7 @@ theorem upgradePqData_eq {i : Nat} (hi : i < 8) :
 
 /-- After the upgrade, validator `i` is validator `i` of `heze` with the keys of its data. -/
 theorem validator_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8) :
     x.validators.data[i]? = some (upgradePqKeys (some (pqData i)) (heze.validators.data[i]'(by
       have : heze.validators.data.size = 8 := by decide
       omega))) := by
@@ -215,7 +215,7 @@ theorem validator_after {x : BeaconState Preset.minimal .pq}
 
 /-- After the upgrade, validator `i` holds the XMSS key of seed `i` and the VRF root of seed `i`. -/
 theorem keys_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8) :
     ∃ v, x.validators.data[i]? = some v ∧ v.xmssPubkey = xmssKey i ∧
       v.vrfRoot = computeVrfRoot (vrfSeed i) := by
   refine ⟨_, validator_after ok hi, pqKey_pqData i, ?_⟩
@@ -227,7 +227,7 @@ theorem keys_after {x : BeaconState Preset.minimal .pq}
 
 /-- After the upgrade, the proposer of the slot is one of the eight validators. -/
 theorem proposer_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     ∃ p, getBeaconProposerIndex x = .ok p ∧ p.toNat < 8 := by
   have size : x.validators.data.size = 8 := by
     rw [upgradeToPq_validators_size ok]
@@ -253,7 +253,7 @@ theorem proposer_after {x : BeaconState Preset.minimal .pq}
 
 Any honest set among them meets it, with the keys of their seeds. -/
 theorem registered_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {honest : Finset ValidatorIndex}
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {honest : Finset ValidatorIndex}
     (eight : ∀ index ∈ honest, index.toNat < 8) (key : ValidatorIndex → Signatures.SecretKey) :
     ∀ index ∈ honest, ∃ validator, getValidator x index = .ok validator ∧
       (Fork.pq < .pq → validator.pubkey = Signatures.skToPk (key index)) ∧
@@ -277,8 +277,8 @@ theorem not_in_gap {state : BeaconState Preset.minimal .pq} {slot : Slot}
 
 /-- After the upgrade, the slot is that of `heze`, 80. -/
 theorem slot_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : x.slot = 80 := by
-  unfold upgradeToPq at ok
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : x.slot = 80 := by
+  unfold upgradeToPqFromHeze at ok
   simp only [bind_ok_iff] at ok
   obtain ⟨-, -, upgraded⟩ := ok
   obtain ⟨mid, window, midOk, -, rfl⟩ := upgradeToPqMerged_redraw upgraded
@@ -287,7 +287,7 @@ theorem slot_after {x : BeaconState Preset.minimal .pq}
 
 /-- After the upgrade, no validator of the eight is slashed. -/
 theorem unslashed_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8)
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {i : Nat} (hi : i < 8)
     {v : Validator} (found : x.validators.data[i]? = some v) : v.slashed = false := by
   rw [validator_after ok hi, Option.some.injEq] at found
   subst found
@@ -332,26 +332,26 @@ theorem shaped_heze : Shaped heze := by
 
 It is stated for any state, so the proof never unfolds the witness. -/
 theorem upgradeNext_of_upgradeToPq {config : Config} {pre : BeaconState Preset.minimal .hegota}
-    {x : BeaconState Preset.minimal .pq} (ok : upgradeToPq config pre = .ok x) :
+    {x : BeaconState Preset.minimal .pq} (ok : upgradeToPqFromHeze config pre = .ok x) :
     upgradeNext config (checks := .bls) ⟨.hegota, pre⟩ =
       .ok ⟨⟨.pq, x⟩, (by decide : Fork.hegota < .pq)⟩ := by
   simp only [upgradeNext, ok, bind, Except.bind, pure, Except.pure]
 
 /-- The upgraded state keeps that shape. -/
 theorem shaped_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : Shaped x :=
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : Shaped x :=
   upgradeNext_shaped ⟨by decide, by decide⟩ (upgradeNext_of_upgradeToPq ok) shaped_heze
 
 /-! ## The attesting sets of the upgraded state -/
 
 /-- The attesting sets of the upgraded state are well formed. -/
 theorem sets_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : AttestingSetsWellFormed x :=
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : AttestingSetsWellFormed x :=
   upgradeToPq_attestingSetsWellFormed ok
 
 /-- The upgraded state holds the attesting sets of its current and its previous epoch. -/
 theorem held_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     AttestingSetHeld x (getCurrentEpoch x) ∧ AttestingSetHeld x (getPreviousEpoch x) := by
   have ring := RingHolds.of_upgradeToPq (by decide) ok
   have epoch : getCurrentEpoch x = 10 := by
@@ -427,7 +427,7 @@ theorem heze_validator_facts : ∀ v ∈ BoundaryControl.heze.validators.data,
 
 /-- Each validator after the upgrade has the credentials and effective balance of one of `heze`. -/
 theorem validator_after_facts {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     ∀ v ∈ x.validators.data, v.withdrawalCredentials[0] = 2 ∧ v.effectiveBalance.toNat = cap := by
   intro v member
   obtain ⟨i, hi, rfl⟩ := Array.getElem_of_mem member
@@ -458,7 +458,7 @@ private theorem sum_zipWith_le {α β : Type} (f : α → β → Nat) (bound : N
 
 /-- The upgraded state is within the budget of eight validators at the cap, with scores of 0. -/
 theorem withinBudget_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : WithinBudget budget 0 x := by
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : WithinBudget budget 0 x := by
   obtain ⟨amounts, scores, -, -, deposit, -, -, -, slashings⟩ := upgradeToPq_carried ok
   have exit := upgradeToPq_exitBalanceToConsume ok
   have size : x.validators.data.size = 8 := by
@@ -522,7 +522,7 @@ def scale : Nat := 8
 
 /-- Every attesting set of the upgraded state fits the scale at every epoch. -/
 theorem orbitScaleFit_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) (epoch : Epoch) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) (epoch : Epoch) :
     OrbitScaleFitAt x (by decide) epoch scale := by
   have size : x.validators.data.size = 8 := by
     rw [upgradeToPq_validators_size ok]; decide
@@ -542,7 +542,7 @@ theorem signerRoom :
 
 /-- The registry of eight times the committees of an epoch fits in 64 bits. -/
 theorem committeeRoom_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     x.validators.data.size * (Preset.minimal.MAX_COMMITTEES_PER_SLOT.toNat + 1) *
       Preset.minimal.SLOTS_PER_EPOCH.toNat < 2 ^ 64 := by
   rw [upgradeToPq_validators_size ok]
@@ -550,7 +550,7 @@ theorem committeeRoom_after {x : BeaconState Preset.minimal .pq}
 
 /-- The budget leaves room for the rewards of a full block of attestations. -/
 theorem room_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     budget + (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat *
         (x.validators.data.size * (64 * Preset.minimal.baseRewardCeiling) / 448) +
       x.validators.data.size * (64 * Preset.minimal.baseRewardCeiling) < 2 ^ 64 := by
@@ -560,21 +560,21 @@ theorem room_after {x : BeaconState Preset.minimal .pq}
 
 /-- The slot of the upgraded state is in the tree of a VRF seed. -/
 theorem inTree_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     x.slot.toNat < 2 ^ VRF_TREE_DEPTH.toNat := by
   rw [slot_after ok]
   decide
 
 /-- The slot of the upgraded state plus the buffer of roots fits in 64 bits. -/
 theorem slotRoom_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     x.slot.toNat + Preset.minimal.SLOTS_PER_HISTORICAL_ROOT.toNat < 2 ^ 64 := by
   rw [slot_after ok]
   decide
 
 /-- The stake of the upgraded state is within the budget, so its base reward curve has room. -/
 theorem baseRewardRoom_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : BaseRewardRoom x := by
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : BaseRewardRoom x := by
   have size : x.validators.data.size = 8 := by
     rw [upgradeToPq_validators_size ok]; decide
   have sum : effectiveBalanceSum x ≤ budget := by
@@ -599,7 +599,7 @@ theorem baseRewardRoom_after {x : BeaconState Preset.minimal .pq}
 
 /-- At most the eight validators are active at any epoch of the upgraded state. -/
 theorem active_le_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) (epoch : Epoch) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) (epoch : Epoch) :
     (getActiveValidatorIndices x epoch).length ≤ 8 := by
   have sets := sets_after ok
   have := length_getActiveValidatorIndices_le x sets.nodup sets.inRange epoch
@@ -608,7 +608,7 @@ theorem active_le_after {x : BeaconState Preset.minimal .pq}
 
 /-- The active validators times the committees of the current epoch fit in 64 bits. -/
 theorem shuffleRoom_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     (getActiveValidatorIndices x (getCurrentEpoch x)).length *
       ((getCommitteeCountPerSlot x (getCurrentEpoch x)).toNat *
         Preset.minimal.SLOTS_PER_EPOCH.toNat) < 2 ^ 64 := by
@@ -654,7 +654,7 @@ theorem committee_size_le {x : BeaconState Preset.minimal .pq} {slot : Slot}
 
 /-- Every committee of the current epoch has at most the largest size of a committee. -/
 theorem committeeSizes_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     ∀ (slot : Slot) (index : CommitteeIndex) committee,
       computeEpochAtSlot Preset.minimal slot = getCurrentEpoch x →
       index < getCommitteeCountPerSlot x (getCurrentEpoch x) →
@@ -679,7 +679,7 @@ theorem heze_payments_eq :
 
 /-- Each pending payment of the upgraded state is empty, so it weighs nothing. -/
 theorem payments_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     ∀ payment ∈ (x.builderPendingPayments (by decide)).elements.toList,
       payment.weight.toNat + budget < 2 ^ 64 := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
@@ -753,7 +753,7 @@ theorem heze_lists :
 
 It has eight validators, at most 16 builder withdrawals, and every other queue empty. -/
 theorem counts_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) : Counts x := by
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) : Counts x := by
   have shaped := shaped_after ok
   have size : x.validators.data.size = 8 := by
     rw [upgradeToPq_validators_size ok]; decide
@@ -859,7 +859,7 @@ def honestBody (x : BeaconState Preset.minimal .pq) (seed : Bytes32) (parentRoot
 
 /-- The parent of the upgraded state has no payload: its latest block hash is not its bid's. -/
 theorem parent_empty {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     x.latestBlockHash (by decide) ≠ (x.latestExecutionPayloadBid (by decide)).blockHash := by
   have hash : heze.latestBlockHash (by decide) = Vector.replicate 32 9 := rfl
   have bidHash : (heze.latestExecutionPayloadBid (by decide)).blockHash = Vector.replicate 32 1 :=
@@ -877,7 +877,7 @@ Each step keeps the count of each progressive list, from the counts of the upgra
 
 The frames are for this block only. -/
 theorem sized_after_block {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
     {attestations : List (Attestation Preset.minimal .pq)}
     {fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat}
     {block : BeaconBlock Preset.minimal .pq}
@@ -964,7 +964,7 @@ theorem sized_after_block {x : BeaconState Preset.minimal .pq}
 
 The parent has no payload, so they keep the state. -/
 theorem withdrawals_pass {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {seed parentRoot mix : Bytes32}
     {attestations : List (Attestation Preset.minimal .pq)}
     {fits : attestations.length ≤ (parameters Preset.minimal .pq).MAX_ATTESTATIONS.toNat}
     {block : BeaconBlock Preset.minimal .pq}
@@ -1075,7 +1075,7 @@ def honestBlock (x : BeaconState Preset.minimal .pq) (proposer : ValidatorIndex)
 
 /-- The witness's block is honest at the upgraded state, for the proposer the state names. -/
 theorem honestBlock_honest {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
     (proposed : getBeaconProposerIndex x = .ok proposer) (eight : proposer.toNat < 8)
     {headerRoot parentRoot mix : Bytes32}
     (headerOk : Serialization.Ssz.SszType.hashTreeRoot x.latestBlockHeader = .ok headerRoot)
@@ -1126,7 +1126,7 @@ theorem honestBlock_honest {x : BeaconState Preset.minimal .pq}
 
 /-- The reads that the honest block takes from the upgraded state succeed. -/
 theorem honestBlock_reads {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) :
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) :
     (∃ headerRoot, Serialization.Ssz.SszType.hashTreeRoot x.latestBlockHeader = .ok headerRoot) ∧
       (∃ parentRoot, getBlockRootAtSlot x (x.slot - 1) = .ok parentRoot) ∧
       ∃ mix, getRandaoMix x (getCurrentEpoch x) = .ok mix := by
@@ -1143,7 +1143,7 @@ This is the `complete` field of `ProposalConditions` at the upgraded state.
 
 The body is the honest body, the block is sized, and so is the state after it. -/
 theorem complete_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
     (proposed : getBeaconProposerIndex x = .ok proposer) (eight : proposer.toNat < 8)
     (key : ValidatorIndex → Signatures.SecretKey) {budget : Nat} :
     ∀ attestations : List (Attestation Preset.minimal .pq),
@@ -1220,7 +1220,7 @@ The honest set is the proposer alone and the gap is 0.
 
 The one premise is that leanXMSS signs every message with the proposer's key. -/
 theorem pqProposalConditions_after {x : BeaconState Preset.minimal .pq}
-    (ok : upgradeToPq BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
+    (ok : upgradeToPqFromHeze BoundaryControl.config heze = .ok x) {proposer : ValidatorIndex}
     (proposed : getBeaconProposerIndex x = .ok proposer) (eight : proposer.toNat < 8)
     (payloadVote : Slot → UInt64) (key : ValidatorIndex → Signatures.SecretKey)
     (signs : ∀ message, ∃ signature,

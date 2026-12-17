@@ -387,14 +387,20 @@ theorem advanceSlot_registeredEligible {checks : SignatureChecks}
 
 theorem upgradeNext_registeredEligible {checks : SignatureChecks} {x : ForkedBeaconState preset}
     {y : {post : ForkedBeaconState preset // x.fork < post.fork}}
-    (ok : upgradeNext config checks x = .ok y) (late : .hegota ≤ y.val.fork)
-    (before : y.val.fork < .pq) :
+    (ok : upgradeNext config checks x = .ok y)
+    -- The upgrade to Izar carries the registrations of the Heze state.
+    (holds : ∀ (late : .hegota ≤ x.fork) (before : x.fork < .pq),
+      RegisteredValidatorsEligible x.state ⟨late, before⟩)
+    (late : .hegota ≤ y.val.fork) (before : y.val.fork < .pq) :
     RegisteredValidatorsEligible y.val.state ⟨late, before⟩ := by
   obtain ⟨fork, s⟩ := x
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
+  case hegota =>
+    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
+    exact holds (by dsimp only; decide) (by dsimp only; decide)
   all_goals first
     | exact upgradeToHeze_registeredEligible upgraded
     | exact absurd late (by dsimp; decide)
@@ -421,7 +427,7 @@ theorem Run.registeredEligible {g x : ForkedBeaconState preset} {checks : Signat
       exact processUpgrades_induction (forked := ⟨_, advanced⟩) (property := fun z =>
         ∀ (h : .hegota ≤ z.fork) (early : z.fork < .pq),
           RegisteredValidatorsEligible z.state ⟨h, early⟩)
-        (fun {_ post} _ step h early => upgradeNext_registeredEligible step h early)
+        (fun {_ post} held step h early => upgradeNext_registeredEligible step held h early)
         (fun h _ => advanceSlot_registeredEligible slot (ih h middle)) upgrades
         late before
     | block _ _ _ ok =>

@@ -681,17 +681,17 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
     rw [queues, registry, balances, pending]
     have nextEarly : next.val.fork < .pq := Nat.lt_of_le_of_lt (processUpgrades_fork_le rest) early
     obtain ⟨fork, state⟩ := s
-    -- The run ends before PQ, so this is not the upgrade from Heze.
-    have notHeze : fork ≠ .hegota := by
+    -- The run ends before PQ, so this is not the upgrade from Izar.
+    have notHeze : fork ≠ .izar := by
       rintro rfl
       simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, -, rfl⟩ := nextOk
       exact absurd nextEarly (by dsimp only; decide)
-    have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam := by
+    have forkCases : fork = .pectra ∨ fork = .fusaka ∨ fork = .glamsterdam ∨ fork = .hegota := by
       change Fork.pectra ≤ fork at electra
       cases fork <;> simp_all (config := { decide := true })
       all_goals cases nextOk
-    rcases forkCases with rfl | rfl | rfl
+    rcases forkCases with rfl | rfl | rfl | rfl
     · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
       obtain ⟨_, upgraded, rfl⟩ := nextOk
       refine ⟨?_, (upgradeToFulu_spec upgraded).1, (upgradeToFulu_spec upgraded).2.1, ?_⟩
@@ -712,11 +712,15 @@ private theorem upgrades_departureQueues {s t : ForkedBeaconState preset}
       obtain ⟨_, upgraded, rfl⟩ := nextOk
       rw [upgradeToHeze_ok_iff.mp upgraded]
       exact ⟨rfl, rfl, rfl, rfl⟩
+    · simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at nextOk
+      obtain ⟨_, upgraded, rfl⟩ := nextOk
+      rw [upgradeToIzar_ok_iff.mp upgraded]
+      exact ⟨rfl, rfl, rfl, rfl⟩
   | case2 s notDue => cases ok; exact ⟨rfl, rfl, rfl, rfl⟩
 
 /-- From Electra, the upgrades of a slot that end before PQ keep the registry.
 
-The upgrades to Fulu, Gloas and Heze carry the validators as they are.
+The upgrades to Fulu, Gloas, Heze and Izar carry the validators as they are.
 
 The upgrade to PQ assigns them by role.
 

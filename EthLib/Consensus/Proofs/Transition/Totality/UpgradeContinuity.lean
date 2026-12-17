@@ -85,7 +85,7 @@ private def LiveFrom {fork : Fork} (epoch : Epoch) (state : BeaconState preset f
 
 Each is registered, so it had no exit at Heze, and the upgrade changes only its keys. -/
 private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
+    {post : BeaconState preset .pq} (ok : upgradeToPqFromHeze config pre = .ok post)
     (registered : RegisteredValidatorsEligible.Eligible pre (by decide))
     (draws : PqUpgradeDrawsEnd config pre) : LiveFrom (getCurrentEpoch pre) post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
@@ -142,8 +142,8 @@ private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState pres
     (draws : ∀ advanced, advanceSlot config checks first.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨first.fork, advanced⟩ upgrading →
         upgradeDue config upgrading = true →
-        ∀ pre : BeaconState preset .hegota, upgrading = ⟨.hegota, pre⟩ →
-          PqUpgradeDrawsEnd config pre) :
+        ∀ pre : BeaconState preset .izar, upgrading = ⟨.izar, pre⟩ →
+          PqUpgradeDrawsEnd config (izarAsHeze pre)) :
     LiveFrom config.PQ_FORK_EPOCH after.state := by
   obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
   have held := processUpgrades_induction_due (forked := ⟨first.fork, advanced⟩)
@@ -154,14 +154,17 @@ private theorem advanceSlotAcross_liveFrom {first after : ForkedBeaconState pres
       (z.fork = .pq → LiveFrom config.PQ_FORK_EPOCH z.state))
     (fun {pre post} due ⟨pass, eligible, _⟩ stepOk => by
       refine ⟨pass.snoc' due stepOk,
-        fun heze before => upgradeNext_registeredEligible stepOk heze before, fun reached => ?_⟩
+        fun heze before => upgradeNext_registeredEligible stepOk eligible heze before,
+        fun reached => ?_⟩
       obtain ⟨heze, upgraded, rfl, same, upgradeOk⟩ :=
         upgradeNext_toPq stepOk (by rw [reached]; decide)
       rw [same]
-      have epoch := upgradeDue_pq_epoch due
+      -- The upgrade reads the Izar state as a Heze state, at the same epoch.
+      have epoch : getCurrentEpoch (izarAsHeze heze) = config.PQ_FORK_EPOCH :=
+        upgradeDue_pq_epoch due
       rw [← epoch]
       exact upgradeToPq_liveFrom upgradeOk
-        (eligible (Nat.le_refl _) (show Fork.hegota < .pq by decide)).eligible
+        (eligible (show Fork.hegota ≤ .izar by decide) (show Fork.izar < .pq by decide)).eligible
         (draws advanced slotOk _ pass due heze rfl))
     ⟨.refl _, fun heze before => advanceSlot_registeredEligible slotOk
       (registered heze before), fun same => absurd same early⟩ upgrades

@@ -112,6 +112,19 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
       .ok updated →
       PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
+/-- The draws of the upgrade to PQ, on the Heze state that it reads, stop at a validator at the cap.
+
+It needs `SLOTS_PER_EPOCH` registered validators in each epoch it draws for (spec 196f71028).
+
+The end of its draws on the upgraded registry is the premise. -/
+abbrev UpgradeDrawsPq (pre : BeaconState preset .hegota) : Prop :=
+  PqUpgradeReady pre ∧
+    ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = pre.randaoMixes.elements →
+          ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+
 /-- The draws of the upgrade from the fork of a state stop at a validator at the cap.
 
 The upgrade to PQ takes the end of its draws as the premise, since its cap is the PQ maximum. -/
@@ -150,13 +163,11 @@ def UpgradeDraws (forked : ForkedBeaconState preset) : Prop :=
   -- The cap of the draw is `MAX_EFFECTIVE_BALANCE_ELECTRA`, above any Heze balance.
   --
   -- So the end of the draws on the upgraded registry is the premise.
-  | ⟨.hegota, pre⟩ =>
-    PqUpgradeReady pre ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
-        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          ∀ post : BeaconState preset .pq, post.validators.data = out →
-            post.randaoMixes.elements = pre.randaoMixes.elements →
-            ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+  --
+  -- The upgrade to PQ starts from Izar, and reads the Izar state as a Heze state.
+  --
+  -- The upgrade to Izar carries the fields and draws nothing.
+  | ⟨.izar, pre⟩ => UpgradeDrawsPq (izarAsHeze pre)
   | _ => True
 
 /-- The states that the upgrades due at a slot pass through, from a given state.
@@ -259,6 +270,28 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
       (ptcSize preset fork).toNat * updated.validators.data.size < 2 ^ 64 →
       PtcDrawsEnd updated (getCurrentEpoch state + preset.MIN_SEED_LOOKAHEAD + 1)
 
+/-- The draws of the upgrade to PQ, on the Heze state that it reads, end.
+
+It needs `SLOTS_PER_EPOCH` registered validators in each epoch it draws for (spec 196f71028).
+
+Given them, the draws on the upgraded registry end. -/
+abbrev UpgradeDrawsEndPq (pre : BeaconState preset .hegota) : Prop :=
+  PqUpgradeReady pre ∧
+    ∀ delay out, computeValidators delay pre = .ok out →
+      ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
+        -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
+        --
+        -- They are active as the upgrade leaves them (spec 196f71028).
+        PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64) →
+        -- No effective balance is above the cap of the draw.
+        --
+        -- The registry holds at most `2^40` validators.
+        (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
+        out.size ≤ 2 ^ 40 →
+        ∀ post : BeaconState preset .pq, post.validators.data = out →
+          post.randaoMixes.elements = pre.randaoMixes.elements →
+          ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+
 /-- The draws of the upgrade from the fork of a state end, under the bounds that it reads.
 
 Each draw ends under the bounds that it reads. -/
@@ -308,22 +341,11 @@ def UpgradeDrawsEnd (forked : ForkedBeaconState preset) : Prop :=
   -- It needs `SLOTS_PER_EPOCH` registered validators in each of these epochs (spec 196f71028).
   --
   -- Given them, the draws on the upgraded registry end.
-  | ⟨.hegota, pre⟩ =>
-    PqUpgradeReady pre ∧
-      ∀ delay out, computeValidators delay pre = .ok out →
-        ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
-          -- `SLOTS_PER_EPOCH` registered, unslashed validators are active in the epoch.
-          --
-          -- They are active as the upgrade leaves them (spec 196f71028).
-          PqUpgradeLiveAt pre (getCurrentEpoch pre + offset.toUInt64) →
-          -- No effective balance is above the cap of the draw.
-          --
-          -- The registry holds at most `2^40` validators.
-          (∀ validator ∈ out, validator.effectiveBalance.toNat ≤ drawCap preset .pq) →
-          out.size ≤ 2 ^ 40 →
-          ∀ post : BeaconState preset .pq, post.validators.data = out →
-            post.randaoMixes.elements = pre.randaoMixes.elements →
-            ProposersDrawEnd post (getCurrentEpoch pre + offset.toUInt64)
+  --
+  -- The upgrade to PQ starts from Izar, and reads the Izar state as a Heze state.
+  --
+  -- The upgrade to Izar carries the fields and draws nothing.
+  | ⟨.izar, pre⟩ => UpgradeDrawsEndPq (izarAsHeze pre)
   | _ => True
 
 /-- The draws of a run of slots end, at each state they read.
@@ -361,7 +383,7 @@ def DrawsEnd (config : Config) (checks : SignatureChecks) (forked : ForkedBeacon
     -- The upgrade to PQ is not among them: a run reads its success from `PqUpgradesOk`.
     ∀ advanced, advanceSlot config checks reached.state = .ok advanced →
       ∀ upgrading, UpgradesPass config checks ⟨reached.fork, advanced⟩ upgrading →
-        upgradeDue config upgrading = true → upgrading.fork ≠ .hegota → UpgradeDrawsEnd upgrading
+        upgradeDue config upgrading = true → upgrading.fork ≠ .izar → UpgradeDrawsEnd upgrading
 
 /-- `DrawsEnd` with the draws of the upgrade to PQ as well.
 
@@ -470,7 +492,7 @@ theorem UpgradeDraws.drawsEnd {forked : ForkedBeaconState preset}
         (AttestingSetsWellFormed.of_lt (by decide) pre).nodup
         (AttestingSetsWellFormed.of_lt (by decide) pre).inRange
   | glamsterdam => exact draws
-  | hegota =>
+  | izar =>
     exact ⟨draws.1, fun delay out outOk offset le _ _ _ post validators mixes =>
       draws.2 delay out outOk offset le post validators mixes⟩
   | _ => trivial
