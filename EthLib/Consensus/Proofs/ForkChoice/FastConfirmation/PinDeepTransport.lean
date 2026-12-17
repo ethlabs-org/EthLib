@@ -2874,6 +2874,79 @@ theorem gatedOutsideRise_end_le_charged {g b w : ForkedBeaconState preset}
   dsimp only at slack
   omega
 
+open PinDeepJoint in
+/-- **From PQ, `gatedOutsideRise_end_le_charged` at an end of any run from an epoch's first state.**
+
+The run starts at `x`, the first state of its epoch, which keeps its bands.
+
+The end's epoch starts at `x`, or at the slot where the run enters it (`epochBlocks_eq_of_cross`).
+
+So the charge reads the run's own blocks in the end's epoch, as `Run.slashedProposerCharge` does.
+
+Each risen key is below its cap at each first state of the end's epoch that the run reaches. -/
+theorem gatedOutsideRise_end_le_charged_of_run {g x w : ForkedBeaconState preset}
+    {z : BeaconState preset .pq} (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (held : Hysteresis x.state)
+    (run : Run config checks x ⟨.pq, z⟩)
+    (ok : advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w)
+    (crossing : getCurrentEpoch z < getCurrentEpoch w.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (room : (activityFixedEpoch z).toNat < 2 ^ 64 - 1)
+    (U : Finset ValidatorIndex) (ω : ValidatorIndex → ℤ)
+    (activeOrIdle : ∀ v ∈ U, 0 < ω v → isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
+      isActiveAt z (getPreviousEpoch z) v.toNat = false)
+    (kept : ∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
+      old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1)
+    (below : ∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
+      Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
+      ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
+        effectiveAt b v.toNat < capAt b v.toNat) (T : Finset ℕ)
+    (targeted : ∀ v ∈ U, 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) →
+      0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+        if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+        else 0).sum → v.toNat ∈ T) :
+    let M := U.filter fun v => 0 < (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0)
+    let blocks := run.epochBlocks (getCurrentEpoch z)
+    ∑ v ∈ U, (if 0 < ω v then outsideRise deepUp v ⟨.pq, z⟩ w else 0) + fundingCarry w ≤
+      preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + T.card) +
+        ∑ i ∈ (blocks.map (·.1)).toFinset with (slashedFlagAt z i).getD false = true,
+          (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum) +
+        ∑ v ∈ M, ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then
+            consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum +
+        fundingCarry ⟨.pq, z⟩ + depositChurnCap config Fork.pq := by
+  dsimp only
+  have forward := currentEpoch_le_of_chainSteps run.chainSteps
+  by_cases same : getCurrentEpoch z = getCurrentEpoch x.state
+  · have bound := gatedOutsideRise_end_le_charged genesis history pq lookahead apart wf held run
+      same ok crossing delay delays room U ω activeOrIdle kept
+      (below x ⟨.nil⟩ ⟨run⟩ same.symm) T targeted
+    dsimp only at bound
+    rw [← same] at bound
+    exact bound
+  · have earlier : getCurrentEpoch x.state < getCurrentEpoch z :=
+      UInt64.lt_of_le_of_ne forward (Ne.symm same)
+    obtain ⟨m, n, pre, slot, rest, -, entering, sameN, reads⟩ :=
+      run.epochBlocks_eq_of_cross earlier
+    have toN : Run config checks x n := pre.snoc (Step.slot slot)
+    have heldN := hysteresis_of_run_slot genesis bands caps activation (history.append pre) slot
+      (slot_mod_eq_zero_of_crossing slot entering)
+    have pqN : .pq ≤ n.fork := Nat.le_trans pq (fork_le_of_chainSteps toN.chainSteps)
+    have bound := gatedOutsideRise_end_le_charged genesis (history.append toN) pqN lookahead apart
+      (Run.attestingSetsWellFormed lookahead toN wf) heldN rest sameN.symm ok crossing delay delays
+      room U ω activeOrIdle kept (below n ⟨toN⟩ ⟨rest⟩ sameN) T targeted
+    dsimp only at bound
+    rw [sameN] at bound
+    erw [reads]
+    exact bound
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
