@@ -7,6 +7,17 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Refill rises are charged once on task 512's split
+
+pq-orbit-swarm task 515. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RefillRises.lean`:
+  - `Run.slashingCredits_eq_zero`: a tail that newly slashes nothing credits nothing from slashings;
+  - `balanceChargesMinNoPartials`, `balanceChargesMin_eq_noPartials` and `Run.balanceChargesMinNoPartials_le_refill`: every recent key by credits, the fall partials out, the boundary's two extra copies observed;
+  - `refillRowMainnet`, `refillRowMainnet_noLeak`, `refillRowMainnet_fits_iff` and `refillRowMainnet_boundary_limit`: the capped W = 860 row, 534,189.860861360 ETH plus `4 · B + 2 · D`;
+  - `CoreBalanceLawMin` and `coreBalanceLawMin`: the core balance law with the charges per key;
+  - `derivedBalanceChargesMinNoPartials`, `balanceChargesMinNoPartials_le_derived`, `derivedBalanceChargesMinNoPartials_le_snoc`, `derivedBalanceChargesMinNoPartials_le_of_prefixes`, `derivedDrift_le_coreDriftJointMin`, `accountableDriftBoundPqJointMin`, `directObservedPqJointMin` and `accountable_share_direct_jointMin`: the direct share read per key.
+
 ### The capped W = 860 row with the fall partials priced
 
 pq-orbit-swarm task 514. No existing statement changes.

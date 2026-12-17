@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.BoundaryPricing
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.DirectShareJoint
+import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 
 /-!
 # Proofs: refill rises once, on task 512's exact split
@@ -38,7 +39,8 @@ theorem Run.slashingCredits_eq_zero {g x y : ForkedBeaconState preset}
   subst foundOk
   have empty : newlySlashed x y = ∅ := Finset.card_eq_zero.mp noSlashing
   -- No event newly slashes a position, since none is newly slashed from `x` to `y`.
-  have none : ∀ e ∈ events, ∀ i : Nat, (!(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
+  have none : ∀ e ∈ events, ∀ i : Nat,
+      (!(e.before.state.validators.data[i]?.map (·.slashed)).getD true &&
       (e.after.state.validators.data[i]?.map (·.slashed)).getD false) = false := by
     intro e member i
     by_contra fresh
@@ -199,5 +201,300 @@ theorem refillRowMainnet_boundary_limit :
   refine ⟨by omega, by omega, ?_⟩
   intro B
   omega
+
+/-! ## The core balance law per key -/
+
+section LawMin
+
+open DirectSafety Cryptography.Bls
+
+/-- The law of `CoreBalanceLaw`, with the balance charges per key. -/
+def CoreBalanceLawMin (checks : SignatureChecks) (balance : ForkedBeaconState preset → Nat → Nat) :
+    Prop :=
+  ∀ {g x u : ForkedBeaconState preset}
+  (shared : Run config checks g x) (tail : Run config checks x u) (high : Nat),
+  Genesis (config := config) (checks := checks) g → CapOrder preset → RingWindow preset →
+  preset.IncrementWithinUpwardBand → config.UpgradeDelayFits →
+  1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat → 2 ≤ preset.SLOTS_PER_EPOCH.toNat →
+  ∀ horizon : Epoch, AnchorRegistryRoom preset x.state horizon → high + 1 ≤ horizon.toNat →
+  ¬ LegacyKeyCollision shared.legacyKeys →
+  PqInSharedPrefix x → (getCurrentEpoch u.state).toNat ≤ high + 1 →
+    coreBalanceDrift tail ≤ balance x high + balanceChargesMin tail high
+
+/-- **The core balance law per key.**
+
+It is the law by headroom with each rise charged by `riseMinAt`, through `heldKeys_rise_le_min`. -/
+theorem coreBalanceLawMin {checks : SignatureChecks} :
+    CoreBalanceLawMin (preset := preset) (config := config) checks coreBalanceBudget := by
+  intro g x u shared tail high genesis caps ring bands delays withdrawDelay twoSlots horizon room
+    inHorizon keys upgraded within
+  classical
+  have pq : .pq ≤ x.fork := upgraded
+  have unique := shared.pubkeysDistinct_of_keys genesis keys
+  obtain ⟨events, replayed, -⟩ := shared.balanceEvents_bounded tail genesis high
+  have tailEv : tailEvents tail high = events := by
+    simp [tailEvents, replayed, Except.toOption]
+  have inH : getCurrentEpoch u.state ≤ horizon := UInt64.le_iff_toNat_le.mpr (by omega)
+  have falls := refKeys_fall_le genesis shared tail pq caps bands delays withdrawDelay twoSlots
+    ring.seedRoom unique room inH within replayed
+  have recent := heldKeys_rise_le_min genesis shared tail pq caps bands delays withdrawDelay
+    twoSlots ring.seedRoom unique room inH (recentRefKeys u.state)
+    (recentRefKeys_subset_heldRefKeys _) within replayed
+  have boundary := heldKeys_rise_le_min genesis shared tail pq caps bands delays withdrawDelay
+    twoSlots ring.seedRoom unique room inH (recentRefKeys u.state \ refKeys u.state)
+    (Finset.sdiff_subset.trans (recentRefKeys_subset_heldRefKeys _)) within replayed
+  have filtered : ∑ k ∈ (refKeys x.state).filter (¬ SlashedAt u.state ·),
+      (effectiveWeight x.state k - (minWeight tail k).getD 0) ≤
+      ∑ k ∈ refKeys x.state, (effectiveWeight x.state k - (minWeight tail k).getD 0) :=
+    Finset.sum_le_sum_of_subset (Finset.filter_subset _ _)
+  have fallSplit : ∑ k ∈ refKeys x.state, (StakeFall.penalties (keyPosition x.state k) events +
+        StakeFall.partials (keyPosition x.state k) events + StakeFall.windowTerm preset +
+          openingDeficitAt x (keyPosition x.state k)) =
+      fallChargesAt x events + StakeFall.windowTerm preset * (refKeys x.state).card +
+        openingDeficit x := by
+    simp only [Finset.sum_add_distrib, Finset.sum_const, smul_eq_mul, fallChargesAt,
+      openingDeficit]
+    ring
+  unfold coreBalanceDrift coreBalanceBudget balanceChargesMin riseChargesMin
+  rw [tailEv]
+  omega
+
+end LawMin
+
+namespace DirectSafety
+
+open Uint64 Models.Network
+
+/-! ## The observed charges per key without the fall partials -/
+
+/-- The largest charges per key without the fall partials that a tail observes. -/
+noncomputable def derivedBalanceChargesMinNoPartials {x : ForkedBeaconState preset}
+    (high : Nat) : {y : ForkedBeaconState preset} → Run config checks x y → Nat
+  | _, .nil => balanceChargesMinNoPartials (Run.nil : Run config checks x x) high
+  | y, .snoc pre step =>
+    if (getCurrentEpoch y.state).toNat ≤ high + 1 then
+      max (derivedBalanceChargesMinNoPartials high pre)
+        (balanceChargesMinNoPartials (pre.snoc step) high)
+    else derivedBalanceChargesMinNoPartials high pre
+
+/-- The charges at an in-horizon end of a tail are at most the tail's observed charges. -/
+theorem balanceChargesMinNoPartials_le_derived {x y : ForkedBeaconState preset} (high : Nat)
+    (tail : Run config checks x y) (within : (getCurrentEpoch y.state).toNat ≤ high + 1) :
+    balanceChargesMinNoPartials tail high ≤ derivedBalanceChargesMinNoPartials high tail := by
+  cases tail with
+  | nil => exact le_rfl
+  | snoc pre step =>
+    simp only [derivedBalanceChargesMinNoPartials, within, ite_true]
+    exact le_max_right _ _
+
+/-- A step keeps or raises the observed charges per key without the fall partials. -/
+theorem derivedBalanceChargesMinNoPartials_le_snoc {x m n : ForkedBeaconState preset}
+    (high : Nat) (pre : Run config checks x m) (step : Step config checks m n) :
+    derivedBalanceChargesMinNoPartials high pre ≤
+      derivedBalanceChargesMinNoPartials high (pre.snoc step) := by
+  simp only [derivedBalanceChargesMinNoPartials]
+  split
+  · exact le_max_left _ _
+  · exact le_rfl
+
+/-- **The observed charges are at most any bound on every in-horizon prefix.** -/
+theorem derivedBalanceChargesMinNoPartials_le_of_prefixes {x : ForkedBeaconState preset}
+    (high B : Nat) :
+    ∀ {y : ForkedBeaconState preset} (tail : Run config checks x y),
+      (getCurrentEpoch x.state).toNat ≤ high + 1 →
+      (∀ {u : ForkedBeaconState preset} (pre : Run config checks x u)
+        (rest : Run config checks u y), tail = pre.append rest →
+          (getCurrentEpoch u.state).toNat ≤ high + 1 → balanceChargesMinNoPartials pre high ≤ B) →
+      derivedBalanceChargesMinNoPartials high tail ≤ B
+  | _, .nil, start, each => each .nil .nil rfl start
+  | _, .snoc pre step, start, each => by
+    have prior := derivedBalanceChargesMinNoPartials_le_of_prefixes high B pre start
+      fun p r same within => each p (r.snoc step) (by rw [same]; rfl) within
+    simp only [derivedBalanceChargesMinNoPartials]
+    split
+    · exact max_le prior (each (pre.snoc step) .nil rfl ‹_›)
+    · exact prior
+
+/-! ## The direct share with the fall partials inside the departure term, per key -/
+
+/-- A tail's observed drift fits the budgets, the opening, the carry and its partial-free charges.
+
+The balance charges are read per key, through `coreBalanceLawMin`.
+
+Twice the queue entries at `x` due in the window pay the partials that `x` queued. -/
+theorem derivedDrift_le_coreDriftJointMin {balance : ForkedBeaconState preset → Nat → Nat}
+    (balances : CoreBalanceLawMin (config := config) checks balance)
+    {g x y : ForkedBeaconState preset} (shared : Run config checks g x)
+    (tail : Run config checks x y) (high : Nat)
+    (genesis : Genesis (config := config) (checks := checks) g) (caps : CapOrder preset)
+    (ring : RingWindow preset) (order : ExitChurnOrder config) (fits : RingStakeFits config preset)
+    (bands : preset.IncrementWithinUpwardBand) (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {horizon : Epoch}
+    (room : AnchorRegistryRoom preset x.state horizon) (inHorizon : high + 1 ≤ horizon.toNat)
+    (keys : ¬ LegacyKeyCollision shared.legacyKeys)
+    (upgraded : PqInSharedPrefix x) (start : (getCurrentEpoch x.state).toNat ≤ high + 1) :
+    derivedDrift high tail ≤
+      coreMembershipBudgetPq (config := config) x high + 2 * dueQueuedPartials x high +
+        balance x high + openingRotation x + 2 * pinCarryExcess (config := config) x.state +
+        derivedBalanceChargesMinNoPartials high tail := by
+  refine derivedDrift_le_of_prefixes high start
+    (fun pre => coreMembershipBudgetPq (config := config) x high + 2 * dueQueuedPartials x high +
+      balance x high + openingRotation x + 2 * pinCarryExcess (config := config) x.state +
+      derivedBalanceChargesMinNoPartials high pre)
+    (fun pre step _ =>
+      Nat.add_le_add_left (derivedBalanceChargesMinNoPartials_le_snoc high pre step) _)
+    (fun pre _ within => ?_) tail
+  -- The fall partials leave the balance charges and ride in the membership law's departure term.
+  have split := stateDrift_le_coreMembershipDrift_add pre
+  have member := coreMembershipLawPqJoint (config := config) shared pre high genesis caps ring
+    order fits twoSlots keys upgraded within
+  have balanced := balances shared pre high genesis caps ring bands delays withdrawDelay twoSlots
+    horizon room inHorizon keys upgraded within
+  have weights := balanceChargesMin_eq_noPartials pre high
+  have charged := balanceChargesMinNoPartials_le_derived high pre within
+  omega
+
+/-- **Direct accountable safety with the fall partials inside the departure term, per key.**
+
+It is `accountableDriftBoundPqJoint` with the charges read per key (`coreBalanceLawMin`).
+
+Those partials ride in the departure term, with twice the entries at `x` due by `fin(b) + 1`. -/
+theorem accountableDriftBoundPqJointMin {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint) :
+    (Models.stake (effectiveWeight x.state) (refKeys x.state) ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          2 * (coreMembershipBudgetPq (config := config) x
+              b.state.finalizedCheckpoint.epoch.toNat +
+            2 * dueQueuedPartials x b.state.finalizedCheckpoint.epoch.toNat +
+            coreBalanceBudget x b.state.finalizedCheckpoint.epoch.toNat) +
+          2 * openingRotation x + 4 * pinCarryExcess (config := config) x.state +
+          2 * max (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
+            (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat right) ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  -- A collision of the prefix's legacy keys is the bound's last alternative.
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
+  rcases accountable_safety shared left right parameters genesis (fun _ => upgraded) enoughA
+    enoughB ordered conflict with evidence | collision
+  · rcases evidence with bound | hashes
+    · -- The horizon `fin(b) + 1` does not overflow: `fin(b)` is at most `b`'s current epoch.
+      have finLe := UInt64.le_iff_toNat_le.mp
+        ((shared.append right).finalized_le_currentEpoch genesis.invariant)
+      have notFar := getCurrentEpoch_succ_lt_farFuture twoSlots b.state
+      have far : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
+      have inHorizon : b.state.finalizedCheckpoint.epoch.toNat + 1 ≤
+          (b.state.finalizedCheckpoint.epoch + 1).toNat := by
+        rw [UInt64.toNat_add, UInt64.toNat_one, Nat.mod_eq_of_lt (by omega)]
+      have onLeft := derivedDrift_le_coreDriftJointMin coreBalanceLawMin shared left _ genesis
+        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        start
+      have onRight := derivedDrift_le_coreDriftJointMin coreBalanceLawMin shared right _ genesis
+        caps window order fits bands delays withdrawDelay twoSlots room inHorizon keys upgraded
+        start
+      have chargesLe := le_max_left
+        (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat right)
+      have chargesRe := le_max_right
+        (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat left)
+        (derivedBalanceChargesMinNoPartials b.state.finalizedCheckpoint.epoch.toNat right)
+      exact .inl (.inl (by omega))
+    · exact .inl (.inr hashes)
+  · exact .inr collision
+
+/-- The observed terms of the direct reading with the fall partials inside the departure term.
+
+They are `directObservedPqJoint`'s, with the charges read per key.
+
+They add four times the queue entries at `x` due by `high + 1`, an observed term at `x`. -/
+noncomputable def directObservedPqJointMin (x : ForkedBeaconState preset) (high : Nat)
+    {a b : ForkedBeaconState preset} (left : Run config checks x a)
+    (right : Run config checks x b) : Nat :=
+  4 * windowQueuedCoreExitStake x high + 2 * openingRotation x +
+    4 * pinCarryExcess (config := config) x.state + 4 * openingDeficit x +
+    4 * dueQueuedPartials x high +
+    2 * max (derivedBalanceChargesMinNoPartials high left)
+      (derivedBalanceChargesMinNoPartials high right) +
+    slashedRefStake x.state
+
+/-- **The core total is at most three times the accountable stake and the direct charges.**
+
+It is `accountable_share_direct_joint` with the charges read per key.
+
+The W = 860 row bounds only its tail charge; its six opening observations at `x` stay. -/
+theorem accountable_share_direct_jointMin {g x a b : ForkedBeaconState preset}
+    (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
+    (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
+    (caps : CapOrder preset) (window : RingWindow preset) (order : ExitChurnOrder config)
+    (fits : RingStakeFits config preset) (bands : preset.IncrementWithinUpwardBand)
+    (delays : config.UpgradeDelayFits)
+    (withdrawDelay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (room : AnchorRegistryRoom preset x.state (b.state.finalizedCheckpoint.epoch + 1))
+    (upgraded : PqInSharedPrefix x)
+    (start : (getCurrentEpoch x.state).toNat ≤ b.state.finalizedCheckpoint.epoch.toNat + 1)
+    (enoughA : EnoughStake (shared.append left) b.state.finalizedCheckpoint.epoch.toNat)
+    (enoughB : EnoughStake (shared.append right) b.state.finalizedCheckpoint.epoch.toNat)
+    (ordered : a.state.finalizedCheckpoint.epoch ≤ b.state.finalizedCheckpoint.epoch)
+    (conflict : Conflict (shared.append left) (shared.append right)
+      a.state.finalizedCheckpoint b.state.finalizedCheckpoint)
+    {total : UInt64} (core : getTotalCoreBalance x.state upgraded = .ok total) :
+    (total.toNat ≤
+        3 * Models.stake (effectiveWeight x.state) (accountableKeys shared left right) +
+          directChargesPq config preset (windowEpochs x b.state.finalizedCheckpoint.epoch.toNat) +
+          directObservedPqJointMin (config := config) x b.state.finalizedCheckpoint.epoch.toNat left
+            right ∨
+      HashEvidence ((shared.append left).hashObjects ++ (shared.append right).hashObjects)) ∨
+    LegacyKeyCollision shared.legacyKeys := by
+  by_cases keys : LegacyKeyCollision shared.legacyKeys
+  · exact .inr keys
+  rcases accountableDriftBoundPqJointMin (config := config) (checks := checks) shared left right
+    parameters genesis caps window order fits bands delays withdrawDelay twoSlots room upgraded
+    start enoughA enoughB ordered conflict with bound | collision
+  · rcases bound with drift | hashes
+    · refine .inl (.inl ?_)
+      have unique := Run.pubkeysDistinct_of_noLegacyKeyCollision shared genesis keys
+      have totalLe := totalCore_le_refKeys upgraded unique core
+      have early : g.fork < .pq := by rw [genesis.phase0]; decide
+      -- The entry bank is at most three maximal balances from genesis.
+      have bank : coreEntryBankAt x ≤ 3 * preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat := by
+        have pq : .pq ≤ x.fork := upgraded
+        unfold coreEntryBankAt
+        simp only [pq, ↓reduceDIte]
+        exact (shared.coreEntryWithin caps genesis).le upgraded
+      -- The core holds at most `CORE_SIZE` reference keys.
+      have card := card_refKeys_le (config := config) upgraded
+        (shared.attestingSetsSized_of_lt early)
+      have cards := Nat.mul_le_mul_left (StakeFall.windowTerm preset) card
+      unfold coreMembershipBudgetPq coreBalanceBudget at drift
+      unfold directChargesPq directObservedPqJointMin
+      set W := windowEpochs x b.state.finalizedCheckpoint.epoch.toNat
+      have rates : W * (6 * pinExitChurn config preset + 4 * pinConsolidationChurn config preset) =
+          6 * (W * pinExitChurn config preset) + 4 * (W * pinConsolidationChurn config preset) := by
+        ring
+      have pair : W * (pinExitChurn config preset + pinConsolidationChurn config preset) =
+          W * pinExitChurn config preset + W * pinConsolidationChurn config preset := by ring
+      omega
+    · exact .inl (.inr hashes)
+  · exact .inr collision
+
+
+
+end DirectSafety
 
 end EthLib.Consensus
