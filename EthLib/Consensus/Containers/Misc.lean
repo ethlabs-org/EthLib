@@ -91,7 +91,7 @@ structure Validator where
   `withdrawalMaxEffectiveBalance` still reads that cap from bytes 1 and 2 of the credentials. -/
   sweepThreshold : Gwei
   /-- From PQ: `version`, the first field of the record (izar/beacon-chain.md:739–756 at
-  d0829cea3).
+  pq-orbit 9950691c4).
 
   Every rule of the spec that makes a validator sets it to zero. -/
   version : UInt8 := 0
@@ -118,7 +118,7 @@ def zeroKey : Vector UInt8 36 := Vector.replicate 36 0
 def activeFieldsPq : List Bool := List.replicate 11 true
 
 /-- From PQ: the progressive container of eleven fields (izar/beacon-chain.md:739–756 at
-d0829cea3).
+pq-orbit 9950691c4).
 
 The version comes first, then the XMSS key in place of the BLS key, then the VRF root.
 
@@ -126,7 +126,9 @@ The credentials keep all 32 bytes, and the sweep threshold is in Gwei.
 
 The 48-byte key field reads back as the request form of the XMSS key.
 
-The XMSS key and the VRF root still have 36 bytes, where the spec has `Bytes40` (#454). -/
+The XMSS key and the VRF root still have 36 bytes, where the spec has `Bytes40`.
+
+The move to 40 bytes waits on pq-orbit-swarm task 454. -/
 @[instance_reducible] def sszPq : SszType Validator :=
   .progressiveContainer activeFieldsPq
     ["version", "pubkey", "vrf_root", "withdrawal_credentials", "sweep_threshold",
