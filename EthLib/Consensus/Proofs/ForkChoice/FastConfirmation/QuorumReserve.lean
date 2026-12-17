@@ -2184,11 +2184,9 @@ It bounds the carry at the split together with the slack of `pinDepartedRise`.
 
 It adds the consolidations that land before the call's epoch end, `pinConsolidationInflow`.
 
-A's share `3` reads them at the call's epoch, B's share `6` one epoch later.
+Their coefficient `3 + 6` is A's and B's rise maxima at one end (`PinDeepGeneric.riseShared_le`).
 
-B's run ends at `counted`, at most one epoch after the call, so its last end can process more.
-
-Each charged entry's target can also round up by one upward band, at the same coefficient.
+Each charged entry's target can also round up by one upward band, at the same `3 + 6`.
 
 The outer `max` keeps the call's own quorum reserve. -/
 def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconState preset fork) :
@@ -2205,10 +2203,8 @@ def pinDeepAllowance (config : Config) (state ancestor finalizedState : BeaconSt
     pinDepartedRise config preset (pinDepth state finalizedState) +
     5 * (pinDepth state finalizedState - 1) * (pinCallParts config state finalizedState).falls +
     (3 + 6) * pinDepositCarry finalizedState +
-    3 * (pinConsolidationInflow 1 state finalizedState +
-      preset.upwardBand * pinInflowEntryCount state finalizedState) +
-    6 * (pinConsolidationInflowAt (getCurrentEpoch state + 1) 1 finalizedState +
-      preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch state + 1) finalizedState) +
+    pinConsolidationInflow (3 + 6) state finalizedState +
+    (3 + 6) * preset.upwardBand * pinInflowEntryCount state finalizedState +
     (12 + 5) * pinFinIdleFalls state finalizedState
 
 /-- The reserve of a call for a counting state that may be on another branch.

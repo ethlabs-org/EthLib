@@ -105,69 +105,6 @@ def pinInflowEntryCount (state finalizedState : BeaconState preset fork) : ℕ :
       (finalizedState.pendingConsolidations electra).data.toList).length
   else 0
 
-/-- Whether an entry's source is unslashed at `fin` and withdrawable by an explicit `cutoff`. -/
-def pinInflowDueAt (cutoff : Epoch) (finalizedState : BeaconState preset fork)
-    (c : PendingConsolidation) : Bool :=
-  (finalizedState.validators.data[c.sourceIndex.toNat]?).any fun v =>
-    !v.slashed && decide (v.withdrawableEpoch ≤ cutoff)
-
-/-- `pinConsolidationInflow` at an explicit `cutoff` in place of the call's epoch. -/
-def pinConsolidationInflowAt (cutoff : Epoch) (coeff : ℕ)
-    (finalizedState : BeaconState preset fork) : ℕ :=
-  if electra : .pectra ≤ fork then
-    coeff * (((finalizedState.pendingConsolidations electra).data.toList.filter
-      (pinInflowDueAt cutoff finalizedState)).map
-        fun c => pinInflowMass finalizedState c.sourceIndex.toNat).sum
-  else 0
-
-/-- `pinInflowEntryCount` at an explicit `cutoff` in place of the call's epoch. -/
-def pinInflowEntryCountAt (cutoff : Epoch) (finalizedState : BeaconState preset fork) : ℕ :=
-  if electra : .pectra ≤ fork then
-    ((finalizedState.pendingConsolidations electra).data.toList.filter
-      (pinInflowDueAt cutoff finalizedState)).length
-  else 0
-
-/-- The charge at the call's state is the charge at the call's epoch. -/
-theorem pinConsolidationInflow_eq_at (coeff : ℕ) (state finalizedState : BeaconState preset fork) :
-    pinConsolidationInflow coeff state finalizedState =
-      pinConsolidationInflowAt (getCurrentEpoch state) coeff finalizedState := rfl
-
-/-- The count at the call's state is the count at the call's epoch. -/
-theorem pinInflowEntryCount_eq_at (state finalizedState : BeaconState preset fork) :
-    pinInflowEntryCount state finalizedState =
-      pinInflowEntryCountAt (getCurrentEpoch state) finalizedState := rfl
-
-/-- A later cutoff charges at least the entries of an earlier one. -/
-private theorem filter_due_sublist {a b : Epoch} (le : a ≤ b)
-    (finalizedState : BeaconState preset fork) (queue : List PendingConsolidation) :
-    (queue.filter (pinInflowDueAt a finalizedState)).Sublist
-      (queue.filter (pinInflowDueAt b finalizedState)) :=
-  List.monotone_filter_right _ fun c due => by
-    simp only [pinInflowDueAt, Option.any_eq_true, Bool.and_eq_true, Bool.not_eq_true',
-      decide_eq_true_eq] at due ⊢
-    obtain ⟨v, found, clean, early⟩ := due
-    exact ⟨v, found, clean, UInt64.le_trans early le⟩
-
-/-- A later cutoff charges at least as much. -/
-theorem pinConsolidationInflowAt_mono {a b : Epoch} (le : a ≤ b) (coeff : ℕ)
-    (finalizedState : BeaconState preset fork) :
-    pinConsolidationInflowAt a coeff finalizedState ≤
-      pinConsolidationInflowAt b coeff finalizedState := by
-  unfold pinConsolidationInflowAt
-  split
-  · exact Nat.mul_le_mul_left _
-      (((filter_due_sublist le finalizedState _).map _).sum_le_sum fun _ _ => Nat.zero_le _)
-  · exact le_rfl
-
-/-- A later cutoff counts at least as many entries. -/
-theorem pinInflowEntryCountAt_mono {a b : Epoch} (le : a ≤ b)
-    (finalizedState : BeaconState preset fork) :
-    pinInflowEntryCountAt a finalizedState ≤ pinInflowEntryCountAt b finalizedState := by
-  unfold pinInflowEntryCountAt
-  split
-  · exact (filter_due_sublist le finalizedState _).length_le
-  · exact le_rfl
-
 /-- The charge at coefficient `0` is `0`: the shallow pin at depth 2 charges nothing. -/
 theorem pinConsolidationInflow_zero (state finalizedState : BeaconState preset fork) :
     pinConsolidationInflow 0 state finalizedState = 0 := by

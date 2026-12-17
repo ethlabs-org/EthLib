@@ -2611,11 +2611,13 @@ So the blocks of that epoch before the split count too.
 
 The producer gets them from `boundary_crossing_of_run` on the run from genesis to the split.
 
-B's last end can process a source withdrawable at the call's next epoch (obligation (a)).
+Open obligation (a): B's last end can process a source withdrawable at the call's next epoch.
 
-So A's three shares read the cutoff at the call, and B's six read it at `counted`.
+`pinInflowCutoff` is the call's epoch, for both the mass and the count.
 
-C2 proves it from per-end premises (`pinDeepOutsideRiseWithin_of_ends`); task 517 takes it. -/
+Unless such a target has no positive B weight, B's share needs a cutoff one epoch later.
+
+It is open on this branch; pq-orbit-swarm task 350 proves it (C2), and task 517 takes it. -/
 def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork) (g : ForkedBeaconState preset)
     (b split pulled counted fin : BeaconState preset fork) (voters : Finset ValidatorIndex)
     (updatesA updatesB : List (BeaconState preset fork))
@@ -2631,10 +2633,8 @@ def PinDeepOutsideRiseWithin {fork : Fork} (pq : .pq ≤ fork) (g : ForkedBeacon
       updatesB, (((if 0 < riseWeightB pq counted voters updatesB v (getCurrentEpoch z.state).toNat
         then outsideRise deepUp v z w else 0) : ℕ) : ℤ)) ≤
     ((pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin +
-      3 * (pinConsolidationInflow 1 pulled fin +
-        preset.upwardBand * pinInflowEntryCount pulled fin) +
-      6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin +
-        preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch counted) fin) +
+      pinConsolidationInflow (3 + 6) pulled fin +
+      (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin +
       (3 + 6) * ((toSplit.append runA).slashedProposerCharge +
         (toSplit.append runB).slashedProposerCharge) : ℕ) : ℤ)
 
@@ -3656,8 +3656,7 @@ theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
     (inflowA : runA.crossSum (fun m l => preset.upwardBand * (TA m).card + IA m l) ≤
       pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin)
     (inflowB : runB.crossSum (fun m l => preset.upwardBand * (TB m).card + IB m l) ≤
-      pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin +
-        preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch counted) fin) :
+      pinConsolidationInflow 1 pulled fin + preset.upwardBand * pinInflowEntryCount pulled fin) :
     PinDeepOutsideRiseWithin (config := config) (checks := checks) pq g b split pulled counted fin
       voters updatesA updatesB toSplit runA runB := by
   intro start same
@@ -3682,7 +3681,8 @@ theorem pinDeepOutsideRiseWithin_of_ends (window : RingWindow preset)
       toSplit.crossSum f = 0 := fun f => toSplit.crossSum_eq_zero_of_same_epoch same.symm f
   simp only [Run.crossSum_append, noEnds, Nat.zero_add] at departedA departedB
   simp only [← Nat.cast_sum]
-  rw [Run.endAmount_eq_crossSum, Run.endAmount_eq_crossSum]
+  rw [Run.endAmount_eq_crossSum, Run.endAmount_eq_crossSum,
+    pinConsolidationInflow_eq_mul (3 + 6)]
   unfold pinDepartedRise
   zify at departedA departedB inflowA inflowB
   push_cast
