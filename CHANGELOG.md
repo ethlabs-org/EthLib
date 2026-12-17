@@ -7,6 +7,16 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### The rise side priced per key
+
+pq-orbit-swarm task 505. No existing statement changes.
+
+- New module `Proofs/AccountableSafetyPq/RiseMinPerKey.lean`:
+  - `window_rise_of_excess`, `position_rise_excess`, `creditRiseAt` and `key_rise_credit`: from PQ a key held at `u`, present at `x` or not, rises from its least held price by at most its credits, a window term, its opening surplus and its conversion excess, with no cap allowance.
+  - `riseMinAt`, `riseMinAt_le_capRise`, `riseMinAt_le_cap`, `key_rise_min`, `heldKeys_rise_le_min`, `riseChargesMin`, `balanceChargesMin` and `balanceChargesMin_le`: the rise charge per key, the smaller form.
+  - `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` and `conversionExcess_eq_zero_of_max`: the sibling of task 499's headline, with the keys `C` by credits.
+  - Rows: `rewardRowMainnet`, `perKeyMinRowMainnet`, `perKeyMinRow_zero`, `depositChurnCap_pq_mainnet`, `perKeyMinRow_noGain_mainnet`, `rewardRowMainnet_values` and `flagRowMainnet_rest_values`; the sensitivity rows `perKeyMinRowSensitivity_mainnet` and `perKeyMinCrossoverSensitivity_mainnet` assume the pools at 0.
+
 ### A cap rise gains a key no more than its credits
 
 pq-orbit-swarm task 500. No existing statement changes.

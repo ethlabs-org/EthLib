@@ -9,6 +9,57 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The rise side priced per key gains no tolerance on the capped ring (pq-orbit-swarm task 505)
+
+**Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 499's headline, which is unchanged; not witnessed. Its rows give no tolerance gain over task 499 on the capped ring: 253 / 358 / 506 / 860 epochs, 11.6%.**
+Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
+`Proofs/AccountableSafetyPq/RiseMinPerKey.lean` (new) charges each recent key the smaller of its credit form and its headroom form.
+
+### The credit form needs no cap allowance
+
+Task 494's credit form (`key_rise`) charges a key whose cap rises `min (capAt u − capAt x) (effectiveAt u)`, up to 1,792 ETH a key.
+`window_rise_of_excess` and `position_rise_excess` charge the conversion excess in its place. At a cap that changes, the cap before it is the activation balance (`capAt_eq_min_of_rise`), and task 457's `actualBalanceAt_le_of_converted` bounds the balance after it.
+`key_rise_credit` proves that a key held at `u` rises from its least held price by at most `creditRiseAt`: its credits, a window term, its opening surplus at `x` and its conversion excess.
+It starts at the least-price state, so it holds for keys absent at `x` too.
+
+### The headline
+
+- `riseMinAt` is the smaller of task 500's `riseCapRiseAt` and `creditRiseAt`, so it is at most `riseCapRiseAt` and task 494's `riseCapAt` (`riseMinAt_le_capRise`, `riseMinAt_le_cap`). `key_rise_min` proves it bounds a key's rise.
+- `balanceChargesMin` is `balanceChargesCapRise` with `riseMinAt`; `balanceChargesMin_le` compares it with task 500's charge.
+- `Run.balanceChargesMin_le_perKey` takes any set `C` of recent keys at `u`. Keys outside `C` pay task 499's headroom form, with their own penalties and the flag price; keys in `C` pay `creditRiseAt`. With `C` empty it is task 499's bound. It keeps task 499's step that charges the boundary keys among all recent keys, which gives the rise weight 3.
+- `Run.creditRises_le_sources` splits the credits of `C` by source: their reward and deposit credits, and the whole slashing and consolidation pools. `conversionExcess_eq_zero_of_max` proves the conversion excess 0 for a key at the compounding cap at `x`.
+
+### There is no per-key deposit bound, so the credit form never wins
+
+Deposit churn is one global counter: `process_pending_deposits` counts top-ups and new deposits together.
+So the deposit credits of `C` are bounded only as one pool (`Run.depositCredits_le`): the carry at `x` and 256 ETH an epoch, 220,160 ETH over W = 860.
+At the rise weight 3, twice that is 1,320,960 ETH, above the 809,778 ETH room by itself.
+`perKeyMinRow_noGain_mainnet` decides it: with any `c ≥ 1` keys by credits, at any leak and whatever the other charges, twice `perKeyMinRowMainnet` exceeds the room once `D` holds the deposit pool.
+So the best choice is `C` empty, and the rows are task 499's (`perKeyMinRow_zero`, `perKeyRow_mainnet`, `perKeyCrossover_mainnet`).
+
+| row | twice the per-key price fits | room (ETH) |
+|---|---|---|
+| no leak epoch | at 210,031 ETH | 809,778 ✓ |
+| every key misses (7,168 and 14,336) | up to a 253-epoch leak, not 254 | 809,778 |
+| half miss (3,584 and 7,168) | up to 358 epochs, not 359 | 809,778 |
+| a quarter miss (1,792 and 3,584) | up to 506 epochs, not 507 | 809,778 |
+| a tenth miss (717 and 1,434) | through a window-long leak of 860 epochs | 809,778 ✓ |
+| 829 and 1,658 miss (11.57%) | through a window-long leak; not with 830 and 1,659 | 809,778 |
+| any `c ≥ 1` keys by credits | never: the deposit pool alone exceeds the room | 809,778 |
+
+Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, and on no newly slashed key, as in task 499.
+Whether a lower rise weight changes this is the question of pq-orbit-swarm task 512.
+
+### Sensitivity, not a bound: the pools priced per key at 0
+
+This shows what the method would reach if the deposit, consolidation and slashing pools and the block rewards were priced per key at 0 for the keys by credits. They are not, so it is not a bound.
+Every missing recent key is by credits and pays one epoch's reward price per epoch (`rewardRowMainnet`), with the orbit at the cap.
+`perKeyMinRowSensitivity_mainnet` decides 488 / 705 / 860 / 860 epochs with every key, a half, a quarter or a tenth missing.
+`perKeyMinCrossoverSensitivity_mainnet` decides a window-long leak with 3,124 reference and 6,248 recent keys missing (43.6%), and not with 3,125 and 6,250.
+The earlier estimate of about 827 epochs charged only the reference keys' falls and gave the deposit pool no rise charge, so it does not survive.
+
+No arithmetic row changes. Old → new: no existing statement changes.
+
 ## A cap rise gains a key no more than its credits (pq-orbit-swarm task 500)
 
 **Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 494's headline, which is unchanged; not witnessed.**
@@ -1933,6 +1984,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Honest core quorum for light cores](#the-honest-core-quorum-for-light-cores-reads-the-excluded-stake-at-the-source-pq-orbit-swarm-task-458) (pq-orbit-swarm task 458) | `quorum_of_genesis_top` | not yet witnessed; `subsetRises` and `F` are open premises (pq-orbit-swarm task 457); `light_core_mainnet`, `light_core_6144` and `mixed_core_mainnet` check arithmetic only; on minimal `genesisTop_margin_needs` and `xLevel_counts` rule out a light kernel-scale witness, and a constructed state, not a run from genesis, leaves `genesis` / `shared` open; `QuorumWitnessChecks` is a consistency witness on a two-constant change of minimal: premises checked on one run's states, conclusions checked directly; universal premises (`subsetRises`, `falls`, `bounded`, `count`, `churns`) not witnessed; steps by compiled evaluation only; a constructed state, not a run from genesis (pq-orbit-swarm task 465) |
 | [Honest core quorum, movement once](#the-honest-core-quorum-charges-each-members-movement-once-pq-orbit-swarm-task-471) (pq-orbit-swarm task 471) | `quorum_of_genesis_band`, `quorum_two_epochs_band`, `quorum_next_epoch_band` | not yet witnessed; `moves` is an open premise (the band and the members' balance changes, task 459); `table` and `coefficients` check arithmetic only |
 | [Cap rise by credits](#a-cap-rise-gains-a-key-no-more-than-its-credits-pq-orbit-swarm-task-500) (pq-orbit-swarm task 500) | `effectiveAt_le_of_capRise`, `key_rise_capRise`, `Run.balanceChargesCapRise_le_priced`, `capRiseChargesOf_eq_zero` | not yet witnessed; no new premise beyond task 494's headline |
+| [Rise side per key](#the-rise-side-priced-per-key-gains-no-tolerance-on-the-capped-ring-pq-orbit-swarm-task-505) (pq-orbit-swarm task 505) | `key_rise_credit`, `key_rise_min`, `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` | not yet witnessed; no new premise beyond task 499's headline; `perKeyMinRow_noGain_mainnet` checks arithmetic only, and the sensitivity rows assume the pools at 0 |
 | [Honest core quorum, movement along the run](#the-band-form-of-the-honest-core-quorum-reads-its-movement-along-the-run-pq-orbit-swarm-task-497) (pq-orbit-swarm task 497) | `quorum_of_genesis_band_sums`, `quorum_next_epoch_charged`, `quorum_two_epochs_charged` | not yet witnessed; `CreditsWithin` and `PartialsWithin` are open premises, not produced by pq-orbit-swarm task 494; `sources`, `table` and `table_492` check arithmetic only |
 | [Core balance law](#the-core-balance-law-holds-from-pq-with-its-tail-charges-observed-pq-orbit-swarm-task-381) (pq-orbit-swarm task 381) | `coreBalanceLaw`, `accountableDriftBoundPq_of_membership` | not yet witnessed; the witness is a follow-up under pq-orbit-swarm task 438. `OpeningSurplusControl` evaluates one surplus at a constructed state, not the law's premises |
 | [Weak subjectivity period at PQ](#the-weak-subjectivity-period-at-pq-is-covered-over-its-churn-epochs-pq-orbit-swarm-task-415) (pq-orbit-swarm task 415) | `accountable_safety_of_wsPeriodPq`, `accountable_share_direct` | not yet witnessed; the premises are those of `accountableDriftBoundPq`, with the period computed at `x` for the first. `wsHeavyOrbit_control`, `directShare_mainnet`, `directShare_fullPeriod_mainnet` and `periodShare_mainnet` check arithmetic only, and the `pq-ws-period` known answers evaluate the period, not the premises |
