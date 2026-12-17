@@ -1854,4 +1854,54 @@ theorem gated_endAmount_le_crossSum {fin state : BeaconState preset .pq}
   exact_mod_cast (by omega : run.crossSum (fun z w => ∑ v ∈ keys, gatedIdleFall v z w) ≤
     pinFinIdleFalls state fin + ∑ v ∈ keys, (fromFin.append run).crossSum (finIdleFall fin v))
 
+open PinDeepJoint in
+/-- **A key that branch A selects at an epoch is active at the call later, and unslashed there.**
+
+Its positive fall weight gives a later activity (`activeLater_of_fallWeightA_pos`).
+
+It also gives a held key (`held_of_fallWeightA_pos`), which `cleanA` leaves unslashed. -/
+theorem selFacts_of_fallWeightA (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (toPulled : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩)
+    (wf : AttestingSetsWellFormed pulled) {voters : Finset ValidatorIndex}
+    (cleanA : ∀ v, PinRunHeld config checks pq split pulled v →
+      (slashedFlagAt pulled v.toNat).getD false = false)
+    (U : Finset ValidatorIndex) :
+    ∀ v ∈ U, ∀ E, decide (0 < fallWeightA config pq pulled voters updates v E) = true →
+      (∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt pulled t v.toNat = true) ∧
+        (slashedFlagAt pulled v.toNat).getD false = false := by
+  intro v _ E chosen
+  have pos := of_decide_eq_true chosen
+  exact ⟨activeLater_of_fallWeightA_pos window twoSlots genesis pre branch wf pos,
+    cleanA v (held_of_fallWeightA_pos window twoSlots pre branch toPulled pos)⟩
+
+open PinDeepJoint in
+/-- **A key that branch B selects at an epoch is active at the count later, and unslashed there.**
+
+Its positive fall weight gives a later activity (`activeLater_of_fallWeightB_pos`).
+
+It also gives a held key (`held_of_fallWeightB_pos`), which `cleanB` leaves unslashed. -/
+theorem selFacts_of_fallWeightB (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (toCounted : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩)
+    (wf : AttestingSetsWellFormed counted) {voters : Finset ValidatorIndex}
+    (cleanB : ∀ v, PinRunHeld config checks pq split counted v →
+      (slashedFlagAt counted v.toNat).getD false = false)
+    (U : Finset ValidatorIndex) :
+    ∀ v ∈ U, ∀ E, decide (0 < fallWeightB config pq counted voters updates v E) = true →
+      (∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt counted t v.toNat = true) ∧
+        (slashedFlagAt counted v.toNat).getD false = false := by
+  intro v _ E chosen
+  have pos := of_decide_eq_true chosen
+  exact ⟨activeLater_of_fallWeightB_pos window twoSlots genesis pre branch wf pos,
+    cleanB v (held_of_fallWeightB_pos window twoSlots pre branch toCounted pos)⟩
+
 end EthLib.Consensus.Models.Network
