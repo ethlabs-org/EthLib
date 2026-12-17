@@ -318,7 +318,7 @@ private theorem funding_withdrawal_request {fork : Fork} {a b : BeaconState pres
 /-- From PQ an exit request by registered key keeps the balances and does not raise the potential.
 -/
 private theorem funding_exit_request {fork : Fork} {a b : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest} (matched : BalancesMatch a)
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest} (matched : BalancesMatch a)
     (ok : processVoluntaryExitRequest config a pq request = .ok b) :
     BalancesMatch b ∧ fundingPotential b (fundingSources b ++ extra) ≤
       fundingPotential a (fundingSources a ++ extra) := by

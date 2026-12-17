@@ -169,20 +169,17 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
   · obtain ⟨_, upgraded, rfl⟩ := ok
     obtain rfl := upgradeToHeze_ok_iff.mp upgraded
     rfl
-  · obtain ⟨_, upgraded, rfl⟩ := ok
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    rfl
-  -- PQ copies the carry of the Izar state, read as a Heze state, into its first state.
+  -- Izar copies the carry of the Heze state into its first state.
   --
-  -- The filter and the attesting sets leave it alone.
+  -- The filter leaves it alone.
   · obtain ⟨_, upgraded, rfl⟩ := ok
-    replace upgraded := upgradeToPq_merged upgraded
+    replace upgraded := upgradeToIzar_merged upgraded
     obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgraded
     subst midPost
     obtain ⟨_, _, _, _, _, _, rfl⟩ := removeUnfinalizedPqRegistrations_shape merge
-    replace upgraded := upgradeToPqMerged_redraw upgraded
+    replace upgraded := upgradeToIzarMerged_redraw upgraded
     obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToPqMergedLookahead at upgraded
+    unfold upgradeToIzarMergedLookahead at upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
     obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
@@ -192,14 +189,15 @@ private theorem kept_upgradeNext {s : ForkedBeaconState preset}
     simp only [pure, Except.pure, bind, Except.bind] at upgraded
     split at upgraded
     · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
     simp only [Except.ok.injEq] at upgraded
     subst upgraded
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    rw [upgradeAttestingSets_frame setsOk]
     rfl
+  -- PQ copies the carry of the Izar state into its first state.
+  · obtain ⟨_, upgraded, rfl⟩ := ok
+    have carried := (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    simp only [show Fork.pectra ≤ .pq from by decide, show Fork.pectra ≤ .izar from by decide,
+      ↓reduceDIte]
+    rw [carried]
 
 /-- The upgrades of a slot keep the deposit carry, at every fork. -/
 theorem depositCarry_processUpgrades {s t : ForkedBeaconState preset}

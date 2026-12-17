@@ -1838,7 +1838,7 @@ private theorem intervalLoss_sites_block {fork : Fork} {s : BeaconState preset f
 
 /-- From PQ an exit request keeps the sites, the effective balances and the caps. -/
 private theorem intervalLoss_exitRequest_step {fork : Fork} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     intervalLoss_SiteStep (config := config) ⟨fork, s⟩ ⟨fork, t⟩ ∧ intervalLoss_KeepStep s t :=
   ⟨.of_frame_pre (fun early => absurd pq (Nat.not_le_of_lt early))

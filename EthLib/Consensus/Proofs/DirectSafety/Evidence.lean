@@ -228,10 +228,10 @@ private theorem keep {after : BeaconState preset fork} (_ : BlockFrame state aft
     (same : after.validators = state.validators) : SlashedKept state after :=
   of_validators (congrArg (·.data) same)
 
-/-- From PQ, an exit request by an XMSS key keeps the keys and the slashed flags.
+/-- From Izar, an exit request by an XMSS key keeps the keys and the slashed flags.
 
 It keeps the state or starts an ordinary exit. -/
-private theorem voluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+private theorem voluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     SlashedKept state after := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exit⟩

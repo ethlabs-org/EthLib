@@ -690,11 +690,11 @@ theorem requestPartialWithdrawal_potential {s t : BeaconState preset fork}
   · cases ok
     exact ⟨rfl, rfl⟩
 
-/-- From PQ, an exit request keeps the state or starts an exit.
+/-- From Izar, an exit request keeps the state or starts an exit.
 
 Neither raises the potential. -/
 theorem potentialRise_voluntaryExitRequest {epoch : Nat} {s t : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+    {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     PotentialRise epoch 0 s t := by

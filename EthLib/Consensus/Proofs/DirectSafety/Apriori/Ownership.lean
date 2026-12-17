@@ -1209,8 +1209,8 @@ private theorem exitsFall_processWithdrawalRequest {electra : .pectra ≤ fork}
   · exact .of_lifecycle (registryLifecycle_initiateValidatorExit exited)
   · exact .of_lifecycle (.of_data (congrArg (·.data) (requestPartialWithdrawal_kept withdrawn).1))
 
-/-- From PQ, an exit request keeps the state or starts an exit. -/
-private theorem exitsFall_processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- From Izar, an exit request keeps the state or starts an exit. -/
+private theorem exitsFall_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     ExitsFall state after := by

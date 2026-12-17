@@ -235,7 +235,7 @@ private theorem marksKept_processValidatorPreregistrationRequest {pq : .izar ≤
     | (cases computed; done)
     | (cases computed; exact MarksKept.of_data)
 
-/-- A PQ voluntary exit request keeps the marks. -/
+/-- From Izar, a voluntary exit request keeps the marks. -/
 theorem marksKept_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :

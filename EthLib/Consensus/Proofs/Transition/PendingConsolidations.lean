@@ -368,8 +368,8 @@ private theorem withdrawalRequest {electra : .pectra ≤ fork} {request : Withdr
   · exact exit exited
   · exact partialWithdrawal withdrawn
 
-/-- From PQ, an exit request of the parent payload keeps the state or starts an exit. -/
-private theorem voluntaryRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+/-- From Izar, an exit request of the parent payload keeps the state or starts an exit. -/
+private theorem voluntaryRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     QueueKept state after := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
@@ -1334,8 +1334,8 @@ private theorem withdrawalRequest {electra : .pectra ≤ fork} {request : Withdr
       (WithdrawalKept.exit exited)
   · exact of_data (congrArg (·.data) (requestPartialWithdrawal_kept withdrawn).1)
 
-/-- From PQ, an exit request of the parent payload keeps the state or starts an exit. -/
-private theorem voluntaryRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+/-- From Izar, an exit request of the parent payload keeps the state or starts an exit. -/
+private theorem voluntaryRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     SourcesKept state after ∧ after.slot = state.slot := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
@@ -3299,7 +3299,7 @@ private theorem appendStep_processWithdrawalRequest {electra : .pectra ≤ f}
     (activatedLifecycle_processWithdrawalRequest ok)
     (fun _ => SamePendingQueue.withdrawalRequest ok)
 
-/-- From PQ, an exit request of the parent payload keeps the state or starts an exit. -/
+/-- From Izar, an exit request of the parent payload keeps the state or starts an exit. -/
 private theorem appendStep_processVoluntaryExitRequest {pq : .pq ≤ f}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) : AppendStep s t := by

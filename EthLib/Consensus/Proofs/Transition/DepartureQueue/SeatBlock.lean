@@ -274,7 +274,7 @@ private theorem IndexedPqExitSites.withdrawalRequest {fork : Fork} (electra : .p
     (sameSizes_processWithdrawalRequest ok).1.trans_le indexable⟩
 
 /-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
-private theorem IndexedPqExitSites.exitRequest {fork : Fork} (pq : .pq ≤ fork)
+private theorem IndexedPqExitSites.exitRequest {fork : Fork} (pq : .izar ≤ fork)
     (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     IndexedPqExitSites config electra s t := by

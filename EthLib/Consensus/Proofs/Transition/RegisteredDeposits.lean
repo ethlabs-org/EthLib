@@ -398,7 +398,7 @@ private theorem Kept.processExecutionRequests {body : BeaconBlockBody preset for
       (Kept.foldlM (fun _ _ _ _ ok => .processConsolidationRequest ok) consolidationsOk)
 
 /-- From PQ, an exit that a payload requests by an XMSS key keeps the keys and the queue. -/
-private theorem Kept.processVoluntaryExitRequest {pq : .pq ≤ fork}
+private theorem Kept.processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest} {state after : BeaconState preset fork}
     (computed : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
     Kept config checks inputs state after := by

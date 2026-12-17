@@ -887,7 +887,7 @@ private theorem Fixed.calm {a b : BeaconState preset fork} (fixed : Fixed a b) :
   ⟨fixed.rise, fixed.2.2.2⟩
 
 /-- From PQ, a voluntary exit request exits a validator or does nothing. -/
-private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .pq ≤ fork}
+private theorem fixed_voluntaryExitRequest {s t : BeaconState preset fork} {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) : Fixed s t := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩

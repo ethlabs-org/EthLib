@@ -219,7 +219,7 @@ private theorem IndexedPqPartialSites.consolidationRequest {fork : Fork}
   exact .nil _ _
 
 /-- A voluntary exit request of a parent payload keeps the state or initiates an exit. -/
-private theorem IndexedPqPartialSites.exitRequest {fork : Fork} (pq : .pq ≤ fork)
+private theorem IndexedPqPartialSites.exitRequest {fork : Fork} (pq : .izar ≤ fork)
     (electra : .pectra ≤ fork) {s t : BeaconState preset fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :
     IndexedPqPartialSites config electra s t := by

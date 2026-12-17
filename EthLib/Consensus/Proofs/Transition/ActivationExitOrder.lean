@@ -911,8 +911,8 @@ private theorem processWithdrawalRequest {electra : .pectra ≤ fork} {request :
       (frame_requestPartialWithdrawal inside ok).finalized
       (frame_requestPartialWithdrawal inside ok).slot
 
-/-- From PQ, an exit request by the XMSS key of a validator. -/
-private theorem processVoluntaryExitRequest {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+/-- From Izar, an exit request by the XMSS key of a validator. -/
+private theorem processVoluntaryExitRequest {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : Consensus.processVoluntaryExitRequest config state pq request = .ok after) :
     Kept config state after := by
   rcases processVoluntaryExitRequest_exits ok with rfl | ⟨_, _, read, canOk, exited⟩

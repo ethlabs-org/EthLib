@@ -94,8 +94,8 @@ private theorem withdrawalRequest_reached {electra : .pectra ≤ fork} {request 
   · exact .of_frame frame (registryLifecycle_initiateValidatorExit exited)
   · exact .of_frame frame (registryLifecycle_requestPartialWithdrawal' withdrawn)
 
-/-- A PQ voluntary exit request keeps the state or starts an exit. -/
-private theorem voluntaryExitRequest_reached {pq : .pq ≤ fork} {request : VoluntaryExitRequest}
+/-- From Izar, a voluntary exit request keeps the state or starts an exit. -/
+private theorem voluntaryExitRequest_reached {pq : .izar ≤ fork} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config state pq request = .ok after) :
     SlotReached state after := by
   rcases processVoluntaryExitRequest_cases ok with rfl | ⟨_, exited⟩
@@ -238,29 +238,35 @@ theorem upgradeToIzar_reachedExitsKept {pre : BeaconState preset .hegota}
 
 /-- An upgrade keeps the slot and each reached exit epoch.
 
-Before PQ it keeps every assigned epoch.
+Before Izar it keeps every assigned epoch.
 
-The upgrade to Izar moves an exit epoch only down to the current epoch. -/
+The upgrade to Izar moves an exit epoch only down to the current epoch.
+
+The upgrade to PQ carries the registry. -/
 theorem upgradeNext_reachedExitsKept {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (computed : upgradeNext config checks pre = .ok post) :
     ReachedExitsKeptAcross pre post.val := by
   have slot := (upgradeFrame_upgradeNext computed).slot
   refine ⟨Nat.le_of_eq (by rw [slot]), ?_⟩
-  by_cases beforePq : post.val.fork < .pq
+  by_cases beforePq : post.val.fork < .izar
   · have life := registryLifecycle_upgradeNext computed beforePq
     intro index validator found set _
     obtain ⟨later, laterFound, kept⟩ := life.validators index validator found
     exact ⟨later, laterFound, kept.exitEpoch set⟩
-  -- Only the upgrade from Izar reaches PQ.
+  -- Only the upgrade from Heze rewrites the registry, and the upgrade from Izar carries it.
   obtain ⟨fork, state⟩ := pre
   cases fork <;>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at computed
-  case izar =>
+  case hegota =>
     obtain ⟨_, upgraded, rfl⟩ := computed
     intro index validator found _ reached
     exact upgradeToIzar_reachedExitsKept upgraded index validator found reached
+  case izar =>
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    intro index validator found _ _
+    exact ⟨validator, by rw [(upgradeToPq_carry upgraded).1]; exact found, rfl⟩
   all_goals
     obtain ⟨_, _, rfl⟩ := computed
     exact (beforePq (by dsimp only; decide)).elim

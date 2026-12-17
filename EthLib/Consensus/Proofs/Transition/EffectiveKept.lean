@@ -583,7 +583,7 @@ theorem effectiveKept_withdrawalRequest {f : Fork} {s t : BeaconState preset f}
   · exact effectiveKept_exit exited
   · exact effectiveKept_partial withdrawn
 
-/-- From PQ, an exit request keeps every effective balance and the size of the registry. -/
+/-- From Izar, an exit request keeps every effective balance and the size of the registry. -/
 theorem effectiveKept_voluntaryExitRequest {f : Fork} {s t : BeaconState preset f}
     {pq : .pq ≤ f} {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) :

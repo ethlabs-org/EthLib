@@ -467,7 +467,7 @@ theorem processEpoch_flags (altair : .altair ≤ fork)
 /-! ## Blocks -/
 
 /-- From PQ an exit request by an XMSS key is a frame of the flags. -/
-private theorem flagsFrame_processVoluntaryExitRequest {pq : .pq ≤ fork}
+private theorem flagsFrame_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     FlagsFrame state after := by

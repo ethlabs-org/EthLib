@@ -1085,8 +1085,8 @@ private theorem DownZ.foldlM {index : Nat} {α ε : Type}
     (computed : items.foldlM step state = .ok after) : DownZ index state after :=
   foldlM_ok_rel (DownZ index) (DownZ.refl index) DownZ.trans each computed
 
-/-- From PQ, an exit request by a PQ key keeps a balance from rising and keeps the fields. -/
-private theorem downZ_processVoluntaryExitRequest {pq : .pq ≤ fork}
+/-- From Izar, an exit request by a PQ key keeps a balance from rising and keeps the fields. -/
+private theorem downZ_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest} {index : Nat}
     (computed : processVoluntaryExitRequest config state pq request = .ok after) :
     DownZ index state after := by

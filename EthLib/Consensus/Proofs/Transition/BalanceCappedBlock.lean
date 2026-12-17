@@ -716,7 +716,7 @@ private theorem Moved.setValidator {index : Nat} {validator : Validator} {epoch 
 /-- From PQ an exit request by a PQ key keeps what a voter keeps, and the slot.
 
 When it exits the voter, the voter still may not withdraw in the epoch. -/
-private theorem moved_processVoluntaryExitRequest {pq : .pq ≤ fork}
+private theorem moved_processVoluntaryExitRequest {pq : .izar ≤ fork}
     {request : VoluntaryExitRequest} {index : Nat} {validator : Validator} {epoch : Epoch}
     {first second third : BeaconState preset fork}
     (held : Moved index validator epoch first second) (epochEq : getCurrentEpoch second = epoch)
