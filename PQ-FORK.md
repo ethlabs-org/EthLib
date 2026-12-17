@@ -5691,9 +5691,9 @@ new: … + pinConsolidationInflow (3 + 6) state fin
 - **The term.** `pinInflowEntryCount` counts the entries that `pinConsolidationInflow` charges, chosen by the same `pinInflowEntries` (`PinConsolidationInflow.lean`). Each entry has one target, so it adds at most one band of slack, and no new count bound is needed. Option (b), raising `pinDepartedRise`'s count by the same entries, would route the same charge through a second statement and was not ruled.
 - **Cost.** `9 × 1.25 = 11.25 ETH` per charged entry on mainnet. **On the capped ring (the headline basis) it is 0**, because the capped ring holds no pending consolidation at `fin`, as in the other allowance rows. It is also 0 on the steady rows, which charge no entries.
 
-### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: one obligation fixed, one open
+### Part 2b's hypothesis `PinDeepOutsideRiseWithin`: both obligations fixed
 
-**Status: new definition in part 2a of pq-orbit-swarm task 350; task 517 takes it. C2 proves it from named per-end premises (`pinDeepOutsideRiseWithin_of_ends`), listed below. The cross-family review of PR 147 raised points (a) and (b).**
+**Status: new definition in part 2a of pq-orbit-swarm task 350; task 517 takes it. C2 proves it from named per-end premises (`pinDeepOutsideRiseWithin_of_ends`), listed below. The cross-family review of PR 147 raised points (a) and (b). The statement below is the form after the B-cutoff commit; PR 147's form charged all nine consolidation shares at `pulled` (the table in the next section).**
 
 ```text
 PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updatesB toSplit runA runB :=
@@ -5701,8 +5701,10 @@ PinDeepOutsideRiseWithin pq g b split pulled counted fin voters updatesA updates
   3 * runA.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightA … then outsideRise deepUp v z w else 0)
     + 6 * runB.endAmount (Σ v ∈ deepKeys …, if 0 < riseWeightB … then outsideRise deepUp v z w else 0)
   ≤ pinDepartedRise config preset (pinDepth pulled fin) + (3 + 6) * pinDepositCarry fin
-    + pinConsolidationInflow (3 + 6) pulled fin
-    + (3 + 6) * preset.upwardBand * pinInflowEntryCount pulled fin
+    + 3 * (pinConsolidationInflow 1 pulled fin
+        + preset.upwardBand * pinInflowEntryCount pulled fin)
+    + 6 * (pinConsolidationInflowAt (getCurrentEpoch counted) 1 fin
+        + preset.upwardBand * pinInflowEntryCountAt (getCurrentEpoch counted) fin)
     + (3 + 6) * ((toSplit.append runA).slashedProposerCharge
         + (toSplit.append runB).slashedProposerCharge)
 ```
