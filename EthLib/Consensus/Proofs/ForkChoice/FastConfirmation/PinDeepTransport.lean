@@ -2290,12 +2290,12 @@ noncomputable def _root_.EthLib.Consensus.Run.slashedProposerCharge {x : ForkedB
 
 /-- **Per-end bounds with a slashed-proposer summand sum to the run's charge.**
 
-At each end, `F` and the carry it leaves fit `G`, the end's summand of the charge, the carry and `C`.
+At each end, `F` and its carry fit `G`, the end's summand of the charge, the carry and `C`.
 
 The steps inside an epoch keep the carry, as in `Run.crossSum_add_carry_le`. -/
-theorem _root_.EthLib.Consensus.Run.crossSum_add_carry_le_charged {x y : ForkedBeaconState preset}
-    (run : Run config checks x y) (F G : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
-    (C : ℕ)
+theorem _root_.EthLib.Consensus.Run.crossSum_add_carry_le_charged
+    {x y : ForkedBeaconState preset} (run : Run config checks x y)
+    (F G : ForkedBeaconState preset → ForkedBeaconState preset → ℕ) (C : ℕ)
     (bound : ∀ {m l : ForkedBeaconState preset} (pre : Run config checks x m),
       Step config checks m l → getCurrentEpoch m.state < getCurrentEpoch l.state →
         let blocks := pre.epochBlocks (getCurrentEpoch m.state)
