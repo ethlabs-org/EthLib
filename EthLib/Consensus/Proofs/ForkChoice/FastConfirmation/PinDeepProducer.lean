@@ -11,12 +11,7 @@ import EthLib.Consensus.Proofs.Transition.SlashedFlags
 
 This is part 2b of pq-orbit-swarm task 350, pq-orbit-swarm task 517.
 
-Past depth 4, `PinDeepEndsTransport` and the outside-rise bound give
-`PinDeepBalanceDriftWithinCharged`.
-
-The deep joint bound weighs each branch end at its own kept rise and falls.
-
-The transport bounds those by the call's parts, and the weights fit `pinDeepWeightedEnds`.
+Past depth 4, the end transport and the outside-rise bound give the charged drift bound.
 -/
 
 @[expose] public section
@@ -29,7 +24,7 @@ variable {preset : Preset} {config : Config} {checks : SignatureChecks}
 
 namespace PinDeepProducer
 
-/-- A sum of a constant plus `f` over a range at most `m`, by the constant's count and `f` to `m`. -/
+/-- A sum of a constant plus `f` over a range at most `m`: the constant's count and `f` to `m`. -/
 theorem sum_add_le (c : ℕ) (f : ℕ → ℕ) {n m : ℕ} (le : n ≤ m) :
     ∑ k ∈ Finset.range n, (c + f k) ≤ c * m + ∑ k ∈ Finset.range m, f k := by
   rw [Finset.sum_add_distrib, Finset.sum_const, Finset.card_range, smul_eq_mul]
@@ -42,8 +37,7 @@ theorem sum_add_le (c : ℕ) (f : ℕ → ℕ) {n m : ℕ} (le : n ≤ m) :
 
 Branch A crosses at most `d - 2` ends after the split, and branch B at most `d - 1`.
 
-Their base weights are the gain and loss weights; their extras sum to `4 * d - 10` on the
-kept rise (`risesExtra_eq`) and at most `pinDeepFalls d` on the falls (`fallsLast_le`). -/
+The extras sum to `4 * d - 10` on the kept rise and at most `pinDeepFalls d` on the falls. -/
 theorem weights_le (parts : ReserveParts) {d nA nB : ℕ} (deep : 5 ≤ d) (endsA : nA ≤ d - 2)
     (endsB : nB ≤ d - 1) (kept : parts.keptRise ≤ parts.gain) (falls : parts.falls ≤ parts.loss) :
     (∑ k ∈ Finset.range nA, (2 + PinDeepGeneric.riseExtraA d k)) * parts.keptRise +
@@ -119,12 +113,9 @@ theorem epoch_lt_far {fork : Fork} (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNa
 
 /-- **From PQ, `fin`'s queue has nothing due for a key outside the cohort and not due.**
 
-The key's exit is still open at a state that `fin` reaches.
+The key's exit is still open at a state that `fin` reaches, so at `fin` it is live and unslashed.
 
-A key of `fin`'s registry is then unslashed and exits later there, so it is not due
-(`dueAmount_eq_zero_of_not_dueMember`).
-
-`fin`'s queue names only keys of its registry, so it names no other key. -/
+`fin`'s queue names only keys of its registry, so it names no key absent there. -/
 theorem dueAmount_eq_zero_of_open {g : ForkedBeaconState preset}
     {fin pulled : BeaconState preset .pq} {y : ForkedBeaconState preset}
     (genesis : Genesis config checks g) (caps : CapOrder preset)
@@ -240,15 +231,9 @@ theorem kept_of_open {g : ForkedBeaconState preset} {fin pulled z : BeaconState 
 
 /-- **From PQ, the post-split bookings' open falls at each end fit its fall part.**
 
-The keys are booked outside the cohort and not due; their exit is open at the end's input.
+At the end of `fin`'s own epoch they also fit `pinFinIdleFalls`.
 
-So they are unslashed after it.
-
-After `fin`'s epoch, a key not upcoming keeps its effective balance (`kept_of_open`).
-
-At the end of `fin`'s own epoch, such a key is idle at `fin`, and its fall fits
-`pinFinIdleFalls` (`sum_gatedIdleFall_le_pinFinIdleFalls`). This is the premise `ends` of
-`repricing_le_due_add_deepFallParts`, with `e0` the epoch of `fin`. -/
+It is the premise `ends` of `repricing_le_due_add_deepFallParts`, with `e0` the epoch of `fin`. -/
 theorem repricing_ends {g : ForkedBeaconState preset}
     {fin split last pulled : BeaconState preset .pq} (genesis : Genesis config checks g)
     (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
@@ -274,7 +259,9 @@ theorem repricing_ends {g : ForkedBeaconState preset}
         ∑ v ∈ post with pinDueMember pulled fin v.toNat = false,
             (Step.slot computed).keyEndFallOpen v.toNat ≤
           deepFallPart config fin z (pinEndGainLoss config z fin windowEnd) +
-            (if getCurrentEpoch z = getCurrentEpoch fin then pinFinIdleFalls pulled fin else 0) := by
+            (if getCurrentEpoch z = getCurrentEpoch fin then pinFinIdleFalls pulled fin
+              else 0) := by
+  -- The keys are booked outside the cohort and not due, and their open exit keeps them unslashed.
   intro z u computed member cross
   obtain ⟨pre, rest, -⟩ := Run.contains_split run (Step.slot computed) member
   have fromFinZ := fromFin.append pre
@@ -305,6 +292,7 @@ theorem repricing_ends {g : ForkedBeaconState preset}
       · simp [marked]
       · exact absurd far (run_slashed_exit_assigned history genesis caps (by omega) v.toNat old
           found marked)
+  -- At the end of `fin`'s own epoch, a key not upcoming is idle at `fin`.
   by_cases at0 : getCurrentEpoch z = getCurrentEpoch fin
   · simp only [at0, ↓reduceIte]
     refine (Step.sum_keyEndFallOpen_slot_le computed _).trans ?_
@@ -336,7 +324,9 @@ theorem repricing_ends {g : ForkedBeaconState preset}
           isActiveAt_previous_eq_false_of_not_upcoming z found exits notUp', old, found, exits,
           unslashed⟩)]
   · have later : getCurrentEpoch fin < getCurrentEpoch z :=
-      UInt64.lt_iff_toNat_lt.mpr (Nat.lt_of_le_of_ne finZ fun eq => at0 (UInt64.toNat_inj.mp eq).symm)
+      UInt64.lt_iff_toNat_lt.mpr
+        (Nat.lt_of_le_of_ne finZ fun eq => at0 (UInt64.toNat_inj.mp eq).symm)
+    -- After `fin`'s epoch, a key not upcoming keeps its effective balance.
     simp only [at0, ↓reduceIte, Nat.add_zero]
     exact sum_keyEndFallOpen_le_deepFallPart genesis history computed next inside bands
       withdrawDelay caps window delays _ _ (fun v _ open_ => clean v open_)
@@ -372,9 +362,7 @@ open PinDeepJoint in
 
 It takes the calls and branches of `PinDeepBalanceDriftWithinCharged`, up to their credits.
 
-It holds for every start `b` of the split's epoch, with its run to the split.
-
-The joint bound chooses the branch runs, so it holds for all of them.
+The joint bound chooses the branch runs, so it holds for all of them, from every start `b`.
 
 It is open on this branch; pq-orbit-swarm task 350 proves it (C2). -/
 def PinDeepOutsideRiseWithinAll (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
@@ -424,18 +412,7 @@ def PinDeepOutsideRiseWithinAll (g : ForkedBeaconState preset) (last : ℕ) : Pr
 open PinDeepJoint PinDeepProducer in
 /-- **Past depth 4, the deep transport and the outside-rise bound give the charged drift bound.**
 
-The deep joint bound weighs each branch end at its own kept rise and falls
-(`endsCovered_deep_gated`). `PinDeepEndsTransport` bounds those by the call's parts, so the ends fit
-`pinDeepWeightedEnds` (`weights_le`).
-
-The cohort's uplift fits `11 * pinCohort`. The gated dues fit the due and idle terms
-(`gated_endAmount_le_due`).
-
-The counted branch's repricing fits the due caps, its ends' falls and the idle falls at `fin`
-(`repricing_ends`).
-
-The outside rise is `PinDeepOutsideRiseWithinAll`, matched as one block to its terms in
-`pinDeepAllowance`.
+Each term of the deep joint bound fits its term of `pinDeepAllowance`.
 
 `PinDeepEndsTransport` is open and unowned; `PinDeepOutsideRiseWithinAll` is task 350's C2. -/
 theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset fork}
@@ -453,6 +430,7 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
     (transport : PinDeepEndsTransport (e := e) g last)
     (outside : PinDeepOutsideRiseWithinAll (e := e) g last) :
     PinDeepBalanceDriftWithinCharged (e := e) g last := by
+  -- Each joint term fits its allowance term, with the outside rise matched as one block.
   obtain rfl : fork = .pq := PinBranchDrift.eq_pq_of_le pq
   intro pq' u caller n node pulled anc fin target time headOk pulledOk targetOk ancOk finHeld
     finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩ ⟨fromFin⟩ ⟨toPulled⟩
@@ -527,7 +505,8 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
   -- Each branch run's ends are covered, with the gated due.
   have genesisBefore : g.fork < .pq := by rw [genesis.phase0]; decide
   have endsA := fun run : Run config checks ⟨.pq, split⟩ ⟨.pq, pulled⟩ =>
-    endsCovered_deep_gated (fin := fin) (fixedEnd := activityFixedEpoch b) genesis bands withdrawDelay caps
+    endsCovered_deep_gated (fin := fin) (fixedEnd := activityFixedEpoch b) genesis bands
+      withdrawDelay caps
       activation ringWindow delays toB toSplit banded startSlot epochB.symm (UInt64.le_refl _) run
       (withinRun run (by omega)) (getCurrentEpoch pulled + 1)
       (deepKeys config pq' pulled counted fin voters updatesA updatesB)
@@ -536,7 +515,8 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
         (AttestingSetsWellFormed.of_run_of_lt ringWindow.seedRoom (toG.append run) genesisBefore)
         cleanA _)
   have endsB := fun run : Run config checks ⟨.pq, split⟩ ⟨.pq, counted⟩ =>
-    endsCovered_deep_gated (fin := fin) (fixedEnd := activityFixedEpoch b) genesis bands withdrawDelay caps
+    endsCovered_deep_gated (fin := fin) (fixedEnd := activityFixedEpoch b) genesis bands
+      withdrawDelay caps
       activation ringWindow delays toB toSplit banded startSlot epochB.symm (UInt64.le_refl _) run
       (withinRun run near) (getCurrentEpoch pulled + 1)
       (deepKeys config pq' pulled counted fin voters updatesA updatesB)
