@@ -216,7 +216,7 @@ theorem BeaconBlockBody.blind_unblind {full : BeaconBlockBody preset fork}
     all_goals first
       | exact absurd h (Nat.not_le_of_lt range.2)
       | exact absurd h.1 (Nat.not_le_of_lt range.2)
-      | exact absurd h (Nat.not_le_of_lt range.lt_pq)
+      | exact absurd h (Nat.not_le_of_lt range.lt_izar)
 
 /-- From Bellatrix to Fulu, a blinded body fails on its header exactly when the payload's differs.
 -/
@@ -271,7 +271,7 @@ theorem SignedBlindedBeaconBlock.unblind_blind {signed : SignedBlindedBeaconBloc
     {range : HasBuilderApi fork} {payload : ExecutionPayload preset fork}
     {full : SignedBeaconBlock preset fork} (made : signed.unblind range payload = .ok full) :
     full.message.blind range = .ok signed.message ∧
-      full.signature range.lt_pq = signed.signature ∧
+      full.signature range.lt_izar = signed.signature ∧
       full.message.proposerIndex = signed.message.proposerIndex := by
   cases block : signed.message.unblind range payload with
   | error e => simp [SignedBlindedBeaconBlock.unblind, block, bind, Except.bind] at made
@@ -347,7 +347,7 @@ theorem verifyBlockSignature_unblind_of_ok {config : Config} {checks : Signature
     (checked : verifyBlindedBlockSignature config checks state signed = .ok valid) :
     verifyBlockSignature config checks state full = .ok valid := by
   obtain ⟨blinds, signature, index⟩ := SignedBlindedBeaconBlock.unblind_blind made
-  have early : ¬ Fork.pq ≤ fork := Nat.not_le.mpr range.lt_pq
+  have early : ¬ Fork.izar ≤ fork := Nat.not_le.mpr range.lt_izar
   -- The blinded check read the proposer's record, the domain and the signing root.
   simp only [verifyBlindedBlockSignature, proposer, liftAccessor, liftSsz, bind, Except.bind,
     Except.mapError] at checked
@@ -386,8 +386,8 @@ theorem BlindedBeaconBlockBody.sized_of_lt (before : fork < .glamsterdam)
   have gloas : ¬Fork.glamsterdam ≤ fork := not_switch_of_lt before
   have heze : ¬Fork.hegota ≤ fork := fun later => gloas (Nat.le_trans (by decide) later)
   have beforeHeze : fork < .hegota := Nat.lt_of_not_le heze
-  have beforePq : fork < .pq := Nat.lt_trans before (by decide)
-  have noPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt beforePq
+  have beforePq : fork < .izar := Nat.lt_trans before (by decide)
+  have noPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt beforePq
   have product : ∀ x y : UInt64, x.toNat * y.toNat < 2 ^ 256 := fun x y =>
     Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (UInt64.toNat_lt x) (UInt64.toNat_lt y))
       (by decide)
@@ -414,7 +414,11 @@ theorem BlindedBeaconBlockBody.sized_of_lt (before : fork < .glamsterdam)
     split
     · exact product _ _
     · exact bound _
-  have signature : (SszType.desc (AttestationSignature preset fork)).countsBounded = true := by
+  -- Before Izar the signature is a field, the fixed BLS signature, not a list with a preset limit.
+  have signed : AttestationSigned fork := .inl beforePq
+  have notSetPq : ¬Fork.pq ≤ fork := fun pq => noPq (Nat.le_trans (by decide) pq)
+  have signature :
+      (SszType.desc (AttestationSignatureValue preset fork)).countsBounded = true := by
     have chosen : ∀ (d : Decidable (Fork.pq ≤ fork)),
         Desc.countsBounded (@SszType.desc _
           (@instSszTypeIte _ d (XMSSSignatures preset) Cryptography.Bls.BLSSignature _ _)) =
@@ -423,16 +427,16 @@ theorem BlindedBeaconBlockBody.sized_of_lt (before : fork < .glamsterdam)
       cases d
       · change (SszType.desc Cryptography.Bls.BLSSignature).countsBounded = true
         decide
-      · exact (noPq ‹Fork.pq ≤ fork›).elim
+      · exact (notSetPq ‹Fork.pq ≤ fork›).elim
     exact chosen _
   have attestation : (SszType.desc (Attestation preset fork)).countsBounded = true := by
     unfold SszType.desc Attestation.instSszType SszType.forkContainer
     by_cases electra : Fork.pectra ≤ fork <;>
-      simp [gloas, electra, SszType.container, SszFields.descs, Desc.countsBounded,
+      simp [gloas, electra, signed, SszType.container, SszFields.descs, Desc.countsBounded,
         Desc.allCountsBounded, limitedForkBitlist, attesters, signature] <;> decide
   have indexed : (SszType.desc (IndexedAttestation preset fork)).countsBounded = true := by
     unfold SszType.desc instSszTypeIndexedAttestation SszType.forkContainer
-    simp [gloas, SszType.container, SszFields.descs, Desc.countsBounded,
+    simp [gloas, signed, SszType.container, SszFields.descs, Desc.countsBounded,
       Desc.allCountsBounded, limitedForkList, attesters, signature]
     decide
   have requests : (SszType.desc (ExecutionRequests preset fork)).countsBounded = true := by
@@ -461,8 +465,8 @@ theorem verifyBlindedBlockSignature_blind {config : Config} {checks : SignatureC
     (signature : Cryptography.Bls.BLSSignature) :
     verifyBlindedBlockSignature config checks state ⟨blinded, signature⟩ =
       verifyBlockSignature config checks state
-        ⟨block, fun _ => signature, fun later => absurd later (Nat.not_le.mpr range.lt_pq)⟩ := by
-  have early : ¬ Fork.pq ≤ fork := Nat.not_le.mpr range.lt_pq
+        ⟨block, fun _ => signature, fun later => absurd later (Nat.not_le.mpr range.lt_izar)⟩ := by
+  have early : ¬ Fork.izar ≤ fork := Nat.not_le.mpr range.lt_izar
   -- The domain and the signing root exist, so both checks fail only on the proposer's record.
   obtain ⟨domain, domainOk⟩ := getDomain_total config state DOMAIN_BEACON_PROPOSER none
   -- The blinded block is sized before Gloas, and has the signing root of the full block.
@@ -488,14 +492,14 @@ theorem verifyBlockSignature_unblind {config : Config} {checks : SignatureChecks
       verifyBlindedBlockSignature config checks state signed := by
   obtain ⟨blinds, signature, index⟩ := SignedBlindedBeaconBlock.unblind_blind made
   have same := verifyBlindedBlockSignature_blind (config := config) (checks := checks) blinds
-    (index ▸ proposer) (full.signature range.lt_pq)
-  -- Before PQ the full block is its message and its BLS signature.
-  have eta : full = ⟨full.message, fun _ => full.signature range.lt_pq,
-      fun later => absurd later (Nat.not_le.mpr range.lt_pq)⟩ := by
+    (index ▸ proposer) (full.signature range.lt_izar)
+  -- Before Izar the full block is its message and its BLS signature.
+  have eta : full = ⟨full.message, fun _ => full.signature range.lt_izar,
+      fun later => absurd later (Nat.not_le.mpr range.lt_izar)⟩ := by
     obtain ⟨message, bls, xmss⟩ := full
     congr
     funext later
-    exact absurd later (Nat.not_le.mpr range.lt_pq)
+    exact absurd later (Nat.not_le.mpr range.lt_izar)
   rw [eta, ← same]
   cases signed
   simp only at signature
