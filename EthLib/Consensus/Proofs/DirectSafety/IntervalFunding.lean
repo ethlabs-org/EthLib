@@ -265,11 +265,11 @@ def parentBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     let s ← (requests.builderExits gloas).data.toList.foldlM
       (processBuilderExitRequest config · gloas ·) s
     let s ← if pq : .pq ≤ fork then do
-        let s ← (requests.validatorPreregistrations pq).data.foldlM
+        let s ← (requests.validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.foldlM
           (processValidatorPreregistrationRequest · pq ·) s
-        let s ← (requests.builderPreregistrations pq).data.foldlM
+        let s ← (requests.builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.foldlM
           (processBuilderPreregistrationRequest · pq ·) s
-        (requests.voluntaryExits pq).data.foldlM (processVoluntaryExitRequest config · pq ·) s
+        (requests.voluntaryExits (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.foldlM (processVoluntaryExitRequest config · (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) ·) s
       else processParentPqRegistrations s requests
     let bits ← liftAccessor
       (writeCircular (s.executionPayloadAvailability gloas).bits parentSlot true)
@@ -660,12 +660,12 @@ private theorem processParentExecutionPayload_full {fork : Fork} {gloas : .glams
       ((body.parentExecutionRequests gloas).builderExits gloas).data.toList.foldlM
         (processBuilderExitRequest config · gloas ·) builderDeposited = .ok exited ∧
       (∀ pq : .pq ≤ fork, ∃ preregistered builderPreregistered,
-        ((body.parentExecutionRequests gloas).validatorPreregistrations pq).data.foldlM
+        ((body.parentExecutionRequests gloas).validatorPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.foldlM
           (processValidatorPreregistrationRequest · pq ·) exited = .ok preregistered ∧
-        ((body.parentExecutionRequests gloas).builderPreregistrations pq).data.foldlM
+        ((body.parentExecutionRequests gloas).builderPreregistrations (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.foldlM
           (processBuilderPreregistrationRequest · pq ·) preregistered = .ok builderPreregistered ∧
-        ((body.parentExecutionRequests gloas).voluntaryExits pq).data.foldlM
-          (processVoluntaryExitRequest config · pq ·) builderPreregistered = .ok dispatched) ∧
+        ((body.parentExecutionRequests gloas).voluntaryExits (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq)).data.foldlM
+          (processVoluntaryExitRequest config · (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) ·) builderPreregistered = .ok dispatched) ∧
       (¬.pq ≤ fork →
         processParentPqRegistrations exited (body.parentExecutionRequests gloas) =
           .ok dispatched) ∧

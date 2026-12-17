@@ -427,35 +427,35 @@ private theorem upgradeToElectra_supplyPotential_le {pre : BeaconState preset .d
     (supplyPotential_le_of_kept rfl rfl rfl ?_ epoch) (slashedExcess_eq_of_kept rfl rfl).le)))
   exact Nat.le_of_eq rfl
 
-/-! ## The upgrade to PQ -/
+/-! ## The upgrade to Izar -/
 
-/-- The upgrade to PQ does not raise the supply potential at any epoch.
+/-- The upgrade to Izar does not raise the supply potential at any epoch.
 
 The upgrade of the filtered state carries the balances, the pending deposits and the slashings.
 
 No share grows. -/
-private theorem upgradeToPq_supplyPotential_le {config : Config}
-    {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqFromHeze config pre = .ok post) (epoch : Nat) :
+private theorem upgradeToIzar_supplyPotential_le {config : Config}
+    {pre : BeaconState preset .hegota} {post : BeaconState preset .izar}
+    (ok : upgradeToIzar config pre = .ok post) (epoch : Nat) :
     supplyPotential post epoch ≤ supplyPotential pre epoch := by
-  obtain ⟨merged, mid, merge, mok, midPost⟩ := upgradeToPq_merged ok
+  obtain ⟨merged, mid, merge, mok, midPost⟩ := upgradeToIzar_merged ok
   -- The filter writes neither the pending deposits nor the slashings.
   have mergedLe : supplyPotential merged epoch ≤ supplyPotential pre epoch := by
     subst merge
     exact Nat.le_refl _
   refine Nat.le_trans ?_ mergedLe
-  have size := (computeValidators_spec (upgradeToPq_validators ok merge)).1
-  have balances := upgradeToPq_balances ok merge
+  have size := (computeValidators_spec (upgradeToIzar_validators ok merge)).1
+  have balances := upgradeToIzar_balances ok merge
   -- The upgrade of the filtered state keeps at most the pending amounts, and the slashings.
   have pending : pendingAmount (post.pendingDeposits (by decide)).data.toList ≤
       pendingAmount (merged.pendingDeposits (by decide)).data.toList := by
     subst midPost
-    exact pendingAmount_le_of_amounts (upgradeToPqMerged_pendingAmounts mok)
+    exact pendingAmount_le_of_amounts (upgradeToIzarMerged_pendingAmounts mok)
   have slashings : post.slashings = merged.slashings := by
     subst midPost
-    replace mok := upgradeToPqMerged_redraw mok
+    replace mok := upgradeToIzarMerged_redraw mok
     obtain ⟨_, _, mok, -, rfl⟩ := mok
-    unfold upgradeToPqMergedLookahead at mok
+    unfold upgradeToIzarMergedLookahead at mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
     obtain ⟨_, -, mok⟩ := bind_ok_iff.mp mok
@@ -465,22 +465,18 @@ private theorem upgradeToPq_supplyPotential_le {config : Config}
     simp only [pure, Except.pure, bind, Except.bind] at mok
     split at mok
     · cases mok
-    rename_i sets setsOk
-    split at mok
-    · cases mok
     simp only [Except.ok.injEq] at mok
     subst mok
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    rw [upgradeAttestingSets_frame setsOk]
+    rfl
   unfold supplyPotential
-  rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.pq)
+  rw [slashedBalanceSum_eq_of_slashings slashings, pendingDepositSum_of_electra (fork := Fork.izar)
     (by decide), pendingDepositSum_of_electra (fork := Fork.hegota) (by decide), balances, size]
   refine Nat.add_le_add (Nat.add_le_add_left pending _) (sum_map_le_sum_map fun j _ => ?_)
   cases found : post.validators.data[j]? with
   | none => exact Nat.zero_le _
   | some w =>
     obtain ⟨v, old, slashed, effective, withdrawable, exit, -⟩ :=
-      upgradeToPq_validator_bounds ok merge found
+      upgradeToIzar_validator_bounds ok merge found
     rw [old]
     exact potentialShare_le_of_lower slashed effective withdrawable exit _ _
 
@@ -551,20 +547,24 @@ theorem upgradeNext_supplyPotential_le {pre : ForkedBeaconState preset}
     obtain ⟨validators, balances, -⟩ := upgradeHezeFields_lists (config := config) state
     exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
       (Nat.le_add_right _ _)
-  case hegota =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    obtain ⟨validators, balances, -⟩ := upgradeIzarFields_lists (config := config) state
-    exact (supplyPotential_le_of_kept validators balances rfl (Nat.le_of_eq rfl) epoch).trans
-      (Nat.le_add_right _ _)
   -- The filter moves no balance, and the upgrade lowers exits and withdrawals.
   --
   -- So no share grows.
-  case izar =>
+  case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    exact (upgradeToPq_supplyPotential_le upgraded epoch).trans
+    exact (upgradeToIzar_supplyPotential_le upgraded epoch).trans
+      (Nat.le_add_right _ _)
+  -- The upgrade to PQ carries the registry, the balances, the pending deposits and the slashings.
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨post, upgraded, rfl⟩ := computed
+    obtain ⟨validators, balances, -, -, -, pendingEq, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
+      slashings, -⟩ := upgradeToPq_carry upgraded
+    have pending : pendingDepositSum post ≤ pendingDepositSum state := by
+      rw [pendingDepositSum_of_electra (fork := Fork.pq) (by decide),
+        pendingDepositSum_of_electra (fork := Fork.izar) (by decide), pendingEq]
+    exact (supplyPotential_le_of_kept validators balances slashings pending epoch).trans
       (Nat.le_add_right _ _)
   all_goals simp only [upgradeNext] at computed; cases computed
 
