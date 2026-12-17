@@ -209,7 +209,8 @@ private theorem upgradeToPq_participation {config : Config} {pre : BeaconState p
   obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
   split at midOk
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-    obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+    -- The committees, the queue epoch, the sets, the churn, then the lookahead.
+    obtain ⟨_, -, _, -, written, writtenOk, _, -, _, -, rfl⟩ := midOk
     rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
     exact ⟨rfl, rfl⟩
   · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk

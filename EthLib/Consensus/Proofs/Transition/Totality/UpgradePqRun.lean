@@ -773,7 +773,7 @@ theorem mergedPtcDrawable
 
 The builder debt invariant covers the payments.
 
-`MergeRatio` and the budget cover the quorum.
+`MergeRatio` and the budget cover the quorum and the merged sum of effective balances.
 
 The draws are `PqUpgradeDrawsEnd`, the premise that stays open. -/
 theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
@@ -792,8 +792,10 @@ theorem PqUpgradeObligations.of_run {pre : BeaconState preset .hegota}
   -- The filter of the upgrade keeps the builders, their payments and the slots.
   have filtered : BuilderDebtCovered (removeUnfinalizedRegistrations pre) (by decide) :=
     covered.of_frame (state := pre) ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  exact ⟨mergedPayments_named filtered merge, mergedQuorum_exists conditions sizeLe summed,
-    mergedDraws conditions holds shaped draws merge,
+  -- Three budgets of the run fit 64 bits, so the merged sum does.
+  have tripled := conditions.tripled
+  exact ⟨by omega, mergedPayments_named filtered merge,
+    mergedQuorum_exists conditions sizeLe summed, mergedDraws conditions holds shaped draws merge,
     mergedPtcDrawable conditions holds shaped draws orbit merge⟩
 
 /-- On a run, the upgrade to PQ succeeds at a due Heze state.

@@ -12,7 +12,11 @@ import Mathlib.Data.List.Nodup
 
 The local rule after 57b4de616 leaves both epochs unchanged during transfers.
 
-`compute_validators` then caps an unregistered validator's epochs (fork.md:297–334).
+`compute_validators` then caps an unregistered validator's exit epoch at the fork epoch `F`.
+
+It sets the withdrawable epoch of an unslashed one to `F + delay`, even an earlier one.
+
+That is izar/fork.md:245–260 at pq-orbit 9950691c.
 
 A successful upgrade gives Survivors' `exitAfter`, and `withdrawableAfter` below, at every index.
 
@@ -31,11 +35,12 @@ variable {preset : Preset}
 
 A registered or slashed validator keeps its epoch.
 
-Any other one is withdrawable `delay` epochs after the fork at the latest. -/
+Any other one is withdrawable exactly `delay` epochs after the fork, even when its old epoch is
+earlier. -/
 def withdrawableAfter (fork delay withdrawable : Nat)
     (slashed registered : Bool) : Nat :=
   if registered || slashed then withdrawable
-  else min withdrawable (fork + delay)
+  else fork + delay
 
 /-- Whether index `i` keeps a self-registration after the finality and key filters. -/
 def registeredAt (pre : BeaconState preset .hegota) (i : Nat) : Bool :=
@@ -56,7 +61,7 @@ theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered : Bool}
         (if registered then v.exitEpoch.toNat else min v.exitEpoch.toNat epoch.toNat) ∧
       w.withdrawableEpoch.toNat =
         (if registered || v.slashed then v.withdrawableEpoch.toNat
-          else min v.withdrawableEpoch.toNat (epoch.toNat + delay.toNat)) := by
+          else epoch.toNat + delay.toNat) := by
   cases registered
   · simp only [upgradePqValidator, Bool.false_eq_true, ite_false, pure, Except.pure] at ok
     cases h : v.slashed
@@ -122,7 +127,8 @@ theorem upgradeToPq_epochs {config : Config} {pre : BeaconState preset .hegota}
 
 /-- Every unregistered validator exits at `min(old, F)`, regardless of its balance.
 
-It is withdrawable at its old epoch if slashed, and else at `min(old, F + delay)`. -/
+It is withdrawable at its old epoch if slashed, and else at `F + delay`, even when its old epoch is
+earlier. -/
 theorem upgradeToPq_epochs_of_unregistered {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     (inRange : i < pre.validators.data.size) (unregistered : registeredAt pre i = false) :
@@ -132,9 +138,8 @@ theorem upgradeToPq_epochs_of_unregistered {config : Config} {pre : BeaconState 
       w.withdrawableEpoch.toNat =
         if pre.validators.data[i].slashed then
           pre.validators.data[i].withdrawableEpoch.toNat
-        else min pre.validators.data[i].withdrawableEpoch.toNat
-          ((getCurrentEpoch pre).toNat +
-            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by
+        else (getCurrentEpoch pre).toNat +
+          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
   obtain ⟨w, found, exit, withdrawable⟩ := upgradeToPq_epochs ok inRange
   rw [unregistered] at exit withdrawable
   refine ⟨w, found, by simpa [exitAfter] using exit, ?_⟩
@@ -224,15 +229,30 @@ theorem upgradeToPq_epochs_of_stale {config : Config} {pre : BeaconState preset 
       w.withdrawableEpoch.toNat =
         if pre.validators.data[r.validatorIndex.toNat].slashed then
           pre.validators.data[r.validatorIndex.toNat].withdrawableEpoch.toNat
-        else min pre.validators.data[r.validatorIndex.toNat].withdrawableEpoch.toNat
-          ((getCurrentEpoch pre).toNat +
-            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) := by
+        else (getCurrentEpoch pre).toNat +
+          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
   refine upgradeToPq_epochs_of_unregistered ok inRange ?_
   · cases registered : registeredAt pre r.validatorIndex.toNat
     · rfl
     obtain ⟨t, tIn, self, named⟩ := exists_of_registeredAt registered
     rw [eq_of_owner owners stored tIn named.symm] at entry
     exact absurd self entry
+
+/-- **An unslashed validator without a surviving self-registration is withdrawable at `F + delay`.**
+
+This holds whatever its old withdrawable epoch, so also for one already withdrawable before `F`. -/
+theorem upgradeToPq_withdrawable_of_unslashed {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
+    (inRange : i < pre.validators.data.size) (unregistered : registeredAt pre i = false)
+    (unslashed : pre.validators.data[i].slashed = false) :
+    ∃ w, post.validators.data[i]? = some w ∧
+      w.exitEpoch.toNat =
+        min pre.validators.data[i].exitEpoch.toNat (getCurrentEpoch pre).toNat ∧
+      w.withdrawableEpoch.toNat = (getCurrentEpoch pre).toNat +
+        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by
+  obtain ⟨w, found, exit, withdrawable⟩ :=
+    upgradeToPq_epochs_of_unregistered ok inRange unregistered
+  exact ⟨w, found, exit, by simpa [unslashed] using withdrawable⟩
 
 /-- A surviving self-registration keeps both epochs. -/
 theorem upgradeToPq_epochs_of_registered {config : Config} {pre : BeaconState preset .hegota}
