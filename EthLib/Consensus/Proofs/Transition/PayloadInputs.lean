@@ -566,7 +566,7 @@ theorem randaoMixes_processBlockExecution {body : BeaconBlockBody preset fork}
 
 The parent payload runs first, then the header, the withdrawals, the bid and the RANDAO reveal.
 
-The operations come last, followed by the sync aggregate only before PQ. -/
+The operations come last, followed by the sync aggregate only before Izar. -/
 theorem processBlock_gloas_ok (gloas : .glamsterdam ≤ fork) {block : BeaconBlock preset fork}
     (computed : processBlock config checks engine state block = .ok after) :
     ∃ parented headed withdrawn bidded revealed voted operated, ∃ payload,
@@ -583,7 +583,7 @@ theorem processBlock_gloas_ok (gloas : .glamsterdam ≤ fork) {block : BeaconBlo
       -- The operations read the slot of the parent from the latest block header before the block.
       processOperations config checks voted block.body state.latestBlockHeader.slot =
         .ok operated ∧
-      (if during : .altair ≤ fork ∧ fork < .pq then
+      (if during : .altair ≤ fork ∧ fork < .izar then
         processSyncAggregate config checks operated during (block.body.syncAggregate during)
        else pure operated) = .ok after := by
   have bellatrix : .bellatrix ≤ fork := Nat.le_trans (by decide) gloas
