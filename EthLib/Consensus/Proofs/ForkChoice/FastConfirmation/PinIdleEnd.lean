@@ -790,6 +790,132 @@ theorem consolidationGain_le_of_kept {f g : Fork} {z : BeaconState preset f}
     simp only [effectiveAt, readZ, readR, Option.map_some, Option.getD_some] at kept
     omega
 
+/-- **`crossing_rise_of_missed`, with the carry after the slot.**
+
+The credits to unwithdrawn keys and that carry fit the carry and the churn cap. -/
+theorem crossing_rise_of_missed_carry {g z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
+    (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (sources : ∀ (electra : .pectra ≤ z.fork),
+      ∀ c ∈ (z.state.pendingConsolidations electra).data.toList,
+        ∃ w, z.state.validators.data[c.sourceIndex.toNat]? = some w ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    let electra : .pectra ≤ z.fork := Nat.le_trans (by decide) pq
+    ∃ (reset : BeaconState preset z.fork) (credit : ℕ → ℕ),
+      reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
+      reset.slot = z.state.slot ∧ WithdrawableKept z.state reset ∧
+      RegistryLifecycle z.state reset ∧ ExitsOrdered reset ∧
+      (∀ epoch ≤ activityFixedEpoch z.state, ∀ i,
+        isActiveAt reset epoch i = isActiveAt z.state epoch i) ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
+      (∀ U : Finset ℕ, (∀ i ∈ U, i < reset.validators.data.size → ∃ v,
+          reset.validators.data[i]? = some v ∧
+            ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
+        ∑ i ∈ U, credit i ≤
+          (reset.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) ∧
+      (∀ (v : ValidatorIndex) (old : Validator), z.state.validators.data[v.toNat]? = some old →
+        (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) →
+        effectiveAt z' v.toNat ≤ old.effectiveBalance.toNat ∨
+          effectiveAt z' v.toNat ≤ actualBalanceAt z v.toNat + credit v.toNat +
+            ((z.state.pendingConsolidations electra).data.toList.map fun c =>
+              if c.targetIndex.toNat = v.toNat then
+                consolidationGain z.state (getCurrentEpoch z.state + 1) c
+              else 0).sum) ∧
+      -- A key appended at the end rises to at most its credit and its inflow.
+      (∀ v : ValidatorIndex, z.state.validators.data.size ≤ v.toNat →
+        effectiveAt z' v.toNat ≤ credit v.toNat +
+          ((z.state.pendingConsolidations electra).data.toList.map fun c =>
+            if c.targetIndex.toNat = v.toNat then
+              consolidationGain z.state (getCurrentEpoch z.state + 1) c
+            else 0).sum) ∧
+      -- The credits and the carry after the slot fit the carry and the churn cap.
+      (∀ U : Finset ℕ, (∀ i ∈ U, i < reset.validators.data.size → ∃ v,
+          reset.validators.data[i]? = some v ∧
+            ¬ v.withdrawableEpoch < getCurrentEpoch reset + 1) →
+        ∑ i ∈ U, credit i +
+            (if h : .pectra ≤ z'.fork then (z'.state.depositBalanceToConsume h).toNat else 0) ≤
+          (reset.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) ∧
+      reset.validators.data.size = z.state.validators.data.size := by
+  intro electra
+  obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
+    exitAct, queue, carry, perKey, appended, carryZ, sizeEq⟩ :=
+    crossing_reset_le_of_missed_carry genesis history ok pq next lookahead
+  obtain ⟨deposited, credit, depositedOk, split, creditSumC⟩ :=
+    pendingBalances_split_appended_carry delay electra pendingOk matched
+  have creditSum := fun U hU => Nat.le_trans (Nat.le_add_right _ _) (creditSumC U hU)
+  -- The consolidations keep the carry that the deposits leave.
+  have beforeCarry : before.depositBalanceToConsume electra =
+      deposited.depositBalanceToConsume electra := by
+    have pending := pendingOk
+    unfold processPendingBalances at pending
+    simp only [electra, ↓reduceDIte] at pending
+    obtain ⟨d', dOk, cOk⟩ := bind_ok_iff.mp pending
+    change processPendingDeposits config checks reset electra = .ok d' at dOk
+    rw [depositedOk, Except.ok.injEq] at dOk
+    subst dOk
+    rw [depositCarryLaws.processPendingConsolidations cOk]
+  -- The deposits keep the queue, the slot and every validator of `reset`.
+  have depositedQueue : deposited.pendingConsolidations electra =
+      z.state.pendingConsolidations electra := by
+    rw [show deposited.pendingConsolidations = reset.pendingConsolidations from
+      processPendingDeposits_pendingConsolidations depositedOk, queue]
+  have depositedEpoch : getCurrentEpoch deposited = getCurrentEpoch z.state := by
+    unfold getCurrentEpoch
+    rw [(frame_processPendingDeposits depositedOk).slot, slotR]
+  -- Each entry pays after the deposits at most what it pays at `z`.
+  have gains : ∀ i : ℕ, ((deposited.pendingConsolidations electra).data.toList.map fun c =>
+        if c.targetIndex.toNat = i then
+          consolidationGain deposited (getCurrentEpoch deposited + 1) c else 0).sum ≤
+      ((z.state.pendingConsolidations electra).data.toList.map fun c =>
+        if c.targetIndex.toNat = i then
+          consolidationGain z.state (getCurrentEpoch z.state + 1) c else 0).sum := by
+    intro i
+    rw [depositedQueue]
+    apply List.sum_le_sum
+    intro c member
+    split
+    · obtain ⟨w, readZ, exitSet⟩ := sources electra c member
+      obtain ⟨later, readR, -⟩ := life.validators _ w readZ
+      have same : deposited.validators.data[c.sourceIndex.toNat]? =
+          reset.validators.data[c.sourceIndex.toNat]? := by
+        rw [readR]; exact processPendingDeposits_getElem? depositedOk _ later readR
+      exact consolidationGain_le_of_kept keptR wd persist depositedEpoch c same
+        ⟨w, readZ, exitSet⟩
+    · exact Nat.le_refl _
+  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
+    fun v old found missed => ?_, fun v far => ?_, fun U hU => ?_, sizeEq⟩
+  rotate_left
+  · -- An appended key had no balance at the reset, and no queued consolidation drains it.
+    have rise := appended (fun electra' c member => by
+      obtain ⟨w, readZ, -⟩ := sources electra' c member
+      exact (Array.getElem?_eq_some_iff.mp readZ).1) v.toNat (by omega)
+    have zero : actualBalanceAt ⟨z.fork, reset⟩ v.toNat = 0 := by
+      have := matched; unfold BalancesMatch at this
+      simp [actualBalanceAt, Array.getElem?_eq_none (by omega : reset.balances.data.size ≤ v.toNat)]
+    have one := split v.toNat
+    have two := gains v.toNat
+    omega
+  · have sum := creditSumC U hU
+    rw [carryZ]
+    simp only [electra, ↓reduceDIte]
+    rw [beforeCarry]
+    exact sum
+  obtain ⟨resetLe, rise⟩ := perKey v old found missed
+  rcases rise with kept | ⟨-, top⟩
+  · exact .inl kept
+  refine .inr ?_
+  have insideR : v.toNat < reset.validators.data.size :=
+    Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 life.size_le
+  -- The deposits keep the queue, the slot and every validator of `reset`.
+  have one := split v.toNat
+  have two := gains v.toNat
+  omega
+
 /-- **From PQ, the keys missed at an end rise by at most their deposit credit and their inflow.**
 
 One deposit credit serves the whole end: on keys that are not withdrawn it fits the churn.
@@ -838,62 +964,9 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
             else 0).sum) ∧
       reset.validators.data.size = z.state.validators.data.size := by
   intro electra
-  obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
-    exitAct, queue, carry, perKey, appended, sizeEq⟩ :=
-    crossing_reset_le_of_missed genesis history ok pq next lookahead
-  obtain ⟨deposited, credit, depositedOk, split, creditSum⟩ :=
-    pendingBalances_split_appended delay electra pendingOk matched
-  -- The deposits keep the queue, the slot and every validator of `reset`.
-  have depositedQueue : deposited.pendingConsolidations electra =
-      z.state.pendingConsolidations electra := by
-    rw [show deposited.pendingConsolidations = reset.pendingConsolidations from
-      processPendingDeposits_pendingConsolidations depositedOk, queue]
-  have depositedEpoch : getCurrentEpoch deposited = getCurrentEpoch z.state := by
-    unfold getCurrentEpoch
-    rw [(frame_processPendingDeposits depositedOk).slot, slotR]
-  -- Each entry pays after the deposits at most what it pays at `z`.
-  have gains : ∀ i : ℕ, ((deposited.pendingConsolidations electra).data.toList.map fun c =>
-        if c.targetIndex.toNat = i then
-          consolidationGain deposited (getCurrentEpoch deposited + 1) c else 0).sum ≤
-      ((z.state.pendingConsolidations electra).data.toList.map fun c =>
-        if c.targetIndex.toNat = i then
-          consolidationGain z.state (getCurrentEpoch z.state + 1) c else 0).sum := by
-    intro i
-    rw [depositedQueue]
-    apply List.sum_le_sum
-    intro c member
-    split
-    · obtain ⟨w, readZ, exitSet⟩ := sources electra c member
-      obtain ⟨later, readR, -⟩ := life.validators _ w readZ
-      have same : deposited.validators.data[c.sourceIndex.toNat]? =
-          reset.validators.data[c.sourceIndex.toNat]? := by
-        rw [readR]; exact processPendingDeposits_getElem? depositedOk _ later readR
-      exact consolidationGain_le_of_kept keptR wd persist depositedEpoch c same
-        ⟨w, readZ, exitSet⟩
-    · exact Nat.le_refl _
-  refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
-    fun v old found missed => ?_, fun v far => ?_, sizeEq⟩
-  rotate_left
-  · -- An appended key had no balance at the reset, and no queued consolidation drains it.
-    have rise := appended (fun electra' c member => by
-      obtain ⟨w, readZ, -⟩ := sources electra' c member
-      exact (Array.getElem?_eq_some_iff.mp readZ).1) v.toNat (by omega)
-    have zero : actualBalanceAt ⟨z.fork, reset⟩ v.toNat = 0 := by
-      have := matched; unfold BalancesMatch at this
-      simp [actualBalanceAt, Array.getElem?_eq_none (by omega : reset.balances.data.size ≤ v.toNat)]
-    have one := split v.toNat
-    have two := gains v.toNat
-    omega
-  obtain ⟨resetLe, rise⟩ := perKey v old found missed
-  rcases rise with kept | ⟨-, top⟩
-  · exact .inl kept
-  refine .inr ?_
-  have insideR : v.toNat < reset.validators.data.size :=
-    Nat.lt_of_lt_of_le (Array.getElem?_eq_some_iff.mp found).1 life.size_le
-  -- The deposits keep the queue, the slot and every validator of `reset`.
-  have one := split v.toNat
-  have two := gains v.toNat
-  omega
+  obtain ⟨reset, credit, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, -, last⟩ :=
+    crossing_rise_of_missed_carry genesis history ok pq delay next lookahead sources
+  exact ⟨reset, credit, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, last⟩
 
 /-- **Under ordered exits, a validator with no exit is not withdrawn at any epoch.**
 
