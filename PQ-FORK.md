@@ -64,6 +64,7 @@ The earlier 759, 660 and 274 figures retain their stated assumptions and are not
 ## The rise side priced per key gains no tolerance on the capped ring (pq-orbit-swarm task 505)
 
 **Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 499's headline, which is unchanged; not witnessed. Its rows give no tolerance gain over task 499 on the capped ring: 253 / 358 / 506 / 860 epochs, 11.6%.**
+Those thresholds keep task 499's qualifications: all leak epochs lie in the first L epochs, and each charged missing key is eligible at every later epoch crossing. The no-leak fit keeps task 499's zero headroom for keys absent at `x`, which task 512 owns.
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/AccountableSafetyPq/RiseMinPerKey.lean` (new) charges each recent key the smaller of its credit form and its headroom form.
 It does not take the partials off the rises, so task 495's joint rows stay conditional and the proved capped-ring ceiling stays 594 epochs.
@@ -88,6 +89,7 @@ Deposit churn is one global counter: `process_pending_deposits` counts top-ups a
 So the deposit credits of `C` are bounded only as one pool (`Run.depositCredits_le`): the carry at `x` and 256 ETH an epoch, 220,160 ETH over W = 860.
 At the rise weight 3, twice that is 1,320,960 ETH, above the 809,778 ETH room by itself.
 `perKeyMinRow_noGain_mainnet` decides it: with any `c ≥ 1` keys by credits, at any leak and whatever the other charges, twice `perKeyMinRowMainnet` exceeds the room once `D` holds the deposit pool.
+It is a pricing result for a nonempty `C` whose `D` includes the full deposit pool, 1,320,960 ETH weighted. It is not a lower bound on the deposits any key receives.
 So the best choice is `C` empty, and the rows are task 499's (`perKeyMinRow_zero`, `perKeyRow_mainnet`, `perKeyCrossover_mainnet`).
 
 | row | twice the per-key price fits | room (ETH) |
@@ -101,6 +103,7 @@ So the best choice is `C` empty, and the rows are task 499's (`perKeyMinRow_zero
 | any `c ≥ 1` keys by credits | never: the deposit pool alone exceeds the room | 809,778 |
 
 Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, and on no newly slashed key, as in task 499.
+The leak rows also assume task 499's schedule: all leak epochs lie in the first L epochs, and each charged missing key is eligible at every later epoch crossing. The no-leak row keeps task 499's zero headroom for keys absent at `x` (task 512).
 Whether a lower rise weight changes this is the question of pq-orbit-swarm task 512.
 
 ### The consolidation revisit: task 495's joint rows stay conditional
@@ -112,12 +115,13 @@ Whether a lower rise weight changes this is the question of pq-orbit-swarm task 
 
 So the proved per-key ceiling is task 495's proved row, 594 epochs (`tailQueuesWindow_mainnet`). Neither 759 (`tailQueuesJointWindow_mainnet`) nor 660 or 274 (`tailCreditsRowBooked_mainnet`, `tailCreditsRow_mainnet`) is a ceiling.
 With every recent key by credits, `perKeyCreditsRowBooked_mainnet` and `perKeyCreditsRow_mainnet` decide task 495's credit rows plus the deposit pool at weight 3. Both are lower bounds on that price, since they keep the rises' flag price where the credit form pays the higher reward price.
+So their failures transfer to the full price: the bound gives no share from 552 (273), or at W = 860. That they fit at 551 (272) does not show that the full price fits there.
 
-| per-key choice | largest W that fits | W = 860 |
+| per-key choice | reach | W = 860 |
 |---|---|---|
-| `C` empty: task 495's proved row | 594, not 595 | 3,282,031 ETH, no share |
-| every recent key by credits, consolidations at booked churn (factor 1, a what-if) | 551, not 552 | no share |
-| every recent key by credits, consolidations by the entries' cap | 272, not 273 | no share |
+| `C` empty: task 495's proved reference-state row | fits at 594, not at 595 | 3,282,031 ETH, no share |
+| every recent key by credits, consolidations at booked churn (factor 1, hypothetical) | lower bound fits at 551; no share from 552 | no share |
+| every recent key by credits, consolidations by the entries' cap | lower bound fits at 272; no share from 273 | no share |
 
 ### Sensitivity, not a bound: the pools priced per key at 0
 
@@ -388,7 +392,7 @@ The rows price task 494's capped reference state at W = 860 and U = 10, with the
 
 `perKeyRow_mainnet` and `perKeyCrossover_mainnet` decide these in Lean. A capped key missing through a window-long leak pays 45.19 ETH, as in `leakPerKey_mainnet`; through a 253-epoch leak at the start it pays 5.21 ETH, since the score recovers afterwards.
 
-These figures are below the 827 epochs that pq-orbit-swarm task 505 aims at. The headline charges each missing key on both sides, twice as a fall and three times as a rise through the rise's headroom form. So the inactivity weighs on 2 · 7,168 + 3 · 14,336 key-weights. The bound gives no tolerance beyond these figures until the rise side is priced per key, in pq-orbit-swarm task 505.
+An earlier estimate of about 827 epochs, which pq-orbit-swarm task 505 aimed at, is withdrawn: it charged only the reference keys' falls and gave the deposit pool no rise charge. The headline charges each missing key on both sides, twice as a fall and three times as a rise through the rise's headroom form. So the inactivity weighs on 2 · 7,168 + 3 · 14,336 key-weights. Task 505 prices the rise side per key and finds no tolerance gain over these figures ([entry](#the-rise-side-priced-per-key-gains-no-tolerance-on-the-capped-ring-pq-orbit-swarm-task-505)).
 
 Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, as in task 494, and on no newly slashed key. Task 494's headline is instantiated at the reference state by `Run.balanceChargesCap_le_mainnet` (pq-orbit-swarm task 501); no Lean statement yet does the same for `Run.balanceChargesCap_le_perKey`.
 
