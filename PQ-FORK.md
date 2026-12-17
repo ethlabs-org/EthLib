@@ -14,6 +14,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 **Status: proved, from PQ on a run from genesis, with no new premise; a sibling of task 499's headline, which is unchanged; not witnessed. Its rows give no tolerance gain over task 499 on the capped ring: 253 / 358 / 506 / 860 epochs, 11.6%.**
 Spec: pq-orbit eda0e51e7; no spec change and no new fixture.
 `Proofs/AccountableSafetyPq/RiseMinPerKey.lean` (new) charges each recent key the smaller of its credit form and its headroom form.
+It does not take the partials off the rises, so task 495's joint rows stay conditional and the proved capped-ring ceiling stays 594 epochs.
 
 ### The credit form needs no cap allowance
 
@@ -49,6 +50,22 @@ So the best choice is `C` empty, and the rows are task 499's (`perKeyMinRow_zero
 
 Every row is conditional on `floor` (T = 34,000,000 ETH) and `uplift` (U = 10) at each state that splits the tail, and on no newly slashed key, as in task 499.
 Whether a lower rise weight changes this is the question of pq-orbit-swarm task 512.
+
+### The consolidation revisit: task 495's joint rows stay conditional
+
+**These rows do not discharge the assumption of task 495's joint and credit rows that the rises carry no partial price.** The per-key minimum cannot take the partials off the rises:
+- A key's headroom form pays its own fall to its least price, and that includes its partials (`StakeFall.partials` in `riseCapAt` and `headroomRiseAt`). With `C` empty the rises carry three partial prices, which is task 495's proved row `tailQueuesRowMainnet`.
+- A key that withdrew a partial rises back only through its credits. The credit form pays no partials, but it pays the deposit pool and the consolidation pool, which are worse.
+- A mixed `C` pays both pools.
+
+So the proved per-key ceiling is task 495's proved row, 594 epochs (`tailQueuesWindow_mainnet`). Neither 759 (`tailQueuesJointWindow_mainnet`) nor 660 or 274 (`tailCreditsRowBooked_mainnet`, `tailCreditsRow_mainnet`) is a ceiling.
+With every recent key by credits, `perKeyCreditsRowBooked_mainnet` and `perKeyCreditsRow_mainnet` decide task 495's credit rows plus the deposit pool at weight 3. Both are lower bounds on that price, since they keep the rises' flag price where the credit form pays the higher reward price.
+
+| per-key choice | largest W that fits | W = 860 |
+|---|---|---|
+| `C` empty: task 495's proved row | 594, not 595 | 3,282,031 ETH, no share |
+| every recent key by credits, consolidations at booked churn (factor 1, a what-if) | 551, not 552 | no share |
+| every recent key by credits, consolidations by the entries' cap | 272, not 273 | no share |
 
 ### Sensitivity, not a bound: the pools priced per key at 0
 
