@@ -690,21 +690,5 @@ theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
     · exact .inl (.inr hashes)
   · exact .inr collision
 
-/-! ## The capped ring's row with the fall partials priced -/
-
-/-- **With the fall partials in the departure term, the capped ring's W = 860 row fits its room.**
-
-Twice the partial-free headline price at the reference state is 210,031 ETH, against 809,778 ETH.
-
-It is the first capped W = 860 row with the fall partials priced, not observed at 0. -/
-theorem directShareJointRow_mainnet :
-    210031 * 10 ^ 9 ≤ 2 * tailChargesRowMainnet 10 860 0 ∧
-      2 * tailChargesRowMainnet 10 860 0 < 210032 * 10 ^ 9 ∧
-      10 * (2 * tailChargesRowMainnet 10 860 0) ≤
-        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
-          wsWindowsMainnet.1 := by
-  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
-  simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
-  decide +kernel
 
 end EthLib.Consensus.DirectSafety

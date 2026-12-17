@@ -17,8 +17,7 @@ pq-orbit-swarm task 510. No existing statement changes.
   - `fallPenaltiesAt`, `balanceChargesAtNoPartials`, `balanceChargesAt_eq_noPartials` (the weight equality), `derivedBalanceChargesNoPartials` and its lemmas `balanceChargesAtNoPartials_le_derived`, `derivedBalanceChargesNoPartials_le_snoc` and `derivedBalanceChargesNoPartials_le`;
   - `openingEpochs_le_windowEpochs` (the seed lookahead absorbs the opening epoch) and `dueQueuedPartials`;
   - `leavingBookedPartials_le`, `coreMembershipDrift_le_of_later_joint`, `coreMembershipDrift_le_of_sameEpoch_joint`, `CoreMembershipLawPqJoint` and `coreMembershipLawPqJoint`;
-  - `derivedDrift_le_coreDriftJoint`, `accountableDriftBoundPqJoint`, `directObservedPqJoint` and `accountable_share_direct_joint`;
-  - `directShareJointRow_mainnet`: the capped ring's W = 860 row, 210,031 ETH, fits its room of 809,778 ETH.
+  - `derivedDrift_le_coreDriftJoint`, `accountableDriftBoundPqJoint`, `directObservedPqJoint` and `accountable_share_direct_joint`.
 
 ### The tail balance charges from PQ with the partial withdrawals priced
 
