@@ -691,6 +691,9 @@ theorem pendingBalances_split_appended_carry {f : Fork} {reset before : BeaconSt
     (matched : BalancesMatch reset) :
     ∃ (deposited : BeaconState preset f) (credit : ℕ → ℕ),
       processPendingDeposits config checks reset electra = .ok deposited ∧
+      -- At most `MAX_PENDING_DEPOSITS_PER_EPOCH` old positions take a credit.
+      (∃ K : Finset ℕ, K.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
+        ∀ i < reset.validators.data.size, 0 < credit i → i ∈ K) ∧
       (∀ i, actualBalanceAt ⟨f, before⟩ i ≤ actualBalanceAt ⟨f, reset⟩ i + credit i +
           ((deposited.pendingConsolidations electra).data.toList.map fun c =>
             if c.targetIndex.toNat = i then
@@ -705,7 +708,7 @@ theorem pendingBalances_split_appended_carry {f : Fork} {reset before : BeaconSt
   simp only [electra, ↓reduceDIte] at ok
   obtain ⟨deposited, depositedOk, consolidatedOk⟩ := bind_ok_iff.mp ok
   change processPendingDeposits config checks reset electra = .ok deposited at depositedOk
-  obtain ⟨credit, creditBound, creditSum⟩ :=
+  obtain ⟨credit, ⟨K, card, keys⟩, creditBound, creditSum⟩ :=
     rise_pendingDeposits_appended_carry delay depositedOk matched
   obtain ⟨result, passed, balances, -⟩ := processPendingConsolidations_pass consolidatedOk
   obtain ⟨-, gainBound⟩ := passConsolidations_gain passed
@@ -713,7 +716,9 @@ theorem pendingBalances_split_appended_carry {f : Fork} {reset before : BeaconSt
   have capped := depositChurnLimit_le_cap churned
   let n := reset.validators.data.size
   refine ⟨deposited, fun i => if i < n then credit i else actualBalanceAt ⟨f, deposited⟩ i,
-    depositedOk, fun i => ?_, fun U notWithdrawn => ?_⟩
+    depositedOk,
+    ⟨K, card, fun i inside pos => keys i (by simpa [show i < n from inside] using pos)⟩,
+    fun i => ?_, fun U notWithdrawn => ?_⟩
   · have after : actualBalanceAt ⟨f, before⟩ i = actualBalanceAt ⟨f, result.1⟩ i := by
       simp only [actualBalanceAt, balances]
     rw [after]
@@ -845,7 +850,7 @@ theorem crossing_rise_of_missed_carry {g z z' : ForkedBeaconState preset}
   obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
     exitAct, queue, carry, perKey, appended, carryZ, sizeEq⟩ :=
     crossing_reset_le_of_missed_carry genesis history ok pq next lookahead
-  obtain ⟨deposited, credit, depositedOk, split, creditSumC⟩ :=
+  obtain ⟨deposited, credit, depositedOk, -, split, creditSumC⟩ :=
     pendingBalances_split_appended_carry delay electra pendingOk matched
   have creditSum := fun U hU => Nat.le_trans (Nat.le_add_right _ _) (creditSumC U hU)
   -- The consolidations keep the carry that the deposits leave.

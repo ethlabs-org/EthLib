@@ -485,6 +485,9 @@ private theorem rise_pendingDeposits_appended_processed {f : Fork} {s t : Beacon
     (matched : BalancesMatch s) :
     ∃ (credit : ℕ → ℕ) (processed : ℕ) (churn : Gwei),
       depositChurnLimit config s = .ok churn ∧
+      -- At most `MAX_PENDING_DEPOSITS_PER_EPOCH` positions take a credit.
+      (∃ K : Finset ℕ, K.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
+        ∀ i, 0 < credit i → i ∈ K) ∧
       processed + (t.depositBalanceToConsume electra).toNat ≤
         (s.depositBalanceToConsume electra).toNat + churn.toNat ∧
       (∀ i < s.validators.data.size,
@@ -499,7 +502,21 @@ private theorem rise_pendingDeposits_appended_processed {f : Fork} {s t : Beacon
     within, balances, carry⟩ := pendingDeposits_pass ok
   let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i), pass.processed.toNat,
-    churn, churned, by omega, ?_, ?_⟩
+    churn, churned, ⟨(applied.filterMap tgt).toFinset, ?_, ?_⟩, by omega, ?_, ?_⟩
+  · -- The pass reads at most the limit, and applies some of what it reads.
+    have read_le := facts.bounded
+    have sub := facts.appliedSublist.length_le
+    have card := List.toFinset_card_le (applied.filterMap tgt)
+    have mapLe := List.length_filterMap_le tgt applied
+    omega
+  · intro i pos
+    obtain ⟨d, member, hit⟩ : ∃ d ∈ applied, tgt d = some i := by
+      by_contra none
+      push Not at none
+      have empty : applied.filter (fun d => tgt d == some i) = [] :=
+        List.filter_eq_nil_iff.mpr fun d member => by simpa using none d member
+      simp [empty, pendingAmount] at pos
+    exact List.mem_toFinset.mpr (List.mem_filterMap.mpr ⟨d, member, hit⟩)
   · intro i inside
     have bound := appliedDeposits_balances applied s pass.state matched (Nat.le_refl _)
       (fun _ _ => rfl) facts.applies i inside
@@ -630,7 +647,7 @@ theorem rise_pendingDeposits_appended {f : Fork} {s t : BeaconState preset f}
         ∑ i ∈ U, credit i +
             ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, t⟩ i ≤
           (s.depositBalanceToConsume electra).toNat + churn.toNat := by
-  obtain ⟨credit, processed, churn, churned, carry, bound, sum⟩ :=
+  obtain ⟨credit, processed, churn, churned, -, carry, bound, sum⟩ :=
     rise_pendingDeposits_appended_processed delay ok matched
   refine ⟨credit, bound, fun U N churn' churnedOk hU => ?_⟩
   rw [churned, Except.ok.injEq] at churnedOk
@@ -640,6 +657,8 @@ theorem rise_pendingDeposits_appended {f : Fork} {s t : BeaconState preset f}
 
 /-- **From Electra, pending deposits credit old keys and new validators what the carry lost.**
 
+At most `MAX_PENDING_DEPOSITS_PER_EPOCH` positions take a credit.
+
 The credits to unwithdrawn keys, the appended balances and the next carry fit the carry and churn.
 
 So the credits along a run telescope through the carry. -/
@@ -648,6 +667,8 @@ theorem rise_pendingDeposits_appended_carry {f : Fork} {s t : BeaconState preset
     {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
     (matched : BalancesMatch s) :
     ∃ credit : ℕ → ℕ,
+      (∃ K : Finset ℕ, K.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
+        ∀ i, 0 < credit i → i ∈ K) ∧
       (∀ i < s.validators.data.size,
         actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
       ∀ (U : Finset ℕ) (N : ℕ) (churn : Gwei), depositChurnLimit config s = .ok churn →
@@ -657,9 +678,9 @@ theorem rise_pendingDeposits_appended_carry {f : Fork} {s t : BeaconState preset
             ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, t⟩ i +
             (t.depositBalanceToConsume electra).toNat ≤
           (s.depositBalanceToConsume electra).toNat + churn.toNat := by
-  obtain ⟨credit, processed, churn, churned, carry, bound, sum⟩ :=
+  obtain ⟨credit, processed, churn, churned, count, carry, bound, sum⟩ :=
     rise_pendingDeposits_appended_processed delay ok matched
-  refine ⟨credit, bound, fun U N churn' churnedOk hU => ?_⟩
+  refine ⟨credit, count, bound, fun U N churn' churnedOk hU => ?_⟩
   rw [churned, Except.ok.injEq] at churnedOk
   subst churnedOk
   have := sum U N hU
