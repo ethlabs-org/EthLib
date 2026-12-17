@@ -5181,7 +5181,7 @@ The coefficients are decided over admissible memberships at depth 5 (`endsA_dept
 
 **Closed: the interim allowance missed pending and previous-orbit risers, and `12 · pinDueCaps`.**
 The interim form read each end reserve as `quorumReserve` at the call's epoch end, which counts the next epoch's risers at `orbitScaleAt`. It missed pending risers and previous-orbit keys outside the call's cores, which task 324's `pinEndGainLoss` counts.
-[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charged `12 · pinDueCaps` until task 350 part 2 replaced it with the per-end due term (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`").
+[The parts form](#the-deep-allowance-reads-the-pins-reserve-parts) now reads them, and charged `12 · pinDueCaps`; task 350 part 2 replaces it with the per-end due term (the row "The due keys' idle falls are priced per charged end in `pinDeepAllowance`").
 
 **Pricing on mainnet, depth 5.** These are steady rows of the shared `pin_allowance.py`, with cohort, due keys, bridge and separator at 0; they are stress rows, not reached states.
 The 80% margin is `0.4 · C0`.
