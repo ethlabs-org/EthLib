@@ -167,6 +167,25 @@ theorem onBlock_same_or_insert {config : Config} {checks : SignatureChecks}
       exact .inr ⟨blockRoot, rfl, Std.TreeMap.getElem?_eq_none_of_contains_eq_false
         (Bool.eq_false_iff.mpr known), blocks, rest⟩
 
+/-- **The state after an accepted block is not at slot 0.**
+
+`validateOnBlock` returns the state the transition computes, at the block's slot.
+
+That slot is later than the parent state's slot.
+
+So `notifyPtcMessages`, which `onBlock` calls with that state, never runs at slot 0. -/
+theorem validateOnBlock_slot_ne_zero {config : Config} {checks : SignatureChecks}
+    {sources : BlockSources preset fork} {signed : SignedBeaconBlock preset fork}
+    {blockRoot : Root} {state : BeaconState preset fork}
+    (valid : store.validateOnBlock config checks sources signed blockRoot = .ok state) :
+    state.slot ≠ 0 := by
+  obtain ⟨pre, -, -, -, transition⟩ := validateOnBlock_ok valid
+  obtain ⟨earlier, atSlot⟩ := stateTransition_slot transition
+  rw [atSlot]
+  intro zero
+  rw [zero] at earlier
+  exact absurd earlier (by simp)
+
 /-- A block keeps every block of the store. -/
 theorem onBlock_blocks_of_found {config : Config} {checks : SignatureChecks}
     {sources : BlockSources preset fork} {signed : SignedBeaconBlock preset fork} {root : Root}

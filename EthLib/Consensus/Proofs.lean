@@ -356,6 +356,7 @@ public import EthLib.Consensus.Proofs.Transition.DepositCarry
 public import EthLib.Consensus.Proofs.Transition.DepositLedger
 public import EthLib.Consensus.Proofs.Transition.RefundInactive
 public import EthLib.Consensus.Proofs.Transition.EffectiveFall
+public import EthLib.Consensus.Proofs.Transition.PartialsActivated
 public import EthLib.Consensus.Proofs.Transition.EffectiveRise
 public import EthLib.Consensus.Proofs.Transition.EffectiveRiseCredits
 public import EthLib.Consensus.Proofs.Transition.DepositsAppended

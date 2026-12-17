@@ -7,6 +7,23 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### `notify_ptc_messages` drops its unreachable slot 0 check
+
+pq-orbit-swarm task 523, porting pq-orbit b157da784.
+
+- Changed: `Store.notifyPtcMessages` no longer returns the store unchanged at slot 0.
+- Removed: `notifyPtcMessages_of_zero`, which described that branch.
+- New: `validateOnBlock_slot_ne_zero` (`Proofs/ForkChoice/Reachable.lean`): the state after an accepted block is not at slot 0, so `on_block` never reached the removed branch.
+
+### Each queued partial withdrawal names an activated validator
+
+pq-orbit-swarm task 496, part 1. No existing statement changes.
+
+- New module `Proofs/Transition/PartialsActivated.lean`:
+  - `PartialLedger.PartialsActivated`, `PartialLedger.PartialsActivated.of_subset` and `PartialLedger.canRequest_activated`: the invariant, its carry across a step that keeps or lowers assigned activations, and the request guard;
+  - `PartialLedger.processBlock_partialsActivated`: a block keeps it, at every fork;
+  - `Step.partialsActivated`, `Run.partialsActivated_of`, `Run.partialsActivated` and `Run.partialsAssigned`: every state reached from genesis holds it.
+
 ### The refill row tied to a run, with D narrowed by target
 
 pq-orbit-swarm task 516. No existing statement changes.
