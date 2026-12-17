@@ -67,6 +67,12 @@ directories = ["tests/consensus/pq"]
 commit = "bc90a2e25df9ef8b4d6070fcd616b9c0fbad5590"
 directories = []
 
+# The Izar fork version and epoch of the configurations, which the Python tests expect
+# (pq-orbit-swarm task 525).
+[repositories."ethlabs-org/consensus-specs (Izar configuration)"]
+commit = "707e09e5f081b6c12173a15c9b326fd4863a524f"
+directories = []
+
 [repositories."ethlabs-org/consensus-specs (PQ flag weight and builder preregistration known answers)"]
 commit = "0baaf2e949a22695ef5c24e1ed1b9a6ed5d034f3"
 directories = []
