@@ -11,7 +11,7 @@ Not yet released.
 
 pq-orbit-swarm task 511. No existing public statement changes.
 
-- New module `Proofs/Transition/ConsolidationChainBlocks.lean`: `ConsolidationChain.payload`, `payloads`, `afterPayloadPasses`, `payloads_minimal` and `payloads_moved_minimal`. Task 495's chain with its eight requests in four payloads of two through `applyParentExecutionPayload`. The full Electra epoch on the same chain is a consensus-specs test on `ethlabs-org` work/511-consolidation-chain@bd7b7aa46, which asserts 247 ETH of churn and 9,214 ETH moved against 2,048 ETH booked.
+- New module `Proofs/Transition/ConsolidationChainBlocks.lean`: `ConsolidationChain.payload`, `payloads`, `afterPayloadPasses`, `payloads_minimal` and `payloads_moved_minimal`. Task 495's chain with its eight requests in four payloads of two through `applyParentExecutionPayload`. This is the PQ payload path followed by the two passes, not a full PQ run. A separate Electra pyspec test over whole epochs, on `ethlabs-org` consensus-specs work/511-consolidation-chain@bd7b7aa46, asserts 247 ETH of churn and 9,214 ETH moved against 2,048 ETH booked.
 
 ### The tail balance charges from PQ with the partial withdrawals priced
 

@@ -3,9 +3,6 @@ module
 public import EthLib.Consensus.Proofs.Transition.ConsolidationChain
 public import EthLib.Consensus.Transition.ParentPayload
 -- The kernel evaluates the payloads, so it reads the bodies of these definitions.
-import all Init.Data.Array.Basic
-import all Init.Data.List.Sort.Basic
-import all EthLib.Base.Sort
 import all EthLib.Consensus.Accessors
 import all EthLib.Consensus.Churn
 import all EthLib.Consensus.Mutators
@@ -40,7 +37,7 @@ Those are `process_pending_consolidations`, then `process_effective_balance_upda
 
 That is their order in PQ `process_epoch` at pq-orbit ca2ef0242.
 
-Task 511 also checks the full epoch on the same chain, at Electra.
+This is the PQ payload path and the two passes, not a full PQ run.
 -/
 
 @[expose] public section
@@ -82,6 +79,12 @@ theorem payloads_minimal :
     (payloads.map fun s => ((s.consolidationBalanceToConsume (by decide)).toNat,
       (s.earliestConsolidationEpoch (by decide)).toNat)).toOption = some (0, 112) ∧
     (payloads.map eth).toOption = some [256, 256, 256, 256, 256, 256, 256, 256, 2048] := by
+  simp only [payloads, applyParentExecutionPayload, processParentRequests,
+    processConsolidationRequest,
+    queueConsolidation, computeConsolidationEpochAndUpdateChurn, getConsolidationChurnLimit,
+    getTotalActiveBalance, getTotalBalance, getActiveValidatorIndicesChecked,
+    members_eq_sortIndices, sumMarked_eq_zipWith, findValidatorByPubkey,
+    Array.findFinIdx?_eq_pmap_findIdx?]
   decide +kernel
 
 /-- **From the payloads, the chain moves 9,216 ETH against the 2,048 ETH its sources book.**
@@ -91,6 +94,12 @@ theorem payloads_moved_minimal :
     (List.range 8).map (fun k => ((afterPayloadPasses k).map fun s => (eth s)[k]!).toOption) =
       [some 256, some 512, some 768, some 1024, some 1280, some 1536, some 1792, some 2048] ∧
     ((afterPayloadPasses 8).map eth).toOption = some [0, 0, 0, 0, 0, 0, 0, 0, 4096] := by
+  simp only [afterPayloadPasses, passAt, payloads, applyParentExecutionPayload,
+    processParentRequests, processConsolidationRequest,
+    queueConsolidation, computeConsolidationEpochAndUpdateChurn, getConsolidationChurnLimit,
+    getTotalActiveBalance, getTotalBalance, getActiveValidatorIndicesChecked,
+    members_eq_sortIndices, sumMarked_eq_zipWith, findValidatorByPubkey,
+    Array.findFinIdx?_eq_pmap_findIdx?]
   decide +kernel
 
 end EthLib.Consensus.ConsolidationChain
