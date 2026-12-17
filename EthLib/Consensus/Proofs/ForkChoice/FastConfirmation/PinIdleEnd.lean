@@ -845,12 +845,15 @@ theorem crossing_rise_of_missed_carry {g z z' : ForkedBeaconState preset}
         ∑ i ∈ U, credit i +
             (if h : .pectra ≤ z'.fork then (z'.state.depositBalanceToConsume h).toNat else 0) ≤
           (reset.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) ∧
+      -- At most `MAX_PENDING_DEPOSITS_PER_EPOCH` old positions take a credit.
+      (∃ K : Finset ℕ, K.card ≤ preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat ∧
+        ∀ i < reset.validators.data.size, 0 < credit i → i ∈ K) ∧
       reset.validators.data.size = z.state.validators.data.size := by
   intro electra
   obtain ⟨reset, before, pendingOk, life, wd, keptR, persist, matched, exitsR, slotR, activeR,
     exitAct, queue, carry, perKey, appended, carryZ, sizeEq⟩ :=
     crossing_reset_le_of_missed_carry genesis history ok pq next lookahead
-  obtain ⟨deposited, credit, depositedOk, -, split, creditSumC⟩ :=
+  obtain ⟨deposited, credit, depositedOk, count, split, creditSumC⟩ :=
     pendingBalances_split_appended_carry delay electra pendingOk matched
   have creditSum := fun U hU => Nat.le_trans (Nat.le_add_right _ _) (creditSumC U hU)
   -- The consolidations keep the carry that the deposits leave.
@@ -893,7 +896,7 @@ theorem crossing_rise_of_missed_carry {g z z' : ForkedBeaconState preset}
         ⟨w, readZ, exitSet⟩
     · exact Nat.le_refl _
   refine ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum,
-    fun v old found missed => ?_, fun v far => ?_, fun U hU => ?_, sizeEq⟩
+    fun v old found missed => ?_, fun v far => ?_, fun U hU => ?_, count, sizeEq⟩
   rotate_left
   · -- An appended key had no balance at the reset, and no queued consolidation drains it.
     have rise := appended (fun electra' c member => by
@@ -969,7 +972,7 @@ theorem crossing_rise_of_missed {g z z' : ForkedBeaconState preset}
             else 0).sum) ∧
       reset.validators.data.size = z.state.validators.data.size := by
   intro electra
-  obtain ⟨reset, credit, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, -, last⟩ :=
+  obtain ⟨reset, credit, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, -, -, last⟩ :=
     crossing_rise_of_missed_carry genesis history ok pq delay next lookahead sources
   exact ⟨reset, credit, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, last⟩
 
@@ -1173,7 +1176,7 @@ theorem crossing_rise_sum_of_missed_carry {g z z' : ForkedBeaconState preset}
           else 0).sum := by
   intro electra
   obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey,
-    appended, creditCarry, sizeEq⟩ :=
+    appended, creditCarry, -, sizeEq⟩ :=
     crossing_rise_of_missed_carry genesis history ok pq delay next lookahead sources
   set inflow := fun v : ValidatorIndex =>
     ((z.state.pendingConsolidations electra).data.toList.map fun c =>
