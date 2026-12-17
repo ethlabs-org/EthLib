@@ -372,6 +372,8 @@ open PinDeepJoint in
 
 It takes the calls and branches of `PinDeepBalanceDriftWithinCharged`, up to their credits.
 
+It holds for every start `b` of the split's epoch, with its run to the split.
+
 The joint bound chooses the branch runs, so it holds for all of them.
 
 It is open on this branch; pq-orbit-swarm task 350 proves it (C2). -/
@@ -412,9 +414,12 @@ def PinDeepOutsideRiseWithinAll (g : ForkedBeaconState preset) (last : ℕ) : Pr
     PinBranchUpdates config checks pq split counted updatesB →
     PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
     PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
+    ∀ (b : BeaconState preset fork) (toSplit : Run config checks ⟨fork, b⟩ ⟨fork, split⟩),
+    b.slot % preset.SLOTS_PER_EPOCH = 0 → getCurrentEpoch b = getCurrentEpoch split →
     ∀ (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
       (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
-      PinDeepOutsideRiseWithin pq split pulled counted fin voters updatesA updatesB runA runB
+      PinDeepOutsideRiseWithin pq b split pulled counted fin voters updatesA updatesB toSplit runA
+        runB
 
 open PinDeepJoint PinDeepProducer in
 /-- **Past depth 4, the deep transport and the outside-rise bound give the charged drift bound.**
@@ -609,10 +614,10 @@ theorem pinDeepBalanceDriftWithinCharged_of_transport {anchor : Store preset for
     ancOk finHeld finAnchor w receiver k root base counted split timeK held reach ⟨toFin⟩
     ⟨fromFin⟩ ⟨toPulled⟩ ⟨toCounted⟩ finalized laterE near shallow limit voters voting cleanA
     cleanB updatesA updatesB departedA slashedA departedB slashedB branchA branchB creditsA
-    creditsB runA runB
+    creditsB b toSplit slotB epochB runA runB
   unfold PinDeepOutsideRiseWithin at rise
   simp only [Nat.zero_add] at joint
-  refine ⟨runA, runB, ?_⟩
+  refine ⟨b, toSplit, runA, runB, slotB, epochB, ?_⟩
   have allowance : PinBranchDrift.runEndPartWeightedAt config fin (getCurrentEpoch pulled + 1)
         (deepRestPart config fin) (fun e => 2 + PinDeepGeneric.riseExtraA d e) runA +
       PinBranchDrift.runEndPartWeightedAt config fin (getCurrentEpoch pulled + 1)
