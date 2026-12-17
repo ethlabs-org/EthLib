@@ -9,6 +9,25 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## `notify_ptc_messages` drops its unreachable slot 0 check (pq-orbit b157da784, pq-orbit-swarm task 523)
+
+**Status: ported, with the old behaviour shown unreachable. One public theorem is removed.**
+pq-orbit [b157da784](https://github.com/ethlabs-org/consensus-specs/commit/b157da7840c539ab3bbf2ab4120c36ec7411b0aa) (consensus-specs PR 5860) removes `if state.slot == 0: return` from the Gloas `notify_ptc_messages`.
+`Store.notifyPtcMessages` (`ForkChoice/Handlers.lean`) drops the same check; checked against `pq-orbit` at 9950691c4.
+
+The check is unreachable, so no store that `on_block` produces changes.
+The only caller is `recordBlockPtcVotes`, through `addBlock`, which passes the state that `validateOnBlock` returns.
+`validateOnBlock_slot_ne_zero` (`Proofs/ForkChoice/Reachable.lean`) proves that state is never at slot 0: `stateTransition_slot` puts it at the block's slot, which is later than the parent state's.
+From PQ `notifyPtcMessages` still fails as not specified, as before.
+
+- **Removed:** `notifyPtcMessages_of_zero` (`Proofs/ForkChoice/Handlers.lean`).
+  - Old: before PQ, at `state.slot = 0`, `store.notifyPtcMessages config checks gloas state attestations = .ok store`.
+  - New: no counterpart; the function now processes the attestations at every slot.
+  - Reason: the statement described the removed branch. It is false for a nonempty list whose votes are accepted at slot 0, and no caller reaches that case (`validateOnBlock_slot_ne_zero`). Nothing in EthLib used it.
+- `notifyPtcMessages_onlyPtcVotes` and the private `notifyPtcMessages_keeps` keep their statements; their proofs lose the slot 0 case.
+
+EIP-8148, which pq-orbit ad9a56b6a (consensus-specs PR 6018) removes as a standalone feature, is not modelled in EthLib, so nothing changes for it.
+
 ## Each queued partial withdrawal names an activated validator (pq-orbit-swarm task 496)
 
 **Status: proved, with no premise beyond a run from genesis. No existing statement changes.**

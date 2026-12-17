@@ -612,14 +612,12 @@ def onPayloadAttestationMessage (checks : SignatureChecks) (gloas : .glamsterdam
 
 Each signer of each aggregate votes in turn, as a vote from a block.
 
-The state is the one after the block, and nothing changes at slot 0. -/
+The state is the one after the block. -/
 def notifyPtcMessages (checks : SignatureChecks) (gloas : .glamsterdam ≤ fork)
     (state : BeaconState preset fork) (attestations : List (PayloadAttestation preset)) :
     Except ForkChoiceError (Store preset fork) := do
   -- From PQ blocks carry no payload attestation, and the handler is not specified.
   if .pq ≤ fork then throw (.accessor (.forkNotYetSpecified fork))
-  -- Nothing changes at slot 0.
-  if state.slot = 0 then return store
   -- Each signer of each aggregate votes in turn, as a vote from a block, with no signature.
   --
   -- Before PQ the vote has no XMSS signature, so the zero one stands in for it.
