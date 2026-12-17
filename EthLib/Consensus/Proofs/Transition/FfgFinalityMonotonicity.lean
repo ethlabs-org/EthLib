@@ -51,7 +51,8 @@ theorem slackFinalized_activeSetAt_of_chainSteps_of_subset
         .ok state)
     {last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ last)
-    (beforeIzar : last.fork < .izar)
+    (beforePq : last.fork < .pq)
+    (ordered : config.ForkEpochsOrdered) (altair : 0 < config.ALTAIR_FORK_EPOCH)
     (meets : ∀ forked after,
       Relation.ReflTransGen (ChainStep config checks) ⟨fork, state⟩ forked →
       ChainStep config checks forked after →
@@ -62,8 +63,8 @@ theorem slackFinalized_activeSetAt_of_chainSteps_of_subset
     SlackFinalized (fun c => activeSetAt last.state c.epoch)
       (fun c => activeSetAt last.state (c.epoch + 1)) W (block (Vector.replicate 32 0))
       (ffgVotes block attested) (last.state.finalizedCheckpoint.toFfg block) :=
-  (slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforeIzar
-    meets).mono
+  (slackFinalized_activeSetAt_of_chainSteps positive window apart computed steps beforePq ordered
+    altair meets).mono
     weights (ffgVotes_mono votes)
 
 /-- On one run from genesis, the finalized checkpoint stays slack-finalized in larger sets.

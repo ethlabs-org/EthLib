@@ -1161,7 +1161,7 @@ theorem potentialRise_deposit {epoch : Nat} {s t : BeaconState preset fork}
 /-- The sync aggregate raises the potential by at most its bound on the rewards.
 
 Each seat pays at most the participant reward to its member and a share to the proposer. -/
-theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .pq}
+theorem potentialRise_syncAggregate {epoch : Nat} {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset} {last after : BeaconState preset fork}
     (computed : processSyncAggregate config checks last altair aggregate = .ok after) :
     PotentialRise epoch (syncRewardCap preset last) last after := by

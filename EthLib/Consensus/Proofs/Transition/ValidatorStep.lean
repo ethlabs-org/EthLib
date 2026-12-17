@@ -5190,7 +5190,7 @@ private theorem capped_upgradeToIzar {pre : BeaconState preset .hegota}
 /-- A successful upgrade to Izar is not at `FAR_FUTURE_EPOCH`.
 
 It draws the proposers of its own epoch, whose seed exists only below that epoch. -/
-private theorem currentEpoch_ne_far {pre : BeaconState preset .hegota}
+theorem upgradeToIzar_epoch_ne_far {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (slot : post.slot = pre.slot) :
     getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
@@ -5218,7 +5218,7 @@ An exit it lowers is lowered to the fork epoch, outside the exit queue.
 
 It reads each validator through the registration filter, then `upgradePqValidator`.
 
-The upgrade draws the proposers of its own epoch (`currentEpoch_ne_far`).
+The upgrade draws the proposers of its own epoch (`upgradeToIzar_epoch_ne_far`).
 
 So the fork epoch is below FAR, and a retired or slashed exit stays. -/
 private theorem CapStepR.upgradeToIzar {pre : BeaconState preset .hegota}
@@ -5231,7 +5231,7 @@ private theorem CapStepR.upgradeToIzar {pre : BeaconState preset .hegota}
   obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   -- The upgrade reads the Izar state as a Heze state, at the same epoch.
-  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := currentEpoch_ne_far ok slot
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := upgradeToIzar_epoch_ne_far ok slot
   have sizePre : post.validators.data.size = pre.validators.data.size := size.trans keeps.1
   -- Each validator is the old one through the filter, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :

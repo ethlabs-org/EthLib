@@ -245,7 +245,7 @@ private theorem applySyncReward_moved_le {fork : Fork} {s t : BeaconState preset
 
 The proposer must not be in the second set. -/
 private theorem processSyncAggregate_moved_le {fork : Fork} {s t : BeaconState preset fork}
-    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset)
+    (during : .altair ≤ fork ∧ fork < .izar) (aggregate : SyncAggregate preset)
     (ok : processSyncAggregate config checks s during aggregate = .ok t)
     {debited moving : Finset ℕ} (apartSets : Disjoint debited moving)
     (apart : ∀ p, getBeaconProposerIndex s = .ok p → p.toNat ∉ moving) :

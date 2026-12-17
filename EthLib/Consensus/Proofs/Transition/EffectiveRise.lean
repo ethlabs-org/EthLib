@@ -1459,7 +1459,7 @@ theorem effectiveRise_le_pq_risers_split
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -2144,7 +2144,7 @@ theorem effectiveRise_le_pq_risers_split
       simp only [seatRewardZ, seatReward, stateZ, state, rewardZP, early, and_true]
     simp only [syncZ, sync, seatRewardZeq]
     congr 1
-    have during : .altair ≤ F ∧ F < .pq := ⟨altair, early⟩
+    have during : .altair ≤ F ∧ F < .izar := ⟨altair, early⟩
     simp only [seatsZ, altair, ↓reduceDIte]
     refine (seats_eq (b := q) during during ?_ (pubkeyZP i inside)).trans ?_
     · rw [committeeZ during during, committeeP during during]
@@ -2749,7 +2749,7 @@ theorem effectiveRise_le_pq_risers_inside
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -2931,7 +2931,7 @@ theorem effectiveRise_le_pq_risers
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3099,7 +3099,7 @@ theorem effectiveRise_le_pq
     let attesterFactor (i : ℕ) := if .pq ≤ P.fork then max 1 (attesterScale i) else 1
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3253,7 +3253,7 @@ theorem effectiveRise_le
     let flagWeight := (PARTICIPATION_FLAG_WEIGHTS.map (·.toNat)).sum
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0

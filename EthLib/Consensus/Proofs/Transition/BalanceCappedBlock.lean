@@ -954,7 +954,7 @@ private theorem syncRewards_ge {reward proposerReward index : Nat} {chosen : Val
 /-- The sync aggregate keeps a balance from falling.
 
 Each member with the key of the validator must have its bit set. -/
-private theorem rise_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem rise_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after)
     {index : Nat} {validator : Validator} (found : state.validators.data[index]? = some validator)
@@ -989,7 +989,7 @@ private theorem cappedNotLowered_processBlock_sweep {block : BeaconBlock preset 
     -- From Altair until PQ the sync aggregate charges each committee member whose bit is unset.
     --
     -- So each member of the sync committee with its key has its bit set.
-    (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (signed : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.1 = validator.pubkey → member.2 = true)
@@ -1128,7 +1128,7 @@ theorem cappedNotLowered_processBlock {block : BeaconBlock preset fork}
     -- From Altair until PQ the sync aggregate charges each committee member whose bit is unset.
     --
     -- So each member of the sync committee with its key has its bit set.
-    (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (signed : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
         (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
         member.1 = validator.pubkey → member.2 = true)
@@ -1193,7 +1193,7 @@ inductive VoterStep (config : Config) (checks : SignatureChecks) (index : Nat)
       (unattested : ∀ slashing ∈ block.body.attesterSlashings.data,
         ∀ slashed ∈ slashingIndices slashing, slashed.toNat ≠ index)
       -- From Altair until PQ each current sync committee member with the key has its bit set.
-      (signed : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+      (signed : ∀ altair : .altair ≤ fork ∧ fork < .izar,
         ∀ member ∈ ((state.currentSyncCommittee altair).value.pubkeys.toArray.zip
           (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray).toList,
           member.1 = key → member.2 = true)
@@ -1224,7 +1224,7 @@ theorem VoterStep.of_plain {block : BeaconBlock preset fork}
     {key : Cryptography.Bls.BLSPubkey}
     (noProposerSlashing : block.body.proposerSlashings.data = #[])
     (noAttesterSlashing : block.body.attesterSlashings.data = #[])
-    (full : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+    (full : ∀ altair : .altair ≤ fork ∧ fork < .izar,
       ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toArray, bit = true)
     (noRequest : ∀ electra : .pectra ≤ fork ∧ fork < .glamsterdam,
       (block.body.executionRequests electra).withdrawals.data = #[] ∧

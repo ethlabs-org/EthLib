@@ -465,7 +465,7 @@ private theorem guardedReplay_attestations {guard : Ownership → Prop}
 /-- The sync aggregate records one sync event. -/
 private theorem operationReplay_sync {x : ForkedBeaconState preset} {high : Nat}
     {rounding : Nat → Nat} {fork : Fork} (electra : .pectra ≤ fork)
-    {s t : BeaconState preset fork} {altair : .altair ≤ fork ∧ fork < .pq}
+    {s t : BeaconState preset fork} {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     {credit debit : Nat} (ok : processSyncAggregate config checks s altair aggregate = .ok t)
     (bounded : (⟨.sync, ⟨fork, s⟩, ⟨fork, t⟩, credit, debit⟩ : BalanceEvent preset).credits ≤

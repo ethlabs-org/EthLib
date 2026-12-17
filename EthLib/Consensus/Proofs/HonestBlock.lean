@@ -241,7 +241,7 @@ Each key of the sync committee must be the key of a validator of the registry.
 
 The registry must be within its limit, with one balance for each validator. -/
 private theorem processSyncAggregate_none [NeZero preset.SYNC_COMMITTEE_SIZE.toNat]
-    {config : Config} {state : BeaconState preset fork} (altair : .altair ≤ fork ∧ fork < .pq)
+    {config : Config} {state : BeaconState preset fork} (altair : .altair ≤ fork ∧ fork < .izar)
     {aggregate : SyncAggregate preset}
     (none : ∀ bit ∈ aggregate.syncCommitteeBits.bits.toList, bit = false)
     (infinity : aggregate.syncCommitteeSignature = Signatures.G2_POINT_AT_INFINITY)
@@ -480,7 +480,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
       processBlockHeader parented block = .ok headed → ∃ withdrawn,
         processWithdrawals headed (Nat.le_trans (by decide) gloas)
           (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn)
-    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .pq),
+    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .izar),
       ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey)
     (roots : preset.RootsReachPreviousEpoch)
@@ -664,7 +664,7 @@ private theorem processBlock_honestBlock_of_attested [LawfulSszType (BeaconBlock
     simp only [processBlock, altair, ↓reduceDIte, processBlockAltair, computed, operated,
       bind, Except.bind, pure, Except.pure]
     rw [dite_eq_right notBefore]
-  have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, Nat.lt_of_not_le pq⟩
+  have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, Nat.lt_of_not_le pq⟩
   -- The deposits keep the slot, the roots and the sync committee.
   have slotD : deposited.slot = state.slot := frameD.slot.trans slotA
   have rootsD : deposited.blockRoots = state.blockRoots := frameD.blockRoots.trans rootsA
@@ -829,7 +829,7 @@ theorem processBlock_honestBlock [LawfulSszType (BeaconBlockBody preset fork)]
       processBlockHeader parented block = .ok headed → ∃ withdrawn,
         processWithdrawals headed (Nat.le_trans (by decide) gloas)
           (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn)
-    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .pq),
+    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .izar),
       ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey)
     (roots : preset.RootsReachPreviousEpoch)
@@ -1088,7 +1088,7 @@ theorem processBlock_honestBlock_honestSlotAggregate [LawfulSszType (BeaconBlock
       processBlockHeader parented block = .ok headed → ∃ withdrawn,
         processWithdrawals headed (Nat.le_trans (by decide) gloas)
           (fun before => absurd gloas (Nat.not_le_of_lt before)) = .ok withdrawn)
-    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .pq),
+    (syncKeys : ∀ (during : .altair ≤ fork ∧ fork < .izar),
       ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey)
     (roots : preset.RootsReachPreviousEpoch)

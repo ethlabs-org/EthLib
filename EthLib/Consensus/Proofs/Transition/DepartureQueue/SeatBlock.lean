@@ -467,7 +467,7 @@ private theorem block_seats_pq {fork : Fork} (pq : .pq ≤ fork)
   have gloas : .glamsterdam ≤ fork := Nat.le_trans (by decide) pq
   obtain ⟨_, last, started, operated, -, synced⟩ := processBlock_operationsInput ok
   -- From PQ no sync aggregate runs, so the block ends with its operations.
-  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .pq => Nat.not_le_of_lt during.2 pq)]
+  rw [dite_eq_right (fun during : .altair ≤ fork ∧ fork < .izar => Nat.not_le_of_lt (Nat.lt_trans during.2 (by decide)) pq)]
     at synced
   simp only [pure, Except.pure, Except.ok.injEq] at synced
   subst synced

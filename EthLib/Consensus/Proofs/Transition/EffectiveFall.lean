@@ -1324,7 +1324,7 @@ private theorem syncFold_floor {j : Nat} {reward proposerReward : Nat} {chosen :
 
 That amount is at most the participant reward for each of its seats in the current committee. -/
 private theorem syncAggregate_floor {f : Fork} {s t : BeaconState preset f}
-    {altair : .altair ≤ f ∧ f < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ f ∧ f < .izar} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t)
     {index : Nat} {validator : Validator} (found : s.validators.data[index]? = some validator) :
     ∃ reward : Gwei, syncParticipantReward s = .ok reward ∧
@@ -1625,7 +1625,7 @@ private theorem block_floor {f : Fork}
         -- From Altair, the first amount is its seats times the sync participant reward.
         --
         -- That reward is read after the block.
-        (if altair : .altair ≤ f ∧ f < .pq then syncSeats t altair.1 v.toNat *
+        (if altair : .altair ≤ f ∧ f < .izar then syncSeats t altair.1 v.toNat *
           ((syncParticipantReward t).toOption.getD 0).toNat else 0) +
         -- The second is what the queued partial withdrawals pay it.
         min (blockQueuePaid (config := config) (checks := checks) s block v)
@@ -1745,7 +1745,7 @@ private theorem block_floor {f : Fork}
         (Nat.lt_of_not_le electra) operatedOk (Array.getElem?_eq_some_iff.mp inputFound).1
         lastClear)
   have syncFloor : actualBalanceAt ⟨f, last⟩ v.toNat ≤ actualBalanceAt ⟨f, t⟩ v.toNat +
-      (if altair : .altair ≤ f ∧ f < .pq then syncSeats t altair.1 v.toNat *
+      (if altair : .altair ≤ f ∧ f < .izar then syncSeats t altair.1 v.toNat *
         ((syncParticipantReward t).toOption.getD 0).toNat else 0) := by
     split at synced
     · rename_i altair
@@ -3075,7 +3075,7 @@ theorem effectiveFall_le_of_scales_risers
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -3178,7 +3178,7 @@ theorem effectiveFall_le_of_scales_risers
   have readsAt : ∀ {w : ForkedBeaconState preset} (run : Run config checks R w),
       getCurrentEpoch w.state = getCurrentEpoch R.state →
       (w.fork = R.fork ∧ validatorKeys R.state <+: validatorKeys w.state ∧
-        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .pq) (altair' : .altair ≤ R.fork ∧ R.fork < .pq),
+        ∀ (altair : .altair ≤ w.fork ∧ w.fork < .izar) (altair' : .altair ≤ R.fork ∧ R.fork < .izar),
           (w.state.currentSyncCommittee altair).value.pubkeys.toList =
             (R.state.currentSyncCommittee altair').value.pubkeys.toList) ∧
       EffectiveKept R.state w.state ∧
@@ -3316,13 +3316,13 @@ theorem effectiveFall_le_of_scales_risers
     -- The sync amount of the validator, read at any state of the epoch.
     have syncAt : ∀ {w : ForkedBeaconState preset} (toW : Run config checks R w)
         (wEpoch : getCurrentEpoch w.state = getCurrentEpoch R.state)
-        (altairW : .altair ≤ w.fork ∧ w.fork < .pq),
+        (altairW : .altair ≤ w.fork ∧ w.fork < .izar),
         syncSeats w.state altairW.1 v.toNat *
           ((syncParticipantReward w.state).toOption.getD 0).toNat = sync v.toNat := by
       intro w toW wEpoch altairW
       obtain ⟨⟨fEq, keysW, committeeW⟩, keptW, growsW, activeW⟩ := readsAt toW wEpoch
-      have altairR : .altair ≤ R.fork ∧ R.fork < .pq := fEq ▸ altairW
-      have altairP : .altair ≤ P.fork ∧ P.fork < .pq := by rw [PT, RT]; exact altairR
+      have altairR : .altair ≤ R.fork ∧ R.fork < .izar := fEq ▸ altairW
+      have altairP : .altair ≤ P.fork ∧ P.fork < .izar := by rw [PT, RT]; exact altairR
       have seatsSame : syncSeats w.state altairW.1 v.toNat = seats v.toNat := by
         refine (seats_eq (b := state) altairW altairP ?_ ?_).trans ?_
         · rw [committeeW altairW altairR, committeeP altairP altairR]
@@ -3949,7 +3949,7 @@ theorem effectiveFall_le_of_scales
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0
@@ -4076,7 +4076,7 @@ theorem effectiveFall_le
     let base (i : ℕ) := ((getBaseReward state totalGwei (UInt64.ofNat i)).toOption.getD 0).toNat
     let seatReward := if .altair ≤ P.fork then ((syncParticipantReward state).toOption.getD 0).toNat
       else 0
-    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .pq then
+    let seats (i : ℕ) := if altair : .altair ≤ P.fork ∧ P.fork < .izar then
         ((state.currentSyncCommittee altair).value.pubkeys.toList.filter fun key =>
           (validator i).any (·.pubkey == key)).length
       else 0

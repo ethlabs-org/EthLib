@@ -132,10 +132,12 @@ It must meet the bounds on the stake and the blocks.
 
 The run must end before PQ: from PQ a later ring write can overwrite the checkpoint's set.
 
-It must not cross into Izar, whose upgrade lowers exits. -/
+The step must read an epoch below the Izar fork epoch, or not cross into Izar on to the last
+state: the upgrade to Izar lowers exits only to its own epoch, which is that epoch or later. -/
 theorem SlackStepHypotheses.of_activeSetAt
     {first forked after last : ForkedBeaconState preset} (beforePq : last.fork < .pq)
-    (within : IzarUncrossed first.fork last.fork)
+    (side : getCurrentEpoch forked.state < config.IZAR_FORK_EPOCH ∨
+      IzarUncrossed forked.fork last.fork)
     (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
     (step : ChainStep config checks forked after)
     (rest : Relation.ReflTransGen (ChainStep config checks) after last)
@@ -150,8 +152,7 @@ theorem SlackStepHypotheses.of_activeSetAt
   have afterEarly : after.fork < .pq := Nat.lt_of_le_of_lt (fork_le_of_chainSteps rest) beforePq
   have forkedEarly : forked.fork < .pq := Nat.lt_of_le_of_lt step.fork_le afterEarly
   have kept : ActiveKept (getCurrentEpoch forked.state) forked.state last.state :=
-    activeKept_read (.head step rest) (getCurrentEpoch_le_activityFixedEpoch _)
-      (.inr (within.suffix (fork_le_of_chainSteps reach)))
+    activeKept_read (.head step rest) (getCurrentEpoch_le_activityFixedEpoch _) side
   refine ⟨bounds, fun vote member => ⟨forked, after, reach, rest, member⟩,
     fun moved boundary current _ root rootOk => ?_⟩
   have previous := getPreviousEpoch_toNat forked.state
@@ -213,7 +214,60 @@ theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps {first last : ForkedBea
       (fun c => activeSetAt last.state (c.epoch + 1))
       (justifyingBalances config checks block first last) (runVotes config checks first last)
       block forked after :=
-  .of_activeSetAt beforePq within reach step rest (meets forked after reach step rest)
+  .of_activeSetAt beforePq (.inr (within.suffix (fork_le_of_chainSteps reach))) reach step rest
+    (meets forked after reach step rest)
+
+/-- A run that starts on the schedule reads, at each state before Izar, an epoch before Izar.
+
+The forks must start in order. -/
+theorem izarSide_of_onSchedule (ordered : config.ForkEpochsOrdered)
+    {first forked last : ForkedBeaconState preset} (on : OnSchedule config first)
+    (reach : Relation.ReflTransGen (ChainStep config checks) first forked) :
+    getCurrentEpoch forked.state < config.IZAR_FORK_EPOCH ∨
+      IzarUncrossed forked.fork last.fork := by
+  have scheduled : OnSchedule config forked := by
+    induction reach with
+    | refl => exact on
+    | tail _ step ih =>
+      cases step with
+      | slot ok => exact advanceSlotAcross_onSchedule ordered ih ok
+      | block engine signed _ ok =>
+        unfold OnSchedule at ih ⊢
+        obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
+        rw [(frame_processBlock blockRun.processedOk).slot]
+        exact ih
+  by_cases izar : .izar ≤ forked.fork
+  · exact .inr (.inr izar)
+  · refine .inl (UInt64.not_le.mp fun late => izar ?_)
+    unfold OnSchedule at scheduled
+    rw [scheduled]
+    exact (Config.izar_le_forkAtEpoch_iff ordered _).mpr late
+
+/-- The active sets, the balances and the votes of a run meet the hypotheses of each of its steps.
+
+Each step on any run from the first state to the last one must meet the bounds of a step.
+
+The run must end before PQ and start on the schedule, with the forks starting in order.
+
+It may cross into Izar: each state before Izar then reads an epoch before the Izar fork epoch. -/
+theorem SlackStepHypotheses.of_activeSetAt_of_chainSteps_onSchedule
+    {first last : ForkedBeaconState preset} (ordered : config.ForkEpochsOrdered)
+    (on : OnSchedule config first) (beforePq : last.fork < .pq)
+    (meets : ∀ forked after,
+      Relation.ReflTransGen (ChainStep config checks) first forked →
+      ChainStep config checks forked after →
+      Relation.ReflTransGen (ChainStep config checks) after last →
+      SlackStepBounds block forked after)
+    (forked after : ForkedBeaconState preset)
+    (reach : Relation.ReflTransGen (ChainStep config checks) first forked)
+    (step : ChainStep config checks forked after)
+    (rest : Relation.ReflTransGen (ChainStep config checks) after last) :
+    SlackStepHypotheses config checks (fun c => activeSetAt last.state c.epoch)
+      (fun c => activeSetAt last.state (c.epoch + 1))
+      (justifyingBalances config checks block first last) (runVotes config checks first last)
+      block forked after :=
+  .of_activeSetAt beforePq (izarSide_of_onSchedule ordered on reach) reach step rest
+    (meets forked after reach step rest)
 
 /-- The roots ordered by the links of reached states meet the bounds of each step of a run.
 

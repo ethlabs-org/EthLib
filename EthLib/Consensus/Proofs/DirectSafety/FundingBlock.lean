@@ -561,7 +561,7 @@ private theorem funding_block_replay {fork : Fork} {s : BeaconState preset fork}
     · cases action; exact ⟨matched, Nat.le_refl _⟩
   -- The sync aggregate, which runs from Altair on, ends the replay.
   have synced {requested : BalanceReplay preset fork} (initial : FundingReplay extra s requested)
-      (ok : (if during : .altair ≤ fork ∧ fork < .pq then
+      (ok : (if during : .altair ≤ fork ∧ fork < .izar then
         recordBalance .sync syncAggregateLimits
           (processSyncAggregate config checks · during (block.body.syncAggregate during)) requested
         else pure requested) = .ok post) : FundingReplay extra s post := by

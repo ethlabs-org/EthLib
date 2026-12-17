@@ -3703,7 +3703,7 @@ private theorem pre_credit_seat (genesis : Genesis config checks g)
         w.pubkey ∈
           (split.currentSyncCommittee ⟨Nat.le_trans (by decide) electra,
             Nat.lt_trans early (by decide)⟩).value.pubkeys.toList := by
-  have altair : .altair ≤ fork ∧ fork < .pq :=
+  have altair : .altair ≤ fork ∧ fork < .izar :=
     ⟨Nat.le_trans (by decide) electra, Nat.lt_trans early (by decide)⟩
   have samePeriod : (getCurrentEpoch split).toNat /
       max 1 preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD.toNat =
@@ -3861,7 +3861,7 @@ theorem bands_seats (h : Setting config checks g split fin pulled anc counted V)
   obtain ⟨B, cardB, creditB⟩ := pre_credit_seat h.genesis h.parameters.lookahead h.electra h.early
     (Internal.Setting.delay h) (by have := h.twoSlots; omega) toB pre sameEpoch highC
   have electra : .pectra ≤ fork := h.electra
-  have altairF : .altair ≤ fork ∧ fork < .pq :=
+  have altairF : .altair ≤ fork ∧ fork < .izar :=
     ⟨Nat.le_trans (by decide) electra, Nat.lt_trans h.early (by decide)⟩
   have whistleblower := h.facts.whistleblower fork
   -- the charged newly slashed keys that were credited on `pre`

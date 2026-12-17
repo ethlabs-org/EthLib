@@ -99,10 +99,10 @@ structure HonestBlock (config : Config) (state : BeaconState preset fork)
       (block.body.executionRequests electra).withdrawals.data = #[] ∧
       (block.body.executionRequests electra).consolidations.data = #[]
   /-- From Altair to Heze its sync aggregate sets no bit. -/
-  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+  syncBits : ∀ altair : .altair ≤ fork ∧ fork < .izar,
     ∀ bit ∈ (block.body.syncAggregate altair).syncCommitteeBits.bits.toList, bit = false
   /-- From Altair to Heze its sync aggregate carries the signature of the point at infinity. -/
-  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .pq,
+  syncSignature : ∀ altair : .altair ≤ fork ∧ fork < .izar,
     (block.body.syncAggregate altair).syncCommitteeSignature = Signatures.G2_POINT_AT_INFINITY
   /-- From Gloas the proposer builds its own payload: its bid names the reserved builder index.
 

@@ -59,14 +59,14 @@ structure EpochDraws (config : Config) (checks : SignatureChecks)
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
 
   PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
-  keys : .altair ≤ fork ∧ fork < .pq →
+  keys : .altair ≤ fork ∧ fork < .izar →
     -- When the next epoch starts a sync committee period, a new committee is drawn.
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
   /-- Before PQ, from Altair, at a sync committee period, a cap validator is active next epoch. -/
-  sync : .altair ≤ fork ∧ fork < .pq →
+  sync : .altair ≤ fork ∧ fork < .izar →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     -- The state that the draw reads must hold that validator.
     ∀ ready, run (action config checks) readyStages state = .ok ready →
@@ -213,13 +213,13 @@ structure EpochDrawsEnd (config : Config) (checks : SignatureChecks)
   /-- Before PQ, from Altair, at a sync committee period, every key that the draw reads is valid.
 
   PQ draws no sync committee, and its key fields hold XMSS keys, which no BLS check accepts. -/
-  keys : .altair ≤ fork ∧ fork < .pq →
+  keys : .altair ≤ fork ∧ fork < .izar →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       ∀ validator ∈ ready.validators.data,
         ∃ point, Cryptography.Bls.G1.keyValidatePoint validator.pubkey.bytes = .ok point
   /-- Before PQ, from Altair, at a sync committee period, the draw of the next committee ends. -/
-  sync : .altair ≤ fork ∧ fork < .pq →
+  sync : .altair ≤ fork ∧ fork < .izar →
     (getCurrentEpoch state + 1) % preset.EPOCHS_PER_SYNC_COMMITTEE_PERIOD = 0 →
     ∀ ready, run (action config checks) readyStages state = .ok ready →
       -- No effective balance is above the cap of the draw.

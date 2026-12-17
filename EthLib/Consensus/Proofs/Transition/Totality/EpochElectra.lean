@@ -1075,7 +1075,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   obtain ⟨synced, syncedOk, validatorsSyncedFlagged, slotSynced⟩ : ∃ synced,
       action config checks .syncCommittees flagged = .ok synced ∧
         synced.validators = flagged.validators ∧ synced.slot = flagged.slot := by
-    by_cases during : .altair ≤ fork ∧ fork < .pq
+    by_cases during : .altair ≤ fork ∧ fork < .izar
     · obtain ⟨synced, ok⟩ := processSyncCommitteeUpdates_ok during
         (by rw [currentEpochFlagged]; omega) lookahead (members during.2)
         (fun boundary => by
@@ -1276,7 +1276,7 @@ private theorem processEpoch_total_core {config : Config} {checks : SignatureChe
   obtain ⟨expired, expiredOk⟩ : ∃ expired,
       action config checks .preregistrationExpiry windowed = .ok expired := by
     by_cases pq : Fork.pq ≤ fork
-    · exact ⟨processPreregistrationExpiry windowed pq,
+    · exact ⟨processPreregistrationExpiry windowed (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq),
         action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
     · exact ⟨windowed, action_cases.mpr (by simp only [Edge, pq, ↓reduceDIte])⟩
   refine ⟨expired, ?_⟩

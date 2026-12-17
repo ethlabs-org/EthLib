@@ -69,7 +69,7 @@ structure ProposalConditions (config : Config) (honest : Finset ValidatorIndex)
   votesRoom : ∀ before : fork < .hegota, (state.eth1DataVotes before).data.size <
     preset.EPOCHS_PER_ETH1_VOTING_PERIOD.toNat * preset.SLOTS_PER_EPOCH.toNat
   /-- From Altair to before PQ, each key of the current sync committee is in the registry. -/
-  syncKeys : ∀ during : .altair ≤ fork ∧ fork < .pq,
+  syncKeys : ∀ during : .altair ≤ fork ∧ fork < .izar,
     ∀ pubkey ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
       ∃ validator ∈ state.validators.data.toList, validator.pubkey = pubkey
   /-- The slot plus the length of the buffer of roots fits in 64 bits. -/

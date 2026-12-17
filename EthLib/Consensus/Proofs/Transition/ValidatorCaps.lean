@@ -74,7 +74,7 @@ private theorem CapsRise.upgradeToIzar {pre : BeaconState preset .hegota}
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
   -- The upgrade draws the proposers of its own epoch, so the upgrade epoch is not FAR.
   have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH :=
-    currentEpoch_ne_far ok (upgradeToIzar_slot ok)
+    upgradeToIzar_epoch_ne_far ok (upgradeToIzar_slot ok)
   intro i v found
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read

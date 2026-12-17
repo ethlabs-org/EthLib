@@ -410,7 +410,7 @@ theorem depositsKept_processDepositRequest (pq : .pq ≤ fork) {state after : Be
     (computed : processDepositRequest state electra request = .ok after) :
     DepositsKept state after := by
   by_cases legacy : isLegacyPubkey request.pubkey.bytes = true
-  · rw [processDepositRequest_of_legacy electra pq legacy] at computed
+  · rw [processDepositRequest_of_legacy electra (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) legacy] at computed
     cases computed
     exact .refl _
   rcases processDepositRequest_unchanged_or_push computed with rfl | pushed
@@ -488,8 +488,8 @@ theorem depositsKept_processVoluntaryExitRequest {state after : BeaconState pres
   · exact depositsKept_initiateValidatorExit exited
 
 theorem depositsKept_processValidatorPreregistrationRequest {state after : BeaconState preset fork}
-    {pq : .pq ≤ fork} {request : ValidatorPreregistrationRequest}
-    (computed : processValidatorPreregistrationRequest state pq request = .ok after) :
+    {izar : .izar ≤ fork} {request : ValidatorPreregistrationRequest}
+    (computed : processValidatorPreregistrationRequest state izar request = .ok after) :
     DepositsKept state after := by
   unfold processValidatorPreregistrationRequest at computed
   simp only [bind, Except.bind, pure, Except.pure] at computed
@@ -527,7 +527,8 @@ theorem depositsKept_processParentExecutionPayload (pq : .pq ≤ fork)
       obtain ⟨_, _, rfl⟩ := processBuilderExitRequest_builders ok
       exact .of_validators) exitsOk
   have six : DepositsKept exited requested := by
-    simp only [pq, ↓reduceDIte, bind_ok_iff] at rest
+    simp only [show Fork.izar ≤ fork from Nat.le_trans (by decide) pq, ↓reduceDIte,
+      bind_ok_iff] at rest
     obtain ⟨_, preregisteredOk, _, builderPre, exitedOk⟩ := rest
     exact (DepositsKept.foldlM
         (fun _ _ _ _ ok => depositsKept_processValidatorPreregistrationRequest ok)
@@ -547,8 +548,8 @@ theorem depositsKept_processBlock (pq : .pq ≤ fork) {engine : ExecutionEngine 
     DepositsKept state after := by
   obtain ⟨input, last, started, operated, -, synced⟩ := processBlock_operationsInput computed
   have tail : after = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
-      absurd during.2 (Nat.not_lt_of_ge pq)
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+      absurd during.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
   subst tail
@@ -735,7 +736,7 @@ theorem applyPendingDeposit_registry_pq (pq : .pq ≤ fork) {state after : Beaco
       cases computed
       exact .inl ⟨rfl, fun _ => bls⟩
     obtain ⟨added, addedOk, ⟨-, rfl⟩ | ⟨-, index, validator, withdrawable, position, read, -,
-      written⟩⟩ := applyPendingDeposit_new_pq pq located bls computed
+      written⟩⟩ := applyPendingDeposit_new_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) located bls computed
     · exact .inr ⟨rfl, _, addValidatorToRegistry_validators_eq_push addedOk, rfl, rfl⟩
     · exact .inr ⟨rfl, _, (exitAtOnce_spec addedOk position read written).1, rfl, rfl⟩
 

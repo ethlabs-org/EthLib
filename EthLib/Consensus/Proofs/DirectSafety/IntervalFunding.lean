@@ -228,7 +228,7 @@ def blockBalanceReplay {fork : Fork} (early : fork < .glamsterdam)
           | some i => actualBalanceAt ⟨fork, s⟩ i.val - preset.MIN_ACTIVATION_BALANCE.toNat))
           (processConsolidationRequest config · electra request) pre) pre
     else pure pre
-  if during : .altair ≤ fork ∧ fork < .pq then
+  if during : .altair ≤ fork ∧ fork < .izar then
     recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
@@ -334,7 +334,7 @@ def gloasBlockBalanceReplay {fork : Fork} (gloas : .glamsterdam ≤ fork)
     let pre ← carryBalance (processBlsToExecutionChanges config checks · block.body) pre
     let pre ← carryBalance (fun s => (block.body.payloadAttestations ⟨gloas, before⟩).data.foldlM
       (processPayloadAttestation config checks · gloas ·) s) pre
-    have during : .altair ≤ fork ∧ fork < .pq := ⟨Nat.le_trans (by decide) gloas, before⟩
+    have during : .altair ≤ fork ∧ fork < .izar := ⟨Nat.le_trans (by decide) gloas, before⟩
     recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during (block.body.syncAggregate during)) pre
   else pure pre
@@ -1012,7 +1012,7 @@ private theorem attestationCredit_result {fork : Fork} {s t : BeaconState preset
     exact ⟨0, rfl⟩
 
 private theorem syncAggregateLimits_result {fork : Fork} {s t : BeaconState preset fork}
-    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ limit, syncAggregateLimits s = .ok limit := by
   obtain ⟨run, -⟩ := processSyncAggregate_ok ok
@@ -1175,7 +1175,7 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
     · simp only [pure, Except.pure, Except.ok.injEq] at requestsOk
       exact ⟨depositEvents, by simp only [h, ↓reduceDIte, requestsOk]; rfl⟩
   obtain ⟨requestEvents, requestsReplay⟩ := requestReplay
-  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .pq then
+  have syncedReplay : ∃ events, (if during : Fork.altair ≤ fork ∧ fork < .izar then
       recordBalance .sync syncAggregateLimits
         (processSyncAggregate config checks · during (block.body.syncAggregate during))
         (operated, requestEvents)
@@ -1326,7 +1326,7 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
   -- Before PQ the sync aggregate follows them, and from PQ the attestations end the block.
   by_cases before : fork < .pq
   · have notPq : ¬.pq ≤ fork := Nat.not_le_of_lt before
-    have during : .altair ≤ fork ∧ fork < .pq := ⟨altair, before⟩
+    have during : .altair ≤ fork ∧ fork < .izar := ⟨altair, before⟩
     simp only [during] at syncOk
     simp only [notPq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList]
       at operationsOk
@@ -1377,7 +1377,7 @@ theorem gloasBlockBalanceReplay_result {fork : Fork} (s t : BeaconState preset f
       eth1Replay, proposedReplay, slashedReplay, attestedReplay, before, ↓reduceDIte, exitReplay,
       changeReplay, payloadReplay, synced, bind, Except.bind]
   · have pq : .pq ≤ fork := Nat.le_of_not_lt before
-    have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun h => before h.2
+    have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun h => before h.2
     simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at syncOk
     subst syncOk
     simp only [pq, before, ↓reduceIte, ↓reduceDIte, bind_ok_iff, ← Array.foldlM_toList, pure,
@@ -1798,7 +1798,7 @@ private theorem deposit_bounds {fork : Fork} {s t : BeaconState preset fork}
 
 /-- A sync aggregate credits and debits at most the committee size times a reward and its share. -/
 theorem sync_bounds_combined {fork : Fork} {s t : BeaconState preset fork}
-    (during : .altair ≤ fork ∧ fork < .pq) (aggregate : SyncAggregate preset)
+    (during : .altair ≤ fork ∧ fork < .izar) (aggregate : SyncAggregate preset)
     (ok : processSyncAggregate config checks s during aggregate = .ok t) :
     ∃ reward proposer,
       syncParticipantReward s = .ok reward ∧
@@ -2259,7 +2259,7 @@ private theorem replayBounded_attestation {fork : Fork} {pre post : BalanceRepla
 
 /-- A recorded sync aggregate keeps a bounded replay bounded. -/
 private theorem replayBounded_sync {fork : Fork} {pre post : BalanceReplay preset fork}
-    {during : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {during : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     (initial : ReplayBounded pre)
     (ok : recordBalance .sync syncAggregateLimits
       (processSyncAggregate config checks · during aggregate) pre = .ok post) :

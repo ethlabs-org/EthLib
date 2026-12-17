@@ -167,7 +167,8 @@ theorem block_floor_of_withdrawable {fork : Fork} (pq : .pq ≤ fork)
   -- The steps of the block, from PQ: no sync aggregate follows the operations.
   obtain ⟨_, last, started, operatedOk, -, synced⟩ := processBlock_operationsInput computed
   obtain ⟨run, rfl⟩ := started.exists_run
-  have notDuring : ¬(.altair ≤ fork ∧ fork < .pq) := fun during => notBefore during.2
+  have notDuring : ¬(.altair ≤ fork ∧ fork < .izar) := fun during =>
+    absurd during.2 (Nat.not_lt_of_le (Nat.le_trans (by decide) pq))
   simp only [notDuring, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
   subst synced
   have paid := run.parentedOk gloas

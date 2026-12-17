@@ -1417,7 +1417,7 @@ private theorem steady_processBlockExecution {engine : ExecutionEngine preset fo
   refine ⟨stepKeeps_processBlockExecution computed, ?_⟩
   exact effectiveKept_data (congrArg (·.data) (processBlockExecution_validators computed))
 
-private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .pq}
+private theorem kept_processSyncAggregate {altair : .altair ≤ fork ∧ fork < .izar}
     {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks s altair aggregate = .ok t) : Kept s t :=
   ⟨(frame_processSyncAggregate computed).toFrame, payloadInputsLaws.processSyncAggregate computed,
@@ -1497,7 +1497,7 @@ theorem block_balances {engine : ExecutionEngine preset fork}
       (¬.altair ≤ fork → sync = 0 ∧ share = 0 ∧ credit = 0) ∧
       -- From PQ no sync aggregate runs, so it pays no proposer share.
       (.pq ≤ fork → share = 0) ∧
-      (.altair ≤ fork ∧ fork < .pq → SyncRewardRead s) ∧
+      (.altair ≤ fork ∧ fork < .izar → SyncRewardRead s) ∧
       (∀ (altair : .altair ≤ fork) (base : ℕ → ℕ) (count : ℕ), 2 ^ 64 ≤ count → Reads s base →
         (∀ i, s.validators.data.size ≤ i → base i = 0) →
         credit * proposerDenominator + recentFlagSum s altair base count ≤
