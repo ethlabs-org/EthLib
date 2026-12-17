@@ -9,7 +9,7 @@ import Std.Data.TreeSet.Lemmas
 import Std.Data.TreeMap.Lemmas
 
 /-!
-# Validators at the Heze to PQ boundary
+# Validators at the Heze to Izar boundary
 
 The registry keeps its indices, credentials, effective balances and slashing flags.
 
@@ -91,7 +91,7 @@ theorem computePendingDepositsWith_eq_scan (data : Std.TreeMap Nat (PQData))
   | none => rfl
   | some index => simp
 
-/-- Whether the upgrade to PQ keeps a pending deposit of the Heze state.
+/-- Whether the upgrade to Izar keeps a pending deposit of the Heze state.
 
 It keeps a deposit for a validator of the state, and a deposit that names a legacy key. -/
 def keptAtPqUpgrade (pre : BeaconState preset .hegota) (deposit : PendingDeposit) : Bool :=
@@ -520,7 +520,7 @@ theorem upgradeToIzarMerged_builderFields {config : Config} {pre : BeaconState p
     upgradeToIzarMerged_steps ok
   exact ⟨slot, header, builders, paid ▸ payments, withdrawn ▸ withdrawals, bid⟩
 
-/-- At the upgrade to PQ, a validator keeps its slashed flag and effective balance.
+/-- At the upgrade to Izar, a validator keeps its slashed flag and effective balance.
 
 Its exit and withdrawable epochs can only fall, and a new exit is at most the epoch. -/
 theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch} {registered : Bool}
@@ -540,7 +540,7 @@ theorem upgradePqValidator_bounds {v w : Validator} {epoch delay : Epoch} {regis
   · exact Nat.le_refl _
   · exact (low _ _).1
 
-/-- At the upgrade to PQ, each validator after it comes from the one at its index before it.
+/-- At the upgrade to Izar, each validator after it comes from the one at its index before it.
 
 The two validators are related as `upgradePqValidator_bounds` states. -/
 theorem upgradeToIzarMerged_validator_bounds {config : Config} {pre : BeaconState preset .hegota}
@@ -601,9 +601,9 @@ theorem computePendingDeposits_size_le (pre : BeaconState preset .hegota) :
     (computePendingDeposits pre).size ≤ (pre.pendingDeposits (by decide)).data.size :=
   Array.size_filterMap_le
 
-/-! ## The upgrade to PQ: the registration filter, then the upgrade of the filtered state -/
+/-! ## The upgrade to Izar: the registration filter, then the upgrade of the filtered state -/
 
-/-- A successful upgrade to PQ filters the registrations, then upgrades the filtered state.
+/-- A successful upgrade to Izar filters the registrations, then upgrades the filtered state.
 
 The filter removes the validator and builder registrations written after the finalized slot.
 
@@ -687,7 +687,7 @@ theorem removeUnfinalizedPqRegistrations_frame {pre merged : BeaconState preset 
   subst ok
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- Take a successful upgrade to PQ.
+/-- Take a successful upgrade to Izar.
 
 It assigns the validators that `computeValidators` gives on the filtered state. -/
 theorem upgradeToIzar_validators {config : Config} {pre merged : BeaconState preset .hegota}
@@ -699,7 +699,7 @@ theorem upgradeToIzar_validators {config : Config} {pre merged : BeaconState pre
   subst mok merge midPost
   exact upgradeToIzarMerged_validators (post := mid) upgraded
 
-/-- A successful upgrade to PQ carries the balances of the filtered state. -/
+/-- A successful upgrade to Izar carries the balances of the filtered state. -/
 theorem upgradeToIzar_balances {config : Config} {pre merged : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post)
     (merge : removeUnfinalizedPqRegistrations pre = merged) :
@@ -708,7 +708,7 @@ theorem upgradeToIzar_balances {config : Config} {pre merged : BeaconState prese
   subst mok merge midPost
   exact upgradeToIzarMerged_balances (post := mid) upgraded
 
-/-- Take a successful upgrade to PQ.
+/-- Take a successful upgrade to Izar.
 
 It keeps the slot and header.
 
@@ -735,7 +735,7 @@ theorem upgradeToIzar_builderFields {config : Config} {pre merged : BeaconState 
   rw [← slot, ← header, ← bid]
   exact upgradeToIzarMerged_builderFields (post := mid) upgraded
 
-/-- A successful upgrade to PQ draws its lookahead on the upgraded state. -/
+/-- A successful upgrade to Izar draws its lookahead on the upgraded state. -/
 theorem upgradeToIzar_proposerLookahead {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
     initializeProposerLookahead post = .ok (post.proposerLookahead (by decide)) := by
@@ -744,7 +744,7 @@ theorem upgradeToIzar_proposerLookahead {config : Config} {pre : BeaconState pre
   rw [initializeProposerLookahead_queues]
   exact upgradeToIzarMerged_proposerLookahead (post := mid) upgraded
 
-/-- Take the upgrade to PQ, and a validator after it.
+/-- Take the upgrade to Izar, and a validator after it.
 
 It comes from the one at its index in the filtered state.
 

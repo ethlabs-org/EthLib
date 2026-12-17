@@ -124,9 +124,9 @@ They ask whether it exits and whether it is withdrawn.
 
 A new validator neither exits nor is withdrawn, as for a deposit that reaches no validator.
 
-From PQ a new validator may exit at once (9b46ad6ce `apply_pending_deposit`).
+From Izar a new validator may exit at once (9b46ad6ce `apply_pending_deposit`).
 
-So the tests of a target may change only from PQ, when the target reached no validator.
+So the tests of a target may change only from Izar, when the target reached no validator.
 
 Its record key is then the record key of the deposit, the key of the new validator. -/
 theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
@@ -134,7 +134,7 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
     (nextEpoch : Epoch) (pubkey : Cryptography.Bls.BLSPubkey) (withdrawalCredentials : Bytes32) :
     depositTargetStatus after nextEpoch pubkey withdrawalCredentials =
         depositTargetStatus state nextEpoch pubkey withdrawalCredentials ∨
-      (.pq ≤ fork ∧ depositTargetPosition state pubkey withdrawalCredentials = none ∧
+      (.izar ≤ fork ∧ depositTargetPosition state pubkey withdrawalCredentials = none ∧
         validatorDepositRecordPubkey fork pubkey withdrawalCredentials =
           validatorDepositRecordPubkey fork deposit.pubkey deposit.withdrawalCredentials) := by
   rcases applyPendingDeposit_cases computed with rfl | ⟨_, raised⟩ |
@@ -163,9 +163,9 @@ theorem depositTargetStatus_applyPendingDeposit {deposit : PendingDeposit}
       (addValidatorToRegistry_size_lt addedOk) nextEpoch pubkey withdrawalCredentials
       fun none => absurd none found)
 
-/-- Before PQ, a deposit keeps the two tests of the validator with each key, at each epoch. -/
+/-- Before Izar, a deposit keeps the two tests of the validator with each key, at each epoch. -/
 theorem depositTargetStatus_applyPendingDeposit_of_lt_pq {deposit : PendingDeposit}
-    (before : fork < .pq)
+    (before : fork < .izar)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     depositTargetStatus after = depositTargetStatus state := by
   funext nextEpoch pubkey withdrawalCredentials
@@ -466,10 +466,10 @@ structure PassPendingDepositsFacts (config : Config) (checks : SignatureChecks)
         (applyPendingDeposit config checks) state = .ok mid ∧
       depositTargetStatus mid nextEpoch read[i].pubkey read[i].withdrawalCredentials = .ok
           statuses[i]
-  -- The tests are those at the start of the pass, unless from PQ no validator had the key then.
+  -- The tests are those at the start of the pass, unless from Izar no validator had the key then.
   statusStart : ∀ p ∈ read.zip statuses,
     depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
-      (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)
+      (.izar ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)
   -- The churn that it uses grows by the amount of each deposit it reads that takes churn.
   --
   -- Those are the deposits whose validator neither exits nor is withdrawn.
@@ -502,7 +502,7 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
             statuses[i])
     (statusStart : ∀ p ∈ read.zip statuses,
       depositTargetStatus next nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition next p.1.pubkey p.1.withdrawalCredentials = none))
+        (.izar ≤ fork ∧ depositTargetPosition next p.1.pubkey p.1.withdrawalCredentials = none))
     (statusOk : ∀ d ∈ read, ∃ s, depositTargetStatus next nextEpoch d.pubkey d.withdrawalCredentials
         = .ok s) :
     (∀ (i : Nat) (h : i < (deposit :: read).length) (hs : i < (status :: statuses).length),
@@ -514,7 +514,7 @@ private theorem statuses_applied {deposit : PendingDeposit} {next : BeaconState 
           .ok (status :: statuses)[i]) ∧
     (∀ p ∈ (deposit :: read).zip (status :: statuses),
       depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) ∧
+        (.izar ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) ∧
     (∀ d ∈ deposit :: read, ∃ s, depositTargetStatus state nextEpoch d.pubkey
         d.withdrawalCredentials = .ok s) := by
   refine ⟨fun i h hs => ?_, fun p member => ?_, fun d member => ?_⟩
@@ -561,7 +561,7 @@ private theorem statuses_postponed {deposit : PendingDeposit} {nextEpoch : Epoch
             statuses[i])
     (statusStart : ∀ p ∈ read.zip statuses,
       depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) :
+        (.izar ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) :
     (∀ (i : Nat) (h : i < (deposit :: read).length) (hs : i < (status :: statuses).length),
       ∃ mid, (selectByStatus (· != (true, false)) ((deposit :: read).take i)
           ((status :: statuses).take i)).foldlM (applyPendingDeposit config checks) state =
@@ -571,7 +571,7 @@ private theorem statuses_postponed {deposit : PendingDeposit} {nextEpoch : Epoch
           .ok (status :: statuses)[i]) ∧
     (∀ p ∈ (deposit :: read).zip (status :: statuses),
       depositTargetStatus state nextEpoch p.1.pubkey p.1.withdrawalCredentials = .ok p.2 ∨
-        (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) :=
+        (.izar ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none)) :=
             by
   refine ⟨fun i h hs => ?_, fun p member => ?_⟩
   · cases i with
@@ -1230,10 +1230,10 @@ theorem processPendingDeposits_history {electra : .pectra ≤ fork}
     (fun one two => ⟨two.1.trans one.1, two.2.1.trans one.2.1, two.2.2.trans one.2.2⟩)
     (fun ok => applyPendingDeposit_history ok) (fun _ _ _ => ⟨rfl, rfl, rfl⟩) computed
 
-/-- Before PQ, the tests that a pass reads are those at its start.
+/-- Before Izar, the tests that a pass reads are those at its start.
 
 So it postpones, applies and charges the deposits by their tests at the start of the pass. -/
-theorem PassPendingDepositsFacts.filters_of_lt_pq (before : fork < .pq)
+theorem PassPendingDepositsFacts.filters_of_lt_pq (before : fork < .izar)
     {stop : PendingDeposit → Bool} {nextEpoch : Epoch} {available processed : Gwei}
     {count : Nat} {postponed : Array PendingDeposit} {deposits : List PendingDeposit}
     {pass : PendingDepositsPass preset fork} {read applied moved : List PendingDeposit}
@@ -1271,7 +1271,7 @@ theorem PassPendingDepositsFacts.filters_of_lt_pq (before : fork < .pq)
 
 They postpone those whose validator exits and is not withdrawn, at the point they read it.
 
-Those tests are the ones at the start, unless from PQ no validator had the key then. -/
+Those tests are the ones at the start, unless from Izar no validator had the key then. -/
 theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
     (computed : processPendingDeposits config checks state electra = .ok after) :
     ∃ (read rest : List PendingDeposit) (next : BeaconState preset fork)
@@ -1286,7 +1286,7 @@ theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
         (∀ p ∈ read.zip statuses,
           depositTargetStatus state (getCurrentEpoch state + 1) p.1.pubkey p.1.withdrawalCredentials
               = .ok p.2 ∨
-            (.pq ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none))
+            (.izar ≤ fork ∧ depositTargetPosition state p.1.pubkey p.1.withdrawalCredentials = none))
                 ∧
         -- Each test is read on the state after the deposits applied before it.
         (∀ (i : Nat) (h : i < read.length) (hs : i < statuses.length), ∃ mid,
@@ -1317,11 +1317,11 @@ theorem processPendingDeposits_postponed {electra : .pectra ≤ fork}
   rw [queue, ← facts.movedFilter]
   simp [facts.pushed]
 
-/-- Before PQ, the pending deposits of an epoch read a prefix of the queue.
+/-- Before Izar, the pending deposits of an epoch read a prefix of the queue.
 
 They postpone those whose validator, in the state before, exits and is not withdrawn. -/
 theorem processPendingDeposits_postponed_of_lt_pq {electra : .pectra ≤ fork}
-    (before : fork < .pq)
+    (before : fork < .izar)
     (computed : processPendingDeposits config checks state electra = .ok after) :
     ∃ (read rest : List PendingDeposit) (next : BeaconState preset fork)
         (pending : PendingDeposits preset fork) (carried : Gwei),
@@ -1361,13 +1361,13 @@ theorem processPendingDeposits_postponed_of_lt_pq {electra : .pectra ≤ fork}
   rw [queue, ← movedFilter]
   simp [facts.pushed]
 
-/-- Before PQ, an epoch postpones exactly the deposits read whose validator exits.
+/-- Before Izar, an epoch postpones exactly the deposits read whose validator exits.
 
 Those validators are not withdrawn.
 
 The validator and its epochs are those of the state before. -/
 theorem processPendingDeposits_postponed_epochs {electra : .pectra ≤ fork}
-    (before : fork < .pq)
+    (before : fork < .izar)
     (computed : processPendingDeposits config checks state electra = .ok after) :
     ∃ (read rest : List PendingDeposit) (next : BeaconState preset fork)
         (pending : PendingDeposits preset fork) (carried : Gwei),

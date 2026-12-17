@@ -159,11 +159,11 @@ theorem syncParticipantReward_mul_lt {reward : Gwei}
   simp only [UInt64.size] at wide
   omega
 
-/-- The sync aggregate step, from Altair and before PQ, at each balance.
+/-- The sync aggregate step, from Altair and before Izar, at each balance.
 
 No addition overflows. -/
 theorem processSyncAggregate_balance {config : Config} {checks : SignatureChecks}
-    {altair : .altair ≤ fork ∧ fork < .pq} {aggregate : SyncAggregate preset}
+    {altair : .altair ≤ fork ∧ fork < .izar} {aggregate : SyncAggregate preset}
     (computed : processSyncAggregate config checks state altair aggregate = .ok after) :
     ∃ (reward proposerReward : Gwei) (members : Array ValidatorIndex) (chosen : ValidatorIndex),
       -- The participant reward is the total base reward of a slot, weighted.
@@ -251,7 +251,7 @@ def newFlagsNumerator (fork : Fork) (earned : List UInt64)
 
 /-- The base reward that a newly set flag of an attester reads.
 
-From PQ it is `get_attester_base_reward` at the target epoch (spec 1dd41bfa6).
+From Izar it is `get_attester_base_reward` at the target epoch (spec 1dd41bfa6).
 
 That scales an orbit attester's base reward by `C / K`.
 
