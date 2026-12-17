@@ -481,8 +481,8 @@ theorem processBlock_validators_size (pq : .pq ≤ fork) {engine : ExecutionEngi
     t.validators.data.size = s.validators.data.size := by
   obtain ⟨input, last, started, operated, _, synced⟩ := processBlock_operationsInput computed
   have tail : t = last := by
-    have late : ¬ (Fork.altair ≤ fork ∧ fork < .pq) := fun during =>
-      absurd during.2 (Nat.not_lt_of_ge pq)
+    have late : ¬ (Fork.altair ≤ fork ∧ fork < .izar) := fun during =>
+      absurd during.2 (Nat.not_lt_of_ge (Nat.le_trans (by decide) pq))
     simp only [late, ↓reduceDIte, pure, Except.pure, Except.ok.injEq] at synced
     exact synced.symm
   subst tail

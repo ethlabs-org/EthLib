@@ -101,6 +101,11 @@ def AttestationSignature.ofBls {preset : Preset} {fork : Fork} (before : fork < 
   fun _ => cast (ite_eq_right
     (fun pq => Nat.not_le_of_lt (Nat.lt_trans before (by decide)) pq)).symm signature
 
+/-- From PQ: a list of XMSS signatures as an attestation signature. -/
+def AttestationSignature.ofXmss {preset : Preset} {fork : Fork} (pq : .pq ≤ fork)
+    (signatures : XMSSSignatures preset) : AttestationSignature preset fork :=
+  fun _ => cast (ite_eq_left pq).symm signatures
+
 /-- At Izar: the absent signature of an attestation. -/
 def AttestationSignature.none {preset : Preset} {fork : Fork} (izar : .izar ≤ fork)
     (before : fork < .pq) : AttestationSignature preset fork :=
