@@ -919,16 +919,12 @@ theorem notifyPtcMessages_onlyPtcVotes {checks : SignatureChecks}
   by_cases pq : .pq ≤ fork
   · simp [pq, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
   simp only [pq, ↓reduceIte] at notified
-  split at notified
-  · simp only [pure, Except.pure, Except.ok.injEq] at notified
-    subst notified
-    exact .refl _
-  · refine foldlM_ok_invariant (OnlyPtcVotes store) (fun other attestation next held step => ?_)
-      (.refl _) notified
-    simp only [bind_ok_iff] at step
-    obtain ⟨_, _, step⟩ := step
-    exact foldlM_ok_invariant (OnlyPtcVotes store) (fun _ _ _ held step =>
-      held.trans (onPayloadAttestationMessage_onlyPtcVotes step)) held step
+  refine foldlM_ok_invariant (OnlyPtcVotes store) (fun other attestation next held step => ?_)
+    (.refl _) notified
+  simp only [bind_ok_iff] at step
+  obtain ⟨_, _, step⟩ := step
+  exact foldlM_ok_invariant (OnlyPtcVotes store) (fun _ _ _ held step =>
+    held.trans (onPayloadAttestationMessage_onlyPtcVotes step)) held step
 
 /-- The votes of the payload committee on a new block change only the vote maps. -/
 theorem recordBlockPtcVotes_onlyPtcVotes {checks : SignatureChecks}
@@ -1996,14 +1992,6 @@ theorem onPayloadAttestationMessage_votes {checks : SignatureChecks}
     recorded, rfl⟩ := accepted
   refine ⟨ptc, newTimeliness, newAvailability, same ▸ ptcOk, nonempty, by simp, by simp,
     fun position mem => (setPtcVotes_spec recorded).2.2.2 position mem⟩
-
-/-- Before PQ, the votes of the payload committee in a block change nothing at slot 0. -/
-theorem notifyPtcMessages_of_zero {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
-    {state : BeaconState preset fork} {attestations : List (PayloadAttestation preset)}
-    (beforePq : fork < .pq) (zero : state.slot = 0) :
-    store.notifyPtcMessages config checks gloas state attestations = .ok store := by
-  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt beforePq
-  simp [notifyPtcMessages, notPq, zero, pure, Except.pure]
 
 /-- From PQ, the votes of the payload committee in a block are not specified, and fail. -/
 theorem notifyPtcMessages_of_pq {checks : SignatureChecks} {gloas : .glamsterdam ≤ fork}
