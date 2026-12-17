@@ -108,15 +108,19 @@ private theorem pendingDeposits_pass {f : Fork} {s t : BeaconState preset f}
       available.toNat = (s.depositBalanceToConsume electra).toNat + churn.toNat ∧
       ∃ statuses, PassPendingDepositsFacts config checks stop (getCurrentEpoch s + 1) available s
         0 0 #[] (s.pendingDeposits electra).data.toList pass read applied moved statuses ∧
-      pass.processed ≤ available ∧ t.balances = pass.state.balances := by
-  obtain ⟨_, _, _, _, _, added, churned, avail, -, passed, -, balances, -⟩ :=
+      pass.processed ≤ available ∧ t.balances = pass.state.balances ∧
+      (t.depositBalanceToConsume electra).toNat + pass.processed.toNat ≤ available.toNat := by
+  obtain ⟨_, _, _, _, _, added, churned, avail, -, passed, -, balances, -, carry⟩ :=
     processPendingDeposits_pass ok
   rw [liftArith, mapError_ok_iff, addChecked_ok_iff] at added avail
   -- The next epoch that the pass reads is the current epoch plus one, with no overflow.
   obtain rfl := UInt64.toNat_inj.mp (added.2.trans (toNat_add_of_lt added.1).symm)
   obtain ⟨read, applied, moved, statuses, facts⟩ := passPendingDeposits_applied passed
-  exact ⟨_, _, _, _, read, applied, moved, churned, avail.2, statuses, facts,
-    passPendingDeposits_processed_le passed UInt64.zero_le, balances⟩
+  have within := passPendingDeposits_processed_le passed UInt64.zero_le
+  refine ⟨_, _, _, _, read, applied, moved, churned, avail.2, statuses, facts, within, balances, ?_⟩
+  have le := UInt64.le_iff_toNat_le.mp within
+  rw [carry]
+  split <;> omega
 
 /-- The status that the pending deposits read of a target is that of its first validator. -/
 private theorem depositTargetStatus_of_found {f : Fork} {s : BeaconState preset f} {next : Epoch}
@@ -384,7 +388,7 @@ theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
           ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
         ∑ i ∈ U, credit i ≤ (s.depositBalanceToConsume electra).toNat + churn.toNat := by
   obtain ⟨churn, available, stop, pass, read, applied, moved, churned, avail, statuses, facts,
-    within, balances⟩ := pendingDeposits_pass ok
+    within, balances, -⟩ := pendingDeposits_pass ok
   let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
   refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i),
     (applied.filterMap tgt).toFinset, ?_, ?_, ?_, ?_⟩
@@ -472,35 +476,35 @@ theorem rise_pendingDeposits {f : Fork} {s t : BeaconState preset f}
     simp only [UInt64.toNat_zero, Nat.zero_add] at used
     omega
 
-/-- **From Electra, pending deposits credit old keys and new validators at most the churn.**
+/-- From Electra, pending deposits credit old keys and new validators at most what they process.
 
-The credits to validators that do not withdraw and the appended balances sum to at most the churn.
-
-A deposit to a key that no validator had reads it as not withdrawn, so it takes churn. -/
-theorem rise_pendingDeposits_appended {f : Fork} {s t : BeaconState preset f}
+The processed amount and the next carry are at most the carry and the churn. -/
+private theorem rise_pendingDeposits_appended_processed {f : Fork} {s t : BeaconState preset f}
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
     (matched : BalancesMatch s) :
-    ∃ credit : ℕ → ℕ,
+    ∃ (credit : ℕ → ℕ) (processed : ℕ) (churn : Gwei),
+      depositChurnLimit config s = .ok churn ∧
+      processed + (t.depositBalanceToConsume electra).toNat ≤
+        (s.depositBalanceToConsume electra).toNat + churn.toNat ∧
       (∀ i < s.validators.data.size,
         actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
-      ∀ (U : Finset ℕ) (N : ℕ) (churn : Gwei), depositChurnLimit config s = .ok churn →
+      ∀ (U : Finset ℕ) (N : ℕ),
         (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
           ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
         ∑ i ∈ U, credit i +
             ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, t⟩ i ≤
-          (s.depositBalanceToConsume electra).toNat + churn.toNat := by
+          processed := by
   obtain ⟨churn, available, stop, pass, read, applied, moved, churned, avail, statuses, facts,
-    within, balances⟩ := pendingDeposits_pass ok
+    within, balances, carry⟩ := pendingDeposits_pass ok
   let tgt (d : PendingDeposit) := depositTargetPosition s d.pubkey d.withdrawalCredentials
-  refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i), ?_, ?_⟩
+  refine ⟨fun i => pendingAmount (applied.filter fun d => tgt d == some i), pass.processed.toNat,
+    churn, churned, by omega, ?_, ?_⟩
   · intro i inside
     have bound := appliedDeposits_balances applied s pass.state matched (Nat.le_refl _)
       (fun _ _ => rfl) facts.applies i inside
     simpa only [actualBalanceAt, balances] using bound
-  intro U N churn' churnedOk hU
-  rw [churnedOk] at churned
-  cases churned
+  intro U N hU
   -- The validators appended hold at most the deposits to new keys.
   have appended := appliedDeposits_appended_sum (config := config) (checks := checks) (s := s) N
     applied s pass.state matched (fun _ _ => rfl) facts.applies
@@ -606,6 +610,59 @@ theorem rise_pendingDeposits_appended {f : Fork} {s t : BeaconState preset f}
   have availLe := UInt64.le_iff_toNat_le.mp within
   simp only [UInt64.toNat_zero, Nat.zero_add] at used
   rw [← facts.appliedFilter] at le
+  omega
+
+/-- **From Electra, pending deposits credit old keys and new validators at most the churn.**
+
+The credits to validators that do not withdraw and the appended balances sum to at most the churn.
+
+A deposit to a key that no validator had reads it as not withdrawn, so it takes churn. -/
+theorem rise_pendingDeposits_appended {f : Fork} {s t : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
+    (matched : BalancesMatch s) :
+    ∃ credit : ℕ → ℕ,
+      (∀ i < s.validators.data.size,
+        actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
+      ∀ (U : Finset ℕ) (N : ℕ) (churn : Gwei), depositChurnLimit config s = .ok churn →
+        (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
+          ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
+        ∑ i ∈ U, credit i +
+            ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, t⟩ i ≤
+          (s.depositBalanceToConsume electra).toNat + churn.toNat := by
+  obtain ⟨credit, processed, churn, churned, carry, bound, sum⟩ :=
+    rise_pendingDeposits_appended_processed delay ok matched
+  refine ⟨credit, bound, fun U N churn' churnedOk hU => ?_⟩
+  rw [churned, Except.ok.injEq] at churnedOk
+  subst churnedOk
+  have := sum U N hU
+  omega
+
+/-- **From Electra, pending deposits credit old keys and new validators what the carry lost.**
+
+The credits to unwithdrawn keys, the appended balances and the next carry fit the carry and churn.
+
+So the credits along a run telescope through the carry. -/
+theorem rise_pendingDeposits_appended_carry {f : Fork} {s t : BeaconState preset f}
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    {electra : .pectra ≤ f} (ok : processPendingDeposits config checks s electra = .ok t)
+    (matched : BalancesMatch s) :
+    ∃ credit : ℕ → ℕ,
+      (∀ i < s.validators.data.size,
+        actualBalanceAt ⟨f, t⟩ i ≤ actualBalanceAt ⟨f, s⟩ i + credit i) ∧
+      ∀ (U : Finset ℕ) (N : ℕ) (churn : Gwei), depositChurnLimit config s = .ok churn →
+        (∀ i ∈ U, ∃ v, s.validators.data[i]? = some v ∧
+          ¬ v.withdrawableEpoch < getCurrentEpoch s + 1) →
+        ∑ i ∈ U, credit i +
+            ∑ i ∈ (Finset.range N).filter (s.validators.data.size ≤ ·), actualBalanceAt ⟨f, t⟩ i +
+            (t.depositBalanceToConsume electra).toNat ≤
+          (s.depositBalanceToConsume electra).toNat + churn.toNat := by
+  obtain ⟨credit, processed, churn, churned, carry, bound, sum⟩ :=
+    rise_pendingDeposits_appended_processed delay ok matched
+  refine ⟨credit, bound, fun U N churn' churnedOk hU => ?_⟩
+  rw [churned, Except.ok.injEq] at churnedOk
+  subst churnedOk
+  have := sum U N hU
   omega
 
 /-- A consolidation moves at most the effective balance of a due source that is not slashed. -/
