@@ -2233,6 +2233,39 @@ noncomputable def _root_.EthLib.Consensus.Run.slashedProposerCharge {x : ForkedB
           (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum)
       else 0
 
+
+/-- **Slack that funded keys and a charge cover sums to a band per funded key, plus the charge.**
+
+Each key of `M` is charged in `P` at the band and `g`, or has slack within the band `b`.
+
+A key of the second kind is in `K` or in `T`, so those keys number at most `K.card + T.card`. -/
+theorem sum_slack_le_of_cover {α : Type} [DecidableEq α] (M K T P : Finset α) (f g : α → ℕ)
+    (b : ℕ) (each : ∀ v ∈ M, v ∈ P ∨ (f v ≤ b ∧ (v ∈ K ∨ v ∈ T)))
+    (charged : ∀ v ∈ P, f v ≤ b + g v) :
+    ∑ v ∈ M, f v ≤ b * (K.card + T.card) + ∑ v ∈ P, (b + g v) := by
+  rw [← Finset.sum_filter_add_sum_filter_not M (· ∈ P)]
+  have inP : ∑ v ∈ M.filter (· ∈ P), f v ≤ ∑ v ∈ P, (b + g v) :=
+    (Finset.sum_le_sum fun v member => charged v (Finset.mem_filter.mp member).2).trans
+      (Finset.sum_le_sum_of_subset fun v member => (Finset.mem_filter.mp member).2)
+  have outP : ∑ v ∈ M.filter (· ∉ P), f v ≤ b * (K.card + T.card) := by
+    have cover : M.filter (· ∉ P) ⊆ K ∪ T := fun v member => by
+      obtain ⟨inM, notP⟩ := Finset.mem_filter.mp member
+      rcases each v inM with charge | ⟨-, funded⟩
+      · exact absurd charge notP
+      · exact Finset.mem_union.mpr funded
+    have within : ∑ v ∈ M.filter (· ∉ P), f v ≤ ∑ v ∈ M.filter (· ∉ P), b :=
+      Finset.sum_le_sum fun v member => by
+        obtain ⟨inM, notP⟩ := Finset.mem_filter.mp member
+        rcases each v inM with charge | ⟨slack, -⟩
+        · exact absurd charge notP
+        · exact slack
+    rw [Finset.sum_const, smul_eq_mul] at within
+    have card := (Finset.card_le_card cover).trans (Finset.card_union_le K T)
+    calc ∑ v ∈ M.filter (· ∉ P), f v ≤ (M.filter (· ∉ P)).card * b := within
+      _ ≤ (K.card + T.card) * b := Nat.mul_le_mul_right _ card
+      _ = b * (K.card + T.card) := Nat.mul_comm _ _
+  omega
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
