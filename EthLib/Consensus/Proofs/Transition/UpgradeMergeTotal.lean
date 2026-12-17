@@ -102,35 +102,9 @@ abbrev MergeCapsOrdered (preset : Preset) : Prop :=
   preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA ∧
     preset.MAX_EFFECTIVE_BALANCE_ELECTRA ≤ preset.MAX_EFFECTIVE_BALANCE_PQ
 
-private theorem uint64_min_le_right (a b : UInt64) : min a b ≤ b := by
-  rw [UInt64.min_def]
-  split
-  · assumption
-  · exact UInt64.le_iff_toNat_le.mpr (Nat.le_refl _)
-
-/-- A pass of the third loop succeeds at a recorded position of the registry.
-
-It keeps the sizes and the balances. -/
-private theorem raiseThresholdStep_exists_ok (increment : preset.EFFECTIVE_BALANCE_INCREMENT ≠ 0)
-    (targets : List ValidatorIndex) {b : BeaconState preset .hegota}
-    {th : Std.TreeMap Nat Gwei} {i : Nat} (t : Gwei)
-    (vIn : i.toUInt64.toNat < b.validators.data.size)
-    (bIn : i.toUInt64.toNat < b.balances.data.size) :
-    ∃ out, raiseThresholdStep targets (b, th) (i, t) = .ok out ∧
-      out.1.validators.data.size = b.validators.data.size ∧ out.1.balances = b.balances := by
-  unfold raiseThresholdStep
-  simp only [getValidator_inside vIn, bind, Except.bind]
-  split
-  · simp only [getBalance_inside bIn, BeaconState.setValidator, vIn, ↓reduceDIte, pure,
-      Except.pure]
-    exact ⟨_, rfl, by simp [BeaconState.putValidator], rfl⟩
-  · exact ⟨_, rfl, rfl, rfl⟩
-
 /-- A pass of the first loop succeeds at a registration whose validator is in the registry.
 
-It keeps the sizes, the balances and the registrations.
-
-It records thresholds only at registry positions. -/
+It keeps the state, and records thresholds only at registry positions. -/
 private theorem upgradeCredentialsStep_exists_ok
     (room : 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64)
     {b : BeaconState preset .hegota} {th : Std.TreeMap Nat Gwei} {r : ValidatorPQRegistration}
@@ -172,35 +146,8 @@ private theorem upgradeCredentialsStep_exists_ok
       exact same ▸ vIn
     · exact held j u found
   unfold upgradeCredentialsStep
-  simp only [getValidator_inside vIn, tOk, bind, Except.bind]
-  split
-  · refine ⟨_, rfl, rfl, rfl, rfl, ?_⟩
-    exact id
-  split
-  · simp only [BeaconState.setValidator, vIn, ↓reduceDIte]
-    split
-    · refine ⟨_, rfl, ?_, ?_, ?_, ?_⟩
-      · simp [BeaconState.putValidator]
-      · rfl
-      · rfl
-      · exact inserted
-    · refine ⟨_, rfl, ?_, ?_, ?_, ?_⟩
-      · simp [BeaconState.putValidator]
-      · rfl
-      · rfl
-      · exact id
-  · simp only [pure, Except.pure]
-    split
-    · refine ⟨_, rfl, ?_, ?_, ?_, ?_⟩
-      · rfl
-      · rfl
-      · rfl
-      · exact inserted
-    · refine ⟨_, rfl, ?_, ?_, ?_, ?_⟩
-      · rfl
-      · rfl
-      · rfl
-      · exact id
+  simp only [getValidator_inside vIn, tOk, bind, Except.bind, pure, Except.pure]
+  exact ⟨_, rfl, rfl, rfl, rfl, inserted⟩
 
 /-- `mergeConsolidationRegistrations` succeeds where the specification does.
 
@@ -224,20 +171,19 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       q.sourceIndex.toNat < pre.validators.data.size ∧ q.targetIndex.toNat < pre.validators.data.size)
     (supply : 2 * balanceSum pre < 2 ^ 64) :
     ∃ merged, mergeConsolidationRegistrations pre = .ok merged := by
-  -- Registered pairs have two registered endpoints. Queued endpoints use the queue invariant.
+  -- A source is registered or queued, so inside. A target is inside once it holds a threshold.
   have kept : ∀ t ∈ upgradeValidatorRegistrations pre,
       t ∈ (pre.validatorPqRegistrations (by decide)).data := by
     intro t member
     rw [upgradeValidatorRegistrations_eq_filter] at member
     exact (Array.mem_filter.mp member).1
-  have inside : ∀ p ∈ getConsolidationTargets pre, p.1.toNat < pre.validators.data.size ∧
-      p.2.toNat < pre.validators.data.size := by
+  have inside : ∀ p ∈ getConsolidationTargets pre, p.1.toNat < pre.validators.data.size := by
     intro p member
     rcases getConsolidationTargets_mem rfl p member with
-      ⟨r, rIn, -, source, -, t, tIn, target⟩ | ⟨q, qIn, source, target⟩
-    · exact ⟨source ▸ registered r rIn, target ▸ registered t (kept t tIn)⟩
-    · rw [← source, ← target]
-      exact queued q qIn
+      ⟨r, rIn, -, source, -⟩ | ⟨q, qIn, source, -⟩
+    · exact source ▸ registered r rIn
+    · rw [← source]
+      exact (queued q qIn).1
   -- Each pass of the first loop succeeds and keeps the sizes, balances and registrations.
   have step0 : ∀ st : BeaconState preset .hegota × Std.TreeMap Nat Gwei,
       ∀ r ∈ (upgradeValidatorRegistrations pre).toList,
@@ -265,11 +211,12 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
   have frame := upgradeCredentials_frame credsOk'
   generalize hT : getConsolidationTargets pre = targetOf at inside
   -- Each transfer of at most the source's balance succeeds and keeps `MergeKept`.
-  have step1 : ∀ b, ∀ p ∈ targetOf, MergeKept pre b → ∀ (a : Gwei)
-      (sB : p.1.toNat < b.balances.data.size), a.toNat ≤ (b.balances.data[p.1.toNat]'sB).toNat →
+  have step1 : ∀ b, ∀ p ∈ targetOf, p.2.toNat < pre.validators.data.size → MergeKept pre b →
+      ∀ (a : Gwei) (sB : p.1.toNat < b.balances.data.size),
+      a.toNat ≤ (b.balances.data[p.1.toNat]'sB).toNat →
       ∃ out, applyUpgradeConsolidation b p.1 p.2 a = .ok out ∧ MergeKept pre out := by
-    rintro b ⟨source, target⟩ member ⟨vs, bs, sum⟩ a sB small
-    obtain ⟨src, pos⟩ := inside _ member
+    rintro b ⟨source, target⟩ member pos ⟨vs, bs, sum⟩ a sB small
+    have src := inside _ member
     dsimp only at src pos sB small ⊢
     have sIn : source.toNat < b.validators.data.size := vs ▸ src
     -- The target gains at most the sum, below `2^63`, so its balance fits.
@@ -307,28 +254,44 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
       subst hb2 hb1; simpa [BeaconState.putBalance] using sIn
     have sB2 : source.toNat < b2.balances.data.size := by
       subst hb2; simpa [BeaconState.putBalance] using sB1
+    -- After the source write, the target is read and written in the same registry.
+    have tV : ∀ v, target.toNat < (b2.putValidator source.toNat sV v).validators.data.size := by
+      intro v; subst hb2 hb1; simpa [BeaconState.putValidator, BeaconState.putBalance, vs] using pos
+    have tB3 : ∀ v, target.toNat < (b2.putValidator source.toNat sV v).balances.data.size := by
+      intro v; subst hb2 hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using tB
+    have readV : ∀ v, getValidator (b2.putValidator source.toNat sV v) target =
+        .ok ((b2.putValidator source.toNat sV v).validators.data[target.toNat]'(tV v)) :=
+      fun v => getValidator_inside (tV v)
+    have readB : ∀ v, getBalance (b2.putValidator source.toNat sV v) target =
+        .ok ((b2.putValidator source.toNat sV v).balances.data[target.toNat]'(tB3 v)) :=
+      fun v => getBalance_inside (tB3 v)
+    have write : ∀ v w, (b2.putValidator source.toNat sV v).setValidator target w =
+        .ok ((b2.putValidator source.toNat sV v).putValidator target.toNat (tV v) w) := by
+      intro v w; simp [BeaconState.setValidator, tV v]
     unfold applyUpgradeConsolidation
     simp only [inc, dec, getValidator_inside sV, getBalance_inside sB2, increment, ↓reduceIte,
       bind, Except.bind]
-    have kept : ∀ v, MergeKept pre (b2.putValidator source.toNat sV v) := by
-      intro v
+    have kept : ∀ v w, MergeKept pre
+        ((b2.putValidator source.toNat sV v).putValidator target.toNat (tV v) w) := by
+      intro v w
       refine ⟨?_, ?_, ?_⟩
       · subst hb2 hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using vs
       · subst hb2 hb1; simpa [BeaconState.putValidator, BeaconState.putBalance] using bs
-      · rw [balanceSum_putValidator]
+      · rw [balanceSum_putValidator, balanceSum_putValidator]
         omega
-    simp only [BeaconState.setValidator, sV, ↓reduceDIte]
-    exact ⟨_, rfl, kept _⟩
+    have writeS : ∀ v, b2.setValidator source v = .ok (b2.putValidator source.toNat sV v) := by
+      intro v; simp [BeaconState.setValidator, sV]
+    simp only [writeS, readV, readB, write]
+    exact ⟨_, rfl, kept _ _⟩
   -- Each pass of the second loop succeeds: it reads both balances, then skips or moves.
   have capped : ∀ st : BeaconState preset .hegota × List (ValidatorIndex × ValidatorIndex × Gwei),
       ∀ p ∈ targetOf, MergeKept pre st.1 →
         ∃ out, applyCappedConsolidation thresholds st p = .ok out ∧ MergeKept pre out.1 := by
     rintro ⟨b, acc⟩ ⟨source, target⟩ member kept
-    obtain ⟨src, pos⟩ := inside _ member
+    have src := inside _ member
     obtain ⟨vs, bs, sum⟩ := kept
-    dsimp only at src pos vs bs sum ⊢
+    dsimp only at src vs bs sum ⊢
     have sB : source.toNat < b.balances.data.size := by rw [bs]; exact src
-    have tB : target.toNat < b.balances.data.size := by rw [bs]; exact pos
     have sV : source.toNat < b.validators.data.size := by rw [vs]; exact src
     unfold applyCappedConsolidation
     simp only [getValidator_inside sV, bind, Except.bind]
@@ -336,6 +299,14 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
     · exact ⟨_, rfl, vs, bs, sum⟩
     split
     · exact ⟨_, rfl, vs, bs, sum⟩
+    rename_i recorded
+    -- A target with a threshold is a registered position, so inside.
+    have pos : target.toNat < pre.validators.data.size := by
+      simp only [Bool.not_eq_true', Bool.not_eq_false] at recorded
+      obtain ⟨t, found⟩ := Option.isSome_iff_exists.mp
+        (Std.TreeMap.isSome_getElem?_iff_mem.mpr (Std.TreeMap.contains_iff_mem.mp recorded))
+      exact thresholdsLe _ t found
+    have tB : target.toNat < b.balances.data.size := by rw [bs]; exact pos
     simp only [getBalance_inside tB]
     split
     · exact ⟨_, rfl, vs, bs, sum⟩
@@ -345,7 +316,7 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
           (thresholds.getD target.toNat 0 - b.balances.data[target.toNat]'tB)).toNat ≤
           (b.balances.data[source.toNat]'sB).toNat :=
         UInt64.le_iff_toNat_le.mp Std.min_le_left
-      obtain ⟨out, moved, kept⟩ := step1 b (source, target) member ⟨vs, bs, sum⟩ _ sB small
+      obtain ⟨out, moved, kept⟩ := step1 b (source, target) member pos ⟨vs, bs, sum⟩ _ sB small
       simp only [moved, pure, Except.pure]
       exact ⟨_, rfl, kept⟩
   have credsKept : MergeKept pre creds := ⟨cvs, by rw [cbs]; exact matched, by
@@ -353,30 +324,9 @@ theorem mergeConsolidationRegistrations_exists_ok {pre : BeaconState preset .heg
   obtain ⟨⟨first, applied⟩, cappedFold, vs, bs, -⟩ :=
     foldlM_exists_ok_and (fun st => MergeKept pre st.1) (fun st p member => capped st p member)
       (creds, []) (show MergeKept pre creds from credsKept)
-  obtain ⟨applied', -, -, -, moved⟩ := foldlM_applyCappedConsolidation_ok cappedFold
-  -- Each pass of the third loop succeeds at a recorded position, inside the registry.
-  have step : ∀ st : BeaconState preset .hegota × Std.TreeMap Nat Gwei,
-      ∀ e ∈ thresholds.toList,
-      (st.1.validators.data.size = pre.validators.data.size ∧
-        st.1.balances.data.size = pre.validators.data.size) →
-      ∃ out, raiseThresholdStep (applied.map (·.2.1)) st e = .ok out ∧
-        (out.1.validators.data.size = pre.validators.data.size ∧
-          out.1.balances.data.size = pre.validators.data.size) := by
-    rintro ⟨b, th⟩ ⟨i, t⟩ member ⟨bvs, bbs⟩
-    have recorded := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member
-    have inRange := thresholdsLe i t recorded
-    dsimp only at bvs bbs
-    have index : i.toUInt64.toNat ≤ i := by
-      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat']
-      exact Nat.mod_le _ _
-    obtain ⟨out, ok, ovs, obs⟩ := raiseThresholdStep_exists_ok increment (applied.map (·.2.1)) t
-      (b := b) (th := th) (i := i) (by omega) (by omega)
-    exact ⟨out, ok, by omega, by rw [obs]; exact bbs⟩
-  obtain ⟨⟨second, out⟩, settled, -⟩ := foldlM_exists_ok_and _ step (first, thresholds) ⟨vs, bs⟩
-  refine ⟨second, mergeConsolidationRegistrations_eq_ok.mpr ⟨out, ?_⟩⟩
-  unfold processValidatorPqRegistrations raiseThresholds
-  simp only [credsOk', frame.2.2.1, hT, cappedFold, bind, Except.bind]
-  exact settled
+  refine ⟨first, mergeConsolidationRegistrations_eq_ok.mpr ⟨thresholds, ?_⟩⟩
+  unfold processValidatorPqRegistrations
+  simp only [credsOk', frame.2.2.1, hT, cappedFold, bind, Except.bind, pure, Except.pure]
 
 /-! ## What the merge keeps -/
 
@@ -436,10 +386,9 @@ Take the caps ordered and every effective balance of `pre` at most `MAX_EFFECTIV
 
 Then every one of the merged state is too.
 
-A source's falls to at most its remainder in whole increments, and any other registered
-validator's is lowered.
+A source's falls to at most its remainder in whole increments.
 
-A target's is its balance in whole increments, capped by a maximum of at most the PQ cap. -/
+A target's stays, or rises to its balance in whole increments, which is within its threshold. -/
 theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset)
     {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged) :
@@ -448,47 +397,45 @@ theorem mergeConsolidationRegistrations_keeps (ordered : MergeCapsOrdered preset
         (pre.validatorPqRegistrations (by decide)).data ∧
       ((∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) →
         ∀ v ∈ merged.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) := by
-  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, secondFold⟩ :=
-    mergeConsolidationRegistrations_ok ok
-  have zero := upgradeCredentials_invariant (targets := [])
-    (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b pre)
-    (fun b i v w b' _ kept vOk set written => by
-      refine mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp vOk) set
-        (.inr ?_)) kept
-      rcases written.2.1 with same | ⟨m, _, _, (⟨_, capped⟩ | ⟨member, _⟩)⟩
-      · rw [same]; exact UInt64.le_refl _
-      · rw [capped]; exact Std.min_le_left
-      · cases member) ⟨rfl, rfl, id⟩ credsOk
-  have one : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ first pre :=
-    (applyUpgradeConsolidations_invariant
+  obtain ⟨creds, thresholds, credsOk, -, -⟩ := mergeConsolidationRegistrations_ok ok
+  have two : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ merged pre :=
+    (mergeConsolidationRegistrations_invariant_room credsOk
       (fun b => MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ b pre)
-      (fun _ _ _ _ _ _ sv bal _ _ _ kept inc dec found _ _ set =>
+      (fun _ _ _ _ _ _ _ sv bal _ _ _ kept _ _ inc dec found _ _ set =>
         -- A source's effective balance only falls.
         mergeKeeps_trans (mergeKeeps_setValidator (getValidator_eq_ok_iff.mp found) set
           (.inr Std.min_le_left))
           (mergeKeeps_trans (mergeKeeps_decreaseBalance dec)
             (mergeKeeps_trans (mergeKeeps_increaseBalance inc) kept)))
-      zero.1 firstFold).1
-  obtain ⟨out, secondFold⟩ := secondFold
-  have two : MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ merged pre := by
-    unfold raiseThresholds at secondFold
-    refine foldlM_ok_invariant_of_mem (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      MergeKeeps preset.MAX_EFFECTIVE_BALANCE_PQ st.1 pre) ?_ one secondFold
-    rintro ⟨b, th⟩ ⟨i, t⟩ ⟨b', th'⟩ member kept step
-    obtain ⟨v, read, ⟨_, rfl, _⟩ | ⟨_, bal, _, set, _⟩⟩ := raiseThresholdStep_ok step
-    · exact kept
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    refine ⟨by simpa [BeaconState.putValidator] using kept.1, kept.2.1, fun initial u found => ?_⟩
-    simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at found
-    rcases Array.mem_or_eq_of_mem_set found with old | rfl
-    · exact kept.2.2 initial u old
-    have limit := upgradeCredentials_thresholds credsOk (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
-      (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) initial (fun _ _ _ resolved prior => by
-        rw [UInt64.max_def]; split
-        · exact prior
-        · exact registrationThreshold_le ordered resolved) i t
-      (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member)
-    exact UInt64.le_trans (uint64_min_le_right _ _) limit
+      (fun b _ target tv tbal _ _ _ kept tvOk _ within _ set => by
+        -- A target's rises at most to its balance, within its threshold, so within the PQ cap.
+        obtain ⟨_, rfl⟩ := setValidator_ok set
+        refine ⟨by simpa [BeaconState.putValidator] using kept.1, kept.2.1,
+          fun initial u found => ?_⟩
+        simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at found
+        rcases Array.mem_or_eq_of_mem_set found with old | rfl
+        · exact kept.2.2 initial u old
+        have prior := kept.2.2 initial tv
+          (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp tvOk))
+        have limit : thresholds.getD target.toNat 0 ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
+          rw [Std.TreeMap.getD_eq_getD_getElem?]
+          cases recorded : thresholds[target.toNat]? with
+          | none => exact UInt64.zero_le
+          | some t =>
+            exact upgradeCredentials_thresholds credsOk (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+              (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) initial (fun _ _ _ resolved prior => by
+                rw [UInt64.max_def]; split
+                · exact prior
+                · exact registrationThreshold_le ordered resolved) _ t recorded
+        have small : tbal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ tbal := by
+          rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]; exact Nat.mod_le _ _
+        have bound := UInt64.le_iff_toNat_le.mp (UInt64.le_trans within limit)
+        simp only [targetRecord, UInt64.max_def]
+        split
+        · rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ small]
+          omega
+        · exact prior)
+      ⟨rfl, rfl, id⟩ ok).1
   obtain ⟨size, regs, capped⟩ := two
   refine ⟨size, ?_, capped⟩
   simp only [regs]
