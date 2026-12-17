@@ -8,19 +8,17 @@ public import EthLib.Consensus.Transition.Requests
 import Std.Data.TreeSet
 
 /-!
-# The consolidation entries at the PQ fork
+# The consolidation entries at the Izar fork
 
 Heze lets a validator register a consolidation into a target, which it names by its index.
 
-The upgrade to PQ first switches the credentials of the registered validators.
+The upgrade keeps credentials intact and applies registered pairs before pending pairs.
 
-Then it applies registered pairs followed by pending pairs (57b4de616, fork.md :208–240).
-
-The target must hold a registration for itself (:73–86) and be compounding after the switch.
+The target must hold a registration for itself with a nonlegacy key.
 
 The larger of the resolved request and the initial effective balance caps each target.
 
-Last, each applied target takes its consolidated balance as its effective balance (:194–203).
+Each transfer raises the target's effective balance to at least its rounded balance.
 
 The transfers leave the thresholds unchanged.
 
@@ -57,19 +55,18 @@ def upgradeValidatorRegistrations (pre : BeaconState preset .hegota) :
     Array ValidatorPQRegistration :=
   (nonLegacyRegistrations pre).filter fun r => !isConsolidationEntry r
 
-/-- Pair selection after the legacy-key filter, without deduplication. -/
+/-- All registered pairs followed by the queue, without deduplication or redirection. -/
 def consolidationPairs (entries : Array ValidatorPQRegistration)
     (queue : List PendingConsolidation) : List (ValidatorIndex × ValidatorIndex) :=
-  let registered := entries.filter fun r => !isConsolidationEntry r
-  let pairs := entries.toList.filter fun r =>
-    isConsolidationEntry r && registered.any (·.validatorIndex == r.targetIndex)
+  let pairs := entries.toList.filter isConsolidationEntry
   pairs.map (fun r => (r.validatorIndex, r.targetIndex)) ++
     queue.map fun p => (p.sourceIndex, p.targetIndex)
 
 /-- PQ `get_consolidation_targets` (57b4de616): append the entire queue in FIFO order. -/
 def getConsolidationTargets (pre : BeaconState preset .hegota) :
     List (ValidatorIndex × ValidatorIndex) :=
-  consolidationPairs (nonLegacyRegistrations pre) (pre.pendingConsolidations (by decide)).data.toList
+  consolidationPairs (pre.validatorPqRegistrations (by decide)).data
+    (pre.pendingConsolidations (by decide)).data.toList
 
 /-- Local #6013 rule after 57b4de616: move `amount` and cap the source's effective balance
 at the rounded remainder. Even a zero remainder leaves both epochs to `compute_validators`. -/
@@ -83,7 +80,12 @@ def applyUpgradeConsolidation (pre : BeaconState preset .hegota) (source target 
   if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
   let effective := min sourceValidator.effectiveBalance
     (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
-  pre.setValidator source { sourceValidator with effectiveBalance := effective }
+  let pre ← pre.setValidator source { sourceValidator with effectiveBalance := effective }
+  let targetValidator ← getValidator pre target
+  let balance ← getBalance pre target
+  let raised := max targetValidator.effectiveBalance
+    (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT)
+  pre.setValidator target { targetValidator with effectiveBalance := raised }
 
 /-- The threshold of a registration in Gwei (60f972c2b, fork.md :172–174).
 
@@ -92,28 +94,10 @@ def registrationThreshold (preset : Preset) (raw : UInt16) (validator : Validato
     Except AccessorError Gwei := do
   let threshold ← liftArith (mulChecked raw.toUInt64 preset.EFFECTIVE_BALANCE_INCREMENT)
   if threshold < preset.MIN_ACTIVATION_BALANCE || threshold > preset.MAX_EFFECTIVE_BALANCE_PQ then
-    -- The Heze maximum effective balance, by the credentials before any switch to `0x02`.
     return getMaxEffectiveBalance preset validator
   return threshold
 
-/-- Whether a registered `0x01` validator keeps its credentials (fork.md :175–177).
-
-Its threshold is `MIN_ACTIVATION_BALANCE`, so it keeps the Heze sweep. -/
-def keepsEth1Credentials (preset : Preset) (threshold : Gwei) : Bool :=
-  threshold == preset.MIN_ACTIVATION_BALANCE
-
-/-- `0x01` credentials become `0x02`, and the rest of the credentials stays (fork.md :178–180). -/
-def upgradeCompoundingCredentials (validator : Validator) : Validator :=
-  if hasEth1WithdrawalCredential validator then
-    { validator with withdrawalCredentials :=
-      validator.withdrawalCredentials.set 0 COMPOUNDING_WITHDRAWAL_PREFIX[0] }
-  else validator
-
-/-- One pass of the first loop of `process_validator_pq_registrations` (fork.md :169–182).
-
-A `0x01` validator switches to `0x02` unless `keepsEth1Credentials`.
-
-A validator that is then compounding records its threshold, by position, in `thresholds`. -/
+/-- Record a self-registration's threshold without changing the validator. -/
 def upgradeCredentialsStep
     (step : BeaconState preset .hegota × Std.TreeMap Nat Gwei)
     (registration : ValidatorPQRegistration) :
@@ -122,16 +106,7 @@ def upgradeCredentialsStep
   let index := registration.validatorIndex
   let validator ← getValidator pre index
   let threshold ← registrationThreshold preset registration.sweepThreshold validator
-  if hasEth1WithdrawalCredential validator && keepsEth1Credentials preset threshold then
-    return (pre, thresholds)
-  -- Only a switch from `0x01` writes the validator.
-  let pre ← if hasEth1WithdrawalCredential validator then
-      pre.setValidator index (upgradeCompoundingCredentials validator)
-    else pure pre
-  if hasCompoundingWithdrawalCredential (upgradeCompoundingCredentials validator) then
-    -- A later registration of a position overwrites its threshold.
-    return (pre, thresholds.insert index.toNat (max threshold validator.effectiveBalance))
-  return (pre, thresholds)
+  return (pre, thresholds.insert index.toNat (max threshold validator.effectiveBalance))
 
 /-- The first loop of `process_validator_pq_registrations` (fork.md :168–182).
 
@@ -142,7 +117,7 @@ def upgradeCredentials (pre : BeaconState preset .hegota) :
 
 /-- One pass of the second loop of `process_validator_pq_registrations` (fork.md :185–195).
 
-It skips a consolidation whose target recorded no threshold, so is not compounding.
+It skips a consolidation whose target recorded no threshold.
 
 It checks the source at the upgrade. Heze checks the target at registration.
 
@@ -166,44 +141,8 @@ def applyCappedConsolidation (thresholds : Std.TreeMap Nat Gwei)
   if targetBalance ≥ cap then return (pre, applied)
   -- The room is positive here, so the subtraction does not wrap.
   let amount := min (← getBalance pre pair.1) (cap - targetBalance)
-  -- The spec's `targets` are the targets of the applied transfers.
   let pre ← applyUpgradeConsolidation pre pair.1 pair.2 amount
   return (pre, applied ++ [(pair.1, pair.2, amount)])
-
-/-- One pass of the third loop of `process_validator_pq_registrations` (fork.md :198–204).
-
-It is the pass for the threshold `t` recorded at position `i`.
-
-An applied target first takes its consolidated balance in whole increments as its effective balance.
-
-The original threshold caps that effective balance and stays fixed. -/
-def raiseThresholdStep (targets : List ValidatorIndex)
-    (step : BeaconState preset .hegota × Std.TreeMap Nat Gwei) (entry : Nat × Gwei) :
-    Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) := do
-  let (pre, thresholds) := step
-  let (i, threshold) := entry
-  -- A recorded position is the index of a registration, so it fits 64 bits.
-  let index := i.toUInt64
-  let validator ← getValidator pre index
-  -- Only an applied target counts its consolidated balance at once.
-  if targets.contains index then
-    let balance ← getBalance pre index
-    -- `balance % EFFECTIVE_BALANCE_INCREMENT` fails for a zero increment.
-    if preset.EFFECTIVE_BALANCE_INCREMENT = 0 then throw (.arith .divisionByZero)
-    let effective := min (balance - balance % preset.EFFECTIVE_BALANCE_INCREMENT) threshold
-    let pre ← pre.setValidator index { validator with effectiveBalance := effective }
-    return (pre, thresholds)
-  return (pre, thresholds)
-
-/-- The third loop of `process_validator_pq_registrations` (fork.md :198–204).
-
-It runs over the recorded thresholds.
-
-Each pass writes only its own position, so the order of the dictionary does not matter. -/
-def raiseThresholds (targets : List ValidatorIndex) (thresholds : Std.TreeMap Nat Gwei)
-    (pre : BeaconState preset .hegota) :
-    Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) :=
-  thresholds.toList.foldlM (raiseThresholdStep targets) (pre, thresholds)
 
 /-- PQ `remove_unfinalized_registrations`, at spec cf754297d.
 
@@ -226,22 +165,13 @@ abbrev removeUnfinalizedRegistrations (pre : BeaconState preset .hegota) :
     (·.slot.toNat ≤ finalizedSlot)
   { pre with validatorPqRegistrations := fun _ => ⟨kept⟩ }
 
-/-- PQ `process_validator_pq_registrations`, at spec 57b4de616 (fork.md :208–240).
-
-It switches credentials and records thresholds.
-
-It fills each target from its sources, in order, up to its fixed threshold.
-
-Then `raiseThresholds` updates only the effective balances of applied targets.
-
-It returns the state, and the sweep threshold of each registered compounding validator. -/
+/-- Fix the thresholds before the first transfer. Each transfer uses the live balances. -/
 def processValidatorPqRegistrations (pre : BeaconState preset .hegota) :
     Except AccessorError (BeaconState preset .hegota × Std.TreeMap Nat Gwei) := do
   let (pre, thresholds) ← upgradeCredentials pre
-  let (pre, applied) ←
+  let (pre, _) ←
     (getConsolidationTargets pre).foldlM (applyCappedConsolidation thresholds) (pre, [])
-  -- The set of the applied targets, read only for membership.
-  raiseThresholds (applied.map (·.2.1)) thresholds pre
+  return (pre, thresholds)
 
 /-- The state that `process_validator_pq_registrations` leaves.
 

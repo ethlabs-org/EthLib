@@ -64,13 +64,11 @@ def getMaxEffectiveBalance (preset : Preset) (validator : Validator) : Gwei :=
 
 Before Electra it is the same for every validator.
 
-From PQ it is `get_max_effective_balance` at 60f972c2b (pq/beacon-chain.md:1265–1273).
-
-A validator with compounding credentials then has its sweep threshold as its largest.
+After the upgrade the threshold bounds effective balance independently of the credential prefix.
 -/
 def withdrawalMaxEffectiveBalance (preset : Preset) (fork : Base.Fork) (validator : Validator) :
     Gwei :=
-  if .pq ≤ fork && hasCompoundingWithdrawalCredential validator then validator.sweepThreshold
+  if .pq ≤ fork then validator.sweepThreshold
   -- From Electra by the credentials, and before it `MAX_EFFECTIVE_BALANCE` for every validator.
   else if .pectra ≤ fork then getMaxEffectiveBalance preset validator
   else preset.MAX_EFFECTIVE_BALANCE

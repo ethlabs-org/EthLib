@@ -85,24 +85,19 @@ Let `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
 A slashed validator keeps its booked withdrawable epoch.
 
-Every other unregistered validator becomes withdrawable within `D` epochs of the upgrade.
+Every other unregistered validator gets the upgrade epoch plus `D`, even if already mature.
 -/
 def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     (v : Validator) : Except TransitionError Validator := do
   if registered then return v
-  let withdrawable ← if v.slashed then pure v.withdrawableEpoch else do
-    let late ← liftAccessor (liftArith (addChecked epoch withdrawabilityDelay))
-    pure (min v.withdrawableEpoch late)
+  let withdrawable ← if v.slashed then pure v.withdrawableEpoch else
+    liftAccessor (liftArith (addChecked epoch withdrawabilityDelay))
   return { v with exitEpoch := min v.exitEpoch epoch, withdrawableEpoch := withdrawable }
 
-/-- The validator after the upgrade with its sweep threshold, as `compute_validators` writes it.
-
-It is the threshold of its index in the map, or `MAX_EFFECTIVE_BALANCE_ELECTRA` when absent.
-
-That is the `sweep_threshold` argument at fork.md:303–305 at 60f972c2b. -/
+/-- Use the fixed threshold for a self-registration and the Heze maximum otherwise. -/
 def upgradeSweepThreshold (preset : Preset) (sweepThresholds : Std.TreeMap Nat Gwei)
     (index : Nat) (v : Validator) : Validator :=
-  { v with sweepThreshold := sweepThresholds.getD index preset.MAX_EFFECTIVE_BALANCE_ELECTRA }
+  { v with sweepThreshold := sweepThresholds.getD index (getMaxEffectiveBalance preset v) }
 
 /-- `computeValidators` with its dictionary of registrations, `upgradePqDataMap pre`, given.
 
@@ -118,9 +113,7 @@ def computeValidatorsWith (data : Std.TreeMap Nat (Vector UInt8 72))
 
 They are in registry order, with their XMSS keys and VRF roots (spec 1747ff569).
 
-Each takes its sweep threshold from the map, by default `MAX_EFFECTIVE_BALANCE_ELECTRA`.
-
-That is fork.md:262–308 at 60f972c2b. -/
+Each takes its sweep threshold from the map, by default its Heze maximum. -/
 def computeValidators (withdrawabilityDelay : Epoch) (pre : BeaconState preset .hegota)
     (sweepThresholds : Std.TreeMap Nat Gwei) : Except TransitionError (Array Validator) :=
   computeValidatorsWith (upgradePqDataMap pre) sweepThresholds withdrawabilityDelay pre
