@@ -800,7 +800,7 @@ private def PartialPays (state : BeaconState preset fork) (epoch : Epoch)
     withdrawal.validatorIndex = pending.validatorIndex ∧
     getValidator state pending.validatorIndex = .ok validator ∧
     getBalanceAfterWithdrawals state pending.validatorIndex before = .ok left ∧
-    isEligibleForPartialWithdrawals preset validator left = true ∧
+    isEligibleForPartialWithdrawals preset fork validator left = true ∧
     withdrawal.amount = min (left - preset.MIN_ACTIVATION_BALANCE) pending.amount
 
 /-- Each withdrawal of the loop of the queued partial withdrawals pays by the rule above. -/
@@ -886,7 +886,7 @@ theorem getPendingPartialWithdrawals_pays {electra : .pectra ≤ fork} {start : 
         getValidator state pending.validatorIndex = .ok validator ∧
         getBalanceAfterWithdrawals state pending.validatorIndex (prior ++ partials.extract 0 k) =
           .ok left ∧
-        isEligibleForPartialWithdrawals preset validator left = true ∧
+        isEligibleForPartialWithdrawals preset fork validator left = true ∧
         partials[k].amount = min (left - preset.MIN_ACTIVATION_BALANCE) pending.amount :=
   getPendingPartialWithdrawals_partialPays computed
 

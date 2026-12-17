@@ -118,13 +118,17 @@ def processWithdrawalRequest (config : Config) (state : BeaconState preset fork)
 
 /-- The credential and activity checks of Electra `is_valid_switch_to_compounding_request`.
 
-PQ keeps these checks at spec d1489dc92. -/
+From PQ no request switches, so no request changes credentials.
+
+PQ ignores a request whose source is its target (9950691c4 izar/beacon-chain.md:2199–2201). -/
 def isValidSwitchToCompoundingRequest (state : BeaconState preset fork)
     (request : ConsolidationRequest) (validator : Validator) : Bool :=
+  -- The fork is before PQ.
+  --
   -- The request comes from the address of its credentials, which have the prefix `0x01`.
   --
   -- The validator is active, and its exit epoch is `FAR_FUTURE_EPOCH`.
-  credentialAddress validator.withdrawalCredentials == request.sourceAddress &&
+  (!(.pq ≤ fork) && credentialAddress validator.withdrawalCredentials == request.sourceAddress) &&
     hasEth1WithdrawalCredential validator &&
     isActiveValidatorAtFork fork validator (getCurrentEpoch state) &&
     validator.exitEpoch == FAR_FUTURE_EPOCH

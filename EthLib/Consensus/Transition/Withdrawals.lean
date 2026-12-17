@@ -88,9 +88,13 @@ def isPartiallyWithdrawableValidator (preset : Preset) (fork : Base.Fork) (valid
   -- Its balance exceeds `m`.
   hasWithdrawalAddress fork validator && validator.effectiveBalance == largest && largest < balance
 
-/-- From Electra: whether a validator may take a queued partial withdrawal. -/
-def isEligibleForPartialWithdrawals (preset : Preset) (validator : Validator) (balance : Gwei) :
-    Bool :=
+/-- From Electra: whether a validator may take a queued partial withdrawal.
+
+From PQ its credentials must also name an address (9950691c4 izar/beacon-chain.md:1176–1188). -/
+def isEligibleForPartialWithdrawals (preset : Preset) (fork : Base.Fork) (validator : Validator)
+    (balance : Gwei) : Bool :=
+  -- From PQ its credentials have the prefix `0x01` or `0x02`, so `0x00` balances stay frozen.
+  (!(.pq ≤ fork) || hasExecutionWithdrawalCredential validator) &&
   -- It is not exiting, and its effective balance is at least `MIN_ACTIVATION_BALANCE`.
   --
   -- Its balance is above `MIN_ACTIVATION_BALANCE`.
@@ -255,7 +259,7 @@ def getPendingPartialWithdrawals (state : BeaconState preset fork) (electra : .p
         let balance ←
           liftAccessor (getBalanceAfterWithdrawals state index (prior ++ withdrawals))
         -- An eligible validator withdraws `min(b - MIN_ACTIVATION_BALANCE, a)`, for the amount `a`.
-        if isEligibleForPartialWithdrawals preset validator balance then
+        if isEligibleForPartialWithdrawals preset fork validator balance then
           let amount := min (balance - preset.MIN_ACTIVATION_BALANCE) pending.amount
           let (withdrawals, withdrawalIndex) ← liftAccessor (appendWithdrawal withdrawals
             withdrawalIndex index (credentialAddress validator.withdrawalCredentials) amount)
