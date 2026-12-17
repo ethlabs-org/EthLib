@@ -78,7 +78,7 @@ def pqData (byte : UInt8) : PQData := Vector.replicate 80 byte
 
 /-- A registration at slot 0 with the PQ data of one byte. -/
 def register (index : ValidatorIndex) (byte : UInt8) : ValidatorPQRegistration :=
-  ⟨index, pqData byte, 0⟩
+  ⟨index, pqData byte, index, 0, 0⟩
 
 /-- Validator 0 after the upgrade, with the keys of its PQ data. -/
 def raisedPq : Validator := upgradePqKeys (some (pqData 0)) raised
