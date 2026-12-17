@@ -1133,4 +1133,94 @@ theorem crossing_rise_sum_of_missed {g z z' : ForkedBeaconState preset}
         rw [Finset.sum_add_distrib, Finset.sum_add_distrib]
     _ ≤ _ := by simp only [inflowDef]; omega
 
+
+/-- **`crossing_rise_sum_of_missed`, with the carry after the slot.**
+
+The missed keys' rise and that carry fit their slack, the carry and the churn cap, and inflow.
+
+So the deposit terms along a run telescope through the carry. -/
+theorem crossing_rise_sum_of_missed_carry {g z z' : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g) (history : Run config checks g z)
+    (ok : advanceSlotAcross config checks z = .ok z') (pq : .pq ≤ z.fork)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (sources : ∀ (electra : .pectra ≤ z.fork),
+      ∀ c ∈ (z.state.pendingConsolidations electra).data.toList,
+        ∃ w, z.state.validators.data[c.sourceIndex.toNat]? = some w ∧
+          w.exitEpoch ≠ FAR_FUTURE_EPOCH)
+    (M : Finset ValidatorIndex)
+    (missed : ∀ v ∈ M, z.state.validators.data.size ≤ v.toNat ∨
+      ∃ old, z.state.validators.data[v.toNat]? = some old ∧
+      (old.slashed = true ∨ isActiveAt z.state (getPreviousEpoch z.state) v.toNat = false) ∧
+      ((old.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
+          ¬ old.withdrawableEpoch < getCurrentEpoch z.state + 1) ∨
+        old.exitEpoch = FAR_FUTURE_EPOCH))
+    (room : (activityFixedEpoch z.state).toNat < 2 ^ 64 - 1) :
+    let electra : .pectra ≤ z.fork := Nat.le_trans (by decide) pq
+    ∑ v ∈ M, (effectiveAt z' v.toNat - effectiveAt z v.toNat) +
+        (if h : .pectra ≤ z'.fork then (z'.state.depositBalanceToConsume h).toNat else 0) ≤
+      ∑ v ∈ M, (actualBalanceAt z v.toNat - effectiveAt z v.toNat) +
+        ((z.state.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork) +
+        ∑ v ∈ M, ((z.state.pendingConsolidations electra).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then
+            consolidationGain z.state (getCurrentEpoch z.state + 1) c
+          else 0).sum := by
+  intro electra
+  obtain ⟨reset, credit, carry, slotR, wd, life, exitsR, activeR, exitAct, creditSum, perKey,
+    appended, creditCarry, sizeEq⟩ :=
+    crossing_rise_of_missed_carry genesis history ok pq delay next lookahead sources
+  set inflow := fun v : ValidatorIndex =>
+    ((z.state.pendingConsolidations electra).data.toList.map fun c =>
+      if c.targetIndex.toNat = v.toNat then
+        consolidationGain z.state (getCurrentEpoch z.state + 1) c
+      else 0).sum with inflowDef
+  -- Each key rises by at most its slack, its credit and its inflow.
+  have each : ∀ v ∈ M, effectiveAt z' v.toNat - effectiveAt z v.toNat ≤
+      (actualBalanceAt z v.toNat - effectiveAt z v.toNat) + credit v.toNat + inflow v := by
+    intro v member
+    rcases missed v member with far | ⟨old, found, miss, -⟩
+    · -- An appended key had no effective balance at `z`.
+      have effZ : effectiveAt z v.toNat = 0 := by
+        simp [effectiveAt, Array.getElem?_eq_none far]
+      have rise := appended v far
+      rw [effZ]; simp only [inflowDef]; omega
+    have effZ : effectiveAt z v.toNat = old.effectiveBalance.toNat := by
+      simp [effectiveAt, found]
+    rcases perKey v old found miss with kept | top
+    · rw [effZ]; omega
+    · rw [effZ]; simp only [inflowDef]; omega
+  -- The credits of the set are those of its positions, which are not withdrawn at `reset`.
+  have epochR : getCurrentEpoch reset = getCurrentEpoch z.state := by
+    unfold getCurrentEpoch; rw [slotR]
+  have credits : ∑ v ∈ M, credit v.toNat +
+        (if h : .pectra ≤ z'.fork then (z'.state.depositBalanceToConsume h).toNat else 0) ≤
+      (z.state.depositBalanceToConsume electra).toNat + depositChurnCap config z.fork := by
+    rw [← Finset.sum_image (f := credit) (g := fun v : ValidatorIndex => v.toNat)
+      (fun a _ b _ same => UInt64.toNat_inj.mp same)]
+    have bound := creditCarry (M.image fun v => v.toNat) (by
+      intro i member inside
+      obtain ⟨v, inM, rfl⟩ := Finset.mem_image.mp member
+      obtain far | ⟨old, found, -, status⟩ := missed v inM
+      · omega
+      obtain ⟨later, readR, -⟩ := life.validators _ old found
+      refine ⟨later, readR, ?_⟩
+      rw [epochR]
+      rcases status with ⟨exitSet, held⟩ | unset
+      · have le := (wd _ old later found readR exitSet).1
+        intro early
+        exact held (UInt64.lt_of_le_of_lt le early)
+      · -- With no exit at `z`, either none at `reset`, or one that only an activated key gets.
+        by_cases still : later.exitEpoch = FAR_FUTURE_EPOCH
+        · exact not_withdrawn_of_exit_far exitsR readR still _
+        · have activated := exitAct _ old later found readR unset still
+          exact not_withdrawn_of_activity_kept activeR exitsR found readR unset
+            (UInt64.le_trans activated (getCurrentEpoch_le_activityFixedEpoch _)) room)
+    rw [carry] at bound
+    exact bound
+  have total := Finset.sum_le_sum each
+  rw [Finset.sum_add_distrib, Finset.sum_add_distrib] at total
+  simp only [inflowDef] at total ⊢
+  omega
+
 end EthLib.Consensus.Models.Network
