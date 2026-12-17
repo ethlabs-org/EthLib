@@ -47,9 +47,15 @@ The three `builder_pq_registration_request` cases are byte-identical at this com
 
 The sixteen cases of `minimal/pq/fork/fork/` keep their generation pins, but their Heze `pre.ssz_snappy` held the earlier 96-byte registration record.
 The pin's PQ fork runs through Izar, so they cannot be regenerated there.
-`generator/convert_heze_registrations.py` re-encodes each registration as a self-registration with a zero threshold, which is what the handler at `9950691c4` stores for the same request, and changes no other byte of the state.
+`generator/convert_heze_registrations.py` re-encodes each registration as a self-registration with a zero threshold, and changes no other byte of the state.
+At `eda0e51e7` every registration is a self-registration, written from a request with no threshold field.
+At `9950691c4` a request whose first 32 bytes of PQ data are not all zero is a self-registration, and the handler stores `target_index = validator_index` and the request's `sweep_threshold` (`specs/heze/beacon-chain.md:649-651, 690-707`).
+Heze checks no range for a self-registration's threshold; only a consolidation requires 0 (`:672-674`).
+So 0 is a valid stored value, and the pin's own `zero_sweep_threshold` case stores exactly that record (`test_process_validator_pq_registration_request.py:390-400`).
+Every converted record has PQ data that is not 32 zero bytes, so the same request at the pin is a self-registration too.
 Run it in a checkout of `9950691c4` after `make build`, from `tests/core/pyspec`, on the sixteen case directories; each result decodes there.
-Every `post.ssz_snappy` is unchanged, and every case still agrees.
+Every `post.ssz_snappy` is unchanged, as generated at `eda0e51e7`, and every case still agrees.
+pq-orbit-swarm task 529 replaces these cases with fixtures from the pin once EthLib's upgrade runs through Izar.
 
 ## Regenerated at 160-bit leanXMSS
 
