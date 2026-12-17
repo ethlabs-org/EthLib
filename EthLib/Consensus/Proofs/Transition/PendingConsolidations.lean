@@ -547,7 +547,7 @@ private theorem upgradeNext_pending (P : ∀ {f : Fork}, BeaconState preset f �
     (empty : ∀ t : BeaconState preset .pectra,
       (∀ electra, (t.pendingConsolidations electra).data.toList = []) → P t)
     (carried : ∀ {f g : Fork} {s : BeaconState preset f} {t : BeaconState preset g}
-      (electra : .pectra ≤ f) (later : .pectra ≤ g), (g < .pq → f < .pq) → t.slot = s.slot →
+      (electra : .pectra ≤ f) (later : .pectra ≤ g), (g < .izar → f < .izar) → t.slot = s.slot →
       t.validators.data = s.validators.data →
       (t.pendingConsolidations later).data = (s.pendingConsolidations electra).data →
       t.earliestConsolidationEpoch later = s.earliestConsolidationEpoch electra → P s → P t)
@@ -620,7 +620,7 @@ private theorem upgradeNext_pending (P : ∀ {f : Fork}, BeaconState preset f �
     obtain ⟨validators, -, -, -, -, -, -, queue, slot, -, -, -, -, -, -, -, -, -, -, -, -, -, -,
       -, earliest, -⟩ := upgradeToPq_carry upgraded
     exact carried (s := state) (show Fork.pectra ≤ .izar by decide)
-      (show Fork.pectra ≤ .pq by decide) (fun _ => by decide) slot validators
+      (show Fork.pectra ≤ .pq by decide) (fun h => absurd h (by dsimp only; decide)) slot validators
       queue earliest holds
 
 /-- Every pending consolidation names a source inside the registry. -/
@@ -2569,11 +2569,11 @@ The bound must be no later than the epoch, and the Heze registrations must be el
 An upgrade to PQ among them needs an unregistered delay no shorter than the withdrawal delay. -/
 private theorem upgrades {forked upgraded : ForkedBeaconState preset}
     (holds : PendingConsolidationsOrdered config bound forked.state ∧ PendingApart forked.state)
-    (eligible : forked.fork < .pq → .pq ≤ upgraded.fork → ∀ heze : .hegota ≤ forked.fork ∧
-      forked.fork < .pq,
+    (eligible : forked.fork < .izar → .izar ≤ upgraded.fork → ∀ heze : .hegota ≤ forked.fork ∧
+      forked.fork < .izar,
       RegisteredValidatorsEligible forked.state heze)
     (aligned : bound ≤ (getCurrentEpoch forked.state).toNat)
-    (crossing : forked.fork < .pq → .pq ≤ upgraded.fork →
+    (crossing : forked.fork < .izar → .izar ≤ upgraded.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
         0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2582,7 +2582,7 @@ private theorem upgrades {forked upgraded : ForkedBeaconState preset}
   -- Each state keeps the slot, and the registrations stay eligible until PQ.
   have all := processUpgrades_induction (property := fun z =>
       forked.fork ≤ z.fork ∧ z.state.slot = forked.state.slot ∧
-        (z.fork < .pq → .pq ≤ upgraded.fork → ∀ heze : .hegota ≤ z.fork ∧ z.fork < .pq,
+        (z.fork < .izar → .izar ≤ upgraded.fork → ∀ heze : .hegota ≤ z.fork ∧ z.fork < .izar,
           RegisteredValidatorsEligible z.state heze) ∧
         (z.fork ≤ upgraded.fork →
           PendingConsolidationsOrdered config bound z.state ∧ PendingApart z.state))
@@ -2607,9 +2607,9 @@ private theorem step {x y : ForkedBeaconState preset}
     (step : Step config checks x y)
     (holds : PendingConsolidationsOrdered config (getCurrentEpoch x.state).toNat x.state ∧
       PendingApart x.state)
-    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩)
-    (delays : x.fork < .pq → .pq ≤ y.fork →
+    (delays : x.fork < .izar → .izar ≤ y.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
@@ -2635,15 +2635,16 @@ end PendingConsolidationsOrdered
 
 /-- Assume eligible Heze registrations.
 
-Then the PQ upgrade keeps the activation of each validator with an assigned exit.
+Then the Izar upgrade keeps the activation of each validator with an assigned exit.
 
 A registered validator has no exit, so the upgrade treats this validator as unregistered.
 
 The validator also keeps its slashed flag and an assigned exit. -/
 theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork)
-    (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
+    (ok : upgradeNext config checks pre = .ok post) (early : pre.fork < .izar)
+    (late : .izar ≤ post.val.fork)
+    (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .izar),
       RegisteredValidatorsEligible pre.state ⟨heze, before⟩)
     (i : Nat) (v : Validator) (found : pre.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -2651,11 +2652,11 @@ theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
       w.activationEpoch = v.activationEpoch ∧ w.slashed = v.slashed ∧
       w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
   obtain ⟨state, upgraded, rfl, reached, crossed⟩ :=
-    upgradeNext_pq_cases ok pq
+    upgradeNext_izar_cases ok early late
   rw [reached]
   change state.validators.data[i]? = some v at found
-  obtain ⟨w, now, activation, flag, exit, -, -⟩ := upgradeToPq_exited crossed
-    (eligible (show Fork.hegota ≤ .izar by decide) (show Fork.izar < .pq by decide))
+  obtain ⟨w, now, activation, flag, exit, -, -⟩ := upgradeToIzar_exited crossed
+    (eligible (show Fork.hegota ≤ .hegota by decide) (show Fork.hegota < .izar by decide))
     found assigned
   refine ⟨w, now, activation, flag, fun far => ?_⟩
   -- The new exit is at most the old one, which is below the sentinel.
@@ -2697,10 +2698,10 @@ An upgrade to PQ needs eligible Heze registrations.
 It also needs a positive unregistered delay, no shorter than the withdrawal delay. -/
 theorem processUpgrades {forked upgraded : ForkedBeaconState preset}
     (holds : PendingConsolidationsSound config forked.state)
-    (eligible : forked.fork < .pq → .pq ≤ upgraded.fork → ∀ heze : .hegota ≤ forked.fork ∧
-      forked.fork < .pq,
+    (eligible : forked.fork < .izar → .izar ≤ upgraded.fork → ∀ heze : .hegota ≤ forked.fork ∧
+      forked.fork < .izar,
       RegisteredValidatorsEligible forked.state heze)
-    (crossing : forked.fork < .pq → .pq ≤ upgraded.fork →
+    (crossing : forked.fork < .izar → .izar ≤ upgraded.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
         0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2739,7 +2740,7 @@ private theorem Run.pendingConsolidationsOrdered_apart {g x : ForkedBeaconState 
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : .pq ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+    (delays : .izar ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     PendingConsolidationsOrdered config (getCurrentEpoch x.state).toNat x.state ∧
       PendingApart x.state := by
@@ -2859,18 +2860,20 @@ It keeps the pending consolidations, whose targets the filter leaves alone. -/
 private theorem upgrade {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : QueueInside pre.state)
-    (exited : pre.fork < .pq → SourcesExited pre.state ∧
-      ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq, RegisteredValidatorsEligible pre.state heze)
+    (exited : pre.fork < .izar → SourcesExited pre.state ∧
+      ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .izar, RegisteredValidatorsEligible pre.state heze)
     (ok : upgradeNext config checks pre = .ok post) : QueueInside post.val.state := by
-  by_cases pq : .pq ≤ post.val.fork
-  · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
+  by_cases cross : pre.fork < .izar ∧ .izar ≤ post.val.fork
+  · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_izar_cases ok cross.1 cross.2
     rw [reached]
-    obtain ⟨sources, eligible⟩ := exited (show Fork.izar < .pq by decide)
-    -- The upgrade reads the Izar state as a Heze state, so each fork condition is restated.
-    exact upgradeToPq_apart crossed
-      (eligible ⟨show Fork.hegota ≤ .izar by decide, show Fork.izar < .pq by decide⟩)
-      (fun _ => holds.1 (show Fork.pectra ≤ .izar by decide))
-      (fun _ => sources (show Fork.pectra ≤ .izar by decide))
+    obtain ⟨sources, eligible⟩ := exited (show Fork.hegota < .izar by decide)
+    exact (upgradeToIzar_apart crossed
+      (eligible ⟨show Fork.hegota ≤ .hegota by decide, show Fork.hegota < .izar by decide⟩)
+      holds.1 sources)
+  have other : post.val.fork < .izar ∨ .izar ≤ pre.fork := by
+    by_cases early : pre.fork < .izar
+    · exact .inl (Nat.lt_of_not_le fun late => cross ⟨early, late⟩)
+    · exact .inr (Nat.le_of_not_lt early)
   exact upgradeNext_pending (P := fun s => QueueInside s)
     (fun _ before => ⟨fun electra => absurd electra (Nat.not_le_of_lt before),
       fun electra => absurd electra (Nat.not_le_of_lt before)⟩)
@@ -2882,14 +2885,14 @@ private theorem upgrade {pre : ForkedBeaconState preset}
       · simpa only [queue, validators] using holds.2 electra)
     holds ok (.inr other)
 
-/-- Before PQ, an upgrade keeps the sources with an exit, and the registrations eligible. -/
+/-- Before Izar, an upgrade keeps the sources with an exit, and the registrations eligible. -/
 private theorem upgrade_exited {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (exited : pre.fork < .pq → SourcesExited pre.state ∧
-      ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq, RegisteredValidatorsEligible pre.state heze)
+    (exited : pre.fork < .izar → SourcesExited pre.state ∧
+      ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .izar, RegisteredValidatorsEligible pre.state heze)
     (ok : upgradeNext config checks pre = .ok post) :
-    post.val.fork < .pq → SourcesExited post.val.state ∧
-      ∀ heze : .hegota ≤ post.val.fork ∧ post.val.fork < .pq, RegisteredValidatorsEligible
+    post.val.fork < .izar → SourcesExited post.val.state ∧
+      ∀ heze : .hegota ≤ post.val.fork ∧ post.val.fork < .izar, RegisteredValidatorsEligible
         post.val.state heze :=
   fun before => ⟨upgradeNext_pending (P := fun s => SourcesExited s)
     (fun _ early => fun electra => absurd electra (Nat.not_le_of_lt early))
@@ -2900,24 +2903,24 @@ private theorem upgrade_exited {pre : ForkedBeaconState preset}
           (s.pendingConsolidations electra).data.toList := congrArg Array.toList queue
       rw [list] at member
       simpa only [validators] using holds electra c member)
-    (exited (Nat.lt_trans post.property before)).1 ok (.inr before),
+    (exited (Nat.lt_trans post.property before)).1 ok (.inr (.inl before)),
     fun heze => upgradeNext_registeredEligible ok
       (fun late early => (exited early).2 ⟨late, early⟩) heze.1 before⟩
 
 private theorem step {x y : ForkedBeaconState preset} (step : Step config checks x y)
     (holds : QueueInside x.state) (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (ordered : x.fork < .pq → PendingConsolidationsOrdered config (getCurrentEpoch x.state).toNat
+    (ordered : x.fork < .izar → PendingConsolidationsOrdered config (getCurrentEpoch x.state).toNat
       x.state)
-    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .pq),
+    (eligible : ∀ (heze : .hegota ≤ x.fork) (before : x.fork < .izar),
       RegisteredValidatorsEligible x.state ⟨heze, before⟩) :
     QueueInside y.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
     have initial : QueueInside advanced := advance holds slotOk
-    -- Before PQ the sources have an exit, by the invariant of the pending consolidations.
-    have exited : x.fork < .pq → SourcesExited advanced ∧
-        ∀ heze : .hegota ≤ x.fork ∧ x.fork < .pq, RegisteredValidatorsEligible advanced heze := by
+    -- Before Izar the sources have an exit, by the invariant of the pending consolidations.
+    have exited : x.fork < .izar → SourcesExited advanced ∧
+        ∀ heze : .hegota ≤ x.fork ∧ x.fork < .izar, RegisteredValidatorsEligible advanced heze := by
       intro before
       have kept := (PendingConsolidationsOrdered.advance ⟨ordered before, holds.1⟩ slotOk).1.1
       refine ⟨fun electra c member => ?_, fun heze =>
@@ -2925,8 +2928,8 @@ private theorem step {x y : ForkedBeaconState preset} (step : Step config checks
       obtain ⟨v, found, -, -, assigned⟩ := (kept electra).2 c member
       exact ⟨v, found, assigned⟩
     exact (processUpgrades_induction (property := fun post => QueueInside post.state ∧
-        (post.fork < .pq → SourcesExited post.state ∧
-          ∀ heze : .hegota ≤ post.fork ∧ post.fork < .pq, RegisteredValidatorsEligible post.state
+        (post.fork < .izar → SourcesExited post.state ∧
+          ∀ heze : .hegota ≤ post.fork ∧ post.fork < .izar, RegisteredValidatorsEligible post.state
             heze))
       (fun h ok => ⟨upgrade h.1 h.2 ok, upgrade_exited h.2 ok⟩)
       (forked := ⟨x.fork, advanced⟩) ⟨initial, exited⟩ upgrades).1
@@ -2956,14 +2959,14 @@ private theorem Run.queueInside {g x : ForkedBeaconState preset} (run : Run conf
 
 /-- From genesis, the pending consolidations of a run are ordered.
 
-Before PQ no pending source can withdraw at the current epoch, whether it is slashed or not.
+Before Izar no pending source can withdraw at the current epoch, whether it is slashed or not.
 
 Past PQ, the unregistered withdrawal delay must be no shorter than the withdrawal delay. -/
 theorem Run.pendingConsolidationsOrdered {g x : ForkedBeaconState preset}
     (run : Run config checks g x)
     (genesis : Genesis (config := config) (checks := checks) g)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : .pq ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
+    (delays : .izar ≤ x.fork → config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
     PendingConsolidationsOrdered config (getCurrentEpoch x.state).toNat x.state :=
   (run.pendingConsolidationsOrdered_apart genesis delay delays).1
@@ -2996,7 +2999,7 @@ theorem Run.pendingConsolidation_targets {g x : ForkedBeaconState preset}
 
 /-- Pending sources are distinct and retain their activation and withdrawal ordering.
 
-When the run reaches PQ, the delays must fit the upgrade.
+When the run reaches Izar, the delays must fit the upgrade.
 
 That is, the unregistered withdrawal delay is no shorter than the withdrawal delay. -/
 theorem Run.pendingConsolidation_invariant {g x : ForkedBeaconState preset}
@@ -3004,7 +3007,7 @@ theorem Run.pendingConsolidation_invariant {g x : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (electra : .pectra ≤ x.fork)
     (delay : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (delays : .pq ≤ x.fork → config.UpgradeDelayFits) :
+    (delays : .izar ≤ x.fork → config.UpgradeDelayFits) :
     ((x.state.pendingConsolidations electra).data.toList.map (·.sourceIndex)).Nodup ∧
     ∀ c ∈ (x.state.pendingConsolidations electra).data.toList,
       ∃ v, x.state.validators.data[c.sourceIndex.toNat]? = some v ∧
@@ -3287,7 +3290,7 @@ private theorem appendStep_processWithdrawalRequest {electra : .pectra ≤ f}
     (fun _ => SamePendingQueue.withdrawalRequest ok)
 
 /-- From Izar, an exit request of the parent payload keeps the state or starts an exit. -/
-private theorem appendStep_processVoluntaryExitRequest {pq : .pq ≤ f}
+private theorem appendStep_processVoluntaryExitRequest {pq : .izar ≤ f}
     {request : VoluntaryExitRequest}
     (ok : processVoluntaryExitRequest config s pq request = .ok t) : AppendStep s t := by
   have frame : BlockFrame s t := by
@@ -3566,7 +3569,7 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
       exact holds electra)
     holds ok (.inl fun s t upgraded holds => by
       -- The filter keeps the queue, so it keeps its length.
-      obtain ⟨g, queue, -⟩ := upgradeToPq_queue upgraded
+      obtain ⟨g, queue, -⟩ := upgradeToIzar_queue upgraded
       intro _
       have := holds (by decide)
       have same : (t.pendingConsolidations (by decide)).data.size =
