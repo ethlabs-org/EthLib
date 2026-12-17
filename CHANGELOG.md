@@ -27,6 +27,25 @@ pq-orbit-swarm task 505. No existing statement changes.
   - `Run.balanceChargesMin_le_perKey`, `Run.creditRises_le_sources` and `conversionExcess_eq_zero_of_max`: the sibling of task 499's headline, with the keys `C` by credits.
   - Rows: `rewardRowMainnet`, `perKeyMinRowMainnet`, `perKeyMinRow_zero`, `depositChurnCap_pq_mainnet`, `perKeyMinRow_noGain_mainnet`, `rewardRowMainnet_values` and `flagRowMainnet_rest_values`; the sensitivity rows `perKeyMinRowSensitivity_mainnet` and `perKeyMinCrossoverSensitivity_mainnet` assume the pools at 0.
 
+### The tail balance charges from PQ with the partial withdrawals priced
+
+pq-orbit-swarm task 495, part 2. No existing public statement changes.
+
+- New module `Proofs/AccountableSafetyPq/TailQueuesPricing.lean`: `partialsPrice`, `partialsOf_le_price` and `Run.balanceChargesCap_le_priced_queues`, task 494's headline with each observed partial term priced by the exit churn; the proved headline's rows `tailQueuesRowMainnet`, `tailQueuesRow_mainnet` and `tailQueuesWindow_mainnet` (594 epochs); the joint-budget rows `tailQueuesJointRowMainnet`, `tailQueuesJointRow_mainnet` and `tailQueuesJointWindow_mainnet`, which assume task 505's rise pricing.
+- New module `Proofs/AccountableSafetyPq/WindowExitsTied.lean`: `Run.windowExitsPartials_le_of_two_tied` and `Run.windowExitsPartials_le_of_charges_tied`, task 483's bounds with the exit trace's partial calls tied to the run, and `Run.bookingsPartials_le_joint`, one exit-churn budget for the bookings and the partials paid.
+- New module `Proofs/Transition/ConsolidationChain.lean`: a control on a minimal-preset state at PQ, where eight chained consolidations move 9,216 ETH against the 2,048 ETH their sources book; a two-pass witness. `members_eq_sortIndices` and `sumMarked_eq_zipWith` rewrite the reads the kernel cannot unfold into exposed forms.
+- New module `Proofs/AccountableSafetyPq/ConsolidationCap.lean`: `consumedConsolidations_le_caps` and `consolidationPass_le_entries_cap`, a pass of the pending consolidations credits and debits at most its entries times a cap on their sources; `DepartureQueueTrace.count_le_floor` and `Run.consolidationEntries_le_pq`, the entries a run from PQ removes are at most the queue, the carry and the churn over a floor, plus the run's bookings below it.
+- `TailQueuesPricing.lean`: the consolidation rows `consolidationCreditsPriceMainnet`, `tailCreditsRowMainnet`, `tailCreditsRowBookedMainnet`, `tailCreditsRow_mainnet` and `tailCreditsRowBooked_mainnet`.
+- New module `Proofs/Transition/DepartureQueue/PqDepartures.lean`: the exit and partial calls of a run from PQ, with the entries removed from the queue of partial withdrawals.
+- New module `Proofs/Transition/DepartureQueue/PqConsolidations.lean`: `Run.consolidationQueue_pq`. On a run from PQ, the entries removed from the queue of pending consolidations, then the queue at the end, are the queue at the start, then the appended entries, each naming the source of a call that traces the consolidation queue.
+
+### The partial withdrawals of a tail from PQ, tied to the run
+
+pq-orbit-swarm task 495, part 1. No existing public statement changes.
+
+- New module `Proofs/Transition/DepartureQueue/PqQueues.lean`: `Run.partialQueue_pq`. On a run from PQ, the entries removed from the queue of partial withdrawals, then the queue at the end, are the queue at the start, then the entries of the run's exit calls; the calls trace the exit queue.
+- New module `Proofs/AccountableSafetyPq/PqPartialQueue.lean`: `Run.partialQueue_paid_pq`, the recorded partial payments are at most the removed amounts, and `Run.partials_le_exitChurn_pq`, which prices them by the due entries at `x`, the exit carry and `exitCap` per epoch through the cutoff less the withdrawal delay.
+
 ### A cap rise gains a key no more than its credits
 
 pq-orbit-swarm task 500. No existing statement changes.
