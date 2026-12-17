@@ -11,7 +11,7 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 ## The direct share charges the fall partials inside its departure term (pq-orbit-swarm task 510)
 
-**Status: proved, with no new premise. `accountable_share_direct_joint` reads the joint budget, and the capped ring's W = 860 no-leak row fits its room: 210,031 ETH against 809,778 ETH, decided two-sided. This is the first capped W = 860 row with the fall partials priced, not observed.** No existing statement changes.
+**Status: proved, with no new premise. `accountable_share_direct_joint` reads the joint budget, and the capped ring's W = 860 no-leak row fits its room: 210,031 ETH against 809,778 ETH, decided two-sided, only under the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm task 512). This is the first capped W = 860 row with the fall partials priced, not observed.** No existing statement changes.
 
 A tail's partial withdrawals and its exits book one exit counter. `accountable_share_direct` charges the exit churn in full through the membership budget, and charges the partials again as fall charges. The sibling charges them once, inside the departure term.
 
@@ -42,7 +42,7 @@ A tail's partial withdrawals and its exits book one exit counter. `accountable_s
 Its labels are those of task 494's row:
 - the floor T = 34,000,000 ETH and the uplift U = 10 at every state that splits the tail;
 - the observed terms at 0: the headroom, the opening deficit, the partials of the rises in the headroom form, and `dueQueuedPartials x` at the reference state, which queues none;
-- the absent-key headroom label of pq-orbit-swarm tasks 512 and 513.
+- the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm tasks 512 and 513): the row fits only under it.
 
 The fall partials are no longer an observed term: they ride in `directChargesPq`'s departure term.
 The row prices the headroom form of task 494's headline, `balanceChargesCap`, as task 494's own row does. The sibling reads the observed form, `balanceChargesAt`, as `accountable_share_direct` does. A reader through `coreBalanceLawCap` is a follow-up.
