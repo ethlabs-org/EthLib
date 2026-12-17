@@ -149,36 +149,28 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
   case hegota =>
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
     obtain ⟨_, upgraded, rfl⟩ := computed
-    obtain rfl := upgradeToIzar_ok_iff.mp upgraded
-    rfl
-  case izar =>
-    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
-    obtain ⟨_, upgraded, rfl⟩ := computed
-    -- The upgrade reads the Izar state as a Heze state, with the same versions and slot.
-    change upgradeToPqFromHeze config (izarAsHeze state) = _ at upgraded
-    rw [show state.forkVersions = (izarAsHeze state).forkVersions from rfl,
-      show getCurrentEpoch state = getCurrentEpoch (izarAsHeze state) from rfl]
-    generalize izarAsHeze state = state at upgraded ⊢
-    -- Since spec 1747ff569 the upgrade carries both departure queues, and restarts neither.
-    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToPq_merged upgraded
+    obtain ⟨merged, mid, mergedOk, midOk, midPost⟩ := upgradeToIzar_merged upgraded
     subst midPost mergedOk
     show mid.forkVersions = _
     -- The filter keeps the versions and the slot.
     rw [show state.forkVersions = (removeUnfinalizedPqRegistrations state).forkVersions from rfl,
       show getCurrentEpoch state =
         getCurrentEpoch (removeUnfinalizedPqRegistrations state) from rfl]
-    replace midOk := upgradeToPqMerged_redraw midOk
+    replace midOk := upgradeToIzarMerged_redraw midOk
     obtain ⟨_, _, midOk, -, rfl⟩ := midOk
-    unfold upgradeToPqMergedLookahead at midOk
+    unfold upgradeToIzarMergedLookahead at midOk
     simp only [bind_ok_iff] at midOk
     obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
     split at midOk
-    · -- The attesting sets and the lookahead are written after the versions, and keep them.
+    · -- The lookahead is written after the versions, and keeps them.
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
-      rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
+      obtain ⟨_, -, _, -, rfl⟩ := midOk
       rfl
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
+  case izar =>
+    simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq] at computed
+    obtain ⟨_, upgraded, rfl⟩ := computed
+    exact (upgradeToPq_carry upgraded).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   all_goals
     simp only [upgradeNext] at computed
     cases computed
