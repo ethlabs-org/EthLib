@@ -233,14 +233,14 @@ theorem upgradeToIzar_pubkeysDistinct {pre : BeaconState preset .hegota}
 
 /-! ## The keys along a run -/
 
-/-- An upgrade that reaches PQ keeps the keys distinct, unless two keys derive one XMSS key.
+/-- An upgrade that reaches Izar keeps the keys distinct, unless two keys derive one XMSS key.
 
 The registrations before it must hold distinct keys and owners. -/
 theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
-    (ok : upgradeNext config checks pre = .ok post) (late : .pq ≤ post.val.fork)
+    (ok : upgradeNext config checks pre = .ok post) (late : .izar ≤ post.val.fork)
     (distinct : PubkeysDistinct pre.state)
-    (registrations : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq,
+    (registrations : ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .izar,
       PqKeysDistinct pre.state heze) :
     PubkeysDistinct post.val.state ∨ LegacyKeyCollision (validatorKeys pre.state) := by
   obtain ⟨fork, state⟩ := pre
@@ -248,10 +248,15 @@ theorem upgradeNext_pubkeysDistinct_of_pq {pre : ForkedBeaconState preset}
     simp only [upgradeNext, bind_ok_iff, pure, Except.pure, Except.ok.injEq, throw,
       throwThe, MonadExceptOf.throw, reduceCtorEq] at ok <;>
     obtain ⟨_, upgraded, rfl⟩ := ok
-  case izar =>
-    -- The upgrade reads the Izar state as a Heze state, with the same keys and registrations.
+  case hegota =>
     exact upgradeToIzar_pubkeysDistinct upgraded distinct (registrations ⟨show
-      Fork.hegota ≤ Fork.izar by decide, show Fork.izar < Fork.pq by decide⟩)
+      Fork.hegota ≤ Fork.hegota by decide, show Fork.hegota < Fork.izar by decide⟩)
+  case izar =>
+    -- The upgrade to PQ carries the registry.
+    left
+    unfold PubkeysDistinct validatorKeys at distinct ⊢
+    rw [(upgradeToPq_carry upgraded).1]
+    exact distinct
   all_goals exact absurd late (by dsimp; decide)
 
 /-- The BLS keys from which the upgrade to Izar of a step derives XMSS keys.
@@ -262,7 +267,7 @@ No other step derives a key. -/
 def Step.legacyKeys {before after : ForkedBeaconState preset} :
     Step config checks before after → List BLSPubkey
   | .slot _ =>
-    if before.fork < .pq ∧ .pq ≤ after.fork then
+    if before.fork < .izar ∧ .izar ≤ after.fork then
       match advanceSlot config checks before.state with
       | .ok advanced => validatorKeys advanced ++ builderKeys advanced
       | .error _ => []
@@ -275,14 +280,14 @@ def Run.legacyKeys {first last : ForkedBeaconState preset} :
   | .nil => []
   | .snoc pre step => pre.legacyKeys ++ step.legacyKeys
 
-/-- A run that ends before PQ derives no key. -/
+/-- A run that ends before Izar derives no key. -/
 theorem Run.legacyKeys_eq_nil {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (early : last.fork < .pq) : run.legacyKeys = [] := by
+    (run : Run config checks first last) (early : last.fork < .izar) : run.legacyKeys = [] := by
   induction run with
   | nil => rfl
   | snoc pre step ih =>
     have middle := Nat.lt_of_le_of_lt step.chainStep.fork_le early
-    have late : ¬ (Fork.pq ≤ _) := Nat.not_le_of_lt early
+    have late : ¬ (Fork.izar ≤ _) := Nat.not_le_of_lt early
     cases step <;> simp [Run.legacyKeys, Step.legacyKeys, ih middle, late]
 
 /-- Along a run from genesis, no two validators share a key, at every fork.
@@ -297,7 +302,7 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
   | nil =>
     obtain ⟨fork, state⟩ := g
     obtain ⟨_, _, _, phase0, initialized⟩ := genesis
-    have early : fork < .pq := by
+    have early : fork < .izar := by
       change fork = .phase0 at phase0
       rw [phase0]; decide
     exact .inl (validatorKeys_prefix_and_distinct_of_genesis_chainSteps initialized .refl early).2
@@ -313,32 +318,43 @@ theorem Run.pubkeysDistinct_or_legacyKeyCollision {g a : ForkedBeaconState prese
     | slot computed =>
       obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
       obtain ⟨-, advancedDistinct⟩ := keys_advanceSlot advancedOk
-      -- Before PQ an upgrade keeps the keys and the registrations.
+      -- Before Izar an upgrade keeps the keys and the registrations.
       --
       -- The upgrade to Izar keeps the keys distinct, or two keys derive one XMSS key.
       obtain ⟨-, -, result⟩ := processUpgrades_induction (forked := ⟨middle.fork, advanced⟩)
         (property := fun s => middle.fork ≤ s.fork ∧
-          (s.fork < .pq → validatorKeys s.state = validatorKeys advanced ∧
-            ∀ heze : .hegota ≤ s.fork ∧ s.fork < .pq, PqKeysDistinct s.state heze) ∧
+          (s.fork < .izar → validatorKeys s.state = validatorKeys advanced ∧
+            ∀ heze : .hegota ≤ s.fork ∧ s.fork < .izar, PqKeysDistinct s.state heze) ∧
           (PubkeysDistinct s.state ∨
-            (LegacyKeyCollision (validatorKeys advanced) ∧ middle.fork < .pq ∧ .pq ≤ s.fork)))
+            (LegacyKeyCollision (validatorKeys advanced) ∧ middle.fork < .izar ∧ .izar ≤ s.fork)))
         (fun {s t} ⟨forward, kept, held⟩ stepOk => by
-          have start := fork_lt_pq_of_upgradeNext stepOk
-          obtain ⟨keys, regs⟩ := kept start
-          have frame := upgradeFrame_upgradeNext stepOk
-          refine ⟨Nat.le_trans forward (Nat.le_of_lt t.property), fun early => ?_, ?_⟩
-          · refine ⟨(validatorKeys_eq_of_prefix_size (frame.pubkeysPrefix early)
-              (upgradeNext_validators_size_eq stepOk)).trans keys, fun heze => ?_⟩
-            exact upgradeNext_pqKeysDistinct stepOk (fun l b => regs ⟨l, b⟩) heze.1 early
-          · rcases held with sDistinct | ⟨-, -, sLate⟩
-            · by_cases early : t.val.fork < .pq
-              · exact .inl (frame.pubkeysDistinct early sDistinct)
-              · rcases upgradeNext_pubkeysDistinct_of_pq stepOk (Nat.le_of_not_lt early)
-                    sDistinct regs with tDistinct | collision
-                · exact .inl tDistinct
-                · exact .inr ⟨keys ▸ collision, Nat.lt_of_le_of_lt forward start,
-                    Nat.le_of_not_lt early⟩
-            · exact absurd sLate (Nat.not_le_of_lt start))
+          refine ⟨Nat.le_trans forward (Nat.le_of_lt t.property), ?_⟩
+          by_cases start : s.fork < .izar
+          · obtain ⟨keys, regs⟩ := kept start
+            have frame := upgradeFrame_upgradeNext stepOk
+            refine ⟨fun early => ?_, ?_⟩
+            · refine ⟨(validatorKeys_eq_of_prefix_size (frame.pubkeysPrefix early)
+                (upgradeNext_validators_size_eq stepOk)).trans keys, fun heze => ?_⟩
+              exact upgradeNext_pqKeysDistinct stepOk (fun l b => regs ⟨l, b⟩) heze.1 early
+            · rcases held with sDistinct | ⟨-, -, sLate⟩
+              · by_cases early : t.val.fork < .izar
+                · exact .inl (frame.pubkeysDistinct early sDistinct)
+                · rcases upgradeNext_pubkeysDistinct_of_pq stepOk (Nat.le_of_not_lt early)
+                      sDistinct regs with tDistinct | collision
+                  · exact .inl tDistinct
+                  · exact .inr ⟨keys ▸ collision, Nat.lt_of_le_of_lt forward start,
+                      Nat.le_of_not_lt early⟩
+              · exact absurd sLate (Nat.not_le_of_lt start)
+          · -- From Izar the upgrade to PQ carries the registry.
+            have late := Nat.le_of_not_lt start
+            have same := upgradeNext_validators_of_izar_le stepOk late
+            refine ⟨fun early => absurd (Nat.lt_trans t.property early) start, ?_⟩
+            rcases held with sDistinct | ⟨collision, early, sLate⟩
+            · left
+              unfold PubkeysDistinct validatorKeys at sDistinct ⊢
+              rw [same]
+              exact sDistinct
+            · exact .inr ⟨collision, early, Nat.le_trans sLate (Nat.le_of_lt t.property)⟩)
         ⟨Nat.le_refl _, fun early => ⟨rfl, fun heze =>
           advanceSlot_pqKeysDistinct advancedOk (registrations heze.1 early)⟩,
           .inl (advancedDistinct distinct)⟩ upgraded
@@ -370,9 +386,9 @@ theorem NoLegacyKeyCollision.of_append {first middle last : ForkedBeaconState pr
     rw [Run.legacyKeys_append]
     exact collision.mono (List.subset_append_left _ _))
 
-/-- A run that ends before PQ has no collision: it derives no key. -/
+/-- A run that ends before Izar has no collision: it derives no key. -/
 theorem NoLegacyKeyCollision.of_lt_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (early : last.fork < .pq) : NoLegacyKeyCollision run := by
+    (run : Run config checks first last) (early : last.fork < .izar) : NoLegacyKeyCollision run := by
   intro collision
   rw [run.legacyKeys_eq_nil early] at collision
   obtain ⟨_, member, -⟩ := collision
@@ -472,7 +488,7 @@ theorem upgradeToIzar_pendingDeposit_topUp {config : Config} {checks : Signature
       rw [← upgradeToIzarMerged_pubkey upgraded inside]
       exact (beq_iff_eq.mp named).symm
     unfold depositTargetPosition validatorDepositRecordPubkey
-    rw [ite_eq_left (show Fork.pq ≤ Fork.pq from Nat.le_refl _),
+    rw [ite_eq_left (show Fork.izar ≤ Fork.izar from Nat.le_refl _),
       congrArg (fun key : Cryptography.Bls.BLSPubkey => requestPubkey
         (computeValidatorDepositPubkey key.bytes withdrawalCredentials)) request,
       computeValidatorDepositPubkey_requestPubkey, ← request]

@@ -1505,22 +1505,29 @@ theorem registryLifecycle_advanceSlot_atFork
       exact .refl _
   exact cachedKept.trans (epochedKept.trans (.of_data rfl))
 
-/-- From PQ, every step of a chain keeps the lifecycle of the validators. -/
+/-- From Izar, every step of a chain keeps the lifecycle of the validators.
+
+The upgrade to PQ carries the registry. -/
 theorem RegistryLifecycle.chainStep_of_pq {first last : ForkedBeaconState preset}
-    (step : ChainStep config checks first last) (pq : .pq ≤ first.fork) :
+    (step : ChainStep config checks first last) (pq : .izar ≤ first.fork) :
     RegistryLifecycle first.state last.state := by
   cases step with
   | slot ok =>
     obtain ⟨advanced, slotOk, upgrades⟩ := bind_ok_iff.mp ok
-    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨first.fork, advanced⟩) pq upgrades
-    exact registryLifecycle_advanceSlot_atFork slotOk
+    have kept := processUpgrades_induction (forked := ⟨first.fork, advanced⟩)
+      (property := fun upgraded => .izar ≤ upgraded.fork ∧
+        upgraded.state.validators.data = advanced.validators.data)
+      (fun {pre post} ⟨late, same⟩ stepOk =>
+        ⟨Nat.le_trans late (Nat.le_of_lt post.2),
+          (upgradeNext_validators_of_izar_le stepOk late).trans same⟩) ⟨pq, rfl⟩ upgrades
+    exact (registryLifecycle_advanceSlot_atFork slotOk).trans (.of_data kept.2)
   | block engine signed validate ok =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps ok
     exact registryLifecycle_processBlock_atFork blockRun.processedOk
 
-/-- A run that starts at PQ preserves the assigned epochs of every existing registry entry. -/
+/-- A run that starts at Izar preserves the assigned epochs of every existing registry entry. -/
 theorem Run.registryLifecycle_of_pq {first last : ForkedBeaconState preset}
-    (run : Run config checks first last) (pq : .pq ≤ first.fork) :
+    (run : Run config checks first last) (pq : .izar ≤ first.fork) :
     RegistryLifecycle first.state last.state := by
   induction run with
   | nil => exact .refl _

@@ -1768,27 +1768,32 @@ theorem processUpgrades_eq_of_pq {forked after : ForkedBeaconState preset}
   -- No upgrade starts at PQ.
   exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le pq)
 
-/-- From PQ, one step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
+/-- From Izar, one step of a chain keeps activity up to the current epoch plus `MAX_SEED_LOOKAHEAD`.
 
-No upgrade is due, a slot keeps activity, and so does a block. -/
+The only upgrade due, to PQ, carries the registry; a slot keeps activity, and so does a block. -/
 theorem ChainStep.activeKept_of_pq {forked after : ForkedBeaconState preset}
-    (step : ChainStep config checks forked after) (pq : .pq ≤ forked.fork) :
+    (step : ChainStep config checks forked after) (pq : .izar ≤ forked.fork) :
     ActiveKept (activityFixedEpoch forked.state) forked.state after.state := by
   cases step with
   | slot computed =>
     obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp computed
-    obtain rfl := processUpgrades_eq_of_pq (forked := ⟨forked.fork, advanced⟩) pq upgraded
-    exact activeKept_advanceSlot advancedOk
+    have kept := processUpgrades_induction (forked := ⟨forked.fork, advanced⟩)
+      (property := fun upgraded => .izar ≤ upgraded.fork ∧
+        upgraded.state.validators.data = advanced.validators.data)
+      (fun {pre post} ⟨late, same⟩ stepOk =>
+        ⟨Nat.le_trans late (Nat.le_of_lt post.2),
+          (upgradeNext_validators_of_izar_le stepOk late).trans same⟩) ⟨pq, rfl⟩ upgraded
+    exact (activeKept_advanceSlot advancedOk).trans (ActiveKept.of_validators kept.2 _)
   | block engine signed validateResult computed =>
     obtain ⟨blockRun, rfl⟩ := applySignedBlock_steps computed
     exact (stepKeeps_processBlock blockRun.processedOk).2.2
 
-/-- From PQ, a run of steps of a chain keeps activity up to the fixed epoch of its start.
+/-- From Izar, a run of steps of a chain keeps activity up to the fixed epoch of its start.
 
-The upgrade to PQ moves activations and exits to its epoch, so a run that crosses it need not. -/
+The upgrade to Izar moves activations and exits to its epoch, so a run that crosses it need not. -/
 theorem activeKept_of_chainSteps_of_pq {first last : ForkedBeaconState preset}
     (steps : Relation.ReflTransGen (ChainStep config checks) first last)
-    (pq : .pq ≤ first.fork) :
+    (pq : .izar ≤ first.fork) :
     ActiveKept (activityFixedEpoch first.state) first.state last.state := by
   induction steps using Relation.ReflTransGen.head_induction_on with
   | refl => exact ActiveKept.refl _ _
