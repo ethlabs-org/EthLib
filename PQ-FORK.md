@@ -9,6 +9,18 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## Preferences gossip ignores the upgrade epoch (pq-orbit-swarm task 530)
+
+**Status: specified and proved for PQ at pq-orbit 9950691c4; the Izar half waits for `Fork.izar` (pq-orbit-swarm task 525). One existing statement changes.**
+
+The `proposer_preferences` gossip check IGNOREs preferences whose proposal epoch is the upgrade epoch, unless that is `GENESIS_EPOCH`. Izar adds it with `IZAR_FORK_EPOCH` ([izar p2p-interface.md:577–580](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/izar/p2p-interface.md#L577-L580)), and PQ replaces it with `PQ_FORK_EPOCH` ([pq p2p-interface.md:402–405](https://github.com/ethlabs-org/consensus-specs/blob/9950691c45feacf496351dd5f2710cb014d21669/specs/_features/pq/p2p-interface.md#L402-L405)). EthLib had neither. `proposalAtUpgrade config fork e` (`Gossip/ProposerPreferences.lean`) is that test: from PQ, `e = PQ_FORK_EPOCH ∧ PQ_FORK_EPOCH ≠ GENESIS_EPOCH`; before PQ, never. `validateProposerPreferences` checks it right after the pre-Gloas IGNORE, as the spec does.
+
+| statement | old | new | reason |
+|---|---|---|---|
+| `validateProposerPreferences_eq_accept` (`Proofs/Gossip/ProposerPreferences.lean`) | accept ↔ unseen ∧ `GLOAS_FORK_EPOCH ≤ e` ∧ `past = false` ∧ … | accept ↔ unseen ∧ `GLOAS_FORK_EPOCH ≤ e` ∧ `proposalAtUpgrade config fork e = false` ∧ `past = false` ∧ … | the new IGNORE; the old right side accepts preferences the spec ignores |
+
+**Witness** (`proposalAtUpgrade_mainnet`, decided): on mainnet with `PQ_FORK_EPOCH = 1`, preferences for slot 32 (epoch 1) at PQ are at the upgrade epoch, so the old statement's right side can hold where the new check ignores; slot 64 is not, `PQ_FORK_EPOCH = GENESIS_EPOCH` ignores nothing, and Heze ignores nothing. The PQ signature known answers for `proposer_preferences` test the signature alone and do not change.
+
 ## Each queued partial withdrawal names an activated validator (pq-orbit-swarm task 496)
 
 **Status: proved, with no premise beyond a run from genesis. No existing statement changes.**

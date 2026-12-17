@@ -94,6 +94,15 @@ def lookaheadProposer (state : BeaconState preset fork) (fulu : .fusaka ≤ fork
 def Seen.proposerPreferencesFor (seen : Seen) (key : Slot × Root) : Option ProposerPreferences :=
   seen.proposerPreferences.lookup key
 
+/-- Whether a proposal epoch is the upgrade epoch that preferences gossip ignores.
+
+From PQ it is `PQ_FORK_EPOCH`, unless that is `GENESIS_EPOCH` (pq p2p-interface at 9950691c4).
+
+Before PQ no epoch is ignored. -/
+def proposalAtUpgrade (config : Config) (fork : Fork) (proposalEpoch : Epoch) : Bool :=
+  decide (.pq ≤ fork) && proposalEpoch == config.PQ_FORK_EPOCH &&
+    config.PQ_FORK_EPOCH != GENESIS_EPOCH
+
 /-- From Gloas: the checks of the preferences of a proposer on their topic, at a time in ms. -/
 def validateProposerPreferences (config : Config) (checks : SignatureChecks) (seen : Seen)
     (store : Store preset fork) (gloas : .glamsterdam ≤ fork)
@@ -108,7 +117,10 @@ def validateProposerPreferences (config : Config) (checks : SignatureChecks) (se
     "already seen preferences for this dependent root and proposal slot").andThenM fun _ =>
   -- IGNORE unless `e` is at least `GLOAS_FORK_EPOCH`.
   (ignoreUnless (config.GLOAS_FORK_EPOCH ≤ proposalEpoch) "proposal epoch is pre-gloas").andThenM
-    fun _ => do
+    fun _ =>
+  -- From PQ, IGNORE when `e` is the upgrade epoch and that is not the genesis epoch.
+  (ignoreUnless (!proposalAtUpgrade config fork proposalEpoch)
+    "proposal epoch is the upgrade epoch").andThenM fun _ => do
   -- IGNORE when the proposal slot started more than `MAXIMUM_GOSSIP_CLOCK_DISPARITY` ago.
   let past ← store.isPastSlot config preferences.proposalSlot currentTimeMs
   (ignoreUnless (!past) "proposal slot has already started").andThenM fun _ => do

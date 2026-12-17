@@ -7,6 +7,12 @@ The version is the same in `pyproject.toml` and `lakefile.lean`.
 
 Not yet released.
 
+### Preferences gossip ignores the upgrade epoch
+
+pq-orbit-swarm task 530. Breaking: one statement changes.
+
+- `validateProposerPreferences` IGNOREs preferences whose proposal epoch is `PQ_FORK_EPOCH`, unless that is `GENESIS_EPOCH` (new `proposalAtUpgrade`). `validateProposerPreferences_eq_accept` gains the conjunct `proposalAtUpgrade config fork e = false`; `proposalAtUpgrade_mainnet` is the witness.
+
 ### Each queued partial withdrawal names an activated validator
 
 pq-orbit-swarm task 496, part 1. No existing statement changes.

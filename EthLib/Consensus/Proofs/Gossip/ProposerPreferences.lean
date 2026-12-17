@@ -74,6 +74,8 @@ theorem validateProposerPreferences_eq_accept
       seen.proposerPreferencesFor
           (signed.message.proposalSlot, signed.message.dependentRoot) = none ∧
         config.GLOAS_FORK_EPOCH ≤ computeEpochAtSlot preset signed.message.proposalSlot ∧
+        proposalAtUpgrade config fork
+          (computeEpochAtSlot preset signed.message.proposalSlot) = false ∧
         past = false ∧ future = false ∧ block.slot ≤ dependentSlot ∧ possible = true ∧
         proposer = signed.message.validatorIndex ∧ valid = true := by
   unfold validateProposerPreferences
@@ -84,6 +86,23 @@ theorem validateProposerPreferences_eq_accept
   all_goals simp_all [Option.isNone_iff_eq_none, pure, Except.pure]
 
 end Accept
+
+/-- **From PQ, preferences for the upgrade epoch are ignored, and those of the next are not.**
+
+With `PQ_FORK_EPOCH = 1` on mainnet, slot 32 is in the upgrade epoch and slot 64 is not.
+
+With `PQ_FORK_EPOCH = GENESIS_EPOCH` no epoch is ignored, nor before PQ. -/
+theorem proposalAtUpgrade_mainnet :
+    proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := 1 } .pq
+        (computeEpochAtSlot Preset.mainnet 32) = true ∧
+      proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := 1 } .pq
+        (computeEpochAtSlot Preset.mainnet 64) = false ∧
+      proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := GENESIS_EPOCH } .pq
+        (computeEpochAtSlot Preset.mainnet 0) = false ∧
+      proposalAtUpgrade { Config.mainnet with PQ_FORK_EPOCH := 1 } .hegota
+        (computeEpochAtSlot Preset.mainnet 32) = false := by
+  decide
+
 
 /-! ## The proposer check and the upcoming proposal slots
 
