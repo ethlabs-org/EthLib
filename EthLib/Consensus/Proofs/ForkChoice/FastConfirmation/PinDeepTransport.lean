@@ -2196,4 +2196,41 @@ theorem slack_le_upwardBand_of_missed {g b z : ForkedBeaconState preset}
     (history.invariant genesis.invariant).balancesMatch below
   omega
 
+/-- The proposer and its balance gain at each block of a run whose input is in epoch `e`. -/
+noncomputable def _root_.EthLib.Consensus.Run.epochBlocks {x : ForkedBeaconState preset}
+    (e : Epoch) : {y : ForkedBeaconState preset} → Run config checks x y → List (ℕ × ℕ)
+  | _, .nil => []
+  | _, .snoc (middle := m) (last := l) pre step =>
+    pre.epochBlocks e ++
+      match step with
+      | .block _ signed _ _ =>
+        if getCurrentEpoch m.state = e then
+          [(signed.message.proposerIndex.toNat,
+            actualBalanceAt l signed.message.proposerIndex.toNat -
+              actualBalanceAt m signed.message.proposerIndex.toNat)]
+        else []
+      | .slot _ => []
+
+/-- **The charge of a run for keys slashed after proposing in an end's epoch.**
+
+At each end, with input `z` at epoch `e`, it takes the run's proposers in `e` slashed at `z`.
+
+The header rejects a slashed proposer, so each of them was slashed within `e` after proposing.
+
+Each one adds `upwardBand` and its gains from the run's blocks in `e`.
+
+It is `0` when no key is newly slashed in any end's epoch, as on the capped row.
+
+It stays observed: a priced bound would also need a bound on the whistleblower share. -/
+noncomputable def _root_.EthLib.Consensus.Run.slashedProposerCharge {x : ForkedBeaconState preset} :
+    {y : ForkedBeaconState preset} → Run config checks x y → ℕ
+  | _, .nil => 0
+  | _, .snoc (middle := m) (last := l) pre _ =>
+    pre.slashedProposerCharge +
+      if getCurrentEpoch m.state < getCurrentEpoch l.state then
+        let blocks := pre.epochBlocks (getCurrentEpoch m.state)
+        ∑ i ∈ (blocks.map (·.1)).toFinset with (slashedFlagAt m.state i).getD false = true,
+          (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum)
+      else 0
+
 end EthLib.Consensus.Models.Network
