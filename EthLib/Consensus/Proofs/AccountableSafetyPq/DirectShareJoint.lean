@@ -989,7 +989,7 @@ noncomputable def directObservedPqJointCap (x : ForkedBeaconState preset) (high 
 
 It is `accountable_share_direct_joint` with the charges read by headroom.
 
-The partials weigh 2 · 2 = 4 there and 2 · 2 = 4 as fall charges, so they take no separate term. -/
+The W = 860 row bounds only its tail charge; its six opening observations at `x` stay. -/
 theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
@@ -1053,7 +1053,7 @@ theorem accountable_share_direct_jointCap {g x a b : ForkedBeaconState preset}
 
 They are `Run.balanceChargesCapNoPartials_le_mainnet`'s hypotheses with `L = 0`.
 
-The rises' partials, headroom and deficit are observed terms at 0, the absent keys' headroom too. -/
+Observed at 0 at the end: the rises' partials, headroom and deficit, absent keys' headroom too. -/
 def TailRowLabelsMainnet {g x u : ForkedBeaconState Preset.mainnet}
     (_history : Run Config.mainnet checks g x) (tail : Run Config.mainnet checks x u)
     (high n : Nat) : Prop :=
@@ -1115,7 +1115,7 @@ theorem directShareJointCapRow_mainnet :
 
 Take the row's labels at every in-horizon prefix of both tails, over at most `n` epochs.
 
-Then the charge term of `accountable_share_direct_jointCap` is at most twice the row. -/
+Twice the larger tail charge is then at most twice the row; the opening observations stay. -/
 theorem directObservedPqJointCap_le_row {g x a b : ForkedBeaconState Preset.mainnet}
     (genesis : Genesis Config.mainnet checks g) (history : Run Config.mainnet checks g x)
     (pq : .pq ≤ x.fork) (left : Run Config.mainnet checks x a)

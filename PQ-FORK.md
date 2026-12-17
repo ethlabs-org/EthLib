@@ -13,7 +13,8 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 **Status: proved, with no new premise. `accountable_share_direct_joint` charges the partials paid to `x`'s reference keys inside the departure term, with no separate term.**
 No existing statement changes.
-Read by headroom (pq-orbit-swarm task 514), the sibling yields the capped W = 860 no-leak row with the fall partials priced, about 210,031 ETH against about 809,778 ETH.
+Read by headroom (pq-orbit-swarm task 514), the sibling's tail charge fits the capped W = 860 no-leak row with the fall partials priced, about 210,031 ETH against about 809,778 ETH.
+The row bounds that tail charge only; six observed terms at `x` stay in the direct share's charge.
 The rises' partials remain observed, with the absent-key headroom label; both belong to task 512's line.
 
 A tail's partial withdrawals and its exits book one exit counter.
@@ -80,8 +81,20 @@ The row's labels, `TailRowLabelsMainnet`, at every in-horizon prefix of both tai
 - the reference state of task 494: at most 7,168 reference keys at `x` and 14,336 recent keys at the end, scores 0 at `x`, nothing newly slashed, no leak epoch;
 - a tail shorter than half the slashings vector, crossing at most `n` epochs, whose balance replay succeeds;
 - the floor T = 34,000,000 ETH and the uplift U = 10 at every state that splits the tail;
-- the rises' partials, the headroom and the opening deficit of the recent keys as observed terms at 0, and `dueQueuedPartials x` at 0 at the reference state, which queues none;
-- the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm tasks 512 and 513): the row fits only under it.
+- the rises' partials, the headroom and the opening deficit of the recent keys at each prefix's end (`partialsOf`, `headroomOf`, `deficitOf`), as observed terms at 0;
+- within that headroom, the label that sets the headroom of keys absent at `x` to 0 (pq-orbit-swarm tasks 512 and 513): the row fits only under it.
+
+**What the row bounds.** `directObservedPqJointCap_le_row` bounds only twice the larger of the two tails' charges by twice the row.
+The direct share's charge term `directObservedPqJointCap` keeps six observed terms at the opening state `x`, at their weights, which are not labels of the row:
+- `4 · windowQueuedCoreExitStake x high`, the core exits that `x` queues;
+- `2 · openingRotation x`;
+- `4 · pinCarryExcess x`, what `x`'s queues carry above the PQ churns;
+- `4 · openingDeficit x`, which is not the recent keys' `deficitOf` above;
+- `4 · dueQueuedPartials x high`, the partial withdrawals that `x` queues;
+- `slashedRefStake x`.
+
+Reading the share as just twice the row sets these six to 0 at `x`, as observations separate from the labels, and uses `windowEpochs ≤ 860` for the fixed charges.
+At the reference state of task 494 they are 0.
 
 **The rises' partials stay observed, owned by task 512's line.**
 The headline charges the rises up to three times, once for the recent keys and twice more for the boundary keys among them, and the direct share doubles that.
