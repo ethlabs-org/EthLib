@@ -66,11 +66,13 @@ public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowBooki
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinIdleEnd
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEnds
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepTransport
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinDeepEndPremises
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinExitsLateRun
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCaps
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowCredits
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowForest
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowRun
+public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.PinInflowTargets
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDrift
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumDriftBound
 public import EthLib.Consensus.Proofs.ForkChoice.FastConfirmation.QuorumReserve
