@@ -6,6 +6,8 @@ public import EthLib.Consensus.Proofs.Transition.Totality.Upgrades
 public import EthLib.Consensus.Proofs.Transition.UpgradePqTotality
 public import EthLib.Consensus.Proofs.Transition.UpgradeMergeTotal
 public import EthLib.Consensus.Proofs.Transition.UpgradeAttestingSetsTotal
+public import EthLib.Consensus.Proofs.Transition.RingHolds
+public import EthLib.Consensus.Proofs.UpgradeAttestingSets
 import Std.Data.TreeSet.Lemmas
 
 /-!
@@ -90,6 +92,59 @@ theorem computeBuilderPendingWithdrawals_exists_ok {pre : BeaconState preset .he
     simp [zero, paymentBuilder, Array.getElem?_eq_getElem inside, bind, Except.bind, pure,
       Except.pure]
 
+/-- From PQ, the consolidation churn of a state is computed when:
+
+- the attesting set of the current epoch is held, with its members in the registry;
+- the registry fits 64-bit indices;
+- the effective balances sum below `2^64`;
+- the consolidation churn quotient is positive.
+
+It reads the total active balance, which from PQ is that of the current attesting set.
+
+`PqDeposits.consolidationChurn_total` states the same with the registry within its limit. -/
+theorem consolidationChurn_exists_ok_of_held {state : BeaconState preset .pq}
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (small : state.validators.data.size ≤ 2 ^ 64)
+    (summed : effectiveBalanceSum state < 2 ^ 64)
+    (inRange : AttestingSetsInRange state)
+    (held : AttestingSetHeld state (getCurrentEpoch state)) :
+    ∃ churn, getConsolidationChurnLimit config state = .ok churn := by
+  have inside : ∀ i ∈ getActiveValidatorIndices state (getCurrentEpoch state),
+      i.toNat < state.validators.data.size :=
+    fun i member => lt_size_of_mem_getActiveValidatorIndices inRange member
+  -- The marked sum is at most the sum over the whole registry.
+  have marked : sumMarked state.validators.data (markIndices state.validators.data.size
+      (getActiveValidatorIndices state (getCurrentEpoch state))) ≤ effectiveBalanceSum state := by
+    rw [sumMarked_eq_sum, effectiveBalanceSum_eq_sum_range]
+    refine sum_map_le_sum_map fun j _ => ?_
+    split <;> omega
+  have totalOk : getTotalActiveBalance state = .ok (max preset.EFFECTIVE_BALANCE_INCREMENT
+      (sumMarked state.validators.data (markIndices state.validators.data.size
+        (getActiveValidatorIndices state (getCurrentEpoch state)))).toUInt64) := by
+    rw [getTotalActiveBalance, getActiveValidatorIndicesChecked_of_size_le small held]
+    exact getTotalBalance_ok_iff.mpr ⟨inside, Nat.lt_of_le_of_lt marked summed, rfl⟩
+  refine ⟨roundToIncrement preset ((max preset.EFFECTIVE_BALANCE_INCREMENT
+    (sumMarked state.validators.data (markIndices state.validators.data.size
+      (getActiveValidatorIndices state (getCurrentEpoch state)))).toUInt64) /
+        config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT), ?_⟩
+  simp only [getConsolidationChurnLimit, show Fork.glamsterdam ≤ Fork.pq by decide,
+    ↓reduceIte, totalOk, liftArith, Uint64.divChecked, quotient, Except.mapError, bind,
+    Except.bind, pure, Except.pure]
+
+/-- The upgraded registry has the effective balances of the merged registry, so the same sum. -/
+theorem effectiveBalanceSum_eq_of_computeValidators {delay : Epoch}
+    {sweepThresholds : Std.TreeMap Nat Gwei} {pre : BeaconState preset .hegota}
+    {out : Array Validator} (ok : computeValidators delay pre sweepThresholds = .ok out)
+    {post : BeaconState preset .pq} (validators : post.validators.data = out) :
+    effectiveBalanceSum post = effectiveBalanceSum pre := by
+  have size := (computeValidators_spec ok).1
+  rw [effectiveBalanceSum_eq_sum_range, effectiveBalanceSum_eq_sum_range, validators, size]
+  refine congrArg List.sum (List.map_congr_left fun i member => ?_)
+  have hi : i < pre.validators.data.size := List.mem_range.mp member
+  have ho : i < out.size := size ▸ hi
+  rw [Array.getElem?_eq_getElem ho, Array.getElem?_eq_getElem hi]
+  simp [(computeValidators_kept ok i hi ho).2.1]
+
 /-- The upgrade from Heze to PQ succeeds under its conditions.
 
 The forced exits add the unregistered delay to the current epoch.
@@ -105,9 +160,17 @@ The attesting sets of the upgrade epoch and the next are computed on the upgrade
 - their seeds exist;
 - the registry fits the shuffle (the proposer draw at the upgrade epoch needs that too);
 - a full core and orbit fit their lists;
-- the ring of sets has a positive length.
+- the ring of sets has three epochs.
 
 `upgradeAttestingSets_exists_ok` gives them.
+
+The consolidation queue reopens at the first activation epoch, which fits 64 bits (`earliestRoom`).
+
+The consolidation churn is then set on the state with the sets, before the lookahead:
+
+- it reads the current attesting set, which the ring of three epochs holds (`three`);
+- it divides by a positive quotient (`quotient`);
+- it sums the merged effective balances, which fit 64 bits (`summed`).
 
 The proposers of the upgrade epoch and of the lookahead are drawable on the upgraded registry.
 
@@ -130,7 +193,12 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
     (quorum : ∃ q, getBuilderPaymentQuorumThreshold pre = .ok q)
     (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
-    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
+    (fits : AttestingSetFits preset config) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- The consolidation queue reopens at the first activation epoch.
+    (earliestRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    -- The consolidation churn of the upgraded state reads the merged effective balances.
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
+    (summed : effectiveBalanceSum pre < 2 ^ 64)
     (drawable : ∀ delay out, computeValidators delay pre sweepThresholds = .ok out →
       ∀ post : BeaconState preset .pq, post.validators.data = out →
         post.randaoMixes.elements = pre.randaoMixes.elements →
@@ -149,22 +217,25 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
   -- The merged upgrade runs the worker of `computeValidators` on the one dictionary it builds.
   have workerOk : computeValidatorsWith (upgradePqDataMap pre) sweepThresholds
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY pre = .ok out := outOk
-  -- The sets, then the lookahead, are computed on the upgraded state.
+  -- The sets, the consolidation churn, then the lookahead are computed on the upgraded state.
   --
-  -- That state keeps the slot and the mixes, and writing the sets keeps them.
+  -- That state keeps the slot and the mixes, and writing the sets and the churn keeps them.
   have drawn : ∀ post : BeaconState preset .pq, post.slot = pre.slot →
       post.validators.data = out → post.randaoMixes.elements = pre.randaoMixes.elements →
+      (∀ late : Fork.pq ≤ Fork.pq, post.attestingSets late = Vector.replicate _ default) →
       ∃ next, (do
         let post ← liftAccessor (upgradeAttestingSets config post)
+        let churn ← liftAccessor (getConsolidationChurnLimit config post)
+        let post := { post with consolidationBalanceToConsume := fun _ => churn }
         let l ← liftAccessor (initializeProposerLookahead post)
         return { post with proposerLookahead := fun _ => l } :
         Except TransitionError (BeaconState preset .pq)) = .ok next ∧ next.slot = pre.slot := by
-    intro post slot validators mixes
+    intro post slot validators mixes empty
     have epochPost : getCurrentEpoch post = getCurrentEpoch pre := by
       simp only [getCurrentEpoch, slot]
+    have few := (drawable _ out outOk post validators mixes 0 (Nat.zero_le _)).few
     obtain ⟨written, writtenOk⟩ := upgradeAttestingSets_exists_ok (config := config) (post := post)
-      (by rw [epochPost]; exact nextRoom) lookahead
-      (drawable _ out outOk post validators mixes 0 (Nat.zero_le _)).few fits (by
+      (by rw [epochPost]; exact nextRoom) lookahead few fits (by
         rw [validators]
         intro v member
         obtain ⟨i, ho, rfl⟩ := Array.mem_iff_getElem.mp member
@@ -174,27 +245,58 @@ theorem upgradeToPqMerged_exists_ok {pre : BeaconState preset .hegota}
         -- PQ registration changes exit dates and keys but keeps the merged effective balance.
         rw [eq, upgradeSweepThreshold_effectiveBalance,
           upgradePqKeys_effectiveBalance, upgradePqValidator_eq computed]
-        split <;> exact cap pre.validators.data[i] (Array.getElem_mem hi)) ring
+        split <;> exact cap pre.validators.data[i] (Array.getElem_mem hi)) (by rw [three]; decide)
     have frame := upgradeAttestingSets_frame writtenOk
-    have epoch : getCurrentEpoch written = getCurrentEpoch pre := by
+    have writtenValidators : written.validators.data = out := by
+      rw [frame]
+      exact validators
+    -- The ring of three epochs holds the set of the upgrade epoch, with members in the registry.
+    obtain ⟨-, writtenSlot, hold⟩ := RingHolds.of_upgradeAttestingSets three writtenOk empty
+    have held : AttestingSetHeld written (getCurrentEpoch written) :=
+      (RingHolds.window_eq (by simp only [getCurrentEpoch, writtenSlot]) hold).held_current
+    have inRange := (upgradeAttestingSets_attestingSetsWellFormed writtenOk empty).inRange
+    -- The consolidation churn sums the merged effective balances.
+    obtain ⟨churn, churnOk⟩ := consolidationChurn_exists_ok_of_held (config := config) quotient
+      (by rw [writtenValidators, ← validators]; omega)
+      (by rw [effectiveBalanceSum_eq_of_computeValidators outOk writtenValidators]; exact summed)
+      inRange held
+    let churned := { written with consolidationBalanceToConsume := fun _ => churn }
+    have epoch : getCurrentEpoch churned = getCurrentEpoch pre := by
+      show getCurrentEpoch written = getCurrentEpoch pre
       rw [frame]; simp only [getCurrentEpoch, slot]
-    obtain ⟨l, ok⟩ := initializeProposerLookahead_ok (state := written)
+    obtain ⟨l, ok⟩ := initializeProposerLookahead_ok (state := churned)
       (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom)
       (by
         rw [epoch]
-        refine drawable _ out outOk written ?_ ?_ <;> rw [frame] <;> assumption)
-    refine ⟨{ written with proposerLookahead := fun _ => l }, ?_, ?_⟩
-    · simp only [liftAccessor, Except.mapError, writtenOk, ok, bind, Except.bind, pure,
-        Except.pure]
-    · rw [frame]
+        refine drawable _ out outOk churned writtenValidators ?_
+        show written.randaoMixes.elements = pre.randaoMixes.elements
+        rw [frame]
+        exact mixes)
+    refine ⟨{ churned with proposerLookahead := fun _ => l }, ?_, ?_⟩
+    · simp only [liftAccessor, Except.mapError, writtenOk, churnOk, ok, bind, Except.bind, pure,
+        Except.pure, churned]
+    · show written.slot = pre.slot
+      rw [frame]
       exact slot
+  -- The consolidation queue reopens at the first activation epoch.
+  obtain ⟨earliest, earliestOk⟩ : ∃ e, (liftAccessor (liftArith
+      (computeActivationExitEpoch preset (getCurrentEpoch pre))) :
+        Except TransitionError Epoch) = .ok e := by
+    -- `e + 1` fits, and so does `e + 1 + MAX_SEED_LOOKAHEAD`.
+    have one : (getCurrentEpoch pre).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
+      rw [UInt64.toNat_one]; omega
+    have two : (getCurrentEpoch pre + 1).toNat + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64 := by
+      rw [Uint64.toNat_add_of_lt one, UInt64.toNat_one]; omega
+    refine ⟨getCurrentEpoch pre + 1 + preset.MAX_SEED_LOOKAHEAD, ?_⟩
+    simp only [computeActivationExitEpoch, Uint64.addChecked_of_lt one,
+      Uint64.addChecked_of_lt two, liftAccessor, liftArith, Except.mapError, bind, Except.bind]
   -- The upgrade up to the proposer lookahead succeeds and keeps the slot.
   have upToLookahead : ∃ mid, upgradeToPqMergedLookahead config sweepThresholds pre = .ok mid ∧
       mid.slot = pre.slot := by
     unfold upgradeToPqMergedLookahead
     simp only [workerOk, paymentsOk, withdrawalsOk, bind, Except.bind, ptc, ↓reduceDIte, pure,
-      Except.pure]
-    exact drawn _ rfl rfl rfl
+      Except.pure, earliestOk]
+    exact drawn _ rfl rfl rfl (fun _ => rfl)
   obtain ⟨mid, midOk, midSlot⟩ := upToLookahead
   have epochMid : getCurrentEpoch mid = getCurrentEpoch pre := by
     simp only [getCurrentEpoch, midSlot]
@@ -236,11 +338,11 @@ Its registry premises are read on the merged state.
 
 The merge keeps the slot, so the epoch premises read on `pre`.
 
-At spec 1747ff569 the upgrade carries the departure queues, and does not restart them.
+The merge applies the queued consolidations as well as the registered ones (`queued`).
 
-PQ-FORK records it under this heading:
+The upgrade keeps the exit queue, clears the consolidation queue and resets its churn.
 
-"The upgrade carries the departure queues and rewrites the keys of pending deposits". -/
+That is `upgrade_to_izar` at d0829cea3 (izar/fork.md :432–536). -/
 theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
     (cap : ∀ v ∈ pre.validators.data, v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (slots : preset.SLOTS_PER_EPOCH ≠ 0)
@@ -263,8 +365,17 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
     (nextRoom : (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat <
       2 ^ 64)
-    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
+    (fits : AttestingSetFits preset config) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- The merge applies the queued consolidations, so each names two validators of the registry.
+    (queued : ∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      q.sourceIndex.toNat < pre.validators.data.size ∧
+        q.targetIndex.toNat < pre.validators.data.size)
+    -- The consolidation queue reopens at the first activation epoch.
+    (earliestRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+      -- The consolidation churn of the upgrade sums the merged effective balances.
+      effectiveBalanceSum m < 2 ^ 64 ∧
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -286,15 +397,15 @@ theorem upgradeToPq_exists_ok {pre : BeaconState preset .hegota}
   -- The filter keeps a sublist of the registrations, so each still names a validator.
   obtain ⟨m, mergeOk⟩ := mergeConsolidationRegistrations_exists_ok
     (pre := removeUnfinalizedRegistrations pre) slots increment stored room matched
-    (fun r member => inRegistry r (Array.mem_filter.mp member).1) supply
+    (fun r member => inRegistry r (Array.mem_filter.mp member).1) queued supply
   have epoch := mergeConsolidationRegistrations_epoch mergeOk
-  obtain ⟨named, quorum, drawable, ptcDrawable⟩ := merged m mergeOk
+  obtain ⟨summed, named, quorum, drawable, ptcDrawable⟩ := merged m mergeOk
   obtain ⟨mid, upgraded⟩ := upgradeToPqMerged_exists_ok (pre := m)
     ((mergeConsolidationRegistrations_keeps ordered mergeOk).2.2 cap)
     (by rw [epoch]; exact delayRoom)
     ptc (by rw [epoch]; exact seedRoom) lookahead (by rw [epoch]; exact slotRoom) named quorum
-    (by rw [epoch]; exact nextRoom) fits ring (by rw [epoch]; exact drawable) slots
-    (by rw [epoch]; exact ptcDrawable)
+    (by rw [epoch]; exact nextRoom) fits three (by rw [epoch]; exact earliestRoom) quotient summed
+    (by rw [epoch]; exact drawable) slots (by rw [epoch]; exact ptcDrawable)
   -- The upgrade passes the thresholds of the same registration pass.
   obtain ⟨out, pass⟩ := mergeConsolidationRegistrations_eq_ok.mp mergeOk
   have thresholds : registrationThresholds (removeUnfinalizedRegistrations pre) = out := by
@@ -345,8 +456,17 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
     (slotRoom : ((getCurrentEpoch pre).toNat + preset.MIN_SEED_LOOKAHEAD.toNat + 1) *
       preset.SLOTS_PER_EPOCH.toNat ≤ 2 ^ 64)
-    (fits : AttestingSetFits preset config) (ring : preset.ATTESTING_SET_EPOCHS ≠ 0)
+    (fits : AttestingSetFits preset config) (three : preset.ATTESTING_SET_EPOCHS = 3)
+    -- The merge applies the queued consolidations, so each names two validators of the registry.
+    (queued : ∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      q.sourceIndex.toNat < pre.validators.data.size ∧
+        q.targetIndex.toNat < pre.validators.data.size)
+    -- The consolidation queue reopens at the first activation epoch.
+    (earliestRoom : (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64)
+    (quotient : config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0)
     (merged : ∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+      -- The consolidation churn of the upgrade sums the merged effective balances.
+      effectiveBalanceSum m < 2 ^ 64 ∧
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -366,8 +486,8 @@ theorem upgradeToPq_exists_ok_of_lookahead {pre : BeaconState preset .hegota}
     (finalized : PqFinalizedNotAhead pre) :
     ∃ post, upgradeToPq config pre = .ok post :=
   upgradeToPq_exists_ok cap slots increment stored ordered room matched inRegistry supply delayRoom
-    ptc seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits ring merged
-    finalized
+    ptc seedRoom lookahead slotRoom (nextSeedRoom_of_lookahead oneAhead seedRoom) fits three queued
+    earliestRoom quotient merged finalized
 
 /-- The conditions of `upgradeToPq_exists_ok` on a Heze state that `UpgradeReady` does not give.
 
@@ -386,8 +506,10 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
     (MergeCapsOrdered preset ∧ 2 ^ 17 * preset.EFFECTIVE_BALANCE_INCREMENT.toNat < 2 ^ 64) ∧
     2 * balanceSum pre < 2 ^ 64 ∧
     (getCurrentEpoch pre).toNat + 1 + preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat < 2 ^ 64 ∧
-    AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS ≠ 0 ∧
+    AttestingSetFits preset config ∧ preset.ATTESTING_SET_EPOCHS = 3 ∧
     (∀ m, mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok m →
+      -- The consolidation churn of the upgrade sums the merged effective balances.
+      effectiveBalanceSum m < 2 ^ 64 ∧
       (∀ payment ∈ (m.builderPendingPayments (by decide)).elements.toArray,
         payment.withdrawal.amount ≠ 0 →
           payment.withdrawal.builderIndex.toNat < (m.builders (by decide)).data.size) ∧
@@ -403,7 +525,14 @@ def PqUpgradeTotal (config : Config) (pre : BeaconState preset .hegota) : Prop :
           (registrationThresholds (removeUnfinalizedRegistrations pre)) m = .ok post →
         ∀ offset ≤ preset.MIN_SEED_LOOKAHEAD.toNat,
           PtcDrawable post (getCurrentEpoch pre + offset.toUInt64)) ∧
-    PqFinalizedNotAhead pre
+    PqFinalizedNotAhead pre ∧
+    -- The merge applies the queued consolidations, then the upgrade clears the queue.
+    (∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      q.sourceIndex.toNat < pre.validators.data.size ∧
+        q.targetIndex.toNat < pre.validators.data.size) ∧
+    -- The consolidation queue reopens at the first activation epoch, with a reset churn.
+    (getCurrentEpoch pre).toNat + 1 + preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 64 ∧
+    config.CONSOLIDATION_CHURN_LIMIT_QUOTIENT ≠ 0
 
 /-- A registered index of a Heze state is the index of one of its registrations. -/
 theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
@@ -580,7 +709,7 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
       config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat < 2 ^ 64)
     -- The upgrade to PQ merges consolidation entries, and computes the builder payments.
     --
-    -- It also computes the attesting sets, and carries the departure queues (spec 1747ff569).
+    -- It also computes the attesting sets, keeps the exit queue and clears the consolidation queue.
     (pqTotal : ∀ pre : BeaconState preset .hegota, forked = ⟨.hegota, pre⟩ →
       PqUpgradeTotal config pre)
     (ready : UpgradeReady forked) : ∃ next, upgradeNext config checks forked = .ok next := by
@@ -618,11 +747,11 @@ theorem upgradeNext_exists_ok {forked : ForkedBeaconState preset}
       by simp [upgradeNext, ok]⟩
   | hegota =>
     obtain ⟨inRegistry, ptc, seedRoom, look, slotRoom, -⟩ := ready
-    obtain ⟨cap, slots, increment, stored, matched, ⟨ordered, room⟩, supply, nextRoom, fits, ring,
-      merged, finalized⟩ := pqTotal pre rfl
+    obtain ⟨cap, slots, increment, stored, matched, ⟨ordered, room⟩, supply, nextRoom, fits, three,
+      merged, finalized, queued, earliestRoom, quotient⟩ := pqTotal pre rfl
     obtain ⟨post, ok⟩ := upgradeToPq_exists_ok (config := config) cap slots increment stored
       ordered room matched inRegistry supply (delayRoom rfl) ptc seedRoom look slotRoom nextRoom
-      fits ring merged finalized
+      fits three queued earliestRoom quotient merged finalized
     exact ⟨⟨⟨.pq, post⟩, (by decide : Fork.hegota < .pq)⟩, by simp [upgradeNext, ok]⟩
   | _ => exact ready.elim
 
