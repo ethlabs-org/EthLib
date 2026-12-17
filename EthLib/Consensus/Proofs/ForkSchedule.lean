@@ -226,6 +226,14 @@ abbrev withForkEpochs (base : Config)
 
 /-- `config` is `base` with a schedule below the sentinel: only the fork epochs differ.
 
+It fixes `IZAR_FORK_EPOCH = PQ_FORK_EPOCH`, which is D16's schedule hypothesis.
+
+So the headline forms that take it cover no schedule with Izar before PQ.
+
+They still cover every schedule they covered before Izar was added, which had no Izar epoch.
+
+Schedules with Izar before PQ wait for the owners' decision on D16 (PQ-FORK).
+
 The fork epochs are ordered and PQ's is below `FAR_FUTURE_EPOCH`, so every fork epoch is below it.
 
 A member may still schedule PQ past the last epoch a slot reaches, so PQ need not start.

@@ -177,9 +177,11 @@ def consensusForkUpTo (last : Fork) (name : ByteArray) : Result Fork := do
   if .phase0 ≤ fork then return fork.consensus
   else rejectArgument none s!"{fork.name} is not a fork of the beacon chain"
 
-/-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Hegotá. -/
+/-- The consensus fork in force at the fork of a name, for the forks from Phase 0 to Izar.
+
+Izar runs the rules of Heze, so every export that holds Heze holds Izar. -/
 def forkOf (name : ByteArray) : Result Fork :=
-  consensusForkUpTo .hegota name
+  consensusForkUpTo .izar name
 
 /-- The configuration of a name, as JSON. -/
 def configJson (config : Config) : Json := entriesJson (BeaconApi.configEntries config)
