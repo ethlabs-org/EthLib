@@ -53,13 +53,12 @@ theorem consolidationGain_target_mem {fork : Fork} {z : BeaconState preset fork}
   exact ⟨c, ⟨member, pos⟩, rfl⟩
 
 /-- The withdrawable epoch of an entry's source at a state, or `0` outside the registry. -/
-private def sourceWithdrawable {fork : Fork} (s : BeaconState preset fork)
+def pinSourceWithdrawable {fork : Fork} (s : BeaconState preset fork)
     (c : PendingConsolidation) : ℕ :=
   ((s.validators.data[c.sourceIndex.toNat]?).map (·.withdrawableEpoch.toNat)).getD 0
 
 /-- Splitting the entries withdrawable by `e + 1` at `e`. -/
-private theorem length_filter_le_succ (L : List PendingConsolidation)
-    (f : PendingConsolidation → ℕ) (e : ℕ) :
+private theorem length_filter_le_succ {α : Type} (L : List α) (f : α → ℕ) (e : ℕ) :
     (L.filter fun c => decide (f c ≤ e + 1)).length =
       (L.filter fun c => decide (f c ≤ e)).length +
         (L.filter fun c => decide (f c = e + 1)).length := by
@@ -69,26 +68,33 @@ private theorem length_filter_le_succ (L : List PendingConsolidation)
     simp only [List.filter_cons]
     split_ifs <;> simp_all <;> omega
 
-/-- **From PQ, an end's moving entries are charged entries of fin's queue due at its next epoch.**
+/-- **From PQ, an entry an end moves is a charged entry of fin's queue, due at its next epoch.**
 
 The run goes from `fin` to the end's input `m`, by the call's epoch less one.
 
 An entry with a positive gain has its source unslashed and withdrawable at `m`'s next epoch.
 
-So it was queued at `fin`, unslashed there, with the same withdrawable epoch. -/
-private theorem moving_le_charged {g fin m : ForkedBeaconState preset}
+The queue holds no source withdrawable by `m`'s epoch, so that is its withdrawable epoch.
+
+So it was queued at `fin`, unslashed there, with the same withdrawable epoch.
+
+That epoch fixes the one end that moves it. -/
+theorem pinEndEntry_charged {g fin m : ForkedBeaconState preset}
     (genesis : Genesis (config := config) (checks := checks) g)
     (history : Run config checks g fin) (pre : Run config checks fin m) (pq : .pq ≤ fin.fork)
     (call : BeaconState preset fin.fork) (delays : config.UpgradeDelayFits)
     (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
     (short : (getCurrentEpoch call).toNat <
       (getCurrentEpoch fin.state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (before : (getCurrentEpoch m.state).toNat + 1 ≤ (getCurrentEpoch call).toNat) :
-    (pinEndTargets m.state).card ≤
-      ((pinInflowEntries call fin.state
-          (fin.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).filter
-        fun c => decide (sourceWithdrawable fin.state c =
-          (getCurrentEpoch m.state).toNat + 1)).length := by
+    (before : (getCurrentEpoch m.state).toNat + 1 ≤ (getCurrentEpoch call).toNat)
+    {c : PendingConsolidation}
+    (inQueue : c ∈ (m.state.pendingConsolidations
+      (Nat.le_trans (Nat.le_trans (by decide) pq)
+        (fork_le_of_chainSteps pre.chainSteps))).data.toList)
+    (pos : 0 < consolidationGain m.state (getCurrentEpoch m.state + 1) c) :
+    c ∈ pinInflowEntries call fin.state
+        (fin.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList ∧
+      pinSourceWithdrawable fin.state c = (getCurrentEpoch m.state).toNat + 1 := by
   have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
   have electraM : .pectra ≤ m.fork := Nat.le_trans (by decide) pqM
   have electraF : .pectra ≤ fin.fork := Nat.le_trans (by decide) pq
@@ -101,26 +107,15 @@ private theorem moving_le_charged {g fin m : ForkedBeaconState preset}
   have kept := Run.registryKept invF pre (.inr pq)
   have dueM := Run.consolidationsDue_subset_of_pq genesis history pre pq delay delays
     (getCurrentEpoch call).toNat short
-  let P := (m.state.pendingConsolidations electraM).data.toList.filter fun c =>
-    0 < consolidationGain m.state (getCurrentEpoch m.state + 1) c
-  have nodupQ : (m.state.pendingConsolidations electraM).data.toList.Nodup :=
-    List.Nodup.of_map _ (orderedM.1 electraM).1
-  have nodupP : P.Nodup := nodupQ.filter _
-  have targets : (pinEndTargets m.state).card ≤ P.length := by
-    simp only [pinEndTargets, electraM, ↓reduceDIte]
-    exact (List.toFinset_card_le _).trans (by rw [List.length_map])
-  refine targets.trans (nodupP.subperm fun c member => ?_).length_le
-  obtain ⟨inQueue, pos⟩ := List.mem_filter.mp member
-  have pos' := of_decide_eq_true pos
   -- The source is unslashed and withdrawable at the next epoch, and not sooner.
   obtain ⟨v, found⟩ : ∃ v, m.state.validators.data[c.sourceIndex.toNat]? = some v := by
     cases read : m.state.validators.data[c.sourceIndex.toNat]? with
-    | none => simp [consolidationGain, read] at pos'
+    | none => simp [consolidationGain, read] at pos
     | some v => exact ⟨v, rfl⟩
   have status : v.slashed = false ∧ v.withdrawableEpoch ≤ getCurrentEpoch m.state + 1 := by
-    simp only [consolidationGain, found] at pos'
+    simp only [consolidationGain, found] at pos
     by_contra not
-    simp [not] at pos'
+    simp [not] at pos
   have later := ((orderedM.2 electraM).2.1 c inQueue v found).2.2
   have wdNat : v.withdrawableEpoch.toNat = (getCurrentEpoch m.state).toNat + 1 := by
     have le := UInt64.le_iff_toNat_le.mp status.2
@@ -143,14 +138,88 @@ private theorem moving_le_charged {g fin m : ForkedBeaconState preset}
       subst read
       rw [status.1] at marked
       cases marked
-  refine List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨inFin, ?_⟩, ?_⟩
+  refine ⟨List.mem_filter.mpr ⟨inFin, ?_⟩, ?_⟩
   · simp only [pinInflowDue, pinInflowCutoff, foundF, Option.any_some, unslashedF,
       Bool.not_false, Bool.true_and, decide_eq_true_eq, UInt64.le_iff_toNat_le]
     rw [← sameWd]
     omega
-  · simp only [sourceWithdrawable, foundF, Option.map_some, Option.getD_some,
-      decide_eq_true_eq]
+  · simp only [pinSourceWithdrawable, foundF, Option.map_some, Option.getD_some]
     rw [← sameWd, wdNat]
+
+
+/-- An end's target count is at most fin's charged entries due at its next epoch. -/
+private theorem moving_le_charged {g fin m : ForkedBeaconState preset}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g fin) (pre : Run config checks fin m) (pq : .pq ≤ fin.fork)
+    (call : BeaconState preset fin.fork) (delays : config.UpgradeDelayFits)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (short : (getCurrentEpoch call).toNat <
+      (getCurrentEpoch fin.state).toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (before : (getCurrentEpoch m.state).toNat + 1 ≤ (getCurrentEpoch call).toNat) :
+    (pinEndTargets m.state).card ≤
+      ((pinInflowEntries call fin.state
+          (fin.state.pendingConsolidations (Nat.le_trans (by decide) pq)).data.toList).filter
+        fun c => decide (pinSourceWithdrawable fin.state c =
+          (getCurrentEpoch m.state).toNat + 1)).length := by
+  have pqM : .pq ≤ m.fork := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+  have electraM : .pectra ≤ m.fork := Nat.le_trans (by decide) pqM
+  have delayPos : 0 < config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
+  have orderedM := (history.append pre).pendingConsolidationsOrdered genesis delayPos
+    (fun _ => delays.delay)
+  let P := (m.state.pendingConsolidations electraM).data.toList.filter fun c =>
+    0 < consolidationGain m.state (getCurrentEpoch m.state + 1) c
+  have nodupQ : (m.state.pendingConsolidations electraM).data.toList.Nodup :=
+    List.Nodup.of_map _ (orderedM.1 electraM).1
+  have nodupP : P.Nodup := nodupQ.filter _
+  have targets : (pinEndTargets m.state).card ≤ P.length := by
+    simp only [pinEndTargets, electraM, ↓reduceDIte]
+    exact (List.toFinset_card_le _).trans (by rw [List.length_map])
+  refine targets.trans (nodupP.subperm fun c member => ?_).length_le
+  obtain ⟨inQueue, pos⟩ := List.mem_filter.mp member
+  obtain ⟨charged, wd⟩ := pinEndEntry_charged genesis history pre pq call delays delay short before
+    inQueue (of_decide_eq_true pos)
+  exact List.mem_filter.mpr ⟨charged, decide_eq_true wd⟩
+
+/-- **Each entry of `D` is counted at most once over a run's ends.**
+
+An end of epoch `e` counts only entries whose key is `e + 1`.
+
+Distinct ends have distinct epochs, so no entry counts at two ends.
+
+So the ends count at most the entries keyed by the run's last epoch. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_le_of_keyed {α : Type} {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (F : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (D : List α) (key : α → ℕ) (H : ℕ) (within : (getCurrentEpoch y.state).toNat ≤ H)
+    (bound : ∀ {m l : ForkedBeaconState preset}, Run config checks x m →
+      Step config checks m l → getCurrentEpoch m.state < getCurrentEpoch l.state →
+        (getCurrentEpoch l.state).toNat ≤ H →
+        F m l ≤ (D.filter fun c => decide (key c = (getCurrentEpoch m.state).toNat + 1)).length) :
+    run.crossSum F + (D.filter fun c => decide (key c ≤ (getCurrentEpoch x.state).toNat)).length ≤
+      (D.filter fun c => decide (key c ≤ (getCurrentEpoch y.state).toNat)).length := by
+  revert within
+  induction run with
+  | nil => intro _; simp [Run.crossSum]
+  | @snoc middle last pre step ih =>
+    intro within
+    have epochML := UInt64.le_iff_toNat_le.mp
+      (currentEpoch_le_of_chainSteps (.single step.chainStep))
+    have ih := ih (by omega)
+    simp only [Run.crossSum]
+    by_cases crossing : getCurrentEpoch middle.state < getCurrentEpoch last.state
+    · have succ := step.chainStep.epoch_le_succ
+      have cross := UInt64.lt_iff_toNat_lt.mp crossing
+      have next :
+          (getCurrentEpoch last.state).toNat = (getCurrentEpoch middle.state).toNat + 1 := by
+        omega
+      have here := bound pre step crossing within
+      have split := length_filter_le_succ D key (getCurrentEpoch middle.state).toNat
+      simp only [crossing, ↓reduceIte, next] at split ⊢
+      omega
+    · have same : (getCurrentEpoch last.state).toNat = (getCurrentEpoch middle.state).toNat := by
+        have := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp crossing)
+        omega
+      simp only [crossing, ↓reduceIte, Nat.add_zero, same]
+      exact ih
 
 /-- **From PQ, the targets that a run's ends credit number at most fin's charged entries.**
 
@@ -178,43 +247,16 @@ theorem Run.crossSum_pinEndTargets_le {g fin y : ForkedBeaconState preset}
     unfold pinDepth at depth
     omega
   have delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat := by omega
-  let D := pinInflowEntries call fin.state
-    (fin.state.pendingConsolidations electraF).data.toList
-  let due := fun e : ℕ => (D.filter fun c => decide (sourceWithdrawable fin.state c ≤ e)).length
-  suffices key : ∀ {x : ForkedBeaconState preset} (pre : Run config checks fin x),
-      (getCurrentEpoch x.state).toNat ≤ (getCurrentEpoch call).toNat →
-      pre.crossSum (fun m _ => (pinEndTargets m.state).card) ≤
-        due (getCurrentEpoch x.state).toNat by
-    refine (key run within).trans ?_
-    simp only [pinInflowEntryCount, electraF, ↓reduceDIte]
-    exact List.length_filter_le _ _
-  intro x pre
-  induction pre with
-  | nil => intro _; simp [Run.crossSum]
-  | @snoc middle last pre step ih =>
-    intro lastWithin
-    have epochML := UInt64.le_iff_toNat_le.mp
-      (currentEpoch_le_of_chainSteps (.single step.chainStep))
-    have ih := ih (by omega)
-    simp only [Run.crossSum]
-    by_cases crossing : getCurrentEpoch middle.state < getCurrentEpoch last.state
-    · have succ := step.chainStep.epoch_le_succ
+  have counted := run.crossSum_le_of_keyed (fun m _ => (pinEndTargets m.state).card)
+    (pinInflowEntries call fin.state (fin.state.pendingConsolidations electraF).data.toList)
+    (pinSourceWithdrawable fin.state) _ within
+    fun pre _ crossing le => by
+      have succ := ‹Step config checks _ _›.chainStep.epoch_le_succ
       have cross := UInt64.lt_iff_toNat_lt.mp crossing
-      have next :
-          (getCurrentEpoch last.state).toNat = (getCurrentEpoch middle.state).toNat + 1 := by
-        omega
-      have here := moving_le_charged genesis history pre pq call delays delay short (by omega)
-      have split := length_filter_le_succ D (sourceWithdrawable fin.state)
-        (getCurrentEpoch middle.state).toNat
-      simp only [due, D] at ih split ⊢
-      simp only [crossing, ↓reduceIte, next]
-      omega
-    · have same : (getCurrentEpoch last.state).toNat = (getCurrentEpoch middle.state).toNat := by
-        have := UInt64.not_lt.mp crossing
-        have := UInt64.le_iff_toNat_le.mp this
-        omega
-      simp only [crossing, ↓reduceIte, Nat.add_zero, same]
-      exact ih
+      exact moving_le_charged genesis history pre pq call delays delay short (by omega)
+  refine (Nat.le_add_right _ _).trans (counted.trans ?_)
+  simp only [pinInflowEntryCount, electraF, ↓reduceDIte]
+  exact List.length_filter_le _ _
 
 /-- **On a branch run from the split, the ends' targets number at most fin's charged entries.**
 
