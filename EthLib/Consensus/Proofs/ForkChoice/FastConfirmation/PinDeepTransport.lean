@@ -3015,7 +3015,7 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
       (∀ v ∈ U, 0 < ω (getCurrentEpoch z).toNat v →
         isActiveAt z (getCurrentEpoch z) v.toNat = true ∨
           isActiveAt z (getPreviousEpoch z) v.toNat = false) ∧
-      (∀ v ∈ U, ∀ old, z.validators.data[v.toNat]? = some old →
+      (∀ v ∈ U, 0 < ω (getCurrentEpoch z).toNat v → ∀ old, z.validators.data[v.toNat]? = some old →
         old.exitEpoch ≠ FAR_FUTURE_EPOCH → ¬ old.withdrawableEpoch < getCurrentEpoch z + 1) ∧
       (∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
         Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
@@ -3046,9 +3046,36 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged {g x y : ForkedB
   subst midPq
   obtain ⟨ok, rfl⟩ := step.eq_slot_of_crossing crossing
   obtain ⟨room, activeOrIdle, kept, below, targeted, inflow⟩ := each pre ok crossing
+  -- Only the weighted keys count, so the end bound takes them alone.
+  let weighted := U.filter fun v => 0 < ω (getCurrentEpoch z).toNat v
   have bound := gatedOutsideRise_end_le_charged_of_run genesis bands caps activation history pq
-    lookahead apart wf held pre ok crossing delay delays room U (ω (getCurrentEpoch z).toNat)
-    activeOrIdle kept below (T ⟨.pq, z⟩) targeted
+    lookahead apart wf held pre ok crossing delay delays room weighted (ω (getCurrentEpoch z).toNat)
+    (fun v member => activeOrIdle v (Finset.mem_filter.mp member).1)
+    (fun v member => kept v (Finset.mem_filter.mp member).1 (Finset.mem_filter.mp member).2)
+    (fun b toB fromB epochB v member => below b toB fromB epochB v (Finset.mem_filter.mp member).1)
+    (T ⟨.pq, z⟩) (fun v member => targeted v (Finset.mem_filter.mp member).1)
+  have gatedEq : ∀ p : ValidatorIndex → Prop, [DecidablePred p] →
+      (∀ v, p v → 0 < ω (getCurrentEpoch z).toNat v) → weighted.filter p = U.filter p :=
+    fun p _ implies => by
+      ext v
+      simp only [weighted, Finset.mem_filter]
+      constructor
+      · intro member
+        exact ⟨member.1.1, member.2⟩
+      · intro member
+        exact ⟨⟨member.1, implies v member.2⟩, member.2⟩
+  have positive : ∀ v, 0 < (if 0 < ω (getCurrentEpoch z).toNat v then
+      outsideRise deepUp v ⟨.pq, z⟩ l else 0) →
+      0 < ω (getCurrentEpoch z).toNat v := fun v pos => by
+    by_contra none
+    simp [none] at pos
+  have sumEq : ∑ v ∈ weighted, (if 0 < ω (getCurrentEpoch z).toNat v then
+      outsideRise deepUp v ⟨.pq, z⟩ l else 0) = ∑ v ∈ U, (if 0 < ω (getCurrentEpoch z).toNat v then
+      outsideRise deepUp v ⟨.pq, z⟩ l else 0) :=
+    Finset.sum_filter_of_ne fun v _ ne => by
+      by_contra none
+      simp [none] at ne
+  rw [gatedEq _ positive, sumEq] at bound
   dsimp only at bound inflow ⊢
   refine bound.trans ?_
   have := Nat.add_le_add_left inflow
