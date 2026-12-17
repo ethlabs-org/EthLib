@@ -2,6 +2,7 @@ module
 
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.CapRise
 public import EthLib.Consensus.Proofs.AccountableSafetyPq.InactivityPerKey
+public import EthLib.Consensus.Proofs.AccountableSafetyPq.TailQueuesPricing
 
 /-!
 # Proofs: the rise side priced per key
@@ -604,5 +605,72 @@ theorem perKeyMinCrossoverSensitivity_mainnet :
   decide +kernel
 
 end Rows
+
+/-! ## The consolidation revisit: the partials stay on the rises
+
+Task 495's joint and credit rows take the partial price off the rises, assuming this task.
+
+The per-key minimum does not do that. A key's headroom form pays its own partials.
+
+The credit form pays no partials but pays the deposit pool and the consolidation pool.
+
+So with `C` empty the row is task 495's proved row, `tailQueuesRowMainnet`, which fits up to 594.
+
+With every recent key by credits the rows below are lower bounds on its price.
+
+They keep the rises' flag price where the credit form pays the higher reward price.
+
+A mixed `C` pays both pools. -/
+
+section Revisit
+
+open DirectSafety
+
+/-- Task 495's credit row with consolidations at booked churn, plus the deposit pool at weight 3.
+
+It prices every recent key by credits, with factor 1 as task 495's what-if. -/
+def perKeyCreditsRowBookedMainnet (W : Nat) : Nat :=
+  tailCreditsRowBookedMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
+
+/-- Task 495's credit row with consolidations by the entries' cap, plus the deposit pool. -/
+def perKeyCreditsRowMainnet (W : Nat) : Nat :=
+  tailCreditsRowMainnet W + 3 * (W * depositChurnCap Config.mainnet .pq)
+
+/-- **Every key by credits, consolidations at booked churn: it fits up to 551 epochs.**
+
+At W = 552 and at W = 860 twice the price exceeds the room.
+
+So it stays below task 495's proved row, which fits up to 594 (`tailQueuesWindow_mainnet`). -/
+theorem perKeyCreditsRowBooked_mainnet :
+    10 * (2 * perKeyCreditsRowBookedMainnet 551) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 551 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 552 <
+        10 * (2 * perKeyCreditsRowBookedMainnet 552) ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+        10 * (2 * perKeyCreditsRowBookedMainnet 860) := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [perKeyCreditsRowBookedMainnet, tailCreditsRowBookedMainnet, tailQueuesJointRowMainnet,
+    tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec, Models.Network.pinExitChurn_mainnet,
+    Models.Network.pinConsolidationChurn_mainnet, depositChurnCap_pq_mainnet]
+  decide +kernel
+
+/-- **Every key by credits, consolidations by the entries' cap: it fits up to 272 epochs.**
+
+At W = 273 and at W = 860 twice the price exceeds the room. -/
+theorem perKeyCreditsRow_mainnet :
+    10 * (2 * perKeyCreditsRowMainnet 272) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 272 ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 273 <
+        10 * (2 * perKeyCreditsRowMainnet 273) ∧
+      3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet 860 <
+        10 * (2 * perKeyCreditsRowMainnet 860) := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [perKeyCreditsRowMainnet, tailCreditsRowMainnet, consolidationCreditsPriceMainnet,
+    tailQueuesJointRowMainnet, tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec,
+    Models.Network.pinExitChurn_mainnet, Models.Network.pinConsolidationChurn_mainnet,
+    depositChurnCap_pq_mainnet]
+  decide +kernel
+
+end Revisit
 
 end EthLib.Consensus
