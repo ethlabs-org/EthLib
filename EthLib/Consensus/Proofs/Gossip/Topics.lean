@@ -133,7 +133,9 @@ theorem gossipTopics_beaconAttestation {config : Config} {fork : Fork} {subnet :
       exact Base.Uint64.toUInt64_lt_of_lt lt
     all_goals simp [GossipTopic.gloas] at other
 
-/-- **Izar drops the aggregate and exit topics that Heze lists, and keeps the attestation subnets.**
+/-- **Izar drops the aggregate, exit and light client topics that Heze lists.**
+
+It keeps the attestation subnets, which PQ narrows to one.
 
 So from Izar the topics are no longer those of Fulu and Gloas (`gossipTopics_gloas`). -/
 theorem gossipTopics_izar_mainnet :
@@ -141,6 +143,9 @@ theorem gossipTopics_izar_mainnet :
       .beaconAggregateAndProof ∉ Config.mainnet.gossipTopics .izar ∧
       .voluntaryExit ∉ Config.mainnet.gossipTopics .izar ∧
       .beaconAttestation 63 ∈ Config.mainnet.gossipTopics .izar ∧
+      .lightClientFinalityUpdate ∈ Config.mainnet.gossipTopics .hegota ∧
+      .lightClientFinalityUpdate ∉ Config.mainnet.gossipTopics .izar ∧
+      .lightClientOptimisticUpdate ∉ Config.mainnet.gossipTopics .pq ∧
       .beaconAttestation 63 ∉ Config.mainnet.gossipTopics .pq := by
   decide
 

@@ -92,19 +92,30 @@ theorem parse?_protocolIds {fork : Fork} {id : ProtocolId} (mem : id ∈ protoco
     all_goals omega
   exact parse?_toString id.protocol bounds.1 (by omega)
 
-/-- A protocol ID of a fork is a protocol ID of every later fork. -/
+/-- A protocol ID of a fork is one of every later fork, unless Izar removes it.
+
+Izar removes the light client protocols (`lightClientProtocols`). -/
 theorem mem_protocolIds_of_le {fork later : Fork} (le : fork ≤ later) {id : ProtocolId}
-    (mem : id ∈ protocolIds fork) : id ∈ protocolIds later := by
+    (mem : id ∈ protocolIds fork) (kept : id.protocol ∉ lightClientProtocols ∨ later < .izar) :
+    id ∈ protocolIds later := by
   unfold protocolIds at mem ⊢
   simp only [List.mem_flatMap, List.mem_map] at mem ⊢
   obtain ⟨protocol, all, version, member, rfl⟩ := mem
   refine ⟨protocol, all, version, ?_, rfl⟩
   have up : ∀ {first : Fork}, first ≤ fork → first ≤ later := fun h => Nat.le_trans h le
+  simp only [lightClientProtocols, List.mem_cons, List.not_mem_nil, or_false] at kept
   -- A version is listed under the forks from some fork on, which then holds later too.
   cases protocol <;> simp only [ReqRespProtocol.versions] at member ⊢ <;>
     (repeat' split at member) <;> (repeat' split)
   all_goals simp_all
   all_goals omega
+
+/-- **Izar removes `light_client_bootstrap/1`, which Heze serves, so the ID does not persist.** -/
+theorem lightClientBootstrap_izar :
+    (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∈ protocolIds .hegota ∧
+      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .izar ∧
+      (⟨.lightClientBootstrap, 1⟩ : ProtocolId) ∉ protocolIds .pq := by
+  decide
 
 /-- Two protocol IDs of a fork with one string are one ID. -/
 theorem toString_injective {fork : Fork} {a b : ProtocolId} (left : a ∈ protocolIds fork)

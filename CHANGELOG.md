@@ -9,11 +9,12 @@ Not yet released.
 
 ### The fork-choice and gossip gates read Izar
 
-pq-orbit-swarm task 530. Breaking: five statements change; no headline.
+pq-orbit-swarm task 530. Breaking: six statements change; no headline.
 
 - `validateProposerPreferences` IGNOREs preferences for the upgrade epoch, unless it is `GENESIS_EPOCH` (new `preferencesUpgradeEpoch`, `proposalAtUpgrade`): `IZAR_FORK_EPOCH` at Izar, `PQ_FORK_EPOCH` from PQ. `validateProposerPreferences_eq_accept` gains the conjunct `proposalAtUpgrade config fork e = false`; `proposalAtUpgrade_mainnet` is the witness.
 - `Store.getHeadState` reads a pre-upgrade head at `IZAR_FORK_EPOCH` at Izar (new `Store.getHeadState_of_izar`).
 - `payloadAttestationEpochFloor` is `IZAR_FORK_EPOCH` from Izar, PQ included, with the reason "pre-izar" (new `payloadAttestationEpochFloor_mainnet`).
+- The light client gossip topics and the four v1 light client req/resp methods end at Izar (new `lightClientProtocols`, `lightClientBootstrap_izar`). `mem_protocolIds_of_le` gains `(kept : id.protocol ∉ lightClientProtocols ∨ later < .izar)`.
 - `Config.gossipTopics` has an Izar list. `gossipTopics_gloas` and `topicBound_eq_pectra` now take `fork < .izar`; new `gossipTopics_izar_mainnet`.
 - `GetMetaData` v4 starts at Izar, and `MetaData` and the ENR hold `syncnets` until Izar (`metadataFork 4 = some .izar`, `ConsensusKey.atFork`). `keysAt_mono` takes `g < .izar` and `MetaData.names_nodup` reads `duringNames .altair .izar`.
 

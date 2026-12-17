@@ -302,7 +302,9 @@ theorem bidParentHash_of_onBlock (gloas : .glamsterdam ≤ fork) {after : Store 
 
 The head's checkpoint at `IZAR_FORK_EPOCH` is stored and read, as Izar's `get_head_state` does.
 
-That is izar p2p:107-118 at pq-orbit 9950691c4. -/
+That is izar p2p:107-118 at pq-orbit 9950691c4.
+
+The store with the new checkpoint state is discarded; only the state read from it is returned. -/
 theorem Store.getHeadState_of_izar (izar : .izar ≤ fork) (before : fork < .pq)
     {head : ForkChoiceNode} {state : BeaconState preset fork}
     (headOk : store.getHead config = .ok head) (stateOk : store.blockState head.root = .ok state)

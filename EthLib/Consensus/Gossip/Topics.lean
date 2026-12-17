@@ -154,11 +154,12 @@ def Config.gossipTopics (config : Config) (fork : Fork) : List GossipTopic :=
   --
   -- That is izar p2p-interface at 9950691c4 (lines 139-149, 253-337, 742-747).
   --
-  -- It keeps the attestation subnets and the light client topics.
+  -- It drops the light client topics with the light client protocol (lines 51-52 at b73d7584e).
+  --
+  -- It keeps the attestation subnets.
   else if .izar ≤ fork then
     [.beaconBlock] ++ subnetTopics config.ATTESTATION_SUBNET_COUNT .beaconAttestation ++
       [.proposerSlashing, .attesterSlashing] ++
-      [.lightClientFinalityUpdate, .lightClientOptimisticUpdate] ++
       subnetTopics config.DATA_COLUMN_SIDECAR_SUBNET_COUNT .dataColumnSidecar ++ GossipTopic.gloas
   else
   -- Phase 0 has the block and aggregate topics, and `ATTESTATION_SUBNET_COUNT` attestation subnets.

@@ -107,6 +107,11 @@ def ReqRespProtocol.all : List ReqRespProtocol :=
     .dataColumnSidecarsByRange, .dataColumnSidecarsByRoot, .beaconBlocksByHead,
     .executionPayloadEnvelopesByRange, .executionPayloadEnvelopesByRoot]
 
+/-- The four light client protocols, each at version 1 only, which Izar removes. -/
+def lightClientProtocols : List ReqRespProtocol :=
+  [.lightClientBootstrap, .lightClientUpdatesByRange, .lightClientFinalityUpdate,
+    .lightClientOptimisticUpdate]
+
 /-- A protocol and its version. -/
 structure ProtocolId where
   /-- The protocol. -/
@@ -128,8 +133,11 @@ def ReqRespProtocol.versions (fork : Fork) : ReqRespProtocol → List Nat
     -- GetMetaData v4 is new in Izar (izar p2p-interface:880 at 9950691c4).
     if .izar ≤ fork then [1, 2, 3, 4] else if .fusaka ≤ fork then [1, 2, 3]
     else if .altair ≤ fork then [1, 2] else [1]
+  -- Izar removes the light client protocol with the sync committees.
+  --
+  -- That is izar p2p-interface:51-52 at pq-orbit b73d7584e.
   | .lightClientBootstrap | .lightClientUpdatesByRange | .lightClientFinalityUpdate
-  | .lightClientOptimisticUpdate => if .altair ≤ fork then [1] else []
+  | .lightClientOptimisticUpdate => if .altair ≤ fork ∧ fork < .izar then [1] else []
   | .blobSidecarsByRange | .blobSidecarsByRoot => if .dencun ≤ fork then [1] else []
   | .dataColumnSidecarsByRange | .dataColumnSidecarsByRoot | .beaconBlocksByHead =>
     if .fusaka ≤ fork then [1] else []

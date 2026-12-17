@@ -184,7 +184,13 @@ It is `get_head_state` at pq-orbit 9950691c4, in Izar's form and in PQ's.
 
 At Izar, a head state from before `IZAR_FORK_EPOCH` is read at that epoch, at the head's root.
 
-The state of that checkpoint is computed and kept, as `store_target_checkpoint_state` does.
+The state of that checkpoint is computed as `store_target_checkpoint_state` does, then read.
+
+The store it was put in is discarded: the gossip checks return no store.
+
+So nothing here is proved about a persistent cache of checkpoint states.
+
+Nor about the store as it moves across the fork.
 
 From PQ, a head state from before `PQ_FORK_EPOCH` is read through `getCheckpointState`.
 
