@@ -30,6 +30,16 @@ theorem sweepThresholdWithin_electra (caps : CapOrder preset)
     SweepThresholdWithin preset preset.MAX_EFFECTIVE_BALANCE_ELECTRA :=
   ⟨aligned.2.2.1, caps.compounding, caps.pq⟩
 
+/-- The Heze maximum of any validator, the default sweep threshold, is within range.
+
+The preset orders its caps and aligns them. -/
+theorem sweepThresholdWithin_getMaxEffectiveBalance (caps : CapOrder preset)
+    (aligned : MaxEffectiveBalancesAligned preset) (v : Validator) :
+    SweepThresholdWithin preset (getMaxEffectiveBalance preset v) :=
+  getMaxEffectiveBalance_of (property := SweepThresholdWithin preset)
+    ⟨aligned.2.1, UInt64.le_refl _, UInt64.le_trans caps.compounding caps.pq⟩
+    (sweepThresholdWithin_electra caps aligned) v
+
 /-! ## The thresholds of the registration pass -/
 
 /-- The larger of a threshold in range and an effective balance within the PQ cap is in range. -/
@@ -44,13 +54,11 @@ private theorem max_within {t e : Gwei} (held : SweepThresholdWithin preset t)
 
 /-- **The thresholds that `process_validator_pq_registrations` returns are in range.**
 
-This is fork.md :162–203 at 60f972c2b.
+This is `get_upgrade_sweep_threshold`, izar/fork.md:206–218 at 9950691c4.
 
 Take the Heze effective balances to be whole increments, at most `MAX_EFFECTIVE_BALANCE_PQ`.
 
-Each threshold is a registered one in range, or the Heze maximum.
-
-The pre-fill effective balance sets a floor before any transfer. -/
+Each threshold is the larger of a resolved request in range and an initial effective balance. -/
 theorem processValidatorPqRegistrations_sweepThresholdsWithin (caps : CapOrder preset)
     (aligned : MaxEffectiveBalancesAligned preset) {pre merged : BeaconState preset .hegota}
     {out : Std.TreeMap Nat Gwei}
@@ -59,11 +67,9 @@ theorem processValidatorPqRegistrations_sweepThresholdsWithin (caps : CapOrder p
         v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (ok : processValidatorPqRegistrations pre = .ok (merged, out)) :
     ∀ (i : Nat) (t : Gwei), out[i]? = some t → SweepThresholdWithin preset t := by
-  obtain ⟨_, _, _, credsOk, _, _, fold⟩ := processValidatorPqRegistrations_ok ok
-  rw [raiseThresholds_fixed fold]
-  refine upgradeCredentials_thresholds credsOk
+  refine processValidatorPqRegistrations_thresholds
     (fun e => e % preset.EFFECTIVE_BALANCE_INCREMENT = 0 ∧
-      e ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) (SweepThresholdWithin preset) within ?_
+      e ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) (SweepThresholdWithin preset) within ?_ ok
   intro raw v t resolved old
   exact max_within ⟨registrationThreshold_aligned aligned resolved,
     le_registrationThreshold caps.compounding resolved,
@@ -80,7 +86,7 @@ private theorem max_bounded {a b : Gwei} (one : a ≤ preset.MAX_EFFECTIVE_BALAN
 
 /-- **The thresholds that `process_validator_pq_registrations` returns are bounded.**
 
-Each is at most `MAX_EFFECTIVE_BALANCE_PQ` (fork.md :162–203 at 60f972c2b).
+Each is at most `MAX_EFFECTIVE_BALANCE_PQ` (izar/fork.md:206–218 at 9950691c4).
 
 The Heze effective balances must be at most it too.
 
@@ -90,12 +96,10 @@ theorem processValidatorPqRegistrations_sweepThresholdsBounded (caps : CapOrder 
     (effective : ∀ v ∈ pre.validators.data,
       v.effectiveBalance ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (ok : processValidatorPqRegistrations pre = .ok (merged, out)) :
-    ∀ (i : Nat) (t : Gwei), out[i]? = some t → t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ := by
-  obtain ⟨_, _, _, credsOk, _, _, fold⟩ := processValidatorPqRegistrations_ok ok
-  rw [raiseThresholds_fixed fold]
-  exact upgradeCredentials_thresholds credsOk (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    ∀ (i : Nat) (t : Gwei), out[i]? = some t → t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ :=
+  processValidatorPqRegistrations_thresholds (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
     (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) effective (fun _ _ _ resolved old =>
-      max_bounded (registrationThreshold_le ⟨caps.compounding, caps.pq⟩ resolved) old)
+      max_bounded (registrationThreshold_le ⟨caps.compounding, caps.pq⟩ resolved) old) ok
 
 /-! ## The bounds of the thresholds that the upgrade writes -/
 
@@ -112,7 +116,8 @@ theorem computeValidators_sweepThresholdsWithin (caps : CapOrder preset)
       SweepThresholdWithin preset threshold)
     (ok : computeValidators delay pre sweepThresholds = .ok out) :
     ∀ validator ∈ out, SweepThresholdWithin preset validator.sweepThreshold :=
-  computeValidators_sweepThreshold (sweepThresholdWithin_electra caps aligned) within ok
+  computeValidators_sweepThreshold (sweepThresholdWithin_getMaxEffectiveBalance caps aligned)
+    within ok
 
 /-- The upgrade to PQ gives each validator a sweep threshold at most `MAX_EFFECTIVE_BALANCE_PQ`.
 
@@ -140,7 +145,9 @@ theorem upgradeToPq_sweepThresholdsBounded {config : Config} (caps : CapOrder pr
         (UInt64.le_trans (capBoundAt_le_capMaxAt_of_lt_pq caps (by decide) v) electra)) pass
   intro _ validator member
   exact computeValidators_sweepThreshold (property := fun t =>
-      t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ) caps.pq below
+      t ≤ preset.MAX_EFFECTIVE_BALANCE_PQ)
+    (getMaxEffectiveBalance_of (property := (· ≤ preset.MAX_EFFECTIVE_BALANCE_PQ))
+      (UInt64.le_trans caps.compounding caps.pq) caps.pq) below
     (upgradeToPqMerged_validators upgraded) validator member
 
 end EthLib.Consensus

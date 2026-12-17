@@ -486,8 +486,7 @@ theorem initializeBeaconStateFromEth1_withinBudget {eth1BlockHash : Hash32}
       rw [balances]
       omega
     have notPq : ¬Fork.pq ≤ fork := fun pq => notElectra (Nat.le_trans (by decide) pq)
-    simp only [withdrawalMaxEffectiveBalance, notPq, decide_false, Bool.false_and,
-      Bool.false_eq_true, notElectra, ↓reduceIte]
+    simp only [withdrawalMaxEffectiveBalance, notPq, notElectra, ↓reduceIte]
     exact (bounded i inside _ (Array.getElem?_eq_getElem balanceInside)).1
   · change stakeSum activated + pendingDepositSum activated ≤ budget
     have zero : pendingDepositSum activated = 0 := by

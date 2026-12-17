@@ -80,13 +80,14 @@ theorem target_not_rechecked :
       ([(2, 0, 32000000000)], some 96000000000) := by
   decide +kernel
 
-/-- A remainder keeps an earlier booking. Only slashing exempts a late booking. -/
+/-- Even mature unswept funds get the fixed date. Slashed validators keep their booking. -/
 theorem pending_dates :
     let dates := fun (w : Epoch) (slashed : Bool) =>
       (upgradePqValidator 10 16384 false
         { active with exitEpoch := 9, withdrawableEpoch := w, slashed := slashed }).toOption.map
         fun v => (v.exitEpoch, v.withdrawableEpoch)
-    dates 16660 false = some (9, 16394) ∧ dates 42 false = some (9, 42) ∧
+    dates 16660 false = some (9, 16394) ∧ dates 42 false = some (9, 16394) ∧
+      dates 9 false = some (9, 16394) ∧ dates 9 true = some (9, 9) ∧
       dates 16660 true = some (9, 16660) := by
   decide +kernel
 
@@ -110,11 +111,11 @@ def topUp (exit date : Epoch) (left : Gwei) (next : Epoch) :
 
 /-- A reached exit stays reached. The queue postpones the top-up through the date boundary. -/
 theorem topUp_timing :
-    (topUp 9 42 0 11).toOption = some (9, 42, 0, 0, 1) ∧
-    (topUp 9 42 1 11).toOption = some (9, 42, 0, 1, 1) ∧
-    (topUp 9 42 0 42).toOption = some (9, 42, 0, 0, 1) ∧
-    (topUp 9 42 0 43).toOption = some (9, 42, 0, 1000000000, 0) ∧
-    (topUp 12 44 0 11).toOption = some (10, 44, 0, 0, 1) ∧
+    (topUp 9 9 0 11).toOption = some (9, 16394, 0, 0, 1) ∧
+    (topUp 9 9 1 11).toOption = some (9, 16394, 0, 1, 1) ∧
+    (topUp 9 42 0 16394).toOption = some (9, 16394, 0, 0, 1) ∧
+    (topUp 9 42 0 16395).toOption = some (9, 16394, 0, 1000000000, 0) ∧
+    (topUp 12 44 0 11).toOption = some (10, 16394, 0, 0, 1) ∧
     (topUp FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH 0 11).toOption = some (10, 16394, 0, 0, 1) := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
@@ -129,8 +130,7 @@ def combined (registered slashed : Bool) (amount : Gwei) (dest : ValidatorIndex 
   let entries := if registered then #[self, ⟨1, 0, keyData, 0, 70⟩] else #[self]
   let pairs := consolidationPairs entries [⟨2, dest⟩]
   let (s, caps) ← upgradeCredentialsStep (s, ∅) self
-  let (s, moves) ← pairs.foldlM (applyCappedConsolidation caps) (s, [])
-  let (s, _) ← raiseThresholds (moves.map (·.2.1)) caps s
+  let (s, _) ← pairs.foldlM (applyCappedConsolidation caps) (s, [])
   let v ← getValidator s 2
   return (s.balances.data, (← getValidator s 0).effectiveBalance, v.exitEpoch, v.withdrawableEpoch)
 
@@ -161,15 +161,20 @@ theorem no_redirect :
       some (#[98000000000, 0, 34000000000], 98000000000, 9, 16660) := by
   decide +kernel
 
-/-- Run the credential, fill and effective-balance passes on two competing active sources. -/
+/-- Fix the target's threshold before either active source transfers funds. -/
 def fill (request : UInt16) (actual : Gwei) (pairs : List (ValidatorIndex × ValidatorIndex)) :
     Except AccessorError (Option Gwei × Array Gwei × Gwei) := do
   let state := { RegistrationKeysControl.heze with
     balances := ⟨#[actual, 32000000000, 32000000000], fun h => absurd h (by decide)⟩ }
   let (state, caps) ← upgradeCredentialsStep (state, ∅) ⟨0, 0, keyData, request, 70⟩
-  let (state, moves) ← pairs.foldlM (applyCappedConsolidation caps) (state, [])
-  let (state, out) ← raiseThresholds (moves.map (·.2.1)) caps state
-  return (out[0]?, state.balances.data, (← getValidator state 0).effectiveBalance)
+  let (state, _) ← pairs.foldlM (applyCappedConsolidation caps) (state, [])
+  return (caps[0]?, state.balances.data, (← getValidator state 0).effectiveBalance)
+
+/-- Even after a transfer the target may have less actual than effective balance. -/
+theorem target_not_lowered :
+    (fill 100 20000000000 [(1, 0)]).toOption =
+      some (some 100000000000, #[52000000000, 0, 32000000000], 64000000000) := by
+  decide +kernel
 
 /-- A request below 64 ETH leaves 3.5 ETH of room, all for the first source. -/
 theorem initial_effective_floor :
@@ -203,10 +208,9 @@ def onePair (kind : UInt8) (request : UInt16) (actual source : Gwei) :
       (fun h => absurd h (by decide))
     balances := ⟨#[actual, source], fun h => absurd h (by decide)⟩ }
   let (state, caps) ← upgradeCredentialsStep (state, ∅) ⟨0, 0, keyData, request, 70⟩
-  let (state, moves) ← applyCappedConsolidation caps (state, []) (1, 0)
-  let (state, out) ← raiseThresholds (moves.map (·.2.1)) caps state
+  let (state, _) ← applyCappedConsolidation caps (state, []) (1, 0)
   let v ← getValidator state 0
-  return (v.withdrawalCredentials[0], out[0]?, v.effectiveBalance,
+  return (v.withdrawalCredentials[0], caps[0]?, v.effectiveBalance,
     ← getBalance state 0, ← getBalance state 1)
 
 /-- 32.5 ETH leaves room for 31.5, so the 40 ETH source keeps 8.5. -/
@@ -215,13 +219,13 @@ theorem fractional_room :
       some (2, some 64000000000, 64000000000, 64000000000, 8500000000) := by
   decide +kernel
 
-/-- A switch alone does not grant room. Invalid requests keep the 0x01 sweep. -/
+/-- A 0x01 self-registration sets a threshold without changing the prefix. -/
 theorem eth1_opt_in :
     let run := fun n => (onePair 1 n 40000000000 32000000000).toOption
-    run 32 = some (1, none, 32000000000, 40000000000, 32000000000) ∧
+    run 32 = some (1, some 32000000000, 32000000000, 40000000000, 32000000000) ∧
     run 8193 = run 32 ∧ run 0 = run 32 ∧ run 31 = run 32 ∧
-    run 33 = some (2, some 33000000000, 32000000000, 40000000000, 32000000000) ∧
-    run 72 = some (2, some 72000000000, 72000000000, 72000000000, 0) := by
+    run 33 = some (1, some 33000000000, 32000000000, 40000000000, 32000000000) ∧
+    run 72 = some (1, some 72000000000, 72000000000, 72000000000, 0) := by
   dsimp only
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
