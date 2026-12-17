@@ -9,6 +9,58 @@ The [ring entry](#wip-mirror-of-the-core-and-orbit-ring) lists the ring changes.
 
 `DataColumnSidecarsByRoot` and `DataColumnSidecarsByRange` v1 use the Gloas sidecar bounds for Gloas, Heze and PQ digests.
 
+## The refill row is tied to a run, with block rewards priced and consolidations read by target (pq-orbit-swarm task 516)
+
+**Status: proved, with no new premise. Two premises of the narrowed row are stronger forms of the refill bound's, with the same values.**
+`Run.balanceChargesMinNoPartials_le_refillRow` and `Run.balanceChargesMinNoPartials_le_narrowRow` (`AccountableSafetyPq/RefillTargets.lean`) tie task 515's row to a run at mainnet, as task 501 did for task 494.
+No existing statement changes.
+
+### A capped key's consolidation credits are not free
+
+The task text said that credits into a key present at `x` at the compounding cap count at 0.
+That is unsound, because a key's rise is read from its least held price on the tail, not from its price at `x`.
+For example, a key at 2,048 ETH can withdraw down to 32 ETH by partial withdrawal requests, and a consolidation can then refill it to 2,048 ETH.
+Its rise is then the consolidation credit, and `key_rise_min` needs the charge to cover it.
+
+The sound form is a per-key minimum on the consolidation term only, `consolidationMinAt`:
+- the smaller of the key's consolidation credits and the rest of its headroom form: its headroom at `x`, its penalties, its partials and its opening deficit at `x`;
+- `riseMinAt_add_consolidations_le` proves it for a key whose cap is the compounding cap at `x`, which then stays (`capAt_eq_of_max`), so the headroom form charges no credits and no conversion excess.
+
+It is 0 only when the key has no headroom and no opening deficit at `x` and takes no penalty and no partial on the tail.
+That is a label, not a protocol fact, so the minimum stays observed in `D`.
+Pricing it by its penalties would cost up to about 18,447 ETH of the doubled allowance at W = 860, and its partials would weigh a fifth time against the joint counter's 4; that belongs to the rise-weight line.
+
+### What D keeps
+
+`Run.balanceChargesMinNoPartials_le_targets` is task 515's bound with the recent keys split by target (`cappedRecentKeys`).
+- The whole tail's consolidation pool becomes the consolidation credits into the uncapped recent keys, each at its own position (`consolidationCreditsAt`, `credits_sum_le_sources_at`).
+- The capped recent keys pay `consolidationMinAt`, and only the uncapped ones pay a conversion excess.
+  Under the row label "every present key at the maximum cap at `x`", the uncapped recent keys are the keys absent at `x`.
+- The block reward credits are priced: `Run.rewardCredits_le_capped` reads task 459's `Run.rewardCredits_le` from the run, and `Run.blockRewardCredits_le_price` applies task 492's `Run.proposerCredits_le_attesting_cap`.
+  At W = 860 the price is **1,332.985987072 ETH** (`blockRowMainnet_860`).
+- The falls' flag price and inactivity penalties are priced at the leak epochs (`Run.scoreBound_le_leaks`, `Run.inactivityPenalties_le_leakPrice`, `Run.flagsInactivity_le_leakSum`).
+
+So `D` keeps five observed terms: the deposit carry at `x`, the consolidation credits into the uncapped recent keys, the capped keys' consolidation minimum, the opening surplus at `x` and the uncapped keys' conversion excess.
+
+### Two stronger premises
+
+The narrowed row's `floor` and `uplift` are stronger forms of the refill bound's premises, with the same values:
+- `floor` reads the base-reward total of 34,000,000 ETH for every config, as task 492's proposer bound does;
+- `uplift` bounds the orbit candidates at 10 a seat on the current epoch's attesting set as well as the previous one.
+
+Both appear only in `Run.balanceChargesMinNoPartials_le_narrowRow` and `Run.blockRewardCredits_le_price`.
+`Run.balanceChargesMinNoPartials_le_refillRow` keeps the refill bound's own forms.
+
+### The row
+
+`narrowRowMainnet` is `refillRowMainnet` with `blockRowMainnet n` added to `D`.
+Both instantiation theorems take T = 34,000,000 ETH, U = 10, scores 0 at `x`, nothing newly slashed and at most 7,168 and 14,336 keys, over at most `n` epochs with at most `L` leak epochs.
+- At W = 860 with no leak epoch, twice the row is **536,855.832835504 ETH + 4 · B + 2 · D** (`narrowRowMainnet_noLeak`).
+- It fits the 809,778 ETH room exactly when **4 · B + 2 · D ≤ 272,922.167164496 ETH** (`narrowRowMainnet_fits_iff`).
+- With D = 0, the boundary allowance is **B ≤ 68,230.541791124 ETH**, and one Gwei more fails (`narrowRowMainnet_boundary_limit`).
+
+`B` is the boundary's observed per-key minimum, as in task 512, and `D` is the five terms above; the row is conditional on both.
+
 ## Refill rises are charged once, trading two labels for two observed run terms (pq-orbit-swarm task 515)
 
 **Status: proved, with no new premise. The two labels `noRecentPartials` and absent-key headroom 0 are discharged, and D's terms are observed.**
@@ -36,11 +88,11 @@ It is at least the per-key minimum, so the bound stays valid on task 512's charg
   It sums every consolidation credit of the tail, so it bounds the recent keys' receipts from above; a bound restricted to the recent keys' positions is not proved.
   The credit form counts a consolidation credit raw, while on a capped key it raises no effective balance.
   The per-key minimum would remove it, but only per key, which this route gives up for the weight-1 copy of every recent key.
-  Pricing it is a follow-up, to be filed after this lands.
+  Task 516 narrows it to the consolidation credits into the recent keys, with a per-key minimum for the capped ones ([entry](#the-refill-row-is-tied-to-a-run-with-block-rewards-priced-and-consolidations-read-by-target-pq-orbit-swarm-task-516)).
 - **the conversion excess of keys absent at `x`**: observed, owned by this entry.
   For present keys it is 0 through `conversionExcess_eq_zero_of_max`, but only under the row label "every present key at the maximum cap at `x`".
   That is a row label, not a protocol fact.
-- **the block reward credits of the recent keys** (`Run.blockRewardCredits`), from `Run.rewardCredits_le`: observed, as in task 512's `D`.
+- **the block reward credits of the recent keys** (`Run.blockRewardCredits`), from `Run.rewardCredits_le`: observed, as in task 512's `D`; task 516 prices them at 1,332.99 ETH at W = 860.
 - **the deposit carry at `x`** and **the opening surplus**: observations at `x`, like `openingDeficit x` in task 514.
 
 ### The row
@@ -52,7 +104,7 @@ It is at least the per-key minimum, so the bound stays valid on task 512's charg
 - With D = 0, the boundary allowance is **B ≤ 68,897.034784660 ETH**, and one Gwei more fails (`refillRowMainnet_boundary_limit`).
 
 The row keeps these labels: the floor of 34,000,000 ETH and the uplift of 10 at every split state, scores 0 at `x`, nothing newly slashed, at most 7,168 and 14,336 keys, the observed boundary `B`, `D` as listed, and every present key at the maximum cap at `x`.
-As in task 512, the row is checked arithmetic next to the sibling theorem; there is no reference-state instantiation theorem connecting every label to a run.
+`Run.balanceChargesMinNoPartials_le_refillRow` (task 516) ties the row to the bound at mainnet, with every label a hypothesis.
 
 ### The reader
 
@@ -2292,6 +2344,7 @@ The state has no pending deposit, withdrawal or consolidation and no nonzero bui
 | [Certified window at PQ](#the-window-a-state-certifies-pq-orbit-swarm-task-482) (pq-orbit-swarm task 482) | `accountable_of_certifiedWindowPq` | not yet witnessed; the premises are those of `accountable_share_direct` and the bound `B` on the tail balance charges; `certifiedWindow_mainnet` and `certifiedWindow_vs_period_mainnet` check arithmetic only |
 | [Certified window at a ceiling](#the-window-at-a-ceiling-on-the-attesting-stake-pq-orbit-swarm-task-484) (pq-orbit-swarm task 484) | `coreMembershipLawPqAt`, `accountable_of_certifiedWindowPqAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPq` and `WindowCeiling` on each tail, a premise until task 459; `certifiedAtMainnet_rows` and `certified_32_mainnet` check arithmetic only |
 | [Net window at a ceiling](#the-window-on-the-net-budget-at-a-ceiling-with-queued-exits-bounded-from-the-run-pq-orbit-swarm-task-489) (pq-orbit-swarm task 489) | `Run.windowQueuedCoreExitStake_le`, `coreMembershipLawPqNetAt`, `accountable_of_certifiedWindowPqNetAt` | not yet witnessed; the premises are those of `accountable_of_certifiedWindowPqAt`, `A` on the totals from PQ to `x`, the pre-fork carry `UpgradeQueuesCarry` and the rise `r` (task 459); `certifiedNetAtMainnet_rows` and `certifiedWindowAt_vs_period_mainnet` check arithmetic only |
+| [Refill row by target](#the-refill-row-is-tied-to-a-run-with-block-rewards-priced-and-consolidations-read-by-target-pq-orbit-swarm-task-516) (pq-orbit-swarm task 516) | `Run.balanceChargesMinNoPartials_le_refillRow`, `Run.balanceChargesMinNoPartials_le_narrowRow` | not yet witnessed; the premises are the row's labels, with `floor` and `uplift` in stronger forms for the narrowed row; `B` and the five terms of `D` stay observed; `narrowRowMainnet_fits_iff` checks arithmetic only |
 | [Refill rises once](#refill-rises-are-charged-once-trading-two-labels-for-two-observed-run-terms-pq-orbit-swarm-task-515) (pq-orbit-swarm task 515) | `Run.balanceChargesMinNoPartials_le_refill`, `coreBalanceLawMin`, `accountable_share_direct_jointMin` | not yet witnessed; the whole tail's consolidation credit pool and the conversion excess of keys absent at `x` stay observed; `refillRowMainnet_fits_iff` checks arithmetic only |
 | [Fall partials in the departure term](#the-direct-share-charges-the-fall-partials-inside-its-departure-term-pq-orbit-swarm-task-510) (pq-orbit-swarm task 510) | `accountable_share_direct_joint`, `accountable_share_direct_jointCap`, `accountableDriftBoundPqJoint`, `coreMembershipLawPqJoint` | not yet witnessed; the premises are those of `accountable_share_direct`. The W = 860 row (pq-orbit-swarm task 514, `directObservedPqJointCap_le_row`) takes `TailRowLabelsMainnet` at every in-horizon prefix: the rises' partials and the absent-key headroom stay observed (task 512) |
 | [Quorum credit](#a-quorums-own-voters-are-credited-in-the-drift-pq-orbit-swarm-task-479) (pq-orbit-swarm task 479) | `accountable_safety_credited`, `accountableDriftBoundPq_credited_observed` | not yet witnessed; the premises are those of `accountable_safety` and `AccountableDriftBoundPq`, which no state witnesses yet; the witness is a follow-up under pq-orbit-swarm task 438. `QuorumCreditControl` checks the stake model only |
