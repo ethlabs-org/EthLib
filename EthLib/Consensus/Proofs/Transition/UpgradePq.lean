@@ -407,7 +407,10 @@ theorem upgradeToPq_carry {config : Config} {pre : BeaconState preset .izar}
         pre.consolidationBalanceToConsume (by decide) ∧
       post.historicalSummaries (by decide) = pre.historicalSummaries (by decide) ∧
       post.builderPendingPayments (by decide) = pre.builderPendingPayments (by decide) ∧
-      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) := by
+      post.builderPendingWithdrawals (by decide) = pre.builderPendingWithdrawals (by decide) ∧
+      post.latestBlockHeader = pre.latestBlockHeader ∧
+      post.latestExecutionPayloadBid (by decide) =
+        recastBid .pq (pre.latestExecutionPayloadBid (by decide)) := by
   obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
   unfold upgradeToPqLookahead at midOk
   obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
@@ -417,7 +420,7 @@ theorem upgradeToPq_carry {config : Config} {pre : BeaconState preset .izar}
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [upgradeAttestingSets_frame setsOk]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The steps of the upgrade of a filtered Heze state up to the proposer lookahead.
 

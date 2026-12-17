@@ -104,26 +104,14 @@ private theorem upgrade_sizes {p q : BeaconState preset .pq}
   obtain ⟨_, _, _, listed, drawn⟩ := drawn
   exact size_of_draw listed drawn
 
-theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
-    (ok : upgradeToPqFromHeze config pre = .ok post) : OrbitSizes config post := by
-  simp only [upgradeToPqFromHeze, bind_ok_iff] at ok
-  obtain ⟨-, -, upgraded⟩ := ok
-  replace upgraded := upgradeToPqMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToPqMergedLookahead at upgraded
-  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  cases upgraded
+theorem upgradeToPq_sizes {pre : BeaconState preset .izar} {post : BeaconState preset .pq}
+    (ok : upgradeToPq config pre = .ok post) : OrbitSizes config post := by
+  obtain ⟨mid, _, midOk, -, rfl⟩ := upgradeToPq_redraw ok
+  unfold upgradeToPqLookahead at midOk
+  obtain ⟨sets, setsOk, midOk⟩ := bind_ok_iff.mp midOk
+  obtain ⟨lookahead, lookaheadOk, midOk⟩ := bind_ok_iff.mp midOk
+  simp only [pure, Except.pure, Except.ok.injEq] at midOk
+  subst midOk
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead written after the sets reads no set.
   have held := upgrade_sizes setsOk (fun _ => rfl)
