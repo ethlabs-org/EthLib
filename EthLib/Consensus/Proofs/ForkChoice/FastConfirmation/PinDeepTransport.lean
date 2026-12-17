@@ -1751,4 +1751,107 @@ theorem sum_gatedIdleFall_le_pinFinIdleFalls {fin state : BeaconState preset .pq
     simp [g, Finset.mem_range.mp inside]
   omega
 
+/-- A run's crossing sum of a sum over keys is the sum of the keys' crossing sums. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_sum {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (keys : Finset ValidatorIndex)
+    (f : ValidatorIndex → ForkedBeaconState preset → ForkedBeaconState preset → ℕ) :
+    run.crossSum (fun z w => ∑ v ∈ keys, f v z w) = ∑ v ∈ keys, run.crossSum (f v) := by
+  induction run with
+  | nil => simp [Run.crossSum]
+  | snoc pre _ ih =>
+    simp only [Run.crossSum, ih, Finset.sum_add_distrib]
+    split <;> simp
+
+/-- **A run's crossing sum fits another's, plus one extra at the end of one epoch.**
+
+The end of epoch `e0` may exceed the other amount by `extra`.
+
+A run crosses that end at most once. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_le_extra {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (F G : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (e0 : Epoch) (extra : ℕ)
+    (bound : ∀ {m l : ForkedBeaconState preset}, Run config checks x m → Step config checks m l →
+      getCurrentEpoch m.state < getCurrentEpoch l.state →
+        F m l ≤ G m l + if getCurrentEpoch m.state = e0 then extra else 0) :
+    run.crossSum F ≤ run.crossSum G + if e0 < getCurrentEpoch y.state then extra else 0 := by
+  induction run with
+  | nil => simp [Run.crossSum]
+  | @snoc middle last pre step ih =>
+    have before := ih
+    have forward := currentEpoch_le_of_chainSteps (.single step.chainStep)
+    simp only [Run.crossSum]
+    by_cases crossing : getCurrentEpoch middle.state < getCurrentEpoch last.state
+    · have here := bound pre step crossing
+      simp only [crossing, ↓reduceIte]
+      by_cases at0 : getCurrentEpoch middle.state = e0
+      · have past : e0 < getCurrentEpoch last.state := at0 ▸ crossing
+        have notYet : ¬ e0 < getCurrentEpoch middle.state := by
+          rw [at0]; exact UInt64.lt_irrefl _
+        simp only [notYet, ↓reduceIte, Nat.add_zero] at before
+        simp only [at0, ↓reduceIte] at here
+        simp only [past, ↓reduceIte]
+        omega
+      · simp only [at0, ↓reduceIte, Nat.add_zero] at here
+        have mono : (if e0 < getCurrentEpoch middle.state then extra else 0) ≤
+            (if e0 < getCurrentEpoch last.state then extra else 0) := by
+          split
+          · rename_i past
+            simp [UInt64.lt_of_lt_of_le past forward]
+          · exact Nat.zero_le _
+        omega
+    · simp only [crossing, ↓reduceIte, Nat.add_zero]
+      have mono : (if e0 < getCurrentEpoch middle.state then extra else 0) ≤
+          (if e0 < getCurrentEpoch last.state then extra else 0) := by
+        split
+        · rename_i past
+          simp [UInt64.lt_of_lt_of_le past forward]
+        · exact Nat.zero_le _
+      omega
+
+/-- **From PQ, the gated dues along a run after `fin` fit `fin`'s idle falls and the keys' sums.**
+
+The end of `fin`'s own epoch fits `pinFinIdleFalls` (`sum_gatedIdleFall_le_pinFinIdleFalls`).
+
+Each later end fits the keys' falls that `fin` gates (`gatedIdleFall_le_finIdleFall`).
+
+Those are crossing sums of the run from `fin`. -/
+theorem gated_endAmount_le_crossSum {fin state : BeaconState preset .pq}
+    {x y : ForkedBeaconState preset} (fromFin : Run config checks ⟨.pq, fin⟩ x)
+    (run : Run config checks x y) (keys : Finset ValidatorIndex) :
+    run.endAmount (fun z w => ∑ v ∈ keys, ((gatedIdleFall v z w : ℕ) : ℤ)) ≤
+      (pinFinIdleFalls state fin : ℤ) +
+        ∑ v ∈ keys, ((fromFin.append run).crossSum (finIdleFall fin v) : ℤ) := by
+  have cast :
+      (fun (z w : ForkedBeaconState preset) => ∑ v ∈ keys, ((gatedIdleFall v z w : ℕ) : ℤ)) =
+      fun z w => ((∑ v ∈ keys, gatedIdleFall v z w : ℕ) : ℤ) := by
+    funext z w
+    push_cast
+    rfl
+  rw [cast, Run.endAmount_eq_crossSum]
+  have split := run.crossSum_le_extra (fun z w => ∑ v ∈ keys, gatedIdleFall v z w)
+    (fun z w => ∑ v ∈ keys, finIdleFall fin v z w) (getCurrentEpoch fin)
+    (pinFinIdleFalls state fin) fun {m l} pre _ _ => by
+      have reach := fromFin.append pre
+      have after : getCurrentEpoch fin ≤ getCurrentEpoch m.state :=
+        currentEpoch_le_of_chainSteps reach.chainSteps
+      by_cases at0 : getCurrentEpoch m.state = getCurrentEpoch fin
+      · simp only [at0, ↓reduceIte]
+        exact Nat.le_add_left_of_le (sum_gatedIdleFall_le_pinFinIdleFalls reach at0 keys)
+      · have later : getCurrentEpoch fin < getCurrentEpoch m.state :=
+          UInt64.lt_of_le_of_ne after (Ne.symm at0)
+        simp only [at0, ↓reduceIte, Nat.add_zero]
+        exact Finset.sum_le_sum fun v _ => gatedIdleFall_le_finIdleFall later
+  have whole : run.crossSum (fun z w => ∑ v ∈ keys, finIdleFall fin v z w) ≤
+      ∑ v ∈ keys, (fromFin.append run).crossSum (finIdleFall fin v) := by
+    rw [Run.crossSum_sum]
+    exact Finset.sum_le_sum fun v _ => by
+      rw [Run.crossSum_append]
+      exact Nat.le_add_left _ _
+  have capped : (if getCurrentEpoch fin < getCurrentEpoch y.state then pinFinIdleFalls state fin
+      else 0) ≤ pinFinIdleFalls state fin := by
+    split <;> simp
+  push_cast [← Nat.cast_sum]
+  exact_mod_cast (by omega : run.crossSum (fun z w => ∑ v ∈ keys, gatedIdleFall v z w) ≤
+    pinFinIdleFalls state fin + ∑ v ∈ keys, (fromFin.append run).crossSum (finIdleFall fin v))
+
 end EthLib.Consensus.Models.Network
