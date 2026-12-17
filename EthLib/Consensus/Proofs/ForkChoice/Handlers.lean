@@ -915,10 +915,10 @@ theorem notifyPtcMessages_onlyPtcVotes {checks : SignatureChecks}
     (notified : store.notifyPtcMessages config checks gloas state attestations = .ok after) :
     OnlyPtcVotes store after := by
   unfold notifyPtcMessages at notified
-  -- From PQ the handler fails.
-  by_cases pq : .pq ≤ fork
-  · simp [pq, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
-  simp only [pq, ↓reduceIte] at notified
+  -- From Izar the handler fails.
+  by_cases izar : .izar ≤ fork
+  · simp [izar, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at notified
+  simp only [izar, ↓reduceIte] at notified
   refine foldlM_ok_invariant (OnlyPtcVotes store) (fun other attestation next held step => ?_)
     (.refl _) notified
   simp only [bind_ok_iff] at step
@@ -1931,11 +1931,11 @@ theorem onPayloadAttestationMessage_of_other_slot {checks : SignatureChecks}
   simp [onPayloadAttestationMessage, blockState, found, other, bind, Except.bind, pure,
     Except.pure]
 
-/-- Before PQ, a vote of the payload committee from a block does not read the signature checks.
+/-- Before Izar, a vote of the payload committee from a block does not read the signature checks.
 
-From PQ blocks carry no vote, so every vote takes the checks of the wire. -/
+From Izar blocks carry no vote, so every vote takes the checks of the wire. -/
 theorem onPayloadAttestationMessage_from_block {checks checks' : SignatureChecks}
-    {gloas : .glamsterdam ≤ fork} (before : fork < .pq)
+    {gloas : .glamsterdam ≤ fork} (before : fork < .izar)
     {message : PayloadAttestationMessage fork} :
     store.onPayloadAttestationMessage config checks gloas message true =
       store.onPayloadAttestationMessage config checks' gloas message true := by
@@ -1999,7 +1999,8 @@ theorem notifyPtcMessages_of_pq {checks : SignatureChecks} {gloas : .glamsterdam
     (pq : .pq ≤ fork) :
     store.notifyPtcMessages config checks gloas state attestations =
       .error (.accessor (.forkNotYetSpecified fork)) := by
-  simp [notifyPtcMessages, pq, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+  have izar : .izar ≤ fork := Nat.le_trans (by decide) pq
+  simp [notifyPtcMessages, izar, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
 
 /-- An accepted envelope names a block whose state the store holds.
 

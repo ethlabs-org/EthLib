@@ -78,22 +78,22 @@ theorem isValidSignatureAtEpoch_of_signAtEpoch {α : Type} [SszType α]
   simp only [domained, rooted, bind, Except.bind, Except.mapError, pure, Except.pure]
   exact congrArg Except.ok verifies
 
-/-- Before PQ, a block signed by its proposer passes the check of the block's BLS signature.
+/-- Before Izar, a block signed by its proposer passes the check of the block's BLS signature.
 
 The block must be for a slot of the current epoch, and the proposer must have the public key.
 
-From PQ the block carries a leanXMSS signature instead, which this BLS construction does not make.
+From Izar the block carries a leanXMSS signature instead, which this BLS construction does not make.
 -/
 theorem verifyBlockSignature_of_getBlockSignature {config : Config}
     {state : BeaconState preset fork} {signed : SignedBeaconBlock preset fork}
-    {key : Signatures.SecretKey} {proposer : Validator} (before : fork < .pq)
+    {key : Signatures.SecretKey} {proposer : Validator} (before : fork < .izar)
     (registered : getValidator state signed.message.proposerIndex = .ok proposer)
     (owned : proposer.pubkey = Signatures.skToPk key)
     (current : computeEpochAtSlot preset signed.message.slot = getCurrentEpoch state)
     (signedBy :
       getBlockSignature config state signed.message key = .ok (signed.signature before)) :
     verifyBlockSignature config .bls state signed = .ok true := by
-  have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
   unfold getBlockSignature at signedBy
   simp only [notPq, ↓reduceIte] at signedBy
   rw [current] at signedBy
@@ -104,11 +104,11 @@ theorem verifyBlockSignature_of_getBlockSignature {config : Config}
   simp only [liftAccessor, liftSsz, registered, domainDefault, rooted, Except.mapError, bind,
     Except.bind, pure, Except.pure, owned, SignatureChecks.bls, verifies, notPq, ↓reduceDIte]
 
-/-- From PQ, the assumption that the honest proposer's leanXMSS signature of a block verifies.
+/-- From Izar, the assumption that the honest proposer's leanXMSS signature of a block verifies.
 
 It is an assumption about the signer, not a proof: PQ-FORK.md argues it against the spec. -/
 def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
-    (pq : .pq ≤ fork) (block : BeaconBlock preset fork) (signature : XMSSSignature) : Prop :=
+    (pq : .izar ≤ fork) (block : BeaconBlock preset fork) (signature : XMSSSignature) : Prop :=
   -- The proposer domain of the current epoch, and the signing root of the block under it.
   ∃ domain root, getDomain config state DOMAIN_BEACON_PROPOSER = .ok domain ∧
     computeSigningRoot block domain = .ok root ∧
@@ -116,10 +116,10 @@ def HonestXmssBlockSignature (config : Config) (state : BeaconState preset fork)
     leanXmssVerify (getValidatorXmssPubkey state (Nat.le_trans (by decide) pq)
       block.proposerIndex) (pqSigningMessage root) signature = true
 
-/-- From PQ, a block whose leanXMSS signature is the honest proposer's passes the signature check.
+/-- From Izar, a block whose leanXMSS signature is the honest proposer's passes the signature check.
 -/
 theorem verifyBlockSignature_of_honestXmss {config : Config} {state : BeaconState preset fork}
-    {signed : SignedBeaconBlock preset fork} (pq : .pq ≤ fork)
+    {signed : SignedBeaconBlock preset fork} (pq : .izar ≤ fork)
     (honest : HonestXmssBlockSignature config state pq signed.message (signed.xmssSignature pq)) :
     verifyBlockSignature config .bls state signed = .ok true := by
   obtain ⟨domain, root, domained, rooted, verifies⟩ := honest
@@ -127,17 +127,17 @@ theorem verifyBlockSignature_of_honestXmss {config : Config} {state : BeaconStat
   simp only [liftAccessor, liftSsz, domained, rooted, Except.mapError, bind, Except.bind, pure,
     Except.pure, pq, ↓reduceDIte, SignatureChecks.bls, verifies]
 
-/-- Before PQ, the BLS RANDAO reveal of the proposer passes the RANDAO check of its block.
+/-- Before Izar, the BLS RANDAO reveal of the proposer passes the RANDAO check of its block.
 
 The block must be for a slot of the current epoch, and the proposer must have the public key.
 
 The processing of the reveal may still fail for another reason, never for an invalid reveal.
 
-From PQ the reveal is a VRF reveal instead, which this BLS construction does not make. -/
+From Izar the reveal is a VRF reveal instead, which this BLS construction does not make. -/
 theorem processRandao_ne_invalidRandaoReveal {config : Config}
     {state : BeaconState preset fork} {block : BeaconBlock preset fork}
     {key : Signatures.SecretKey} {proposerIndex : ValidatorIndex} {proposer : Validator}
-    (before : fork < .pq)
+    (before : fork < .izar)
     (proposes : getBeaconProposerIndex state = .ok proposerIndex)
     (registered : getValidator state proposerIndex = .ok proposer)
     (owned : proposer.pubkey = Signatures.skToPk key)
@@ -745,7 +745,7 @@ The next period must not overflow, and the validator must exist.
 
 The answer says whether its key is in the current committee, or in the next one. -/
 theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
-    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {altair : .altair ≤ fork ∧ fork < .izar} {epoch : Epoch} {validatorIndex : ValidatorIndex}
     {b : Bool} :
     isAssignedToSyncCommittee state altair epoch validatorIndex = .ok b ↔
       (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64 ∧
@@ -806,7 +806,7 @@ theorem isAssignedToSyncCommittee_ok_iff {state : BeaconState preset fork}
 
 The next period must not overflow. -/
 theorem isAssignedToSyncCommittee_eq_error_of_ne {state : BeaconState preset fork}
-    {altair : .altair ≤ fork ∧ fork < .pq} {epoch : Epoch} {validatorIndex : ValidatorIndex}
+    {altair : .altair ≤ fork ∧ fork < .izar} {epoch : Epoch} {validatorIndex : ValidatorIndex}
     (fits : (computeSyncCommitteePeriod preset (getCurrentEpoch state)).toNat + 1 < 2 ^ 64)
     (notCurrent : computeSyncCommitteePeriod preset epoch ≠
       computeSyncCommitteePeriod preset (getCurrentEpoch state))
@@ -1257,7 +1257,7 @@ The validator must have the public key of the secret key. -/
 theorem validatePtcMessage_getPayloadAttestationMessageSignature
     {config : Config} {store : Store preset fork} {state : BeaconState preset fork}
     {message : PayloadAttestationMessage fork} {key : Signatures.SecretKey}
-    {signature : BLSSignature} (before : fork < .pq)
+    {signature : BLSSignature} (before : fork < .izar)
     (signed : getPayloadAttestationMessageSignature config state message key = .ok signature)
     {validator : Validator} (found : getValidator state message.validatorIndex = .ok validator)
     (keyed : validator.pubkey = Signatures.skToPk key) (bound : 0 < preset.PTC_SIZE.toNat)
@@ -1267,7 +1267,7 @@ theorem validatePtcMessage_getPayloadAttestationMessageSignature
   have valid :=
     isValidIndexedPayloadAttestation_getPayloadAttestationMessageSignature signed found keyed
       bound
-  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
   unfold Store.validatePtcMessage
   simp only [current, bind, Except.bind, ne_eq, not_true_eq_false, ite_false, notPq, bound,
     ↓reduceDIte, valid, Except.mapError, pure, Except.pure]
@@ -1289,7 +1289,7 @@ The validator must have the public key of the secret key in the state of the che
 The signer may hold another state, of the same chain: the states share the genesis validators. -/
 theorem isValidProposerPreferencesSignature_of_sign {config : Config}
     {state signer : BeaconState preset fork} {signed : SignedProposerPreferences fork}
-    {key : Signatures.SecretKey} {validator : Validator} (before : fork < .pq)
+    {key : Signatures.SecretKey} {validator : Validator} (before : fork < .izar)
     (registered : getValidator state signed.message.validatorIndex = .ok validator)
     (owned : validator.pubkey = Signatures.skToPk key)
     (sameChain : signer.genesisValidatorsRoot = state.genesisValidatorsRoot)
@@ -1304,7 +1304,7 @@ theorem isValidProposerPreferencesSignature_of_sign {config : Config}
   obtain ⟨signature, signs', verifies⟩ := Signatures.verify_sign key (packBytes root)
   rw [signs', Except.ok.injEq] at signs
   subst signs
-  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
   unfold isValidProposerPreferencesSignature
   simp only [notPq, ↓reduceDIte, registered, rooted, Except.mapError, bind, Except.bind, pure,
     Except.pure, owned, SignatureChecks.bls]
@@ -1321,7 +1321,7 @@ theorem getSignedProposerPreferences_ok {config : Config}
     {store : Store preset fork} {signer state : BeaconState preset fork} {headRoot : Root}
     {proposalSlot : Slot} {validatorIndex : ValidatorIndex} {feeRecipient : ExecutionAddress}
     {targetGasLimit : UInt64} {key : Signatures.SecretKey}
-    {signed : SignedProposerPreferences fork} (before : fork < .pq)
+    {signed : SignedProposerPreferences fork} (before : fork < .izar)
     (made : getSignedProposerPreferences config store signer headRoot proposalSlot validatorIndex
       feeRecipient targetGasLimit key = .ok signed)
     {validator : Validator} (registered : getValidator state validatorIndex = .ok validator)
@@ -1334,7 +1334,7 @@ theorem getSignedProposerPreferences_ok {config : Config}
       signed.message.feeRecipient = feeRecipient ∧
       signed.message.targetGasLimit = targetGasLimit ∧
       isValidProposerPreferencesSignature config .bls state signed = .ok true := by
-  have notPq : ¬Fork.pq ≤ fork := Nat.not_le_of_lt before
+  have notPq : ¬Fork.izar ≤ fork := Nat.not_le_of_lt before
   unfold getSignedProposerPreferences at made
   simp only [notPq, ↓reduceDIte] at made
   obtain ⟨dependentRoot, rooted, made⟩ := bind_ok_iff.mp made

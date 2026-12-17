@@ -334,11 +334,11 @@ theorem epochSyncCommittees_aggregates {state : BeaconState preset fork}
 
 /-- The period lookup selects the committee of the current period or the one of the next.
 
-It succeeds only before PQ, where the state holds sync committees. -/
+It succeeds only before Izar, where the state holds sync committees. -/
 theorem syncCommitteeOf_ok {state : BeaconState preset fork} {altair : .altair ≤ fork}
     {epoch : Epoch} {committee : SyncCommittee preset}
     (committeeOk : syncCommitteeOf state altair epoch = .ok committee) :
-    ∃ before : fork < .pq, committee = (state.currentSyncCommittee ⟨altair, before⟩).value ∨
+    ∃ before : fork < .izar, committee = (state.currentSyncCommittee ⟨altair, before⟩).value ∨
       committee = (state.nextSyncCommittee ⟨altair, before⟩).value := by
   unfold syncCommitteeOf at committeeOk
   split at committeeOk
@@ -380,10 +380,10 @@ theorem epochSyncCommittees_ok_of_keys {state : BeaconState preset fork}
   · rename_i message failed
     -- A failed lookup has a key that names no validator, against the hypothesis.
     obtain ⟨key, member, bad⟩ := exists_mem_of_mapM_error failed
-    -- A sync committee is held only before PQ, where the API key is the BLS key.
+    -- A sync committee is held only before Izar, where the API key is the BLS key.
     obtain ⟨before, -⟩ := syncCommitteeOf_ok committeeOk
     obtain ⟨validator, inside, holds⟩ := held key member
-    have notPq : ¬ .pq ≤ fork := Nat.not_le_of_lt before
+    have notPq : ¬ .izar ≤ fork := Nat.not_le_of_lt before
     have apiKey : validator.apiKey fork = .bls key := by
       simp [Validator.apiKey, notPq, holds]
     obtain ⟨index, found⟩ :=
@@ -397,7 +397,7 @@ From Altair to PQ, a validator of the registry must hold each key of both commit
 
 The lookup names the first validator that holds a key, so a key may appear twice in the registry. -/
 theorem syncCommitteesResponse_error_code_of_keys {state : BeaconState preset fork}
-    (held : ∀ during : .altair ≤ fork ∧ fork < .pq,
+    (held : ∀ during : .altair ≤ fork ∧ fork < .izar,
       (∀ key ∈ (state.currentSyncCommittee during).value.pubkeys.toList,
         ∃ validator ∈ state.validators.data, validator.pubkey = key) ∧
       (∀ key ∈ (state.nextSyncCommittee during).value.pubkeys.toList,
