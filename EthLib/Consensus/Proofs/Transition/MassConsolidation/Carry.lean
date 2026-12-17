@@ -7,13 +7,9 @@ public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Queue
 import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
 
 /-!
-# A pending consolidation across the PQ upgrade
+# The consolidation queue after the upgrade
 
-See fork.md:206–233 and 518–609 at d6491af02, and electra/beacon-chain.md:1231–1252.
-
-The upgrade keeps the queue, and an unregistered source keeps its balances and its slashed flag.
-
-Later, an unslashed source that can withdraw moves `min(balance, effective balance)` to its target.
+The upgrade clears the old queue. The epoch pass below acts on new bookings.
 -/
 
 @[expose] public section
@@ -32,185 +28,11 @@ def balanceAt (s : BeaconState preset fork) (i : ValidatorIndex) : Nat :=
 
 /-! ## The upgrade -/
 
-/-- A successful upgrade to PQ keeps the pending consolidation queue, entry for entry. -/
+/-- The PQ upgrade consumes the entire pending queue, including skipped entries. -/
 theorem upgradeToPq_pendingConsolidations {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    (post.pendingConsolidations (by decide)).data =
-      (pre.pendingConsolidations (by decide)).data :=
+    (post.pendingConsolidations (by decide)).data = #[] :=
   (upgradeToPq_pendingQueues ok).2
-
-/-- A validator without a registration is in no pair that the upgrade selects. -/
-private theorem not_mem_getConsolidationTargets {pre : BeaconState preset .hegota}
-    {x : ValidatorIndex}
-    (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
-    ∀ e ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre), x ≠ e.1 ∧ x ≠ e.2 := by
-  -- Both ends of a selected pair own a registration that survives the finality filter.
-  have owners := getConsolidationTargets_valid
-    (s := removeUnfinalizedRegistrations pre)
-    (xs := ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
-      (by decide)).data.toList.map (·.validatorIndex))
-    (fun r member => List.mem_map_of_mem (Array.mem_toList_iff.mpr member))
-  intro e member
-  obtain ⟨source, target, -⟩ := owners e member
-  have away : ∀ i ∈ ((removeUnfinalizedRegistrations pre).validatorPqRegistrations
-      (by decide)).data.toList.map (·.validatorIndex), x ≠ i := by
-    intro i named
-    obtain ⟨r, inside, rfl⟩ := List.mem_map.mp named
-    have stored : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
-      simp only [Array.mem_toList_iff, Array.mem_filter] at inside
-      exact inside.1
-    exact fun same => unregistered r stored same.symm
-  exact ⟨away _ source, away _ target⟩
-
-/-- The merge keeps the effective balance and the slashed flag of an unregistered validator.
--/
-private theorem mergeConsolidationRegistrations_validator {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
-    {x : ValidatorIndex}
-    (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
-    (merged.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) =
-      (pre.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) := by
-  have outside := fun e member => not_mem_getConsolidationTargets unregistered e
-    ((appliedConsolidations_sublist _).subset member)
-  refine (mergeConsolidationRegistrations_invariant (pre := removeUnfinalizedRegistrations pre)
-    (fun b => (b.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)) =
-      (pre.validators.data[x.toNat]?).map (fun w => (w.effectiveBalance, w.slashed)))
-    (fun _ i v w _ _ held vOk set written => ?_) ?_ rfl ok).1
-  · -- A write at `x` only clears a stored cap, since `x` holds no self-registration.
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    by_cases here : i.toNat = x.toNat
-    · have vRead := getValidator_eq_ok_iff.mp vOk
-      rw [here] at vRead
-      obtain ⟨-, -, r, member, named⟩ := written
-      rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at member
-      have stored : r ∈ (pre.validatorPqRegistrations (by decide)).data := by
-        have := member.1
-        simp only [Array.mem_filter] at this
-        exact this.1
-      exact absurd (named.trans (UInt64.toNat_inj.mp here)) (unregistered r stored)
-    · simpa [BeaconState.putValidator, here] using held
-  · -- Each transfer writes its source's record, which is not `x`.
-    intro _ source target _ _ _ _ _ _ member _ held inc dec _ _ _ set
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    unfold decreaseBalance at dec
-    simp only [bind_ok_iff] at dec
-    obtain ⟨_, -, set2⟩ := dec
-    obtain ⟨_, rfl⟩ := setBalance_ok set2
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-    have apart : source.toNat ≠ x.toNat := fun same =>
-      (outside (source, target) (mem_appliedConsolidations_of_transfer member)).1
-        (UInt64.toNat_inj.mp same).symm
-    simpa [BeaconState.putValidator, BeaconState.putBalance, apart] using held
-
-/-- After the filters, a validator without a registration is neither registered nor moved. -/
-private theorem registeredAt_movedAt_of_unregistered {pre : BeaconState preset .hegota}
-    {x : ValidatorIndex}
-    (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x) :
-    registeredAt pre x.toNat = false ∧ movedAt pre x.toNat = false := by
-  constructor
-  · rw [Bool.eq_false_iff]
-    intro registered
-    rw [registeredAt, ← upgradePqDataMap_contains, Std.TreeMap.contains_eq_isSome_getElem?,
-      upgradePqDataMap_getElem?, upgradePqData, Option.isSome_map,
-      Option.isSome_iff_exists] at registered
-    obtain ⟨t, found⟩ := registered
-    rw [Array.findRev?_eq_find?_reverse] at found
-    have member := Array.mem_reverse.mp (Array.mem_of_find?_eq_some found)
-    have named : t.validatorIndex.toNat = x.toNat := by simpa using Array.find?_some found
-    rw [upgradeValidatorRegistrations_eq_filter, Array.mem_filter] at member
-    have stored := member.1
-    simp only [Array.mem_filter] at stored
-    exact unregistered t stored.1 (UInt64.toNat_inj.mp named)
-  · rw [Bool.eq_false_iff]
-    intro moved
-    obtain ⟨e, member, hit⟩ := movedAt_source moved
-    exact (not_mem_getConsolidationTargets unregistered e
-      ((appliedConsolidations_sublist _).subset member)).1 (UInt64.toNat_inj.mp hit).symm
-
-/-- The upgrade keeps an unregistered validator's effective balance, slashed flag and balance.
-
-It moves the withdrawable epoch of an unslashed one to at most `F + delay`.
-
-`found` assumes the index is in the registry of the Heze state `pre`. -/
-theorem upgradeToPq_source_of_unregistered {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {x : ValidatorIndex}
-    (unregistered : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ x)
-    {v : Validator} (found : pre.validators.data[x.toNat]? = some v) :
-    ∃ w, post.validators.data[x.toNat]? = some w ∧ w.effectiveBalance = v.effectiveBalance ∧
-      w.slashed = v.slashed ∧
-      w.withdrawableEpoch.toNat =
-        (if v.slashed then v.withdrawableEpoch.toNat
-        else min v.withdrawableEpoch.toNat
-          ((getCurrentEpoch pre).toNat +
-            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)) ∧
-      balanceAt post x = balanceAt pre x := by
-  obtain ⟨merged, _, merge, -, -⟩ := upgradeToPq_merged ok
-  have record := mergeConsolidationRegistrations_validator merge unregistered
-  have inRange : x.toNat < pre.validators.data.size := (Array.getElem?_eq_some_iff.mp found).1
-  have read : pre.validators.data[x.toNat] = v := by simpa [Array.getElem?_eq_getElem inRange]
-    using found
-  obtain ⟨notRegistered, notMoved⟩ := registeredAt_movedAt_of_unregistered unregistered
-  obtain ⟨w, at_post, -, withdrawable⟩ :=
-    upgradeToPq_epochs_of_unregistered ok inRange notRegistered notMoved
-  rw [read] at withdrawable
-  -- `compute_validators` keeps the effective balance and the slashed flag of the merged record.
-  have computed := upgradeToPq_validators ok merge
-  have sizes := (computeValidators_spec computed).1
-  rw [found] at record
-  obtain ⟨u, uFound, uSame⟩ : ∃ u, merged.validators.data[x.toNat]? = some u ∧
-      (u.effectiveBalance, u.slashed) = (v.effectiveBalance, v.slashed) := by
-    cases hu : merged.validators.data[x.toNat]? with
-    | none => simp [hu] at record
-    | some u => exact ⟨u, rfl, by simpa [hu] using record⟩
-  simp only [Prod.mk.injEq] at uSame
-  have inMerged : x.toNat < merged.validators.data.size := (Array.getElem?_eq_some_iff.mp uFound).1
-  obtain ⟨-, effective, slashed⟩ :=
-    computeValidators_kept computed x.toNat inMerged (sizes ▸ inMerged)
-  have mergedRead : merged.validators.data[x.toNat] = u := by
-    simpa [Array.getElem?_eq_getElem inMerged] using uFound
-  have postRead : post.validators.data[x.toNat] = w := by
-    simpa [Array.getElem?_eq_getElem (sizes ▸ inMerged : x.toNat < post.validators.data.size)]
-      using at_post
-  rw [mergedRead, postRead, uSame.1] at effective
-  rw [mergedRead, postRead, uSame.2] at slashed
-  refine ⟨w, at_post, effective, slashed, withdrawable, ?_⟩
-  -- The balance: the transfers touch no pair with `x`, and the upgrade carries the merged balances.
-  have balances := upgradeToPq_balances ok merge
-  have moved := balanceOf_mergeConsolidationRegistrations merge
-  have kept : balanceOf merged x = balanceOf pre x := by
-    rw [moved, foldl_transfer_unrelated fun e member =>
-      not_mem_getConsolidationTargets unregistered (e.1, e.2.1)
-        ((appliedConsolidations_sublist _).subset (by
-          rw [← map_fst_transferEvents]; exact List.mem_map_of_mem member))]
-    rfl
-  simpa [balanceAt, balanceOf, balances] using kept
-
-/-- The Carry statement at the upgrade: the queue stays, and each pending source keeps its record.
-
-Carry takes `QueueHolds pre` for an arbitrary Heze state.
-
-For a reached state, `Run.queueHolds` supplies it from an initial queue invariant.
-
-That also needs a positive withdrawal delay.
-
-No cap applies to the source: its balance and effective balance are those of `pre`. -/
-theorem upgradeToPq_carry {config : Config} {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (holds : QueueHolds pre (by decide)) {p : PendingConsolidation}
-    (queued : p ∈ pendingQueue pre (by decide)) {v : Validator}
-    (found : pre.validators.data[p.sourceIndex.toNat]? = some v) :
-    (post.pendingConsolidations (by decide)).data = (pre.pendingConsolidations (by decide)).data ∧
-      ∃ w, post.validators.data[p.sourceIndex.toNat]? = some w ∧
-        w.effectiveBalance = v.effectiveBalance ∧ w.slashed = v.slashed ∧
-        w.withdrawableEpoch.toNat =
-          (if v.slashed then v.withdrawableEpoch.toNat
-          else min v.withdrawableEpoch.toNat
-            ((getCurrentEpoch pre).toNat +
-              config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)) ∧
-        balanceAt post p.sourceIndex = balanceAt pre p.sourceIndex :=
-  ⟨upgradeToPq_pendingConsolidations ok, upgradeToPq_source_of_unregistered ok
-    (fun _ stored => holds.source_unregistered queued stored) found⟩
-
 /-! ## The pass over the queue -/
 
 /-- A slashed source at the head is read and dropped: the pass goes on with the rest. -/

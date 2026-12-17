@@ -180,11 +180,9 @@ theorem PqUpgradeReady.of_keyOnly {pre m : BeaconState preset .hegota}
   intro offset within
   obtain ⟨indices, distinct, enough, each⟩ := witness offset within
   refine ⟨indices, distinct, enough, fun i listed => ?_⟩
-  obtain ⟨v, found, ⟨r, member, named⟩, keyOnly, unslashed, active⟩ := each i listed
+  obtain ⟨v, found, ⟨r, member, named⟩, - , unslashed, active⟩ := each i listed
   obtain ⟨w, wFound, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
-  obtain ⟨w', wFound', exit⟩ :=
-    mergeConsolidationRegistrations_exit_of_keyOnly merge keyOnly v found
-  obtain rfl := Option.some.inj (wFound.symm.trans wFound')
+  have exit := keep.2.2.2.2.2.1.1
   refine ⟨w, wFound, ?_, keep.2.1.trans unslashed, ?_⟩
   · -- The merge keeps the registrations.
     have kept : r ∈ upgradeValidatorRegistrations m := by

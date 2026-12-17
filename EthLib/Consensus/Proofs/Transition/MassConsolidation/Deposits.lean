@@ -1,8 +1,8 @@
 module
 
-public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Selection
+public import EthLib.Consensus.Proofs.Transition.MassConsolidation.Exit
 public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
-import Mathlib.Data.List.Nodup
+import Std.Data.TreeMap.Lemmas
 
 /-!
 # The pending deposits and queues of the PQ upgrade
@@ -13,7 +13,7 @@ It drops a deposit for no validator that names an XMSS key, as at 9b46ad6ce (for
 
 d6491af02 (fork.md:373–404) keeps that deposit; this branch follows pq-ring's port of 9b46ad6ce.
 
-The upgrade copies the partial-withdrawal and consolidation queues (fork.md:567–569).
+The upgrade keeps pending partial withdrawals and clears pending consolidations.
 
 After the upgrade, applying a rewritten deposit is a checked raise of its first holder's balance.
 
@@ -104,20 +104,20 @@ private theorem merge_pendingQueues {s merged : BeaconState preset .hegota}
       obtain ⟨_, rfl⟩ := setValidator_ok set
       exact held) zero.1 firstFold).1
   -- A step of the third loop writes one validator.
-  refine (raiseThresholds_invariant zero.2.2 Q ?_ one secondFold).1
+  refine (raiseThresholds_invariant zero.2.2 (applied_fit ok credsOk firstFold)
+    Q ?_ one secondFold).1
   intro b i v w b' _ held _ set _
   obtain ⟨_, rfl⟩ := setValidator_ok set
   exact held
 
-/-- The merged upgrade copies the partial-withdrawal and consolidation queues. -/
+/-- The merged upgrade keeps pending partial withdrawals and clears pending consolidations. -/
 private theorem upgradeToPqMerged_pendingQueues {config : Config}
     {sweepThresholds : Std.TreeMap Nat Gwei}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPqMerged config sweepThresholds pre = .ok post) :
     (post.pendingPartialWithdrawals (by decide)).data =
         (pre.pendingPartialWithdrawals (by decide)).data ∧
-      (post.pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data := by
+      (post.pendingConsolidations (by decide)).data = #[] := by
   -- The redraw after the lookahead writes only the PTC window.
   unfold upgradeToPqMerged at ok
   simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at ok
@@ -129,10 +129,11 @@ private theorem upgradeToPqMerged_pendingQueues {config : Config}
   dsimp only at ok
   split at ok
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
   simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
   split at ok
   · cases ok
   simp only [Except.ok.injEq] at ok
@@ -267,42 +268,21 @@ private theorem eq_with_pubkey {after deposit : PendingDeposit} {key : BLSPubkey
   obtain ⟨-, rfl, rfl, rfl, rfl⟩ := fields
   exact ⟨named, rfl, rfl, rfl, rfl⟩
 
-/-- With distinct owners, two stored entries of one validator index are the same entry. -/
-private theorem eq_of_owner {s : BeaconState preset .hegota}
-    (owners : OwnersDistinct s (by decide)) {r t : ValidatorPQRegistration}
-    (rIn : r ∈ (s.validatorPqRegistrations (by decide)).data)
-    (tIn : t ∈ (s.validatorPqRegistrations (by decide)).data)
-    (same : r.validatorIndex = t.validatorIndex) : r = t :=
-  List.inj_on_of_nodup_map owners (Array.mem_toList_iff.mpr rIn) (Array.mem_toList_iff.mpr tIn)
-    same
-
-/-- With distinct owners, a selected source has no PQ data after the merge. -/
+/-- A registered source owns its consolidation entry; a queued source owns no entry. -/
 private theorem upgradePqData_source {pre merged : BeaconState preset .hegota}
     (owners : OwnersDistinct pre (by decide))
+    (excluded : ∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ q.sourceIndex)
     (merge : mergeConsolidationRegistrations (removeUnfinalizedRegistrations pre) = .ok merged)
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre)) :
     upgradePqData merged source.toNat = none := by
-  obtain ⟨r, rIn, entry, rSource, -⟩ := getConsolidationTargets_mem rfl _ selected
-  cases found : upgradePqData merged source.toNat with
+  have absent := registeredAt_eq_false_of_source owners excluded selected
+  rw [registeredAt, ← pqRegisteredIndices_eq_of_merge merge, ← upgradePqDataMap_contains,
+    Std.TreeMap.contains_eq_isSome_getElem?, upgradePqDataMap_getElem?] at absent
+  cases h : upgradePqData merged source.toNat with
   | none => rfl
-  | some data =>
-    exfalso
-    unfold upgradePqData at found
-    obtain ⟨t, hit, -⟩ := Option.map_eq_some_iff.mp found
-    rw [Array.findRev?_eq_find?_reverse] at hit
-    have tIn := Array.mem_reverse.mp (Array.mem_of_find?_eq_some hit)
-    have named : t.validatorIndex.toNat = source.toNat := by simpa using Array.find?_some hit
-    rw [upgradeValidatorRegistrations_merge merge, upgradeValidatorRegistrations_eq_filter,
-      Array.mem_filter] at tIn
-    obtain ⟨stored, keep⟩ := tIn
-    simp only [Bool.and_eq_true, Bool.not_eq_true'] at keep
-    -- The source owns its consolidation entry, so that entry is `t`, which is no entry.
-    have same := eq_of_owner (ownersDistinct_removeUnfinalizedRegistrations owners) rIn stored
-      (rSource.trans (UInt64.toNat_inj.mp named).symm)
-    subst same
-    rw [entry] at keep
-    exact Bool.noConfusion keep.1
+  | some _ => simp [h] at absent
 
 /-- A selected source's pending deposit names the source's derived key after a successful upgrade.
 
@@ -310,7 +290,7 @@ The deposit after it is in the queue after the upgrade.
 
 The source is that of a pair of `getConsolidationTargets`, applied or skipped.
 
-`owners` (distinct owners of the registrations) rules out a self-registration of the source.
+Distinct owners and queue exclusion rule out a self-registration of the source.
 
 So the upgrade's PQ data of the source is none whether its pair applies or not.
 
@@ -322,6 +302,8 @@ An applied source holds it too, since moving its balance writes no key.
 theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide)) {source target : ValidatorIndex}
+    (excluded : ∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ q.sourceIndex)
     (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
     {deposit : PendingDeposit} (queued : deposit ∈ (pre.pendingDeposits (by decide)).data)
     (first : pre.validators.data.findIdx? (·.pubkey == deposit.pubkey) = some source.toNat) :
@@ -347,7 +329,7 @@ theorem upgradeToPq_pendingDeposit_of_moved {config : Config} {pre : BeaconState
     (Option.some.inj ((Array.getElem?_eq_getElem inMid).symm.trans read)).symm
   have keyAfter : w.pubkey = requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) := by
     rw [wEq, eq, upgradeSweepThreshold_pubkey,
-      upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey,
+      upgradePqData_source owners excluded merge selected, upgradePqKeys_none_pubkey,
       pubkey_of_upgradePqValidator step, key]
   rw [eq_with_pubkey fields (named.trans keyAfter)] at mapped found
   exact ⟨mapped, found⟩
@@ -406,6 +388,8 @@ An earlier unregistered validator holds its own derived key, from a different BL
 private theorem unique_of_moved {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
     (owners : OwnersDistinct pre (by decide))
+    (excluded : ∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ q.sourceIndex)
     (noCollision : ¬ LegacyKeyCollision (pre.validators.data.toList.map (·.pubkey)))
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
@@ -437,7 +421,7 @@ private theorem unique_of_moved {config : Config} {pre : BeaconState preset .heg
   have wKey : w.pubkey =
       requestPubkey (computeLegacyXmssPubkey pre.validators.data[source.toNat].pubkey.bytes) := by
     rw [wEq, eqS, upgradeSweepThreshold_pubkey,
-      upgradePqData_source owners merge selected, upgradePqKeys_none_pubkey, keyS]
+      upgradePqData_source owners excluded merge selected, upgradePqKeys_none_pubkey, keyS]
   rw [wKey, vEq, eqJ, upgradeSweepThreshold_pubkey] at same
   cases data : upgradePqData merged j with
   | none =>
@@ -481,6 +465,9 @@ They give the unique lookup: no earlier validator holds the source's derived key
 theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : SignatureChecks}
     {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (ok : upgradeToPq config pre = .ok post) (owners : OwnersDistinct pre (by decide))
+    (excluded : ∀ q ∈ (pre.pendingConsolidations (by decide)).data,
+      ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex ≠ q.sourceIndex)
+    (distinct : ∀ q ∈ (pre.pendingConsolidations (by decide)).data, q.sourceIndex ≠ q.targetIndex)
     (noCollision : ¬ LegacyKeyCollision (pre.validators.data.toList.map (·.pubkey)))
     {source target : ValidatorIndex}
     (selected : (source, target) ∈ getConsolidationTargets (removeUnfinalizedRegistrations pre))
@@ -492,14 +479,15 @@ theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : S
       applyPendingDeposit config checks post { deposit with
         pubkey := requestPubkey (computeLegacyXmssPubkey deposit.pubkey.bytes) } =
         liftAccessor (increaseBalance post source deposit.amount) := by
-  obtain ⟨r, -, entry, rSource, rTarget, -⟩ := getConsolidationTargets_mem rfl _ selected
   have apart : source ≠ target := by
     intro same
-    simp only [isConsolidationEntry, bne_iff_ne, ne_eq] at entry
-    exact entry (rTarget.trans (same.symm.trans rSource.symm))
-  obtain ⟨mapped, found⟩ := upgradeToPq_pendingDeposit_of_moved ok owners selected queued first
+    rcases getConsolidationTargets_mem rfl _ selected with
+      ⟨r, -, entry, rSource, rTarget, -⟩ | ⟨q, qIn, qSource, qTarget⟩
+    · exact (bne_iff_ne.mp entry) (rTarget.trans (same.symm.trans rSource.symm))
+    · exact distinct q qIn (qSource.trans (same.trans qTarget.symm))
+  obtain ⟨mapped, found⟩ := upgradeToPq_pendingDeposit_of_moved ok owners excluded selected queued first
   obtain ⟨after, mapped', -, -, -, credited⟩ := upgradeToPq_pendingDeposit_credit (checks := checks)
-    ok queued first (unique_of_moved ok owners noCollision selected first)
+    ok queued first (unique_of_moved ok owners excluded noCollision selected first)
   have same := Option.some.inj (mapped'.symm.trans mapped)
   subst same
   refine ⟨apart, found, ?_⟩
@@ -508,17 +496,16 @@ theorem upgradeToPq_pendingDeposit_credit_of_moved {config : Config} {checks : S
 
 /-! ## The other queues -/
 
-/-- A successful upgrade copies the pending partial withdrawals and consolidations, in order. -/
+/-- The upgrade keeps partial withdrawals in order and clears the consolidation queue. -/
 theorem upgradeToPq_pendingQueues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     (post.pendingPartialWithdrawals (by decide)).data =
         (pre.pendingPartialWithdrawals (by decide)).data ∧
-      (post.pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data := by
+      (post.pendingConsolidations (by decide)).data = #[] := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   have carried := upgradeToPqMerged_pendingQueues upgraded
   have kept := merge_pendingQueues merge
   -- The finality filter writes only the registrations.
-  exact ⟨carried.1.trans kept.1, carried.2.trans kept.2⟩
+  exact ⟨carried.1.trans kept.1, carried.2⟩
 
 end EthLib.Consensus.MassConsolidation.Ranked

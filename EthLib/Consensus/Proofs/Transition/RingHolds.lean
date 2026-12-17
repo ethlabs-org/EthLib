@@ -279,14 +279,8 @@ theorem RingHolds.of_upgradeToPq (three : preset.ATTESTING_SET_EPOCHS = 3)
   dsimp only at upgraded
   split at upgraded
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+  obtain ⟨_, -, _, -, sets, setsOk, _, -, _, -, rfl⟩ := upgraded
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead and the queues keep the slot and every set read.
   obtain ⟨-, slot, hold⟩ := RingHolds.of_upgradeAttestingSets three setsOk (fun _ => rfl)

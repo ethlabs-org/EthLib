@@ -539,10 +539,13 @@ theorem upgradeToPqMergedLookahead_attestingSetsWellFormed {sweepThresholds : St
   dsimp only at ok
   split at ok
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  obtain ⟨committees, committeeOk, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at committeeOk
+  subst committees
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨churn, -, ok⟩ := bind_ok_iff.mp ok
   simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
   split at ok
   · cases ok
   simp only [Except.ok.injEq] at ok
@@ -706,10 +709,13 @@ theorem upgradeToPqMergedLookahead_previousSet {sweepThresholds : Std.TreeMap Na
   dsimp only at ok
   split at ok
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at ok
+  obtain ⟨committees, committeeOk, ok⟩ := bind_ok_iff.mp ok
+  simp only [pure, Except.pure, Except.ok.injEq] at committeeOk
+  subst committees
+  obtain ⟨_, -, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨sets, setsOk, ok⟩ := bind_ok_iff.mp ok
+  obtain ⟨churn, -, ok⟩ := bind_ok_iff.mp ok
   simp only [pure, Except.pure, bind, Except.bind] at ok
-  split at ok
-  · cases ok
-  rename_i sets setsOk
   split at ok
   · cases ok
   rename_i lookahead _
@@ -717,7 +723,9 @@ theorem upgradeToPqMergedLookahead_previousSet {sweepThresholds : Std.TreeMap Na
   subst ok
   rw [liftAccessor, mapError_ok_iff] at setsOk
   rw [SetsKept.getAttestingSet_eq (SetsKept.of_eq (state := sets)
-    (after := { sets with proposerLookahead := fun _ => lookahead }))] at read
+    (after := { sets with
+      consolidationBalanceToConsume := fun _ => churn
+      proposerLookahead := fun _ => lookahead }))] at read
   exact upgradeAttestingSets_previousSet setsOk (fun _ => rfl) read
 
 /-- After every successful upgrade to PQ, a read of the epoch before it is its empty set.

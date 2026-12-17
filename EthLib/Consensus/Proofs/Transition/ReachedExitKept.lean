@@ -207,16 +207,10 @@ theorem advanceSlot_reachedExitsKept (computed : advanceSlot config checks state
   rw [run.next_toNat]
   omega
 
-/-- The upgrade to PQ sets the exit epoch of a validator to at most the current epoch.
-
-So it keeps an exit epoch that the current epoch has reached.
-
-Each registered validator must have no exit, so that the merge raises no reached exit.
-
-A consolidation source then had no exit, and a reached far exit makes the epoch the far one. -/
+/-- The PQ upgrade preserves every exit already reached, including queued sources. -/
 theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (computed : upgradeToPq config pre = .ok post)
-    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
+    (_registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     ∀ (index : Nat) (validator : Validator), pre.validators.data[index]? = some validator →
       validator.exitEpoch.toNat ≤ (getCurrentEpoch pre).toNat →
         ∃ later, post.validators.data[index]? = some later ∧
@@ -227,17 +221,8 @@ theorem upgradeToPq_reachedExitsKept {pre : BeaconState preset .hegota}
   -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
   have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
   obtain ⟨x, xFound, exits⟩ := mergeConsolidationRegistrations_exits merge
-    registered.removeUnfinalizedRegistrations index validator found
-  rw [epochEq] at exits
-  -- The merge keeps the exit: a source had the far exit, so the reached epoch is the far one.
-  have exitEq : x.exitEpoch = validator.exitEpoch := by
-    rcases exits with ⟨exit, -⟩ | ⟨far, exit, -⟩
-    · exact exit
-    · have top := (getCurrentEpoch pre).toNat_lt
-      have farNat : FAR_FUTURE_EPOCH.toNat = 2 ^ 64 - 1 := rfl
-      rw [far, farNat] at reached
-      rw [exit, far]
-      exact UInt64.toNat_inj.mp (by rw [farNat]; omega)
+    index validator found
+  have exitEq := exits.1
   obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : index < post.validators.data.size := by omega
   refine ⟨post.validators.data[index], Array.getElem?_eq_getElem outside, ?_⟩

@@ -1423,7 +1423,7 @@ private theorem upgradePqOne {epoch : Epoch} {registered : Bool} {v w : Validato
       show (if v.slashed = true then _ else _ : Epoch).toNat ≤ _
       split
       · exact old
-      · rw [wdLe unslashed]; omega
+      · rename_i capped; rw [wdLe (by simpa using capped)]; omega
 
 /-- The upgrade to PQ keeps each validator pinned.
 
@@ -1482,9 +1482,7 @@ private theorem mergeKept_eq {e : Epoch} {v m : Validator}
 
 It first merges each consolidation entry.
 
-A merged position keeps its epochs, or is a source that exits and is withdrawable at once.
-
-Such a source then exits at the PQ fork epoch, an exit PQ assigned outside the queue. -/
+Every transfer keeps the activation, exit and withdrawable epochs. -/
 private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState preset .pq}
     (due : getCurrentEpoch pre = config.PQ_FORK_EPOCH)
     (frame : UpgradeFrame config pre post) (ok : upgradeToPq config pre = .ok post) :
@@ -1515,59 +1513,20 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     obtain ⟨u, role, keys⟩ := each i insideMerged inside
     rw [mergedEpoch, read] at role
     exact ⟨_, Array.getElem_mem insidePre, m, keep, _, _, u, role, _, keys⟩
-  -- A merge source exits at the upgrade epoch, the PQ fork epoch, outside the queue.
-  have sourceUnq : ∀ {m w : Validator} {registered : Bool},
-      m.exitEpoch = getCurrentEpoch pre →
-      upgradePqValidator (getCurrentEpoch pre)
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w →
-      Unq config .pq w := by
-    intro m w registered exit one
-    refine ⟨Nat.le_refl _, .inr (.inl ?_)⟩
-    rcases upgradePqValidator_exit one with same | lowered
-    · rw [same, exit, due]
-    · rw [lowered, exit, Std.min_self, due]
-  -- Its exit is the PQ fork epoch, the current one, so it is pinned.
-  have sourcePin : ∀ {m w : Validator} {registered : Bool},
-      m.exitEpoch = getCurrentEpoch pre →
-      upgradePqValidator (getCurrentEpoch pre)
-        config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok w →
-      Pin config (getCurrentEpoch post) w := by
-    intro m w registered exit one _ _
-    have fork : w.exitEpoch = getCurrentEpoch pre := by
-      rcases upgradePqValidator_exit one with same | lowered
-      · rw [same, exit]
-      · rw [lowered, exit, Std.min_self]
-    exact ⟨by rw [epochEq, fork]; exact UInt64.le_refl _, .inl (fork.trans due)⟩
-  -- A merge source is withdrawable when it exits, so it meets the upper bound of Heze.
-  have sourceUpper : ∀ {m : Validator}, m.exitEpoch = getCurrentEpoch pre →
-      m.withdrawableEpoch = getCurrentEpoch pre → Upper config .hegota m := by
-    intro m exit withdrawable
-    refine ⟨fun far => by rw [withdrawable, ← exit, far], fun _ _ => .inl ?_⟩
-    rw [withdrawable, exit]
-    exact Nat.le_add_right _ _
   refine ⟨fun _ h w member => ?_, fun fits _ h w member => ?_, fun _ h w member => ?_,
     by rw [frame.finalized]; exact UInt64.le_refl _,
     fun _ _ => by rw [epochEq, due]; exact UInt64.le_refl _,
     fun _ h w member => ?_, fun _ h w member => ?_, fun g h w member => ?_⟩ <;>
     obtain ⟨v, old, m, keep, _, _, _, one, _, rfl⟩ := pull w member <;>
-    rcases keep.2.2.2.2.2.1 with kept | ⟨exit, withdrawable⟩
+    have kept := keep.2.2.2.2.2.1
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).1 (h v old)
-  · exact .inr (sourceUnq exit one :)
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).2.1
       (fits (by decide) (Nat.le_refl _)) (h v old)
-  · exact .inr (sourceUnq exit one :)
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).2.2.1 (h v old)
-  · exact .inr (sourceUnq exit one :)
   -- The eligibility reads the activation epochs, which the merge keeps.
-  · rw [frame.finalized]
-    refine (upgradePqOne (preset := preset) due one).2.2.2.1 _ ?_
-    obtain ⟨-, -, activation, eligibility, -⟩ := keep
-    intro assigned
-    rw [eligibility]
-    exact h v old (activation ▸ assigned)
   · rw [frame.finalized]
     refine (upgradePqOne (preset := preset) due one).2.2.2.1 _ ?_
     obtain ⟨-, -, activation, eligibility, -⟩ := keep
@@ -1576,7 +1535,6 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
     exact h v old (activation ▸ assigned)
   · rw [mergeKept_eq keep kept] at one
     exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (h v old)
-  · exact (upgradePqOne (preset := preset) due one).2.2.2.2.1 (sourceUpper exit withdrawable)
   · rw [mergeKept_eq keep kept] at one
     refine ⟨?_, fun _ => ?_⟩
     · rw [epochEq]
@@ -1588,7 +1546,6 @@ private theorem upgradePq {pre : BeaconState preset .hegota} {post : BeaconState
         apply UInt64.le_iff_toNat_le.mpr
         dsimp only at gap ⊢
         omega :)
-  · exact ⟨.inr (sourceUnq exit one :), fun _ => (sourcePin exit one :)⟩
 
 private theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}

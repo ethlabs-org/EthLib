@@ -103,7 +103,7 @@ private theorem latestBlockHeader_upgradeNext {pre : ForkedBeaconState preset}
     -- The upgrade fails if a PQ payload committee does not fit.
     split at midOk
     · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+      obtain ⟨_, -, _, -, written, writtenOk, _, -, _, -, rfl⟩ := midOk
       rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk
 

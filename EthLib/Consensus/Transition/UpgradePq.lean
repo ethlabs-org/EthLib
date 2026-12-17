@@ -1,6 +1,7 @@
 module
 
 public import EthLib.Consensus.AttestingSets
+public import EthLib.Consensus.Churn
 public import EthLib.Consensus.Transition.Upgrade
 public import EthLib.Consensus.Transition.UpgradeMerge
 public import EthLib.Consensus.DepositPubkey
@@ -76,15 +77,15 @@ def upgradePqKeys (pqData : Option (Vector UInt8 72)) (v : Validator) : Validato
 
 /-- The epochs of one validator at the PQ upgrade.
 
-PQ `compute_validators` at spec 0272625d3 assigns them (WIP mirror of pq-fast/gloas-min-ring).
-
 A registered validator is unchanged: nothing activates at the upgrade.
 
 An unregistered validator exits at the upgrade epoch at the latest.
 
 Let `D` be `UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY`.
 
-Unless it is slashed, it becomes withdrawable `D` epochs after the upgrade epoch at the latest.
+A slashed validator keeps its booked withdrawable epoch.
+
+Every other unregistered validator becomes withdrawable within `D` epochs of the upgrade.
 -/
 def upgradePqValidator (epoch withdrawabilityDelay : Epoch) (registered : Bool)
     (v : Validator) : Except TransitionError Validator := do
@@ -370,6 +371,7 @@ def upgradeToPqMergedLookahead (config : Config) (sweepThresholds : Std.TreeMap 
   let committees ← if fits : n ≤ preset.PTC_SIZE.toNat then
     pure (window.elements.map fun committee => (committee.take n).cast (Nat.min_eq_left fits))
   else liftSsz (.error (.count n preset.PTC_SIZE.toNat))
+  let earliest ← liftAccessor (liftArith (computeActivationExitEpoch preset (getCurrentEpoch pre)))
   let post : BeaconState preset .pq := {
     genesisTime := pre.genesisTime
     genesisValidatorsRoot := pre.genesisValidatorsRoot
@@ -406,12 +408,12 @@ def upgradeToPqMergedLookahead (config : Config) (sweepThresholds : Std.TreeMap 
     depositBalanceToConsume := fun _ => pre.depositBalanceToConsume (by decide)
     exitBalanceToConsume := fun _ => pre.exitBalanceToConsume (by decide)
     earliestExitEpoch := fun _ => pre.earliestExitEpoch (by decide)
-    consolidationBalanceToConsume := fun _ => pre.consolidationBalanceToConsume (by decide)
-    earliestConsolidationEpoch := fun _ => pre.earliestConsolidationEpoch (by decide)
+    consolidationBalanceToConsume := fun _ => 0
+    earliestConsolidationEpoch := fun _ => earliest
     pendingDeposits := fun _ =>
       ⟨computePendingDepositsWith data pre, fun before => absurd before (by decide)⟩
     pendingPartialWithdrawals := fun _ => carryList (by decide) (pre.pendingPartialWithdrawals (by decide))
-    pendingConsolidations := fun _ => carryList (by decide) (pre.pendingConsolidations (by decide))
+    pendingConsolidations := fun _ => ⟨#[], fun h => absurd h (by decide)⟩
     -- The lookahead is drawn below, on the upgraded registry.
     proposerLookahead := fun _ => Vector.replicate _ 0
     builders := fun _ => builders
@@ -432,6 +434,8 @@ def upgradeToPqMergedLookahead (config : Config) (sweepThresholds : Std.TreeMap 
     attestingSets := fun _ => Vector.replicate _ default
     coreEntryBalance := fun _ => 0 }
   let post ← liftAccessor (upgradeAttestingSets config post)
+  let churn ← liftAccessor (getConsolidationChurnLimit config post)
+  let post := { post with consolidationBalanceToConsume := fun _ => churn }
   -- The proposers of the upgrade epoch and of the lookahead, with the seeds of the Heze state.
   let lookahead ← liftAccessor (initializeProposerLookahead post)
   return { post with proposerLookahead := fun _ => lookahead }

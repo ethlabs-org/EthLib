@@ -415,7 +415,8 @@ theorem mem_pqRegisteredIndices {pre : BeaconState preset .hegota} {index : Nat}
   rcases mem_foldl_insert (fun r : ValidatorPQRegistration => r.validatorIndex.toNat) _ ∅ index
     held with empty | ⟨r, listed, rfl⟩
   · simp at empty
-  · exact ⟨r, (Array.mem_filter.mp (Array.mem_toList_iff.mp listed)).1, rfl⟩
+  · rw [upgradeValidatorRegistrations_eq_filter] at listed
+    exact ⟨r, (Array.mem_filter.mp (Array.mem_toList_iff.mp listed)).1, rfl⟩
 
 /-- The registered branch of PQ `compute_validators`, at spec 0272625d3.
 

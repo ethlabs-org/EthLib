@@ -1695,218 +1695,34 @@ theorem pqRegisteredIndices_named {pre : BeaconState preset .hegota} {i : Nat}
   · simp at empty
   · exact ⟨r, Array.mem_def.mpr mem, named⟩
 
-private theorem toNat_min (a b : UInt64) : (min a b).toNat = min a.toNat b.toNat := by
-  rw [UInt64.min_def]
-  split
-  · have := UInt64.le_iff_toNat_le.mp ‹_›
-    omega
-  · have := UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp ‹_›)
-    omega
-
-/-- At the PQ upgrade, an unregistered validator exits by the upgrade epoch.
-
-It keeps its activation and its slashed flag.
-
-If it is unslashed, it withdraws by the given delay after the upgrade epoch, or earlier. -/
-private theorem upgradePqValidator_assigned {epoch delay : Epoch} {v w : Validator}
-    (ok : upgradePqValidator epoch delay false v = .ok w) :
-    w.activationEpoch = v.activationEpoch ∧ w.slashed = v.slashed ∧
-      w.exitEpoch.toNat = min v.exitEpoch.toNat epoch.toNat ∧
-      (v.slashed = true → w.withdrawableEpoch = v.withdrawableEpoch) ∧
-      (v.slashed = false → w.withdrawableEpoch.toNat =
-        min (epoch.toNat + delay.toNat) v.withdrawableEpoch.toNat) := by
-  unfold upgradePqValidator at ok
-  cases slashed : v.slashed
-  · cases added : Uint64.addChecked epoch delay with
-    | error =>
-      simp [slashed, added, liftArith, liftAccessor, Except.mapError, bind, Except.bind] at ok
-    | ok late =>
-      simp [slashed, added, liftArith, liftAccessor, Except.mapError, bind, Except.bind,
-        pure, Except.pure] at ok
-      subst ok
-      have sum := (Uint64.addChecked_ok_iff.mp added).2
-      refine ⟨rfl, by simp, toNat_min _ _, fun flagged => by simp at flagged, fun _ => ?_⟩
-      simp only [toNat_min, sum, Nat.min_comm]
-  · simp [slashed, bind, Except.bind, pure, Except.pure] at ok
-    subst ok
-    exact ⟨rfl, by simp, toNat_min _ _, fun _ => rfl, fun flagged => by simp at flagged⟩
-
-/-- Each pending consolidation names a source with an exit. -/
 private def SourcesExited {f : Fork} (s : BeaconState preset f) : Prop :=
   ∀ electra : .pectra ≤ f, ∀ c ∈ (s.pendingConsolidations electra).data.toList,
     ∃ v, s.validators.data[c.sourceIndex.toNat]? = some v ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH
 
-/-- The PQ upgrade moves the pending consolidations to new targets, or keeps them.
-
-The merge of the consolidation entries moves a consolidation into a merged source to its target.
-
-That is `retarget_pending_operations` (fork.md :163–175 at 3d396fa7a).
-
-The target is in the registry and holds a registration before the upgrade.
-
-The upgrade keeps the slot and the size of the registry. -/
-private theorem upgradeToPq_queue {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    ∃ g : ValidatorIndex → ValidatorIndex,
-      (post.pendingConsolidations (by decide)).data =
-        (pre.pendingConsolidations (by decide)).data.map
-          (fun c => { c with targetIndex := g c.targetIndex }) ∧
-      (∀ i, g i = i ∨ ((g i).toNat < pre.validators.data.size ∧
-        ∃ r ∈ (pre.validatorPqRegistrations (by decide)).data, r.validatorIndex = g i)) ∧
-      post.slot = pre.slot ∧ post.validators.data.size = pre.validators.data.size := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  obtain ⟨g, queue, moved⟩ := mergeConsolidationRegistrations_retarget merge
-  have slot : mid.slot = pre.slot := (upgradeToPqMerged_builderFields upgraded).1.trans
-    (mergeConsolidationRegistrations_frame merge).1
-  -- A registration that the filter of the upgrade keeps is a registration of `pre`.
-  refine ⟨g, ?_, fun i => (moved i).imp_right fun ⟨inside, r, member, named⟩ =>
-    ⟨inside, r, (Array.mem_filter.mp member).1, named⟩, ?_, upgradeToPq_validators_size ok⟩
-  · rw [← queue]
-    subst midPost
-    replace upgraded := upgradeToPqMerged_redraw upgraded
-    obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-    unfold upgradeToPqMergedLookahead at upgraded
-    obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-    dsimp only at upgraded
-    split at upgraded
-    case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
-    rw [liftAccessor, mapError_ok_iff] at setsOk
-    rw [upgradeAttestingSets_frame setsOk]
-    rfl
-  · subst midPost
-    exact slot
-
-/-- The PQ upgrade carries the earliest consolidation epoch.
-
-Since spec 1747ff569 it carries both departure queues, and restarts neither.
-
-The merge writes neither queue epoch. -/
-private theorem upgradeToPq_earliestConsolidation {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
-    post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
-  obtain ⟨merged, mid, merge, upgraded, midPost⟩ := upgradeToPq_merged ok
-  subst midPost
-  obtain ⟨_, _, _, _, _, shape⟩ := mergeConsolidationRegistrations_shape merge
-  replace upgraded := upgradeToPqMerged_redraw upgraded
-  obtain ⟨_, _, upgraded, -, rfl⟩ := upgraded
-  unfold upgradeToPqMergedLookahead at upgraded
-  obtain ⟨validators, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨payments, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  obtain ⟨withdrawals, -, upgraded⟩ := bind_ok_iff.mp upgraded
-  dsimp only at upgraded
-  split at upgraded
-  case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  simp only [Except.ok.injEq] at upgraded
-  subst upgraded
-  rw [liftAccessor, mapError_ok_iff] at setsOk
-  rw [upgradeAttestingSets_frame setsOk, shape]
-
-/-- Assume eligible registrations.
-
-Then the PQ upgrade keeps the activation and the flag of a validator with an exit.
-
-Its exit moves to the upgrade epoch at the latest.
-
-If it is unslashed, its withdrawable epoch moves to a cap at the latest.
-
-The cap is the unregistered delay after the upgrade epoch.
-
-The merge leaves it alone: a registered validator has no exit. -/
+/-- The merge preserves the activity interval. Key conversion can only lower the exit. -/
 private theorem upgradeToPq_exited {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (eligible : RegisteredValidatorsEligible pre (by decide)) {i : Nat} {v : Validator}
-    (found : pre.validators.data[i]? = some v) (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
+    {i : Nat} {v : Validator} (found : pre.validators.data[i]? = some v) :
     ∃ w, post.validators.data[i]? = some w ∧
       w.activationEpoch = v.activationEpoch ∧ w.slashed = v.slashed ∧
-      w.exitEpoch.toNat = min v.exitEpoch.toNat (getCurrentEpoch pre).toNat ∧
-      (v.slashed = true → w.withdrawableEpoch = v.withdrawableEpoch) ∧
-      (v.slashed = false → w.withdrawableEpoch.toNat =
-        min ((getCurrentEpoch pre).toNat +
-          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-          v.withdrawableEpoch.toNat) := by
+      w.exitEpoch.toNat ≤ v.exitEpoch.toNat := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
-  obtain ⟨size, spec⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
+  obtain ⟨size, each⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   obtain ⟨x, atMerged, keep⟩ := (mergeConsolidationRegistrations_positions merge).2.2 i v found
-  -- The filter of the upgrade keeps the slot, so the epoch, and each registration it keeps.
-  have epochEq : getCurrentEpoch (removeUnfinalizedRegistrations pre) = getCurrentEpoch pre := rfl
-  have filtered := eligible.eligible.removeUnfinalizedRegistrations
-  obtain ⟨x', atMerged', exits⟩ := mergeConsolidationRegistrations_exits merge filtered i v found
-  obtain rfl : x' = x := Option.some.inj (atMerged'.symm.trans atMerged)
-  have kept : x'.exitEpoch = v.exitEpoch ∧ x'.withdrawableEpoch = v.withdrawableEpoch :=
-    exits.resolve_right fun moved => assigned moved.1
-  have inMerged := (Array.getElem?_eq_some_iff.mp atMerged).1
-  have inPost : i < post.validators.data.size := by rw [size]; exact inMerged
-  -- A registration of the merged state was one before it, whose validator has no exit.
-  have unregistered : (pqRegisteredIndices merged).contains i = false := by
-    cases registered : (pqRegisteredIndices merged).contains i
-    · rfl
-    · obtain ⟨r, member, named⟩ := pqRegisteredIndices_named registered
-      obtain ⟨u, read, far, -⟩ :=
-        filtered r (mergeConsolidationRegistrations_registrations merge r
-          (Array.mem_filter.mp member).1)
-      rw [named, found] at read
-      cases read
-      exact absurd far assigned
-  have computed := computeValidators_step (upgradeToPq_validators ok merge) i inMerged inPost
-  rw [unregistered, (Array.getElem?_eq_some_iff.mp atMerged).2,
-    mergeConsolidationRegistrations_epoch merge, epochEq] at computed
-  obtain ⟨activation, flag, exit, slashed, unslashed⟩ := upgradePqValidator_assigned computed
-  simp only [upgradeSweepThreshold_activationEpoch, upgradeSweepThreshold_slashed,
-    upgradeSweepThreshold_exitEpoch, upgradeSweepThreshold_withdrawableEpoch,
-    upgradePqKeys_activationEpoch,
-    upgradePqKeys_slashed, upgradePqKeys_exitEpoch,
-    upgradePqKeys_withdrawableEpoch] at activation flag exit slashed unslashed
-  refine ⟨_, Array.getElem?_eq_getElem inPost, activation.trans keep.2.2.1, flag.trans keep.2.1,
-    by rw [exit, kept.1], fun flagged => ?_, fun flagged => ?_⟩
-  · rw [slashed (keep.2.1.trans flagged), kept.2]
-  · rw [unslashed (keep.2.1.trans flagged), kept.2]
-
-/-- With eligible registrations, the PQ upgrade keeps each pending consolidation apart.
-
-A moved consolidation names a registered target, which has no exit, and a source with one. -/
-private theorem upgradeToPq_apart {pre : BeaconState preset .hegota}
-    {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (eligible : RegisteredValidatorsEligible pre (by decide)) (apart : PendingApart pre)
-    (exited : SourcesExited pre) : PendingApart post ∧ PendingSources post := by
-  obtain ⟨g, queue, moved, -, size⟩ := upgradeToPq_queue ok
-  have list : ∀ electra : .pectra ≤ Fork.pq, (post.pendingConsolidations electra).data.toList =
-      (pre.pendingConsolidations (by decide)).data.toList.map
-        (fun c => { c with targetIndex := g c.targetIndex }) :=
-    fun _ => by rw [← Array.toList_map]; exact congrArg Array.toList queue
-  refine ⟨fun electra c member => ?_, fun electra c member => ?_⟩
-  · rw [list electra] at member
-    obtain ⟨c, mem, rfl⟩ := List.mem_map.mp member
-    obtain ⟨distinct, inside⟩ := apart (by decide) c mem
-    rcases moved c.targetIndex with same | ⟨within, r, registered, named⟩
-    · exact ⟨by simpa [same] using distinct, by simpa [same, size] using inside⟩
-    · refine ⟨fun equal => ?_, by rw [size]; exact within⟩
-      obtain ⟨v, found, assigned⟩ := exited (by decide) c mem
-      obtain ⟨u, read, far, -⟩ := eligible.eligible r registered
-      dsimp only at equal
-      rw [named, ← equal, found] at read
-      cases read
-      exact assigned far
-  · rw [list electra] at member
-    obtain ⟨c, mem, rfl⟩ := List.mem_map.mp member
-    obtain ⟨v, found, -⟩ := exited (by decide) c mem
-    rw [size]
-    exact (Array.getElem?_eq_some_iff.mp found).1
+  obtain ⟨inside, rfl⟩ := Array.getElem?_eq_some_iff.mp atMerged
+  have outside : i < post.validators.data.size := size ▸ inside
+  obtain ⟨w, step, keys⟩ := each i inside outside
+  refine ⟨_, Array.getElem?_eq_getElem outside, ?_, ?_, ?_⟩ <;>
+    rw [keys]
+  · rw [upgradeSweepThreshold_activationEpoch, upgradePqKeys_activationEpoch,
+      upgradePqValidator_activationEpoch step, keep.2.2.1]
+  · rw [upgradeSweepThreshold_slashed, upgradePqKeys_slashed, upgradePqValidator_eq step]
+    split <;> exact keep.2.1
+  · rw [upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch]
+    rcases upgradePqValidator_exit step with same | lowered
+    · rw [same, keep.2.2.2.2.2.1.1]; exact Nat.le_refl _
+    · rw [lowered, keep.2.2.2.2.2.1.1, ← UInt64.le_iff_toNat_le]
+      exact Std.min_le_left
 
 /-- The upgrade to PQ starts from Heze and ends at PQ. -/
 private theorem upgradeNext_pq_cases {pre : ForkedBeaconState preset}
@@ -2381,153 +2197,26 @@ private theorem advance
   simp only [slot, sum]
   exact Nat.div_le_div_right (Nat.le_succ _)
 
-/-- Assume no pending source is registered.
-
-Then the PQ upgrade keeps the order of exits and the invariant.
-
-A registered validator has no exit, and a pending source has one.
-
-So the merge leaves each source alone, and the upgrade treats it as unregistered.
-
-Its exit moves to the upgrade epoch at the latest.
-
-The move keeps the order of exits.
-
-Its new exit stays below the carried earliest consolidation epoch.
-
-An unslashed source withdraws by the unregistered delay after the upgrade epoch, or earlier.
-
-With that delay at least the withdrawal delay, it withdraws no sooner after its new exit.
-
-The delay is positive, so the source still withdraws after `bound`.
-
-Each withdrawal only moves earlier, to the same cap for every unslashed source.
-
-So the sources keep withdrawing in the order of the queue.
-
-So they also withdraw by the carried earliest epoch plus the delay. -/
+/-- The PQ upgrade clears the queue, so the order and separation hold immediately. -/
 private theorem upgradeToPq_ordered {heze : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config heze = .ok post)
-    (holds : PendingConsolidationsOrdered config bound heze ∧ PendingApart heze)
-    (eligible : RegisteredValidatorsEligible heze (by decide))
-    (aligned : bound ≤ (getCurrentEpoch heze).toNat)
-    (delays : config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-      config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-    (positive : 0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat) :
+    (_holds : PendingConsolidationsOrdered config bound heze ∧ PendingApart heze)
+    (_eligible : RegisteredValidatorsEligible heze (by decide)) :
     PendingConsolidationsOrdered config bound post ∧ PendingApart post := by
-  obtain ⟨g, queue, -, slot, -⟩ := upgradeToPq_queue ok
-  have earliest := upgradeToPq_earliestConsolidation ok
-  let move := fun c : PendingConsolidation => { c with targetIndex := g c.targetIndex }
-  have list : ∀ electra : .pectra ≤ Fork.pq, (post.pendingConsolidations electra).data.toList =
-      (heze.pendingConsolidations (by decide)).data.toList.map move :=
-    fun _ => by rw [← Array.toList_map]; exact congrArg Array.toList queue
-  have epoch : getCurrentEpoch post = getCurrentEpoch heze := by
-    simp only [getCurrentEpoch, slot]
-  -- Each pending source keeps its activation and flag, and its epochs move as above.
-  have read : ∀ c ∈ (heze.pendingConsolidations (by decide)).data.toList, ∀ w,
-      post.validators.data[c.sourceIndex.toNat]? = some w → ∃ v,
-      heze.validators.data[c.sourceIndex.toNat]? = some v ∧
-      v.activationEpoch ≤ getCurrentEpoch heze ∧
-      v.exitEpoch.toNat + config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
-        v.withdrawableEpoch.toNat ∧ v.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      w.activationEpoch = v.activationEpoch ∧ w.slashed = v.slashed ∧
-      w.exitEpoch.toNat = min v.exitEpoch.toNat (getCurrentEpoch heze).toNat ∧
-      (v.slashed = true → w.withdrawableEpoch = v.withdrawableEpoch) ∧
-      (v.slashed = false → w.withdrawableEpoch.toNat =
-        min ((getCurrentEpoch heze).toNat +
-          config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
-          v.withdrawableEpoch.toNat) := by
-    intro c mem w now
-    obtain ⟨v, found, active, lower, assigned⟩ := (holds.1.1 (by decide)).2 c mem
-    obtain ⟨w', now', rest⟩ := upgradeToPq_exited ok eligible found assigned
-    obtain rfl := Option.some.inj (now'.symm.trans now)
-    exact ⟨v, found, active, lower, assigned, rest⟩
-  have exited : SourcesExited heze := fun electra c mem => by
-    obtain ⟨v, found, -, -, assigned⟩ := (holds.1.1 electra).2 c mem
-    exact ⟨v, found, assigned⟩
-  obtain ⟨sorted, sources, withdrawOrder, capped⟩ := holds.1.2 (by decide)
-  refine ⟨⟨fun electra => ?_, fun electra => ?_⟩,
-    (upgradeToPq_apart ok eligible holds.2 exited).1⟩
-  · -- The invariant: the queue keeps its sources, and each keeps a delayed withdrawal.
-    obtain ⟨unique, -⟩ := holds.1.1 (by decide)
-    rw [list electra, List.map_map]
-    refine ⟨unique, fun c member => ?_⟩
-    obtain ⟨c, mem, rfl⟩ := List.mem_map.mp member
-    obtain ⟨v, found, -, -, assigned⟩ := (holds.1.1 (by decide)).2 c mem
-    obtain ⟨w, now, -⟩ := upgradeToPq_exited ok eligible found assigned
-    obtain ⟨v', found', active, lower, -, activation, -, exit, slashed, unslashed⟩ :=
-      read c mem w now
-    obtain rfl := Option.some.inj (found.symm.trans found')
-    refine ⟨w, now, by rw [activation, epoch]; exact active, ?_, fun reached => ?_⟩
-    · cases flagged : v.slashed
-      · have := unslashed flagged
-        omega
-      · rw [slashed flagged]
-        omega
-    · have distinct : v.exitEpoch.toNat ≠ FAR_FUTURE_EPOCH.toNat :=
-        fun same => assigned (UInt64.toNat_inj.mp same)
-      have bounded := v.exitEpoch.toNat_lt
-      have farNat : FAR_FUTURE_EPOCH.toNat = 18446744073709551615 := rfl
-      rw [reached] at exit
-      omega
-  · unfold PendingWithdrawOrdered
-    rw [list electra, earliest]
-    refine ⟨List.pairwise_map.mpr (sorted.imp_of_mem
-      fun memA memB order v' w' readA readB => ?_), fun c member w now => ?_,
-      List.pairwise_map.mpr (withdrawOrder.imp_of_mem
-        fun memA memB order v' w' readA readB unslashedA => ?_),
-      fun c member w now unslashedW => ?_⟩
-    · -- Each exit moves to the upgrade epoch at the latest, which keeps their order.
-      obtain ⟨v, foundA, -, -, -, -, -, exitA, -⟩ := read _ memA v' readA
-      obtain ⟨w, foundB, -, -, -, -, -, exitB, -⟩ := read _ memB w' readB
-      have := UInt64.le_iff_toNat_le.mp (order v w foundA foundB)
-      apply UInt64.le_iff_toNat_le.mpr
-      omega
-    · -- Each exit moves earlier, so it stays below the carried earliest epoch.
-      obtain ⟨c, mem, rfl⟩ := List.mem_map.mp member
-      obtain ⟨v, found, -, -, -, -, -, exit, slashed, unslashed⟩ := read c mem w now
-      obtain ⟨opened, -, late⟩ := sources c mem v found
-      have := UInt64.le_iff_toNat_le.mp opened
-      refine ⟨UInt64.le_iff_toNat_le.mpr (by omega), fun before => absurd before (by decide),
-        ?_⟩
-      -- The upgrade epoch is past `bound`, and the delay is positive.
-      cases flagged : v.slashed
-      · have := unslashed flagged
-        omega
-      · rw [slashed flagged]
-        exact late
-    · -- An unslashed withdrawal moves to the earlier of its own and the shared cap.
-      obtain ⟨v, foundA, -, -, -, -, flagA, -, -, unslashedV⟩ := read _ memA v' readA
-      obtain ⟨w, foundB, -, -, -, -, -, -, slashedW, unslashedW⟩ := read _ memB w' readB
-      have earlier : v.slashed = false := flagA ▸ unslashedA
-      have := UInt64.le_iff_toNat_le.mp (order v w foundA foundB earlier)
-      have := unslashedV earlier
-      apply UInt64.le_iff_toNat_le.mpr
-      cases flagged : w.slashed
-      · have := unslashedW flagged
-        omega
-      · rw [slashedW flagged]
-        omega
-    · -- A withdrawal only moves earlier, and the earliest epoch is carried.
-      obtain ⟨c, mem, rfl⟩ := List.mem_map.mp member
-      obtain ⟨v, found, -, -, -, -, flag, -, -, unslashed⟩ := read c mem w now
-      have earlier : v.slashed = false := flag ▸ unslashedW
-      have := capped c mem v found earlier
-      have := unslashed earlier
-      omega
+  have empty := (upgradeToPq_departureQueues ok).2.2.1
+  exact ⟨⟨fun _ => by simp [empty], fun _ => by simp [empty, PendingWithdrawOrdered]⟩,
+    fun _ => by simp [empty]⟩
 
 /-- An upgrade keeps the order.
 
-The PQ upgrade needs eligible Heze registrations and a bound no later than its epoch.
-
-It also needs an unregistered delay no shorter than the withdrawal delay. -/
+The PQ upgrade needs eligible Heze registrations. -/
 private theorem upgrade {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : PendingConsolidationsOrdered config bound pre.state ∧ PendingApart pre.state)
     (eligible : pre.fork < .pq → .pq ≤ post.val.fork → ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq,
       RegisteredValidatorsEligible pre.state heze)
-    (aligned : bound ≤ (getCurrentEpoch pre.state).toNat)
-    (crossing : pre.fork < .pq → .pq ≤ post.val.fork →
+    (_aligned : bound ≤ (getCurrentEpoch pre.state).toNat)
+    (_crossing : pre.fork < .pq → .pq ≤ post.val.fork →
       config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ≤
         config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat ∧
         0 < config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
@@ -2535,12 +2224,10 @@ private theorem upgrade {pre : ForkedBeaconState preset}
     PendingConsolidationsOrdered config bound post.val.state ∧ PendingApart post.val.state := by
   by_cases pq : .pq ≤ post.val.fork
   · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
-    obtain ⟨longer, positive⟩ := crossing (show Fork.hegota < .pq by decide) pq
     rw [reached]
     exact upgradeToPq_ordered crossed holds
       (eligible (show Fork.hegota < .pq by decide) pq
         ⟨show Fork.hegota ≤ .hegota by decide, show Fork.hegota < .pq by decide⟩)
-      aligned longer positive
   exact upgradeNext_pending
     (P := fun s => PendingConsolidationsOrdered config bound s ∧ PendingApart s)
     (fun _ before => ⟨⟨fun electra => absurd electra (Nat.not_le_of_lt before),
@@ -2642,7 +2329,7 @@ The validator also keeps its slashed flag and an assigned exit. -/
 theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (ok : upgradeNext config checks pre = .ok post) (pq : .pq ≤ post.val.fork)
-    (eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
+    (_eligible : ∀ (heze : .hegota ≤ pre.fork) (before : pre.fork < .pq),
       RegisteredValidatorsEligible pre.state ⟨heze, before⟩)
     (i : Nat) (v : Validator) (found : pre.state.validators.data[i]? = some v)
     (assigned : v.exitEpoch ≠ FAR_FUTURE_EPOCH) :
@@ -2653,9 +2340,7 @@ theorem upgradeNext_pq_assigned {pre : ForkedBeaconState preset}
     upgradeNext_pq_cases ok pq
   rw [reached]
   change state.validators.data[i]? = some v at found
-  obtain ⟨w, now, activation, flag, exit, -, -⟩ := upgradeToPq_exited crossed
-    (eligible (show Fork.hegota ≤ .hegota by decide) (show Fork.hegota < .pq by decide))
-    found assigned
+  obtain ⟨w, now, activation, flag, exit⟩ := upgradeToPq_exited crossed found
   refine ⟨w, now, activation, flag, fun far => ?_⟩
   -- The new exit is at most the old one, which is below the sentinel.
   have old : v.exitEpoch.toNat < FAR_FUTURE_EPOCH.toNat := by
@@ -2850,24 +2535,18 @@ private theorem advance (holds : QueueInside state)
     · rw [same]; exact first
   exact second.kept rfl (Nat.le_refl _)
 
-/-- Every upgrade keeps the queue inside, the PQ upgrade included.
-
-The PQ upgrade needs eligible registrations and sources with an exit.
-
-It moves a consolidation into a merged source to a registered target, which has no exit. -/
+/-- The PQ upgrade clears the queue. Earlier upgrades preserve its endpoints. -/
 private theorem upgrade {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : QueueInside pre.state)
-    (exited : pre.fork < .pq → SourcesExited pre.state ∧
+    (_exited : pre.fork < .pq → SourcesExited pre.state ∧
       ∀ heze : .hegota ≤ pre.fork ∧ pre.fork < .pq, RegisteredValidatorsEligible pre.state heze)
     (ok : upgradeNext config checks pre = .ok post) : QueueInside post.val.state := by
   by_cases pq : .pq ≤ post.val.fork
   · obtain ⟨state, upgraded, rfl, reached, crossed⟩ := upgradeNext_pq_cases ok pq
     rw [reached]
-    obtain ⟨sources, eligible⟩ := exited (show Fork.hegota < .pq by decide)
-    exact upgradeToPq_apart crossed
-      (eligible ⟨show Fork.hegota ≤ .hegota by decide, show Fork.hegota < .pq by decide⟩) holds.1
-      sources
+    have empty := (upgradeToPq_departureQueues crossed).2.2.1
+    exact ⟨fun _ => by simp [empty], fun _ => by simp [empty]⟩
   exact upgradeNext_pending (P := fun s => QueueInside s)
     (fun _ before => ⟨fun electra => absurd electra (Nat.not_le_of_lt before),
       fun electra => absurd electra (Nat.not_le_of_lt before)⟩)
@@ -3544,7 +3223,7 @@ theorem advanceSlot (holds : QueueCapped state)
 
 /-- Every upgrade keeps the queue within the limit.
 
-Electra starts it empty, and later upgrades carry it. -/
+Electra and PQ start with empty queues. -/
 theorem upgradeNext {pre : ForkedBeaconState preset}
     {post : {post : ForkedBeaconState preset // pre.fork < post.fork}}
     (holds : QueueCapped pre.state) (ok : upgradeNext config checks pre = .ok post) :
@@ -3559,16 +3238,10 @@ theorem upgradeNext {pre : ForkedBeaconState preset}
       intro _
       rw [← Array.length_toList, queue, Array.length_toList]
       exact holds electra)
-    holds ok (.inl fun s t upgraded holds => by
-      -- The merge moves targets only, so the queue keeps its length.
-      obtain ⟨g, queue, -⟩ := upgradeToPq_queue upgraded
+    holds ok (.inl fun _ _ upgraded _ => by
       intro _
-      have := holds (by decide)
-      have same : (t.pendingConsolidations (by decide)).data.size =
-          (s.pendingConsolidations (by decide)).data.size := by
-        rw [queue, Array.size_map]
-      rw [same]
-      exact this)
+      rw [(upgradeToPq_departureQueues upgraded).2.2.1]
+      exact Nat.zero_le _)
 
 end QueueCapped
 

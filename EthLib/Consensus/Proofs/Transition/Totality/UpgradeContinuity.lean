@@ -109,15 +109,9 @@ private theorem upgradeToPq_liveFrom {pre : BeaconState preset .hegota}
   obtain ⟨u, uFound, far, -⟩ :=
     kept r (mergeConsolidationRegistrations_registrations merge r listed)
   rw [named] at uFound
-  obtain ⟨w, wFound, exits⟩ := mergeConsolidationRegistrations_exits merge kept i u uFound
+  obtain ⟨w, wFound, exits⟩ := mergeConsolidationRegistrations_exits merge i u uFound
   rw [Option.some.inj (wFound.symm.trans found)] at exits
-  -- An exit at the upgrade epoch would end the activity in it.
-  have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := by
-    rcases exits with ⟨same, -⟩ | ⟨-, fell, -⟩
-    · exact same.trans far
-    · have lt := active.2
-      rw [fell] at lt
-      exact absurd lt (UInt64.lt_irrefl _)
+  have exitFar : v.exitEpoch = FAR_FUTURE_EPOCH := exits.1.trans far
   refine ⟨_, computeValidators_registered computed found isRegistered, ?_, ?_, ?_⟩
   · simpa [computeRegisteredValidator] using active.1
   · simpa [computeRegisteredValidator] using exitFar

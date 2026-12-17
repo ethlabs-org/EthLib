@@ -8,6 +8,7 @@ public import EthLib.Consensus.Transition.Upgrade
 import EthLib.Consensus.Proofs.Transition.EpochUpdates
 import EthLib.Consensus.Proofs.Transition.UpgradePq
 import EthLib.Consensus.Proofs.Transition.UpgradeMergeFacts
+import Std.Data.TreeMap.Lemmas
 
 /-!
 # Proofs: the upgrades of the state
@@ -1446,9 +1447,9 @@ private theorem sourceRecord_facts {e : Epoch} {rem : Gwei} {sv : Validator}
   have lt := Nat.mod_lt rem.toNat pos
   have eb : (sourceRecord preset e rem sv).effectiveBalance =
       min sv.effectiveBalance (rem - rem % preset.EFFECTIVE_BALANCE_INCREMENT) := by
-    unfold sourceRecord; split <;> rfl
+    rfl
   have creds : (sourceRecord preset e rem sv).withdrawalCredentials = sv.withdrawalCredentials := by
-    unfold sourceRecord; split <;> rfl
+    rfl
   refine ⟨creds, ?_⟩
   rw [eb, UInt64.min_def]
   split
@@ -1551,7 +1552,7 @@ private theorem moved_move {pre b b1 b2 b' : BeaconState preset .hegota}
         (a := sv.effectiveBalance) (b := bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT))
       rw [UInt64.toNat_sub_of_le _ _ small] at below
       unfold sourceRecord
-      split <;> (dsimp only; omega)
+      dsimp only; omega
     have found' : b.validators.data[i]? = some w := by
       simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set, isSource]
         using found
@@ -1600,13 +1601,17 @@ private theorem mergedAt_merge {pre merged : BeaconState preset .hegota}
   · refine ⟨all.2, fun i => ?_⟩
     by_cases registered : ∃ r ∈ upgradeValidatorRegistrations pre, r.validatorIndex.toNat = i
     · exact .inl registered
-    -- A target holds a registration for itself, so position `i` is none.
+    -- Even an unfiltered queued pair can apply only at a recorded threshold.
     have notTarget : ∀ t ∈ (appliedConsolidations pre).map (·.2), t.toNat ≠ i := by
       intro t member same
       obtain ⟨p, pIn, rfl⟩ := List.mem_map.mp member
-      obtain ⟨-, -, -, -, -, u, uIn, uIndex⟩ :=
-        getConsolidationTargets_mem rfl p ((appliedConsolidations_sublist pre).subset pIn)
-      exact registered ⟨u, uIn, by rw [uIndex]; exact same⟩
+      obtain ⟨_, _, _, credsOk, -⟩ := mergeConsolidationRegistrations_ok ok
+      have contains := appliedConsolidations_recorded credsOk p pIn
+      rw [Std.TreeMap.contains_eq_isSome_getElem?, same] at contains
+      obtain ⟨cap, recorded⟩ := Option.isSome_iff_exists.mp contains
+      have thresholds := (upgradeCredentials_invariant (targets := []) (fun _ => True)
+        (by intros; trivial) trivial credsOk).2.2
+      exact registered (thresholds i cap recorded).1
     exact .inr (all.1 i notTarget (fun r rIn same => registered ⟨r, rIn, same⟩))
   -- The writes keep the balances and the downward band, at registered positions only.
   rintro b j v w b' _ held vOk set ⟨⟨wEq, -⟩, eb, r, rIn, named⟩

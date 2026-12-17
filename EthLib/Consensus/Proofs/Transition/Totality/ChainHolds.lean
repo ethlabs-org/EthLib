@@ -1039,16 +1039,14 @@ private theorem departs_upgradePq {sweepThresholds : Std.TreeMap Nat Gwei}
 
 /-- The merge before the upgrade to PQ keeps each departure before the current epoch.
 
-It keeps each activation epoch, and changes an exit only from the far future to the current epoch.
-
-That holds since a consolidation source holds a registration and has no exit. -/
+The merge keeps each activation and exit epoch. -/
 private theorem departs_merge {pre merged : BeaconState preset .hegota}
     (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
+    (_registered : RegisteredValidatorsEligible.Eligible pre (by decide)) {y p : Nat}
     (early : y < (getCurrentEpoch pre).toNat) : departs merged y p = departs pre y p := by
   have bound := UInt64.toNat_lt (getCurrentEpoch pre)
   have positions := mergeConsolidationRegistrations_positions ok
-  have exits := mergeConsolidationRegistrations_exits ok registered
+  have exits := mergeConsolidationRegistrations_exits ok
   unfold departs isActiveAt
   cases found : pre.validators.data[p]? with
   | none =>
@@ -1067,10 +1065,7 @@ private theorem departs_merge {pre merged : BeaconState preset .hegota}
     simp only [Bool.and_eq_true, Bool.not_eq_true']
     rw [active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega),
       active_iff_toNat (by omega), ← Bool.not_eq_true, active_iff_toNat (by omega), activation]
-    rcases moved with ⟨same, -⟩ | ⟨far, exit, -⟩
-    · rw [same]
-    · rw [exit, far, far_toNat]
-      omega
+    rw [moved.1]
 
 /-- The upgrade to PQ keeps the count of departures since an epoch. -/
 private theorem departedSince_upgradePq {sweepThresholds : Std.TreeMap Nat Gwei}

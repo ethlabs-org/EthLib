@@ -216,14 +216,8 @@ theorem upgradeToPq_attestingSetsCounted {pre : BeaconState preset .hegota}
     dsimp only at upgraded
     split at upgraded
     case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-    simp only [pure, Except.pure, bind, Except.bind] at upgraded
-    split at upgraded
-    · cases upgraded
-    rename_i sets setsOk
-    split at upgraded
-    · cases upgraded
-    simp only [Except.ok.injEq] at upgraded
-    subst upgraded
+    simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+    obtain ⟨_, -, _, -, sets, setsOk, _, -, _, -, rfl⟩ := upgraded
     rw [liftAccessor, mapError_ok_iff] at setsOk
     -- The lookahead writes no read of a set and keeps the registry.
     have sets := upgradeAttestingSets_attestingSetsCounted setsOk (fun _ => rfl)

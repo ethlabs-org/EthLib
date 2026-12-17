@@ -119,7 +119,8 @@ theorem upgradePqKeys_xmssPubkey (data : Option (Vector UInt8 72)) (v : Validato
   cases data <;> rfl
 
 /-- The upgrade of the epochs of a validator keeps its key field. -/
-theorem upgradePqValidator_pubkey {v w : Validator} {epoch delay : Epoch} {registered : Bool}
+theorem upgradePqValidator_pubkey {v w : Validator} {epoch delay : Epoch}
+    {registered : Bool}
     (ok : upgradePqValidator epoch delay registered v = .ok w) : w.pubkey = v.pubkey := by
   rw [upgradePqValidator_eq ok]
   split <;> rfl

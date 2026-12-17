@@ -5338,8 +5338,8 @@ It keeps its exit or lowers it to the upgrade epoch.
 It keeps the withdrawable epoch of a slashed validator.
 
 It keeps a retired validator's exit and withdrawable epochs. -/
-private theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered : Bool}
-    {v w : Validator} (ok : upgradePqValidator epoch delay registered v = .ok w) :
+private theorem upgradePqValidator_epochs {epoch delay : Epoch} {registered pending : Bool}
+    {v w : Validator} (ok : upgradePqValidator epoch delay registered pending v = .ok w) :
     w.slashed = v.slashed ∧ w.withdrawalCredentials = v.withdrawalCredentials ∧
       w.effectiveBalance = v.effectiveBalance ∧
       (w.exitEpoch = v.exitEpoch ∨ w.exitEpoch = epoch) ∧ w.exitEpoch ≤ v.exitEpoch ∧
@@ -5430,8 +5430,6 @@ private theorem MergeCapAt.set {Q : Prop} {e : Epoch} {pre b b' : BeaconState pr
 private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconState preset .hegota}
     {target source : ValidatorIndex} {d bal : Gwei} {sv : Validator}
     (held : MergeCapAt Q e pre b)
-    (far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
-      v.exitEpoch = FAR_FUTURE_EPOCH)
     (inc : increaseBalance b target d = .ok b1) (dec : decreaseBalance b1 source d = .ok b2)
     (sourceRead : getValidator b2 source = .ok sv)
     (set : b2.setValidator source (sourceRecord preset e bal sv) = .ok b3) :
@@ -5448,11 +5446,7 @@ private theorem mergeCap_source {Q : Prop} {e : Epoch} {pre b b1 b2 b3 : BeaconS
   have read := getValidator_eq_ok_iff.mp sourceRead
   refine mid.set read (fun v found kept => ?_) set
   obtain ⟨slashed, comp, exits, creds⟩ := kept
-  -- A drained source exits at `e`; one with a remainder keeps its epochs.
-  unfold sourceRecord
-  split
-  · exact ⟨slashed, comp, .inr ⟨fun q => far q v found, rfl, rfl⟩, creds⟩
-  · exact ⟨slashed, comp, exits, creds⟩
+  exact ⟨slashed, comp, exits, creds⟩
 
 /-- The third loop writes only effective balances: each such write keeps a property it keeps.
 -/
@@ -5531,17 +5525,7 @@ private theorem mergeCap_merge {Q : Prop} {pre merged : BeaconState preset .hego
       (fun b => MergeCapAt Q (getCurrentEpoch pre) pre b) ?_ zero firstFold).1
     intro b source target d b1 b2 sv bal b' member _ held inc dec sourceRead _ _ set
     rw [epoch] at set
-    -- The source names itself by a registration, so it has no exit before the merge.
-    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _
-      (sub.subset (mem_appliedConsolidations_of_transfer member))
-    have far : Q → ∀ v, pre.validators.data[source.toNat]? = some v →
-        v.exitEpoch = FAR_FUTURE_EPOCH := fun q v found => by
-      obtain ⟨u, read, exit, -⟩ := registered q r rIn
-      dsimp only at named
-      rw [named, found] at read
-      obtain rfl := Option.some.inj read
-      exact exit
-    exact mergeCap_source held far inc dec sourceRead set
+    exact mergeCap_source held inc dec sourceRead set
   -- The third loop writes only effective balances.
   exact raiseThresholds_effective (MergeCapAt Q (getCurrentEpoch pre) pre)
     (fun b i v e b' held vOk set => held.set (getValidator_eq_ok_iff.mp vOk)
@@ -5627,7 +5611,7 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
       subst thEq
       split
       · rename_i compounding
-        exact .inl ⟨⟨t, Std.TreeMap.getElem?_insert_self⟩, compounding⟩
+        exact .inl ⟨⟨_, Std.TreeMap.getElem?_insert_self⟩, compounding⟩
       · rename_i plain
         -- A position without a compounding upgrade was neither recorded nor switched.
         rcases cases with ⟨-, compounding⟩ | ⟨none, rfl⟩
@@ -5674,10 +5658,11 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
       -- The source's credentials stay, and its effective balance only falls.
       refine ⟨sourceRecord preset (getCurrentEpoch creds) bal sv,
         by simp [BeaconState.putValidator], ?_, ?_⟩
-      · unfold sourceRecord; split <;> simpa only [same] using sameCreds
-      · unfold sourceRecord; split <;> exact UInt64.le_trans Std.min_le_left (same ▸ low)
+      · simpa only [same] using sameCreds
+      · exact UInt64.le_trans Std.min_le_left (same ▸ low)
     · exact ⟨x, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
         here] using there, sameCreds, low⟩
+  have fixed := raiseThresholds_fixed fold
   unfold raiseThresholds at fold
   -- The third loop keeps every credential, and writes only recorded positions.
   have loopC : ∀ (j : Nat) (u : Validator), first.validators.data[j]? = some u →
@@ -5704,7 +5689,7 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
       have same : v = x := Option.some.inj (read.symm.trans there)
       refine ⟨{ v with
           effectiveBalance :=
-            min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) preset.MAX_EFFECTIVE_BALANCE_PQ },
+            min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) t0 },
         by simp [BeaconState.putValidator, fits], by simpa only [same] using sameCreds,
         fun none => ?_⟩
       rw [none] at recorded
@@ -5712,28 +5697,9 @@ private theorem processValidatorPqRegistrations_at {pre merged : BeaconState pre
     · refine ⟨x, ?_, sameCreds, untouched⟩
       have other : i0.toUInt64.toNat ≠ j := by rw [fits]; exact here
       simpa [BeaconState.putValidator, Array.getElem?_set, other, mod, here] using there
-  -- The third loop inserts only at recorded positions, and keeps each of them.
   have keys : ∀ j : Nat, (∃ t : Gwei, out[j]? = some t) ↔ ∃ t, thresholds[j]? = some t := by
-    have both := foldlM_ok_invariant_of_mem (xs := thresholds.toList)
-      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-        ∀ j : Nat, (∃ t : Gwei, st.2[j]? = some t) ↔ ∃ t, thresholds[j]? = some t)
-      (fun st (e : Nat × Gwei) st' member held step => by
-        obtain ⟨b, th⟩ := st
-        obtain ⟨b', th'⟩ := st'
-        obtain ⟨j0, t0⟩ := e
-        have found := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member
-        intro j
-        obtain ⟨v, -, ⟨-, -, rfl⟩ | ⟨-, _, -, -, rfl⟩⟩ := raiseThresholdStep_ok step <;>
-        · dsimp only
-          rw [Std.TreeMap.getElem?_insert]
-          split
-          · rename_i equal
-            have equal : j0 = j := by simpa using equal
-            subst equal
-            exact ⟨fun _ => ⟨t0, found⟩, fun _ => ⟨_, rfl⟩⟩
-          · exact held j)
-      (fun j => Iff.rfl) fold
-    exact both
+    rw [fixed]
+    intro j; exact Iff.rfl
   obtain ⟨x, atCreds, caseA⟩ := loopA i v found
   obtain ⟨y, atFirst, credsB, lowB⟩ := loopB i x atCreds
   obtain ⟨m, atMerged, credsC, untouched⟩ := loopC i y atFirst
@@ -5908,16 +5874,16 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   -- Each validator is the old one through the merge, then `upgradePqValidator`.
   have each (i : Nat) (v : Validator) (before : pre.validators.data[i]? = some v) :
       ∃ m w, post.validators.data[i]? = some w ∧
-        MergeCap True (getCurrentEpoch pre) v m ∧ ∃ registered data u,
+        MergeCap True (getCurrentEpoch pre) v m ∧ ∃ registered pending data u,
           upgradePqValidator (getCurrentEpoch pre)
-            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered m = .ok u ∧
+            config.UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY registered pending m = .ok u ∧
           ∃ t : Gwei, w = { upgradePqKeys data u with sweepThreshold := t } := by
     obtain ⟨m, read, keep⟩ := keeps.2 i v before
     obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
     have inPost : i < post.validators.data.size := size ▸ inMerged
     obtain ⟨u, stepped, keys⟩ := spec i inMerged inPost
     rw [readEq, mergedEpoch] at stepped
-    exact ⟨m, post.validators.data[i], Array.getElem?_eq_getElem inPost, keep, _, _, u, stepped,
+    exact ⟨m, post.validators.data[i], Array.getElem?_eq_getElem inPost, keep, _, _, _, u, stepped,
       _, keys⟩
   -- An exit before the merge stays through it: a source had none.
   have kept {v m : Validator} (keep : MergeCap True (getCurrentEpoch pre) v m)
@@ -5977,7 +5943,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
   · rw [getCurrentEpoch, getCurrentEpoch, slot]
     exact UInt64.le_refl _
   · intro _ i v w before after retiredExit flag withdrawn
-    obtain ⟨m, w', read, keep, _, _, u, stepped, _, rfl⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, _, u, stepped, _, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, withdrawSame⟩ := kept keep (below retiredExit)
     obtain ⟨slashed, _, _, _, _, _, retired⟩ := upgradePqValidator_epochs stepped
@@ -5985,7 +5951,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     exact ⟨slashed.trans (keep.1.trans flag), mRetired.1.trans exitSame,
       mRetired.2.trans withdrawSame⟩
   · intro i v w before after
-    obtain ⟨m, w', read, keep, _, _, u, stepped, _, rfl⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, _, u, stepped, _, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨slashed, _, _, _, lower, keptSlashed, _⟩ := upgradePqValidator_epochs stepped
     refine ⟨fun flag assigned => ?_, ?_⟩
@@ -6006,7 +5972,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
     have inside := (Array.getElem?_eq_some_iff.mp after).1
     omega
   · intro i v w before after assigned
-    obtain ⟨m, w', read, keep, _, _, u, stepped, _, rfl⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, _, u, stepped, _, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, -⟩ := kept keep assigned
     obtain ⟨_, credentials, _, exit, _⟩ := upgradePqValidator_epochs stepped
@@ -6019,7 +5985,7 @@ private theorem CapStepR.upgradeToPq {pre : BeaconState preset .hegota}
       simpa only [hasCompoundingWithdrawalCredential, upgradePqKeys_withdrawalCredentials,
         credentials] using compound
   · intro i v w before after assigned
-    obtain ⟨m, w', read, keep, _, _, u, stepped, _, rfl⟩ := each i v before
+    obtain ⟨m, w', read, keep, _, _, _, u, stepped, _, rfl⟩ := each i v before
     obtain rfl := Option.some.inj (read.symm.trans after)
     obtain ⟨exitSame, -⟩ := kept keep assigned
     obtain ⟨_, _, _, _, lower, _⟩ := upgradePqValidator_epochs stepped

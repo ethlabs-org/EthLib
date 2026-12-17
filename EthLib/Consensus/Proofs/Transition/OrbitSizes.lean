@@ -117,13 +117,8 @@ theorem upgradeToPq_sizes {pre : BeaconState preset .hegota} {post : BeaconState
   dsimp only at upgraded
   split at upgraded
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
-  simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
-  split at upgraded
-  · cases upgraded
-  cases upgraded
+  simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at upgraded
+  obtain ⟨_, -, _, -, sets, setsOk, _, -, _, -, rfl⟩ := upgraded
   rw [liftAccessor, mapError_ok_iff] at setsOk
   -- The lookahead written after the sets reads no set.
   have held := upgrade_sizes setsOk (fun _ => rfl)

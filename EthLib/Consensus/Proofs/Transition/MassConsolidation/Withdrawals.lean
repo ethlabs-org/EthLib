@@ -9,7 +9,7 @@ public import EthLib.Consensus.Proofs.Transition.WithdrawalAmounts
 
 See electra/beacon-chain.md:699–730 and :1379–1478 at d6491af02; Heze and PQ call them unchanged.
 
-A moved source exits at the fork, so no queued partial withdrawal pays it.
+An applied source without a surviving key exits by the fork, so no queued partial pays it.
 
 A visit of the validator sweep pays `sweepPayment` to the visited validator's own address.
 -/
@@ -48,31 +48,16 @@ theorem getPendingPartialWithdrawals_ne_of_exiting {state : BeaconState preset f
   rw [isEligibleForPartialWithdrawals_eq_false_of_exiting exiting] at eligible
   cases eligible
 
-/-- A successful upgrade exits a drained source at the upgrade epoch, below `FAR_FUTURE_EPOCH`.
-
-So no balance makes it eligible for a queued partial withdrawal.
-
-A source that keeps a remainder is not covered here (b2ac52cef).
-
-`ok` gives the bound: the upgrade reads the epoch after it. -/
-theorem upgradeToPq_exiting_of_moved {config : Config} {pre : BeaconState preset .hegota}
+/-- An applied source without a surviving key cannot receive a queued partial withdrawal. -/
+theorem upgradeToPq_ineligible_of_applied {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    {source : ValidatorIndex} (moved : movedAt pre source.toNat = true) :
-    ∃ w, post.validators.data[source.toNat]? = some w ∧
-      w.exitEpoch = getCurrentEpoch pre ∧ w.exitEpoch ≠ FAR_FUTURE_EPOCH ∧
-      w.withdrawableEpoch = getCurrentEpoch pre ∧
+    {t : ValidatorIndex × ValidatorIndex × Gwei}
+    (applied : t ∈ appliedTransfers (removeUnfinalizedRegistrations pre))
+    (unregistered : registeredAt pre t.1.toNat = false) :
+    ∃ w, post.validators.data[t.1.toNat]? = some w ∧
       ∀ balance, isEligibleForPartialWithdrawals preset w balance = false := by
-  obtain ⟨w, found, exit, withdrawable⟩ := upgradeToPq_epochs_of_moved ok moved
-  have below := upgradeToPq_epoch_lt ok
-  have exiting : w.exitEpoch ≠ FAR_FUTURE_EPOCH := by
-    rw [exit]
-    intro far
-    have := congrArg UInt64.toNat far
-    simp only [FAR_FUTURE_EPOCH] at this
-    rw [this] at below
-    simp at below
-  exact ⟨w, found, exit, exiting, withdrawable,
-    isEligibleForPartialWithdrawals_eq_false_of_exiting exiting⟩
+  obtain ⟨w, found, -, exiting⟩ := upgradeToPq_exit_of_applied ok applied unregistered
+  exact ⟨w, found, isEligibleForPartialWithdrawals_eq_false_of_exiting exiting⟩
 
 /-! ## The address through the upgrade -/
 
@@ -80,21 +65,8 @@ theorem upgradeToPq_exiting_of_moved {config : Config} {pre : BeaconState preset
 theorem upgradePqValidator_credentials {epoch delay : Epoch} {registered : Bool}
     {v w : Validator} (ok : upgradePqValidator epoch delay registered v = .ok w) :
     w.withdrawalCredentials = v.withdrawalCredentials := by
-  unfold upgradePqValidator at ok
-  cases registered
-  · by_cases slashed : v.slashed = true
-    · simp only [slashed, Bool.false_eq_true, ↓reduceIte, bind, Except.bind, pure,
-        Except.pure, Except.ok.injEq] at ok
-      subst ok
-      rfl
-    · simp only [slashed, Bool.false_eq_true, ↓reduceIte, bind_ok_iff, pure, Except.pure] at ok
-      obtain ⟨_, -, _, written⟩ := ok
-      simp only [Except.ok.injEq] at written
-      obtain ⟨-, rfl⟩ := written
-      rfl
-  · simp only [↓reduceIte, pure, Except.pure, Except.ok.injEq] at ok
-    subst ok
-    rfl
+  rw [upgradePqValidator_eq ok]
+  split <;> rfl
 
 /-- A successful upgrade keeps the address that each validator's credentials name.
 

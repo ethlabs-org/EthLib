@@ -274,10 +274,11 @@ private theorem upgradeToPq_kept {pre : BeaconState preset .hegota}
   dsimp only at upgraded
   split at upgraded
   case isFalse => simp [liftSsz, Except.mapError, bind, Except.bind] at upgraded
+  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨sets, setsOk, upgraded⟩ := bind_ok_iff.mp upgraded
+  obtain ⟨_, -, upgraded⟩ := bind_ok_iff.mp upgraded
   simp only [pure, Except.pure, bind, Except.bind] at upgraded
-  split at upgraded
-  · cases upgraded
-  rename_i sets setsOk
   split at upgraded
   · cases upgraded
   simp only [Except.ok.injEq] at upgraded
@@ -302,7 +303,8 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
     after.validators.data.size = pre.validators.data.size ∧
       ∀ (i : Nat) (inPre : i < pre.validators.data.size) (inAfter : i < after.validators.data.size),
         ∃ w, MergeKeep (preset := preset) (getCurrentEpoch pre) pre.validators.data[i] w ∧
-          (∃ epoch delay registered u, upgradePqValidator epoch delay registered w = .ok u ∧
+          (∃ epoch delay registered u,
+            upgradePqValidator epoch delay registered w = .ok u ∧
             after.validators.data[i].exitEpoch = u.exitEpoch ∧
             after.validators.data[i].withdrawableEpoch = u.withdrawableEpoch) ∧
           after.validators.data[i].effectiveBalance = w.effectiveBalance ∧
@@ -322,9 +324,9 @@ private theorem upgradeToPq_at {pre : BeaconState preset .hegota}
 
 /-- The upgrade from Heze to PQ is an upgrade frame.
 
-The merge exits each source at the current epoch.
+The merge exits each emptied source at the current epoch.
 
-It moves the source's balance and queued entries to a target inside the registry.
+It moves balances up to each registered target’s threshold.
 
 The upgrade then changes only the epochs of each validator. -/
 private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
@@ -360,12 +362,8 @@ private theorem upgradeFrame_upgradeToPq {pre : BeaconState preset .hegota}
         each position (size ▸ inNew) inNew
       rw [exit, withdrawable]
       refine upgradePqValidator_exitsOrdered upgraded ?_
-      -- A source exits at the current epoch and is withdrawable then.
-      rcases keep.2.2.2.2.2.1 with ⟨exit, withdrawable⟩ | ⟨exit, withdrawable⟩
-      · rw [exit, withdrawable]
-        exact holds _ (Array.getElem_mem _)
-      · rw [exit, withdrawable]
-        exact UInt64.le_refl _
+      rw [keep.2.2.2.2.2.1.1, keep.2.2.2.2.2.1.2]
+      exact holds _ (Array.getElem_mem _)
     -- The merge caps an effective balance, or sets a target's to its balance in increments, capped.
     --
     -- Every cap is aligned.

@@ -11,7 +11,7 @@ import Batteries.Data.UInt
 
 The first loop resolves a threshold (fork.md :172–174 at 60f972c2b) as `Threshold.requested`.
 
-The third loop (fork.md :194–203) raises it to the validator's effective balance.
+The first loop floors it at the initial effective balance. The third loop leaves it fixed.
 
 The three loops keep bytes 1 to 31 of every credential, and turn `0x01` into `0x02` at most.
 
@@ -169,7 +169,7 @@ theorem mergeConsolidationRegistrations_credentials {pre merged : BeaconState pr
     have written : PositionsKept _ b' := PositionsKept.write svOk ?_ set
     · exact held.trans ((PositionsKept.of_validators rfl).trans written)
     · unfold sourceRecord
-      split <;> exact ⟨fun _ _ _ => rfl, .inl rfl⟩
+      exact ⟨fun _ _ _ => rfl, .inl rfl⟩
   obtain ⟨w, wFound, keep⟩ := kept i v found
   exact ⟨w, wFound, keep.1, keep.2⟩
 
@@ -182,47 +182,6 @@ private theorem le_max_right' (a b : Gwei) : b ≤ max a b := by
   · rename_i h
     exact UInt64.le_of_lt (UInt64.not_le.mp h)
 
-/-- One pass of the third loop caps its position's effective balance by the threshold it records.
-
-It keeps every other recorded position and its threshold. -/
-private theorem raiseThresholdStep_within {targets : List ValidatorIndex}
-    {b b' : BeaconState preset .hegota} {th th' : Std.TreeMap Nat Gwei} {j : Nat} {t : Gwei}
-    (small : j < 2 ^ 64) (step : raiseThresholdStep targets (b, th) (j, t) = .ok (b', th'))
-    (i : Nat) (fits : i < 2 ^ 64)
-    (held : j ≠ i → ∃ w u, b.validators.data[i]? = some w ∧ th[i]? = some u ∧
-      w.effectiveBalance ≤ u) :
-    ∃ w u, b'.validators.data[i]? = some w ∧ th'[i]? = some u ∧ w.effectiveBalance ≤ u := by
-  have jSmall : j.toUInt64.toNat = j := by rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt' small]
-  obtain ⟨v, vOk, ⟨-, rfl, rfl⟩ | ⟨-, bal, -, set, rfl⟩⟩ := raiseThresholdStep_ok step
-  · by_cases same : j = i
-    · subst same
-      have read := getValidator_eq_ok_iff.mp vOk
-      rw [jSmall] at read
-      exact ⟨v, _, read, Std.TreeMap.getElem?_insert_self, le_max_right' _ _⟩
-    · obtain ⟨w, u, wFound, uFound, le⟩ := held same
-      refine ⟨w, u, wFound, ?_, le⟩
-      rw [Std.TreeMap.getElem?_insert]
-      split
-      · rename_i equal
-        exact absurd (by simpa using equal) same
-      · exact uFound
-  · obtain ⟨inside, rfl⟩ := setValidator_ok set
-    by_cases same : j = i
-    · subst same
-      refine ⟨{ v with effectiveBalance := (min (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT)
-        preset.MAX_EFFECTIVE_BALANCE_PQ) }, _, ?_, Std.TreeMap.getElem?_insert_self,
-        le_max_right' _ _⟩
-      exact putValidator_getElem?_of_eq inside _ jSmall
-    · obtain ⟨w, u, wFound, uFound, le⟩ := held same
-      refine ⟨w, u, ?_, ?_, le⟩
-      · rw [putValidator_getElem?_ne inside _ (by rw [jSmall]; exact same)]
-        exact wFound
-      · rw [Std.TreeMap.getElem?_insert]
-        split
-        · rename_i equal
-          exact absurd (by simpa using equal) same
-        · exact uFound
-
 /-- `process_validator_pq_registrations` gives each registered compounding validator a threshold.
 
 Each is at least that validator's effective balance in the state it leaves (fork.md :194–203).
@@ -234,61 +193,77 @@ theorem processValidatorPqRegistrations_thresholds {pre merged : BeaconState pre
     {out : Std.TreeMap Nat Gwei} (ok : processValidatorPqRegistrations pre = .ok (merged, out))
     {i : Nat} {t : Gwei} (recorded : out[i]? = some t) :
     ∃ w, merged.validators.data[i]? = some w ∧ w.effectiveBalance ≤ t := by
-  obtain ⟨creds, thresholds, first, credsOk, -, -, fold⟩ := processValidatorPqRegistrations_ok ok
-  have good := (upgradeCredentials_invariant (targets := []) (fun _ => True)
-    (fun _ _ _ _ _ _ _ _ _ _ => trivial) trivial credsOk).2.2
-  -- Every recorded position is the index of a registration, so it fits 64 bits.
-  have small : ∀ j u, thresholds[j]? = some u → j < 2 ^ 64 := by
-    intro j u found
-    obtain ⟨⟨r, -, named⟩, -⟩ := good j u found
-    exact named ▸ r.validatorIndex.toNat_lt
+  obtain ⟨creds, thresholds, first, credsOk, _, moves, fold⟩ :=
+    processValidatorPqRegistrations_ok ok
+  rw [raiseThresholds_fixed fold] at recorded
+  let within := fun (s : BeaconState preset .hegota) (u : Gwei) =>
+    ∃ w, s.validators.data[i]? = some w ∧ w.effectiveBalance ≤ u
+  have start : within creds t := by
+    unfold upgradeCredentials at credsOk
+    rw [← Array.foldlM_toList] at credsOk
+    refine foldlM_ok_invariant (b := (pre, ∅))
+      (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+      ∀ u, st.2[i]? = some u → within st.1 u) ?_ (by
+        intro u h; dsimp only at h
+        rw [Std.TreeMap.getElem?_emptyc] at h; cases h) credsOk t recorded
+    rintro ⟨b, th⟩ r ⟨b', th'⟩ held step u found
+    obtain ⟨v, x, read, _, ⟨_, _, rfl, rfl⟩ | ⟨_, switched, kept, rfl⟩⟩ :=
+      upgradeCredentialsStep_ok step
+    · exact held u found
+    have same : (b'.validators.data[i]?).map Validator.effectiveBalance =
+        (b.validators.data[i]?).map Validator.effectiveBalance := by
+      cases eth : hasEth1WithdrawalCredential v
+      · rw [kept eth]
+      · obtain ⟨inside, rfl⟩ := setValidator_ok (switched eth)
+        by_cases hit : r.validatorIndex.toNat = i
+        · subst i
+          rw [putValidator_getElem?_self, getValidator_eq_ok_iff.mp read, Option.map_some,
+            Option.map_some, (upgradeCompoundingCredentials_spec v).1]
+        · rw [putValidator_getElem?_ne inside _ hit]
+    have before : within b u := by
+      dsimp only at found
+      split at found
+      · rw [Std.TreeMap.getElem?_insert] at found
+        split at found
+        · rename_i eq
+          have hit : r.validatorIndex.toNat = i := by simpa using eq
+          exact ⟨v, by rw [← hit]; exact getValidator_eq_ok_iff.mp read,
+            by rw [← Option.some.inj found]; exact le_max_right' _ _⟩
+        · exact held u found
+      · exact held u found
+    obtain ⟨w, there, le⟩ := before
+    rw [there, Option.map_some] at same
+    obtain ⟨z, zRead, zEq⟩ := Option.map_eq_some_iff.mp same
+    exact ⟨z, zRead, by rw [zEq]; exact le⟩
+  have after : within first t := by
+    refine (applyUpgradeConsolidations_invariant (fun b => within b t) ?_ start moves).1
+    rintro b source target amount b1 b2 sv bal b' _ _ ⟨w, found, le⟩ inc dec read _ _ set
+    rw [← increaseBalance_validators inc, ← decreaseBalance_validators dec] at found
+    obtain ⟨inside, rfl⟩ := setValidator_ok set
+    by_cases hit : source.toNat = i
+    · subst i
+      rw [getValidator_eq_ok_iff.mp read, Option.some.injEq] at found
+      subst w
+      refine ⟨_, putValidator_getElem?_self inside _, ?_⟩
+      unfold sourceRecord; exact UInt64.le_trans Std.min_le_left le
+    · exact ⟨w, (putValidator_getElem?_ne inside _ hit).trans found, le⟩
   unfold raiseThresholds at fold
-  -- The third loop records only positions that the first loop recorded.
-  have keys := foldlM_ok_invariant_of_mem (xs := thresholds.toList)
-    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      ∀ j u, st.2[j]? = some u → ∃ u', thresholds[j]? = some u')
-    (fun st (e : Nat × Gwei) st' member held step => by
-      obtain ⟨b, th⟩ := st
-      obtain ⟨b', th'⟩ := st'
-      obtain ⟨j0, t0⟩ := e
-      have found := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member
-      intro j u there
-      obtain ⟨v, -, ⟨-, -, rfl⟩ | ⟨-, _, -, -, rfl⟩⟩ := raiseThresholdStep_ok step <;>
-      · dsimp only at there
-        rw [Std.TreeMap.getElem?_insert] at there
-        split at there
-        · rename_i equal
-          have equal : j0 = j := by simpa using equal
-          exact ⟨t0, equal ▸ found⟩
-        · exact held j u there)
-    (fun j u found => ⟨u, found⟩) fold
-  obtain ⟨t0, t0Found⟩ := keys i t recorded
-  have fits := small i t0 t0Found
-  -- Split the loop at the pass for position `i`: it sets the bound, and the later passes keep it.
-  obtain ⟨before, after, split⟩ :=
-    List.append_of_mem (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr t0Found)
-  rw [split, List.foldlM_append, bind_ok_iff] at fold
-  obtain ⟨st0, -, rest⟩ := fold
-  rw [List.foldlM_cons, bind_ok_iff] at rest
-  obtain ⟨st1, written, afterFold⟩ := rest
-  obtain ⟨b0, th0⟩ := st0
-  obtain ⟨b1, th1⟩ := st1
-  have one := raiseThresholdStep_within fits written i fits (fun same => absurd rfl same)
-  have member : ∀ e ∈ after, e ∈ thresholds.toList := fun e mem => by
-    rw [split]; exact List.mem_append_right _ (List.mem_cons_of_mem _ mem)
-  obtain ⟨w, u, wFound, uFound, le⟩ := foldlM_ok_invariant_of_mem (xs := after)
-    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      ∃ w u, st.1.validators.data[i]? = some w ∧ st.2[i]? = some u ∧ w.effectiveBalance ≤ u)
-    (fun st (e : Nat × Gwei) st' mem held step => by
-      obtain ⟨b, th⟩ := st
-      obtain ⟨b', th'⟩ := st'
-      obtain ⟨j, u⟩ := e
-      have jSmall := small j u
-        (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp (member _ mem))
-      exact raiseThresholdStep_within (targets := (appliedConsolidations pre).map (·.2)) jSmall
-        step i fits (fun _ => held))
-    one afterFold
-  rw [recorded, Option.some.injEq] at uFound
-  exact ⟨w, wFound, uFound ▸ le⟩
+  refine foldlM_ok_invariant_of_mem (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
+    within st.1 t) ?_ after fold
+  rintro ⟨b, th⟩ ⟨j, x⟩ ⟨b', th'⟩ member held step
+  obtain ⟨v, _, ⟨_, rfl, _⟩ | ⟨_, bal, _, set, _⟩⟩ := raiseThresholdStep_ok step
+  · exact held
+  obtain ⟨inside, rfl⟩ := setValidator_ok set
+  by_cases hit : j.toUInt64.toNat = i
+  · have entry := Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member
+    have good := (upgradeCredentials_invariant (targets := []) (fun _ => True)
+      (fun _ _ _ _ _ _ _ _ _ _ => trivial) trivial credsOk).2.2
+    obtain ⟨⟨r, _, named⟩, _⟩ := good j x entry
+    have eq : j = i := by simpa [← named] using hit
+    rw [eq, recorded, Option.some.injEq] at entry
+    subst x
+    exact ⟨_, putValidator_getElem?_of_eq inside _ hit, Std.min_le_right⟩
+  · obtain ⟨w, found, le⟩ := held
+    exact ⟨w, (putValidator_getElem?_ne inside _ hit).trans found, le⟩
 
 end EthLib.Consensus.MassConsolidation.Ranked

@@ -146,10 +146,14 @@ theorem map_fst_transferEvents (pre : BeaconState preset .hegota) :
       appliedConsolidations pre := by
   simp [appliedConsolidations, transferEvent, List.map_map, Function.comp_def]
 
-/-- With distinct owners, the applied transfers have distinct sources, and no target is a source.
--/
+/-- One-hop accounting requires the queue as well as the registrations to respect this shape. -/
+structure OneHopPairs (pre : BeaconState preset .hegota) : Prop where
+  sources : ((getConsolidationTargets pre).map Prod.fst).Nodup
+  terminal : ∀ p ∈ getConsolidationTargets pre, p.2 ∉ (getConsolidationTargets pre).map Prod.fst
+
+/-- Filtering to applied pairs preserves the one-hop shape. -/
 theorem appliedTransfers_sources_terminal {pre : BeaconState preset .hegota}
-    (owners : OwnersDistinct pre (by decide)) :
+    (shape : OneHopPairs pre) :
     (((appliedTransfers pre).map transferEvent).map Prod.fst).Nodup ∧
       ∀ e ∈ (appliedTransfers pre).map transferEvent,
         e.2.1 ∉ ((appliedTransfers pre).map transferEvent).map Prod.fst := by
@@ -158,39 +162,39 @@ theorem appliedTransfers_sources_terminal {pre : BeaconState preset .hegota}
       (appliedConsolidations pre).map Prod.fst := by
     rw [← map_fst_transferEvents pre]; simp [List.map_map, Function.comp_def]
   rw [firsts]
-  refine ⟨(getConsolidationTargets_sources_nodup _).sublist (sub.map _), fun e member named => ?_⟩
+  refine ⟨shape.sources.sublist (sub.map _), fun e member named => ?_⟩
   have pair : (e.1, e.2.1) ∈ appliedConsolidations pre := by
     rw [← map_fst_transferEvents pre]; exact List.mem_map_of_mem member
-  exact getConsolidationTargets_target_not_mem_sources owners _ (sub.subset pair)
+  exact shape.terminal _ (sub.subset pair)
     ((sub.map _).subset named)
 
 /-- **After the registration pass, each balance is the Heze one, plus inflows, less outflows.**
 
-With distinct owners, a source receives nothing and sends its amount, stopping at zero.
+With one-hop pairs, a source receives nothing and sends its amount, stopping at zero.
 
 A target receives the amounts of its sources, and every other index keeps its balance. -/
 theorem upgradeTransfers_balance {pre merged : BeaconState preset .hegota}
-    (owners : OwnersDistinct pre (by decide))
+    (shape : OneHopPairs pre)
     (ok : mergeConsolidationRegistrations pre = .ok merged) (x : ValidatorIndex) :
     balanceOf merged x = balanceOf pre x +
         inflowOf ((appliedTransfers pre).map transferEvent) x -
       outflowOf ((appliedTransfers pre).map transferEvent) x := by
-  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal owners
+  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal shape
   rw [balanceOf_mergeConsolidationRegistrations ok, foldl_transfer_apply _ sources terminal]
 
 /-- **Any successful order of the applied transfers leaves every balance as the pass leaves it.**
 
-Each transfer keeps its amount; with distinct owners the sources are distinct, and no target is
+Each transfer keeps its amount; with one-hop pairs the sources are distinct, and no target is
 a source.
 
 Which transfers apply, and their amounts, still depend on the order of the merge loop. -/
 theorem upgradeTransfers_perm {pre merged second : BeaconState preset .hegota}
-    (owners : OwnersDistinct pre (by decide))
+    (shape : OneHopPairs pre)
     (ok : mergeConsolidationRegistrations pre = .ok merged)
     {fs : List (ValidatorIndex × ValidatorIndex × Gwei)} (perm : (appliedTransfers pre).Perm fs)
     (okF : fs.foldlM (fun b t => applyUpgradeConsolidation b t.1 t.2.1 t.2.2) pre = .ok second) :
     balanceOf merged = balanceOf second := by
-  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal owners
+  obtain ⟨sources, terminal⟩ := appliedTransfers_sources_terminal shape
   rw [balanceOf_mergeConsolidationRegistrations ok, balanceOf_foldlM_applyUpgradeConsolidation okF]
   exact transfer_perm _ (perm.map _) sources terminal
 

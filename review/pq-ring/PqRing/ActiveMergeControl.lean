@@ -1,14 +1,16 @@
-import EthLib.Consensus.Transition.UpgradeMerge
+import EthLib.Consensus.Transition.UpgradePq
+import EthLib.Consensus.Transition.EpochPending
+import PqRing.OrbitRedrawDraws
 import PqRing.RegistrationKeysControl
 
 /-!
-# The upgrade merges a consolidation only between active validators
+# The upgrade checks activation and slashing for both kinds of source
 
 This is a control for pq-orbit-swarm task 401, at consensus-specs fe6624861.
 
 Before fe6624861, the merge loop of the upgrade applied a pair whose source was not yet active.
 
-From fe6624861 it skips the pair unless both its source and its target are active.
+The upgrade still checks the source. Heze checks the target at registration.
 
 The state `heze` is a constructed minimal Heze state at slot 80, epoch 10, not a run from genesis.
 
@@ -66,5 +68,161 @@ theorem active_applied :
     reads (applyCappedConsolidation thresholds (heze, []) (2, 0)) =
       ([(2, 0, 32000000000)], some 96000000000) := by
   decide +kernel
+
+/-- A constructed inactive target distinguishes the loop from the earlier two-sided check.
+
+This input tests the loop alone. It does not claim that Heze admits this pair. -/
+theorem target_not_rechecked :
+    let late := { target with activationEpoch := 20 }
+    let s := { heze with
+      validators := .ofData #[late, pending, active] (fun h => absurd h (by decide)) }
+    reads (applyCappedConsolidation thresholds (s, []) (2, 0)) =
+      ([(2, 0, 32000000000)], some 96000000000) := by
+  decide +kernel
+
+/-- A remainder keeps an earlier booking. Only slashing exempts a late booking. -/
+theorem pending_dates :
+    let dates := fun (w : Epoch) (slashed : Bool) =>
+      (upgradePqValidator 10 16384 false
+        { active with exitEpoch := 9, withdrawableEpoch := w, slashed := slashed }).toOption.map
+        fun v => (v.exitEpoch, v.withdrawableEpoch)
+    dates 16660 false = some (9, 16394) ∧ dates 42 false = some (9, 42) ∧
+      dates 16660 true = some (9, 16660) := by
+  decide +kernel
+
+/-- Run a transfer, convert the source, then process a reached 1 ETH top-up at its PQ key. -/
+def topUp (exit date : Epoch) (left : Gwei) (next : Epoch) :
+    Except TransitionError (Epoch × Epoch × Gwei × Gwei × Nat) := do
+  let v := { active with exitEpoch := exit, withdrawableEpoch := date }
+  let pre := { heze with
+    validators := .ofData #[target, pending, v] (fun h => absurd h (by decide))
+    balances := ⟨#[64000000000, 32000000000, 32000000000 + left], fun h => absurd h (by decide)⟩ }
+  let merged ← liftAccessor (applyUpgradeConsolidation pre 2 0 32000000000)
+  let w ← upgradePqValidator 10 16384 false (← liftAccessor (getValidator merged 2))
+  let key := requestPubkey (Vector.replicate 36 7)
+  let post := { OrbitRedrawControl.source with
+    validators := .ofData #[{ w with pubkey := key }] (fun h => absurd h (by decide))
+    balances := ⟨#[← liftAccessor (getBalance merged 2)], fun h => absurd h (by decide)⟩ }
+  let d : PendingDeposit := ⟨key, w.withdrawalCredentials, 1000000000, Vector.replicate 96 0, 0⟩
+  let pass ← passPendingDeposits Config.minimal .bls (fun _ => false) next 0 post 0 0 #[] [d]
+  return (w.exitEpoch, w.withdrawableEpoch, w.effectiveBalance,
+    ← liftAccessor (getBalance pass.val.state 0), pass.val.postponed.size)
+
+/-- A reached exit stays reached. The queue postpones the top-up through the date boundary. -/
+theorem topUp_timing :
+    (topUp 9 42 0 11).toOption = some (9, 42, 0, 0, 1) ∧
+    (topUp 9 42 1 11).toOption = some (9, 42, 0, 1, 1) ∧
+    (topUp 9 42 0 42).toOption = some (9, 42, 0, 0, 1) ∧
+    (topUp 9 42 0 43).toOption = some (9, 42, 0, 1000000000, 0) ∧
+    (topUp 12 44 0 11).toOption = some (10, 44, 0, 0, 1) ∧
+    (topUp FAR_FUTURE_EPOCH FAR_FUTURE_EPOCH 0 11).toOption = some (10, 16394, 0, 0, 1) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+
+/-- Run both kinds of pair after legacy-key filtering. The queued source exited before the fork. -/
+def combined (registered slashed : Bool) (amount : Gwei) (dest : ValidatorIndex := 0) :
+    Except AccessorError (Array Gwei × Gwei × Epoch × Epoch) := do
+  let exited := { sourceB with exitEpoch := 9, withdrawableEpoch := 16660, slashed := slashed }
+  let s := { RegistrationKeysControl.heze with
+    validators := .ofData #[target, sourceA, exited] (fun h => absurd h (by decide))
+    balances := ⟨#[66000000000, 32000000000, amount], fun h => absurd h (by decide)⟩ }
+  let self : ValidatorPQRegistration := ⟨0, 0, keyData, 100, 70⟩
+  let entries := if registered then #[self, ⟨1, 0, keyData, 0, 70⟩] else #[self]
+  let pairs := consolidationPairs entries [⟨2, dest⟩]
+  let (s, caps) ← upgradeCredentialsStep (s, ∅) self
+  let (s, moves) ← pairs.foldlM (applyCappedConsolidation caps) (s, [])
+  let (s, _) ← raiseThresholds (moves.map (·.2.1)) caps s
+  let v ← getValidator s 2
+  return (s.balances.data, (← getValidator s 0).effectiveBalance, v.exitEpoch, v.withdrawableEpoch)
+
+/-- No consolidation registration: 34 ETH moves despite a 32 ETH source effective balance.
+The target gains 36 ETH of effective balance, so the sum rises by 4 ETH. -/
+theorem pending_only :
+    (combined false false 34000000000).toOption =
+      some (#[100000000000, 32000000000, 0], 100000000000, 9, 16660) := by
+  decide +kernel
+
+theorem registered_first :
+    (combined true false 34000000000).toOption =
+      some (#[100000000000, 0, 32000000000], 100000000000, 9, 16660) := by
+  decide +kernel
+
+theorem zero_still_applies :
+    (combined false false 0).toOption =
+      some (#[66000000000, 32000000000, 0], 66000000000, 9, 16660) := by
+  decide +kernel
+
+theorem slashed_skipped :
+    (combined false true 34000000000).toOption =
+      some (#[66000000000, 32000000000, 34000000000], 64000000000, 9, 16660) := by
+  decide +kernel
+
+theorem no_redirect :
+    (combined true false 34000000000 1).toOption =
+      some (#[98000000000, 0, 34000000000], 98000000000, 9, 16660) := by
+  decide +kernel
+
+/-- Run the credential, fill and effective-balance passes on two competing active sources. -/
+def fill (request : UInt16) (actual : Gwei) (pairs : List (ValidatorIndex × ValidatorIndex)) :
+    Except AccessorError (Option Gwei × Array Gwei × Gwei) := do
+  let state := { RegistrationKeysControl.heze with
+    balances := ⟨#[actual, 32000000000, 32000000000], fun h => absurd h (by decide)⟩ }
+  let (state, caps) ← upgradeCredentialsStep (state, ∅) ⟨0, 0, keyData, request, 70⟩
+  let (state, moves) ← pairs.foldlM (applyCappedConsolidation caps) (state, [])
+  let (state, out) ← raiseThresholds (moves.map (·.2.1)) caps state
+  return (out[0]?, state.balances.data, (← getValidator state 0).effectiveBalance)
+
+/-- A request below 64 ETH leaves 3.5 ETH of room, all for the first source. -/
+theorem initial_effective_floor :
+    (fill 40 60500000000 [(2, 0), (1, 0)]).toOption =
+      some (some 64000000000, #[64000000000, 32000000000, 28500000000], 64000000000) := by
+  decide +kernel
+
+/-- Source 1 empties and source 2 contributes only the last 2 ETH. -/
+theorem fills_in_order :
+    (fill 100 66000000000 [(1, 0), (2, 0)]).toOption =
+      some (some 100000000000, #[100000000000, 0, 30000000000], 100000000000) := by
+  decide +kernel
+
+/-- A full target stays at its old effective balance even with excess actual balance. -/
+theorem over_cap_skipped :
+    (fill 80 81000000000 [(2, 0)]).toOption =
+      some (some 80000000000, #[81000000000, 32000000000, 32000000000], 64000000000) := by
+  decide +kernel
+
+/-- A zero request falls back to the compounding maximum. Only EB rounds down. -/
+theorem fallback_and_rounding :
+    (fill 0 65500000000 [(1, 0)]).toOption =
+      some (some 2048000000000, #[97500000000, 0, 32000000000], 97000000000) := by
+  decide +kernel
+
+/-- The two-validator cases of consensus-specs 7eaa5a9ce, starting after pair selection. -/
+def onePair (kind : UInt8) (request : UInt16) (actual source : Gwei) :
+    Except AccessorError (UInt8 × Option Gwei × Gwei × Gwei × Gwei) := do
+  let state := { RegistrationKeysControl.heze with
+    validators := .ofData #[validatorWith 9 kind 32000000000, sourceA]
+      (fun h => absurd h (by decide))
+    balances := ⟨#[actual, source], fun h => absurd h (by decide)⟩ }
+  let (state, caps) ← upgradeCredentialsStep (state, ∅) ⟨0, 0, keyData, request, 70⟩
+  let (state, moves) ← applyCappedConsolidation caps (state, []) (1, 0)
+  let (state, out) ← raiseThresholds (moves.map (·.2.1)) caps state
+  let v ← getValidator state 0
+  return (v.withdrawalCredentials[0], out[0]?, v.effectiveBalance,
+    ← getBalance state 0, ← getBalance state 1)
+
+/-- 32.5 ETH leaves room for 31.5, so the 40 ETH source keeps 8.5. -/
+theorem fractional_room :
+    (onePair 2 64 32500000000 40000000000).toOption =
+      some (2, some 64000000000, 64000000000, 64000000000, 8500000000) := by
+  decide +kernel
+
+/-- A switch alone does not grant room. Invalid requests keep the 0x01 sweep. -/
+theorem eth1_opt_in :
+    let run := fun n => (onePair 1 n 40000000000 32000000000).toOption
+    run 32 = some (1, none, 32000000000, 40000000000, 32000000000) ∧
+    run 8193 = run 32 ∧ run 0 = run 32 ∧ run 31 = run 32 ∧
+    run 33 = some (2, some 33000000000, 32000000000, 40000000000, 32000000000) ∧
+    run 72 = some (2, some 72000000000, 72000000000, 72000000000, 0) := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 end EthLib.Consensus.ActiveMergeControl

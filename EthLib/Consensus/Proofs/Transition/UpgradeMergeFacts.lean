@@ -16,7 +16,7 @@ It also keeps the eligibility epoch, and the first byte of the credentials.
 
 The one exception is `0x01`, which becomes `0x02`.
 
-A source exits at the current epoch and is withdrawable then, with no effective balance.
+A source keeps both epochs. Its effective balance cannot exceed its rounded remainder.
 
 A target's effective balance is its balance in whole increments, capped.
 
@@ -83,26 +83,25 @@ private theorem uint64_min_assoc (a b c : UInt64) : min (min a b) c = min a (min
 
 The first byte of the credentials is kept, or `0x01` becomes `0x02`.
 
-The exit and withdrawable epochs are kept, or both become `e`.
+The merge keeps both epochs.
 
 The effective balance is kept, capped, or a balance in whole increments, capped.
 
 A source's zero is the last form with a zero balance. -/
-def MergeKeep (e : Epoch) (v w : Validator) : Prop :=
+def MergeKeep (_e : Epoch) (v w : Validator) : Prop :=
   w.pubkey = v.pubkey ∧ w.slashed = v.slashed ∧ w.activationEpoch = v.activationEpoch ∧
     w.activationEligibilityEpoch = v.activationEligibilityEpoch ∧
     (w.withdrawalCredentials[0] = v.withdrawalCredentials[0] ∨
       (v.withdrawalCredentials[0] = ETH1_ADDRESS_WITHDRAWAL_PREFIX[0] ∧
         w.withdrawalCredentials[0] = COMPOUNDING_WITHDRAWAL_PREFIX[0])) ∧
-    ((w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
-      (w.exitEpoch = e ∧ w.withdrawableEpoch = e)) ∧
+    (w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∧
     (w.effectiveBalance = v.effectiveBalance ∨
       (∃ m, MergeCap preset m ∧ w.effectiveBalance = min v.effectiveBalance m) ∨
       ∃ b m, MergeCap preset m ∧
         w.effectiveBalance = min (b - b % preset.EFFECTIVE_BALANCE_INCREMENT) m)
 
 theorem MergeKeep.refl (e : Epoch) (v : Validator) : MergeKeep (preset := preset) e v v :=
-  ⟨rfl, rfl, rfl, rfl, .inl rfl, .inl ⟨rfl, rfl⟩, .inl rfl⟩
+  ⟨rfl, rfl, rfl, rfl, .inl rfl, ⟨rfl, rfl⟩, .inl rfl⟩
 
 theorem MergeKeep.trans {e : Epoch} {u v w : Validator} (one : MergeKeep (preset := preset) e u v)
     (two : MergeKeep (preset := preset) e v w) : MergeKeep (preset := preset) e u w := by
@@ -116,11 +115,7 @@ theorem MergeKeep.trans {e : Epoch} {u v w : Validator} (one : MergeKeep (preset
     · rcases c1 with same' | ⟨-, comp'⟩
       · exact .inr ⟨same'.symm.trans eth1, comp⟩
       · exact absurd (comp'.symm.trans eth1) (by decide)
-  · rcases x2 with ⟨xe, we⟩ | late
-    · rcases x1 with ⟨xe', we'⟩ | late'
-      · exact .inl ⟨xe.trans xe', we.trans we'⟩
-      · exact .inr ⟨xe.trans late'.1, we.trans late'.2⟩
-    · exact .inr late
+  · exact ⟨x2.1.trans x1.1, x2.2.trans x1.2⟩
   · rcases b2 with same | ⟨m2, cap2, capped⟩ | target
     · rw [same]; exact b1
     · rw [capped]
@@ -180,15 +175,12 @@ private theorem MergePositions.setValidator {e : Epoch} {s t : BeaconState prese
 
 /-- A source's effective balance falls to its remainder in whole increments, or stays.
 
-A drained source exits at the epoch; one with a remainder keeps its epochs. -/
+Both epochs stay unchanged, even for an empty source. -/
 theorem MergeKeep.source (e : Epoch) (bal : Gwei) (v : Validator) :
     MergeKeep (preset := preset) e v (sourceRecord preset e bal v) := by
   have cap : MergeCap preset (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) :=
     fun _ => aligned_rounded bal
-  unfold sourceRecord
-  split
-  · exact ⟨rfl, rfl, rfl, rfl, .inl rfl, .inr ⟨rfl, rfl⟩, .inr (.inl ⟨_, cap, rfl⟩)⟩
-  · exact ⟨rfl, rfl, rfl, rfl, .inl rfl, .inl ⟨rfl, rfl⟩, .inr (.inl ⟨_, cap, rfl⟩)⟩
+  exact ⟨rfl, rfl, rfl, rfl, .inl rfl, ⟨rfl, rfl⟩, .inr (.inl ⟨_, cap, rfl⟩)⟩
 
 private theorem MergePositions.decreaseBalance {e : Epoch} {s t : BeaconState preset .hegota}
     {i : ValidatorIndex} {d : Gwei} (computed : Consensus.decreaseBalance s i d = .ok t) :
@@ -219,7 +211,7 @@ private theorem MergePositions.write {e : Epoch} {targets : List ValidatorIndex}
   obtain ⟨⟨wEq, byte, -⟩, eb, -⟩ := written
   refine .setValidator (getValidator_eq_ok_iff.mp vOk) ?_ set
   refine ⟨by rw [wEq], by rw [wEq], by rw [wEq], by rw [wEq], byte,
-    .inl ⟨by rw [wEq], by rw [wEq]⟩, ?_⟩
+    ⟨by rw [wEq], by rw [wEq]⟩, ?_⟩
   rcases eb with same | ⟨m, -, cap, (⟨-, capped⟩ | ⟨-, bal, -, target⟩)⟩
   · exact .inl same
   · exact .inr (.inl ⟨m, cap, capped⟩)
@@ -291,18 +283,16 @@ theorem mergeConsolidationRegistrations_shape {pre merged : BeaconState preset .
   exact ⟨vs, bs, pre.validatorPqRegistrations, pre.pendingConsolidations,
     pre.pendingPartialWithdrawals, rfl⟩
 
-/-- The upgrade to PQ carries the exit and consolidation queues of the Heze state.
-
-So does `upgrade_to_pq` at spec 1747ff569 (fork.md).
-
-The merge before it writes neither queue. -/
+/-- The upgrade keeps ordinary exit churn and restarts consolidation churn on the PQ state. -/
 theorem upgradeToPq_departureQueues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) :
     post.exitBalanceToConsume (by decide) = pre.exitBalanceToConsume (by decide) ∧
       post.earliestExitEpoch (by decide) = pre.earliestExitEpoch (by decide) ∧
-      post.consolidationBalanceToConsume (by decide) =
-        pre.consolidationBalanceToConsume (by decide) ∧
-      post.earliestConsolidationEpoch (by decide) = pre.earliestConsolidationEpoch (by decide) := by
+      (post.pendingConsolidations (by decide)).data = #[] ∧
+      computeActivationExitEpoch preset (getCurrentEpoch pre) =
+        .ok (post.earliestConsolidationEpoch (by decide)) ∧
+      getConsolidationChurnLimit config post =
+        .ok (post.consolidationBalanceToConsume (by decide)) := by
   obtain ⟨merged, mid, merge, upgraded, rfl⟩ := upgradeToPq_merged ok
   have carried := upgradeToPqMerged_queues upgraded
   obtain ⟨_, _, _, _, _, rfl⟩ := mergeConsolidationRegistrations_shape merge
@@ -354,9 +344,7 @@ theorem upgradePqValidator_exit {v w : Validator} {epoch delay : Epoch}
 
 /-- At the upgrade to PQ, a validator with no exit gets none, or exits at the upgrade epoch.
 
-A drained consolidation source exits at the upgrade epoch in the merge (b2ac52cef).
-
-One that keeps a remainder keeps its exit there. -/
+The merge keeps both epochs. Only key conversion can lower the exit. -/
 theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post) {i : Nat}
     {u w : Validator} (before : pre.validators.data[i]? = some u)
@@ -371,11 +359,8 @@ theorem upgradeToPq_exit_of_far {config : Config} {pre : BeaconState preset .heg
   rw [eq, upgradeSweepThreshold_exitEpoch, upgradePqKeys_exitEpoch]
   rw [mergeConsolidationRegistrations_epoch merge] at role
   have exit := upgradePqValidator_exit role
-  rcases keep.2.2.2.2.2.1 with ⟨kept, -⟩ | ⟨source, -⟩
-  · rw [kept, far, min_far] at exit
-    exact exit
-  · rw [source, Std.min_self] at exit
-    exact .inr (exit.elim id id)
+  rw [keep.2.2.2.2.2.1.1, far, min_far] at exit
+  exact exit
 
 /-- Each registration after the merge was a registration before it. -/
 theorem mergeConsolidationRegistrations_registrations {pre merged : BeaconState preset .hegota}
@@ -453,140 +438,15 @@ theorem upgradeValidatorRegistrations_moves {pre first : BeaconState preset .heg
       (.refl pre) fold).1
   rw [upgradeValidatorRegistrations_eq_filter, upgradeValidatorRegistrations_eq_filter, legacy]
 
-/-- The exit and withdrawable epochs at a position: kept, or set to `e` from no exit. -/
-def ExitsFromFar (e : Epoch) (v w : Validator) : Prop :=
-  (w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch) ∨
-    (v.exitEpoch = FAR_FUTURE_EPOCH ∧ w.exitEpoch = e ∧ w.withdrawableEpoch = e)
-
-/-- Each position of `pre` relates by `ExitsFromFar` to the same position of `b`. -/
-private def ExitsAt (e : Epoch) (pre b : BeaconState preset .hegota) : Prop :=
-  ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
-    ∃ w, b.validators.data[i]? = some w ∧ ExitsFromFar e v w
-
-/-- A write of balances keeps the exits. -/
-private theorem ExitsAt.of_validators {e : Epoch} {pre b c : BeaconState preset .hegota}
-    (held : ExitsAt e pre b) (same : c.validators = b.validators) : ExitsAt e pre c := by
-  intro i v read
-  obtain ⟨w, found, rel⟩ := held i v read
-  exact ⟨w, by rw [same]; exact found, rel⟩
-
-/-- A write of one validator with the exits of the one it replaces keeps `ExitsAt`. -/
-private theorem ExitsAt.write {e : Epoch} {pre b : BeaconState preset .hegota} {k : Nat}
-    {inside : k < b.validators.data.size} {x w : Validator} (held : ExitsAt e pre b)
-    (found : b.validators.data[k]? = some x) (exit : w.exitEpoch = x.exitEpoch)
-    (withdrawable : w.withdrawableEpoch = x.withdrawableEpoch) :
-    ExitsAt e pre (b.putValidator k inside w) := by
-  intro i u read
-  obtain ⟨y, yFound, rel⟩ := held i u read
-  by_cases same : k = i
-  · subst same
-    obtain rfl := Option.some.inj (yFound.symm.trans found)
-    refine ⟨w, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set_self inside], ?_⟩
-    rcases rel with ⟨e1, w1⟩ | ⟨far, e1, w1⟩
-    · exact .inl ⟨exit.trans e1, withdrawable.trans w1⟩
-    · exact .inr ⟨far, exit.trans e1, withdrawable.trans w1⟩
-  · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-      Array.getElem?_set_ne inside same] using yFound, rel⟩
-
-/-- With registered validators unexited, the merge changes an exit only from the far future.
-
-It then sets the exit and the withdrawable epoch to the current epoch.
-
-A consolidation source holds a registration, so it had no exit. -/
+/-- Transfers and threshold writes preserve both epochs at every position. -/
 theorem mergeConsolidationRegistrations_exits {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged)
-    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
+    (ok : mergeConsolidationRegistrations pre = .ok merged) :
     ∀ (i : Nat) (v : Validator), pre.validators.data[i]? = some v →
-      ∃ w, merged.validators.data[i]? = some w ∧ ExitsFromFar (getCurrentEpoch pre) v w := by
-  have refl : ExitsAt (getCurrentEpoch pre) pre pre :=
-    fun _ v found => ⟨v, found, .inl ⟨rfl, rfl⟩⟩
-  refine (mergeConsolidationRegistrations_invariant (ExitsAt (getCurrentEpoch pre) pre) ?_ ?_
-    refl ok).1
-  · rintro b i v w b' _ held vOk set ⟨⟨wEq, -⟩, -, -⟩
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    exact held.write (getValidator_eq_ok_iff.mp vOk) (by rw [wEq]) (by rw [wEq])
-  · intro b source target amount b1 b2 sv bal b' member _ held inc dec svOk _ _ set
-    -- The source holds a registration, so it had no exit.
-    obtain ⟨r, rIn, -, named, -⟩ := getConsolidationTargets_mem rfl _
-      ((appliedConsolidations_sublist pre).subset (mem_appliedConsolidations_of_transfer member))
-    obtain ⟨u, uFound, far, -⟩ := registered r rIn
-    dsimp only at named
-    rw [named] at uFound
-    obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-    unfold decreaseBalance at dec
-    simp only [bind_ok_iff] at dec
-    obtain ⟨_, -, zero⟩ := dec
-    obtain ⟨_, rfl⟩ := setBalance_ok zero
-    obtain ⟨inside, rfl⟩ := setValidator_ok set
-    intro i v read
-    obtain ⟨w, wFound, rel⟩ := held i v read
-    by_cases same : source.toNat = i
-    · subst same
-      obtain rfl := Option.some.inj (read.symm.trans uFound)
-      -- The balance writes keep the record that the transfer reads.
-      have svRead : sv = w := by
-        have current := getValidator_eq_ok_iff.mp svOk
-        simp only [BeaconState.putBalance] at current
-        exact Option.some.inj (current.symm.trans wFound)
-      subst svRead
-      refine ⟨_, Array.getElem?_eq_getElem (by simpa [BeaconState.putValidator] using inside), ?_⟩
-      -- A drained source exits from no exit; one with a remainder keeps its epochs.
-      unfold sourceRecord
-      split
-      · simp [BeaconState.putValidator, ExitsFromFar, far]
-      · simpa [BeaconState.putValidator, ExitsFromFar] using rel
-    · exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
-        same] using wFound, rel⟩
-
-/-- The merge keeps the exit epoch of a validator that registered no consolidation.
-
-Only a consolidation source exits in the merge, and the writes of the registrations keep exits. -/
-theorem mergeConsolidationRegistrations_exit_of_keyOnly {pre merged : BeaconState preset .hegota}
-    (ok : mergeConsolidationRegistrations pre = .ok merged) {i : Nat}
-    (keyOnly : ∀ r ∈ (pre.validatorPqRegistrations (by decide)).data,
-      r.validatorIndex.toNat = i → isConsolidationEntry r = false) :
-    ∀ v, pre.validators.data[i]? = some v →
-      ∃ w, merged.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch := by
-  let Kept (b : BeaconState preset .hegota) : Prop := ∀ v, pre.validators.data[i]? = some v →
-    ∃ w, b.validators.data[i]? = some w ∧ w.exitEpoch = v.exitEpoch
-  have two : Kept merged := by
-    refine (mergeConsolidationRegistrations_invariant Kept ?_ ?_
-      (fun v found => ⟨v, found, rfl⟩) ok).1
-    · rintro b j x w b' _ held xOk set ⟨⟨wEq, -⟩, -, -⟩
-      obtain ⟨inside, rfl⟩ := setValidator_ok set
-      have xFound := getValidator_eq_ok_iff.mp xOk
-      intro v read
-      obtain ⟨y, yFound, rel⟩ := held v read
-      by_cases same : j.toNat = i
-      · subst same
-        obtain rfl := Option.some.inj (yFound.symm.trans xFound)
-        refine ⟨w, by simp [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-          Array.getElem?_set_self inside], ?_⟩
-        rw [wEq]
-        exact rel
-      · exact ⟨y, by simpa [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set,
-          Array.getElem?_set_ne inside same] using yFound, rel⟩
-    · intro b source target amount b1 b2 sv bal b' member _ held inc dec _ _ _ set
-      -- The source registered a consolidation, so it is not `i`.
-      obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl _
-        ((appliedConsolidations_sublist pre).subset (mem_appliedConsolidations_of_transfer member))
-      have same : source.toNat ≠ i := by
-        intro same
-        have key := keyOnly r rIn (by rw [named]; exact same)
-        simp [key] at entry
-      obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-      unfold decreaseBalance at dec
-      simp only [bind_ok_iff] at dec
-      obtain ⟨_, -, zero⟩ := dec
-      obtain ⟨_, rfl⟩ := setBalance_ok zero
-      obtain ⟨inside, rfl⟩ := setValidator_ok set
-      intro v read
-      obtain ⟨w, wFound, rel⟩ := held v read
-      exact ⟨w, by simpa [BeaconState.putValidator, BeaconState.putBalance, Array.getElem?_set,
-        same] using wFound, rel⟩
-  intro v read
-  exact two v read
+      ∃ w, merged.validators.data[i]? = some w ∧
+        w.exitEpoch = v.exitEpoch ∧ w.withdrawableEpoch = v.withdrawableEpoch := by
+  intro i v read
+  obtain ⟨w, found, keep⟩ := (mergeConsolidationRegistrations_positions ok).2.2 i v read
+  exact ⟨w, found, keep.2.2.2.2.2.1⟩
 
 /-- The merge moves each pending consolidation to a new target, or keeps it.
 
@@ -700,8 +560,7 @@ private theorem ebAt_mergeConsolidationRegistrations
       rw [UInt64.toNat_sub_of_le _ _ small] at below
       have le : (sourceRecord preset (getCurrentEpoch pre) bal sv).effectiveBalance.toNat ≤
           bal.toNat := by
-        unfold sourceRecord
-        split <;> (dsimp only; omega)
+        simp only [sourceRecord]; omega
       simpa [balAt, read] using le
     rename_i other
     have ebSame : ebAt ((b.putBalance target.toNat tInside

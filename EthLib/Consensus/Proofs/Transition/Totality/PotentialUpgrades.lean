@@ -669,8 +669,7 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
   have record : (sourceRecord preset e bal sv).effectiveBalance.toNat ≤ bal.toNat := by
     have eq : (sourceRecord preset e bal sv).effectiveBalance =
         min sv.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
-      unfold sourceRecord
-      split <;> rfl
+      rfl
     have le : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
       rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
       exact Nat.mod_le _ _
@@ -680,8 +679,7 @@ private theorem MergeShares.source_step {pre b b1 b2 b3 : BeaconState preset .he
     rw [eq]
     exact Nat.le_trans (UInt64.le_iff_toNat_le.mp Std.min_le_right) sub
   have slashedKept : (sourceRecord preset e bal sv).slashed = sv.slashed := by
-    unfold sourceRecord
-    split <;> rfl
+    rfl
   -- The source then loses at least the amount from its share.
   have lost : shares (((b.putBalance target.toNat insideT
       (b.balances.data[target.toNat] + a)).putBalance source.toNat insideS

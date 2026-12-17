@@ -195,7 +195,7 @@ theorem upgradeToPq_cursor {pre : BeaconState preset .hegota} {post : BeaconStat
   obtain ⟨_, _, _, _, _, _, midOk⟩ := midOk
   split at midOk
   · simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-    obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+    obtain ⟨_, -, _, -, written, writtenOk, _, -, _, -, rfl⟩ := midOk
     rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
     exact ⟨rfl, rfl⟩
   · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk

@@ -1674,30 +1674,22 @@ theorem upgradePqValidator_lifecycleTo {v w : Validator} {epoch delay : Epoch}
 
 /-- The upgrade to PQ lowers an assigned epoch after the epoch of its Heze state to that epoch.
 
-Each registered validator must have no exit.
-
-The merge overwrites a consolidation source's exit with the current epoch, raising a past exit. -/
+The transfer pass keeps every exit, including those reached before the upgrade. -/
 theorem registryLifecycleTo_upgradeToPq {pre : BeaconState preset .hegota}
     {post : BeaconState preset .pq} (ok : upgradeToPq config pre = .ok post)
-    (registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
+    (_registered : RegisteredValidatorsEligible.Eligible pre (by decide)) :
     RegistryLifecycleTo (getCurrentEpoch pre) pre post := by
   obtain ⟨merged, -, merge, -, -⟩ := upgradeToPq_merged ok
   obtain ⟨size, roles⟩ := computeValidators_spec (upgradeToPq_validators ok merge)
   have positions := mergeConsolidationRegistrations_positions merge
   refine ⟨Nat.le_of_eq (size.trans positions.1).symm, fun i v found => ?_⟩
   obtain ⟨x, xFound, keep⟩ := positions.2.2 i v found
-  obtain ⟨x', xFound', exits⟩ := mergeConsolidationRegistrations_exits merge
-    registered.removeUnfinalizedRegistrations i v found
-  obtain rfl := Option.some.inj (xFound'.symm.trans xFound)
   obtain ⟨inMerged, rfl⟩ := Array.getElem?_eq_some_iff.mp xFound
   have outside : i < post.validators.data.size := size ▸ inMerged
   refine ⟨post.validators.data[i], Array.getElem?_eq_getElem outside, ?_⟩
   -- The merge keeps each activation, and each assigned exit.
   have merged : ValidatorLifecycleTo (getCurrentEpoch pre) v merged.validators.data[i] :=
-    ⟨fun _ => .inl keep.2.2.1, fun assigned => by
-      rcases exits with ⟨exit, -⟩ | ⟨far, -, -⟩
-      · exact .inl exit
-      · exact absurd far assigned⟩
+    ⟨fun _ => .inl keep.2.2.1, fun _ => .inl keep.2.2.2.2.2.1.1⟩
   obtain ⟨w, role, eq⟩ := roles i inMerged outside
   rw [mergeConsolidationRegistrations_epoch merge] at role
   -- Placing the keys keeps every epoch.

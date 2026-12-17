@@ -37,11 +37,6 @@ theorem aligned_min {a b : Gwei} (one : a % preset.EFFECTIVE_BALANCE_INCREMENT =
   · exact two
 
 /-! ## The alignment of the thresholds of the registration pass -/
-
-/-- Each effective balance is a whole number of increments. -/
-private def EffectiveAligned (b : BeaconState preset .hegota) : Prop :=
-  ∀ v ∈ b.validators.data, v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0
-
 private theorem max_aligned {a b : Gwei} (one : a % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (two : b % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
     max a b % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
@@ -50,16 +45,6 @@ private theorem max_aligned {a b : Gwei} (one : a % preset.EFFECTIVE_BALANCE_INC
   · exact two
   · exact one
 
-/-- A write of one aligned validator keeps `EffectiveAligned`. -/
-private theorem EffectiveAligned.put {b : BeaconState preset .hegota} {k : Nat}
-    {inside : k < b.validators.data.size} {w : Validator} (held : EffectiveAligned b)
-    (good : w.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
-    EffectiveAligned (b.putValidator k inside w) := by
-  intro u member
-  simp only [BeaconState.putValidator, Serialization.Ssz.RootedForkList.data_set] at member
-  rcases Array.mem_or_eq_of_mem_set member with old | rfl
-  · exact held u old
-  · exact good
 
 /-- **The thresholds that `process_validator_pq_registrations` returns are whole increments.**
 
@@ -73,104 +58,32 @@ theorem processValidatorPqRegistrations_sweepThresholdsAligned
       v.effectiveBalance % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
     (ok : processValidatorPqRegistrations pre = .ok (merged, out)) :
     ∀ (i : Nat) (t : Gwei), out[i]? = some t → t % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-  obtain ⟨creds, thresholds, first, credsOk, -, firstFold, fold⟩ :=
-    processValidatorPqRegistrations_ok ok
-  obtain ⟨credsAligned, -, good⟩ := upgradeCredentials_invariant (targets := []) EffectiveAligned
-    (fun _ _ _ _ _ _ held vOk set written => by
-      obtain ⟨-, eb, -⟩ := written
-      obtain ⟨inside, rfl⟩ := setValidator_ok set
-      have old := held _ (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp vOk))
-      refine held.put ?_
-      rcases eb with same | ⟨m, -, mAligned, (⟨-, capped⟩ | ⟨-, bal, -, target⟩)⟩
-      · rw [same]; exact old
-      · rw [capped]; exact aligned_min old (mAligned aligned)
-      · rw [target]; exact aligned_min (aligned_rounded bal) (mAligned aligned))
-    effective credsOk
-  have firstAligned : EffectiveAligned first :=
-    (applyUpgradeConsolidations_invariant EffectiveAligned
-      (fun _ _ _ _ _ _ _ _ _ _ _ held inc dec svOk _ _ set => by
-        obtain ⟨_, _, rfl⟩ := increaseBalance_eq_ok_iff.mp inc
-        unfold decreaseBalance at dec
-        simp only [bind_ok_iff] at dec
-        obtain ⟨_, -, zero⟩ := dec
-        obtain ⟨_, rfl⟩ := setBalance_ok zero
-        obtain ⟨_, rfl⟩ := setValidator_ok set
-        -- The source's effective balance falls to an aligned value, or stays.
-        have old := held _ (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp svOk))
-        refine EffectiveAligned.put (b := (_ : BeaconState preset .hegota).putBalance _ _ _) held ?_
-        unfold sourceRecord
-        split <;> exact aligned_min old (aligned_rounded _))
-      credsAligned firstFold).1
-  -- The first loop records aligned thresholds.
-  have recorded : ∀ (j : Nat) (t : Gwei), thresholds[j]? = some t →
-      t % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-    intro j t found
-    obtain ⟨-, raw, u, tOk⟩ := good j t found
-    exact registrationThreshold_aligned aligned tOk
-  unfold raiseThresholds at fold
-  refine (foldlM_ok_invariant_of_mem (xs := thresholds.toList)
-    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei => EffectiveAligned st.1 ∧
-      ∀ (j : Nat) (t : Gwei), st.2[j]? = some t → t % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
-    ?_ ⟨firstAligned, recorded⟩ fold).2
-  rintro ⟨b, th⟩ ⟨i, t⟩ ⟨b', th'⟩ member ⟨held, inRange⟩ written
-  have tAligned := recorded i t (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member)
-  -- The pass records the larger of `t` and an aligned effective balance.
-  have insert {x : Gwei} (xAligned : x % preset.EFFECTIVE_BALANCE_INCREMENT = 0) :
-      ∀ (j : Nat) (u : Gwei), (th.insert i x)[j]? = some u →
-        u % preset.EFFECTIVE_BALANCE_INCREMENT = 0 := by
-    intro j u found
-    rw [Std.TreeMap.getElem?_insert] at found
-    split at found
-    · rw [Option.some.inj found] at xAligned
-      exact xAligned
-    · exact inRange j u found
-  obtain ⟨v, vOk, ⟨-, rfl, rfl⟩ | ⟨-, bal, -, set, rfl⟩⟩ := raiseThresholdStep_ok written
-  · have vAligned := held v (Array.mem_of_getElem? (getValidator_eq_ok_iff.mp vOk))
-    exact ⟨held, insert (max_aligned tAligned vAligned)⟩
-  · have target := aligned_min (preset := preset) (aligned_rounded bal) aligned.2.2.2
-    obtain ⟨_, rfl⟩ := setValidator_ok set
-    exact ⟨held.put target, insert (max_aligned tAligned target)⟩
+  obtain ⟨_, _, _, credsOk, _, _, fold⟩ := processValidatorPqRegistrations_ok ok
+  rw [raiseThresholds_fixed fold]
+  exact upgradeCredentials_thresholds credsOk (fun x => x % preset.EFFECTIVE_BALANCE_INCREMENT = 0)
+    (fun x => x % preset.EFFECTIVE_BALANCE_INCREMENT = 0) effective
+    (fun _ _ _ resolved old => max_aligned (registrationThreshold_aligned aligned resolved) old)
 
 /-- **The thresholds that `process_validator_pq_registrations` returns are floored.**
 
 Each is at least `MIN_ACTIVATION_BALANCE` (fork.md :172–174 and :194–203 at 60f972c2b).
 
-A registered threshold is, and the raise keeps the larger of it and an effective balance. -/
+The pre-fill effective balance can only increase the resolved request. -/
 theorem processValidatorPqRegistrations_sweepThresholdsFloored
     (ordered : preset.MIN_ACTIVATION_BALANCE ≤ preset.MAX_EFFECTIVE_BALANCE_ELECTRA)
     {pre merged : BeaconState preset .hegota} {out : Std.TreeMap Nat Gwei}
     (ok : processValidatorPqRegistrations pre = .ok (merged, out)) :
     ∀ (i : Nat) (t : Gwei), out[i]? = some t → preset.MIN_ACTIVATION_BALANCE ≤ t := by
-  obtain ⟨creds, thresholds, first, credsOk, -, -, fold⟩ :=
-    processValidatorPqRegistrations_ok ok
-  obtain ⟨-, -, good⟩ := upgradeCredentials_invariant (targets := []) (fun _ => True)
-    (fun _ _ _ _ _ _ _ _ _ _ => trivial) trivial credsOk
-  unfold raiseThresholds at fold
-  refine foldlM_ok_invariant_of_mem (xs := thresholds.toList)
-    (fun st : BeaconState preset .hegota × Std.TreeMap Nat Gwei =>
-      ∀ (j : Nat) (t : Gwei), st.2[j]? = some t → preset.MIN_ACTIVATION_BALANCE ≤ t)
-    ?_ (fun j t found => ?_) fold
-  · rintro ⟨b, th⟩ ⟨i, t⟩ ⟨b', th'⟩ member held written
-    have tLow : preset.MIN_ACTIVATION_BALANCE ≤ t := by
-      obtain ⟨-, raw, u, tOk⟩ := good i t (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mp member)
-      exact le_registrationThreshold ordered tOk
-    -- The pass records the larger of `t` and an effective balance.
-    have insert (x : Gwei) : ∀ (j : Nat) (u : Gwei), (th.insert i (max t x))[j]? = some u →
-        preset.MIN_ACTIVATION_BALANCE ≤ u := by
-      intro j u found
-      rw [Std.TreeMap.getElem?_insert] at found
-      split at found
-      · rw [← Option.some.inj found, UInt64.max_def]
-        split
-        · rename_i below
-          exact UInt64.le_trans tLow below
-        · exact tLow
-      · exact held j u found
-    obtain ⟨v, -, ⟨-, -, rfl⟩ | ⟨-, -, -, -, rfl⟩⟩ := raiseThresholdStep_ok written
-    · exact insert _
-    · exact insert _
-  · obtain ⟨-, raw, u, tOk⟩ := good j t found
-    exact le_registrationThreshold ordered tOk
+  obtain ⟨_, _, _, credsOk, _, _, fold⟩ := processValidatorPqRegistrations_ok ok
+  rw [raiseThresholds_fixed fold]
+  refine upgradeCredentials_thresholds credsOk (fun _ => True)
+    (fun t => preset.MIN_ACTIVATION_BALANCE ≤ t) (fun _ _ => trivial) ?_
+  intro raw v t resolved _
+  have low := le_registrationThreshold ordered resolved
+  rw [UInt64.max_def]
+  split
+  · exact UInt64.le_trans low (by assumption)
+  · exact low
 
 /-! ## The thresholds that the upgrade writes -/
 

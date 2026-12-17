@@ -22,9 +22,11 @@ One validator's upgrade fails only on such a validator. -/
 theorem upgradePqValidator_exists_ok_iff {epoch delay : Epoch} {registered : Bool}
     {v : Validator} :
     (∃ w, upgradePqValidator epoch delay registered v = .ok w) ↔
-      (registered = false → v.slashed = false → epoch.toNat + delay.toNat < 2 ^ 64) := by
-  -- A registered validator is kept; only an unslashed unregistered one reaches the checked sum.
-  cases registered <;> cases h : v.slashed <;> by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
+      (registered = false → v.slashed = false →
+        epoch.toNat + delay.toNat < 2 ^ 64) := by
+  -- A registered validator is kept; a slashed validator skips the sum.
+  cases registered <;> cases h : v.slashed <;>
+    by_cases fit : epoch.toNat + delay.toNat < 2 ^ 64 <;>
     simp [upgradePqValidator, h, fit, liftAccessor, liftArith, addChecked, Except.mapError, bind,
       Except.bind, pure, Except.pure]
 

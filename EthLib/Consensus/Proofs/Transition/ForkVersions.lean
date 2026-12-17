@@ -142,7 +142,8 @@ private theorem mergeConsolidationRegistrations_forkVersions
         (setV set).trans ((setB (decreaseBalance_ok dec).choose_spec).trans
           ((incB inc).trans kept))) zero.1 firstFold).1
   have two : merged.forkVersions = first.forkVersions :=
-    (raiseThresholds_invariant zero.2.2 (fun b => b.forkVersions = first.forkVersions)
+    (raiseThresholds_invariant zero.2.2 (applied_fit ok credsOk firstFold)
+      (fun b => b.forkVersions = first.forkVersions)
       (fun _ _ _ _ _ _ kept _ set _ => (setV set).trans kept) rfl secondFold).1
   exact two.trans one
 
@@ -203,7 +204,7 @@ theorem upgradeNext_forkVersions {pre : ForkedBeaconState preset}
     split at midOk
     · -- The attesting sets and the lookahead are written after the versions, and keep them.
       simp only [bind_ok_iff, pure, Except.pure, Except.ok.injEq] at midOk
-      obtain ⟨_, -, written, writtenOk, _, -, rfl⟩ := midOk
+      obtain ⟨_, -, _, -, written, writtenOk, _, -, _, -, rfl⟩ := midOk
       rw [upgradeAttestingSets_frame (mapError_ok_iff.mp writtenOk)]
       rfl
     · simp [liftSsz, Except.mapError, bind, Except.bind] at midOk

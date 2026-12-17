@@ -164,7 +164,8 @@ private theorem mergeConsolidationRegistrations_partials {pre merged : BeaconSta
         obtain ⟨_, rfl⟩ := setValidator_ok set
         exact held) zero.1 firstFold).1
   have two : merged.pendingPartialWithdrawals = first.pendingPartialWithdrawals :=
-    (raiseThresholds_invariant zero.2.2 (fun b => b.pendingPartialWithdrawals =
+    (raiseThresholds_invariant zero.2.2 (applied_fit ok credsOk firstFold)
+      (fun b => b.pendingPartialWithdrawals =
         first.pendingPartialWithdrawals)
       (fun _ _ _ _ _ _ held _ set _ => by
         obtain ⟨_, rfl⟩ := setValidator_ok set
@@ -404,8 +405,7 @@ private theorem mergeSource_within {b b1 b2 b3 : BeaconState preset .hegota} {e 
   have record : (sourceRecord preset e bal sv).effectiveBalance.toNat ≤ bal.toNat := by
     have eq : (sourceRecord preset e bal sv).effectiveBalance =
         min sv.effectiveBalance (bal - bal % preset.EFFECTIVE_BALANCE_INCREMENT) := by
-      unfold sourceRecord
-      split <;> rfl
+      rfl
     have le : bal % preset.EFFECTIVE_BALANCE_INCREMENT ≤ bal := by
       rw [UInt64.le_iff_toNat_le, UInt64.toNat_mod]
       exact Nat.mod_le _ _
@@ -1222,11 +1222,8 @@ private theorem RunBounded.of_upgradeToPq {start : RunStart} {budget elapsed : N
       obtain ⟨u, keep, kept⟩ := positions.2.2 i _ (Array.getElem?_eq_getElem inside)
       rw [mergedFound, Option.some.injEq] at keep
       subst keep
-      rcases kept.2.2.2.2.2.1 with ⟨exit, -⟩ | ⟨exit, -⟩
-      · rw [exit] at set ⊢
-        exact holds.exits _ (Array.getElem_mem inside) set
-      · rw [exit]
-        omega
+      rw [kept.2.2.2.2.2.1.1] at set ⊢
+      exact holds.exits _ (Array.getElem_mem inside) set
     · omega
   · rw [earliest]
     exact holds.queue (by decide)

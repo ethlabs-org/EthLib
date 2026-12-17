@@ -1213,11 +1213,13 @@ theorem blockBalanceReplay_result {fork : Fork} (s t : BeaconState preset fork)
       bind, Except.bind, pure, Except.pure]
     repeat' (split at requestsReplay <;> simp_all)
 
-/-- The positions that the consolidation entries of a Heze state name as their sources. -/
+/-- Count each source once, even when both lists name it. -/
 def mergeSources (s : ForkedBeaconState preset) : Finset Nat :=
   if heze : .hegota ≤ s.fork ∧ s.fork < .pq then
     (((s.state.validatorPqRegistrations heze).data.toList.filter
-      isConsolidationEntry).map (·.validatorIndex.toNat)).toFinset
+      isConsolidationEntry).map (·.validatorIndex.toNat)).toFinset ∪
+      ((s.state.pendingConsolidations (Nat.le_trans (by decide) heze.1)).data.toList.map
+        (·.sourceIndex.toNat)).toFinset
   else ∅
 
 /-- A worst-case budget, on the pre-state, for the balance that the upgrade to PQ moves.
@@ -2610,23 +2612,18 @@ private theorem mergeConsolidationRegistrations_drop {pre merged : BeaconState p
         MergeDrop pre st.1) ?_ start fold
     rintro ⟨b, acc⟩ p ⟨b', acc'⟩ member held step
     rcases applyCappedConsolidation_ok step with
-      ⟨rfl, -⟩ | ⟨-, -, -, tb, sb, -, -, sbOk, moved, -⟩
+      ⟨rfl, -⟩ | ⟨-, -, tb, sb, -, -, sbOk, moved, -⟩
     · exact held
     obtain ⟨b1, b2, sv, bal, inc, dec, -, -, -, set⟩ := applyUpgradeConsolidation_ok moved
-    -- The source's consolidation entry names it.
-    obtain ⟨r, rIn, entry, named, -⟩ := getConsolidationTargets_mem rfl p member
     have sourced : p.1.toNat ∈ mergeSources ⟨.hegota, pre⟩ := by
       rw [mergeSources, dite_eq_left (show Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq from
         ⟨Nat.le_refl _, by decide⟩)]
-      simp only [List.mem_toFinset, List.mem_map]
-      exact ⟨r, List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr rIn, entry⟩, by rw [named]⟩
-    have fits : min sb (preset.MAX_EFFECTIVE_BALANCE_PQ - tb) ≤ sb := by
-      rw [UInt64.min_def]
-      split
-      · exact UInt64.le_refl _
-      · rename_i above
-        exact UInt64.le_of_lt (UInt64.not_le.mp above)
-    exact held.source_step sourced sbOk fits inc dec set
+      simp only [Finset.mem_union, List.mem_toFinset, List.mem_map]
+      rcases getConsolidationTargets_mem rfl p member with
+        ⟨r, rIn, entry, named, -⟩ | ⟨q, qIn, named, -⟩
+      · exact .inl ⟨r, List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr rIn, entry⟩, by rw [named]⟩
+      · exact .inr ⟨q, Array.mem_toList_iff.mpr qIn, by rw [named]⟩
+    exact held.source_step sourced sbOk Std.min_le_left inc dec set
   -- The third loop writes only validators.
   exact raiseThresholds_writes (MergeDrop pre)
     (fun b _ _ _ held set => by
@@ -2640,10 +2637,11 @@ private theorem mergeSources_removeUnfinalizedRegistrations {pre : BeaconState p
     i ∈ mergeSources ⟨.hegota, pre⟩ := by
   have heze : Fork.hegota ≤ Fork.hegota ∧ Fork.hegota < Fork.pq := ⟨Nat.le_refl _, by decide⟩
   rw [mergeSources, dite_eq_left heze] at member ⊢
-  simp only [List.mem_toFinset, List.mem_map, List.mem_filter] at member ⊢
-  obtain ⟨r, ⟨rIn, flag⟩, named⟩ := member
-  exact ⟨r, ⟨Array.mem_toList_iff.mpr (Array.mem_filter.mp (Array.mem_toList_iff.mp rIn)).1,
-    flag⟩, named⟩
+  simp only [Finset.mem_union, List.mem_toFinset, List.mem_map, List.mem_filter] at member ⊢
+  rcases member with ⟨r, ⟨rIn, flag⟩, named⟩ | queued
+  · exact .inl ⟨r, ⟨Array.mem_toList_iff.mpr (Array.mem_filter.mp
+      (Array.mem_toList_iff.mp rIn)).1, flag⟩, named⟩
+  · exact .inr queued
 
 /-- The merge at the upgrade to PQ moves at most the balances of the sources, both up and down. -/
 private theorem upgradeToPq_merge_bounds {pre : BeaconState preset .hegota}
