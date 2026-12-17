@@ -1348,12 +1348,10 @@ theorem Run.mergeGain_eq_zero_always {x y : ForkedBeaconState preset}
   | nil => rfl
   | snoc pre step ih => simp only [Run.mergeGain, ih, step.mergeGain_eq_zero, Nat.add_zero]
 
-/-- From Altair, the slot that ends an epoch, read from its last state, with its appended keys.
+/-- **`rise_edge_full`, with the deposit carry after the slot.**
 
-A key appended after the reset, which no queued consolidation drains, rises to its balance at most.
-
-That balance is read after the pending balances. -/
-theorem rise_edge_full {z z' : ForkedBeaconState preset}
+The slot's upgrades and the stages after the pending balances keep it. -/
+theorem rise_edge_full_carry {z z' : ForkedBeaconState preset}
     (ok : advanceSlotAcross config checks z = .ok z')
     (altair : .altair ≤ z.fork)
     (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1) :
@@ -1403,6 +1401,9 @@ theorem rise_edge_full {z z' : ForkedBeaconState preset}
           c.sourceIndex.toNat < z.state.validators.data.size) →
         ∀ i, reset.validators.data.size ≤ i →
           effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) ∧
+      -- The slot's upgrades and the stages after the pending balances keep the deposit carry.
+      (if h : .pectra ≤ z'.fork then (z'.state.depositBalanceToConsume h).toNat else 0) =
+        (if h : .pectra ≤ z.fork then (before.depositBalanceToConsume h).toNat else 0) ∧
       -- The steps up to the pending balances append no validator.
       reset.validators.data.size = z.state.validators.data.size := by
   obtain ⟨advanced, advancedOk, upgraded⟩ := bind_ok_iff.mp ok
@@ -1419,7 +1420,7 @@ theorem rise_edge_full {z z' : ForkedBeaconState preset}
     omega
   obtain ⟨justified, scored, rewarded, reset, before, after, justifiedOk, scoredOk, rewardedOk,
     lower, pendingOk, ⟨paid, paidEdge, updated⟩, validators, slot, size, active, kept, life, wd,
-    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct, -, sizeEq⟩ :=
+    total, persist, cred, exits, matched, holds, queue, carry, sets, exitAct, carryT, sizeEq⟩ :=
     rise_epoch_full_carry altair epochedOk
   refine ⟨_, justified, scored, rewarded, reset, before, cachedOk, justifiedOk, scoredOk,
     rewardedOk, lower, pendingOk, slot, size, active, kept,
@@ -1430,7 +1431,10 @@ theorem rise_edge_full {z z' : ForkedBeaconState preset}
     fun electra i v w found read unset set => by
       simpa [getCurrentEpoch, cachedEq] using
         exitAct electra i v w (by simpa [cachedEq] using found) read unset set,
-    fun i v found => ?_, fun holdsZ sourcesZ i far => ?_, by rw [sizeEq]⟩
+    fun i v found => ?_, fun holdsZ sourcesZ i far => ?_,
+    (depositCarry_processUpgrades upgraded).trans
+      (by dsimp only [AdvanceSlotRun.result]; rw [carryT]),
+    by rw [sizeEq]⟩
   have inside := (Array.getElem?_eq_some_iff.mp found).1
   obtain ⟨w, read, sameKeys⟩ := cred i v found
   have insideReset := (Array.getElem?_eq_some_iff.mp read).1
@@ -1539,6 +1543,69 @@ theorem rise_edge_full {z z' : ForkedBeaconState preset}
     · omega
     · rw [paidBalance] at belowBalance
       omega
+
+/-- From Altair, the slot that ends an epoch, read from its last state, with its appended keys.
+
+A key appended after the reset, which no queued consolidation drains, rises to its balance at most.
+
+That balance is read after the pending balances. -/
+theorem rise_edge_full {z z' : ForkedBeaconState preset}
+    (ok : advanceSlotAcross config checks z = .ok z')
+    (altair : .altair ≤ z.fork)
+    (next : (getCurrentEpoch z'.state).toNat = (getCurrentEpoch z.state).toNat + 1) :
+    ∃ cached justified scored rewarded reset before : BeaconState preset z.fork,
+      processSlot z.state = .ok cached ∧
+      processJustificationAndFinalization cached = .ok justified ∧
+      processInactivityUpdates config justified altair = .ok scored ∧
+      -- The rewards read the state after the inactivity update, which follows justification.
+      processRewardsAndPenalties config scored = .ok rewarded ∧
+      -- The steps after them up to the pending balances only lower balances, and keep the reads.
+      (∀ i, actualBalanceAt ⟨z.fork, reset⟩ i ≤ actualBalanceAt ⟨z.fork, rewarded⟩ i) ∧
+      processPendingBalances config checks reset = .ok before ∧
+      reset.slot = z.state.slot ∧ z.state.validators.data.size ≤ reset.validators.data.size ∧
+      (∀ epoch ≤ activityFixedEpoch z.state, ∀ i,
+        isActiveAt reset epoch i = isActiveAt z.state epoch i) ∧
+      EffectiveKept z.state reset ∧ RegistryLifecycle z.state reset ∧
+      WithdrawableKept z.state reset ∧
+      (∃ total, getTotalActiveBalance reset = .ok total) ∧
+      (∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.slashed = true → w.slashed = true) ∧
+      (ExitsOrdered z.state → ExitsOrdered reset) ∧
+      (BalancesMatch z.state → BalancesMatch reset) ∧
+      (PendingConsolidationInvariant config z.state →
+        PendingConsolidationInvariant config reset) ∧
+      reset.pendingConsolidations = z.state.pendingConsolidations ∧
+      reset.depositBalanceToConsume = z.state.depositBalanceToConsume ∧
+      SetsKept z.state reset ∧
+      -- From Electra the steps up to the pending balances exit only activated validators.
+      (.pectra ≤ z.fork → ∀ (i : ℕ) (v w : Validator), z.state.validators.data[i]? = some v →
+        reset.validators.data[i]? = some w → v.exitEpoch = FAR_FUTURE_EPOCH →
+        w.exitEpoch ≠ FAR_FUTURE_EPOCH → v.activationEpoch ≤ getCurrentEpoch z.state) ∧
+      -- An effective balance after the slot rises only past the upward band.
+      --
+      -- It rises to at most the balance after the pending balances and the largest value before.
+      --
+      (∀ (i : ℕ) (v : Validator), z.state.validators.data[i]? = some v →
+        effectiveAt z' i ≤
+            v.effectiveBalance.toNat ∨
+          (v.effectiveBalance.toNat + preset.upwardBand < actualBalanceAt ⟨z.fork, before⟩ i ∧
+            effectiveAt z' i ≤
+              actualBalanceAt ⟨z.fork, before⟩ i ∧
+            effectiveAt z' i ≤
+              (withdrawalMaxEffectiveBalance preset z.fork v).toNat)) ∧
+      -- A key appended after the reset, which no consolidation drains, rises to its balance.
+      (BalancesMatch z.state →
+        (∀ (electra : .pectra ≤ z.fork), ∀ c ∈ (z.state.pendingConsolidations electra).data.toList,
+          c.sourceIndex.toNat < z.state.validators.data.size) →
+        ∀ i, reset.validators.data.size ≤ i →
+          effectiveAt z' i ≤ actualBalanceAt ⟨z.fork, before⟩ i) ∧
+      -- The steps up to the pending balances append no validator.
+      reset.validators.data.size = z.state.validators.data.size := by
+  obtain ⟨cached, justified, scored, rewarded, reset, before, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, -, last⟩ :=
+    rise_edge_full_carry ok altair next
+  exact ⟨cached, justified, scored, rewarded, reset, before, h1, h2, h3, h4, h5, h6, h7, h8, h9,
+    h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22, h23, last⟩
 
 /-- From Altair, the slot that ends an epoch, read from its last state. -/
 theorem rise_edge {z z' : ForkedBeaconState preset}
