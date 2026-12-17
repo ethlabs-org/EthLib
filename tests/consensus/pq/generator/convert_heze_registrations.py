@@ -1,18 +1,19 @@
 """Re-encode the Heze pre-states of the PQ fork cases at the 106-byte registration record."""
 
-# pq-orbit-swarm task 526. The fork cases were generated at pq-orbit eda0e51e7, where a
-# `ValidatorPQRegistration` is `(validator_index, pq_data, slot)`. From consensus-specs PR 5987
-# (af30c331f) it is `(validator_index, pq_data, target_index, sweep_threshold, slot)`.
+# pq-orbit-swarm task 526.
+# The fork cases were generated at pq-orbit eda0e51e7.
+# There a `ValidatorPQRegistration` is `(validator_index, pq_data, slot)`.
+# consensus-specs PR 5987 (af30c331f) adds `target_index` and `sweep_threshold` before `slot`.
 #
-# Every registration at eda0e51e7 is a self-registration with no threshold, so each becomes
-# `target_index = validator_index` and `sweep_threshold = 0`, the record that the handler at
-# 9950691c4 stores for the same request with a zero threshold. No other state field value changes;
-# only the SSZ offsets of the later variable-size fields move.
+# Every registration at eda0e51e7 is a self-registration with no threshold.
+# So each becomes `target_index = validator_index` and `sweep_threshold = 0`.
+# The handler at 9950691c4 stores that record for the same request with a zero threshold.
+# No other state field value changes; only the SSZ offsets of later variable-size fields move.
 #
-# Run it in a checkout of consensus-specs 9950691c4 after `make build`, from
-# `tests/core/pyspec`, as `uv run python <this file> <case directory>...`. It reads the field
-# layout of the Heze state from that specification and rewrites each `pre.ssz_snappy` in place,
-# then checks that the result decodes there.
+# Run it in a checkout of consensus-specs 9950691c4 after `make build`, from `tests/core/pyspec`.
+# The command is `uv run python <this file> <case directory>...`.
+# It reads the field layout of the Heze state from that specification.
+# It rewrites each `pre.ssz_snappy` in place, then checks that the result decodes there.
 
 import sys
 from pathlib import Path
