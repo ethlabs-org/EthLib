@@ -2233,4 +2233,86 @@ noncomputable def _root_.EthLib.Consensus.Run.slashedProposerCharge {x : ForkedB
           (preset.upwardBand + ((blocks.filter (·.1 = i)).map (·.2)).sum)
       else 0
 
+section Execution
+
+variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
+  {anchorBlock : BeaconBlock preset fork} {assignment : Assignment preset}
+  {genesisTimeMs : UInt64} {J : Set ValidatorIndex}
+  {e : Execution (honestForkChoice config checks sources anchorState anchorBlock assignment
+    genesisTimeMs) J}
+
+/-- **`PinDeepBalanceDriftWithin`, charged for keys slashed after proposing in an end's epoch.**
+
+Its conclusion names two branch runs, from the split to the call and to the counted state.
+
+It adds `3 + 6` times their `Run.slashedProposerCharge`, the form (ii) of task 350.
+
+The charge is `0` when no key is newly slashed in any end's epoch, the capped row's premise.
+
+It stays observed, not priced: a priced bound would also need a bound on the whistleblower share.
+
+The headlines read `PinDeepBalanceDriftWithin` until the owners choose how they take the charge. -/
+def PinDeepBalanceDriftWithinCharged (g : ForkedBeaconState preset) (last : ℕ) : Prop :=
+  ∀ (pq : .pq ≤ fork), ∀ u ∈ J, ∀ n (node : ForkChoiceNode)
+    (pulled anc fin : BeaconState preset fork)
+    (target : Checkpoint),
+    (e.world n).time ≤ last →
+    ((e.world n).state u).getHead config = .ok node →
+    ((e.world n).state u).getPulledUpHeadState config node.root = .ok pulled →
+    ((e.world n).state u).getCurrentTarget config node.root = .ok target →
+    ((e.world n).state u).blockStates[target.root]? = some anc →
+    (getCurrentEpoch anchorState < anc.finalizedCheckpoint.epoch →
+      ((e.world n).state u).blockStates[anc.finalizedCheckpoint.root]? = some fin) →
+    (anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch anchorState → fin = anchorState) →
+    ∀ w ∈ J, ∀ k (root : Root) (base counted split : BeaconState preset fork),
+    (e.world k).time ≤ last →
+    ((e.world k).state w).blockStates[root]? = some base →
+    (counted = base ∨ ∃ slot, processSlots config checks base slot = .ok counted) →
+    Nonempty (Run config checks g ⟨fork, fin⟩) →
+    Nonempty (Run config checks ⟨fork, fin⟩ ⟨fork, split⟩) →
+    Nonempty (Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩) →
+    ∀ (toCounted : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
+    anc.finalizedCheckpoint.epoch ≤ getCurrentEpoch split →
+    getCurrentEpoch pulled ≤ getCurrentEpoch counted →
+    (getCurrentEpoch counted).toNat ≤ (getCurrentEpoch pulled).toNat + 1 →
+    4 < pinDepth pulled fin → pinDepth pulled fin ≤ pinDeepLimit preset →
+    ∀ voters : Finset ValidatorIndex,
+    (∀ v ∈ voters, v ∈ J ∧ v ∈ coreSetAt pulled pq (getCurrentEpoch pulled) ∧
+      (slashedFlagAt counted v.toNat).getD false = false) →
+    (∀ v, PinRunHeld config checks pq split pulled v →
+      (slashedFlagAt pulled v.toNat).getD false = false) →
+    (∀ v, PinRunHeld config checks pq split counted v →
+      (slashedFlagAt counted v.toNat).getD false = false) →
+    ∀ (updatesA updatesB : List (BeaconState preset fork))
+      (departedA slashedA departedB slashedB : Finset ValidatorIndex),
+    PinBranchUpdates config checks pq split pulled updatesA →
+    PinBranchUpdates config checks pq split counted updatesB →
+    PinRunCreditsClassified config checks pq split pulled updatesA departedA slashedA →
+    PinRunCreditsClassified config checks pq split counted updatesB departedB slashedB →
+    -- The counted branch's bookings after the split, outside the cohort, at their booked prices.
+    ∀ (postB : Finset ValidatorIndex) (bookedB : ValidatorIndex → ℕ), postB ⊆ departedB →
+    (∀ v ∈ postB, pinCohortMember pulled fin v.toNat = false) →
+    PinPostBooked config checks toCounted postB bookedB →
+    -- The branch runs whose ends the charge for slashed proposers reads.
+    ∃ (runA : Run config checks ⟨fork, split⟩ ⟨fork, pulled⟩)
+      (runB : Run config checks ⟨fork, split⟩ ⟨fork, counted⟩),
+      ((3 * stake (fun v => balanceAt counted v.toNat) (quorumVoters counted \ voters) +
+          3 * stake (fun v => balanceAt pulled v.toNat) voters +
+          2 * stake (pinPrice split pulled fin) (coreSetAt counted pq (getCurrentEpoch counted)) +
+          stake (pinPrice split pulled fin) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
+          coreTurnoverAt (pinPrice split pulled fin) pulled pq +
+          -- Repricing those bookings to the split's prices, at the counted branch's weight `5`.
+          5 * (stake (pinPrice split pulled fin) postB - stake bookedB postB) : ℕ) : ℤ) +
+        pinDeepLedgerBridge config pq (pinPrice split pulled fin) updatesA updatesB
+          (departedA ∪ slashedA) (departedB ∪ slashedB) ≤
+      ((2 * stake (fun v => balanceAt counted v.toNat)
+            (coreSetAt counted pq (getCurrentEpoch counted)) +
+          stake (fun v => balanceAt pulled v.toNat) (coreSetAt pulled pq (getCurrentEpoch pulled)) +
+          3 * stake (pinPrice split pulled fin) (quorumVoters counted \ voters) +
+          3 * stake (pinPrice split pulled fin) voters +
+          pinTurnover pulled pq + pinDeepAllowance config pulled anc fin : ℕ) : ℤ) +
+        (3 + 6) * ((runA.slashedProposerCharge + runB.slashedProposerCharge : ℕ) : ℤ)
+
+end Execution
+
 end EthLib.Consensus.Models.Network
