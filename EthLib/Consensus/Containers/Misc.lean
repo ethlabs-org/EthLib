@@ -90,6 +90,11 @@ structure Validator where
 
   `withdrawalMaxEffectiveBalance` still reads that cap from bytes 1 and 2 of the credentials. -/
   sweepThreshold : Gwei
+  /-- From PQ: `version`, the first field of the record (izar/beacon-chain.md:739–756 at
+  d0829cea3).
+
+  Every rule of the spec that makes a validator sets it to zero. -/
+  version : UInt8 := 0
   deriving DecidableEq, Repr
 
 namespace Validator
@@ -109,24 +114,32 @@ def zeroKey : Vector UInt8 36 := Vector.replicate 36 0
         activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey := zeroKey, vrfRoot := zeroKey,
         sweepThreshold := 0 })
 
-/-- From PQ: the ten fields of PQ, with the XMSS key in place of the BLS key, then the VRF root.
+/-- From PQ: `ACTIVE_FIELDS = active_fields(width=11)`, eleven positions with no gap. -/
+def activeFieldsPq : List Bool := List.replicate 11 true
 
-The sweep threshold comes last (pq/beacon-chain.md:828–842 at 60f972c2b).
+/-- From PQ: the progressive container of eleven fields (izar/beacon-chain.md:739–756 at
+d0829cea3).
 
-The 48-byte key field reads back as the request form of the XMSS key. -/
+The version comes first, then the XMSS key in place of the BLS key, then the VRF root.
+
+The credentials keep all 32 bytes, and the sweep threshold is in Gwei.
+
+The 48-byte key field reads back as the request form of the XMSS key.
+
+The XMSS key and the VRF root still have 36 bytes, where the spec has `Bytes40` (#454). -/
 @[instance_reducible] def sszPq : SszType Validator :=
-  .container ["pubkey", "vrf_root", "withdrawal_credentials", "effective_balance", "slashed",
-      "activation_eligibility_epoch", "activation_epoch", "exit_epoch", "withdrawable_epoch",
-      "sweep_threshold"]
-    (fun v => (v.xmssPubkey, v.vrfRoot, v.withdrawalCredentials, v.effectiveBalance, v.slashed,
-      v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch, v.withdrawableEpoch,
-      v.sweepThreshold))
-    (fun (xmssPubkey, vrfRoot, withdrawalCredentials, effectiveBalance, slashed,
-        activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch,
-        sweepThreshold) =>
+  .progressiveContainer activeFieldsPq
+    ["version", "pubkey", "vrf_root", "withdrawal_credentials", "sweep_threshold",
+      "effective_balance", "slashed", "activation_eligibility_epoch", "activation_epoch",
+      "exit_epoch", "withdrawable_epoch"]
+    (fun v => (v.version, v.xmssPubkey, v.vrfRoot, v.withdrawalCredentials, v.sweepThreshold,
+      v.effectiveBalance, v.slashed, v.activationEligibilityEpoch, v.activationEpoch, v.exitEpoch,
+      v.withdrawableEpoch))
+    (fun (version, xmssPubkey, vrfRoot, withdrawalCredentials, sweepThreshold, effectiveBalance,
+        slashed, activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch) =>
       { pubkey := requestPubkey xmssPubkey, withdrawalCredentials, effectiveBalance, slashed,
         activationEligibilityEpoch, activationEpoch, exitEpoch, withdrawableEpoch, xmssPubkey,
-        vrfRoot, sweepThreshold })
+        vrfRoot, sweepThreshold, version })
 
 /-- The layout of a validator in the registry: the PQ one from PQ, the Phase 0 one before. -/
 @[instance_reducible] def sszAt (fork : Fork) : SszType Validator :=
@@ -139,10 +152,11 @@ instance : SszType Validator := sszPhase0
 
 From PQ the 48-byte key is the request form of the XMSS key.
 
-Before PQ, the XMSS key, the VRF root and the sweep threshold are zero. -/
+Before PQ, the XMSS key, the VRF root, the sweep threshold and the version are zero. -/
 def KeysAt (fork : Fork) (validator : Validator) : Prop :=
   if .pq ≤ fork then validator.pubkey = requestPubkey validator.xmssPubkey
-  else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey ∧ validator.sweepThreshold = 0
+  else validator.xmssPubkey = zeroKey ∧ validator.vrfRoot = zeroKey ∧
+    validator.sweepThreshold = 0 ∧ validator.version = 0
 
 instance {fork : Fork} {validator : Validator} : Decidable (KeysAt fork validator) := by
   unfold KeysAt
