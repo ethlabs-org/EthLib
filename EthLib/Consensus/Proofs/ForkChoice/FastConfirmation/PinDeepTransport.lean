@@ -2316,6 +2316,55 @@ theorem _root_.EthLib.Consensus.Run.balance_le_of_not_proposer_same_epoch
       (fun q member => quietT q (by simp [Run.epochBlocks, Step.epochBlock, member]))
 
 
+/-- **From PQ, inside one epoch a key's balance rises by at most its own blocks' gains.**
+
+A block raises a balance only at its proposer (`processBlock_balance_rise_le`).
+
+`Run.epochBlocks` records each block's proposer and its gain, and a slot keeps balances. -/
+theorem _root_.EthLib.Consensus.Run.balance_le_add_epochGains
+    {g x y : ForkedBeaconState preset} (genesis : Genesis (config := config) (checks := checks) g)
+    (history : Run config checks g x) (pq : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (tail : Run config checks x y)
+    (same : getCurrentEpoch y.state = getCurrentEpoch x.state) (i : ℕ) :
+    actualBalanceAt y i ≤ actualBalanceAt x i +
+      (((tail.epochBlocks (getCurrentEpoch x.state)).filter (·.1 = i)).map (·.2)).sum := by
+  refine Run.induction_of_same_epoch
+    (fun z pre => getCurrentEpoch z.state = getCurrentEpoch x.state →
+      actualBalanceAt z i ≤ actualBalanceAt x i +
+        (((pre.epochBlocks (getCurrentEpoch x.state)).filter (·.1 = i)).map (·.2)).sum)
+    (fun _ => Nat.le_add_right _ _) ?_ ?_ tail same same
+  · intro f s t engine signed due ok pre prior epochT
+    have epochS : getCurrentEpoch s = getCurrentEpoch x.state := by
+      obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+      rw [← epochT]
+      simp only [getCurrentEpoch, ApplySignedBlockRun.result, processBlock_slot run.processedOk]
+    have before := prior epochS
+    simp only [Run.epochBlocks, Step.epochBlock, epochS, ↓reduceIte, List.filter_append,
+      List.map_append, List.sum_append]
+    by_cases mine : signed.message.proposerIndex.toNat = i
+    · subst mine
+      simp only [decide_true, List.filter_cons_of_pos, List.filter_nil, List.map_cons,
+        List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+      omega
+    · obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+      have pqS : .pq ≤ f := Nat.le_trans pq (fork_le_of_chainSteps pre.chainSteps)
+      have reach := history.append pre
+      obtain ⟨credit, -, rise⟩ := processBlock_balance_rise_le pqS apart
+        (Run.attestingSetsWellFormed lookahead pre wf)
+        (reach.invariant genesis.invariant).balancesMatch run.processedOk
+      have bound := rise i
+      simp only [Ne.symm mine, ↓reduceIte, Nat.add_zero] at bound
+      simp only [mine, decide_false, Bool.false_eq_true, not_false_eq_true,
+        List.filter_cons_of_neg, List.filter_nil, List.map_nil, List.sum_nil, Nat.add_zero]
+      exact Nat.le_trans bound before
+  · intro middle _ cached _ _ _ lastEq cachedOk epochLast prior epochT
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    simp only [Run.epochBlocks, Step.epochBlock, List.append_nil]
+    exact prior (epochLast ▸ epochT)
+
 /-- **From PQ, a key proposing none of an epoch's blocks keeps its slack under the upward band.**
 
 The epoch starts at `b`, whose balances keep their bands (`Hysteresis`).
