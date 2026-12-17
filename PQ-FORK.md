@@ -27,7 +27,10 @@ For context, `gloasWeightedChurn` weights exits by 2/3 and activations by 1/3, a
 Our drift counts falls twice, recent rises once and boundary rises twice more.
 The weak-subjectivity formula is context only, not a premise of the new theorem.
 
-### The absent-key credit pool fits with an observed boundary allowance
+### The boundary allowance assumes zero partials and other observed charges
+
+The 64,285 ETH allowance below sets weighted partials and every other D term to zero.
+With partials priced at the exit churn, the [partials row](#partials-still-leave-a-gap-at-w--860) exceeds the room at W = 860 even with zero boundary charge.
 
 `Run.recentCreditRises_le_depositChurn` bounds the deposit credits of any recent subset by the initial carry plus activation churn times crossed epochs.
 It applies to keys absent from the initial registry too; no zero-headroom label is needed for those keys when they use the credit form.
