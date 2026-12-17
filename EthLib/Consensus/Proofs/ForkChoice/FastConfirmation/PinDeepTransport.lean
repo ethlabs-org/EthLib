@@ -3135,6 +3135,45 @@ theorem not_withdrawable_of_active_later {z : BeaconState preset .pq}
   rw [Nat.mod_eq_of_lt (by omega)] at earlyNat
   omega
 
+open PinDeepJoint in
+/-- **From PQ, a key with positive rise weight on A at an end is active at `pulled` from then.**
+
+Its weight comes from the call's voters, in `pulled`'s current core, or from a later credit on A. -/
+theorem active_later_of_riseWeightA_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split pulled : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split pulled updates)
+    (wf : AttestingSetsWellFormed pulled) {voters : Finset ValidatorIndex}
+    (voting : voters ⊆ coreSetAt pulled pq (getCurrentEpoch pulled)) {v : ValidatorIndex}
+    {E : ℕ} (pos : 0 < riseWeightA pq pulled voters updates v E) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt pulled t v.toNat = true := by
+  rcases riseWeightA_pos pos with ⟨early, voter⟩ | credited
+  · exact ⟨_, Nat.le_of_lt early, PinBranchDrift.active_of_coreSetAt pq wf (voting voter)⟩
+  · exact active_later_of_credited window twoSlots genesis pre branch credited
+
+open PinDeepJoint in
+/-- **From PQ, a key with positive rise weight on B at an end is active at `counted` from then.**
+
+Its weight comes from the counted quorum, in a core of `counted`, or from a later credit on B. -/
+theorem active_later_of_riseWeightB_pos (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat) {pq : .pq ≤ Fork.pq}
+    {g : ForkedBeaconState preset} (genesis : Genesis config checks g)
+    {split counted : BeaconState preset .pq} {updates : List (BeaconState preset .pq)}
+    (pre : Run config checks g ⟨.pq, split⟩)
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wf : AttestingSetsWellFormed counted) {voters : Finset ValidatorIndex} {v : ValidatorIndex}
+    {E : ℕ} (pos : 0 < riseWeightB pq counted voters updates v E) :
+    ∃ t : Epoch, E ≤ t.toNat ∧ isActiveAt counted t v.toNat = true := by
+  rcases riseWeightB_pos pos with ⟨early, voter⟩ | credited
+  · rcases Finset.mem_union.mp (quorumVoters_subset_pq pq counted (Finset.mem_sdiff.mp voter).1)
+      with current | previous
+    · exact ⟨_, Nat.le_of_lt early, PinBranchDrift.active_of_coreSetAt pq wf current⟩
+    · have prevNat := getPreviousEpoch_toNat counted
+      exact ⟨_, by omega, PinBranchDrift.active_of_coreSetAt pq wf previous⟩
+  · exact active_later_of_credited window twoSlots genesis pre branch credited
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
