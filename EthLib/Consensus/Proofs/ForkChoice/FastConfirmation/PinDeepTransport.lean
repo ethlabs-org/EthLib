@@ -2213,6 +2213,34 @@ noncomputable def _root_.EthLib.Consensus.Run.epochBlocks {x : ForkedBeaconState
   | _, .nil => []
   | _, .snoc pre step => pre.epochBlocks e ++ step.epochBlock e
 
+/-- A run's proposers and gains in an epoch add over its two parts. -/
+theorem _root_.EthLib.Consensus.Run.epochBlocks_append {x m y : ForkedBeaconState preset}
+    (pre : Run config checks x m) (post : Run config checks m y) (e : Epoch) :
+    (pre.append post).epochBlocks e = pre.epochBlocks e ++ post.epochBlocks e := by
+  induction post with
+  | nil => simp [Run.append, Run.epochBlocks]
+  | snoc _ step ih =>
+    change (_ : Run config checks _ _).epochBlocks e ++ step.epochBlock e = _
+    rw [ih, Run.epochBlocks, List.append_assoc]
+
+/-- A run that ends before an epoch has no blocks in it. -/
+theorem _root_.EthLib.Consensus.Run.epochBlocks_eq_nil_of_lt {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) {e : Epoch} (before : getCurrentEpoch y.state < e) :
+    run.epochBlocks e = [] := by
+  induction run with
+  | nil => rfl
+  | snoc pre step ih =>
+    have forward := currentEpoch_le_of_chainSteps (.single step.chainStep)
+    have early := UInt64.lt_of_le_of_lt forward before
+    simp only [Run.epochBlocks, ih early, List.nil_append]
+    cases step with
+    | block =>
+      have other : ¬ getCurrentEpoch _ = e := fun same => by
+        rw [same] at early
+        exact UInt64.lt_irrefl e early
+      simp [Step.epochBlock, other]
+    | slot => rfl
+
 /-- **The charge of a run for keys slashed after proposing in an end's epoch.**
 
 At each end, with input `z` at epoch `e`, it takes the run's proposers in `e` slashed at `z`.
