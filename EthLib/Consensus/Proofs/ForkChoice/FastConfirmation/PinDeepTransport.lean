@@ -1969,4 +1969,49 @@ theorem gated_endAmount_le_due {g : ForkedBeaconState preset}
   push_cast at bridge sumZ ⊢
   linarith
 
+/-- A step that stays in its epoch keeps the deposit carry: blocks keep it, and so do slots. -/
+theorem _root_.EthLib.Consensus.Step.fundingCarry_of_same_epoch {m l : ForkedBeaconState preset}
+    (step : Step config checks m l) (same : getCurrentEpoch l.state = getCurrentEpoch m.state) :
+    fundingCarry l = fundingCarry m := by
+  refine Run.induction_of_same_epoch (fun z _ => fundingCarry z = fundingCarry m) rfl ?_ ?_
+    ((Run.nil (config := config) (checks := checks) (first := m)).snoc step) same
+  · intro _ _ _ _ _ _ ok _ prior
+    obtain ⟨run, rfl⟩ := applySignedBlock_steps ok
+    have kept := depositCarry_processBlock run.processedOk
+    simp only [fundingCarry, ApplySignedBlockRun.result, kept] at prior ⊢
+    exact prior
+  · intro middle _ cached _ _ _ lastEq cachedOk _ prior
+    subst lastEq
+    obtain ⟨_, rfl⟩ := processSlot_ok cachedOk
+    exact prior
+
+/-- **From the carry's per-end bound, a run's end amounts telescope through the carry.**
+
+Each end adds at most its other amount and the churn `C`, less the carry it leaves.
+
+The steps inside an epoch keep the carry, so the run pays its first carry and `C` per end. -/
+theorem _root_.EthLib.Consensus.Run.crossSum_add_carry_le {x y : ForkedBeaconState preset}
+    (run : Run config checks x y) (F G : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (C : ℕ)
+    (bound : ∀ {m l : ForkedBeaconState preset}, Run config checks x m → Step config checks m l →
+      getCurrentEpoch m.state < getCurrentEpoch l.state →
+        F m l + fundingCarry l ≤ G m l + fundingCarry m + C) :
+    run.crossSum F + fundingCarry y ≤
+      run.crossSum G + fundingCarry x + C * run.crossSum (fun _ _ => 1) := by
+  induction run with
+  | nil => simp [Run.crossSum]
+  | @snoc middle last pre step ih =>
+    have before := ih
+    simp only [Run.crossSum]
+    by_cases crossing : getCurrentEpoch middle.state < getCurrentEpoch last.state
+    · have here := bound pre step crossing
+      simp only [crossing, ↓reduceIte, Nat.mul_add, Nat.mul_one]
+      omega
+    · have forward := currentEpoch_le_of_chainSteps (.single step.chainStep)
+      have same : getCurrentEpoch last.state = getCurrentEpoch middle.state :=
+        UInt64.le_antisymm (UInt64.not_lt.mp crossing) forward
+      have kept := step.fundingCarry_of_same_epoch same
+      simp only [crossing, ↓reduceIte, Nat.add_zero]
+      omega
+
 end EthLib.Consensus.Models.Network
