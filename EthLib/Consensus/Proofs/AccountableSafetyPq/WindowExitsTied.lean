@@ -667,13 +667,13 @@ theorem Run.bookingsPartials_le_joint {g : ForkedBeaconState preset} {fork : For
       exact ⟨⟨held.1, by omega⟩, by omega⟩)
   omega
 
-/-- **The bookings and the partials a tail pays share one exit-churn budget, with no partial overshoot.**
+/-- **A tail's bookings and the partials it pays share one exit-churn budget, with no overshoot.**
 
-Every call of the tail lands from `x`'s epoch plus one and the lookahead on, and spends churn exactly.
+Each tail call lands from `x`'s epoch plus one and the lookahead on, and spends churn exactly.
 
 So the exit queue fits its churn from its opening, with no per-call overshoot.
 
-The consolidation queue keeps one overshoot of a maximal balance, since each booked call is at most one. -/
+The consolidation queue keeps one overshoot of a maximal balance, the cap of each booked call. -/
 theorem Run.bookingsPartials_le_jointFrom {g : ForkedBeaconState preset} {fork : Fork}
     (genesis : Genesis config checks g) (caps : CapOrder preset) (order : ExitChurnOrder config)
     (fits : RingStakeFits config preset)

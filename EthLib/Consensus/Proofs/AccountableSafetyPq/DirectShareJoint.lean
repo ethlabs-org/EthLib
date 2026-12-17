@@ -10,7 +10,7 @@ import EthLib.Consensus.Proofs.Transition.FinalizedEpoch
 /-!
 # Proofs: the direct share with the tail's partials inside the departure budget
 
-The partials a tail pays and its bookings share one exit counter (`Run.bookingsPartials_le_jointFrom`).
+A tail's partials and bookings share one exit counter (`Run.bookingsPartials_le_jointFrom`).
 
 Here the partials of `x`'s reference keys ride in the membership law's departure term.
 
@@ -57,7 +57,8 @@ noncomputable def derivedBalanceChargesNoPartials {x : ForkedBeaconState preset}
   | _, .nil => balanceChargesAtNoPartials (Run.nil : Run config checks x x) high
   | y, .snoc pre step =>
     if (getCurrentEpoch y.state).toNat ≤ high + 1 then
-      max (derivedBalanceChargesNoPartials high pre) (balanceChargesAtNoPartials (pre.snoc step) high)
+      max (derivedBalanceChargesNoPartials high pre)
+        (balanceChargesAtNoPartials (pre.snoc step) high)
     else derivedBalanceChargesNoPartials high pre
 
 /-- The charges at an in-horizon end of a tail are at most the tail's observed charges. -/
@@ -73,7 +74,8 @@ theorem balanceChargesAtNoPartials_le_derived {x y : ForkedBeaconState preset} (
 /-- A step keeps or raises the observed charges without the fall partials. -/
 theorem derivedBalanceChargesNoPartials_le_snoc {x m n : ForkedBeaconState preset} (high : Nat)
     (pre : Run config checks x m) (step : Step config checks m n) :
-    derivedBalanceChargesNoPartials high pre ≤ derivedBalanceChargesNoPartials high (pre.snoc step) := by
+    derivedBalanceChargesNoPartials high pre ≤
+      derivedBalanceChargesNoPartials high (pre.snoc step) := by
   simp only [derivedBalanceChargesNoPartials]
   split
   · exact le_max_left _ _
@@ -185,7 +187,8 @@ theorem leavingBookedPartials_le (window : RingWindow preset) (caps : CapOrder p
             (·.amount.toNat)).sum +
         preset.MAX_EFFECTIVE_BALANCE_ELECTRA.toNat +
         ((getCurrentEpoch y).toNat + 1 -
-          ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) * pinExitChurn config preset +
+          ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
+          pinExitChurn config preset +
         ((getCurrentEpoch y).toNat -
           ((getCurrentEpoch x).toNat + preset.MAX_SEED_LOOKAHEAD.toNat)) *
           pinConsolidationChurn config preset +
@@ -442,7 +445,8 @@ theorem coreMembershipDrift_le_of_sameEpoch_joint (window : RingWindow preset)
     cases replay : tail.balanceEvents high with
     | error => simp [partialsOf, tailEvents, replay, StakeFall.partials, Except.toOption]
     | ok events =>
-      have sameEvents : tailEvents tail high = events := by simp [tailEvents, replay, Except.toOption]
+      have sameEvents : tailEvents tail high = events := by
+        simp [tailEvents, replay, Except.toOption]
       rw [sameEvents]
       have present : ∀ k ∈ refKeys x, ∃ v ∈ x.validators.data.toList, v.pubkey = k :=
         fun k member => present_of_recentRefKeys (refKeys_subset_recentRefKeys _ member)
@@ -514,7 +518,7 @@ theorem coreMembershipLawPqJoint :
 
 /-! ## The drift bound and the direct share with the fall partials inside the departure term -/
 
-/-- A tail's observed drift fits the budgets, the opening, the carry and its charges without partials.
+/-- A tail's observed drift fits the budgets, the opening, the carry and its partial-free charges.
 
 Twice the queue entries at `x` due in the window pay the partials that `x` queued. -/
 theorem derivedDrift_le_coreDriftJoint {balance : ForkedBeaconState preset → Nat → Nat}
@@ -537,7 +541,8 @@ theorem derivedDrift_le_coreDriftJoint {balance : ForkedBeaconState preset → N
     (fun pre => coreMembershipBudgetPq (config := config) x high + 2 * dueQueuedPartials x high +
       balance x high + openingRotation x + 2 * pinCarryExcess (config := config) x.state +
       derivedBalanceChargesNoPartials high pre)
-    (fun pre step _ => Nat.add_le_add_left (derivedBalanceChargesNoPartials_le_snoc high pre step) _)
+    (fun pre step _ =>
+      Nat.add_le_add_left (derivedBalanceChargesNoPartials_le_snoc high pre step) _)
     (fun pre _ within => ?_) tail
   -- The fall partials leave the balance charges and ride in the membership law's departure term.
   have split := stateDrift_le_coreMembershipDrift_add pre
@@ -553,7 +558,7 @@ theorem derivedDrift_le_coreDriftJoint {balance : ForkedBeaconState preset → N
 
 It is `accountableDriftBoundPq` with the observed charges less the partials of `x`'s reference keys.
 
-Those partials ride in the departure term, with twice the queue entries at `x` due by `fin(b) + 1`. -/
+Those partials ride in the departure term, with twice the entries at `x` due by `fin(b) + 1`. -/
 theorem accountableDriftBoundPqJoint {g x a b : ForkedBeaconState preset}
     (shared : Run config checks g x) (left : Run config checks x a) (right : Run config checks x b)
     (parameters : Parameters preset) (genesis : Genesis (config := config) (checks := checks) g)
@@ -684,5 +689,22 @@ theorem accountable_share_direct_joint {g x a b : ForkedBeaconState preset}
       omega
     · exact .inl (.inr hashes)
   · exact .inr collision
+
+/-! ## The capped ring's row with the fall partials priced -/
+
+/-- **With the fall partials in the departure term, the capped ring's W = 860 row fits its room.**
+
+Twice the partial-free headline price at the reference state is 210,031 ETH, against 809,778 ETH.
+
+It is the first capped W = 860 row with the fall partials priced, not observed at 0. -/
+theorem directShareJointRow_mainnet :
+    210031 * 10 ^ 9 ≤ 2 * tailChargesRowMainnet 10 860 0 ∧
+      2 * tailChargesRowMainnet 10 860 0 < 210032 * 10 ^ 9 ∧
+      10 * (2 * tailChargesRowMainnet 10 860 0) ≤
+        3 * capCoreMainnet - 10 * directChargesPq Config.mainnet Preset.mainnet
+          wsWindowsMainnet.1 := by
+  obtain ⟨one, two, -, -⟩ := flagRowMainnet_values
+  simp only [tailChargesRowMainnet, one, two, leakPenaltySum_eq_rec]
+  decide +kernel
 
 end EthLib.Consensus.DirectSafety

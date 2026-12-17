@@ -205,7 +205,7 @@ private theorem DepartureQueueTrace.window_le_from {earliest epoch : Epoch} {ava
       exact (tail.window_le_of_reset start high cap rates reset (by omega)).trans
         (Nat.le_add_left _ _)
 
-/-- **A trace's calls that land by `high` fit the churn from the queue's opening, with no overshoot.**
+/-- **A trace's calls landing by `high` fit the churn from the queue's opening, with no overshoot.**
 
 Each call starts at or after `start`, and the queue opens at the later of `start` and its epoch.
 
