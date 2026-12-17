@@ -2021,11 +2021,43 @@ theorem Run.withdrawable_eq_exit_delay {first last : ForkedBeaconState preset}
     · exact .inr (.inr unq)
 
 /-- From Izar, the current epoch of a state reached from genesis has reached the Izar fork epoch. -/
-theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
+theorem Run.izarForkEpoch_le {first last : ForkedBeaconState preset}
     (run : Run config checks first last)
     (genesis : Genesis (config := config) (checks := checks) first) :
     .izar ≤ last.fork → config.IZAR_FORK_EPOCH ≤ getCurrentEpoch last.state :=
   (run.activationExitDelay genesis).2.2.2.2.2.2
+
+/-- From PQ, the current epoch of a state reached from genesis has reached the PQ fork epoch.
+
+The upgrade to PQ is due only at that epoch, and no step moves the epoch back. -/
+theorem Run.pqForkEpoch_le {first last : ForkedBeaconState preset}
+    (run : Run config checks first last)
+    (genesis : Genesis (config := config) (checks := checks) first) :
+    .pq ≤ last.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch last.state := by
+  induction run with
+  | nil =>
+    intro late
+    rw [genesis.phase0] at late
+    exact absurd late (by decide)
+  | @snoc middle last pre step ih =>
+    intro late
+    by_cases earlier : .pq ≤ middle.fork
+    · exact UInt64.le_trans (ih earlier) step.chainStep.currentEpoch_le
+    cases step with
+    | block => exact absurd late earlier
+    | slot ok =>
+      obtain ⟨advanced, -, upgrades⟩ := bind_ok_iff.mp ok
+      refine processUpgrades_induction_due (forked := ⟨middle.fork, advanced⟩)
+        (property := fun u => .pq ≤ u.fork → config.PQ_FORK_EPOCH ≤ getCurrentEpoch u.state)
+        (fun {pre post} due held stepOk reached => ?_) (fun pq => absurd pq earlier) upgrades late
+      by_cases before : .pq ≤ pre.fork
+      · exact absurd (fork_lt_pq_of_upgradeNext stepOk) (Nat.not_lt_of_le before)
+      obtain ⟨state, -, rfl, -, -⟩ := upgradeNext_toPq stepOk reached
+      have epoch := upgradeDue_pq_epoch due
+      have slot := (upgradeFrame_upgradeNext stepOk).slot
+      rw [show getCurrentEpoch post.val.state = getCurrentEpoch state by
+        simp only [getCurrentEpoch, slot], epoch]
+      exact UInt64.le_refl _
 
 /-- From genesis, every validator exits no later than it can withdraw. -/
 theorem Run.exitWithdrawableOrder {first last : ForkedBeaconState preset}

@@ -518,6 +518,16 @@ theorem upgradeToIzarMerged_steps {config : Config} {pre : BeaconState preset .h
   have steps := upgradeToIzarMergedLookahead_steps ok
   exact steps
 
+/-- The upgrade to Izar keeps the slot. -/
+theorem upgradeToIzar_slot {config : Config} {pre : BeaconState preset .hegota}
+    {post : BeaconState preset .izar} (ok : upgradeToIzar config pre = .ok post) :
+    post.slot = pre.slot := by
+  unfold upgradeToIzar at ok
+  simp only [bind_ok_iff] at ok
+  obtain ⟨-, -, upgraded⟩ := ok
+  obtain ⟨_, _, -, -, -, -, slot, -⟩ := upgradeToIzarMerged_steps upgraded
+  exact slot
+
 /-- The upgrade of a filtered Heze state carries its exit and consolidation queues. -/
 theorem upgradeToIzarMerged_queues {config : Config} {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (ok : upgradeToIzarMerged config pre = .ok post) :

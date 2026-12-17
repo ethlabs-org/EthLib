@@ -456,6 +456,25 @@ theorem forkAtEpoch_eq_pq_iff (epoch : Epoch) :
   repeat' split
   all_goals simp_all
 
+/-- On an ordered schedule, the fork at an epoch is Izar or later exactly from the first epoch of
+Izar. -/
+theorem izar_le_forkAtEpoch_iff (ordered : config.ForkEpochsOrdered) (epoch : Epoch) :
+    .izar ≤ config.forkAtEpoch epoch ↔ config.IZAR_FORK_EPOCH ≤ epoch := by
+  have izarPq := ordered.2.2.2.2.2.2.2.2
+  have either : .izar ≤ config.forkAtEpoch epoch ↔
+      config.forkAtEpoch epoch = .izar ∨ config.forkAtEpoch epoch = .pq := by
+    generalize config.forkAtEpoch epoch = f
+    cases f <;> decide
+  rw [either, forkAtEpoch_eq_izar_iff, forkAtEpoch_eq_pq_iff]
+  constructor
+  · rintro (⟨le, -⟩ | le)
+    · exact le
+    · exact UInt64.le_trans izarPq le
+  · intro le
+    by_cases before : epoch < config.PQ_FORK_EPOCH
+    · exact .inl ⟨le, before⟩
+    · exact .inr (UInt64.not_lt.mp before)
+
 /-- Before the first epoch of PQ, the fork is the one of a configuration where PQ never starts.
 
 So adding PQ changes no fork before it. -/

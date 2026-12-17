@@ -64,7 +64,7 @@ private theorem CapsRise.of_capStep {f h : Fork} {s : BeaconState preset f}
 
 `MergeKeep` still allows a source to take the upgrade epoch as its exit; none does.
 
-That epoch is not `FAR`: a successful upgrade writes the set of the epoch after it. -/
+That epoch is not `FAR`: a successful upgrade draws the proposers of its own epoch. -/
 private theorem CapsRise.upgradeToIzar {pre : BeaconState preset .hegota}
     {post : BeaconState preset .izar} (caps : CapOrder preset)
     (ok : upgradeToIzar config pre = .ok post) : CapsRise pre post := by
@@ -72,12 +72,9 @@ private theorem CapsRise.upgradeToIzar {pre : BeaconState preset .hegota}
   have keeps := mergeCap_merge (Q := False) mergedOk
   obtain ⟨size, -⟩ := computeValidators_spec (upgradeToIzar_validators ok mergedOk)
   have mergedEpoch := removeUnfinalizedPqRegistrations_epoch mergedOk
-  -- The upgrade writes the set of the epoch after its own, so the upgrade epoch is not FAR.
-  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH := by
-    have fits := upgradeToIzar_epoch_lt ok
-    intro far
-    rw [far] at fits
-    exact absurd fits (by change ¬ 18446744073709551615 + 1 < _; omega)
+  -- The upgrade draws the proposers of its own epoch, so the upgrade epoch is not FAR.
+  have live : getCurrentEpoch pre ≠ FAR_FUTURE_EPOCH :=
+    currentEpoch_ne_far ok (upgradeToIzar_slot ok)
   intro i v found
   obtain ⟨m, read, keep⟩ := keeps.2 i v found
   obtain ⟨inMerged, readEq⟩ := Array.getElem?_eq_some_iff.mp read
@@ -110,13 +107,12 @@ private theorem CapsRise.upgradeNext {s : ForkedBeaconState preset}
     {t : {t : ForkedBeaconState preset // s.fork < t.fork}} (caps : CapOrder preset)
     (due : upgradeDue config s = true) (ok : upgradeNext config checks s = .ok t) :
     CapsRise s.state t.val.state := by
-  by_cases pq : Fork.pq ≤ t.val.fork
-  · obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toPq ok pq
+  by_cases izar : t.val.fork = .izar
+  · obtain ⟨state, upgraded, rfl, reached, upgradedOk⟩ := upgradeNext_toIzar ok izar
     rw [reached]
     exact CapsRise.upgradeToIzar caps upgradedOk
-  · have notPq (same : t.val.fork = .pq) : False := pq (by rw [same]; decide)
-    exact CapsRise.of_capStep (CapStep.upgrade caps ok
-      (fun same => (notPq same).elim)).1
+  · exact CapsRise.of_capStep (CapStep.upgrade caps ok
+      (fun same => (izar same).elim)).1
 
 /-- Every run keeps `CapsRise`, from any start. -/
 private theorem Run.capsRise {x y : ForkedBeaconState preset} (run : Run config checks x y)

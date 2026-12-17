@@ -5,7 +5,7 @@ public import EthLib.Consensus.Proofs.Transition.ValidatorKeysPq
 /-!
 # Proofs: legacy deposit keys bound to their withdrawal credentials
 
-From PQ a validator deposit that names a BLS key reaches an XMSS key bound to its credentials.
+From Izar a validator deposit that names a BLS key reaches an XMSS key bound to its credentials.
 
 These are the properties of that rule across the upgrade to Izar, at 9b46ad6ce.
 -/
@@ -50,10 +50,10 @@ theorem computeValidatorDepositPubkey_legacy_eq {key other : Vector UInt8 48}
     exact .inl ⟨Vector.toArray_inj.mp keys, Vector.toArray_inj.mp rest⟩
   · exact .inr ⟨inputs, same⟩
 
-/-- From PQ, two legacy deposits with one record key name one BLS key and one set of credentials.
+/-- From Izar, two legacy deposits with one record key name one BLS key and one set of credentials.
 
 Otherwise their two hash inputs collide in SHAKE256. -/
-theorem validatorDepositRecordPubkey_legacy_eq (pq : .pq ≤ fork) {one other : PendingDeposit}
+theorem validatorDepositRecordPubkey_legacy_eq (pq : .izar ≤ fork) {one other : PendingDeposit}
     (legacy : isLegacyPubkey one.pubkey.bytes = true)
     (otherLegacy : isLegacyPubkey other.pubkey.bytes = true)
     (same : validatorDepositRecordPubkey fork one.pubkey one.withdrawalCredentials =
@@ -159,7 +159,7 @@ theorem upgradeToIzar_pendingAmount {pre : BeaconState preset .hegota}
 
 /-- **A legacy deposit whose bound key is absent creates its refund record, which peers join.**
 
-From PQ, take a deposit that names a BLS key, with credentials other than BLS ones.
+From Izar, take a deposit that names a BLS key, with credentials other than BLS ones.
 
 It reaches no validator.
 
@@ -182,7 +182,7 @@ They are `Run.carriedLegacyDeposit_cases` and `Run.carriedLegacyDeposit_refund`.
 They assume instead that no registration kept by the upgrade registers the bound key.
 
 They hold up to a collision of SHAKE256. -/
-theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (legacy : isLegacyPubkey deposit.pubkey.bytes = true)
     (credentials : deposit.withdrawalCredentials[0] ≠ BLS_WITHDRAWAL_PREFIX[0])
     (new : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none)
@@ -206,7 +206,7 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq �
               follow.amount) := by
   obtain ⟨added, addedOk, ⟨notLegacy, -⟩ |
       ⟨-, index, validator, withdrawable, position, read, delay, written⟩⟩ :=
-    applyPendingDeposit_new_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) new credentials computed
+    applyPendingDeposit_new_pq pq new credentials computed
   · rw [legacy] at notLegacy
     cases notLegacy
   obtain ⟨pushed, balances, -, -⟩ := exitAtOnce_spec addedOk position read written
@@ -227,7 +227,7 @@ theorem applyPendingDeposit_legacy_refund {deposit : PendingDeposit} (pq : .pq �
 
 /-- **A zero-filled follow-on deposit to a validator not yet created is lost.**
 
-From PQ, take a deposit with all-zero withdrawal credentials whose record key no validator holds.
+From Izar, take a deposit with all-zero withdrawal credentials whose record key no validator holds.
 
 Its credentials start with the BLS prefix, so no validator is created for it.
 
@@ -239,21 +239,21 @@ The only exception is a collision of SHAKE256 (`validatorDepositRecordPubkey_leg
 
 That no validator holds its record key is the premise `notCreated`, not a fact of the hash.
 -/
-theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem applyPendingDeposit_zeroFilled_lost {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (zeroFilled : deposit.withdrawalCredentials = Vector.replicate 32 0)
     (notCreated : depositTargetPosition state deposit.pubkey deposit.withdrawalCredentials = none) :
     applyPendingDeposit config checks state deposit = .ok state :=
   applyPendingDeposit_of_blsCredentials (Nat.le_trans (by decide) pq) notCreated
     (by rw [zeroFilled]; decide)
 
-/-- **From PQ a deposit adds its amount to the balances, or is a skipped BLS-credential one.**
+/-- **From Izar a deposit adds its amount to the balances, or is a skipped BLS-credential one.**
 
 A credited deposit adds exactly its amount to the sum of the balances.
 
 Each validator it adds holds its credentials, and exits at once if the deposit names a BLS key.
 
 Otherwise it reaches no validator, has BLS credentials, and changes nothing. -/
-theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .izar ≤ fork)
     (matched : BalancesMatch state)
     (computed : applyPendingDeposit config checks state deposit = .ok after) :
     (balanceSum after = balanceSum state + deposit.amount.toNat ∧
@@ -281,11 +281,11 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq �
       rcases balanceSum_applyPendingDeposit computed matched with sum |
         ⟨-, -, ⟨-, before⟩ | ⟨-, same⟩⟩
       · exact sum
-      · exact absurd pq (Nat.not_le_of_lt (Nat.lt_trans before (by decide : Fork.izar < .pq)))
+      · exact absurd pq (Nat.not_le_of_lt before)
       · exact absurd same bls
     obtain ⟨added, addedOk, ⟨notLegacy, rfl⟩ |
         ⟨legacy, index, validator, withdrawable, position, read, -, written⟩⟩ :=
-      applyPendingDeposit_new_pq (Nat.le_trans (by decide : Fork.izar ≤ .pq) pq) located bls computed
+      applyPendingDeposit_new_pq pq located bls computed
     · refine .inl ⟨sum, fun i refund outside found => ?_⟩
       rw [addValidatorToRegistry_validators_eq_push addedOk, Array.getElem?_push] at found
       split at found
@@ -308,7 +308,7 @@ theorem applyPendingDeposit_pq_accounting {deposit : PendingDeposit} (pq : .pq �
 
 /-- **A refund record keeps the credentials of the deposits it takes, unless SHAKE256 collides.**
 
-From PQ, take a validator created for a legacy deposit `first` (holder provenance, a premise here).
+From Izar, take a validator created for a legacy deposit `first` (holder provenance, a premise here).
 
 It holds the credentials and the record key of `first`.
 
@@ -317,7 +317,7 @@ A legacy deposit that reaches it has the credentials of `first`.
 Otherwise the two deposits' hash inputs collide in SHAKE256 (a hash collision).
 
 A record is not a payout: an actual withdrawal needs credentials that the sweep accepts. -/
-theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit} (pq : .pq ≤ fork)
+theorem depositTargetPosition_refund_credentials {first deposit : PendingDeposit} (pq : .izar ≤ fork)
     {position : Nat} {refund : Validator}
     (found : state.validators.data[position]? = some refund)
     (firstLegacy : isLegacyPubkey first.pubkey.bytes = true)
