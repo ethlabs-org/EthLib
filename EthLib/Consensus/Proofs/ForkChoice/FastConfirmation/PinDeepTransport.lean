@@ -3266,6 +3266,71 @@ theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_A (window : Ring
       active_later_of_riseWeightA_pos window twoSlots genesis toSplit branch wfPulled voting pos
     exact not_withdrawable_of_active_later holds toPulled later (UInt64.le_iff_toNat_le.mpr from_)
 
+open PinDeepJoint in
+/-- **From PQ, branch B's gated outside rise from the split's epoch start fits its per-end terms.**
+
+It is `Run.gatedOutsideRise_le_charged` at the rise weight on B, on a run from `x` to `counted`.
+
+Each end's `room`, activity and withdrawable premises hold: a weighted key is active at `counted`.
+
+Each end still takes its caps at the epoch's first states, its targets `T` and its inflow `I`. -/
+theorem _root_.EthLib.Consensus.Run.gatedOutsideRise_le_charged_B (window : RingWindow preset)
+    (twoSlots : 2 ≤ preset.SLOTS_PER_EPOCH.toNat)
+    (seed : preset.MAX_SEED_LOOKAHEAD.toNat < 2 ^ 63) {pq : .pq ≤ Fork.pq}
+    {g x : ForkedBeaconState preset} {split counted : BeaconState preset .pq}
+    (genesis : Genesis (config := config) (checks := checks) g)
+    (bands : preset.IncrementWithinUpwardBand) (caps : CapOrder preset)
+    (activation : ActivationWithinMaxEffective preset)
+    (history : Run config checks g x) (pqX : .pq ≤ x.fork)
+    (lookahead : preset.MIN_SEED_LOOKAHEAD.toNat + 1 ≤ preset.MAX_SEED_LOOKAHEAD.toNat)
+    (apart : preset.MIN_SEED_LOOKAHEAD.toNat + 2 < preset.EPOCHS_PER_HISTORICAL_VECTOR.toNat)
+    (wf : AttestingSetsWellFormed x.state) (held : Hysteresis x.state)
+    (delay : 1 ≤ config.MIN_VALIDATOR_WITHDRAWABILITY_DELAY.toNat)
+    (delays : config.UpgradeDelayFits)
+    (toSplit : Run config checks g ⟨.pq, split⟩) {updates : List (BeaconState preset .pq)}
+    (branch : PinBranchUpdates config checks pq split counted updates)
+    (wfCounted : AttestingSetsWellFormed counted) {voters : Finset ValidatorIndex}
+    (run : Run config checks x ⟨.pq, counted⟩) (U : Finset ValidatorIndex)
+    (T : ForkedBeaconState preset → Finset ℕ)
+    (I : ForkedBeaconState preset → ForkedBeaconState preset → ℕ)
+    (each : ∀ {z : BeaconState preset .pq} {w : ForkedBeaconState preset},
+      Run config checks x ⟨.pq, z⟩ → advanceSlotAcross config checks ⟨.pq, z⟩ = .ok w →
+      Run config checks w ⟨.pq, counted⟩ → getCurrentEpoch z < getCurrentEpoch w.state →
+      let gated := fun v => if 0 < riseWeightB pq counted voters updates v (getCurrentEpoch z).toNat
+        then outsideRise deepUp v ⟨.pq, z⟩ w else 0
+      (∀ b : ForkedBeaconState preset, Nonempty (Run config checks x b) →
+        Nonempty (Run config checks b ⟨.pq, z⟩) → getCurrentEpoch b.state = getCurrentEpoch z →
+        ∀ v ∈ U, 0 < gated v → effectiveAt b v.toNat < capAt b v.toNat) ∧
+      (∀ v ∈ U, 0 < gated v →
+        0 < ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+          if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+          else 0).sum → v.toNat ∈ T ⟨.pq, z⟩) ∧
+      ∑ v ∈ U.filter (fun v => 0 < gated v),
+          ((z.pendingConsolidations (by decide)).data.toList.map fun c =>
+            if c.targetIndex.toNat = v.toNat then consolidationGain z (getCurrentEpoch z + 1) c
+            else 0).sum ≤ I ⟨.pq, z⟩ w) :
+    run.crossSum (fun m l => ∑ v ∈ U,
+        if 0 < riseWeightB pq counted voters updates v (getCurrentEpoch m.state).toNat then
+          outsideRise deepUp v m l else 0) + fundingCarry ⟨.pq, counted⟩ ≤
+      run.crossSum (fun m l =>
+        preset.upwardBand * (preset.MAX_PENDING_DEPOSITS_PER_EPOCH.toNat + (T m).card) + I m l) +
+        run.slashedProposerCharge + fundingCarry x +
+        depositChurnCap config Fork.pq * run.crossSum (fun _ _ => 1) := by
+  refine Run.gatedOutsideRise_le_charged genesis bands caps activation history pqX lookahead apart
+    wf held delay delays run U (fun E v => riseWeightB pq counted voters updates v E) T I
+    fun {z w} pre ok post crossing => ?_
+  obtain ⟨below, targeted, inflow⟩ := each pre ok post crossing
+  have holds := (history.append pre).invariant genesis.invariant
+  have toCounted : Run config checks ⟨.pq, z⟩ ⟨.pq, counted⟩ :=
+    (Run.nil.snoc (.slot ok)).append post
+  refine ⟨activityFixedEpoch_lt_farFuture twoSlots seed z, fun v _ pos => ?_,
+    fun v _ pos => ?_, below, targeted, inflow⟩
+  · exact active_or_idle_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted holds
+      toCounted pos
+  · obtain ⟨t, from_, later⟩ :=
+      active_later_of_riseWeightB_pos window twoSlots genesis toSplit branch wfCounted pos
+    exact not_withdrawable_of_active_later holds toCounted later (UInt64.le_iff_toNat_le.mpr from_)
+
 section Execution
 
 variable {fork : Fork} {sources : BlockSources preset fork} {anchorState : BeaconState preset fork}
