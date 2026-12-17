@@ -1,4 +1,4 @@
-"""Re-encode the Heze pre-states of the PQ fork cases at the 150-byte registration format."""
+"""Re-encode the Heze pre-states of the PQ fork cases at the 106-byte registration record."""
 
 # pq-orbit-swarm task 526. The fork cases were generated at pq-orbit eda0e51e7, where a
 # `ValidatorPQRegistration` is `(validator_index, pq_data, slot)`. From consensus-specs PR 5987
@@ -6,7 +6,8 @@
 #
 # Every registration at eda0e51e7 is a self-registration with no threshold, so each becomes
 # `target_index = validator_index` and `sweep_threshold = 0`, the record that the handler at
-# 9950691c4 stores for the same request with a zero threshold. Nothing else in the state changes.
+# 9950691c4 stores for the same request with a zero threshold. No other state field value changes;
+# only the SSZ offsets of the later variable-size fields move.
 #
 # Run it in a checkout of consensus-specs 9950691c4 after `make build`, from
 # `tests/core/pyspec`, as `uv run python <this file> <case directory>...`. It reads the field

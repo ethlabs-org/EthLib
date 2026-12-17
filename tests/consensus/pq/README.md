@@ -47,7 +47,7 @@ The three `builder_pq_registration_request` cases are byte-identical at this com
 
 The sixteen cases of `minimal/pq/fork/fork/` keep their generation pins, but their Heze `pre.ssz_snappy` held the earlier 96-byte registration record.
 The pin's PQ fork runs through Izar, so they cannot be regenerated there.
-`generator/convert_heze_registrations.py` re-encodes each registration as a self-registration with a zero threshold, and changes no other byte of the state.
+`generator/convert_heze_registrations.py` re-encodes each 96-byte registration as a 106-byte self-registration with a zero threshold, and changes no other state field value; only the SSZ offsets of the later variable-size fields move.
 At `eda0e51e7` every registration is a self-registration, written from a request with no threshold field.
 At `9950691c4` a request whose first 32 bytes of PQ data are not all zero is a self-registration, and the handler stores `target_index = validator_index` and the request's `sweep_threshold` (`specs/heze/beacon-chain.md:649-651, 690-707`).
 Heze checks no range for a self-registration's threshold; only a consolidation requires 0 (`:672-674`).

@@ -11018,9 +11018,9 @@ The replacement for the FAR-activation suffix is recorded under "Fast confirmati
 ## Ring: a Heze registration across the upgrade (RegistrationsKept)
 
 **What breaks ([r2180](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729601195)).** "A registration kept before PQ stays kept across the upgrade" now holds only for a self-registration written by the finalized slot whose key is not derived. From pq-orbit-swarm task 526 a consolidation registration gives its validator no key either (`consolidationRegistered`).
-H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late or registered a derived key. Never-registered validators exit at the upgrade too.
+H2 does not bound the stake of registrations present at `pre` that the upgrade drops: that stake is limited only by the validators whose owners wrote late, registered a derived key, or registered a consolidation. Never-registered validators exit at the upgrade too.
 No charge and no finality premise covers it, by r2180.
-The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise.
+The named option for a later honest-core reader is an honesty clause in that reader: an honest validator never writes its registration after the finalized slot of the upgrade state, and never registers a derived key. That is a behaviour definition, not a chain premise. Those two conditions do not cover a finalized consolidation registration, which the upgrade also drops until pq-orbit-swarm task 529 applies it; H3 itself needs no new premise for it.
 
 `PqRing.RegistrationsKeptHeze` is the port of `work/pari/pq-ring-regkept-port2` (2cbf36598) onto the key model, with the form of [#14/7729397791](https://github.com/ethlabs-org/workbench/issues/14#issuecomment-7729397791) as ruled in r2180. Cross-family review r2183 (a5f9): documentation changes only.
 
